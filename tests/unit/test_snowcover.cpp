@@ -119,7 +119,7 @@ TEST_CASE("snow cover: freezing rain glazes the wires, a thaw takes the ice off"
 TEST_CASE("snow cover: the time of the snow can go faster than the simulation") {
 	snow_cover slow;
 	snow_cover fast;
-	fast.time_scale = 60.f;
+	fast.set_time_scale(60.f);
 	run(slow, frost(1.f, {0.f, 0.f}), 1.0);
 	run(fast, frost(1.f, {0.f, 0.f}), 1.0 / 60.0);
 	CHECK(fast.depth() == doctest::Approx(slow.depth()).epsilon(0.02));
@@ -129,7 +129,7 @@ TEST_CASE("snow cover: the time of the snow can go faster than the simulation") 
 	CHECK(fast.drift() == doctest::Approx(0.7f));
 	fast.reset();
 	CHECK(fast.depth() == 0.f);
-	CHECK(fast.time_scale == doctest::Approx(60.f));
+	CHECK(fast.time_scale() == doctest::Approx(60.f));
 }
 
 TEST_CASE("snow cover: dry air takes the snow stuck to the windward faces sooner than moist air") {

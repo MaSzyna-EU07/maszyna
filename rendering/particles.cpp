@@ -9,9 +9,10 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "rendering/particles.h"
+#include "rendering/common/stringmap.h"
 
 #include "utilities/Timer.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "model/AnimModel.h"
 #include "simulation/simulationenvironment.h"
 #include "utilities/Logs.h"
@@ -26,7 +27,7 @@ smoke_source::particle_emitter::deserialize( cParser &Input ) {
 
     if( Input.getToken<std::string>() != "{" ) { return; }
 
-    std::unordered_map<std::string, float &> const variablemap {
+    gfx::string_map<float &> const variablemap {
         { "min_inclination:", inclination[ value_limit::min ] },
         { "max_inclination:", inclination[ value_limit::max ] },
         { "min_velocity:", velocity[ value_limit::min ] },
@@ -105,6 +106,9 @@ smoke_source::deserialize_mapping( cParser &Input ) {
         Input.getTokens();
         Input >> m_spawnrate;
     }
+    else if( key == "max_particles:" ) {
+        m_particlecap = smoke::particle_cap( Input.getToken<int>( true, "\n\r\t  ,;[]" ) );
+    }
     else if( key == "initializer:" ) {
         m_emitter.deserialize( Input );
     }
@@ -135,13 +139,13 @@ void
 smoke_source::initialize() {
 
     m_max_particles =
-        // put a cap on number of particles in a single source. TBD, TODO: make it part of he source configuration?
-        std::min(
-            static_cast<int>( 500 * Global.SmokeFidelity ),
+        // put a cap on number of particles in a single source
+        smoke::particle_limit(
             // NOTE: given nature of the smoke we're presuming opacity decreases over time and the particle is killed when it reaches 0
             // this gives us estimate of longest potential lifespan of single particle, and how many particles total can there be at any given time
-            // TBD, TODO: explicit lifespan variable as part of the source configuration?
-            static_cast<int>( m_spawnrate / std::abs( m_opacitymodifier.value_change() ) ) );
+            // TBD, GE#623: explicit lifespan variable as part of the source configuration?
+            // (a source with no opacity_change: has particles which stay, and the cap alone)
+            m_spawnrate, m_opacitymodifier.value_change(), static_cast<float>( m_particlecap ) * Global.SmokeFidelity );
 }
 
 void
@@ -255,6 +259,95 @@ smoke_source::lifetime() const {
     return m_emitter.opacity[ value_limit::max ] / Global.SmokeFidelity / -change;
 }
 
+bool
+smoke_source::moveLastParticle( particle_sequence::iterator const Slot, bounding_box &Boundingbox, double const Timedelta ) {
+
+    do {
+        if( std::next( Slot ) == std::end( m_particles ) ) { return false; } // already at last particle
+        *Slot = m_particles.back();
+        m_particles.pop_back();
+    } while( false == update( *Slot, Boundingbox, Timedelta ) );
+    return true;
+}
+
+void
+smoke_source::updateParticles( bounding_box &Boundingbox, double const Timedelta ) {
+
+    for( auto particleiterator { std::begin( m_particles ) }; particleiterator != std::end( m_particles ); ++particleiterator ) {
+
+        auto &particle { *particleiterator };
+        auto particleisalive { update( particle, Boundingbox, Timedelta ) };
+
+        while( ( false == particleisalive )
+            && ( m_spawncount >= 1.f ) ) {
+            // replace dead particle with a new one
+            m_spawncount -= 1.f;
+            initialize( particle );
+            particleisalive = update( particle, Boundingbox, Timedelta );
+        }
+        // with a dead particle and no pending spawn requests, (try to) move the last particle here
+        if( ( false == particleisalive )
+         && ( false == moveLastParticle( particleiterator, Boundingbox, Timedelta ) ) ) {
+            // NOTE: if we're here it means the iterator is at last container slot which holds a dead particle about to be eliminated...
+            m_particles.pop_back();
+            // ...since this effectively makes the iterator now point at end() and the advancement at the end of the loop will move it past end()
+            // we have to break the loop manually (could use < comparison but with both ways being ugly, this is 
+            break;
+        }
+    }
+}
+
+void
+smoke_source::spawnParticles( bounding_box &Boundingbox, double const Timedelta ) {
+
+    while( ( m_spawncount >= 1.f )
+        && ( m_particles.size() < m_max_particles ) ) {
+
+        m_spawncount -= 1.f;
+        // work with a temporary copy in case initial update renders the particle dead
+        smoke_particle newparticle;
+        initialize( newparticle );
+        if( true == update( newparticle, Boundingbox, Timedelta ) ) {
+            // if the new particle didn't die immediately place it in the container...
+            m_particles.emplace_back( newparticle );
+        }
+    }
+}
+
+void
+smoke_source::replaceParticle( smoke_particle &Particle, bounding_box &Boundingbox, double const Timedelta ) {
+
+    while( m_spawncount >= 1.f ) {
+        m_spawncount -= 1.f;
+        // work with a temporary copy so we don't wind up with replacing a good particle with a dead on arrival one
+        smoke_particle newparticle;
+        initialize( newparticle );
+        if( true == update( newparticle, Boundingbox, Timedelta ) ) {
+            // if the new particle didn't die immediately place it in the container...
+            Particle = newparticle;
+            // ...and move on to the next slot
+            return;
+        }
+    }
+}
+
+void
+smoke_source::replaceParticles( bounding_box &Boundingbox, double const Timedelta ) {
+
+    // sort all particles from most to least transparent, oldest to youngest if it's a tie
+    std::ranges::sort(
+        m_particles, []( smoke_particle const &Left, smoke_particle const &Right ) {
+            return ( Left.opacity != Right.opacity ?
+                        Left.opacity < Right.opacity :
+                        Left.age > Right.age ); } );
+    // replace old particles with new ones until we run out of either requests or room
+    for( auto &particle : m_particles ) {
+        replaceParticle( particle, Boundingbox, Timedelta );
+    }
+    // discard pending spawn requests our container couldn't fit
+    m_spawncount -= std::floor( m_spawncount );
+}
+
 // updates state of owned particles
 void
 smoke_source::update( double const Timedelta, bool const Onlydespawn ) {
@@ -263,7 +356,7 @@ smoke_source::update( double const Timedelta, bool const Onlydespawn ) {
     if( m_snowwake && ( m_ownertype != owner_type::vehicle ) ) { return; }
 
     // prepare bounding box for new pass
-    // TODO: include bounding box in the bounding_area class
+    // GE#623: include bounding box in the bounding_area class
     bounding_box boundingbox {
         glm::dvec3{ std::numeric_limits<double>::max() },
         glm::dvec3{ std::numeric_limits<double>::lowest() } };
@@ -276,73 +369,11 @@ smoke_source::update( double const Timedelta, bool const Onlydespawn ) {
     }
     accumulate_spawns( Timedelta, Onlydespawn );
     
-    // update spawned particles
-    for( auto particleiterator { std::begin( m_particles ) }; particleiterator != std::end( m_particles ); ++particleiterator ) {
-
-        auto &particle { *particleiterator };
-        bool particleisalive;
-
-        while( ( false == ( particleisalive = update( particle, boundingbox, Timedelta ) ) )
-            && ( m_spawncount >= 1.f ) ) {
-            // replace dead particle with a new one
-            m_spawncount -= 1.f;
-            initialize( particle );
-        }
-        if( false == particleisalive ) {
-            // we have a dead particle and no pending spawn requests, (try to) move the last particle here
-            do {
-                if( std::next( particleiterator ) == std::end( m_particles ) ) { break; } // already at last particle
-                particle = m_particles.back();
-                m_particles.pop_back();
-            } while( false == ( particleisalive = update( particle, boundingbox, Timedelta ) ) );
-        }
-        if( false == particleisalive ) {
-            // NOTE: if we're here it means the iterator is at last container slot which holds a dead particle about to be eliminated...
-            m_particles.pop_back();
-            // ...since this effectively makes the iterator now point at end() and the advancement at the end of the loop will move it past end()
-            // we have to break the loop manually (could use < comparison but with both ways being ugly, this is 
-            break;
-        }
-    }
-    // spawn pending particles in remaining container slots
-    while( ( m_spawncount >= 1.f )
-        && ( m_particles.size() < m_max_particles ) ) {
-
-        m_spawncount -= 1.f;
-        // work with a temporary copy in case initial update renders the particle dead
-        smoke_particle newparticle;
-        initialize( newparticle );
-        if( true == update( newparticle, boundingbox, Timedelta ) ) {
-            // if the new particle didn't die immediately place it in the container...
-            m_particles.emplace_back( newparticle );
-        }
-    }
+    updateParticles( boundingbox, Timedelta );
+    spawnParticles( boundingbox, Timedelta );
     // if we still have pending requests after filling entire container replace older particles
     if( m_spawncount >= 1.f ) {
-        // sort all particles from most to least transparent, oldest to youngest if it's a tie
-        std::ranges::sort(
-            m_particles, []( smoke_particle const &Left, smoke_particle const &Right ) {
-                return ( Left.opacity != Right.opacity ?
-                            Left.opacity < Right.opacity :
-                            Left.age > Right.age ); } );
-        // replace old particles with new ones until we run out of either requests or room
-        for( auto &particle : m_particles ) {
-
-            while( m_spawncount >= 1.f ) {
-                m_spawncount -= 1.f;
-                // work with a temporary copy so we don't wind up with replacing a good particle with a dead on arrival one
-                smoke_particle newparticle;
-                initialize( newparticle );
-                if( true == update( newparticle, boundingbox, Timedelta ) ) {
-                    // if the new particle didn't die immediately place it in the container...
-                    particle = newparticle;
-                    // ...and move on to the next slot
-                    break;
-                }
-            }
-        }
-        // discard pending spawn requests our container couldn't fit
-        m_spawncount -= std::floor( m_spawncount );
+        replaceParticles( boundingbox, Timedelta );
     }
     // determine bounding area from calculated bounding box
     if( false == m_particles.empty() ) {
@@ -450,7 +481,7 @@ smoke_source::launch_scales( float &Velocity, float &Opacity ) const {
 
 // updates state of provided particle and bounding box. returns: true if particle is still alive afterwards, false otherwise
 bool
-smoke_source::update( smoke_particle &Particle, bounding_box &Boundingbox, double const Timedelta ) {
+smoke_source::update( smoke_particle &Particle, bounding_box &Boundingbox, double const Timedelta ) const {
 
     m_opacitymodifier.update( Particle.opacity, Timedelta );
     // if the particle is dead we can bail out early...
@@ -615,6 +646,18 @@ particle_manager::insert( std::string const &Sourcetemplate, TAnimModel const *N
     source.bind( Node );
 
     return true;
+}
+
+void
+particle_manager::forget( TAnimModel const *Node ) {
+
+    for( auto &source : m_sources ) {
+        if( ( source.m_ownertype != smoke_source::owner_type::node ) || ( source.m_owner.node != Node ) ) { continue; }
+        // it stays where it is, on its own
+        source.m_offset = source.location();
+        source.bind( static_cast<TAnimModel const *>( nullptr ) );
+        source.m_resting = true;
+    }
 }
 
 void

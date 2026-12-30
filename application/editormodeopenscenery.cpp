@@ -15,12 +15,14 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "application/editormode.h"
 #include "application/application.h"
+#include "application/editorhistorynodes.h"
 #include "application/editoruilayer.h"
 #include "application/scriptedinput.h"
 #include "editor/sceneryJournal.hpp"
 
+#include "scene/layerstore.h"
 #include "scene/scenelayers.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/Logs.h"
 #include "utilities/translation.h"
 #include "utilities/utilities.h"
@@ -39,8 +41,10 @@ http://mozilla.org/MPL/2.0/.
 #include <ctime>
 #include <format>
 #include <fstream>
+#include <iterator>
 #include <map>
 #include <string_view>
+#include <system_error>
 #include <thread>
 
 #ifdef _WIN32
@@ -81,6 +85,22 @@ fs::path scenario_path(std::string const &Name)
 	return fs::path{Global.asCurrentSceneryPath} / Name;
 }
 
+// the files of the scenery alone, which go with it: with those of a scenery in the binary format and their copies
+std::vector<fs::path> owned_files(std::string const &Name)
+{
+	auto files{scenery_journal::OwnedFiles(scenario_path(Name))};
+	for (auto const &stored : world_source_editor::StoredScenarioFiles(Global.asCurrentSceneryPath, Name, [](std::string const &path) { return FileOnDiskQuiet(path); }))
+	{
+		for (auto const *copy : {"", ".bak"})
+		{
+			fs::path const file{FileOnDiskQuiet(Global.asCurrentSceneryPath + stored + copy)};
+			if (std::error_code error; fs::is_regular_file(file, error))
+				files.emplace_back(file);
+		}
+	}
+	return files;
+}
+
 // the scenery open, relative to the scenery folder: with the subfolder it is in, so its journal is kept beside it there
 std::string current_scenery()
 {
@@ -111,7 +131,7 @@ bool blank(char const *Text)
 
 std::string now_text()
 {
-	std::tm const local{local_tm(std::time(nullptr))};
+	std::tm const local{local_tm(std::chrono::system_clock::to_time_t(std::chrono::system_clock::now()))};
 	return std::format("{:04}-{:02}-{:02} {:02}:{:02}", local.tm_year + 1900, local.tm_mon + 1, local.tm_mday, local.tm_hour, local.tm_min);
 }
 
@@ -237,21 +257,24 @@ bool move_to_bin(std::vector<fs::path> const &Files, std::string &Error)
 	std::error_code error;
 	fs::create_directories(trash / "files", error);
 	fs::create_directories(trash / "info", error);
-	auto const now{std::time(nullptr)};
+	auto const now{std::chrono::system_clock::to_time_t(std::chrono::system_clock::now())};
 	std::tm local{};
 	localtime_r(&now, &local);
-	std::array<char, 32> stamp{};
-	std::strftime(stamp.data(), stamp.size(), "%Y-%m-%dT%H:%M:%S", &local);
+	auto const stamp{std::format("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}", local.tm_year + 1900, local.tm_mon + 1, local.tm_mday, local.tm_hour, local.tm_min, local.tm_sec)};
 	std::vector<std::pair<fs::path, fs::path>> moved;
 	for (auto const &file : Files)
 	{
-		auto const name{file.filename().string()};
+		auto const name{file.filename()};
 		auto target{trash / "files" / name};
-		for (int copy = 2; fs::exists(target, error); ++copy)
-			target = trash / "files" / std::format("{}.{}", name, copy);
+		int copy{2};
+		while (fs::exists(target, error))
+		{
+			target = trash / "files" / std::format("{}.{}", name.string(), copy);
+			++copy;
+		}
 		// the .trashinfo first, as the specification has it: it takes the name in the trash
 		auto const info{trash / "info" / (target.filename().string() + ".trashinfo")};
-		std::ofstream{info} << "[Trash Info]\nPath=" << trash_path(fs::absolute(file, error)) << "\nDeletionDate=" << stamp.data() << "\n";
+		std::ofstream{info} << "[Trash Info]\nPath=" << trash_path(fs::absolute(file, error)) << "\nDeletionDate=" << stamp << "\n";
 		fs::rename(file, target, error);
 		if (error)
 		{
@@ -274,6 +297,11 @@ bool move_to_bin(std::vector<fs::path> const &Files, std::string &Error)
 std::pair<std::uint64_t, std::size_t> editor_mode::history_state() const
 {
 	return {m_history.empty() ? std::uint64_t{0} : m_history.back().serial, m_history.size()};
+}
+
+bool editor_mode::one_step_since(std::uint64_t const Serial) const
+{
+	return history_steps::one_since(m_history, Serial);
 }
 
 void editor_mode::watch_history() const
@@ -355,7 +383,7 @@ void editor_mode::render_leave_popup()
 	ImGui::EndPopup();
 }
 
-void editor_mode::journal_saved(std::vector<std::string> const &Files, std::vector<std::optional<std::string>> const &Previous)
+void editor_mode::journal_saved(std::vector<std::string> const &Files, std::vector<std::optional<std::string>> const &Previous) const
 {
 	if (current_scenery().empty() || Files.empty())
 		return;
@@ -365,8 +393,12 @@ void editor_mode::journal_saved(std::vector<std::string> const &Files, std::vect
 	{
 		// a file of a map a package holds stays out: the journal restores files to the disk, where one file would stand in place of
 		// the whole package (docs/world-format-eu07.md, section 13, "The editor on the packages")
+		// one kept as a file of its own in the binary format goes to it so (settle_saved())
 		if (store != nullptr && store->Holds(Files[index]))
 		{
+			std::error_code error;
+			if (fs::exists(FileOnDiskQuiet(world_source::StoredFileName(Global.asCurrentSceneryPath, Global.asCurrentSceneryPath + Files[index])), error))
+				continue;
 			WriteLog(std::format(R"(Editor: the journal of the saves doesn't keep "{}", which a package of the world source holds)", Files[index]));
 			continue;
 		}
@@ -374,6 +406,16 @@ void editor_mode::journal_saved(std::vector<std::string> const &Files, std::vect
 	}
 	if (saved.empty())
 		return;
+	scenery_journal::NoteSaved(scenario_path(current_scenery()), saved);
+}
+
+void editor_mode::journal_stored(std::vector<std::pair<std::string, std::optional<std::string>>> const &Files) const
+{
+	if (current_scenery().empty() || Files.empty())
+		return;
+	std::vector<scenery_journal::SavedFile> saved;
+	for (auto const &[name, before] : Files)
+		saved.emplace_back(name, before);
 	scenery_journal::NoteSaved(scenario_path(current_scenery()), saved);
 }
 
@@ -398,6 +440,15 @@ std::vector<std::string> editor_mode::filesBesideLayers() const
 		files.emplace_back(root + "_obrotnice.scm");
 		files.emplace_back(root + "_dzioby.scm");
 	}
+	// in the binary format, where the scenery is in it
+	if (auto const *store{scene::Layers.Store()}; store != nullptr)
+	{
+		for (auto &file : files)
+		{
+			if (auto beside{store->Beside(file)}; false == beside.empty())
+				file = std::move(beside);
+		}
+	}
 	return files;
 }
 
@@ -413,7 +464,14 @@ scenery_files::Tracked editor_mode::trackedFiles() const
 		// from the packages of the source (world.source) may have no file on the disk: it isn't given, or its file would be taken
 		// for one deleted
 		if (auto const &data{scene::Layers.layer(layer)}; false == data.created && false == data.removed)
+		{
 			files.emplace_back(data.name);
+			if (auto const *store{scene::Layers.Store()}; store != nullptr)
+			{
+				if (auto beside{store->Beside(data.name)}; false == beside.empty())
+					files.emplace_back(std::move(beside));
+			}
+		}
 	}
 	// the controls are made only for a scenery with turntables or with movable noses
 	for (auto &file : filesBesideLayers())
@@ -559,17 +617,17 @@ void editor_mode::render_save_version_edit()
 		ImGui::SetKeyboardFocusHere();
 	input_multiline("##versiontext", state.text, ImVec2(600.0f, ImGui::GetTextLineHeight() * 9.0f));
 	if (nothing)
-		ImGui::TextColored(kWarning, "%s", STR_C("Nothing changed since the last version."));
+		ImGui::TextColored(ui_style::Ink(kWarning), "%s", STR_C("Nothing changed since the last version."));
 	else if (blank(state.text.c_str()))
-		ImGui::TextColored(kWarning, "%s", STR_C("Write what changed: a version needs it."));
+		ImGui::TextColored(ui_style::Ink(kWarning), "%s", STR_C("Write what changed: a version needs it."));
 	ImGui::SetNextItemOpen(state.notes_open, ImGuiCond_Always);
 	state.notes_open = ImGui::CollapsingHeader(STR_C("Description of the scenery (for you; the simulator doesn't read it)"));
 	if (state.notes_open && state.notes_read.has_value())
 		input_multiline("##versionnotes", state.notes, ImVec2(600.0f, ImGui::GetTextLineHeight() * 5.0f));
 	else if (state.notes_open)
-		ImGui::TextColored(kWarning, "%s", STR_C("The description couldn't be read: it is left as it is."));
+		ImGui::TextColored(ui_style::Ink(kWarning), "%s", STR_C("The description couldn't be read: it is left as it is."));
 	if (false == state.error.empty())
-		ImGui::TextColored(kWarning, "%s", state.error.c_str());
+		ImGui::TextColored(ui_style::Ink(kWarning), "%s", state.error.c_str());
 	ImGui::Spacing();
 	// with no file changed the description can still be kept, without a version
 	if (auto const notes_changed{state.notes_read.has_value() && state.notes != *state.notes_read}; nothing && notes_changed)
@@ -604,9 +662,9 @@ void editor_mode::render_save_version_confirm()
 	ImGui::BeginChild("##versionpreview", ImVec2(600.0f, ImGui::GetTextLineHeightWithSpacing() * 8.0f), true);
 	ImGui::TextWrapped("%s", state.text.c_str());
 	ImGui::EndChild();
-	ImGui::TextColored(kWarning, "%s", STR_C("The version stays in the changelog: it can't be changed nor removed afterwards."));
+	ImGui::TextColored(ui_style::Ink(kWarning), "%s", STR_C("The version stays in the changelog: it can't be changed nor removed afterwards."));
 	if (false == state.error.empty())
-		ImGui::TextColored(kWarning, "%s", state.error.c_str());
+		ImGui::TextColored(ui_style::Ink(kWarning), "%s", state.error.c_str());
 	ImGui::Spacing();
 	auto const pressed{right_buttons({{STR_C("Back to editing"), true}, {STR_C("Save version"), true}})};
 	if (pressed == 1 && save_version())
@@ -637,14 +695,17 @@ void editor_mode::open_scenery_scan()
 		{
 			name = entry->path().filename().string();
 		}
-		catch (std::exception const &)
+		catch (std::system_error const &)
 		{
+			// the name can't be put in the characters of the system
 			continue;
 		}
 		std::error_code status;
 		if (entry->is_regular_file(status) && name.size() > 4 && lower(name.substr(name.size() - 4)) == ".scn" && name.front() != '$')
 			m_openscenery_list.emplace_back(name);
 	}
+	// those in the binary format alone, with no text file
+	std::ranges::move(world_source::StoredOnlyScenarios(Global.asCurrentSceneryPath, [](std::string const &path) { return FileOnDiskQuiet(path); }), std::back_inserter(m_openscenery_list));
 	std::ranges::sort(m_openscenery_list, [](std::string const &A, std::string const &B) { return lower(A) < lower(B); });
 }
 
@@ -681,6 +742,13 @@ void editor_mode::open_scenery_chosen()
 		ui()->set_status(STR_C("The editor couldn't be started again"), true);
 }
 
+void editor_mode::ask_open_scenery()
+{
+	m_openscenery_asked = true;
+	// no search left from the last time: the scenery chosen as the window opens is among those listed
+	m_openscenery_search.fill('\0');
+}
+
 void editor_mode::render_open_scenery_popup()
 {
 	if (m_openscenery_asked)
@@ -705,14 +773,24 @@ void editor_mode::render_open_scenery_popup()
 	ImGui::SetNextItemWidth(300.0f);
 	if (ImGui::IsWindowAppearing())
 		ImGui::SetKeyboardFocusHere();
-	ImGui::InputTextWithHint("##opensearch", STR_C("search"), m_openscenery_search, sizeof(m_openscenery_search));
+	// the scenery chosen is one of those shown: with the one chosen left out, the first found takes its place, and Enter opens it
+	if (ImGui::InputTextWithHint("##opensearch", STR_C("search"), m_openscenery_search.data(), m_openscenery_search.size()))
+	{
+		auto const found = [search = lower(m_openscenery_search.data())](std::string const &Name) { return lower(Name).find(search) != std::string::npos; };
+		if (false == found(m_openscenery_choice))
+		{
+			auto const first{std::ranges::find_if(m_openscenery_list, found)};
+			m_openscenery_choice = first != m_openscenery_list.end() ? *first : std::string{};
+			m_openscenery.error.clear();
+		}
+	}
 	auto const footer{ImGui::GetFrameHeightWithSpacing() + (m_openscenery.error.empty() ? 0.0f : ImGui::GetTextLineHeightWithSpacing()) + ImGui::GetStyle().ItemSpacing.y};
 	auto const height{std::max(ImGui::GetTextLineHeightWithSpacing() * 6.0f, ImGui::GetContentRegionAvail().y - footer)};
-	render_open_scenery_list(lower(m_openscenery_search), height);
+	render_open_scenery_list(lower(m_openscenery_search.data()), height);
 	ImGui::SameLine();
 	render_open_scenery_details(height);
 	if (false == m_openscenery.error.empty())
-		ImGui::TextColored(kWarning, "%s", m_openscenery.error.c_str());
+		ImGui::TextColored(ui_style::Ink(kWarning), "%s", m_openscenery.error.c_str());
 	render_open_scenery_buttons();
 	render_open_scenery_unsaved();
 	render_open_scenery_restore();
@@ -724,7 +802,7 @@ void editor_mode::render_open_scenery_popup()
 	ImGui::EndPopup();
 }
 
-void editor_mode::render_open_scenery_list(std::string const &Search, float const Height)
+void editor_mode::render_open_scenery_list(std::string_view const Search, float const Height)
 {
 	ImGui::BeginChild("##openlist", ImVec2(300.0f, Height), true);
 	for (auto const &name : m_openscenery_list)
@@ -807,7 +885,7 @@ void editor_mode::render_open_scenery_buttons()
 	if (ImGui::Button(STR_C("Delete...")))
 	{
 		m_openscenery.doomed.clear();
-		for (auto const &file : scenery_journal::OwnedFiles(scenario_path(m_openscenery_choice)))
+		for (auto const &file : owned_files(m_openscenery_choice))
 			m_openscenery.doomed.emplace_back(file.filename().string());
 		ImGui::OpenPopup(kDeletePopup);
 	}
@@ -854,7 +932,7 @@ void editor_mode::render_open_scenery_restore()
 	ImGui::PushTextWrapPos(ImGui::GetFontSize() * 34.0f);
 	ImGui::TextDisabled("%s", STR_C("The files of the scenery go back to how this version left them, and the editor starts again with it. What they hold now becomes a version first, so this can be taken back the same way."));
 	if (unsaved())
-		ImGui::TextColored(kWarning, "%s", say("The changes of {} that aren't saved are lost.", current_scenery()).c_str());
+		ImGui::TextColored(ui_style::Ink(kWarning), "%s", say("The changes of {} that aren't saved are lost.", current_scenery()).c_str());
 	ImGui::PopTextWrapPos();
 	ImGui::Spacing();
 	auto const pressed{right_buttons({{STR_C("Cancel"), true}, {STR_C("Open this version"), true}})};
@@ -898,7 +976,7 @@ void editor_mode::render_open_scenery_delete()
 	if (pressed == 1)
 	{
 		std::string error;
-		if (move_to_bin(scenery_journal::OwnedFiles(scenario_path(m_openscenery_choice)), error))
+		if (move_to_bin(owned_files(m_openscenery_choice), error))
 		{
 			WriteLog("Editor: scenery " + m_openscenery_choice + " moved to the recycle bin");
 			ui()->set_status(say("{} moved to the recycle bin", m_openscenery_choice));
@@ -920,9 +998,9 @@ namespace
 {
 
 // a name of the game, in the code page of the system, as UTF-8 text, with '/'
-std::string utf8(std::string const &name)
+std::string utf8(fs::path const &name)
 {
-	auto const text{fs::path{name}.generic_u8string()};
+	auto const text{name.generic_u8string()};
 	return {text.begin(), text.end()};
 }
 
@@ -1152,7 +1230,7 @@ void editor_mode::renderRepositoryChanges()
 	if (ImGui::SmallButton(STR_C("None")))
 		std::ranges::for_each(state.changes, [](RepositoryChange &entry) { entry.chosen = false; });
 	if (std::ranges::any_of(state.changes, [](RepositoryChange const &entry) { return entry.change.kind == scenery_vcs::ChangeKind::conflicted; }))
-		ImGui::TextColored(kWarning, "%s", STR_C("A file in conflict can't be committed: resolve it outside the editor first."));
+		ImGui::TextColored(ui_style::Ink(kWarning), "%s", STR_C("A file in conflict can't be committed: resolve it outside the editor first."));
 }
 
 void editor_mode::renderRepositoryContent()
@@ -1163,7 +1241,7 @@ void editor_mode::renderRepositoryContent()
 		ImGui::TextDisabled("%s", STR_C("Reading the repository..."));
 	else if (false == state.repository.has_value())
 	{
-		ImGui::TextColored(kWarning, "%s", state.error.empty() ? STR_C("The game folder isn't in a git repository nor in a working copy of svn.") : state.error.c_str());
+		ImGui::TextColored(ui_style::Ink(kWarning), "%s", state.error.empty() ? STR_C("The game folder isn't in a git repository nor in a working copy of svn.") : state.error.c_str());
 		ImGui::TextDisabled("%s", STR_C("Make the game folder a git repository (git init) or a working copy of svn, then open this window again."));
 	}
 	else
@@ -1179,11 +1257,11 @@ void editor_mode::renderRepositoryContent()
 		ImGui::TextUnformatted(STR_C("Message of the commit"));
 		input_multiline("##repositorymessage", state.message, ImVec2(660.0f, ImGui::GetTextLineHeight() * 6.0f));
 		if (false == state.changes.empty() && blank(state.message.c_str()))
-			ImGui::TextColored(kWarning, "%s", STR_C("Write what changed: a commit needs it."));
+			ImGui::TextColored(ui_style::Ink(kWarning), "%s", STR_C("Write what changed: a commit needs it."));
 		if (state.unpushed.value_or(0) > 0)
 			ImGui::TextDisabled("%s", say("Commits not pushed: {}", *state.unpushed).c_str());
 		if (state.repository.has_value() && false == state.error.empty())
-			ImGui::TextColored(kWarning, "%s", state.error.c_str());
+			ImGui::TextColored(ui_style::Ink(kWarning), "%s", state.error.c_str());
 	}
 	if (state.repository.has_value() && false == repositoryOwn())
 		ImGui::TextDisabled("%s", STR_C("The repository holds more than the game folder: pull and push it outside the editor."));
@@ -1212,13 +1290,13 @@ void editor_mode::renderRepositoryReload()
 	// opened again, the scenery would be read with the markers of the conflict in its file
 	if (std::ranges::any_of(state.changes, [](RepositoryChange const &entry) { return entry.change.kind == scenery_vcs::ChangeKind::conflicted; }))
 	{
-		ImGui::TextColored(kWarning, "%s", STR_C("A file of the scenery is in conflict after the pull: resolve it outside the editor, then open the scenery again."));
+		ImGui::TextColored(ui_style::Ink(kWarning), "%s", STR_C("A file of the scenery is in conflict after the pull: resolve it outside the editor, then open the scenery again."));
 		return;
 	}
-	ImGui::TextColored(kWarning, "%s", say("A pull changed {} files of the scenery: open it again to go on editing. Until then it isn't saved.", state.updated.size()).c_str());
+	ImGui::TextColored(ui_style::Ink(kWarning), "%s", say("A pull changed {} files of the scenery: open it again to go on editing. Until then it isn't saved.", state.updated.size()).c_str());
 	auto const dropping{unsaved()};
 	if (dropping)
-		ImGui::TextColored(kWarning, "%s", STR_C("What was changed since the pull isn't saved, and opening the scenery again drops it."));
+		ImGui::TextColored(ui_style::Ink(kWarning), "%s", STR_C("What was changed since the pull isn't saved, and opening the scenery again drops it."));
 	if (ImGui::Button(dropping ? STR_C("Drop the changes and open the scenery again") : STR_C("Open the scenery again")) && false == restart_editor(current_scenery()))
 		state.error = STR("The scenery couldn't be opened again. See the status line.");
 }

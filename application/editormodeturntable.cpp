@@ -18,10 +18,13 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorIncludeInfo.hpp"
 #include "model/AnimModel.h"
 #include "scene/scene.h"
+#include "scene/layerstore.h"
 #include "scene/scenelayers.h"
 #include "simulation/simulation.h"
+#include "world/Event.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
+#include "utilities/parser.h"
 #include "utilities/translation.h"
 #include "utilities/utilities.h"
 #include "world/Track.h"
@@ -37,7 +40,53 @@ http://mozilla.org/MPL/2.0/.
 #include <regex>
 #include <sstream>
 #include <string_view>
+#include <array>
 #include <format>
+
+namespace
+{
+
+// the content of a file of the scenery, of either format; none if it isn't there
+std::optional<std::string> file_content(std::string const &Path)
+{
+	if (std::ifstream input{Path, std::ios_base::binary}; input.is_open())
+		return std::string{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
+	std::string text;
+	if (cParser::ReadStored(Path, text))
+		return text;
+	return std::nullopt;
+}
+
+} // namespace
+
+bool made_file_there(std::string const &File)
+{
+	return file_content(Global.asCurrentSceneryPath + File).has_value();
+}
+
+void write_made_file(std::string const &File, std::string const &Content)
+{
+	auto const path{Global.asCurrentSceneryPath + File};
+	if (file_content(path) == Content)
+		return;
+	if (auto *store{scene::Layers.Store()}; store != nullptr && false == store->Beside(File).empty())
+	{
+		if (auto const failure{store->WriteBeside(File, Content)}; false == failure.empty())
+			ErrorLog("Editor: " + File + " can't be written: " + failure);
+		return;
+	}
+	std::ofstream output{path, std::ios_base::binary | std::ios_base::trunc};
+	output << Content;
+}
+
+std::string first_line_of(std::string const &Path)
+{
+	auto const content{file_content(Path).value_or(std::string{})};
+	auto first{content.substr(0, content.find('\n'))};
+	if (first.ends_with('\r'))
+		first.pop_back();
+	return first;
+}
 
 namespace
 {
@@ -133,7 +182,7 @@ void addRimEnds(std::vector<rim_end> &result, TTrack const *Table, TTrack *other
 std::vector<rim_end> rim_ends(TTrack const *Table, glm::dvec3 const &Centre, double const Rim)
 {
 	std::vector<rim_end> result;
-	for (auto *section : simulation::Region->sections(Centre, static_cast<float>(Rim + 10.0)))
+	for (auto const *section : simulation::Region->sections(Centre, static_cast<float>(Rim + 10.0)))
 		for (auto const &cell : section->m_cells)
 			for (auto *other : cell.m_directories.paths)
 			{
@@ -190,12 +239,7 @@ char const *const kControlsHeader{"// made by the scenery editor on each save: T
 // true if the file is one of the turntable controls the editor writes
 bool controls_file(std::string const &Path)
 {
-	std::ifstream input{Path, std::ios_base::binary};
-	std::string first;
-	std::getline(input, first);
-	if (false == first.empty() && first.back() == '\r')
-		first.pop_back();
-	return first == kControlsHeader;
+	return first_line_of(Path) == kControlsHeader;
 }
 
 template <typename Tool>
@@ -288,7 +332,7 @@ bool editor_mode::scan_turntables(bool const Wait)
 std::string editor_mode::turntable_name_for_new() const
 {
 	if (m_turntable.name[0] != '\0')
-		return ToLower(m_turntable.name);
+		return ToLower(m_turntable.name.data());
 	for (int i = 1;; ++i)
 	{
 		auto const name{std::format("obr{}", i)};
@@ -439,8 +483,7 @@ bool rim_search::better(rim_way const &Candidate) const
 {
 	if (false == best.has_value())
 		return true;
-	auto const straight = [](rim_way const &Way) { return Way.radius == 0.0; };
-	if (straight(Candidate) != straight(*best))
+	if (auto const straight = [](rim_way const &Way) { return Way.radius == 0.0; }; straight(Candidate) != straight(*best))
 		return straight(Candidate);
 	return Candidate.radius > best->radius + 1e-6;
 }
@@ -614,7 +657,7 @@ void editor_mode::turntable_find_fits()
 		return;
 	auto const centre{turntable_centre()};
 	auto const rim{tool.length * 0.5};
-	for (auto const &end : editor_track::free_ends(nullptr, 1, centre, rim + tool.reach, {tool.table}))
+	for (auto const &end : editor_track::free_ends(nullptr, 1, centre, rim + tool.reach, std::array<TTrack const *, 1>{tool.table}))
 	{
 		if (std::abs(plan_distance(end.position, centre) - rim) <= kRimTolerance)
 			continue;
@@ -721,6 +764,8 @@ void editor_mode::turntable_store_exits()
 		trim_history();
 		m_history.push_back(std::move(snap));
 		g_redo.clear();
+		// taken back together with the track it was changed for
+		join_last_steps();
 	}
 	turntable_read(tool.table);
 }
@@ -753,8 +798,11 @@ void editor_mode::turntable_place(glm::dvec3 const &Centre, double const Yaw)
 	item.yaw = Yaw;
 	item.described = true;
 	item.track = table->name();
+	// the pit taken back together with the track of the bridge
 	if (std::string error; place_templates({item}, error) == 0)
 		tool.error = error;
+	else
+		join_last_steps();
 	tool.name[0] = '\0';
 	m_node = table;
 	m_track_point = {};
@@ -968,7 +1016,7 @@ void list_positions(std::vector<double> const &Exits, double const Yaw, std::vec
 		ImGui::Text("%2d  %7.2f°", static_cast<int>(i + 1), Exits[i]);
 		ImGui::SameLine();
 		if (front || back)
-			ImGui::TextColored(ImVec4(0.5f, 0.9f, 0.5f, 1.f), "%s%s%s", front ? STR_C("track") : "", front && back ? " + " : "", back ? STR_C("track on the other end") : "");
+			ImGui::TextColored(ui_style::Ink(ImVec4(0.5f, 0.9f, 0.5f, 1.f)), "%s%s%s", front ? STR_C("track") : "", front && back ? " + " : "", back ? STR_C("track on the other end") : "");
 		else
 			ImGui::TextDisabled("%s", STR_C("no track"));
 	}
@@ -1016,8 +1064,7 @@ void editor_mode::render_turntable_fit(int const Index)
 	else
 		ImGui::TextDisabled("  -  ");
 	ImGui::SameLine();
-	auto const name{name_of(*fit.end.track)};
-	if (ImGui::Selectable(name.c_str(), false, ImGuiSelectableFlags_None, ImVec2(ImGui::CalcTextSize(name.c_str()).x, 0.f)))
+	if (auto const name{name_of(*fit.end.track)}; ImGui::Selectable(name.c_str(), false, ImGuiSelectableFlags_None, ImVec2(ImGui::CalcTextSize(name.c_str()).x, 0.f)))
 		focus_track(*fit.end.track, fit.end.point.path, fit.end.position);
 	if (ImGui::IsItemHovered())
 	{
@@ -1026,7 +1073,7 @@ void editor_mode::render_turntable_fit(int const Index)
 	}
 	ImGui::SameLine();
 	if (false == fit.issue.empty())
-		ImGui::TextColored(kWarnColour, "%s", fit.issue.c_str());
+		ImGui::TextColored(ui_style::Ink(kWarnColour), "%s", fit.issue.c_str());
 	else if (fit.radius > 0.0)
 		ImGui::TextDisabled(STR_C("%.1f deg, curve R %.0f m, %.1f m"), circular(fit.heading - tool.table_yaw), fit.radius, fit.length);
 	else
@@ -1081,10 +1128,13 @@ void editor_mode::render_turntable_selected(TTrack &Table)
 	{
 		auto const &kind{tool.templates[tool.kind]};
 		ImGui::TextDisabled("%s", kind.name.c_str());
-		ImGui::TextDisabled(kind.angles > 0 ? STR_C("(positions set by the tracks around, up to %d)") : STR_C("(%d positions fixed by the template)"), kind.angles > 0 ? kind.positions : static_cast<int>(kind.fixed.size()));
+		if (kind.angles > 0)
+			ImGui::TextDisabled(STR_C("(positions set by the tracks around, up to %d)"), kind.positions);
+		else
+			ImGui::TextDisabled(STR_C("(%d positions fixed by the template)"), static_cast<int>(kind.fixed.size()));
 	}
 	else
-		ImGui::TextColored(kWarnColour, "%s", STR_C("No turntable template takes this path as its track: the positions aren't known"));
+		ImGui::TextColored(ui_style::Ink(kWarnColour), "%s", STR_C("No turntable template takes this path as its track: the positions aren't known"));
 	render_track_name(Table);
 
 	auto const centre{turntable_centre()};
@@ -1105,7 +1155,6 @@ void editor_mode::render_turntable_selected(TTrack &Table)
 		ImGui::TreePop();
 	}
 	ImGui::PopID();
-	gesture_rows({{"LMB around the turntable", "a track out of it, as long as the cursor is far"}, {"LMB on a free end near it", "that track is led to the rim, straight or with a curve"}});
 	if (ImGui::Button(STR_C("Find the free ends around"), ImVec2(-FLT_MIN, 0.f)))
 		turntable_find_fits();
 	item_tooltip("Lists the free ends of the tracks within the reach of the rim, with how each would be led to the turntable");
@@ -1119,7 +1168,7 @@ void editor_mode::render_turntable_templates()
 	if (tool.templates.empty() && EditorIncludes.searching())
 		ImGui::TextDisabled("%s", STR_C("Looking for the templates..."));
 	else if (tool.templates.empty())
-		ImGui::TextColored(kWarnColour, "%s", STR_C("No turntables: no template is described with category: turntable and its turntable: {length}"));
+		ImGui::TextColored(ui_style::Ink(kWarnColour), "%s", STR_C("No turntables: no template is described with category: turntable and its turntable: {length}"));
 	for (int i = 0; i < static_cast<int>(tool.templates.size()); ++i)
 	{
 		auto const &kind{tool.templates[i]};
@@ -1128,7 +1177,7 @@ void editor_mode::render_turntable_templates()
 		                                   : format(STR_C("%.0f m, %d fixed positions"), kind.length, static_cast<int>(kind.fixed.size()))};
 		auto const line{ImGui::GetTextLineHeight()};
 		auto const at{ImGui::GetCursorScreenPos()};
-		if (ImGui::Selectable(("##turntable" + std::to_string(i)).c_str(), tool.chosen == i, ImGuiSelectableFlags_None, ImVec2(0.0f, line * 2.0f + 2.0f)))
+		if (ImGui::Selectable(std::format("##turntable{}", i).c_str(), tool.chosen == i, ImGuiSelectableFlags_None, ImVec2(0.0f, line * 2.0f + 2.0f)))
 			tool.chosen = i;
 		auto *list{ImGui::GetWindowDrawList()};
 		list->AddText(ImVec2(at.x + 4.0f, at.y), ImGui::GetColorU32(ImGuiCol_Text), kind.name.c_str());
@@ -1143,7 +1192,7 @@ void editor_mode::render_turntable_new(TTrack const *Selected)
 {
 	auto &tool{m_turntable};
 	if (Selected != nullptr && Selected->eType == tt_Table)
-		ImGui::TextColored(kWarnColour, "%s", STR_C("This turntable can't be read"));
+		ImGui::TextColored(ui_style::Ink(kWarnColour), "%s", STR_C("This turntable can't be read"));
 	ImGui::TextUnformatted(STR_C("New turntable"));
 	render_turntable_templates();
 	if (begin_fields("##turntablenamefields", 0.3f))
@@ -1151,13 +1200,12 @@ void editor_mode::render_turntable_new(TTrack const *Selected)
 		field_row("Name##turntablename");
 		// the name of the bridge track: plain ASCII as every name the editor gives (editor_track::name_valid)
 		bool dropped{false};
-		ImGui::InputTextWithHint("##turntablename", turntable_name_for_new().c_str(), tool.name, sizeof(tool.name), ImGuiInputTextFlags_CharsNoBlank | ImGuiInputTextFlags_CallbackCharFilter, ascii_only_filter, &dropped);
+		ImGui::InputTextWithHint("##turntablename", turntable_name_for_new().c_str(), tool.name.data(), tool.name.size(), ImGuiInputTextFlags_CharsNoBlank | ImGuiInputTextFlags_CallbackCharFilter, ascii_only_filter, &dropped);
 		item_tooltip("Name of the bridge track of the new turntable, ASCII only; empty: the next free obr1, obr2...");
 		if (dropped)
 			tool.status = refused(STR("The name can hold ASCII only: no Polish letters or other characters outside of it"));
 		ImGui::EndTable();
 	}
-	gesture_rows({{"Drag", "from where the centre goes, turning the bridge"}, {"LMB on a free end", "the turntable lines up with it, at its end"}, {"Shift+LMB", "no lining up"}});
 }
 
 void editor_mode::render_turntable_ui()
@@ -1172,7 +1220,7 @@ void editor_mode::render_turntable_ui()
 	else
 		render_turntable_new(selected);
 	if (false == tool.error.empty())
-		ImGui::TextColored(ImVec4(1.f, 0.45f, 0.35f, 1.f), "%s", tool.error.c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.f, 0.45f, 0.35f, 1.f)), "%s", tool.error.c_str());
 	else if (false == tool.status.empty())
 		ImGui::TextWrapped("%s", tool.status.c_str());
 }
@@ -1220,7 +1268,7 @@ void editor_mode::turntable_overlay::line_up(editor_track::snap_target const &En
 void editor_mode::turntable_overlay::draw_others() const
 {
 	auto const camera{glm::dvec3{Global.pCamera.Pos}};
-	for (auto *track : simulation::Paths.sequence())
+	for (auto const *track : simulation::Paths.sequence())
 	{
 		if (track == nullptr || track->eType != tt_Table || track->m_editorremoved || track->m_paths.empty() || track == tool.table)
 			continue;
@@ -1454,21 +1502,6 @@ void write_controls(std::ostringstream &Text, TTrack const &Table, std::vector<i
 	Text << "node -1 0 " << name << "_key eventlauncher " << at << ' ' << format("%.1f", reach) << " t 0 " << name << "_next " << name << "_prev end\r\n";
 }
 
-// writes the file unless it holds the content already
-void store_controls(std::string const &Path, std::string const &Content)
-{
-	std::string current;
-	{
-		std::ifstream input{Path, std::ios_base::binary};
-		current.assign(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
-	}
-	if (current != Content)
-	{
-		std::ofstream output{Path, std::ios_base::binary | std::ios_base::trunc};
-		output << Content;
-	}
-}
-
 // the controls written for this scenery under another name, the file it was copied from, give way to these: with both
 // included each turntable would have its events twice. their files stay on the disk, for the scenery they were made for
 void drop_other_controls(std::string const &File)
@@ -1553,12 +1586,9 @@ bool editor_mode::turntable_controls(std::vector<std::string> &Rootstatements)
 		++tables;
 		write_controls(text, *table, positions, centres);
 	}
-	auto const path{Global.asCurrentSceneryPath + file};
-	std::error_code error;
-	auto const exists{std::filesystem::exists(path, error)};
-	if (tables == 0 && false == exists)
+	if (tables == 0 && false == made_file_there(file))
 		return false;
-	store_controls(path, std::string{kControlsHeader} + "\r\n" + text.str());
+	write_made_file(file, std::string{kControlsHeader} + "\r\n" + text.str());
 	drop_other_controls(file);
 	if (m_turntable_included || controls_included(file))
 		return false;

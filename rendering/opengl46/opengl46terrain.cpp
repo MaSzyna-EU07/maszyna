@@ -11,7 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/opengl46/opengl46terrain.h"
 
 #include "rendering/opengl46/opengl46geometrybank.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "utilities/Logs.h"
 
 #include <array>
@@ -117,16 +117,13 @@ void opengl46_terrain_materials::gpu_blank(slot const &Slot)
 		::glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
 		::glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 		std::uint8_t const none{0};
-		::glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
 		::glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, 1, 1, 0, GL_RED, GL_UNSIGNED_BYTE, &none);
-		::glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
 	}
 }
 
 void opengl46_terrain_materials::gpu_weights(texture_handle const Texture, int const Side, std::uint8_t const *Texels)
 {
 	bind_for_upload(m_gltextures.texture(Texture));
-	::glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
 	::glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, Side, Side, 0, GL_RGBA, GL_UNSIGNED_BYTE, Texels);
 	::glGenerateMipmap(GL_TEXTURE_2D);
 }
@@ -140,9 +137,11 @@ void opengl46_terrain_materials::gpu_table(texture_handle const Texture, float c
 void opengl46_terrain_materials::gpu_holes(texture_handle const Texture, int const Side, std::uint8_t const *Samples)
 {
 	bind_for_upload(m_gltextures.texture(Texture));
+	GLint alignment{0};
+	::glGetIntegerv(GL_UNPACK_ALIGNMENT, &alignment);
 	::glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
 	::glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, Side, Side, 0, GL_RED, GL_UNSIGNED_BYTE, Samples);
-	::glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+	::glPixelStorei(GL_UNPACK_ALIGNMENT, alignment);
 }
 
 void opengl46_terrain_materials::gpu_changed()

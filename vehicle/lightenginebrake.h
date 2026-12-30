@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include "physics/vehicletypes.h"
 #include "vehicle/brakecharge.h"
 
 // the AI brakes a light engine with the independent brake of the vehicle it drives from (TController::IncBrake()), and a
@@ -58,6 +59,21 @@ constexpr bool TrainBrakeActs(Distributor const &Valve, double const Working)
 constexpr bool IndependentBrake(bool const Blended, bool const Trainbrakeacts)
 {
 	return Blended || false == Trainbrakeacts;
+}
+
+// whether the independent brake of a vehicle brakes it at all: a hydraulic one does by itself, any other through its
+// valve (LocBrakeHandle of the .fiz). without the valve its handle moves and nothing more comes of it
+constexpr bool IndependentBrakeActs(TLocalBrake const Kind, TBrakeHandle const Valve)
+{
+	return Kind == TLocalBrake::HydraulicBrake || Valve != TBrakeHandle::NoHandle;
+}
+
+// whether the AI brakes with the independent brake of the vehicle it drives from instead of the train brake: as a light
+// engine (Lightengine), unless the pneumatic brake is asked for (Pneumaticforced), with an independent brake which acts
+// (Acts) or the braking part of a controller of induction motors (Inductioncontroller), which is no brake of its own
+constexpr bool TakesIndependentBrake(bool const Lightengine, bool const Pneumaticforced, bool const Inductioncontroller, bool const Acts)
+{
+	return Lightengine && false == Pneumaticforced && (Inductioncontroller || Acts);
 }
 
 } // namespace light_engine_brake

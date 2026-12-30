@@ -19,7 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14commands.h"
 #include "rendering/common/walksync.h"
 #include "model/Model3d.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "utilities/Logs.h"
 
 #include <algorithm>
@@ -52,6 +52,22 @@ bool vulkan14_renderer::walks_wanted() const
 	return (m_main == nullptr) && Global.gfx_vulkan_parallelpasses && m_context && m_context->walks.running() && (m_current_viewport != nullptr) && m_current_viewport->main && (m_commands != nullptr);
 }
 
+// a walker isn't given a pass in every frame, so what it keeps is looked through by the time since it was last
+void vulkan14_renderer::expireWalkerRecords()
+{
+	constexpr unsigned int kept{256}; // frames, as in Expire_Indirect_Records()
+	if (m_framestamp - recordsExpired <= kept)
+	{
+		return;
+	}
+	recordsExpired = m_framestamp;
+	auto const expired = [now = m_framestamp](auto const &Item) { return now - Item.second.frame > kept; };
+	std::erase_if(m_sleeperrecords, expired);
+	std::erase_if(m_modelrecords, expired);
+	std::erase_if(m_cascaderecords, expired);
+	std::erase_if(m_walkrecords, expired);
+}
+
 void vulkan14_renderer::take_state(vulkan14_renderer const &Main)
 {
 	// the frame: its viewports, the passes set up for it, the light, the blocks of the scene and of the lights uploaded so far
@@ -69,7 +85,7 @@ void vulkan14_renderer::take_state(vulkan14_renderer const &Main)
 	m_lightheaders = Main.m_lightheaders;
 	m_cabambient = Main.m_cabambient;
 	m_envmap_bound = Main.m_envmap_bound;
-	m_headlightconfig = Main.m_headlightconfig;
+	headlightConfig = Main.headlightConfig;
 	m_raytracingon = Main.m_raytracingon;
 	m_rtfoliage = Main.m_rtfoliage;
 	m_rtgather = false;
@@ -88,6 +104,7 @@ void vulkan14_renderer::take_state(vulkan14_renderer const &Main)
 	// the walk
 	model_ubs = Main.model_ubs;
 	m_framestamp = Main.m_framestamp;
+	expireWalkerRecords();
 	m_instancerecordsversion = Main.m_instancerecordsversion;
 	m_fogrange = Main.m_fogrange;
 	m_billboardgeometry = Main.m_billboardgeometry;
@@ -100,6 +117,7 @@ void vulkan14_renderer::take_state(vulkan14_renderer const &Main)
 	m_cubescenery = false;
 	m_cubeskipinstance = nullptr;
 	m_shadowskipvehicle = nullptr;
+	shadowVehiclesApart = nullptr;
 	m_renderme.clear();
 	// the state of the thread of the main renderer, taken by the thread of the walker when it begins
 	m_forkmatrices = OpenGLMatrices;
@@ -178,7 +196,7 @@ void vulkan14_renderer::fork_walk(std::function<void(vulkan14_renderer &)> Job, 
 }
 
 // the pass of a walker on its thread, with the state of the thread of the main renderer at the moment it handed the pass over
-void vulkan14_renderer::walk_forked(std::function<void(vulkan14_renderer &)> const &Job, vk14::command_stream &Stream)
+void vulkan14_renderer::walk_forked(function_ref<void(vulkan14_renderer &)> const Job, vk14::command_stream &Stream)
 {
 	adopt_fork_state();
 	try
@@ -343,6 +361,23 @@ void vulkan14_renderer::take_helper_state(vulkan14_renderer const &Walk)
 	draw.used_textures.clear();
 }
 
+void vulkan14_renderer::runHelper(std::size_t const Task, function_ref<void(gfx::scene_walk &Helper, std::size_t Task)> const Work, std::mutex &Mutex, std::exception_ptr &Failure)
+{
+	// covered by the hold of the walk waiting for it
+	gfx::walk_sync::borrowed_scope scope;
+	auto &helper{*m_helpers[Task]};
+	helper.adopt_fork_state();
+	try
+	{
+		Work(helper, Task);
+	}
+	catch (...)
+	{
+		std::scoped_lock lock(Mutex);
+		Failure = std::current_exception();
+	}
+}
+
 void vulkan14_renderer::walk_groups_run(std::size_t const Tasks, std::function<void(gfx::scene_walk &Helper, std::size_t const Task)> const &Work)
 {
 	auto &ctx{*m_context};
@@ -370,21 +405,7 @@ void vulkan14_renderer::walk_groups_run(std::size_t const Tasks, std::function<v
 	{
 		ctx.models.add(
 		    [this, &mutex, &finished, &left, &failure, &Work, task]() {
-			    {
-				    // covered by the hold of the walk waiting for it
-				    gfx::walk_sync::borrowed_scope scope;
-				    auto &helper{*m_helpers[task]};
-				    helper.adopt_fork_state();
-				    try
-				    {
-					    Work(helper, task);
-				    }
-				    catch (...)
-				    {
-					    std::scoped_lock lock(mutex);
-					    failure = std::current_exception();
-				    }
-			    }
+			    runHelper(task, Work, mutex, failure);
 			    std::scoped_lock lock(mutex);
 			    if (--left == 0)
 			    {

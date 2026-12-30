@@ -184,6 +184,33 @@ TEST_CASE("events edited, added and deleted are saved into their runs, and the g
 	CHECK(set->check.names == std::vector<std::string>{"cell_a"});
 }
 
+TEST_CASE("a new event which names a model of the surroundings goes into the logic, which is read at the start") {
+	EventsScratch folder{"surroundings"};
+	world_source::package package;
+	package.file = "scenery/sample/map.scm";
+	package.stands_for = "include sample/map.scm end\n";
+	package.runs.emplace_back(region, "node -1 0 cell_a memcell 10 0 20 text 1 2 none endmemcell\n", false, "scenery/sample/map.scm");
+	package.runs.emplace_back(region, "node 500 0 lamp_a model 10 0 20 0 lamp.t3d none endmodel\n", true, "scenery/sample/map.scm");
+	package.files = {"scenery/sample/map.scm"};
+	package.stamps = {{100, 0x1d000000, 0x1111}};
+	package.binary = true;
+	auto const path{folder.path / "map.0a0b0c0d.eu07"};
+	REQUIRE(world_source::write(path.string(), package).empty());
+
+	package_tool::Document document;
+	REQUIRE(document.Open(path / "package.eu07") == "");
+	std::vector<std::string> warnings;
+	std::size_t added{0};
+	REQUIRE(document.AddEvent("event ev_lamp lights 0 lamp_a 1 endevent", warnings, added) == "");
+	CHECK(warnings.empty());
+	CHECK(document.Events().Events()[added].source == 0);
+	REQUIRE(document.Save() == "");
+	world_source::package read;
+	REQUIRE(world_source::ReadPackage(path.string(), read).empty());
+	CHECK(read.runs[0].text.find("ev_lamp") != std::string::npos);
+	CHECK(read.runs[1].text.find("ev_lamp") == std::string::npos);
+}
+
 TEST_CASE("the statements the game would hang on or read past are refused") {
 	// a word too many or mistyped after the values of an updatevalues: the game skips it now, and says so, where it never ended before
 	CHECK(package_tool::CheckEvent("event e updatevalues 0 cell_a text 1 2 3 endevent").refusal.find("unknown word \"3\"") != std::string::npos);
@@ -359,4 +386,29 @@ TEST_CASE("the command line lists the events of a package, those of a filter onl
 	CHECK(package_tool::RunCommand({"events", (path / "package.eu07").string()}, {}, out, errors) == 0);
 	CHECK(std::ranges::count(out.str(), '\n') == 4);
 	CHECK(package_tool::RunCommand({"events"}, {}, out, errors) == 2);
+}
+
+TEST_CASE("a word is looked for in every part of a package") {
+	EventsScratch folder{"everywhere"};
+	auto const path{writePackage(folder.path)};
+	package_tool::Window window;
+	window.Open(path / "package.eu07");
+	window.ShowContents();
+	window.Search("EV_COPY");
+	CHECK(window.SearchEverywhere());
+	window.Search("a word nobody wrote");
+	CHECK_FALSE(window.SearchEverywhere());
+}
+
+TEST_CASE("the names of the events and of what uses them are kept as written, beside the ones the parser compares") {
+	std::vector<package_tool::EventStatement> events;
+	std::vector<package_tool::NodeMention> nodes;
+	package_tool::ScanText("event Mac_WjazdB multiple 0 none endevent\nevent \"Two Words\" multiple 0 none endevent\nnode -1 0 Tor_1 track normal end\ninclude Tpl/A.inc Mac_WjazdB end\n", events, nodes);
+	REQUIRE(events.size() == 2);
+	CHECK(events[0].name == "mac_wjazdb");
+	CHECK(events[0].written == "Mac_WjazdB");
+	CHECK(events[1].written == "Two Words");
+	REQUIRE(nodes.size() == 2);
+	CHECK(nodes[0].written == "Tor_1");
+	CHECK(nodes[1].written == "Tpl/A.inc");
 }

@@ -13,7 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editorgestures.h"
 #include "application/editorcommandmenu.h"
 #include "editor/editorIcons.hpp"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/translation.h"
 #include "imgui/imgui.h"
 
@@ -117,7 +117,7 @@ void command_shortcut_rows(std::string_view const Wanted, float const Picture)
 	                                     section{file, STRN("File")},
 	                                     section{edit, STRN("Edit")},
 	                                     section{view, STRN("View")},
-	                                     section{map, STRN("Map")},
+	                                     section{map, STRN("Map and underlay")},
 	                                     section{windows, STRN("Windows")},
 	                                     section{general, STRN("General")},
 	                                     section{gizmo, STRN("Gizmo")},
@@ -126,7 +126,7 @@ void command_shortcut_rows(std::string_view const Wanted, float const Picture)
 	                                     section{roads_tools, STRN("Roads")},
 	                                     section{catenary_tools, STRN("Catenary")},
 	                                     section{power_tools, STRN("Power lines")},
-	                                     section{ride, STRN("Ride along the track")}};
+	                                     section{ride_tools, STRN("Ride along the track")}};
 	// the tables apart from those of the mouse, which have some of the same titles
 	ImGui::PushID("##commands");
 	for (auto const &part : sections)

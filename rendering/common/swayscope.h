@@ -11,6 +11,8 @@ http://mozilla.org/MPL/2.0/.
 
 #include "model/Model3d.h"
 
+#include <utility>
+
 namespace gfx
 {
 
@@ -20,9 +22,8 @@ namespace gfx
 class sway_scope
 {
   public:
-	sway_scope(float &Flag, TModel3d const *Model) : m_flag{Flag}, m_before{Flag}
+	sway_scope(float &Flag, TModel3d const *Model) : m_flag{Flag}, m_before{std::exchange(Flag, ((Model != nullptr) && Model->sways()) ? 1.f : 0.f)}
 	{
-		m_flag = ((Model != nullptr) && Model->sways()) ? 1.f : 0.f;
 	}
 	~sway_scope()
 	{

@@ -227,10 +227,10 @@ void forest_map::counts(std::size_t &Forest, std::size_t &Trees, std::size_t &No
 	}
 }
 
-bool forest_map::save(std::string const &Path) const
+bool forest_map::save(std::filesystem::path const &Path) const
 {
 	std::error_code error;
-	std::filesystem::create_directories(std::filesystem::path{Path}.parent_path(), error);
+	std::filesystem::create_directories(Path.parent_path(), error);
 	std::ostringstream out;
 	out << std::format("treegenx_forest {}\n", m_step);
 	// in the order of the cells, so the file doesn't change for nothing

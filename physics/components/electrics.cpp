@@ -12,10 +12,10 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "physics/vehicle.h"
 #include "physics/oerlikonest.h"
-#include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
 #include "utilities/parser.h"
+#include "utilities/utilities.h"
 #include "simulation/simulation.h"
 #include "vehicle/fieldshunting.h"
 #include <algorithm>
@@ -89,8 +89,7 @@ void physics::Vehicle::PantPressureSwitchTrip()
 	else
 	{
 		// specialized variant for EMU -- pwr system disables converter and heating,
-		// and prevents their activation until pressure switch is set again
-		// TODO: separate 'heating allowed' from actual heating flag, so we can disable it here without messing up heating toggle
+		// and prevents their activation until pressure switch is set again; for the heating the lock does both, see HeatingCheck()
 		ConverterSwitch(false, range_t::unit);
 	}
 }
@@ -102,7 +101,6 @@ void physics::Vehicle::UpdateBatteryVoltage(double dt)
 	{
 
 		// HACK: allow to draw power also from adjacent converter, applicable for EMUs
-		// TODO: expand power cables system to include low voltage power transfers
 		// HACK: emulate low voltage generator powered directly by the diesel engine
 		auto const converteractive{lowVoltage.Is110vAvailable() || (EngineType == DieselElectric && true == lineBreaker.IsClosed()) || (EngineType == DieselEngine && true == lineBreaker.IsClosed())};
 
@@ -111,7 +109,7 @@ void physics::Vehicle::UpdateBatteryVoltage(double dt)
 	}
 	else
 	{
-		// TODO: check and implement proper way to handle this for diesel engines
+		// GE#595: check and implement proper way to handle this for diesel engines
 		lowVoltage.KeepBatteryCharged();
 	}
 };
@@ -220,7 +218,7 @@ void physics::Vehicle::MainsCheck(double const Deltatime)
 
 	//    if( MainsInitTime == 0.0 ) { return; }
 
-	// TBD, TODO: move voltage calculation to separate method and use also in power coupler state calculation?
+	// TBD, GE#635: move voltage calculation to separate method and use also in power coupler state calculation?
 	auto localvoltage{0.0};
 	switch (EnginePowerSource.SourceType)
 	{
@@ -362,7 +360,7 @@ double physics::Vehicle::LocalPowerVoltage(Coupling const kind)
 		{
 			localvoltage = lowVoltage.config.nominalBatteryVoltage;
 		}
-		// TBD, TODO: reduce by current draw?
+		// TBD, GE#635: reduce by current draw?
 		PowerCircuits[1].first = localvoltage;
 		break;
 	}
@@ -373,7 +371,7 @@ double physics::Vehicle::LocalPowerVoltage(Coupling const kind)
 		{
 			localvoltage = lowVoltage.BatteryVoltage();
 		}
-		// TBD, TODO: reduce by current draw?
+		// TBD, GE#635: reduce by current draw?
 		PowerCircuits[0].first = localvoltage;
 		break;
 	}
@@ -543,19 +541,19 @@ void physics::Vehicle::HeatingCheck(double const /*Timestep*/)
 {
 
 	// update heating devices
-	// TBD, TODO: move this to a separate method?
+	// TBD, GE#619: move this to a separate method?
 	if (HeatingPowerSource.SourceType == TPowerSource::Generator && HeatingPowerSource.EngineGenerator.engine_revolutions != nullptr && HeatingPowerSource.EngineGenerator.revolutions_max > 0)
 	{
 
 		auto &generator{HeatingPowerSource.EngineGenerator};
-		// TBD, TODO: engine-generator transmission
+		// TBD, GE#619: engine-generator transmission
 		generator.revolutions = *generator.engine_revolutions;
 
 		auto const absrevolutions{std::abs(generator.revolutions)};
 		auto heatingvoltage{0.0};
 		if (trainHeating.IsAllowed())
 		{
-			// TODO: add support for desired voltage selector
+			// GE#619: add support for desired voltage selector
 			heatingvoltage = absrevolutions < generator.revolutions_min ?
 			                     generator.voltage_min * absrevolutions / generator.revolutions_min :
 			                     std::lerp(generator.voltage_min, generator.voltage_max,
@@ -565,7 +563,8 @@ void physics::Vehicle::HeatingCheck(double const /*Timestep*/)
 	}
 
 	// quick check first to avoid unnecessary calls...
-	if (false == trainHeating.IsAllowed())
+	// (the pressure switch of the pantographs of a multiple unit locks the heating with the converter, the switch of the heating stays as it was)
+	if (false == trainHeating.IsAllowed() || pantographAir.IsPressureLockActive())
 	{
 		trainHeating.SetOn(false);
 		return;
@@ -591,7 +590,7 @@ void physics::Vehicle::HeatingCheck(double const /*Timestep*/)
 	{
 		if (HeatingPowerSource.PowerType == TPowerType::ElectricPower)
 		{
-			// TBD, TODO: limit input voltage to heating coupling type?
+			// TBD, GE#619: limit input voltage to heating coupling type?
 			voltage = GetTrainsetHighVoltage();
 		}
 		break;
@@ -710,7 +709,19 @@ void gensetStartStop(physics::genset_device &genset, bool const requested, doubl
 	}
 }
 
-// the revolutions of the genset by the given traction demand (0-1)
+// the share of the climb from idle to full revolutions the genset needs for what is taken of it beside the traction; none
+// as long as its idle revolutions give that much
+double gensetAuxiliaryDemand(physics::genset_device const &genset)
+{
+	if (genset.auxiliary_load <= 0.0)
+	{
+		return 0.0;
+	}
+	auto const idleshare{genset.revolutions_idle / genset.revolutions_max};
+	return idleshare < 1.0 ? std::clamp((genset.auxiliary_load / genset.power - idleshare) / (1.0 - idleshare), 0.0, 1.0) : 0.0;
+}
+
+// the revolutions of the genset by the given demand (0-1)
 void gensetRevolutions(physics::genset_device &genset, bool const wasactive, double const demand, double const deltatime)
 {
 	if (genset.is_cranking)
@@ -735,15 +746,16 @@ void gensetRevolutions(physics::genset_device &genset, bool const wasactive, dou
 	}
 }
 
-// the voltage of the genset, the power it gives of what the traction takes of it [kW], and the fuel it burns for that.
+// the voltage of the genset, the power it gives of what the traction and the rest take of it [kW], and the fuel it burns for that.
 // Returns whether its tank ran dry in the step
 bool gensetOutput(physics::genset_device &genset, bool const feedstraction, double const tractionpower, double const deltatime)
 {
 	// no excitation while cranking; running or coasting down, regulated from idle up, proportional below it
 	genset.voltage = genset.is_cranking ? 0.0 : genset.voltage_nominal * std::clamp(genset.revolutions / genset.revolutions_idle, 0.0, 1.0);
-	// what it gives: the traction of its own vehicle on the genset (by the current of the step before), at most its
-	// power at the present revolutions. what the cars it feeds through the high voltage line take isn't counted
-	genset.output = feedstraction && genset.is_active ? std::clamp(tractionpower, 0.0, genset.available_power()) : 0.0;
+	// what it gives, by the currents of the step before: the traction of its own vehicle, and what is taken of its voltage
+	// beside it (GensetAuxiliaryPower()); at most its power at the present revolutions
+	auto const traction{feedstraction ? tractionpower : 0.0};
+	genset.output = genset.is_active ? std::clamp(traction + genset.auxiliary_load, 0.0, genset.available_power()) : 0.0;
 	// the fuel: by what it gives, and at least what it burns idling
 	genset.fuel_flow = genset.is_active ? genset.fuel_rate * std::max(genset.output, gensetIdleFuelShare * genset.available_power()) / gensetFuelDensity : 0.0;
 	auto const burnt{genset.fuel_flow * deltatime / 3600.0};
@@ -791,7 +803,8 @@ void physics::Vehicle::GensetCheck(double const Deltatime)
 	// revolutions: the start brings them up to idle in start_time; running they follow the traction demand, stopped
 	// they coast down to 0, both with the time constant spinup_time
 	auto const feedstraction{GensetSelected() && lineBreaker.IsClosed()};
-	auto const demand{feedstraction ? std::clamp(inductionMotor.forceShare, 0.0, 1.0) : 0.0};
+	auto const tractiondemand{feedstraction ? std::clamp(inductionMotor.forceShare, 0.0, 1.0) : 0.0};
+	auto const demand{std::min(1.0, tractiondemand + gensetAuxiliaryDemand(genset))};
 	gensetRevolutions(genset, wasactive, demand, Deltatime);
 	if (gensetOutput(genset, feedstraction, 0.001 * EngineVoltage * Itot, Deltatime))
 	{
@@ -814,11 +827,11 @@ void physics::Vehicle::LightsCheck(double const /*Timestep*/)
 	auto &light{CompartmentLights};
 
 	light.is_active =
-	    // TODO: bind properly power source when ld is in place
+	    // GE#611: bind properly power source when ld is in place
 	    (lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable()) // power source
 	    && false == light.is_disabled && (true == light.is_active || (light.start_type == start_t::manual ? light.is_enabled : true));
 
-	// TODO: bind properly power source when ld is in place
+	// GE#611: bind properly power source when ld is in place
 	auto supply{0.0f};
 	if (lowVoltage.Is110vAvailable())
 		supply = 1.0f;
@@ -924,6 +937,16 @@ bool physics::Vehicle::MainSwitch(bool const State, range_t const Notify)
 
 void physics::Vehicle::MainSwitch_(bool const State)
 {
+	if (false == State && (diesel.startupRequested || diesel.ignitionRequested))
+	{
+		// an engine being started runs only once the oil pressure is up: stopped before that, it doesn't start, and the pumps
+		// the start has put on go off
+		diesel.startupRequested = false;
+		diesel.ignitionRequested = false;
+		OilPump.is_active &= OilPump.is_enabled;
+		WaterPump.is_active &= WaterPump.is_enabled;
+		FuelPump.is_active &= FuelPump.is_enabled;
+	}
 
 	if (lineBreaker.IsClosed() == State || MainCtrlPosNo == 0)
 	{
@@ -1001,7 +1024,6 @@ bool physics::Vehicle::MainSwitchCheck() const
 	using enum TEngineType;
 
 	// prevent the switch from working if there's no power
-	// TODO: consider whether it makes sense for diesel engines and such
 	bool powerisavailable{Drive().MainsPowerAvailable(*this)};
 	if (GensetSelected())
 	{
@@ -1080,6 +1102,17 @@ bool physics::Vehicle::GensetSwitch(bool const State, range_t const Notify)
 	return Genset.is_enabled != initialstate;
 }
 
+// the limit of the current from the line set to a value, 0 taking it off, in a vehicle fitted with one. the command of a
+// scenery (LineCurrentLimit) takes it to all the locomotives driven together, which have one setting; no control of a cab
+// gives it
+void physics::Vehicle::SetLineCurrentLimit(double const Current)
+{
+	if (auto &limiter{inductionMotor.lineCurrentLimiter}; limiter.Fitted())
+	{
+		limiter.Set(Current);
+	}
+}
+
 // the fuel in the tank of the genset of a dual-mode vehicle, as a scenery sets it (GensetFuel); false without a genset
 // or without a tank. a genset which ran dry starts again once it's asked to anew
 bool physics::Vehicle::GensetFuel(double const Litres)
@@ -1111,11 +1144,82 @@ double physics::Vehicle::TractionSupplyMinVoltage() const
 	return GensetSelected() ? 0.5 * Genset.voltage_nominal : EnginePowerSource.CollectorParameters.MinV;
 }
 
+// over it the overvoltage trip of an induction motor drive opens the line breaker
+double physics::Vehicle::TractionSupplyTripVoltage() const
+{
+	return physics::TripVoltage(EnginePowerSource.TripVoltage, EnginePowerSource.CollectorParameters.MaxV);
+}
+
+// a multi-system vehicle set to the system of the voltage it gets, or to none on its genset, while its line breaker is open
+void physics::Vehicle::selectSupplySystem()
+{
+	if (false == supplySystems.Fitted() || lineBreaker.IsClosed())
+	{
+		return;
+	}
+	if (GensetSelected())
+	{
+		leaveSupplySystem();
+		return;
+	}
+	if (auto const picked{supplySystems.Pick(TractionSupplyVoltage())}; picked != physics::SupplySystems::none && picked != supplySystems.Active())
+	{
+		setSupplySystem(picked);
+	}
+}
+
+void physics::Vehicle::setSupplySystem(int const system)
+{
+	auto const &collector{EnginePowerSource.CollectorParameters};
+	setSupplyValues(supplySystems.Select(system, {collector.MinV, collector.MaxV, EnginePowerSource.TripVoltage, inductionMotor.motor, inductionMotor.converter, inductionMotor.traction, inductionMotor.braking, inductionMotor.lineCurrentLimiter.reserve}));
+}
+
+// the values of Power: and Engine: back, in a vehicle set to a system
+void physics::Vehicle::leaveSupplySystem()
+{
+	if (supplySystems.Active() == physics::SupplySystems::none)
+	{
+		return;
+	}
+	setSupplyValues(*supplySystems.Base());
+	supplySystems.Leave();
+}
+
+void physics::Vehicle::setSupplyValues(physics::SupplyValues const &values)
+{
+	auto &collector{EnginePowerSource.CollectorParameters};
+	collector.MinV = values.minVoltage;
+	collector.MaxV = values.maxVoltage;
+	EnginePowerSource.MaxVoltage = values.maxVoltage;
+	EnginePowerSource.TripVoltage = values.tripVoltage;
+	inductionMotor.motor = values.motor;
+	inductionMotor.converter = values.converter;
+	inductionMotor.traction = values.traction;
+	inductionMotor.braking = values.braking;
+	inductionMotor.lineCurrentLimiter.reserve = values.currentReserve;
+}
+
 // the power the traction may take [kW, at the wheels]: the genset's share at its present revolutions on the genset,
 // no limit otherwise
 double physics::Vehicle::GensetTractionPowerLimit() const
 {
-	return GensetSelected() ? Genset.available_power() * Genset.traction_share : std::numeric_limits<double>::max();
+	return GensetSelected() ? Genset.traction_power() : std::numeric_limits<double>::max();
+}
+
+// what is taken of the voltage of the genset beside the traction of its vehicle [kW]: the heating, and what the cars fed
+// through the high voltage line take. by the current of the step before, so it's asked for before that is counted anew.
+// nothing without GensetHeating, for a heating with a source of its own, or with the line fed by another vehicle at a higher
+// voltage
+double physics::Vehicle::GensetAuxiliaryPower() const
+{
+	if (false == Genset.feeds_heating || false == GensetSelected() || HeatingPowerSource.SourceType == TPowerSource::Generator || GetTrainsetHighVoltage() > Genset.voltage)
+	{
+		return 0.0;
+	}
+	// a heating fed straight from the pantographs takes from the wire, as the line does then. without the wire it takes
+	// nothing, and what is counted is the line's
+	auto const fromwire{HeatingPowerSource.SourceType == TPowerSource::CurrentCollector && pantographCircuit.SupplyVoltage() > 0.0};
+	return fromwire ? 0.0 : 0.001 * Genset.voltage * std::max(0.0, TotalCurrent);
 }
 
 // the current the vehicle draws through its pantographs [A], if they touch the wire: the traction's (none while
@@ -1308,7 +1412,7 @@ bool physics::Vehicle::DropAllPantographs(bool const State, range_t const Notify
 // *************************************************************************************************
 double physics::Vehicle::GetTrainsetVoltage(CouplingSet const couplings) const
 { // ABu: funkcja zwracajaca napiecie dla calego skladu, przydatna dla EZT
-	// TBD, TODO: call once per vehicle update, return cached results?
+	// TBD, GE#635: call once per vehicle update, return cached results?
 	ByEnd<double> voltages{0.0, 0.0};
 	for (auto const end : VehicleEnds)
 	{

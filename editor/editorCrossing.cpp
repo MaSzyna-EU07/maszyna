@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <numbers>
 
 namespace crossing
 {
@@ -23,7 +24,7 @@ glm::dvec3 const kUp{0.0, 1.0, 0.0};
 glm::ivec3 const kSteel{70, 78, 72};
 glm::ivec3 const kRubber{35, 35, 35};
 glm::ivec3 const kRust{96, 58, 40};
-double constexpr kPi{3.14159265358979323846};
+double constexpr kPi{std::numbers::pi};
 // m the edge of a hole lies inside a solid part from its face to the ground: the mask of the holes is a metre or so fine,
 // its edge may lie half a metre either way of where it's asked to
 double constexpr kInset{0.45};
@@ -38,7 +39,8 @@ double constexpr kTrough{0.06}; // m of the plate of a ballast trough under the 
 
 bool open_kind(kind const Kind)
 {
-	return Kind == kind::deck_girders || Kind == kind::through_girders || Kind == kind::truss;
+	using enum kind;
+	return Kind == deck_girders || Kind == through_girders || Kind == truss;
 }
 
 glm::dvec2 perpendicular(glm::dvec2 const &V)
@@ -165,8 +167,10 @@ std::vector<std::vector<glm::dvec2>> inside_of(std::vector<glm::dvec2> const &Po
 		area += Outline[i].x * Outline[(i + 1) % Outline.size()].y - Outline[(i + 1) % Outline.size()].x * Outline[i].y;
 	auto const keep{area >= 0.0 ? 1.0 : -1.0};
 	auto rest{Polygon};
-	for (std::size_t i = 0; i < Outline.size() && rest.size() >= 3; ++i)
+	for (std::size_t i = 0; i < Outline.size(); ++i)
 	{
+		if (rest.size() < 3)
+			break;
 		auto const &a{Outline[i]};
 		auto const &b{Outline[(i + 1) % Outline.size()]};
 		std::vector<glm::dvec2> next;
@@ -202,125 +206,75 @@ struct dimensions
 dimensions dimensions_of(kind const Kind, double const Span)
 {
 	dimensions d;
+	using enum kind;
 	switch (Kind)
 	{
-	case kind::pipe:
+	case pipe:
 		d.wall = 0.0;
 		d.depth = 0.6; // the steel and the earth over the crown
 		break;
-	case kind::box:
+	case box:
 		d.wall = 0.8;
 		d.depth = 0.3 + 0.3 + 0.3; // the slab, the headwall over it, the earth over that
 		d.splay = glm::radians(30.0);
 		d.headwall = 0.4;
 		break;
-	case kind::arch:
+	case arch:
 		d.wall = 1.2;
 		d.depth = std::clamp(0.3 + Span / 25.0, 0.35, 0.8) + 0.5; // the ring at the crown and the masonry and the fill over it
 		d.pier = 1.2;
 		d.splay = glm::radians(15.0);
 		d.headwall = 0.9;
 		break;
-	case kind::frame:
+	case frame:
 		d.wall = 0.9;
 		d.depth = std::clamp(0.35 + Span / 20.0, 0.45, 1.0) + 0.02;
 		break;
-	case kind::slab:
+	case slab:
 		d.wall = 1.3;
 		d.splay = glm::radians(20.0);
 		d.depth = std::clamp(0.25 + Span / 16.0, 0.5, 1.2) + 0.02;
 		d.headwall = 0.5;
 		break;
-	case kind::deck_girders:
+	case deck_girders:
 		d.wall = 1.7;
 		d.depth = std::clamp(Span / 11.0, 0.8, 2.6) + kTrough;
 		break;
-	case kind::through_girders:
+	case through_girders:
 		d.wall = 1.7;
 		d.depth = 0.55;
 		break;
-	case kind::truss:
+	case truss:
 		d.wall = 1.7;
 		d.depth = 0.66;
 		break;
-	case kind::count:
+	case count:
 		break;
 	}
 	return d;
 }
 
-class maker
+// a wing of the wall of an opening
+struct wing
 {
-  public:
-	maker(site const &Site, options const &Options, result &Out) : f{Site}, o{Options}, out{Out}, k{Options.type}
-	{
-		mesh.tile = std::clamp(Options.tile, 0.25, 50.0);
-		mesh.material = Options.material;
-		mesh.steel = Options.steel;
-	}
+	glm::dvec2 start; // the inner edge where it leaves the face
+	glm::dvec2 way; // along it, outward
+	glm::dvec2 out; // to the ground behind it
+	double length{0.0};
+};
 
-	void run()
-	{
-		if (std::abs(f.rm) < std::sin(glm::radians(20.0)))
-		{
-			out.refused = refusal::along_track;
-			return;
-		}
-		lay_out();
-		if (false == settle_height())
-			return;
-		if (k == kind::pipe)
-			pipe();
-		else
-		{
-			find_faces();
-			find_wings();
-			terrain();
-			floor();
-			walls();
-			wings();
-			if (open_kind(k))
-				open_bridge();
-			else
-				buried();
-		}
-		out.mesh = std::move(mesh.mesh);
-		out.built = true;
-	}
+// the superstructures of a bridge side by side: one under all the tracks, or one for each group of them standing apart; a
+// bridge with the track between its girders has them outside the tracks, never between two of them
+struct deck
+{
+	double centre{0.0}; // from the axis of the site
+	double half{3.5}; // of its trough, the girders or the trusses right outside it
+};
 
-  private:
-	frame f;
-	options const &o;
-	result &out;
-	kind k;
-	parts mesh;
-	dimensions dim;
-	double half{3.5}; // between the walls
-	int spans{1};
-	double clear{7.0}; // of a span, across the road
-	double span{7.0}; // of a span, along the track
-	double high{0.0}; // the road at its highest under the structure
-	double soffit{0.0};
-	double top{0.0}; // of the faces, or of the abutments of a bridge
-	std::array<double, 2> reach{3.5, 3.5}; // the faces, or the ends of the abutments, from the axis of the track, by side of it
-	struct wing
-	{
-		glm::dvec2 start; // the inner edge where it leaves the face
-		glm::dvec2 way; // along it, outward
-		glm::dvec2 out; // to the ground behind it
-		double length{0.0};
-	};
-	std::array<std::array<wing, 2>, 2> wing_of{}; // [side of the track][side of the road]
-	double deck_half{3.5}; // of a ballast trough
-	// the superstructures of a bridge side by side: one under all the tracks, or one for each group of them standing apart; a
-	// bridge with the track between its girders has them outside the tracks, never between two of them
-	struct deck
-	{
-		double centre{0.0}; // from the axis of the site
-		double half{3.5}; // of its trough, the girders or the trusses right outside it
-	};
-	std::vector<deck> decks;
-	double deck_top{0.0}; // of the deck of a frame or a slab
+// where a structure of the kind chosen stands and how high its parts are: laid out first, the parts are made on it
+struct layout
+{
+	layout(site const &Site, options const &Options) : f{Site}, o{Options}, k{Options.type} {}
 
 	double span_start(int const Span) const { return -half + Span * (clear + dim.pier); }
 	int side_index(int const Sign) const { return Sign < 0 ? 0 : 1; }
@@ -362,7 +316,7 @@ class maker
 	}
 
 	// the clearance there's room for under the formation, and the soffit
-	bool settle_height()
+	bool settle_height(result &Out)
 	{
 		// the road at its highest under the structure: over the embankment's width at the height of the road, both ways
 		auto const toe{f.c.half_width + std::max(0.0, f.c.formation - f.c.at.y) * f.c.slope};
@@ -371,20 +325,20 @@ class maker
 			for (auto const d : {-toe, toe})
 				extent = std::max(extent, std::abs(f.s_at(x, d)));
 		high = f.c.at.y + std::abs(f.c.grade) * extent;
-		out.room = f.c.formation - high - dim.depth;
+		Out.room = f.c.formation - high - dim.depth;
 		auto clearance{std::max(1.5, o.clearance)};
-		if (out.room < clearance)
+		if (Out.room < clearance)
 		{
-			if (auto const least{o.fit ? kLeastClearance : clearance}; out.room < least)
+			if (auto const least{o.fit ? kLeastClearance : clearance}; Out.room < least)
 			{
-				out.refused = refusal::too_low;
-				out.short_by = least - out.room;
+				Out.refused = refusal::too_low;
+				Out.short_by = least - Out.room;
 				return false;
 			}
-			out.lowered = true;
-			clearance = out.room;
+			Out.lowered = true;
+			clearance = Out.room;
 		}
-		out.clearance = clearance;
+		Out.clearance = clearance;
 		soffit = high + clearance;
 		top = open_kind(k) ? f.c.formation - 0.02 : std::min(f.c.formation - 0.02, soffit + dim.depth - 0.3);
 		// a frame or a slab: its deck as thick as it is, a headwall over it holding the foot of the slope where the embankment is
@@ -397,13 +351,33 @@ class maker
 		return true;
 	}
 
+	// how far out from the track the ground first comes down to the top of the structure, along the road at X on the side of
+	// Sign; 0 where it doesn't or isn't known
+	double faceAt(double const X, int const Sign, double const From, int const Steps) const
+	{
+		for (int step = 0; step < Steps; ++step)
+		{
+			auto const d{From + 0.25 * step};
+			double ground{0.0};
+			if (false == f.ground(f.place(X, f.s_at(X, Sign * d)), ground))
+				return 0.0;
+			if (ground < top - 0.05)
+				return d;
+		}
+		return 0.0;
+	}
+
 	// the faces where the embankment comes down to the top of the structure, by the ground as it is; a bridge: where its
 	// abutments end beside the deck
 	void find_faces()
 	{
 		if (open_kind(k))
 		{
-			auto const beside{k == kind::deck_girders ? 0.55 : k == kind::through_girders ? 0.95 : 1.15};
+			double beside{1.15};
+			if (k == kind::deck_girders)
+				beside = 0.55;
+			else if (k == kind::through_girders)
+				beside = 0.95;
 			reach = {0.0, 0.0};
 			for (auto const &one : decks)
 			{
@@ -417,29 +391,34 @@ class maker
 		for (int sign : {-1, 1})
 		{
 			double found{0.0};
-			bool any{false};
 			auto const from{std::max(0.5, f.c.half_width - 1.0)};
 			int const steps{static_cast<int>((toe - from) / 0.25)};
 			for (auto const x : {-(half + dim.wall), 0.0, half + dim.wall})
-				for (int step = 0; step < steps; ++step)
-				{
-					auto const d{from + 0.25 * step};
-					double ground{0.0};
-					if (false == f.ground(f.place(x, f.s_at(x, sign * d)), ground))
-						break;
-					any = true;
-					if (ground < top - 0.05)
-					{
-						found = std::max(found, d);
-						break;
-					}
-				}
-			reach[side_index(sign)] = any && found > 0.0 ? found : sloped;
+				found = std::max(found, faceAt(x, sign, from, steps));
+			reach[side_index(sign)] = found > 0.0 ? found : sloped;
 		}
 	}
 
+	// how far along the wing the ground beside it stays above the road, no farther than the foot of the embankment
+	double wingRun(wing const &W) const
+	{
+		auto const toe{f.c.half_width + std::max(0.0, f.c.formation - f.c.at.y) * f.c.slope + 1.0};
+		double u{0.0};
+		for (int step = 0; step < 80; ++step)
+		{
+			auto const next{u + 0.5};
+			auto const p{W.start + W.way * next};
+			if (std::abs(glm::dot(p - f.origin, f.m)) > toe)
+				return u;
+			if (double ground{0.0}; false == f.ground(p + W.out * (dim.wall + 0.2), ground) || ground <= f.road(f.s_of(p)) + 0.3)
+				return u;
+			u = next;
+		}
+		return u;
+	}
+
 	// the wings out of each face along the road, turned out by the splay, as far as the ground beside them comes down to the road
-	void find_wings()
+	void find_wings(result &Out)
 	{
 		for (int sign : {-1, 1})
 			for (int side : {-1, 1})
@@ -452,20 +431,7 @@ class maker
 				w.out = perpendicular(w.way);
 				if (glm::dot(w.out, f.n * static_cast<double>(side)) < 0.0)
 					w.out = -w.out;
-				auto const toe{f.c.half_width + std::max(0.0, f.c.formation - f.c.at.y) * f.c.slope + 1.0};
-				double u{0.0};
-				for (int step = 0; step < 80; ++step)
-				{
-					auto const next{u + 0.5};
-					auto const p{w.start + w.way * next};
-					if (std::abs(glm::dot(p - f.origin, f.m)) > toe)
-						break;
-					double ground{0.0};
-					if (false == f.ground(p + w.out * (dim.wall + 0.2), ground) || ground <= f.road(f.s_of(p)) + 0.3)
-						break;
-					u = next;
-				}
-				w.length = u + 0.5;
+				w.length = wingRun(w) + 0.5;
 			}
 		std::array<double, 4> ends{};
 		for (int i = 0; i < 4; ++i)
@@ -473,7 +439,7 @@ class maker
 			auto const &w{wing_of[i / 2][i % 2]};
 			ends[i] = f.s_of(w.start + w.way * w.length);
 		}
-		out.length = *std::ranges::max_element(ends) - *std::ranges::min_element(ends);
+		Out.length = *std::ranges::max_element(ends) - *std::ranges::min_element(ends);
 	}
 
 	double wing_top(wing const &W, double const U) const
@@ -486,74 +452,6 @@ class maker
 		// twice as steep as the slope: no step where the abutment, wider than the crown, ends
 		auto const from_abutment{open_kind(k) ? f.c.formation - 0.02 - 2.0 * U * std::abs(glm::dot(W.way, f.m)) / f.c.slope : ground};
 		return std::clamp(std::max(ground + kWingTop, from_abutment), f.road(f.s_of(p)) + 0.3, highest);
-	}
-
-	// under the structure, a strip a metre long at a time, from the face to the face whichever the skew
-	void floorUnder(structure::builder const &Floor) const
-	{
-		auto const lift = [this](glm::dvec2 const &P) { return f.lift(P, f.floor(f.s_of(P))); };
-		double first{0.0};
-		double last{0.0};
-		bool any{false};
-		for (auto const x : {-half, half})
-			for (auto const d : {-reach_of(-1), reach_of(1)})
-			{
-				auto const at{f.s_at(x, d)};
-				first = any ? std::min(first, at) : at;
-				last = any ? std::max(last, at) : at;
-				any = true;
-			}
-		int const strips{std::max(1, static_cast<int>(std::ceil(last - first)))};
-		for (int i = 0; i < strips; ++i)
-		{
-			auto const a{first + (last - first) * i / strips};
-			auto const b{first + (last - first) * (i + 1) / strips};
-			Floor.quad(lift(f.place(-half, a)), lift(f.place(half, a)), lift(f.place(half, b)), lift(f.place(-half, b)), kUp);
-		}
-	}
-
-	// over a hole the ground the road's cutting gives the land: flat beside the road, its slopes rising to the wings, the
-	// land's own where it's lower; a little under it, so where the hole ends the ground beyond goes on from it with no step
-	void floorOver(structure::builder const &Floor, std::vector<glm::dvec2> const &Hole) const
-	{
-		auto const outline{grown(Hole, 0.3)};
-		glm::dvec2 low{outline.front()};
-		glm::dvec2 highest{outline.front()};
-		for (auto const &p : outline)
-		{
-			low = glm::min(low, p);
-			highest = glm::max(highest, p);
-		}
-		double constexpr step{1.0};
-		int const nx{std::max(1, static_cast<int>(std::ceil((highest.x - low.x) / step)))};
-		int const nz{std::max(1, static_cast<int>(std::ceil((highest.y - low.y) / step)))};
-		for (int iz = 0; iz < nz; ++iz)
-			for (int ix = 0; ix < nx; ++ix)
-			{
-				glm::dvec2 const a{low.x + (highest.x - low.x) * ix / nx, low.y + (highest.y - low.y) * iz / nz};
-				glm::dvec2 const b{low.x + (highest.x - low.x) * (ix + 1) / nx, low.y + (highest.y - low.y) * (iz + 1) / nz};
-				// the squares of the grid within the grown hole, cut along its edges
-				for (auto const &piece : inside_of({a, {b.x, a.y}, b, {a.x, b.y}}, outline))
-					floorPiece(Floor, piece);
-			}
-	}
-
-	void floorPiece(structure::builder const &Floor, std::vector<glm::dvec2> const &Piece) const
-	{
-		auto const height = [this](glm::dvec2 const &P) { return cutting_at(P) - 0.05; };
-		for (std::size_t i = 1; i + 1 < Piece.size(); ++i)
-			Floor.triangle(f.lift(Piece[0], height(Piece[0])), f.lift(Piece[i], height(Piece[i])), f.lift(Piece[i + 1], height(Piece[i + 1])), kUp);
-	}
-
-	// the floor of the opening: under the structure from wall to wall, and under every hole and a little round it, so where the
-	// mask cuts more than asked the floor is seen, never a gap
-	void floor()
-	{
-		auto const floor_part{mesh.build("dno", true)};
-		if (false == open_kind(k))
-			floorUnder(floor_part);
-		for (auto const &hole : out.holes)
-			floorOver(floor_part, hole);
 	}
 
 	// the ground the road's cutting gives the land at a point near the road: level with the road over its bench, rising with
@@ -587,7 +485,7 @@ class maker
 			}
 			return soffit - arch_rise();
 		}
-		auto const haunch{k == kind::frame ? 0.6 : k == kind::box ? 0.25 : 0.0};
+		auto const haunch{haunch_size()};
 		for (int i = 0; i < spans; ++i)
 		{
 			auto const a{span_start(i)};
@@ -599,6 +497,14 @@ class maker
 		return soffit - haunch;
 	}
 
+	// m of the haunches beside the walls: of a frame, of a box, none of the others
+	double haunch_size() const
+	{
+		if (k == kind::frame)
+			return 0.6;
+		return k == kind::box ? 0.25 : 0.0;
+	}
+
 	double arch_rise() const
 	{
 		auto const halfspan{0.5 * clear};
@@ -606,14 +512,138 @@ class maker
 		return std::min(halfspan, std::max(0.6, soffit - high - 2.0));
 	}
 
+	// how high a wall or a pier at X reaches under the structure
+	double support_top(double const X, bool const Outer) const
+	{
+		using enum kind;
+		switch (k)
+		{
+		case arch:
+			return soffit - arch_rise();
+		case slab:
+			return soffit - 0.05; // the joint of the bearing pads over it
+		case deck_girders:
+		case through_girders:
+		case truss:
+			return seat();
+		default:
+			if (Outer)
+				return opening_at(X < 0.0 ? -half + 1e-3 : half - 1e-3);
+			return soffit - (k == frame ? 0.6 : 0.0);
+		}
+	}
+
+	double seat() const { return soffit - kBearing - kBedBlock; }
+
+	frame f;
+	options const &o;
+	kind k;
+	dimensions dim;
+	double half{3.5}; // between the walls
+	int spans{1};
+	double clear{7.0}; // of a span, across the road
+	double span{7.0}; // of a span, along the track
+	double high{0.0}; // the road at its highest under the structure
+	double soffit{0.0};
+	double top{0.0}; // of the faces, or of the abutments of a bridge
+	std::array<double, 2> reach{3.5, 3.5}; // the faces, or the ends of the abutments, from the axis of the track, by side of it
+	std::array<std::array<wing, 2>, 2> wing_of{}; // [side of the track][side of the road]
+	double deck_half{3.5}; // of a ballast trough
+	std::vector<deck> decks;
+	double deck_top{0.0}; // of the deck of a frame or a slab
+};
+
+// what every opening between walls has: the holes in the terrain, the floor, the walls with the piers, the wings
+class opening_maker
+{
+  public:
+	opening_maker(layout const &Laid, parts &Mesh, result &Out) : f{Laid.f}, k{Laid.k}, laid{Laid}, mesh{Mesh}, out{Out} {}
+
+	void run()
+	{
+		terrain();
+		floor();
+		walls();
+		wings();
+	}
+
+  private:
+	// under the structure, a strip a metre long at a time, from the face to the face whichever the skew
+	void floorUnder(structure::builder const &Floor) const
+	{
+		auto const lift = [this](glm::dvec2 const &P) { return f.lift(P, f.floor(f.s_of(P))); };
+		double first{0.0};
+		double last{0.0};
+		bool any{false};
+		for (auto const x : {-laid.half, laid.half})
+			for (auto const d : {-laid.reach_of(-1), laid.reach_of(1)})
+			{
+				auto const at{f.s_at(x, d)};
+				first = any ? std::min(first, at) : at;
+				last = any ? std::max(last, at) : at;
+				any = true;
+			}
+		int const strips{std::max(1, static_cast<int>(std::ceil(last - first)))};
+		for (int i = 0; i < strips; ++i)
+		{
+			auto const a{first + (last - first) * i / strips};
+			auto const b{first + (last - first) * (i + 1) / strips};
+			Floor.quad(lift(f.place(-laid.half, a)), lift(f.place(laid.half, a)), lift(f.place(laid.half, b)), lift(f.place(-laid.half, b)), kUp);
+		}
+	}
+
+	// over a hole the ground the road's cutting gives the land: flat beside the road, its slopes rising to the wings, the
+	// land's own where it's lower; a little under it, so where the hole ends the ground beyond goes on from it with no step
+	void floorOver(structure::builder const &Floor, std::vector<glm::dvec2> const &Hole) const
+	{
+		auto const outline{grown(Hole, 0.3)};
+		glm::dvec2 low{outline.front()};
+		glm::dvec2 highest{outline.front()};
+		for (auto const &p : outline)
+		{
+			low = glm::min(low, p);
+			highest = glm::max(highest, p);
+		}
+		double constexpr step{1.0};
+		int const nx{std::max(1, static_cast<int>(std::ceil((highest.x - low.x) / step)))};
+		int const nz{std::max(1, static_cast<int>(std::ceil((highest.y - low.y) / step)))};
+		for (int iz = 0; iz < nz; ++iz)
+			for (int ix = 0; ix < nx; ++ix)
+			{
+				glm::dvec2 const a{low.x + (highest.x - low.x) * ix / nx, low.y + (highest.y - low.y) * iz / nz};
+				glm::dvec2 const b{low.x + (highest.x - low.x) * (ix + 1) / nx, low.y + (highest.y - low.y) * (iz + 1) / nz};
+				// the squares of the grid within the grown hole, cut along its edges
+				for (auto const &piece : inside_of({a, {b.x, a.y}, b, {a.x, b.y}}, outline))
+					floorPiece(Floor, piece);
+			}
+	}
+
+	void floorPiece(structure::builder const &Floor, std::vector<glm::dvec2> const &Piece) const
+	{
+		auto const height = [this](glm::dvec2 const &P) { return laid.cutting_at(P) - 0.05; };
+		for (std::size_t i = 1; i + 1 < Piece.size(); ++i)
+			Floor.triangle(f.lift(Piece[0], height(Piece[0])), f.lift(Piece[i], height(Piece[i])), f.lift(Piece[i + 1], height(Piece[i + 1])), kUp);
+	}
+
+	// the floor of the opening: under the structure from wall to wall, and under every hole and a little round it, so where the
+	// mask cuts more than asked the floor is seen, never a gap
+	void floor()
+	{
+		auto const floor_part{mesh.build("dno", true)};
+		if (false == open_kind(k))
+			floorUnder(floor_part);
+		for (auto const &hole : out.holes)
+			floorOver(floor_part, hole);
+	}
+
 	// the walls under the structure, from one face to the other, each side of the road, and the piers between the spans
 	void walls()
 	{
 		auto const body{mesh.build("przyczolki", true)};
-		std::vector<double> xs{-half};
-		for (int i = 1; i < spans; ++i)
-			xs.insert(xs.end(), {span_start(i) - dim.pier, span_start(i)});
-		xs.push_back(half);
+		std::vector xs{-laid.half};
+		for (int i = 1; i < laid.spans; ++i)
+			xs.insert(xs.end(), {laid.span_start(i) - laid.dim.pier, laid.span_start(i)});
+		xs.push_back(laid.half);
 		auto const piers{mesh.build("filary", true)};
 		for (std::size_t i = 0; i < xs.size(); ++i)
 		{
@@ -622,9 +652,9 @@ class maker
 			// the left wall and the right faces of the piers look the way x grows, the right wall and the left faces of the piers back
 			auto const facing{f.across * (i % 2 == 0 ? 1.0 : -1.0)};
 			auto const &into{outer ? body : piers};
-			auto const head{support_top(x, outer)};
-			auto const d0{-reach_of(-1)};
-			auto const d1{reach_of(1)};
+			auto const head{laid.support_top(x, outer)};
+			auto const d0{-laid.reach_of(-1)};
+			auto const d1{laid.reach_of(1)};
 			int const steps{std::max(1, static_cast<int>(std::ceil((d1 - d0) / 2.0)))};
 			for (int j = 0; j < steps; ++j)
 			{
@@ -636,39 +666,19 @@ class maker
 			}
 		}
 		// the piers: their tops (under a deck, a seat with a cap) and their ends in the faces
-		for (int i = 1; i < spans; ++i)
+		for (int i = 1; i < laid.spans; ++i)
 		{
-			auto const x0{span_start(i) - dim.pier};
-			auto const x1{span_start(i)};
-			auto const head{support_top(x0, false)};
+			auto const x0{laid.span_start(i) - laid.dim.pier};
+			auto const x1{laid.span_start(i)};
+			auto const head{laid.support_top(x0, false)};
 			for (int sign : {-1, 1})
 			{
-				auto const d{sign * reach_of(sign)};
+				auto const d{sign * laid.reach_of(sign)};
 				piers.quad(f.node(x0, d, f.floor(f.s_at(x0, d)) - kFooting), f.node(x1, d, f.floor(f.s_at(x1, d)) - kFooting), f.node(x1, d, head), f.node(x0, d, head), f.trackside * static_cast<double>(sign));
 			}
-			piers.quad(f.node(x0, -reach_of(-1), head), f.node(x1, -reach_of(-1), head), f.node(x1, reach_of(1), head), f.node(x0, reach_of(1), head), kUp);
+			piers.quad(f.node(x0, -laid.reach_of(-1), head), f.node(x1, -laid.reach_of(-1), head), f.node(x1, laid.reach_of(1), head), f.node(x0, laid.reach_of(1), head), kUp);
 		}
 	}
-
-	// how high a wall or a pier at X reaches under the structure
-	double support_top(double const X, bool const Outer) const
-	{
-		switch (k)
-		{
-		case kind::arch:
-			return soffit - arch_rise();
-		case kind::slab:
-			return soffit - 0.05; // the joint of the bearing pads over it
-		case kind::deck_girders:
-		case kind::through_girders:
-		case kind::truss:
-			return seat();
-		default:
-			return Outer ? opening_at(X < 0.0 ? -half + 1e-3 : half - 1e-3) : soffit - (k == kind::frame ? 0.6 : 0.0);
-		}
-	}
-
-	double seat() const { return soffit - kBearing - kBedBlock; }
 
 	// the wings: the inner face, the top along the ground behind, the outer face, the end
 	void wings()
@@ -677,11 +687,11 @@ class maker
 		for (int sign : {-1, 1})
 			for (int side : {-1, 1})
 			{
-				auto const &w{wing_of[side_index(sign)][side_index(side)]};
+				auto const &w{laid.wing_of[laid.side_index(sign)][laid.side_index(side)]};
 				// from inside the abutment: the wall's own end under the face is closed by the wing going on from it
 				// the face, or the end of an abutment, runs along the track, the wing starts square to its own way: begun as far back
 				// as the skew and the splay take the outer face, it closes the corner
-				auto const from{-dim.wall * (std::tan(dim.splay) + std::abs(f.nm / f.rm)) - 0.05};
+				auto const from{-laid.dim.wall * (std::tan(laid.dim.splay) + std::abs(f.nm / f.rm)) - 0.05};
 				int const pieces{std::max(1, static_cast<int>(std::ceil((w.length - from) / 0.5)))};
 				std::vector<double> us;
 				for (int i = 0; i <= pieces; ++i)
@@ -691,17 +701,17 @@ class maker
 				{
 					auto const a{w.start + w.way * us[i]};
 					auto const b{w.start + w.way * us[i + 1]};
-					auto const ao{a + w.out * dim.wall};
-					auto const bo{b + w.out * dim.wall};
-					auto const ha{wing_top(w, std::max(0.0, us[i]))};
-					auto const hb{wing_top(w, std::max(0.0, us[i + 1]))};
+					auto const ao{a + w.out * laid.dim.wall};
+					auto const bo{b + w.out * laid.dim.wall};
+					auto const ha{laid.wing_top(w, std::max(0.0, us[i]))};
+					auto const hb{laid.wing_top(w, std::max(0.0, us[i + 1]))};
 					body.quad(f.lift(a, low(a)), f.lift(b, low(b)), f.lift(b, hb), f.lift(a, ha), glm::dvec3{-w.out.x, 0.0, -w.out.y});
 					body.quad(f.lift(a, ha), f.lift(b, hb), f.lift(bo, hb), f.lift(ao, ha), kUp);
 					body.quad(f.lift(ao, low(ao)), f.lift(bo, low(bo)), f.lift(bo, hb), f.lift(ao, ha), glm::dvec3{w.out.x, 0.0, w.out.y});
 				}
 				auto const e{w.start + w.way * w.length};
-				auto const eo{e + w.out * dim.wall};
-				auto const h{wing_top(w, w.length)};
+				auto const eo{e + w.out * laid.dim.wall};
+				auto const h{laid.wing_top(w, w.length)};
 				body.quad(f.lift(e, low(e)), f.lift(eo, low(eo)), f.lift(eo, h), f.lift(e, h), glm::dvec3{w.way.x, 0.0, w.way.y});
 				wing_skirt(w, sign, us);
 			}
@@ -714,8 +724,8 @@ class maker
 		skirt_line line;
 		auto const to_track{f.m * static_cast<double>(-Sign)};
 		auto const edge = [this, &W](double const U) {
-			auto const p{W.start + W.way * U + W.out * dim.wall};
-			return f.lift(p, wing_top(W, std::max(0.0, U)));
+			auto const p{W.start + W.way * U + W.out * laid.dim.wall};
+			return f.lift(p, laid.wing_top(W, std::max(0.0, U)));
 		};
 		int constexpr fan{4};
 		auto const first{std::max(0.0, Us.front())};
@@ -740,8 +750,54 @@ class maker
 		out.skirts.push_back(std::move(line));
 	}
 
-	// the parts of the structures under the embankment: the soffit, the faces with their cornices and what stands on them
-	void buried()
+	// the terrain: holes before the faces between the walls out to the ends of the wings; over the structure the ground
+	// raised to cover it. A bridge: the whole opening from the end of one wing to the other cut out, none raised
+	void terrain()
+	{
+		auto const edge = [this](wing const &W, double const U) { return W.start + W.way * U + W.out * (laid.dim.wall - kInset); };
+		if (open_kind(k))
+		{
+			auto const &l0{laid.wing_of[0][0]};
+			auto const &r0{laid.wing_of[0][1]};
+			auto const &l1{laid.wing_of[1][0]};
+			auto const &r1{laid.wing_of[1][1]};
+			out.holes.push_back({edge(l0, l0.length), edge(r0, r0.length), edge(r1, r1.length), edge(l1, l1.length)});
+			return;
+		}
+		for (int sign : {-1, 1})
+		{
+			auto const &l{laid.wing_of[laid.side_index(sign)][0]};
+			auto const &r{laid.wing_of[laid.side_index(sign)][1]};
+			// from inside the headwall, where the line of the edge along each wing meets the line the hole starts at, out to the
+			// ends of the wings: four corners, never a notch
+			auto const d{sign * (laid.reach_of(sign) - kInset)};
+			auto const back = [this, &d, &edge](wing const &W) {
+				auto const towards{glm::dot(W.way, f.m)};
+				auto const from{glm::dot(edge(W, 0.0) - f.origin, f.m)};
+				return std::abs(towards) < 1e-6 ? 0.0 : (d - from) / towards;
+			};
+			out.holes.push_back({edge(l, back(l)), edge(r, back(r)), edge(r, r.length), edge(l, l.length)});
+		}
+		auto const x{laid.half + laid.dim.wall + 0.3};
+		auto const d0{-(laid.reach_of(-1) - kInset)};
+		auto const d1{laid.reach_of(1) - kInset};
+		out.raise.push_back({{f.place(-x, f.s_at(-x, d0)), f.place(x, f.s_at(x, d0)), f.place(x, f.s_at(x, d1)), f.place(-x, f.s_at(-x, d1))}, laid.top + 0.1});
+	}
+
+	frame const &f;
+	kind k;
+	layout const &laid;
+	parts &mesh;
+	result &out;
+};
+
+// the parts of the structures under the embankment: the soffit, the faces with their cornices and what stands on them
+class buried_maker
+{
+  public:
+	buried_maker(layout const &Laid, parts &Mesh, result &Out) : f{Laid.f}, o{Laid.o}, k{Laid.k}, laid{Laid}, mesh{Mesh}, out{Out} {}
+
+	void run()
 	{
 		soffit_surface();
 		for (int sign : {-1, 1})
@@ -756,62 +812,55 @@ class maker
 		}
 	}
 
+  private:
 	void soffit_surface()
 	{
 		auto const vault{mesh.build(k == kind::arch ? "sklepienie" : "strop", true, k == kind::arch)};
 		int const parts{k == kind::arch ? 16 : 1};
-		for (int i = 0; i < spans; ++i)
+		for (int i = 0; i < laid.spans; ++i)
 		{
-			auto const a{span_start(i)};
-			std::vector<double> xs{a};
-			if (auto const haunch{k == kind::frame ? 0.6 : k == kind::box ? 0.25 : 0.0}; haunch > 0.0)
-				xs.insert(xs.end(), {a + haunch, a + clear - haunch});
+			auto const a{laid.span_start(i)};
+			std::vector xs{a};
+			if (auto const haunch{laid.haunch_size()}; haunch > 0.0)
+				xs.insert(xs.end(), {a + haunch, a + laid.clear - haunch});
 			else
 				for (int j = 1; j < parts; ++j)
-					xs.push_back(a + clear * j / parts);
-			xs.push_back(a + clear);
+					xs.push_back(a + laid.clear * j / parts);
+			xs.push_back(a + laid.clear);
 			for (std::size_t j = 0; j + 1 < xs.size(); ++j)
 			{
 				auto const x0{xs[j]};
 				auto const x1{xs[j + 1]};
-				auto const y0{opening_at(x0)};
-				auto const y1{opening_at(x1)};
+				auto const y0{laid.opening_at(x0)};
+				auto const y1{laid.opening_at(x1)};
 				auto const mid{0.5 * (x0 + x1)};
-				auto const middle{f.point(a + 0.5 * clear, 0.0, soffit - (k == kind::arch ? arch_rise() : 2.0))};
+				auto const middle{f.point(a + 0.5 * laid.clear, 0.0, laid.soffit - (k == kind::arch ? laid.arch_rise() : 2.0))};
 				auto const away{middle - f.point(mid, 0.0, 0.5 * (y0 + y1))};
-				vault.quad(f.node(x0, -reach_of(-1), y0), f.node(x1, -reach_of(-1), y1), f.node(x1, reach_of(1), y1), f.node(x0, reach_of(1), y0), away);
+				vault.quad(f.node(x0, -laid.reach_of(-1), y0), f.node(x1, -laid.reach_of(-1), y1), f.node(x1, laid.reach_of(1), y1), f.node(x0, laid.reach_of(1), y0), away);
 			}
 		}
-	}
-
-	// m the corners of the opening are haunched by
-	double haunchSize() const
-	{
-		if (k == kind::frame)
-			return 0.6;
-		return k == kind::box ? 0.25 : 0.0;
 	}
 
 	// where the face over the opening changes, across the road
 	std::vector<double> frontCorners(double const Ends) const
 	{
-		std::vector xs{-Ends, -half};
-		for (int i = 0; i < spans; ++i)
+		std::vector xs{-Ends, -laid.half};
+		for (int i = 0; i < laid.spans; ++i)
 		{
 			int const parts{k == kind::arch ? 16 : 1};
-			auto const a{span_start(i)};
-			auto const haunch{haunchSize()};
+			auto const a{laid.span_start(i)};
+			auto const haunch{laid.haunch_size()};
 			if (i > 0)
 				xs.push_back(a);
 			if (haunch > 0.0)
-				xs.insert(xs.end(), {a + haunch, a + clear - haunch});
+				xs.insert(xs.end(), {a + haunch, a + laid.clear - haunch});
 			else
 				for (int j = 1; j < parts; ++j)
-					xs.push_back(a + clear * j / parts);
-			if (i + 1 < spans)
-				xs.push_back(a + clear);
+					xs.push_back(a + laid.clear * j / parts);
+			if (i + 1 < laid.spans)
+				xs.push_back(a + laid.clear);
 		}
-		xs.insert(xs.end(), {half, Ends});
+		xs.insert(xs.end(), {laid.half, Ends});
 		return xs;
 	}
 
@@ -819,9 +868,9 @@ class maker
 	{
 		auto const outward{f.trackside * static_cast<double>(Sign)};
 		auto const opening = [this, D](double const X) {
-			for (int i = 0; i < spans; ++i)
-				if (X >= span_start(i) - 1e-6 && X <= span_start(i) + clear + 1e-6)
-					return opening_at(X);
+			for (int i = 0; i < laid.spans; ++i)
+				if (X >= laid.span_start(i) - 1e-6 && X <= laid.span_start(i) + laid.clear + 1e-6)
+					return laid.opening_at(X);
 			return f.floor(f.s_at(X, D)) - kFooting;
 		};
 		for (std::size_t j = 0; j + 1 < Xs.size(); ++j)
@@ -829,13 +878,13 @@ class maker
 			auto const x0{Xs[j]};
 			auto const x1{Xs[j + 1]};
 			auto const mid{0.5 * (x0 + x1)};
-			auto const inside{std::abs(mid) < half};
+			auto const inside{std::abs(mid) < laid.half};
 			if (k == kind::slab && inside)
 				continue; // the edge of the slab and the headwall over it stand there
 			auto const b0{inside ? opening(x0 + 1e-4) : f.floor(f.s_at(x0, D)) - kFooting};
 			auto const b1{inside ? opening(x1 - 1e-4) : f.floor(f.s_at(x1, D)) - kFooting};
 			// a slab: under it the abutments end at their caps, the slab's own edge stands out in front
-			auto const head{k == kind::slab && false == inside ? soffit - 0.05 - 0.3 : top};
+			auto const head{k == kind::slab && false == inside ? laid.soffit - 0.05 - 0.3 : laid.top};
 			Fronts.quad(f.node(x0, D, b0), f.node(x1, D, b1), f.node(x1, D, head), f.node(x0, D, head), outward);
 		}
 	}
@@ -859,17 +908,17 @@ class maker
 	void headwall(int const Sign)
 	{
 		auto const fronts{mesh.build("czola", true)};
-		auto const d{Sign * reach_of(Sign)};
-		auto const ends{half + dim.wall + 0.2};
+		auto const d{Sign * laid.reach_of(Sign)};
+		auto const ends{laid.half + laid.dim.wall + 0.2};
 		frontFace(fronts, Sign, d, frontCorners(ends));
 		if (k == kind::slab)
 			slab_edge(Sign);
 		// the cornice: out of the face a little, back over the edge of the hole, the full width over the wings' starts
 		auto const front{d + Sign * 0.12};
 		auto const back{d - Sign * kCap};
-		auto const cornice_top{top + kCoping};
+		auto const cornice_top{laid.top + kCoping};
 		std::array<glm::dvec2, 4> const plan{f.place(-ends, f.s_at(-ends, back)), f.place(ends, f.s_at(ends, back)), f.place(ends, f.s_at(ends, front)), f.place(-ends, f.s_at(-ends, front))};
-		block(mesh.build("gzymsy", true), plan, top, cornice_top);
+		block(mesh.build("gzymsy", true), plan, laid.top, cornice_top);
 		corniceSkirt(Sign, ends, back, cornice_top);
 		// the ring of an arch standing out of the face, the stones of it seen
 		if (k == kind::arch)
@@ -881,56 +930,56 @@ class maker
 	// in the line of the face up to the top
 	void slab_edge(int const Sign)
 	{
-		auto const d{Sign * reach_of(Sign)};
-		auto const ends{half + dim.wall + 0.2};
-		auto const edge{half + 0.5};
+		auto const d{Sign * laid.reach_of(Sign)};
+		auto const ends{laid.half + laid.dim.wall + 0.2};
+		auto const edge{laid.half + 0.5};
 		auto const fronts{mesh.build("czola", true)};
 		auto const caps{mesh.build("oczepy", true)};
 		auto const plan = [this, &Sign, &d](double const Xa, double const Xb, double const Back, double const Front) {
 			return std::array<glm::dvec2, 4>{f.place(Xa, f.s_at(Xa, d - Sign * Back)), f.place(Xb, f.s_at(Xb, d - Sign * Back)), f.place(Xb, f.s_at(Xb, d + Sign * Front)),
 			                                 f.place(Xa, f.s_at(Xa, d + Sign * Front))};
 		};
-		block(mesh.build("plyta", true), plan(-edge, edge, 0.5, 0.15), soffit, deck_top);
+		block(mesh.build("plyta", true), plan(-edge, edge, 0.5, 0.15), laid.soffit, laid.deck_top);
 		for (auto const side : {-1.0, 1.0})
 		{
-			auto const xa{side < 0.0 ? -ends : half - 0.15};
-			auto const xb{side < 0.0 ? -half + 0.15 : ends};
+			auto const xa{side < 0.0 ? -ends : laid.half - 0.15};
+			auto const xb{side < 0.0 ? -laid.half + 0.15 : ends};
 			// the cap: along the face, and along the inner face of the wall under the slab
-			block(caps, plan(xa, xb, 0.4, 0.1), soffit - 0.05 - 0.3, soffit - 0.05);
+			block(caps, plan(xa, xb, 0.4, 0.1), laid.soffit - 0.05 - 0.3, laid.soffit - 0.05);
 			// the backwall beside the slab, in the line of the face
 			auto const xo{side * edge};
 			auto const xe{side * ends};
-			fronts.quad(f.node(std::min(xo, xe), d, soffit - 0.05), f.node(std::max(xo, xe), d, soffit - 0.05), f.node(std::max(xo, xe), d, top), f.node(std::min(xo, xe), d, top),
+			fronts.quad(f.node(std::min(xo, xe), d, laid.soffit - 0.05), f.node(std::max(xo, xe), d, laid.soffit - 0.05), f.node(std::max(xo, xe), d, laid.top), f.node(std::min(xo, xe), d, laid.top),
 			            f.trackside * static_cast<double>(Sign));
 		}
 		// over the slab where the embankment is higher: the headwall holding the foot of the slope, back in the line of the face
-		if (top > deck_top + 0.01)
-			fronts.quad(f.node(-edge, d, deck_top), f.node(edge, d, deck_top), f.node(edge, d, top), f.node(-edge, d, top), f.trackside * static_cast<double>(Sign));
+		if (laid.top > laid.deck_top + 0.01)
+			fronts.quad(f.node(-edge, d, laid.deck_top), f.node(edge, d, laid.deck_top), f.node(edge, d, laid.top), f.node(-edge, d, laid.top), f.trackside * static_cast<double>(Sign));
 		for (auto const side : {-1.0, 1.0})
 		{
-			auto const x{side * half};
+			auto const x{side * laid.half};
 			auto const inner{x - side * 0.15};
-			std::array<glm::dvec2, 4> const along{f.place(x, f.s_at(x, -reach_of(-1))), f.place(inner, f.s_at(inner, -reach_of(-1))), f.place(inner, f.s_at(inner, reach_of(1))),
-			                                      f.place(x, f.s_at(x, reach_of(1)))};
-			block(caps, along, soffit - 0.05 - 0.3, soffit - 0.05);
+			std::array<glm::dvec2, 4> const along{f.place(x, f.s_at(x, -laid.reach_of(-1))), f.place(inner, f.s_at(inner, -laid.reach_of(-1))), f.place(inner, f.s_at(inner, laid.reach_of(1))),
+			                                      f.place(x, f.s_at(x, laid.reach_of(1)))};
+			block(caps, along, laid.soffit - 0.05 - 0.3, laid.soffit - 0.05);
 		}
 	}
 
 	void archivolt(int const Sign)
 	{
 		auto const ring{mesh.build("archiwolta", true)};
-		auto const d{Sign * reach_of(Sign)};
+		auto const d{Sign * laid.reach_of(Sign)};
 		auto const proud{Sign * 0.1};
-		auto const thick{dim.depth - 0.5};
-		for (int i = 0; i < spans; ++i)
+		auto const thick{laid.dim.depth - 0.5};
+		for (int i = 0; i < laid.spans; ++i)
 		{
-			auto const a{span_start(i)};
-			auto const halfspan{0.5 * clear};
-			auto const rise{arch_rise()};
+			auto const a{laid.span_start(i)};
+			auto const halfspan{0.5 * laid.clear};
+			auto const rise{laid.arch_rise()};
 			auto const radius{(rise * rise + halfspan * halfspan) / (2.0 * rise)};
-			auto const centre_y{soffit - radius};
+			auto const centre_y{laid.soffit - radius};
 			auto const middle{a + halfspan};
-			auto const start{std::asin(std::clamp((soffit - rise - centre_y) / radius, -1.0, 1.0))};
+			auto const start{std::asin(std::clamp((laid.soffit - rise - centre_y) / radius, -1.0, 1.0))};
 			int const parts{16};
 			for (int j = 0; j < parts; ++j)
 			{
@@ -952,13 +1001,13 @@ class maker
 	void parapet(int const Sign)
 	{
 		// by the kind: a wall on an arch; a railing on a frame or a slab the track runs right over, none on one deep under the embankment
-		auto const near_track{top >= f.c.formation - 0.1};
+		auto const near_track{laid.top >= f.c.formation - 0.1};
 		auto const chosen{o.parapet > 0 ? o.parapet - 1 : default_parapet(near_track)};
 		if (chosen == 0)
 			return;
-		auto const d{Sign * (reach_of(Sign) - 0.3)};
-		auto const ends{half + dim.wall + 0.2};
-		auto const base{top + kCoping};
+		auto const d{Sign * (laid.reach_of(Sign) - 0.3)};
+		auto const ends{laid.half + laid.dim.wall + 0.2};
+		auto const base{laid.top + kCoping};
 		if (chosen == 2)
 		{
 			auto const t{Sign * 0.25};
@@ -973,13 +1022,14 @@ class maker
 	// a slab only where the track runs right over it, none on one deep under the embankment
 	int default_parapet(bool const Near_track) const
 	{
-		if (k == kind::arch)
+		using enum kind;
+		if (k == arch)
 			return 2;
 		if (false == Near_track)
 			return 0;
-		if (k == kind::frame)
+		if (k == frame)
 			return 2;
-		return k == kind::slab ? 1 : 0;
+		return k == slab ? 1 : 0;
 	}
 
 	// the soffit of a slab of encased beams: the bottom flanges of the rolled beams left bare, side by side across the opening
@@ -987,18 +1037,18 @@ class maker
 	void slab_flanges()
 	{
 		auto const flanges{mesh.plain("stopki", kRust)};
-		auto const d0{-reach_of(-1) + 0.35};
-		auto const d1{reach_of(1) - 0.35};
+		auto const d0{-laid.reach_of(-1) + 0.35};
+		auto const d1{laid.reach_of(1) - 0.35};
 		int const count{std::max(2, static_cast<int>(std::floor((d1 - d0) / 0.45)))};
 		for (int i = 0; i <= count; ++i)
 		{
 			auto const d{d0 + (d1 - d0) * i / count};
-			for (int j = 0; j < spans; ++j)
+			for (int j = 0; j < laid.spans; ++j)
 			{
-				auto const a{span_start(j) - 0.25};
-				auto const b{span_start(j) + clear + 0.25};
+				auto const a{laid.span_start(j) - 0.25};
+				auto const b{laid.span_start(j) + laid.clear + 0.25};
 				std::array<glm::dvec2, 4> const plan{f.place(a, f.s_at(a, d - 0.11)), f.place(b, f.s_at(b, d - 0.11)), f.place(b, f.s_at(b, d + 0.11)), f.place(a, f.s_at(a, d + 0.11))};
-				block(flanges, plan, soffit - 0.025, soffit + 0.002);
+				block(flanges, plan, laid.soffit - 0.025, laid.soffit + 0.002);
 			}
 		}
 	}
@@ -1007,42 +1057,50 @@ class maker
 	void slab_joints()
 	{
 		auto const pads{mesh.plain("lozyska", kRubber)};
-		std::vector<std::pair<double, double>> under{{-half - 0.5, -half}, {half, half + 0.5}};
-		for (int i = 1; i < spans; ++i)
-			under.emplace_back(span_start(i) - dim.pier, span_start(i));
+		std::vector<std::pair<double, double>> under{{-laid.half - 0.5, -laid.half}, {laid.half, laid.half + 0.5}};
+		for (int i = 1; i < laid.spans; ++i)
+			under.emplace_back(laid.span_start(i) - laid.dim.pier, laid.span_start(i));
 		for (auto const &[xa, xb] : under)
 		{
-			std::array<glm::dvec2, 4> const plan{f.place(xa, f.s_at(xa, -reach_of(-1))), f.place(xb, f.s_at(xb, -reach_of(-1))), f.place(xb, f.s_at(xb, reach_of(1))),
-			                                     f.place(xa, f.s_at(xa, reach_of(1)))};
-			block(pads, plan, soffit - 0.05, soffit);
+			std::array<glm::dvec2, 4> const plan{f.place(xa, f.s_at(xa, -laid.reach_of(-1))), f.place(xb, f.s_at(xb, -laid.reach_of(-1))), f.place(xb, f.s_at(xb, laid.reach_of(1))),
+			                                     f.place(xa, f.s_at(xa, laid.reach_of(1)))};
+			block(pads, plan, laid.soffit - 0.05, laid.soffit);
 		}
 	}
 
-	// the bridges: the abutments under the deck with their seats and backwalls, and the deck, the girders or the trusses
-	void open_bridge()
+	frame const &f;
+	options const &o;
+	kind k;
+	layout const &laid;
+	parts &mesh;
+	result &out;
+};
+
+// the bridges: the abutments under the deck with their seats and backwalls, and the deck, the girders or the trusses
+class bridge_maker
+{
+  public:
+	bridge_maker(layout const &Laid, parts &Mesh) : f{Laid.f}, o{Laid.o}, k{Laid.k}, laid{Laid}, mesh{Mesh} {}
+
+	void run()
 	{
 		abutment_seats();
 		auto const steel{mesh.build(k == kind::truss ? "kratownice" : "dzwigary", false)};
 		auto const deck_part{mesh.build("koryto", false)};
 		auto const bearings{mesh.plain("lozyska", kRubber)};
 		auto const blocks{mesh.build("ciosy", true)};
-		for (int i = 0; i < spans; ++i)
+		for (int i = 0; i < laid.spans; ++i)
 		{
 			// a span from the bearings on one support to those on the next
 			// on a pier the bearings of the two spans stand side by side, the ends of the spans a little apart over its middle
-			auto const a{i == 0 ? -half - 0.45 : span_start(i) - 0.5 * dim.pier + 0.22};
-			auto const b{i + 1 == spans ? half + 0.45 : span_start(i + 1) - 0.5 * dim.pier - 0.22};
+			auto const a{i == 0 ? -laid.half - 0.45 : laid.span_start(i) - 0.5 * laid.dim.pier + 0.22};
+			auto const b{i + 1 == laid.spans ? laid.half + 0.45 : laid.span_start(i + 1) - 0.5 * laid.dim.pier - 0.22};
 			auto const ea{i == 0 ? a - 0.35 : a - 0.2};
-			auto const eb{i + 1 == spans ? b + 0.35 : b + 0.2};
-			for (auto const &one : decks)
+			auto const eb{i + 1 == laid.spans ? b + 0.35 : b + 0.2};
+			for (auto const &one : laid.decks)
 			{
 				auto const lines{girder_lines(one)};
-				for (auto const d : lines)
-					for (auto const x : {a, b})
-					{
-						plate(blocks, f.place(x, f.s_at(x, d)), f.r, 0.4, 0.7, seat(), seat() + kBedBlock);
-						plate(bearings, f.place(x, f.s_at(x, d)), f.r, 0.3, 0.45, seat() + kBedBlock, soffit);
-					}
+				spanBearings(blocks, bearings, lines, a, b);
 				trough(deck_part, ea, eb, one);
 				if (k == kind::deck_girders)
 					deck_girders(steel, ea, eb, lines);
@@ -1052,6 +1110,18 @@ class maker
 					truss(steel, ea, eb, one);
 			}
 		}
+	}
+
+  private:
+	// the bearings under the girders at both ends of a span, each on its block
+	void spanBearings(structure::builder const &Blocks, structure::builder const &Bearings, std::vector<double> const &Lines, double const A, double const B) const
+	{
+		for (auto const d : Lines)
+			for (auto const x : {A, B})
+			{
+				plate(Blocks, f.place(x, f.s_at(x, d)), f.r, 0.4, 0.7, laid.seat(), laid.seat() + kBedBlock);
+				plate(Bearings, f.place(x, f.s_at(x, d)), f.r, 0.3, 0.45, laid.seat() + kBedBlock, laid.soffit);
+			}
 	}
 
 	std::vector<double> girder_lines(deck const &One) const
@@ -1072,23 +1142,23 @@ class maker
 	void abutment_seats()
 	{
 		auto const body{mesh.build("przyczolki", true)};
-		auto const reach0{-reach_of(-1)};
-		auto const reach1{reach_of(1)};
+		auto const reach0{-laid.reach_of(-1)};
+		auto const reach1{laid.reach_of(1)};
 		for (int side : {-1, 1})
 		{
-			auto const front{side * (half + 0.9)};
-			auto const back{side * (half + dim.wall)};
-			auto const inner{side * half};
+			auto const front{side * (laid.half + 0.9)};
+			auto const back{side * (laid.half + laid.dim.wall)};
+			auto const inner{side * laid.half};
 			auto const level{f.c.formation - 0.02};
 			// the seat, the backwall's face to the deck, its top
-			body.quad(f.node(inner, reach0, seat()), f.node(front, reach0, seat()), f.node(front, reach1, seat()), f.node(inner, reach1, seat()), kUp);
-			body.quad(f.node(front, reach0, seat()), f.node(front, reach1, seat()), f.node(front, reach1, level), f.node(front, reach0, level), f.across * static_cast<double>(-side));
+			body.quad(f.node(inner, reach0, laid.seat()), f.node(front, reach0, laid.seat()), f.node(front, reach1, laid.seat()), f.node(inner, reach1, laid.seat()), kUp);
+			body.quad(f.node(front, reach0, laid.seat()), f.node(front, reach1, laid.seat()), f.node(front, reach1, level), f.node(front, reach0, level), f.across * static_cast<double>(-side));
 			body.quad(f.node(front, reach0, level), f.node(back, reach0, level), f.node(back, reach1, level), f.node(front, reach1, level), kUp);
 			// the ends of the abutment where the wings go on: the step of the seat seen from beside
 			for (int sign : {-1, 1})
 			{
-				auto const d{sign * reach_of(sign)};
-				body.quad(f.node(inner, d, seat()), f.node(front, d, seat()), f.node(front, d, level), f.node(inner, d, level), f.trackside * static_cast<double>(sign));
+				auto const d{sign * laid.reach_of(sign)};
+				body.quad(f.node(inner, d, laid.seat()), f.node(front, d, laid.seat()), f.node(front, d, level), f.node(inner, d, level), f.trackside * static_cast<double>(sign));
 			}
 		}
 	}
@@ -1131,11 +1201,11 @@ class maker
 
 	void deck_girders(structure::builder const &Steel, double const A, double const B, std::vector<double> const &Lines) const
 	{
-		auto const height{dim.depth - kTrough};
+		auto const height{laid.dim.depth - kTrough};
 		for (auto const d : Lines)
 		{
-			Steel.girder(f.node(A, d, soffit), f.node(B, d, soffit), 0.42, height);
-			stiffeners(Steel, A, B, d, soffit, soffit + height, 0);
+			Steel.girder(f.node(A, d, laid.soffit), f.node(B, d, laid.soffit), 0.42, height);
+			stiffeners(Steel, A, B, d, laid.soffit, laid.soffit + height, 0);
 		}
 		// the bracing between the girders: a cross every third of the span and at its ends
 		for (std::size_t i = 0; i + 1 < Lines.size(); ++i)
@@ -1144,20 +1214,20 @@ class maker
 				auto const x{A + (B - A) * (0.04 + 0.92 * j / 3.0)};
 				auto const da{Lines[i] + 0.15};
 				auto const db{Lines[i + 1] - 0.15};
-				Steel.member(f.node(x, da, soffit + 0.15), f.node(x, db, soffit + height - 0.15), 0.08);
-				Steel.member(f.node(x, da, soffit + height - 0.15), f.node(x, db, soffit + 0.15), 0.08);
-				Steel.member(f.node(x, da, soffit + 0.1), f.node(x, db, soffit + 0.1), 0.08);
+				Steel.member(f.node(x, da, laid.soffit + 0.15), f.node(x, db, laid.soffit + height - 0.15), 0.08);
+				Steel.member(f.node(x, da, laid.soffit + height - 0.15), f.node(x, db, laid.soffit + 0.15), 0.08);
+				Steel.member(f.node(x, da, laid.soffit + 0.1), f.node(x, db, laid.soffit + 0.1), 0.08);
 			}
 	}
 
 	void through_girders(structure::builder const &Steel, double const A, double const B, deck const &One) const
 	{
-		auto const height{std::clamp(span / 9.0, 1.4, 3.0)};
+		auto const height{std::clamp(laid.span / 9.0, 1.4, 3.0)};
 		auto const sides{girder_lines(One)};
 		for (auto const d : sides)
 		{
-			Steel.girder(f.node(A, d, soffit), f.node(B, d, soffit), 0.5, height);
-			stiffeners(Steel, A, B, d, soffit, soffit + height, d < One.centre ? -1 : 1);
+			Steel.girder(f.node(A, d, laid.soffit), f.node(B, d, laid.soffit), 0.5, height);
+			stiffeners(Steel, A, B, d, laid.soffit, laid.soffit + height, d < One.centre ? -1 : 1);
 		}
 		// the cross beams under the trough, from one girder to the other
 		auto const length{std::abs(B - A) / std::abs(f.rm)};
@@ -1165,7 +1235,7 @@ class maker
 		for (int i = 0; i <= count; ++i)
 		{
 			auto const x{A + (B - A) * i / count};
-			Steel.girder(f.node(x, sides[0], soffit + 0.04), f.node(x, sides[1], soffit + 0.04), 0.22, trough_bottom() - soffit - 0.04);
+			Steel.girder(f.node(x, sides[0], laid.soffit + 0.04), f.node(x, sides[1], laid.soffit + 0.04), 0.22, trough_bottom() - laid.soffit - 0.04);
 		}
 	}
 
@@ -1237,102 +1307,52 @@ class maker
 		auto const size{through ? 0.45 : 0.35};
 		auto const panel{through ? 5.0 : height * 0.95};
 		int const panels{std::max(4, 2 * static_cast<int>(std::lround(length / (2.0 * panel))))};
-		auto const low{soffit + 0.5 * size};
+		auto const low{laid.soffit + 0.5 * size};
 		TrussShape const shape{A, B, panels, size, height, low, low + height, girder_lines(One)};
 		for (auto const d : shape.sides)
 			trussSide(Steel, shape, d);
 		// the cross beams at the nodes under the trough
 		for (int i = 0; i <= panels; ++i)
-			Steel.girder(f.node(shape.at(i), shape.sides[0], soffit), f.node(shape.at(i), shape.sides[1], soffit), 0.25, trough_bottom() - soffit);
+			Steel.girder(f.node(shape.at(i), shape.sides[0], laid.soffit), f.node(shape.at(i), shape.sides[1], laid.soffit), 0.25, trough_bottom() - laid.soffit);
 		if (through)
 			trussTop(Steel, shape, One.centre);
 		else
 			trussKnees(Steel, shape, One.centre);
 	}
 
-	// the terrain: holes before the faces between the walls out to the ends of the wings; over the structure the ground
-	// raised to cover it. A bridge: the whole opening from the end of one wing to the other cut out, none raised
-	void terrain()
-	{
-		auto const edge = [this](wing const &W, double const U) { return W.start + W.way * U + W.out * (dim.wall - kInset); };
-		if (open_kind(k))
-		{
-			auto const &l0{wing_of[0][0]};
-			auto const &r0{wing_of[0][1]};
-			auto const &l1{wing_of[1][0]};
-			auto const &r1{wing_of[1][1]};
-			out.holes.push_back({edge(l0, l0.length), edge(r0, r0.length), edge(r1, r1.length), edge(l1, l1.length)});
-			return;
-		}
-		for (int sign : {-1, 1})
-		{
-			auto const &l{wing_of[side_index(sign)][0]};
-			auto const &r{wing_of[side_index(sign)][1]};
-			// from inside the headwall, where the line of the edge along each wing meets the line the hole starts at, out to the
-			// ends of the wings: four corners, never a notch
-			auto const d{sign * (reach_of(sign) - kInset)};
-			auto const back = [this, &d, &edge](wing const &W) {
-				auto const towards{glm::dot(W.way, f.m)};
-				auto const from{glm::dot(edge(W, 0.0) - f.origin, f.m)};
-				return std::abs(towards) < 1e-6 ? 0.0 : (d - from) / towards;
-			};
-			out.holes.push_back({edge(l, back(l)), edge(r, back(r)), edge(r, r.length), edge(l, l.length)});
-		}
-		auto const x{half + dim.wall + 0.3};
-		auto const d0{-(reach_of(-1) - kInset)};
-		auto const d1{reach_of(1) - kInset};
-		out.raise.push_back({{f.place(-x, f.s_at(-x, d0)), f.place(x, f.s_at(x, d0)), f.place(x, f.s_at(x, d1)), f.place(-x, f.s_at(-x, d1))}, top + 0.1});
-	}
+	frame const &f;
+	options const &o;
+	kind k;
+	layout const &laid;
+	parts &mesh;
+};
 
-	// the slope at the end of a pipe: how far from the axis of the track the ground comes down to the crown and to the road
-	void pipeEnd(int const Sign, double const Crown_top, double &Crown, double &Foot) const
-	{
-		auto const toe{f.c.half_width + std::max(0.0, f.c.formation - f.c.at.y) * f.c.slope};
-		Crown = f.c.half_width + std::max(0.0, f.c.formation - Crown_top) * f.c.slope;
-		Foot = toe;
-		bool crown_found{false};
-		auto const from{std::max(0.5, f.c.half_width - 1.0)};
-		int const steps{static_cast<int>((toe + 6.0 - from) / 0.25)};
-		for (int step = 0; step < steps; ++step)
-		{
-			auto const d{from + 0.25 * step};
-			double ground{0.0};
-			if (false == f.ground(f.place(0.0, f.s_at(0.0, Sign * d)), ground))
-				return;
-			if (false == crown_found && ground < Crown_top)
-			{
-				Crown = d;
-				crown_found = true;
-			}
-			if (ground <= f.road(f.s_at(0.0, Sign * d)) + 0.3)
-			{
-				Foot = d;
-				return;
-			}
-		}
-	}
+// a pipe of corrugated steel through the embankment, its ends cut along the slopes, a ring of concrete round them
+class pipe_maker
+{
+  public:
+	pipe_maker(layout const &Laid, parts &Mesh, result &Out) : f{Laid.f}, laid{Laid}, mesh{Mesh}, out{Out} {}
 
-	// a pipe of corrugated steel through the embankment, its ends cut along the slopes, a ring of concrete round them
-	void pipe()
+	void run()
 	{
-		auto const height{soffit - (high - kFloorDrop)}; // of the crown over the floor
-		auto const radius{(height * height + half * half) / (2.0 * height)};
+		auto const height{laid.soffit - (laid.high - kFloorDrop)}; // of the crown over the floor
+		auto const radius{(height * height + laid.half * laid.half) / (2.0 * height)};
 		auto const centre{height - radius}; // over the floor
 		// the slope at each end: where the ground comes down to the crown and to the road, along the axis of the road
 		std::array<double, 2> crown_at{};
 		std::array<double, 2> foot_at{};
-		auto const crown_top{soffit + 0.08};
+		auto const crown_top{laid.soffit + 0.08};
 		for (int sign : {-1, 1})
 		{
 			double crown_d{0.0};
 			double foot_d{0.0};
 			pipeEnd(sign, crown_top, crown_d, foot_d);
-			crown_at[side_index(sign)] = crown_d;
-			foot_at[side_index(sign)] = std::max(foot_d, crown_d + 0.5);
+			crown_at[laid.side_index(sign)] = crown_d;
+			foot_at[laid.side_index(sign)] = std::max(foot_d, crown_d + 0.5);
 		}
 		// the distance of the end from the axis of the track at a height over the floor: on the plane of the slope
 		auto const end_at = [this, &crown_at, &foot_at, &height](int const Sign, double const Over) {
-			auto const i{side_index(Sign)};
+			auto const i{laid.side_index(Sign)};
 			auto const t{std::clamp(Over / height, 0.0, 1.2)};
 			return foot_at[i] + (crown_at[i] - foot_at[i]) * t;
 		};
@@ -1368,7 +1388,7 @@ class maker
 		auto const collar{mesh.build("wience", true)};
 		for (int sign : {-1, 1})
 		{
-			auto const i{side_index(sign)};
+			auto const i{laid.side_index(sign)};
 			auto const run{(foot_at[i] - crown_at[i]) / height}; // of the slope for a metre of height
 			glm::dvec3 const away{glm::normalize(f.trackside * static_cast<double>(sign) + kUp * run)};
 			auto const on = [this, &away, &centre, &end_at, &floor_y, &sign](double const R, double const A, double const Proud) {
@@ -1406,7 +1426,6 @@ class maker
 			}
 			if (ring.points.size() >= 2)
 				out.skirts.push_back(std::move(ring));
-			reach[i] = crown_at[i];
 		}
 		auto const x{radius + 0.6};
 		auto const d0{-(crown_at[0] - 0.3)};
@@ -1414,6 +1433,40 @@ class maker
 		out.raise.push_back({{f.place(-x, f.s_at(-x, d0)), f.place(x, f.s_at(x, d0)), f.place(x, f.s_at(x, d1)), f.place(-x, f.s_at(-x, d1))}, crown_top + 0.15});
 		out.length = std::abs(f.s_at(0.0, -foot_at[0]) - f.s_at(0.0, foot_at[1]));
 	}
+
+  private:
+	// the slope at the end of a pipe: how far from the axis of the track the ground comes down to the crown and to the road
+	void pipeEnd(int const Sign, double const Crown_top, double &Crown, double &Foot) const
+	{
+		auto const toe{f.c.half_width + std::max(0.0, f.c.formation - f.c.at.y) * f.c.slope};
+		Crown = f.c.half_width + std::max(0.0, f.c.formation - Crown_top) * f.c.slope;
+		Foot = toe;
+		bool crown_found{false};
+		auto const from{std::max(0.5, f.c.half_width - 1.0)};
+		int const steps{static_cast<int>((toe + 6.0 - from) / 0.25)};
+		for (int step = 0; step < steps; ++step)
+		{
+			auto const d{from + 0.25 * step};
+			double ground{0.0};
+			if (false == f.ground(f.place(0.0, f.s_at(0.0, Sign * d)), ground))
+				return;
+			if (false == crown_found && ground < Crown_top)
+			{
+				Crown = d;
+				crown_found = true;
+			}
+			if (ground <= f.road(f.s_at(0.0, Sign * d)) + 0.3)
+			{
+				Foot = d;
+				return;
+			}
+		}
+	}
+
+	frame const &f;
+	layout const &laid;
+	parts &mesh;
+	result &out;
 };
 
 } // namespace
@@ -1426,7 +1479,30 @@ double depth_under(kind const Type, double const Span)
 result build(site const &Site, options const &Options)
 {
 	result out;
-	maker{Site, Options, out}.run();
+	layout laid{Site, Options};
+	if (std::abs(laid.f.rm) < std::sin(glm::radians(20.0)))
+	{
+		out.refused = refusal::along_track;
+		return out;
+	}
+	laid.lay_out();
+	if (false == laid.settle_height(out))
+		return out;
+	parts mesh{{}, std::clamp(Options.tile, 0.25, 50.0), Options.material, Options.steel};
+	if (Options.type == kind::pipe)
+		pipe_maker{laid, mesh, out}.run();
+	else
+	{
+		laid.find_faces();
+		laid.find_wings(out);
+		opening_maker{laid, mesh, out}.run();
+		if (open_kind(Options.type))
+			bridge_maker{laid, mesh}.run();
+		else
+			buried_maker{laid, mesh, out}.run();
+	}
+	out.mesh = std::move(mesh.mesh);
+	out.built = true;
 	return out;
 }
 
@@ -1472,8 +1548,10 @@ std::vector<flat_polygon> outside_of(flat_polygon const &Polygon, flat_polygon c
 	std::vector<flat_polygon> pieces;
 	auto const turn{area_of(Hole) >= 0.0 ? 1.0 : -1.0}; // the inside of the hole is to the left of its edges when it's counter-clockwise
 	auto rest{Polygon};
-	for (std::size_t i = 0; i < Hole.size() && rest.size() >= 3; ++i)
+	for (std::size_t i = 0; i < Hole.size(); ++i)
 	{
+		if (rest.size() < 3)
+			break;
 		auto const &a{Hole[i]};
 		auto const &b{Hole[(i + 1) % Hole.size()]};
 		if (glm::distance(a, b) < 1e-9)
@@ -1564,7 +1642,7 @@ double skirt_height(double const Share, double const Start, double const Ground_
 	return Ground + (Start - Ground_at_start) * rest * rest * rest * rest + Bump * 4.0 * Share * rest - Sink * Share * Share;
 }
 
-std::vector<glm::dvec3> skirt(std::vector<skirt_line> const &Lines, std::function<double(glm::dvec2 const &)> const &Ground, double const Reach, double const Bump, double const Sink)
+std::vector<glm::dvec3> skirt(std::vector<skirt_line> const &Lines, function_ref<double(glm::dvec2 const &)> const Ground, double const Reach, double const Bump, double const Sink)
 {
 	std::vector<glm::dvec3> triangles;
 	int constexpr rings{8};

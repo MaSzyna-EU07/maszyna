@@ -13,14 +13,6 @@ http://mozilla.org/MPL/2.0/.
 
 std::unique_ptr<gfx_renderer> GfxRenderer;
 
-bool gfx_renderer_factory::register_backend(const std::string &backend, gfx_renderer_factory::create_method func)
-{
-    gfx_backend_desc desc;
-    desc.name = backend;
-    desc.create = func;
-    return register_backend(backend, desc);
-}
-
 bool gfx_renderer_factory::register_backend(const std::string &backend, gfx_backend_desc const &desc)
 {
     backends[backend] = desc;
@@ -44,13 +36,9 @@ std::unique_ptr<gfx_renderer> gfx_renderer_factory::create(const std::string &ba
 
 gfx_renderer_factory *gfx_renderer_factory::get_instance()
 {
-    if (!instance)
-        instance = new gfx_renderer_factory();
-
-    return instance;
+    static gfx_renderer_factory factory;
+    return &factory;
 }
-
-gfx_renderer_factory *gfx_renderer_factory::instance;
 
 void gfx_renderer::Unload_Material( material_handle const Material )
 {
@@ -59,6 +47,16 @@ void gfx_renderer::Unload_Material( material_handle const Material )
     }
     for( auto const texture : this->Material( Material )->GetAllTextures() ) {
         Unload_Texture( texture );
+    }
+}
+
+void gfx_renderer::Release_Material( material_handle const Material )
+{
+    if( Material <= 0 ) {
+        return;
+    }
+    for( auto const texture : this->Material( Material )->GetAllTextures() ) {
+        Release_Texture( texture );
     }
 }
 

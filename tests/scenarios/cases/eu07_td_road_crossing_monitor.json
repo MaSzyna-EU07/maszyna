@@ -15,6 +15,7 @@
   },
   "ini": [
     "gfxrenderer null",
+    "test.roadtraffic yes",
     "physics.collisions monitor"
   ],
   "expect": "timeout",

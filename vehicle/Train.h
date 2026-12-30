@@ -9,11 +9,16 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <chrono>
+#include <cstdint>
 #include <string>
+#include <vector>
 #include "vehicle/DynObj.h"
 #include "vehicle/Button.h"
 #include "vehicle/Gauge.h"
 #include "vehicle/cablever.h"
+#include "vehicle/controlparts.h"
+#include "vehicle/cabstate.h"
 #include "physics/components/wipers.h"
 #include "vehicle/enginestart.h"
 #include "vehicle/linebreaker.h"
@@ -28,6 +33,8 @@ http://mozilla.org/MPL/2.0/.
 
 #undef snprintf // pyint.h->python
 
+
+class model_box;
 
 const double fCzuwakBlink = 0.15;
 const float fConverterPrzekaznik = 1.5f; // hunter-261211: do przekaznika nadmiarowego przetwornicy
@@ -61,11 +68,11 @@ private:
 };
 
 class control_mapper {
-    using submodelstring_map = std::unordered_map< TSubModel const *, std::string>;
-    submodelstring_map m_controlnames;
+    control_parts::controls<TSubModel> m_controls;
     using stringset = std::unordered_set<std::string, transparent_string_hash, std::equal_to<>>;
     stringset m_names; // names of registered controls
     std::vector<std::pair<std::string, TGauge const *>> m_gauges; // the controls, with their labels
+    std::unordered_map<std::string, TSubModel *, transparent_string_hash, std::equal_to<>> m_places; // the submodels of the controls, the gauges and the lamps
     // the submodels of the control and of its duplicates
     void
         insertNames( TGauge const &Gauge, std::string const &Label );
@@ -74,6 +81,7 @@ public:
         clear();
     void
         insert( TGauge const &Gauge, std::string const &Label );
+    // the name of the control the submodel is, or is a part of
     std::string
         find( TSubModel const *Control ) const;
     bool
@@ -81,6 +89,13 @@ public:
     std::vector<std::pair<std::string, TGauge const *>> const &
         gauges() const {
             return m_gauges; }
+    // remembers the submodel of an element of the cab, the first one of its name
+    void
+        place( std::string const &Label, TSubModel *Submodel ) {
+            if( Submodel != nullptr ) { m_places.try_emplace( Label, Submodel ); } }
+    // the submodel of the element, none for an unknown name
+    TSubModel *
+        submodel( std::string_view Label ) const;
 };
 
 class TTrain {
@@ -117,6 +132,7 @@ class TTrain {
         float pantograph_pressure;
         float hv_voltage;
         std::array<float, 3> hv_current;
+        float engine_voltage;
         float lv_voltage;
 		double distance;
 		std::uint8_t radio_channel;
@@ -153,10 +169,34 @@ class TTrain {
 
 	using screenentry_sequence = std::vector<screen_entry>;
 
+	// a screen of the cab with an image of its own, python or drawn by a script, for showing it elsewhere
+	struct SharedScreen {
+		std::string name;
+		std::shared_ptr<python_rt> python;
+		std::shared_ptr<script_screen> script;
+		// where the points touched go, as those of a click in the cab; made anew with every load of a cab
+		std::shared_ptr<std::vector<glm::vec2>> touches;
+		// the model of the cab and the material on it which shows the image
+		TModel3d const *model{nullptr};
+		int material{0};
+		// the display of a radiotelephone
+		bool radio{false};
+	};
+
+	// what is heard from the radio of the cab now: a message, or the signal of the radio-stop
+	struct RadioSound {
+		std::uint64_t id{0}; // of this playing of it
+		std::vector<std::string> files; // played one after another
+		bool loop{false}; // the last one goes round
+		double played{0.0}; // s, since it began
+		float volume{1.f};
+	};
+
     // a screen of the cab drawn by a script (luascreen:, wasmscreen: in the .mmd)
     struct script_screen_entry {
         script_screens::screen_config config;
         dictionary_source parameters; // the config's parameters, pre-processed
+        std::shared_ptr<void> kept_texture; // keeps the surface made as long as the cab is loaded (ITexture::keep())
         std::shared_ptr<script_screen> screen;
         std::shared_ptr<std::vector<glm::vec2>> touch_list;
     };
@@ -185,6 +225,11 @@ class TTrain {
     // the controls of the cab with their labels, each once: its copies are its mirrors()
     std::vector<std::pair<std::string, TGauge const *>> const &Controls() const {
         return m_controlmapper.gauges(); }
+    // the submodel of an element of the present cab, by its name in the .mmd: a control, a gauge or a lamp
+    TSubModel *Element( std::string_view const Label ) const {
+        return m_controlmapper.submodel( Label ); }
+    // the box around parts of the present cab in the space of its model, as they are now
+    model_box ElementBox( std::vector<TSubModel *> const &Parts ) const;
     // the levers of the cab a hand can take (vr)
     std::vector<cab_lever> Levers() const;
     // the position universal control Index is set to, from 0 to 1
@@ -268,6 +313,11 @@ class TTrain {
     bool LoadMMediaFile(std::string const &asFileName);
     std::shared_ptr<dictionary_source> GetTrainState( dictionary_source const &Extraparameters );
     state_t get_state() const;
+    // the voltage across the motors as its gauge shows it, for the cab without that gauge too
+    double EngineVoltage() const;
+    // the lights and the radio of the cab as the player set them, and set at once, with their controls: for a simulation snapshot
+    cab_state CabState() const;
+    void CabState( cab_state const &State );
 	inline float get_radiovolume() const { return m_radiovolume; }
     // basic_table interface
     inline
@@ -278,16 +328,45 @@ class TTrain {
 // types
     using command_handler = void (*)( TTrain *Train, command_data const &Command );
     using commandhandler_map = std::unordered_map<user_command, command_handler>;
+    struct RadioMessage {
+        int channel{0};
+        std::shared_ptr<sound_source> sound;
+        std::uint64_t id{0};
+        double started{0.0}; // the time of the audio renderer
+    };
 // methods
     // clears state of all cabin controls
     void clear_cab_controls();
     // sets cabin controls based on current state of the vehicle
     // NOTE: we can get rid of this function once we have per-cab persistent state
     void set_cab_controls( int const Cab );
+    // the parts of set_cab_controls(), in their order
+    void setLineBreakerControls();
+    void setPantographControls();
+    void setDriveControls();
+    void setLightControls( int const Cab );
+    void setDoorControls();
+    void setHeatingAndBrakeControls();
+    void setWiperControls();
+    void setPumpControls();
+    void setMotorFanControls();
+    void setInverterControls();
     // sets the cab interior light as the selected light preset says, if it says anything (eu07/maszyna#529)
     void set_cab_light_from_lights_preset();
     // initializes a gauge matching provided label. returns: true if the label was found, false otherwise
     bool initialize_gauge(cParser &Parser, std::string const &Label, int const Cabindex);
+    // the parts of initialize_gauge(), each with its own labels
+    bool initializeMappedGauge(cParser &Parser, std::string const &Label);
+    bool initializeStateGauge(cParser &Parser, std::string const &Label);
+    bool initializeBoolGauge(cParser &Parser, std::string const &Label, int const Cabindex);
+    bool initializeIntGauge(cParser &Parser, std::string const &Label, int const Cabindex);
+    bool initializeFmRadioGauge(cParser &Parser, std::string const &Label, int const Cabindex);
+    bool initializeDedicatedGauge(cParser &Parser, std::string const &Label);
+    bool initializeTachometer(cParser &Parser, std::string const &Label, int const Cabindex);
+    bool initializeFloatGauge(cParser &Parser, std::string const &Label, int const Cabindex);
+    bool initializePressureGauge(cParser &Parser, std::string const &Label, int const Cabindex);
+    bool initializeDoubleGauge(cParser &Parser, std::string const &Label, int const Cabindex);
+    bool initializeSpecialGauge(cParser &Parser, std::string const &Label, int const Cabindex);
     // initializes a button matching provided label. returns: true if the label was found, false otherwise
     bool initialize_button(cParser &Parser, std::string const &Label, int const Cabindex);
     // helper, returns true for EMU with oerlikon brake
@@ -318,8 +397,8 @@ class TTrain {
     // update function subroutines
     void update_sounds( double const Deltatime );
     void updateIndependentBrakeSounds( double const Deltatime );
-    void updateFv4aSounds();
-    void updateDriverValveSounds();
+    void updateFv4aSounds(double Deltatime);
+    void updateDriverValveSounds(double Deltatime);
     void updateBlocksSound();
     void updateSpeedSounds();
     void updateRainSound();
@@ -330,6 +409,11 @@ class TTrain {
     void update_sounds_runningnoise( sound_source &Sound );
     void update_sounds_resonancenoise( sound_source &Sound ) const;
     void update_sounds_radio();
+    // the radio is on and tuned to the channel
+    bool radioHeard( int const channel ) const;
+    bool radioElsewhere() const;
+    // the volume of a message on the channel in this cab now
+    float radioVolumeHere( RadioMessage const &message, float volume ) const;
     void update_sounds_fmradio( double const Deltatime );
     // the sounds of the ETCS on board, for the state of its supervision and its messages
     void updateEtcsSounds();
@@ -382,6 +466,7 @@ class TTrain {
     static void OnCommand_secondcontrollerset( TTrain *Train, command_data const &Command );
     static void OnCommand_notchingrelaytoggle( TTrain *Train, command_data const &Command );
     static void OnCommand_tempomattoggle( TTrain *Train, command_data const &Command );
+    static void OnCommand_tempomatdisable( TTrain *Train, command_data const &Command );
     static void OnCommand_mucurrentindicatorothersourceactivate( TTrain *Train, command_data const &Command );
     static void OnCommand_independentbrakeincrease( TTrain *Train, command_data const &Command );
     static void OnCommand_independentbrakeincreasefast( TTrain *Train, command_data const &Command );
@@ -791,6 +876,7 @@ public: // reszta może by?publiczna
     TGauge ggRearRightEndLightButton;
 
     TGauge ggIgnitionKey;
+    bool ignitionKeyByItself{false}; // the key turned after the engine, not by the player (vehicle/ignitionkey.h)
 
     TGauge ggCompressorButton;
     TGauge ggCompressorLocalButton; // controls only compressor of its own unit (et42-specific)
@@ -1043,7 +1129,14 @@ public: // reszta może by?publiczna
     std::optional<sound_source> rsHuntingNoise;
     std::optional<sound_source> m_rainsound;
     sound_source m_radiosound { sound_placement::internal, 2 * EU07_SOUND_CABCONTROLSCUTOFFRANGE }; // cached template for radio messages
-    std::vector<std::pair<int, std::shared_ptr<sound_source>>> m_radiomessages; // list of currently played radio messages
+    std::vector<RadioMessage> m_radiomessages; // list of currently played radio messages
+    // of the last message or signal of the radio-stop
+    std::uint64_t radioSoundId{0};
+    // the signal of the radio-stop as it is heard now, its id 0 when it isn't
+    std::uint64_t radioStopId{0};
+    double radioStopStarted{0.0};
+    // until then the radio is heard on a phone and is silent here
+    std::chrono::steady_clock::time_point radioElsewhereUntil{};
 	std::vector<std::pair<std::reference_wrapper<std::optional<sound_source>>, glm::vec3>> CabSoundLocations; // list of offsets for manually located sounds;
     float m_lastlocalbrakepressure { -1.f }; // helper, cached level of pressure in local brake cylinder
     float m_localbrakepressurechange { 0.f }; // recent change of pressure in local brake cylinder
@@ -1060,6 +1153,14 @@ public: // reszta może by?publiczna
 private:
     // drops the cab loaded so far: its model, its controls and its screens
     void clearCab();
+    // the parts of InitializeCab(): the definition of the cab in the .mmd and what follows from it
+    void loadDriverPlace(cParser &parser, std::string &token, int const cabindex);
+    void loadCabKeyword(cParser &parser, std::string &token, int const cabindex);
+    void loadCabModel(cParser &parser, std::string &token, int const cabindex);
+    void loadPythonScreen(cParser &parser);
+    void loadFmRadioSpeaker(cParser &parser);
+    void setScreenUpdateTimes();
+    void placeCabSounds(int const cabindex);
     void moveIndependentBrake(float steps, bool increase, bool pressed);
     knorr_brake::KeyDetent knorrBrakeKeyDetent;
     // loads the cab of the given number, or another cab the .mmd defines where it has no such cab
@@ -1123,7 +1224,7 @@ private:
     // ld substitute
     bool m_couplingdisconnect { false };
 	bool m_couplingdisconnectback { false };
-    float m_radiovolume { Global.DefaultRadioVolume };
+    float m_radiovolume { 0.f }; // the constructor takes it from the settings (DefaultRadioVolume)
     // broadcast radio receiver
     bool m_fmradiopresent { false }; // the cab is equipped with the receiver
     audio::fmradio_type m_fmradiotype { audio::fmradio_type::cheap };
@@ -1144,7 +1245,7 @@ private:
 	std::array<std::array<float, 10>, 9> fDieselParams; // parametry dla silnikow asynchronicznych
     // plays provided sound from position of the radio
 	bool radio_message_played;
-    void radio_message( sound_source *Message, int const Channel );
+    void radio_message( sound_source const *Message, int const Channel );
     int RadioChannel() const;
     void SetRadioChannel( int const Channel );
     inline TDynamicObject *Dynamic() { return DynamicObject; };
@@ -1159,6 +1260,12 @@ private:
 	bool point_inside(glm::dvec3 const Point) const;
 	glm::dvec3 clamp_inside(glm::dvec3 const &Point) const;
     const screenentry_sequence & get_screens();
+	// the screens of the occupied cab which draw something, in the order of the .mmd: the python ones first
+	std::vector<SharedScreen> SharedScreens() const;
+	// what is heard from the radio of the cab now, whether here or on a phone. without the sounds made of chunks, which only play here
+	std::vector<RadioSound> RadioSounds() const;
+	// the radio is heard on a phone: silent here for a second from now. to be called all the time, so that it comes back by itself
+	void PlayRadioElsewhere();
 
 	uint16_t id();
 	bool pending_delete = false;

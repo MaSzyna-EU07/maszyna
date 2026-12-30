@@ -1,0 +1,268 @@
+== electric, cold
+1: batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+7: batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, mastercontrollersetzerospeed, maincircuitgroundreset, tractionnmotoroverloadreset, linebreakerclose
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+8: batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, waitpressuretoolow, [field shunting], [brake level -2], [train secured], springbrakeon
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+20: batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, [field shunting], [brake level -2], [train secured], springbrakeon
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== electric, converter overloaded
+1: batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+7: batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, compressoroff, converteroff, primaryconverteroverloadreset, mastercontrollersetzerospeed, maincircuitgroundreset, tractionnmotoroverloadreset, linebreakerclose
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+8: batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, waitpressuretoolow, [field shunting], [brake level -2], [train secured], springbrakeon
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+20: batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, [field shunting], [brake level -2], [train secured], springbrakeon
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== electric, no converter
+1: batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+7: batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, mastercontrollersetzerospeed, maincircuitgroundreset, tractionnmotoroverloadreset, linebreakerclose
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+8: batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, compressoron, waitpressuretoolow, [field shunting], [brake level -2], [train secured], springbrakeon
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+20: batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, compressoron, [field shunting], [brake level -2], [train secured], springbrakeon
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== electric, no compressor
+1: batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+7: batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, mastercontrollersetzerospeed, maincircuitgroundreset, tractionnmotoroverloadreset, linebreakerclose
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+8: batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, waitpressuretoolow, [field shunting], [brake level -2], [train secured], springbrakeon
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+never ready
+== electric, no main reservoir
+1: batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+7: batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, mastercontrollersetzerospeed, maincircuitgroundreset, tractionnmotoroverloadreset, linebreakerclose
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+8: batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, [field shunting], [brake level -2], [train secured], springbrakeon
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== electric, rear cab, blowers
+1: batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+7: batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionbackward, mastercontrollersetzerospeed, maincircuitgroundreset, tractionnmotoroverloadreset, linebreakerclose
+    -> not ready, engine off, reaction 0/2, direction -1, action 4, stop 1, asleep
+8: batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon, rearpantographvalveon 5, mastercontrollersetreverserunlock, directionbackward, converteron, compressoron, waitpressuretoolow, frontmotorblowerson, rearmotorblowerson, [field shunting], [brake level -2], [train secured], springbrakeon
+    -> not ready, engine off, reaction 0/2, direction -1, action 4, stop 1, asleep
+20: batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon, rearpantographvalveon 5, mastercontrollersetreverserunlock, directionbackward, converteron, compressoron, frontmotorblowerson, rearmotorblowerson, [field shunting], [brake level -2], [train secured], springbrakeon
+    -> ready, engine on, reaction 0/2, direction -1, action 0, stop 0, awake
+== electric, rolling
+1: batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/0.5, direction 0, action 4, stop 1, asleep
+7: batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, mastercontrollersetzerospeed, maincircuitgroundreset, tractionnmotoroverloadreset, linebreakerclose
+    -> not ready, engine off, reaction 0/0.5, direction 1, action 4, stop 1, asleep
+8: batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, waitpressuretoolow, [field shunting], [brake level -2], trainbrakerelease, springbrakeon
+    -> not ready, engine off, reaction 0/0.5, direction 1, action 4, stop 1, asleep
+9: batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, waitpressuretoolow, [field shunting], [brake level 0], springbrakeon
+    -> not ready, engine off, reaction 0/0.5, direction 1, action 4, stop 1, asleep
+20: batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, [field shunting], [brake level 0], springbrakeon
+    -> ready, engine on, reaction 0/0.5, direction 1, action 0, stop 0, awake
+== multiple unit, cold
+1: batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+6: batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+never ready
+== multiple unit, converter overloaded
+1: batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+6: batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+never ready
+== multiple unit, no converter
+1: batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+6: batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+never ready
+== multiple unit, no compressor
+1: batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+6: batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+never ready
+== multiple unit, no main reservoir
+1: batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+6: batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+never ready
+== multiple unit, rear cab, blowers
+1: batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+6: batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+never ready
+== multiple unit, rolling
+1: batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/0.5, direction 0, action 4, stop 1, asleep
+6: batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/0.5, direction 0, action 4, stop 1, asleep
+never ready
+== diesel, cold
+1: batteryon, cabactivation, radiofuseon, radioon, oilpumpon, waterpumpbreakeron, waterpumpon, waterheaterbreakeron, waterheateron, watercircuitslinkon, waittemperaturetoolow
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+2: batteryon, cabactivation, radiofuseon, radioon, oilpumpon, waterheaterbreakeron, waterheateron, watercircuitslinkon, waittemperaturetoolow
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+10: batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, mastercontrollersetzerospeed, maincircuitgroundreset, tractionnmotoroverloadreset, linebreakerclose
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+11: batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, compressoron, waitpressuretoolow, [field shunting], [brake level -2], [train secured], springbrakeon
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+23: batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, compressoron, [field shunting], [brake level -2], [train secured], springbrakeon
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== diesel, converter overloaded
+1: batteryon, cabactivation, radiofuseon, radioon, oilpumpon, waterpumpbreakeron, waterpumpon, waterheaterbreakeron, waterheateron, watercircuitslinkon, waittemperaturetoolow
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+2: batteryon, cabactivation, radiofuseon, radioon, oilpumpon, waterheaterbreakeron, waterheateron, watercircuitslinkon, waittemperaturetoolow
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+10: batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, converteroff, primaryconverteroverloadreset, mastercontrollersetzerospeed, maincircuitgroundreset, tractionnmotoroverloadreset, linebreakerclose
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+11: batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, compressoron, waitpressuretoolow, [field shunting], [brake level -2], [train secured], springbrakeon
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+23: batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, compressoron, [field shunting], [brake level -2], [train secured], springbrakeon
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== diesel, no converter
+1: batteryon, cabactivation, radiofuseon, radioon, oilpumpon, waterpumpbreakeron, waterpumpon, waterheaterbreakeron, waterheateron, watercircuitslinkon, waittemperaturetoolow
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+2: batteryon, cabactivation, radiofuseon, radioon, oilpumpon, waterheaterbreakeron, waterheateron, watercircuitslinkon, waittemperaturetoolow
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+10: batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, mastercontrollersetzerospeed, maincircuitgroundreset, tractionnmotoroverloadreset, linebreakerclose
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+11: batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, compressoron, waitpressuretoolow, [field shunting], [brake level -2], [train secured], springbrakeon
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+23: batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, compressoron, [field shunting], [brake level -2], [train secured], springbrakeon
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== diesel, no compressor
+1: batteryon, cabactivation, radiofuseon, radioon, oilpumpon, waterpumpbreakeron, waterpumpon, waterheaterbreakeron, waterheateron, watercircuitslinkon, waittemperaturetoolow
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+2: batteryon, cabactivation, radiofuseon, radioon, oilpumpon, waterheaterbreakeron, waterheateron, watercircuitslinkon, waittemperaturetoolow
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+10: batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, mastercontrollersetzerospeed, maincircuitgroundreset, tractionnmotoroverloadreset, linebreakerclose
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+11: batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, waitpressuretoolow, [field shunting], [brake level -2], [train secured], springbrakeon
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+never ready
+== diesel, no main reservoir
+1: batteryon, cabactivation, radiofuseon, radioon, oilpumpon, waterpumpbreakeron, waterpumpon, waterheaterbreakeron, waterheateron, watercircuitslinkon, waittemperaturetoolow
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+2: batteryon, cabactivation, radiofuseon, radioon, oilpumpon, waterheaterbreakeron, waterheateron, watercircuitslinkon, waittemperaturetoolow
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+10: batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, mastercontrollersetzerospeed, maincircuitgroundreset, tractionnmotoroverloadreset, linebreakerclose
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== diesel, rear cab, blowers
+1: batteryon, cabactivation, radiofuseon, radioon, oilpumpon, waterpumpbreakeron, waterpumpon, waterheaterbreakeron, waterheateron, watercircuitslinkon, waittemperaturetoolow
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+2: batteryon, cabactivation, radiofuseon, radioon, oilpumpon, waterheaterbreakeron, waterheateron, watercircuitslinkon, waittemperaturetoolow
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+10: batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionbackward, mastercontrollersetzerospeed, maincircuitgroundreset, tractionnmotoroverloadreset, linebreakerclose
+    -> not ready, engine off, reaction 0/2, direction -1, action 4, stop 1, asleep
+11: batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionbackward, compressoron, waitpressuretoolow, frontmotorblowerson, rearmotorblowerson, [field shunting], [brake level -2], [train secured], springbrakeon
+    -> not ready, engine off, reaction 0/2, direction -1, action 4, stop 1, asleep
+23: batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionbackward, compressoron, frontmotorblowerson, rearmotorblowerson, [field shunting], [brake level -2], [train secured], springbrakeon
+    -> ready, engine on, reaction 0/2, direction -1, action 0, stop 0, awake
+== diesel, rolling
+1: batteryon, cabactivation, radiofuseon, radioon, oilpumpon, waterpumpbreakeron, waterpumpon, waterheaterbreakeron, waterheateron, watercircuitslinkon, waittemperaturetoolow
+    -> not ready, engine off, reaction 0/0.5, direction 0, action 4, stop 1, asleep
+2: batteryon, cabactivation, radiofuseon, radioon, oilpumpon, waterheaterbreakeron, waterheateron, watercircuitslinkon, waittemperaturetoolow
+    -> not ready, engine off, reaction 0/0.5, direction 0, action 4, stop 1, asleep
+10: batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, mastercontrollersetzerospeed, maincircuitgroundreset, tractionnmotoroverloadreset, linebreakerclose
+    -> not ready, engine off, reaction 0/0.5, direction 1, action 4, stop 1, asleep
+11: batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, compressoron, waitpressuretoolow, [field shunting], [brake level -2], trainbrakerelease, springbrakeon
+    -> not ready, engine off, reaction 0/0.5, direction 1, action 4, stop 1, asleep
+12: batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, compressoron, waitpressuretoolow, [field shunting], [brake level 0], springbrakeon
+    -> not ready, engine off, reaction 0/0.5, direction 1, action 4, stop 1, asleep
+23: batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, compressoron, [field shunting], [brake level 0], springbrakeon
+    -> ready, engine on, reaction 0/0.5, direction 1, action 0, stop 0, awake
+== electric, line breaker first
+1: batteryon, cabactivation, radiofuseon, radioon, mastercontrollersetreverserunlock, directionforward, mastercontrollersetzerospeed, maincircuitgroundreset, tractionnmotoroverloadreset, linebreakerclose, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+2: batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+7: batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, waitpressuretoolow, [field shunting], [brake level -2], [train secured], springbrakeon
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+8: batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, waitpressuretoolow, [field shunting], [brake level -2], [train secured], springbrakeon
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+19: batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, [field shunting], [brake level -2], [train secured], springbrakeon
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== electric, line breaker first, converter overloaded
+1: batteryon, cabactivation, radiofuseon, radioon, mastercontrollersetreverserunlock, directionforward, mastercontrollersetzerospeed, maincircuitgroundreset, tractionnmotoroverloadreset, linebreakerclose, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+2: batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+7: batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, compressoroff, converteroff, primaryconverteroverloadreset, converteron, compressoron, waitpressuretoolow, [field shunting], [brake level -2], [train secured], springbrakeon
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+8: batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, waitpressuretoolow, [field shunting], [brake level -2], [train secured], springbrakeon
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+19: batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, [field shunting], [brake level -2], [train secured], springbrakeon
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== electric, past the end of the wire
+1: batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+8: batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+23: batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+    error: AI [cab]: can't start, no overhead wire above its raised pantographs (at 0.00, 0.00, 0.00); it waits for the voltage
+24: batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+never ready
+== electric, under a wire switched off
+1: batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+8: batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+23: batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+    error: AI [cab]: can't start, no voltage in the overhead wire at its raised pantographs (at 0.00, 0.00, 0.00); it waits for the voltage
+24: batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+never ready
+== multiple unit, under a wire switched off, the rear pantograph
+1: batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon, rearpantographvalveon 5
+    -> not ready, engine off, reaction 0/2, direction -1, action 4, stop 1, asleep
+6: batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon, rearpantographvalveon 5
+    -> not ready, engine off, reaction 0/2, direction -1, action 4, stop 1, asleep
+never ready
+== electric, no vehicle with pantographs
+1: batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+8: batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+23: batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+    error: AI [cab]: can't start, no overhead wire above its raised pantographs (at 0.00, 0.00, 0.00); it waits for the voltage
+24: batteryon, cabactivation, radiofuseon, radioon, pantographcompressoroff, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+never ready
+== multiple unit, pantograph air with a valve
+1: batteryon, cabactivation, radiofuseon, radioon, pantographcompressoron, waitpantographpressuretoolow, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+6: batteryon, cabactivation, radiofuseon, radioon, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+7: batteryon, cabactivation, radiofuseon, radioon, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, mastercontrollersetzerospeed, maincircuitgroundreset, tractionnmotoroverloadreset, linebreakerclose
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+8: batteryon, cabactivation, radiofuseon, radioon, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, waitpressuretoolow, [field shunting], [brake level -2], [train secured], springbrakeon
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+20: batteryon, cabactivation, radiofuseon, radioon, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon, mastercontrollersetreverserunlock, directionforward, converteron, compressoron, [field shunting], [brake level -2], [train secured], springbrakeon
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== electric, devices dead
+1: batteryon, cabactivation, radiofuseon, radioon, pantographairsourcesetauxiliary, pantographcompressoron, pantographsvalveon, frontpantographvalveon 5, rearpantographvalveon
+    -> not ready, engine off, reaction 0/2, direction 0, action 4, stop 1, asleep
+never ready
+== diesel, engine warm
+1: batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, mastercontrollersetzerospeed, maincircuitgroundreset, tractionnmotoroverloadreset, linebreakerclose
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+2: batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, compressoron, waitpressuretoolow, [field shunting], [brake level -2], [train secured], springbrakeon
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+14: batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, compressoron, [field shunting], [brake level -2], [train secured], springbrakeon
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake
+== diesel, SN61
+1: batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, mastercontrollersetzerospeed, maincircuitgroundreset, tractionnmotoroverloadreset, mastercontrollersetidle, linebreakerclose
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+2: batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, compressoron, waitpressuretoolow, [field shunting], [brake level -2], [train secured], springbrakeon
+    -> not ready, engine off, reaction 0/2, direction 1, action 4, stop 1, asleep
+14: batteryon, cabactivation, radiofuseon, radioon, oilpumpon, watercircuitslinkoff, waterheateroff, waterheaterbreakeroff, waterpumpoff, waterpumpbreakeroff, fuelpumpon, mastercontrollersetreverserunlock, directionforward, compressoron, [field shunting], [brake level -2], [train secured], springbrakeon
+    -> ready, engine on, reaction 0/2, direction 1, action 0, stop 0, awake

@@ -154,6 +154,23 @@ std::vector<cloud_layer> clouds_from_overcast(float Overcast);
 float visibility_from_fog_range(float Fogend, float Overcast);
 float fog_range_from_visibility(float Visibility, float Overcast);
 
+// the clouds, the fog and the air of world_weather with the change they are in, for a simulation snapshot
+struct weather_progress
+{
+	bool described_clouds{false};
+	bool described_fog{false};
+	weather_conditions from; // what the change in progress started at
+	weather_conditions target;
+	double transition{0.0}; // length of the change in progress, seconds; 0: none
+	double transition_time{0.0}; // how far it got
+	bool live_applied{false}; // a report of the live weather was taken in
+	// where the wind carried the clouds and how long they changed their shapes, and the height they're counted from: these go on
+	// all the time, whatever the weather does
+	glm::dvec2 cloud_offset{0.0};
+	double time{0.0};
+	std::optional<float> ground;
+};
+
 // the weather of the simulation. the scenery may describe it (the weather section); otherwise, and whenever something sets the
 // old overcast and fog range (atmo, the sliders, the scripting interface, the setweather command of the network), the clouds and
 // the visibility are made from those. while the weather is described, the overcast and fog range are worked out from it, so the
@@ -174,6 +191,25 @@ class world_weather
 	// changes the weather after a report or a weather section text, as the scripting interface gives it. false when it says nothing
 	bool apply_text(std::string_view Text, float const Transition);
 
+	// what the weather left by the start of the simulation, or by now
+	struct kept
+	{
+		weather_progress sky;
+		snow_cover_state snow;
+		weather_physics::railhead rails;
+		water_ice::surfaces ice;
+	};
+	kept state() const;
+	// as init() left it: a simulation snapshot keeps what changed since
+	kept const &start_state() const
+	{
+		return m_start;
+	}
+	// puts back the clouds, the fog and the air of a snapshot, once the overcast, the fog range and the temperature of it are set
+	void restore(weather_progress const &Progress);
+	// puts back the ice on the water of a snapshot, once the date of it is set
+	void restore(water_ice::surfaces const &Ice);
+
 	// the weather as it is now (in the middle of a change, a mix of the old and the new one)
 	weather_conditions const &conditions() const
 	{
@@ -191,7 +227,7 @@ class world_weather
 	// true when the clouds come from a description, false when from the old overcast
 	bool described() const
 	{
-		return m_described_clouds;
+		return m_described.clouds;
 	}
 	// the height of the ground the heights of the weather are counted from, above the body (world_geometry::height_above_body(), y on
 	// the plane)
@@ -272,7 +308,7 @@ class world_weather
 	// what the live weather (weather.mode live) is doing, for the user interface; empty in the other modes
 	std::string const &live_status() const
 	{
-		return m_livestatus;
+		return m_live.status;
 	}
 	// where the scenery lies, degrees of latitude and longitude: the location entry of the weather section, or the place the editor
 	// keeps for the scenery; nullopt when neither is there
@@ -300,6 +336,7 @@ class world_weather
 	void settle_water_fog();
 	// the live weather: a fetch started when it's due, a report taken in when it comes (weather.mode live)
 	void update_live(glm::dvec3 const &Camera, bool Running);
+	void take_live_report(live_weather::report const &Report);
 	// where the live weather is fetched for: the vehicle driven, else the camera, on a scenery laid on the map; nullopt off it
 	static std::optional<glm::dvec2> live_place(glm::dvec3 const &Camera);
 	// the weather at the ground the snow cover and the rails go by
@@ -310,8 +347,41 @@ class world_weather
 	// the air temperature of the time of the day, where the weather gives its range, and the weather name after what falls now
 	void update_air();
 
-	std::optional<weather_conditions> m_scenery; // read from the scenery
-	std::optional<float> m_elevation; // ground reference the scenery gives
+	// the weather the scenery gives
+	struct scenery_section
+	{
+		std::vector<std::string> tokens; // the weather sections, read once the date of the scenery is known (init())
+		std::optional<weather_conditions> conditions;
+		std::optional<float> elevation; // ground reference
+	};
+	struct live_state
+	{
+		live_weather source;
+		live_weather::schedule schedule; // when the next fetch is due, by the real time
+		bool applied{false}; // the first report came and was applied with the snow it gives
+		std::string status;
+	};
+	// the change in progress, seconds
+	struct change_state
+	{
+		double length{0.0};
+		double done{0.0}; // how far it got
+	};
+	// what comes from a description, not from the old global state
+	struct described_parts
+	{
+		bool clouds{false};
+		bool fog{false};
+	};
+	// the overcast and fog range last written or followed, to tell when something else changed them
+	struct followed_state
+	{
+		float overcast{-1.f};
+		float fog_end{-1.f};
+	};
+
+	kept m_start; // see start_state()
+	scenery_section m_section;
 	weather_conditions m_from; // weather a change started at
 	weather_conditions m_target;
 	weather_conditions m_current;
@@ -320,20 +390,12 @@ class world_weather
 	water_ice m_water;
 	int m_wateryearday{0}; // the day of the year the ice was last moved on at, 0: not yet
 	water_fog m_waterfog;
-	live_weather m_live;
-	live_weather::schedule m_liveschedule; // when the next fetch is due, by the real time
-	bool m_liveapplied{false}; // the first report came and was applied with the snow it gives
-	std::string m_livestatus;
+	live_state m_live;
 	glm::vec2 m_surfacewind{0.f};
-	std::vector<std::string> m_scenerytokens; // the weather sections of the scenery, read once its date is known (init())
 	bool m_snowing{false}; // what the weather name was made for
-	double m_transition{0.0}; // length of the change in progress, seconds
-	double m_transition_time{0.0}; // how far it got
-	bool m_described_clouds{false};
-	bool m_described_fog{false};
-	// the overcast and fog range last written or followed, to tell when something else changed them
-	float m_known_overcast{-1.f};
-	float m_known_fogend{-1.f};
+	change_state m_change;
+	described_parts m_described;
+	followed_state m_known;
 	bool m_ground_set{false};
 	float m_ground{0.f};
 	glm::dvec2 m_cloud_offset{0.0};

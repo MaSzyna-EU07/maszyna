@@ -140,7 +140,7 @@ TEST_CASE("shape spill: bytes that aren't one whole shape are refused") {
 
 TEST_CASE("shape spill: the shapes are read back from the file and from the buffer not written, and the file goes with the spill") {
 	test::scratch_folder folder{"shape_spill_file"};
-	auto const path{folder.path("l107.shapes.eu07.1f.spill.tmp")};
+	std::filesystem::path const path{folder.path("l107.shapes.eu07.1f.spill.tmp")};
 	std::vector<std::pair<scene::shape_spill::Place, scene::shape_node::shapenode_data>> shapes;
 	{
 		// a buffer of a few hundred bytes, so most of the shapes go to the file and the last ones stay in it
@@ -321,7 +321,7 @@ void checkSameTerrain(std::vector<HeldShape> const &Read, std::vector<std::vecto
 
 TEST_CASE("shape spill: the terrain of the sections comes back in their order, each shape with its material and its vertices bit for bit") {
 	test::scratch_folder folder{"shape_spill_terrain"};
-	auto const path{folder.path("l107.heights.eu07.3c.spill.tmp")};
+	std::filesystem::path const path{folder.path("l107.heights.eu07.3c.spill.tmp")};
 	auto const sections{terrainSections()};
 	{
 		// a buffer smaller than the vertices of a section, so each section goes to the file as it comes

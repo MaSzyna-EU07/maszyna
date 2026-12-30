@@ -17,7 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorTrack.hpp"
 
 #include "simulation/simulation.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
 #include "world/Track.h"
@@ -31,6 +31,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstdlib>
 #include <format>
 #include <limits>
+#include <string_view>
 
 namespace
 {
@@ -261,6 +262,18 @@ std::string km_tool::jump_warning(glm::dvec3 const &Point) const
 	return {};
 }
 
+void km_tool::edit(std::size_t const Index, picked &Entry)
+{
+	auto const &mark{kilometrage::marks()[Index]};
+	m_edited = static_cast<int>(Index);
+	Entry.point = mark.point;
+	m_line = mark.line;
+	m_km = mark.km;
+	m_jump = mark.beyond.has_value();
+	m_beyond = mark.beyond.value_or(mark.km);
+	m_against = glm::dot(mark.way, Entry.along) < 0.0;
+}
+
 void km_tool::pick(TTrack &Track, glm::dvec3 const &Point)
 {
 	auto const t{editor_track::nearest_parameter(Track, Point)};
@@ -282,15 +295,7 @@ void km_tool::pick(TTrack &Track, glm::dvec3 const &Point)
 			m_edited = static_cast<int>(index);
 		}
 	if (m_edited >= 0)
-	{
-		auto const &mark{marks[m_edited]};
-		entry.point = mark.point;
-		m_line = mark.line;
-		m_km = mark.km;
-		m_jump = mark.beyond.has_value();
-		m_beyond = mark.beyond.value_or(mark.km);
-		m_against = glm::dot(mark.way, entry.along) < 0.0;
-	}
+		edit(static_cast<std::size_t>(m_edited), entry);
 	else
 	{
 		// the line the point lies on, and its km there
@@ -377,8 +382,19 @@ void km_tool::show(std::size_t const Index)
 	if (Index >= marks.size())
 		return;
 	auto const point{marks[Index].point};
+	// the point of the row itself: with no track by it any more, or with one of another line at the same place, too
+	picked entry;
+	entry.along = marks[Index].way;
+	entry.on = point;
 	if (auto *track{kilometrage::track_near(point, 6.0)}; track != nullptr)
+	{
 		pick(*track, point);
+		entry = *m_pick;
+	}
+	m_status.clear();
+	m_route_status.clear();
+	edit(Index, entry);
+	m_pick = entry;
 	m_view.fly_to(point, glm::normalize(glm::dvec3{-1.0, -0.8, -1.0}), 40.0);
 }
 
@@ -560,7 +576,7 @@ std::vector<std::vector<post>> post_runs_kept(std::vector<std::vector<post>> &Ru
 
 // the points of the km at both ends of each run, with the jumps between the runs. Misplaced says whether a jump lies where Id-1 wants none
 template <typename Misplaced_>
-std::vector<kilometrage::mark> run_marks(std::vector<std::vector<post>> const &Kept, int const Growth, std::string const &Line, std::vector<editor_track::route_sample> const &Samples,
+std::vector<kilometrage::mark> run_marks(std::vector<std::vector<post>> const &Kept, int const Growth, std::string_view const Line, std::vector<editor_track::route_sample> const &Samples,
                                          Misplaced_ const &Misplaced, std::size_t &Jumps, std::size_t &Wrong)
 {
 	auto const mark_at = [&](double const Chainage, double const Km, std::optional<double> const Beyond) {
@@ -707,7 +723,7 @@ void km_tool::render_line_table(std::string const &Line, kilometrage::axis const
 		if (std::abs(off) < 0.05)
 			off = 0.0;
 		if (std::abs(off) > 2.0)
-			ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%+.1f%%", off);
+			ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.75f, 0.3f, 1.0f)), "%+.1f%%", off);
 		else
 			ImGui::Text("%+.1f%%", off);
 		if (ImGui::IsItemHovered())
@@ -717,7 +733,7 @@ void km_tool::render_line_table(std::string const &Line, kilometrage::axis const
 	{
 		ImGui::TableNextRow();
 		ImGui::TableNextColumn();
-		ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.45f, 0.4f, 1.0f));
+		ImGui::PushStyleColor(ImGuiCol_Text, ui_style::Ink(ImVec4(1.0f, 0.45f, 0.4f, 1.0f)));
 		if (ImGui::Selectable(std::format("{}##kmmark{}", mark_text(Marks[index]), index).c_str(), static_cast<int>(index) == m_edited, ImGuiSelectableFlags_SpanAllColumns))
 			show(index);
 		ImGui::PopStyleColor();
@@ -739,7 +755,7 @@ void km_tool::render_line_points(std::string const &Line, std::vector<kilometrag
 		return;
 	if (axis == nullptr)
 	{
-		ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.4f, 1.0f), "%s", STR_C("No track by the points of the line"));
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.45f, 0.4f, 1.0f)), "%s", STR_C("No track by the points of the line"));
 		return;
 	}
 	ImGui::TextDisabled("%s", format(STR_C("%.1f km of the axis, %s"), axis->length() / 1000.0, axis->between ? STR_C("between the tracks") : STR_C("along the track")).c_str());
@@ -758,7 +774,7 @@ void km_tool::render_line_points(std::string const &Line, std::vector<kilometrag
 		double km{0.0};
 		auto const label{kilometrage::km_at(Line, vias[index].point, km, kReadoutReach) ? format(STR_C("Along the track chosen by km %s"), kilometrage::text(km).c_str()) : std::string{STR_C("Along the track chosen")}};
 		if (blocked)
-			ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.45f, 0.4f, 1.0f));
+			ImGui::PushStyleColor(ImGuiCol_Text, ui_style::Ink(ImVec4(1.0f, 0.45f, 0.4f, 1.0f)));
 		if (ImGui::Selectable(std::format("{}##kmvia{}", label, index).c_str(), false))
 			show_via(index);
 		if (blocked)
@@ -780,7 +796,7 @@ void km_tool::render_route_step()
 	else if (auto const via{via_here()}; via >= 0)
 	{
 		if (std::ranges::find(line_axis->blocked, static_cast<std::size_t>(via)) != line_axis->blocked.end())
-			ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.4f, 1.0f), "%s", STR_C("The line doesn't run along this track: another track chosen leads it elsewhere"));
+			ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.45f, 0.4f, 1.0f)), "%s", STR_C("The line doesn't run along this track: another track chosen leads it elsewhere"));
 		else
 			ImGui::TextUnformatted(format(STR_C("Line %s runs along this track, as chosen"), m_line.c_str()).c_str());
 		if (ImGui::Button(STR_C("Back onto the straight paths"), ImVec2(-1.0f, 0.0f)))
@@ -798,7 +814,7 @@ void km_tool::render_route_step()
 		             "until it meets its tracks again; where it doesn't, as at a junction, it goes on that way. One step of undo");
 	}
 	if (false == m_route_status.empty())
-		ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", m_route_status.c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.75f, 0.3f, 1.0f)), "%s", m_route_status.c_str());
 }
 
 
@@ -842,7 +858,7 @@ void km_tool::render_point_fields()
 	}
 	if (m_jump)
 		if (auto const warning{jump_warning(m_pick->point)}; false == warning.empty())
-			ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", warning.c_str());
+			ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.75f, 0.3f, 1.0f)), "%s", warning.c_str());
 	if (main_button(m_edited >= 0 ? STR_C("Change the point") : STR_C("Put the point of the km"), ImVec2(-1.0f, tall_button_height())))
 		put();
 	item_tooltip("The point goes to the file of the scenery with the track, the simulation skips it. One step of undo");
@@ -858,9 +874,8 @@ void km_tool::render_point_fields()
 void km_tool::render_options()
 {
 	ImGui::TextWrapped("%s", STR_C("One point of a known km is enough: the hectometre posts, the stations and the block signals of the line count from it"));
-	ImGui::TextDisabled("%s", STR_C("The km of a railway line: the points where the km is known, from a post or a document, and where it jumps. The km of the rest go from them along the axis of the line: between the tracks of a double-track one, along the longer track where the tracks run on formations of their own, the shorter one getting an irregular hectometre"));
+	item_tooltip("The km of a railway line: the points where the km is known, from a post or a document, and where it jumps. The km of the rest go from them along the axis of the line: between the tracks of a double-track one, along the longer track where the tracks run on formations of their own, the shorter one getting an irregular hectometre");
 	ImGui::Spacing();
-	gesture_rows({{"LMB on a track", "a point of the km there, or the one standing by it"}});
 	auto const &marks{kilometrage::marks()};
 	auto const lines{kilometrage::lines()};
 	std::size_t jumps{0};
@@ -886,7 +901,7 @@ void km_tool::render_options()
 	item_tooltip("Reads the hectometre posts standing along the line through the track clicked: a point of the km at the first and the last "
 	             "post of each run numbered by 100 m, a jump where two runs meet. The points of the line along it before give way. One step of undo");
 	if (false == m_status.empty())
-		ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", m_status.c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.75f, 0.3f, 1.0f)), "%s", m_status.c_str());
 
 	step_heading(4, STR_C("The points of the lines"));
 	if (lines.empty())
@@ -1047,8 +1062,8 @@ void km_tool::selftest_pick(std::istringstream &Words)
 		WriteLog("SELFTEST kmpick: no such track");
 		return;
 	}
-	auto const at{values.count("at") ? std::atof(values.at("at").c_str()) : 0.5};
-	auto const path{values.count("path") ? std::atoi(values.at("path").c_str()) : 0};
+	auto const at{values.contains("at") ? std::atof(values.at("at").c_str()) : 0.5};
+	auto const path{values.contains("path") ? std::atoi(values.at("path").c_str()) : 0};
 	pick(*track, path > 0 && path < static_cast<int>(track->m_paths.size()) ? geometry::bezier{track->m_paths[path]}.point(at) : editor_track::point_at(*track, at));
 	auto const *axis{m_line.empty() ? nullptr : kilometrage::axis_of(m_line)};
 	WriteLog(format("SELFTEST kmpick %s: line %s km %s jump %d against %d edited %d at %.1f %.1f path %d along %d via %d", track->name().c_str(), m_line.c_str(), kilometrage::text(m_km).c_str(), m_jump ? 1 : 0, m_against ? 1 : 0, m_edited, m_pick->point.x, m_pick->point.z,
@@ -1088,18 +1103,18 @@ void km_tool::selftest_list()
 		log_axis(line, marks);
 }
 
-void km_tool::selftest_at(std::istringstream &Words)
+void km_tool::selftest_at(std::istringstream &Words) const
 {
 	// kmat track=<name> [at=<0..1>]: the km of the lines there
 	auto const values{selftest_values(Words)};
 	auto const found{values.find("track")};
-	auto *track{found != values.end() ? simulation::Paths.find(found->second) : nullptr};
+	auto const *track{found != values.end() ? simulation::Paths.find(found->second) : nullptr};
 	if (track == nullptr)
 	{
 		WriteLog("SELFTEST kmat: no such track");
 		return;
 	}
-	auto const at{values.count("at") ? std::atof(values.at("at").c_str()) : 0.5};
+	auto const at{values.contains("at") ? std::atof(values.at("at").c_str()) : 0.5};
 	auto text{readout(editor_track::point_at(*track, at))};
 	std::ranges::replace(text, '\n', ';');
 	WriteLog(format("SELFTEST kmat %s %.2f: ", track->name().c_str(), at) + (text.empty() ? std::string{"-"} : text));
@@ -1123,7 +1138,7 @@ editor_selftest_result km_tool::selftest(std::string const &Command, std::istrin
 		auto const values{selftest_values(Words)};
 		if (auto const line{values.find("line")}; line != values.end())
 			m_line = line->second;
-		if (values.count("remove") > 0)
+		if (values.contains("remove"))
 			drop_via();
 		else
 			lead_along();
@@ -1157,7 +1172,7 @@ editor_selftest_result km_tool::selftest(std::string const &Command, std::istrin
 	{
 		// kmshow mark=<index>: the point of the km picked, the camera over it
 		auto const values{selftest_values(Words)};
-		auto const index{values.count("mark") ? std::atoi(values.at("mark").c_str()) : 0};
+		auto const index{values.contains("mark") ? std::atoi(values.at("mark").c_str()) : 0};
 		show(static_cast<std::size_t>(std::max(index, 0)));
 		WriteLog(format("SELFTEST kmshow %d: line %s km %s edited %d", index, m_line.c_str(), kilometrage::text(m_km).c_str(), m_edited));
 		return editor_selftest_result::handled;

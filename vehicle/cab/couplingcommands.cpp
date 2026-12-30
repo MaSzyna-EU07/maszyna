@@ -22,7 +22,6 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/compartmentlightsswitch.h"
 #include "vehicle/odometer.h"
 #include "vehicle/mainctrlact.h"
-#include "utilities/Globals.h"
 #include "simulation/simulation.h"
 #include "simulation/blackboxrecorder.h"
 #include "world/Event.h"
@@ -65,7 +64,7 @@ void TTrain::OnCommand_nearestcarcouplingincrease(TTrain *Train, command_data co
 		}
 		if (Train->DynamicObject->Mechanik)
 		{
-			// aktualizacja flag kierunku w składzie
+			// update the direction flags in the consist
 			Train->DynamicObject->Mechanik->CheckVehicles(DriverOrder::connect);
 		}
 	}
@@ -89,7 +88,7 @@ void TTrain::OnCommand_nearestcarcouplingdisconnect(TTrain *Train, command_data 
 		}
 		if (Train->DynamicObject->Mechanik)
 		{
-			// aktualizacja flag kierunku w składzie
+			// update the direction flags in the consist
 			Train->DynamicObject->Mechanik->CheckVehicles(DriverOrder::disconnect);
 		}
 	}
@@ -153,7 +152,7 @@ void TTrain::OnCommand_occupiedcarcouplingdisconnect(TTrain *Train, command_data
 			Train->DynamicObject->uncouple(Train->cab_to_end());
 			if (Train->DynamicObject->Mechanik)
 			{
-				// aktualizacja flag kierunku w składzie
+				// update the direction flags in the consist
 				Train->DynamicObject->Mechanik->CheckVehicles(DriverOrder::disconnect);
 			}
 		}
@@ -183,7 +182,7 @@ void TTrain::OnCommand_occupiedcarcouplingdisconnectback(TTrain *Train, command_
 			Train->DynamicObject->uncouple(Opposite(Train->cab_to_end()));
 			if (Train->DynamicObject->Mechanik)
 			{
-				// aktualizacja flag kierunku w składzie
+				// update the direction flags in the consist
 				Train->DynamicObject->Mechanik->CheckVehicles(DriverOrder::disconnect);
 			}
 		}

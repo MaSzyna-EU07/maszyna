@@ -367,33 +367,38 @@ private:
         return result;
     }
 
+    // whether a timber at the distance along the path reaches under the crossing or the frog of the feature
+    bool under_crossing( sampled_path const &path, double const distance, feature const &crossing ) const {
+
+        if( crossing.frog ) {
+            return false;
+        }
+        auto const angle { 2.0 * std::asin( std::min( 1.0, crossing.sine ) ) };
+        auto const acute { std::min( angle, glm::pi<double>() - angle ) };
+        for( int side = 0; side < 2; ++side ) {
+            if( crossing.paths[ side ] != &path ) {
+                continue;
+            }
+            auto const *other { crossing.paths[ 1 - side ] };
+            auto reach { crossing.grid ? ( other->half + half_width + end_gap ) / grid_sine( crossing ) : 0.0 };
+            if( acute > track_rails::wide_angle ) {
+                // past where the rails cross, as far as the guard rails go on along them, a beam reaching under their ends too
+                reach = std::max(
+                    reach,
+                    ( 0.5 * other->gauge + 0.5 * path.gauge * std::cos( acute ) + track_rails::flangeway + rail_head + track_rails::guard_reach ) / std::sin( acute ) + half_width );
+            }
+            if( std::abs( distance - crossing.at[ side ] ) < reach ) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     // whether the beam of the path at the distance is a timber of a crossing at a wide angle: where it crosses another path so wide
     // they're laid as a grid, the other path laying none there, or under the guard rails of the crossing, as far as they reach
     bool crossing_timber( sampled_path const &Path, double const Distance ) const {
 
-        return std::ranges::any_of( features, [&]( feature const &Feature ) {
-            if( Feature.frog ) {
-                return false;
-            }
-            auto const angle { 2.0 * std::asin( std::min( 1.0, Feature.sine ) ) };
-            auto const acute { std::min( angle, glm::pi<double>() - angle ) };
-            for( int side = 0; side < 2; ++side ) {
-                if( Feature.paths[ side ] != &Path ) {
-                    continue;
-                }
-                auto const *other { Feature.paths[ 1 - side ] };
-                auto reach { Feature.grid ? ( other->half + half_width + end_gap ) / grid_sine( Feature ) : 0.0 };
-                if( acute > track_rails::wide_angle ) {
-                    // past where the rails cross, as far as the guard rails go on along them, a beam reaching under their ends too
-                    reach = std::max(
-                        reach,
-                        ( 0.5 * other->gauge + 0.5 * Path.gauge * std::cos( acute ) + track_rails::flangeway + rail_head + track_rails::guard_reach ) / std::sin( acute ) + half_width );
-                }
-                if( std::abs( Distance - Feature.at[ side ] ) < reach ) {
-                    return true;
-                }
-            }
-            return false; } );
+        return std::ranges::any_of( features, [ this, &Path, Distance ]( feature const &Feature ) { return under_crossing( Path, Distance, Feature ); } );
     }
 
     // the line of the timbers carrying the path nearest to the distance on the side, between the distance and the reach from it
@@ -853,6 +858,62 @@ std::pair<double, double> panel_off_plane( TTrack const &Track ) {
         auto const off { off_plane( diverging, diverging.points[ index ], main ) };
         if( off > result.first ) {
             result = { off, diverging.distances[ index ] };
+        }
+    }
+    return result;
+}
+
+namespace {
+
+// how far the point is in plan from the nearest of the tracks, which one it is in Nearest; only where it's closer than the distance
+void nearest_panel( glm::dvec3 const &Point, std::vector<sampled_path> const &Panels, double &Distance, TTrack const *&Nearest ) {
+
+    for( auto const &panel : Panels ) {
+        if( false == near_bounds( panel, Point, Distance ) ) {
+            continue;
+        }
+        glm::dvec2 position { 0.0 };
+        glm::dvec2 direction { 0.0 };
+        nearest_on( panel, plan( Point ), position, direction );
+        if( auto const distance { glm::length( position - plan( Point ) ) }; distance < Distance ) {
+            Distance = distance;
+            Nearest = panel.track;
+        }
+    }
+}
+
+} // namespace
+
+TTrack const *panel_by( TTrack const &Track ) {
+
+    if( Track.eType != tt_Normal ) {
+        return nullptr;
+    }
+    auto tracks { near_tracks( Track ) };
+    std::erase_if( tracks, [ &Track ]( TTrack const *Other ) { return Other == &Track || false == bedded( *Other ); } );
+    // most tracks have no such switch about them, told before any path is sampled
+    if( std::ranges::all_of( tracks, []( TTrack const *Other ) { return Other->m_timber_model_name.empty(); } ) ) {
+        return nullptr;
+    }
+    std::vector<sampled_path> others;
+    std::vector<sampled_path> panels;
+    for( auto const *other : tracks ) {
+        for( int path = 0; path < path_count( *other ); ++path ) {
+            others.emplace_back( sample( *other, path ) );
+            if( false == other->m_timber_model_name.empty() ) {
+                panels.push_back( others.back() );
+            }
+        }
+    }
+    std::erase_if( panels, []( sampled_path const &Path ) { return Path.points.size() < 2; } );
+    auto const own { sample( Track, 0 ) };
+    TTrack const *result { nullptr };
+    auto distance { panel_run };
+    for( std::size_t index = 0; index < own.points.size(); ++index ) {
+        auto const &point { own.points[ index ] };
+        if( auto const direction { heading( own, own.distances[ index ] ) }; std::ranges::any_of( others, [ &own, &point, &direction ]( sampled_path const &Other ) {
+                return shares_with( own, point, direction, Other ); } ) ) {
+            nearest_panel( point, panels, distance, result );
         }
     }
     return result;

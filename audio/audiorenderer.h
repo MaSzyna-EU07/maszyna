@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/uitranscripts.h"
 
 // Dodaj brakujące includy
+#include <iterator>
 #include <list>
 #include <stack>
 #include <cstdint>
@@ -46,6 +47,9 @@ enum class sound_category : unsigned int {
     ambient,
 };
 
+// how fast the sounds fade with the distance from their source, as OpenAL's AL_ROLLOFF_FACTOR
+constexpr float EU07_SOUND_ROLLOFF { 1.75f };
+
 struct sound_properties {
     glm::dvec3 location;
     float pitch { 1.f };
@@ -55,6 +59,10 @@ struct sound_properties {
     // the soundproofing of what stands between the sound and the listener, without the volume trim of the sounds placed
     // on top of the listener: what the low-pass filter muffles the sound by (sound.efx.lowpass)
     float soundproofing_hf { 1.f };
+    // how fast the sound fades with the distance; lower for a sound heard inside the vehicle carrying it, through its body
+    float rolloff { EU07_SOUND_ROLLOFF };
+    // the volume trim going with the rolloff
+    float rolloffTrim { 1.f };
     std::uintptr_t soundproofing_stamp { ~std::uintptr_t{0} };
 };
 
@@ -85,7 +93,7 @@ struct openal_source {
 
     openal_source() = default;
 
-    template <class Iterator_>
+    template <std::input_iterator Iterator_>
     openal_source &bind( sound_source *Controller, uint32_sequence Sounds, Iterator_ First, Iterator_ Last );
 
     void play();
@@ -127,8 +135,11 @@ public:
     memory_count buffers_memory() const { return m_buffers.memory(); }
 
     bool init();
+    // the context and the device closed, with the threads of the library: before the process ends, which skips the destructor
+    // (std::_Exit in main()). nothing is played after it
+    void Shutdown();
 
-    template <class Iterator_>
+    template <std::input_iterator Iterator_>
     void insert( Iterator_ First, Iterator_ Last, sound_source *Controller, uint32_sequence Sounds ) {
         m_sources.emplace_back( fetch_source().bind( Controller, Sounds, First, Last ) );
     }
@@ -149,6 +160,11 @@ public:
     // applies changed device options (sound.openal.renderer, outputmode, hrtf, limiter, frequency)
     // without a restart. returns: false if the library can't do it
     bool apply_device_settings();
+    // moves the sound to the output device of the given name, empty for the default one of the system, and keeps the choice
+    // in eu07.ini. returns: false if the device doesn't play; the sound stays where it was then
+    bool choose_output( std::string const &Name );
+    // whether the library can move the sound to another device in a run; without it the choice works from the next start
+    bool can_switch_output() const { return m_ready && m_alcReopenDeviceSOFT != nullptr; }
     // applies changed source options (sound.resampler, doppler, efx.*) to every source
     void apply_source_settings();
     // sets the EFX low-pass filter of a source for given soundproofing (sound.efx.lowpass)
@@ -167,6 +183,8 @@ private:
     int hrtf_index( std::string const &Name ) const;
     ALint resampler_index() const;
     void configure_source( ALuint const Source ) const;
+    // updates the active emitters, and puts away the ones which are done
+    void update_sources( double const Deltatime );
     // keeps the sound on an output that works, see audio::output_follower
     void follow_output();
     void reopen_output( output_follower::clock::time_point const Now );
@@ -222,7 +240,7 @@ private:
     LPALCEVENTCONTROLSOFT m_alcEventControlSOFT { nullptr };
     LPALCEVENTCALLBACKSOFT m_alcEventCallbackSOFT { nullptr };
     bool m_usedeviceevents { false };
-    std::atomic<unsigned> m_outputevents { 0u }; // bits of output_follower::event, set from the (possibly off-thread) event callback
+    std::atomic<unsigned> m_outputevents { 0u }; // bits of output_follower::default_changed, device_removed and device_added, set from the (possibly off-thread) event callback
     static void ALC_APIENTRY device_event_callback( ALCenum eventtype, ALCenum devicetype, ALCdevice *device, ALCsizei length, ALCchar const *message, void *userparam ) noexcept;
 };
 

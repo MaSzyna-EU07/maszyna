@@ -8,14 +8,15 @@ http://mozilla.org/MPL/2.0/.
 */
 
 // the ambient occlusion of the vulkan renderer (the stage P3 of the plan, opengl46_ao and Render_ambient_occlusion() of the
-// opengl renderer): ground truth ambient occlusion at half the resolution in two compute kernels (gtao_main.comp,
-// gtao_denoise.comp) or the older ssao (postfx_ssao.frag and its blur), multiplied into the image of the scene
+// opengl renderer): ground truth ambient occlusion at half the resolution in three compute kernels (gtao_depth.comp,
+// gtao_main.comp, gtao_denoise.comp) or the older ssao (postfx_ssao.frag and its blur), multiplied into the image of the scene
 // (postfx_ssao_apply.frag) with the fog in front of the surfaces taken into account
 
 #include "stdafx.h"
 #include "rendering/vulkan14/vulkan14context.h"
+#include "rendering/common/passprojection.h"
 #include "rendering/vulkan14/vulkan14commands.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 
 #include <random>
 
@@ -82,7 +83,7 @@ bool vulkan14_renderer::init_ao(std::string &Reason)
 			}
 			return true;
 		};
-		if ((false == kernel(scene.gtao_main, "gtao_main.comp", "gtao")) || (false == kernel(scene.gtao_denoise, "gtao_denoise.comp", "gtao denoise")))
+		if ((false == kernel(scene.gtaoDepth, "gtao_depth.comp", "gtao depth")) || (false == kernel(scene.gtao_main, "gtao_main.comp", "gtao")) || (false == kernel(scene.gtao_denoise, "gtao_denoise.comp", "gtao denoise")))
 		{
 			return false;
 		}
@@ -110,6 +111,7 @@ void vulkan14_renderer::destroy_ao()
 	auto &ctx{*m_context};
 	auto &scene{ctx.scene};
 	auto const device{ctx.device.handle()};
+	scene.gtaoDepth.destroy(device);
 	scene.gtao_main.destroy(device);
 	scene.gtao_denoise.destroy(device);
 	scene.ao_apply.reset();
@@ -129,8 +131,42 @@ bool vulkan14_renderer::ao_lighting_wanted(viewport_config const &Viewport) cons
 	{
 		return false;
 	}
-	auto const &projection{scene_ubs.projection};
-	return (projection[2][3] != 0.f) && (projection[2][2] == 0.f) && (projection[3][2] > 0.f);
+	return gfx::DepthGivesDistance(scene_ubs.projection);
+}
+
+// the kernels of the ground truth ambient occlusion of Depth, drawn with the projection of the colour pass: the depth of the pixels it
+// is worked out for, the horizon search, the smoothing
+void vulkan14_renderer::dispatchOcclusion(vk14::viewport_targets const &Targets, vk14::image &Depth)
+{
+	auto &ctx{*m_context};
+	auto const &scene{ctx.scene};
+	auto const commands{m_commands};
+	auto const &projection{m_colorpass.pass_camera.projection()};
+	auto const inverseprojection{glm::inverse(projection)};
+	auto const width{Targets.ssao->desc().extent.width};
+	auto const height{Targets.ssao->desc().extent.height};
+	auto const groups_x{(width + GROUP_SIZE - 1) / GROUP_SIZE};
+	auto const groups_y{(height + GROUP_SIZE - 1) / GROUP_SIZE};
+	auto const depthimage{vk14::image_descriptor(ctx.sampling.clamp_nearest, Depth.view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)};
+	auto const halfdepth{vk14::image_descriptor(ctx.sampling.clamp_nearest, Targets.halfDepth->view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)};
+	auto const occlusion{vk14::image_descriptor(ctx.sampling.clamp_nearest, Targets.ssao->view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)};
+	// the depth
+	vk14::barriers(commands, {vk14::use_of(Depth, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access),
+	                          vk14::use_of(*Targets.halfDepth, VK_IMAGE_LAYOUT_GENERAL, compute_stage, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT)});
+	scene.gtaoDepth.run(commands, {depthimage, vk14::storage_image(Targets.halfDepth->view())}, groups_x, groups_y);
+	// horizon search
+	vk14::barriers(commands, {vk14::use_of(*Targets.halfDepth, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access),
+	                          vk14::use_of(*Targets.ssao, VK_IMAGE_LAYOUT_GENERAL, compute_stage, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT)});
+	gtao_constants constants{};
+	constants.inv_projection = inverseprojection;
+	constants.params = glm::vec2{Global.gfx_postfx_ao_radius, projection[0][0] * 0.5f * static_cast<float>(width)};
+	constants.clipw_row = glm::vec4{projection[0][3], projection[1][3], projection[2][3], projection[3][3]};
+	constants.quality = glm::ivec2{Global.gfx_postfx_ao_slices, Global.gfx_postfx_ao_steps};
+	scene.gtao_main.dispatch(commands, {depthimage, vk14::storage_image(Targets.ssao->view()), halfdepth}, constants, groups_x, groups_y);
+	// smoothing
+	vk14::barriers(commands, {vk14::use_of(*Targets.ssao, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access),
+	                          vk14::use_of(*Targets.ssao_blur, VK_IMAGE_LAYOUT_GENERAL, compute_stage, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT)});
+	scene.gtao_denoise.dispatch(commands, {depthimage, occlusion, vk14::storage_image(Targets.ssao_blur->view()), halfdepth}, inverseprojection, groups_x, groups_y);
 }
 
 // the ground truth ambient occlusion of the depth of the scene drawn before the colour (render_scene_depth()), for the shading of the
@@ -146,28 +182,7 @@ bool vulkan14_renderer::compute_ao_lighting(std::size_t const Index)
 		return false;
 	}
 	ctx.passes.begin_pass("ambient occlusion");
-	// the projection the depth was drawn with
-	auto const &projection{m_colorpass.pass_camera.projection()};
-	auto const inverseprojection{glm::inverse(projection)};
-	auto const width{targets.ssao->desc().extent.width};
-	auto const height{targets.ssao->desc().extent.height};
-	auto const groups_x{(width + GROUP_SIZE - 1) / GROUP_SIZE};
-	auto const groups_y{(height + GROUP_SIZE - 1) / GROUP_SIZE};
-	// horizon search
-	vk14::barriers(commands, {vk14::use_of(*targets.scene_depth, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access),
-	                          vk14::use_of(*targets.ssao, VK_IMAGE_LAYOUT_GENERAL, compute_stage, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT)});
-	gtao_constants constants{};
-	constants.inv_projection = inverseprojection;
-	constants.params = glm::vec2{Global.gfx_postfx_ao_radius, projection[0][0] * 0.5f * static_cast<float>(width)};
-	constants.clipw_row = glm::vec4{projection[0][3], projection[1][3], projection[2][3], projection[3][3]};
-	constants.quality = glm::ivec2{Global.gfx_postfx_ao_slices, Global.gfx_postfx_ao_steps};
-	auto const depthimage{vk14::image_descriptor(ctx.sampling.clamp_nearest, targets.scene_depth->view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)};
-	scene.gtao_main.dispatch(commands, {depthimage, vk14::storage_image(targets.ssao->view())}, constants, groups_x, groups_y);
-	// smoothing
-	vk14::barriers(commands, {vk14::use_of(*targets.ssao, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access),
-	                          vk14::use_of(*targets.ssao_blur, VK_IMAGE_LAYOUT_GENERAL, compute_stage, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT)});
-	scene.gtao_denoise.dispatch(commands, {depthimage, vk14::image_descriptor(ctx.sampling.clamp_nearest, targets.ssao->view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL), vk14::storage_image(targets.ssao_blur->view())},
-	                            inverseprojection, groups_x, groups_y);
+	dispatchOcclusion(targets, *targets.scene_depth);
 	vk14::barriers(commands, {vk14::use_of(*targets.ssao_blur, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access)});
 	return true;
 }
@@ -175,7 +190,7 @@ bool vulkan14_renderer::compute_ao_lighting(std::size_t const Index)
 // the block of the scene of the colour pass set up to read the occlusion (light_common.glsl, ambient_occlusion())
 void vulkan14_renderer::setup_ao_lighting()
 {
-	scene_ubs.ao_params = glm::vec4{1.f, Global.gfx_postfx_ao_strength, Global.gfx_postfx_ao_cab, 0.f};
+	gfx::SetAmbientOcclusion(scene_ubs);
 	upload_scene_block();
 }
 
@@ -194,7 +209,7 @@ void vulkan14_renderer::render_ao(std::size_t const Index, int const Mode)
 	// the projection the depth was drawn with
 	auto const &projection{m_colorpass.pass_camera.projection()};
 	auto const inverseprojection{glm::inverse(projection)};
-	auto const &depth{*targets.depth};
+	auto &depth{*targets.depth};
 	if (Mode == 1)
 	{
 		// the older ssao, which reads the projection from its constants
@@ -208,25 +223,7 @@ void vulkan14_renderer::render_ao(std::size_t const Index, int const Mode)
 	}
 	else
 	{
-		auto const width{targets.ssao->desc().extent.width};
-		auto const height{targets.ssao->desc().extent.height};
-		auto const groups_x{(width + GROUP_SIZE - 1) / GROUP_SIZE};
-		auto const groups_y{(height + GROUP_SIZE - 1) / GROUP_SIZE};
-		// horizon search
-		vk14::barriers(commands, {vk14::use_of(*targets.depth, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access),
-		                          vk14::use_of(*targets.ssao, VK_IMAGE_LAYOUT_GENERAL, compute_stage, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT)});
-		gtao_constants constants{};
-		constants.inv_projection = inverseprojection;
-		constants.params = glm::vec2{Global.gfx_postfx_ao_radius, projection[0][0] * 0.5f * static_cast<float>(width)};
-		constants.clipw_row = glm::vec4{projection[0][3], projection[1][3], projection[2][3], projection[3][3]};
-		constants.quality = glm::ivec2{Global.gfx_postfx_ao_slices, Global.gfx_postfx_ao_steps};
-		auto const depthimage{vk14::image_descriptor(ctx.sampling.clamp_nearest, depth.view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)};
-		scene.gtao_main.dispatch(commands, {depthimage, vk14::storage_image(targets.ssao->view())}, constants, groups_x, groups_y);
-		// smoothing
-		vk14::barriers(commands, {vk14::use_of(*targets.ssao, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access),
-		                          vk14::use_of(*targets.ssao_blur, VK_IMAGE_LAYOUT_GENERAL, compute_stage, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT)});
-		scene.gtao_denoise.dispatch(commands, {depthimage, vk14::image_descriptor(ctx.sampling.clamp_nearest, targets.ssao->view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL), vk14::storage_image(targets.ssao_blur->view())},
-		                            inverseprojection, groups_x, groups_y);
+		dispatchOcclusion(targets, depth);
 	}
 	// result = image * occlusion, drawn over the colour of the scene with the pass set and the weather of its colour pass
 	vk14::barriers(commands, {vk14::use_of(*targets.ssao_blur, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access), vk14::use_of(*targets.depth, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access),
@@ -245,7 +242,7 @@ void vulkan14_renderer::render_ao(std::size_t const Index, int const Mode)
 	rendering.pColorAttachments = &attachment;
 	commands->begin_rendering(&rendering);
 	auto &draw{*m_draw};
-	auto const set{m_viewports[Index].main ? vk14::scene_state::set_colour : vk14::scene_state::set_plain};
+	auto const set{m_viewports[Index].main ? vk14::pass_set_kind::set_colour : vk14::pass_set_kind::set_plain};
 	start_draws(targets.post_formats, static_cast<int>(targets.extent.width), static_cast<int>(targets.extent.height), set, false);
 	draw.glare = true; // no depth
 	draw.cullface = false;

@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "scripting/lua.h"
+#include "utilities/Globals.h"
 #include "world/Event.h"
 #include "utilities/Logs.h"
 #include "world/MemCell.h"
@@ -8,10 +9,18 @@
 #include "scripting/luasandbox.h"
 #include "utilities/utilities.h"
 #include "physics/vehicle.h"
+#include "vehicle/cabdefinitions.h"
 #include "world/Track.h"
+#include "model/AnimModel.h"
+#include "rendering/renderer.h"
 
 #include <algorithm>
+#include <cmath>
+#include <map>
+#include <string_view>
 #include <unordered_set>
+
+#include <string_view>
 
 lua::lua()
 {
@@ -45,8 +54,15 @@ lua::lua()
 		{"train_getname", scriptapi_train_getname},
 		{"dynobj_getname", scriptapi_dynobj_getname},
 		{"dynobj_putvalues", scriptapi_dynobj_putvalues},
+		{"dynobj_settimetable", scriptapi_dynobj_settimetable},
 		{"dynobj_getnextisolated", scriptapi_dynobj_getnextisolated},
+		{"dynobj_getcabs", scriptapi_dynobj_getcabs},
+		{"dynobj_getlength", scriptapi_dynobj_getlength},
+		{"dynobj_getenginetype", scriptapi_dynobj_getenginetype},
+		{"dynobj_getvelocity", scriptapi_dynobj_getvelocity},
+		{"dynobj_getcoupler", scriptapi_dynobj_getcoupler},
 		{"spawn_trainset", scriptapi_spawn_trainset},
+		{"model_settexture_n", scriptapi_model_settexture_n},
 		{"memcell_find", scriptapi_memcell_find},
 		{"memcell_read", scriptapi_memcell_read},
 		{"memcell_read_n", scriptapi_memcell_read_n},
@@ -404,6 +420,48 @@ int lua::scriptapi_spawn_trainset(lua_State *L)
 namespace
 {
 
+// gives the driver of the vehicle the timetable of the text. returns why not, empty when they took it
+std::string giveTimetable(TDynamicObject const *vehicle, std::string_view const text, double const speed, double const shift)
+{
+	if (!vehicle)
+		return "no vehicle";
+	if (!vehicle->Mechanik)
+		return "the vehicle has no driver";
+	if (false == std::isfinite(speed))
+		return "bad speed";
+	// the times of a timetable are those of a day
+	if (constexpr auto minutesOfDay{24 * 60}; false == std::isfinite(shift) || std::abs(shift) > minutesOfDay)
+		return "bad shift";
+	return vehicle->Mechanik->PutTimetableText(text, speed, static_cast<int>(std::floor(shift + 0.5)));
+}
+
+} // namespace
+
+// a new timetable for the driver of the vehicle, read from its text, as the command Timetable sent with dynobj_putvalues
+// gives one from a file next to the scenery: dynobj_settimetable(vehicle, text[, speed[, shift]]), speed and shift being
+// the two values of the command. the driver keeps their direction. returns true, or nil and why not: the driver then keeps
+// the timetable they had
+int lua::scriptapi_dynobj_settimetable(lua_State *L)
+{
+	auto const *dyn = lua_sandbox::check_handle<TDynamicObject>(L, 1, lua_sandbox::handle_kind::vehicle);
+	std::size_t length{0};
+	auto const *text{luaL_checklstring(L, 2, &length)};
+	auto const speed{luaL_optnumber(L, 3, 0.0)};
+	auto const shift{luaL_optnumber(L, 4, 0.0)};
+	auto const reason{giveTimetable(dyn, std::string_view{text, length}, speed, shift)};
+	if (reason.empty())
+	{
+		lua_pushboolean(L, 1);
+		return 1;
+	}
+	lua_pushnil(L);
+	lua_pushlstring(L, reason.data(), reason.size());
+	return 2;
+}
+
+namespace
+{
+
 // how many pieces of track the search of dynobj_getnextisolated goes over at most: enough for a long single-track line, and it stops
 // soon in a large station without isolated circuits
 constexpr int maxIsolatedSearch{1000};
@@ -450,6 +508,114 @@ int lua::scriptapi_dynobj_getnextisolated(lua_State *L)
 		return 0;
 	lua_pushlstring(L, isolated->asName.data(), isolated->asName.size());
 	return 1;
+}
+
+namespace
+{
+
+// the cabs the .mmd of the vehicle defines. a script may ask for every vehicle of a train time and again, so the file is read
+// once for a type of vehicle; the scripts run on the main thread only, so it needs no lock
+cab_definitions::Definitions const &cabsOf(TDynamicObject const &vehicle)
+{
+	static std::map<std::string, cab_definitions::Definitions, std::less<>> known;
+	auto const file{vehicle.physics->TypeName + ".mmd"};
+	auto const [entry, added]{known.try_emplace(vehicle.asBaseDir + file)};
+	if (added)
+		entry->second = cab_definitions::Find(file, vehicle.asBaseDir);
+	return entry->second;
+}
+
+} // namespace
+
+// the driver's cabs of the vehicle, as its .mmd defines them (cab1definition:, cab2definition:): dynobj_getcabs(vehicle) gives
+// whether it has one at its front end and at its rear end, and the end of the cab its driver sits in (0 front, 1 rear), nil
+// for a vehicle without a driver or a driver in no end cab
+int lua::scriptapi_dynobj_getcabs(lua_State *L)
+{
+	auto const *dyn = lua_sandbox::check_handle<TDynamicObject>(L, 1, lua_sandbox::handle_kind::vehicle);
+	if (!dyn)
+		return 0;
+	auto const &cabs{cabsOf(*dyn)};
+	lua_pushboolean(L, cabs.Has(1));
+	lua_pushboolean(L, cabs.Has(-1));
+	auto const occupied{dyn->Mechanik ? dyn->physics->CabOccupied() : 0};
+	if (occupied == 1)
+		lua_pushinteger(L, 0);
+	else if (occupied == -1)
+		lua_pushinteger(L, 1);
+	else
+		lua_pushnil(L);
+	return 3;
+}
+
+// the length of the vehicle in metres, as the simulator counts it: over the buffers, with the adapters of its couplers
+int lua::scriptapi_dynobj_getlength(lua_State *L)
+{
+	auto const *dyn = lua_sandbox::check_handle<TDynamicObject>(L, 1, lua_sandbox::handle_kind::vehicle);
+	if (!dyn)
+		return 0;
+	lua_pushnumber(L, dyn->GetLength() + dyn->CouplerAdapterLength(VehicleEnd::front) + dyn->CouplerAdapterLength(VehicleEnd::rear));
+	return 1;
+}
+
+// the kind of drive of the vehicle, as its .fiz names it
+int lua::scriptapi_dynobj_getenginetype(lua_State *L)
+{
+	auto const *dyn = lua_sandbox::check_handle<TDynamicObject>(L, 1, lua_sandbox::handle_kind::vehicle);
+	if (!dyn)
+		return 0;
+	auto const name{EngineTypeName(dyn->physics->EngineType)};
+	lua_pushlstring(L, name.data(), name.size());
+	return 1;
+}
+
+// the speed of the vehicle in km/h, either way it goes, e.g. to tell a train standing at a station from one still braking there
+int lua::scriptapi_dynobj_getvelocity(lua_State *L)
+{
+	auto const *dyn = lua_sandbox::check_handle<TDynamicObject>(L, 1, lua_sandbox::handle_kind::vehicle);
+	if (!dyn)
+		return 0;
+	lua_pushnumber(L, dyn->GetVelocity());
+	return 1;
+}
+
+// what is coupled to the end of the vehicle (0 front, 1 rear): dynobj_getcoupler(vehicle, end) gives the vehicle coupled to it, the
+// end of that vehicle facing this one, and what the coupling joins (the bits of the couplings of the scenery). nil when nothing is
+// coupled to that end, also after the coupling broke: the broken coupler still points at the vehicle torn off, with nothing joined
+int lua::scriptapi_dynobj_getcoupler(lua_State *L)
+{
+	auto const *dyn = lua_sandbox::check_handle<TDynamicObject>(L, 1, lua_sandbox::handle_kind::vehicle);
+	auto const end{luaL_checkinteger(L, 2)};
+	luaL_argcheck(L, end == 0 || end == 1, 2, "0 (front) or 1 (rear) expected");
+	if (!dyn)
+		return 0;
+	auto const vehicleEnd{EndOf(static_cast<int>(end))};
+	auto const &coupler{dyn->physics->Couplers[vehicleEnd]};
+	auto *other{dyn->physics->Neighbours[vehicleEnd].vehicle};
+	if (coupler.Connected == nullptr || coupler.CouplingFlag.Empty() || other == nullptr || other->physics != coupler.Connected)
+		return 0;
+	lua_sandbox::push_handle(L, lua_sandbox::handle_kind::vehicle, other);
+	lua_pushinteger(L, coupler.ConnectedNr);
+	lua_pushinteger(L, coupler.CouplingFlag.Bits());
+	return 3;
+}
+
+// what a texture event does: model_settexture_n(name, index, texture) puts the texture (a material, as the scenery names it) in place of
+// the replaceable skin of that index (1 to 4) of the model of that name. by name only: the editor can delete a model a script would hold
+int lua::scriptapi_model_settexture_n(lua_State *L)
+{
+	std::string const name = luaL_checkstring(L, 1);
+	auto const index{luaL_checkinteger(L, 2)};
+	luaL_argcheck(L, index >= 1 && index <= 4, 2, "1 to 4 expected");
+	std::string const texture = luaL_checkstring(L, 3);
+	auto *model = simulation::Instances.find(name);
+	if (!model)
+	{
+		ErrorLog("lua: missing model: " + name);
+		return 0;
+	}
+	model->SkinSet(static_cast<int>(index), GfxRenderer->Fetch_Material(texture));
+	return 0;
 }
 
 int lua::scriptapi_memcell_find(lua_State *L)

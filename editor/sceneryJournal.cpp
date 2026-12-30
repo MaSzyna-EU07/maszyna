@@ -13,6 +13,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "utilities/translation.h"
 #include "utilities/utilities.h"
+#include "world/worldsource.h"
+#include "world/worldsourcebinary.h"
 
 #include <algorithm>
 #include <array>
@@ -69,13 +71,13 @@ std::optional<std::string> readText(fs::path const &path)
 // from being read (as RenameHeld() from being renamed over): Step is tried again for about a second before it is given up
 template <typename Step> auto retried(Step const &step)
 {
-	auto result{step()};
-	for (auto attempt = 0; false == static_cast<bool>(result) && attempt < 50; ++attempt)
+	for (auto attempt = 0; attempt < 50; ++attempt)
 	{
+		if (auto result{step()}; static_cast<bool>(result))
+			return result;
 		std::this_thread::sleep_for(std::chrono::milliseconds{20});
-		result = step();
 	}
-	return result;
+	return step();
 }
 
 // through a temporary file renamed over the old one: a hard link to the file is replaced, not written through, as the save of
@@ -103,6 +105,19 @@ bool writeText(fs::path const &path, std::string_view text)
 		return false;
 	}
 	return true;
+}
+
+// the text of a file for the counting of what changed: of one of the binary format (source/files/) the text it holds, of the index of a
+// scenario, made of the same, none. Name: relative to the folder of the sceneries
+std::string readCounted(fs::path const &path, fs::path const &folder, std::string const &name)
+{
+	auto bytes{readText(path).value_or(std::string{})};
+	if (false == world_source_binary::IsBinary(bytes))
+		return bytes;
+	std::string text;
+	if (false == world_source::StoredText((folder / name).generic_string(), bytes, text).empty())
+		return {};
+	return text;
 }
 
 bool copyInto(fs::path const &from, fs::path const &to)
@@ -810,11 +825,11 @@ std::vector<ChangeCount> ChangesSinceVersion(std::filesystem::path const &scenar
 	std::vector<ChangeCount> total;
 	for (auto const &name : Waiting(scenario))
 	{
-		auto const now{readText(onDisk(folder, name)).value_or(std::string{})};
+		auto const now{readCounted(onDisk(folder, name), folder, name)};
 		auto last{keptState(scenario, list, INT_MAX, name)};
 		if (false == last.has_value())
 			last = HistoryFolder(scenario) / kBase / name;
-		addCounts(total, Compare(readText(*last).value_or(std::string{}), now));
+		addCounts(total, Compare(readCounted(*last, folder, name), now));
 	}
 	return inOrder(std::move(total));
 }

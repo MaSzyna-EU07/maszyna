@@ -27,6 +27,10 @@ void release_ai_controls(physics::Vehicle &Occupied, physics::Vehicle &Controlli
 	if (Occupied.brakes.distributor->Releaser()) {
 		Occupied.BrakeReleaser(0);
 	}
+	// the AI holds a passive vigilance device pressed (AwareSystem=Passive): let go, the one who takes over holds it himself
+	if (Occupied.SecuritySystem.is_passive_device() && Occupied.SecuritySystem.is_pressed()) {
+		Occupied.SecuritySystem.acknowledge_release();
+	}
 }
 
 int light_selector_position(physics::Vehicle const &Occupied, int const Lightstable, int const Headlights, int const Inventory) {

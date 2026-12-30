@@ -1,18 +1,25 @@
 // stand-ins for what the scene keeps and these tests never fill: the parser tells the groups and the layers of the include directives
-// it goes through, and nobody notes them here
+// it goes through, and nobody notes them here. the mouse clicks nothing of the scenery either
 
 #include "stdafx.h"
 
 #include "rendering/renderer.h"
+#include "scene/scene.h"
 #include "scene/scenelayers.h"
 #include "scene/scenenodegroups.h"
 #include "simulation/simulation.h"
 #include "simulation/simulationtime.h"
+#include "world/catenary_scene.h"
 
 std::unique_ptr<gfx_renderer> GfxRenderer; // NOSONAR(cpp:S5421) the engine's extern global, declared in the headers; it can't be const
 scenario_time simulation::Time; // NOSONAR(cpp:S5421) the engine's extern global, declared in the headers; it can't be const
+scene::basic_region *simulation::Region{nullptr}; // NOSONAR(cpp:S5421) the engine's extern global, declared in the headers; it can't be const
+
+bool catenary_disconnector_click(TAnimModel const *) { return false; }
 
 namespace scene {
+
+void basic_region::on_click(TAnimModel const *) { /* no events here */ } // NOSONAR(cpp:S5817) signature from scene/scene.h
 
 node_groups Groups; // NOSONAR(cpp:S5421) the engine's extern global, scene/scenenodegroups.h
 node_layers Layers; // NOSONAR(cpp:S5421) the engine's extern global, scene/scenelayers.h

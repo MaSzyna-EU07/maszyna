@@ -77,6 +77,9 @@ TEST_CASE("ini only settings: a scenery runs no program, opens no connection and
 	settings->luascreens_enabled = false;
 	settings->wasm_enabled = false;
 	settings->python_enabled = false;
+#ifdef WITH_HARDWARE_PROTOCOL_V2
+	settings->hardware_conf.serial_links.emplace_back("COM3", 115200);
+#endif
 	ini_only_settings const ini{*settings};
 
 	settings->exec_on_exit = "cmd /c del something";
@@ -90,12 +93,18 @@ TEST_CASE("ini only settings: a scenery runs no program, opens no connection and
 	settings->motiontelemetry_conf.address = "example.com";
 	settings->iFeedbackMode = 4;
 	settings->iFeedbackPort = 0x378;
+	settings->remoteTimetablePort = 8080;
 	settings->luascreens_enabled = true;
 	settings->wasm_enabled = true;
 	settings->python_enabled = true;
 #ifdef WITH_UART
 	settings->uart_conf.enable = true;
 	settings->uart_conf.port = "COM1";
+#endif
+#ifdef WITH_HARDWARE_PROTOCOL_V2
+	// "config uart2 COM4 9600 endconfig" in the .scn adds a link to those of eu07.ini
+	settings->hardware_conf.serial_links.emplace_back("COM4", 9600);
+	settings->hardware_conf.max_commands_per_second = 1;
 #endif
 #ifdef WITH_ZMQ
 	settings->zmq_address = "tcp://*:5555";
@@ -115,11 +124,12 @@ TEST_CASE("ini only settings: a scenery runs no program, opens no connection and
 	CHECK(settings->motiontelemetry_conf.address.empty());
 	CHECK(settings->iFeedbackMode == 1);
 	CHECK(settings->iFeedbackPort == 0);
+	CHECK(settings->remoteTimetablePort == 7424);
 	CHECK_FALSE(settings->luascreens_enabled);
 	CHECK_FALSE(settings->wasm_enabled);
 	CHECK_FALSE(settings->python_enabled);
 	for (auto const *key : {"execonexit", "extcam.cmd", "extcam.rec", "screenshotsdir", "snapshotsdir", "network.server", "network.client", "motiontelemetry",
-	                        "feedbackmode", "feedbackport", "luascreens.enabled", "wasm.enabled", "python.enabled"}) {
+	                        "feedbackmode", "feedbackport", "remotetimetable.port", "luascreens.enabled", "wasm.enabled", "python.enabled"}) {
 		CAPTURE(key);
 		CHECK(listed(changed, key));
 	}
@@ -127,6 +137,11 @@ TEST_CASE("ini only settings: a scenery runs no program, opens no connection and
 	CHECK_FALSE(settings->uart_conf.enable);
 	CHECK(settings->uart_conf.port.empty());
 	CHECK(listed(changed, "uart"));
+#endif
+#ifdef WITH_HARDWARE_PROTOCOL_V2
+	CHECK(settings->hardware_conf.serial_links == std::vector<hardware::serial_link_config>{{"COM3", 115200}});
+	CHECK(settings->hardware_conf.max_commands_per_second == 100);
+	CHECK(listed(changed, "uart2"));
 #endif
 #ifdef WITH_ZMQ
 	CHECK(settings->zmq_address.empty());
@@ -180,4 +195,21 @@ TEST_CASE("ini only settings: a scenery's config block doesn't change what a tes
 		CHECK_FALSE(settings->test.road_traffic);
 		CHECK(changed == std::vector<std::string_view>{"test.roadtraffic"});
 	}
+}
+
+TEST_CASE("ini only settings: a scenery's config block doesn't name the files of the radio stations and of the log") {
+	auto const settings{std::make_unique<global_settings>()};
+	settings->fmradio_stations = "fmradio.txt";
+	settings->SceneryFile = "td.scn";
+	settings->MultipleLogs = false;
+	ini_only_settings const ini{*settings};
+	// "config fmradio.stations \\host\share\list.txt sceneryfile ../../x multiplelogs yes endconfig" in the .scn
+	settings->fmradio_stations = R"(\\host\share\list.txt)";
+	settings->SceneryFile = "../../x";
+	settings->MultipleLogs = true;
+	auto const changed{ini.restore(*settings)};
+	CHECK(settings->fmradio_stations == "fmradio.txt");
+	CHECK(settings->SceneryFile == "td.scn");
+	CHECK_FALSE(settings->MultipleLogs);
+	CHECK(changed == std::vector<std::string_view>{"fmradio.stations", "sceneryfile", "multiplelogs"});
 }

@@ -45,7 +45,7 @@ class scratch_folder {
 	scratch_folder &operator=(scratch_folder const &) = delete;
 
 	// writes the file byte for byte, so the line ends are the ones the test gives. returns its path, with forward slashes
-	std::string write(std::string const &Name, std::string_view const Content) const {
+	std::string write(std::filesystem::path const &Name, std::string_view const Content) const {
 		auto const path{m_root / Name};
 		std::filesystem::create_directories(path.parent_path());
 		std::ofstream file{path, std::ios::binary};

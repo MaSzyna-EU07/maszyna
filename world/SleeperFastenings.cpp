@@ -44,13 +44,24 @@ bool fastened_rails::rail::guarded( double const Distance ) const {
     return std::ranges::any_of( guards, [&]( glm::dvec2 const &Stretch ) { return Distance >= Stretch.x && Distance <= Stretch.y; } );
 }
 
-fastened_rails::fastened_rails( TTrack const &Track ) {
+namespace {
+
+// the tracks whose rails can lie on the beams of the track
+std::vector<TTrack *> bedded_around( TTrack const &Track ) {
 
     std::vector<TTrack *> tracks;
     tracks_near( Track, [ &tracks ]( TTrack *Other ) {
         if( bedded( *Other ) && std::ranges::find( tracks, Other ) == tracks.end() ) {
             tracks.push_back( Other );
         } } );
+    return tracks;
+}
+
+} // namespace
+
+fastened_rails::fastened_rails( TTrack const &Track ) {
+
+    auto const tracks { bedded_around( Track ) };
     auto &kept { fastened_rails::kept() };
     for( auto *track : tracks ) {
         auto &rails { kept[ track ] };
@@ -62,15 +73,35 @@ fastened_rails::fastened_rails( TTrack const &Track ) {
     }
 }
 
+bool fastened_rails::find_one( TTrack const &Track ) {
+
+    auto &kept { fastened_rails::kept() };
+    for( auto *track : bedded_around( Track ) ) {
+        if( auto &rails { kept[ track ] }; rails == nullptr ) {
+            // the crossings and the blades they're laid by first, piece by piece
+            if( track_rails::FindCrossingsStep( *track ) ) {
+                return true;
+            }
+            rails = std::make_shared<std::vector<rail> const>( rails_of( *track ) );
+            return true;
+        }
+    }
+    return false;
+}
+
 fastened_rails::kept_rails &fastened_rails::kept() {
 
     static kept_rails tracks;
-    static unsigned int stamp { 0 };
-    if( stamp != track_rails::memo_stamp() ) {
+    if( static unsigned int stamp { 0 }; stamp != track_rails::memo_stamp() ) {
         tracks.clear();
         stamp = track_rails::memo_stamp();
     }
     return tracks;
+}
+
+bool find_rails( TTrack const &Track ) {
+
+    return false == fastened_rails::find_one( Track );
 }
 
 void forget_rails( TTrack const &Track ) {

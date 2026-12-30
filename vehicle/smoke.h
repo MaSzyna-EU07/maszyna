@@ -29,4 +29,19 @@ struct spawn_rate {
 // on a dual-mode vehicle the smoke is its genset's: none unless the genset runs, more the more of its power it gives
 float vehicle_spawn_count(physics::Vehicle const &Physics, bool Ontracks, spawn_rate const &Rate, double Timedelta);
 
+// most particles a smoke source has at a time: as many as it spawns (Rate, per second) while the longest lived one of them
+// fades away (Opacitychange, per second), and no more than Limit. with no change of the opacity they don't fade at all
+int particle_limit(float Rate, float Opacitychange, float Limit);
+
+// most particles of a source at the fidelity 1, for the Wanted of its template (max_particles:): a template without the key,
+// or with a number under 1, has the default. the top keeps one source from taking the places of all the others
+constexpr int default_particle_cap{500};
+constexpr int highest_particle_cap{8192};
+constexpr int particle_cap(int const Wanted) {
+	if (Wanted < 1) {
+		return default_particle_cap;
+	}
+	return Wanted < highest_particle_cap ? Wanted : highest_particle_cap;
+}
+
 } // namespace smoke

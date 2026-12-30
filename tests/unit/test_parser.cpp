@@ -241,6 +241,14 @@ TEST_CASE("parser: the line is the one the reading got to, counted from 1") {
 	CHECK(parser.LineMain() == 8);
 }
 
+TEST_CASE("parser: the text of a package, its runs placed, has no line of the scenario") {
+	cParser parser("one\ntwo", cParser::buffer_TEXT);
+	parser.PlaceRuns("package", {{1, "map/a.scm", "logic/package.eu07", 2}});
+	CHECK(parser.getToken<std::string>() == "one");
+	// a trainset of it isn't one the launcher changed on that line of the scenario
+	CHECK(parser.LineMain() == -1);
+}
+
 TEST_CASE("parser: a line ended the Windows way is counted at its line feed") {
 	cParser parser("one\r\ntwo", cParser::buffer_TEXT);
 	CHECK(parser.getToken<std::string>() == "one");
@@ -694,6 +702,45 @@ TEST_CASE("parser: the includes kept in a text substituted for a file are rewrit
 	CHECK(rest(parser) == "model|one");
 }
 
+TEST_CASE("parser: a line of the text of a package is placed in the file of its run and the text of its region file") {
+	test::scratch_folder const folder{"parser_place"};
+	folder.write("tree.inc", "leaf\nbad\n");
+	folder.write("main.scn", "first\ninclude map.scm end\nlast\n");
+	cParser parser("main.scn", cParser::buffer_FILE, folder.path());
+	parser.substituteIncludes([](std::string const &, std::string_view const Text) -> std::optional<include_substitute> {
+		include_substitute substitute;
+		substitute.length = Text.find("last");
+		substitute.text = "a\nb\nc\ninclude tree.inc end\nd\n";
+		substitute.name = "source/map.eu07";
+		substitute.places.emplace_back(1, "scenery/a.scm", "logic/0000000000000007.eu07", 2);
+		substitute.places.emplace_back(3, "scenery/b.scm", "logic/0000000000000009.eu07", 5);
+		return substitute;
+	});
+	// a text file: its name and the line, as the log has always had them
+	CHECK(parser.getToken<std::string>() == "first");
+	CHECK(parser.Place(1) == std::format(R"(file "{}" (line 1))", parser.Name()));
+	CHECK(parser.getToken<std::string>() == "a");
+	auto const package{parser.Name()};
+	CHECK(package.ends_with("source/map.eu07"));
+	CHECK(parser.Place(1) == std::format(R"(file "scenery/a.scm" in "{}/logic/0000000000000007.eu07" (line 2))", package));
+	CHECK(parser.Place(2) == std::format(R"(file "scenery/a.scm" in "{}/logic/0000000000000007.eu07" (line 3))", package));
+	CHECK(parser.Place(3) == std::format(R"(file "scenery/b.scm" in "{}/logic/0000000000000009.eu07" (line 5))", package));
+	CHECK(parser.Place(4) == std::format(R"(file "scenery/b.scm" in "{}/logic/0000000000000009.eu07" (line 6))", package));
+	// before the first run: the line of the text
+	CHECK(parser.Place(0) == std::format(R"(file "{}" (line 0))", package));
+	// a file the text includes (a template): its own place, then that of the include in the text of the package
+	auto token{parser.getToken<std::string>()};
+	while (token != "leaf" && false == token.empty())
+		token = parser.getToken<std::string>();
+	auto const tree{parser.Name()};
+	CHECK(tree.ends_with("tree.inc"));
+	CHECK(parser.Place(2) == std::format(R"(file "{}" (line 2), included from file "scenery/b.scm" in "{}/logic/0000000000000009.eu07" (line 6))", tree, package));
+	CHECK(parser.getToken<std::string>() == "bad");
+	CHECK(parser.getToken<std::string>() == "d");
+	CHECK(parser.getToken<std::string>() == "last");
+	CHECK(parser.Place(3) == std::format(R"(file "{}" (line 3))", parser.Name()));
+}
+
 TEST_CASE("parser: an included file includes others, named from the folder of the first file, not from its own") {
 	test::scratch_folder const folder{"parser_nested"};
 	folder.write("outer.inc", "o1 include sub/inner.inc (p1) end o2");
@@ -1065,6 +1112,31 @@ TEST_CASE("parser: the same seed picks the same name of a set") {
 	CHECK(deserialize_random_set(second) == picked);
 }
 
+TEST_CASE("parser: a whole set has the name picked at random first, and draws nothing more than the pick") {
+	std::string const text{"[ a [ b c ] d e [ f g h ] ] next"};
+	for (unsigned int seed{0}; seed < 20; ++seed) {
+		CAPTURE(seed);
+		Global.random_engine.seed(seed);
+		cParser one(text, cParser::buffer_TEXT);
+		auto const picked{deserialize_random_set(one)};
+		auto const after{Global.random_engine()};
+
+		Global.random_engine.seed(seed);
+		cParser whole(text, cParser::buffer_TEXT);
+		auto const names{deserialize_shuffled_set(whole)};
+		REQUIRE(names.size() == 5);
+		CHECK(names.front() == picked);
+		CHECK(Global.random_engine() == after);
+		CHECK(whole.getToken<std::string>() == "next");
+	}
+
+	cParser single("Dir\\File.T3D next", cParser::buffer_TEXT);
+	CHECK(deserialize_shuffled_set(single) == std::vector<std::string>{"dir/file.t3d"});
+	cParser empty("[ ] next", cParser::buffer_TEXT);
+	CHECK(deserialize_shuffled_set(empty).empty());
+	CHECK(empty.getToken<std::string>() == "next");
+}
+
 TEST_CASE("parser: a map is read a line for a key and its value") {
 	cParser parser("alpha One\nbeta Two Words", cParser::buffer_TEXT);
 	std::map<std::string, std::string, std::less<>> map;
@@ -1103,4 +1175,45 @@ TEST_CASE("parser: a map is read a line for a key and its value") {
 		CHECK(entries["alpha"] == "One\r");
 		CHECK(entries["beta"] == "Two");
 	}
+}
+
+namespace {
+
+// what the reader of the stored files below gave, and how often it was asked
+int &storedReads() {
+	static int reads{0};
+	return reads;
+}
+
+bool readTemplate(std::string const &Name, std::string &Bytes) {
+	++storedReads();
+	if (Name != "scenery/template.inc")
+		return false;
+	Bytes = "node -1 0 none dynamic\n";
+	return true;
+}
+
+bool templateThere(std::string const &Name) {
+	return Name == "scenery/template.inc";
+}
+
+} // namespace
+
+TEST_CASE("whether the parser can read a stored file is answered by the check given with its reader, else by the reader") {
+	storedReads() = 0;
+	cParser::ReadStoredFiles(&readTemplate);
+	CHECK(cParser::StoredThere("scenery/template.inc"));
+	CHECK_FALSE(cParser::StoredThere("scenery/other.inc"));
+	CHECK(storedReads() == 2);
+	// the check alone, without the bytes of the reader
+	cParser::ReadStoredFiles(&readTemplate, &templateThere);
+	CHECK(cParser::StoredThere("scenery/template.inc"));
+	CHECK_FALSE(cParser::StoredThere("scenery/other.inc"));
+	CHECK(storedReads() == 2);
+	std::string bytes;
+	CHECK(cParser::ReadStored("scenery/template.inc", bytes));
+	CHECK(bytes == "node -1 0 none dynamic\n");
+	cParser::ReadStoredFiles(nullptr);
+	CHECK_FALSE(cParser::StoredThere("scenery/template.inc"));
+	CHECK_FALSE(cParser::ReadStored("scenery/template.inc", bytes));
 }

@@ -115,7 +115,7 @@ node # # none model # # # # components/5100-06.t3d siec_new angles # # # endmode
 node # # none model # # # # components/5120-01.t3d siec_new angles # # # endmodel rail # :: 7 7000 0 0 0 0 0 0.044 -885.613 -430.28 1122.898
 node # # none model # # # # components/5180-07.t3d siec_new angles # # # endmodel :: 1 1000 0 0 0 0 0 0 164.077 0.537
 node # # none model # # # # components/5270-03.t3d druty_osprzet_new angles # # # endmodel :: 2 240 10 0 0 0 0 0 155.875 -76.011
-node # # none model # # # # components/5270-03.t3d druty_osprzet_new angles # # # endmodel rail # :: 2 240 10 0 0 0 0 0 -204.125 -189.851 320.828
+node # # none model # # # # components/5270-03.t3d druty_osprzet_new angles # # # endmodel rail # :: 2 240 10 0 0 0 0 -170.149 -24.125 360 320.828
 node # # none model # # # # components/6001-03.t3d siec_new angles # # # endmodel :: 1 -1 5 0 0 0 0 39.483 -12.061 0
 node # # none model # # # # components/6001-04.t3d siec_new angles # # # endmodel :: 2 -2 0 0 0 0 0 74.444 155.872 0
 node # # none model # # # # components/6001-05.t3d siec_new angles # # # endmodel rail # :: 1 1200 5 0 0 0 0 35.313 -12.063 0 160.414
@@ -135,7 +135,7 @@ node # # none model # # # # components/6130-00.t3d uszynienia_used angles # # # 
 node # # none model # # # # components/6202-01.t3d siec_new angles # # # endmodel :: 1 1200 0 0 0 0 0 0 -12.066 0
 node # # none model # # # # components/6203-01.t3d siec_new angles # # # endmodel :: 4 -4 5 0 0 0 0 0 131.732 0
 node # # none model # # # # components/6301-01.t3d druty_osprzet_new angles # # # endmodel :: 6 720 10 0 0 0 0 0 -72.402 -540
-node # # none model # # # # components/6301-02.t3d druty_osprzet_new angles # # # endmodel rail # :: 1 120 5 0 0 0 0 0 -102.063 -94.925 160.414
+node # # none model # # # # components/6301-02.t3d druty_osprzet_new angles # # # endmodel rail # :: 1 120 5 0 0 0 0 -85.075 -12.063 180 160.414
 node # # none model # # # # components/6311-01.t3d druty_osprzet_new angles # # # endmodel :: 6 720 10 0 0 0 0 0 -72.402 -540
 node # # none model # # # # components/6322-02.t3d siec_new angles # # # endmodel rail # :: 20 20000 0 0 0 0 0 0 -1243.112 0 3208.28
 node # # none model # # # # components/6323-02.t3d siec_new angles # # # endmodel rail # :: 20 20000 0 0 0 0 0 0 -1141.4 0 3208.28
@@ -332,23 +332,17 @@ steel # at # # # :: 5 14820 -13921.442 828.702 -1313.518
 kinds of lines gone 0
 ==== moved to the other file
 log Bad scenario: suspension "a0" can't be assembled: cantilever 162-5 on pole "1701": the pole has no console for spread cantilevers ("console" / "steady_console" in its entry)
-log Catenary: gantry "g0_0" has its masts 13.601 m apart, beam "E133" with these masts needs 13.342 m
 log Bad scenario: suspension "a0_2" can't be assembled: cantilever 162-5 on pole "1701": the pole has no console for spread cantilevers ("console" / "steady_console" in its entry)
 log Bad scenario: suspension "a1" can't be assembled: cantilever 1134-1 on pole "1901-01": the pole has no console for spread cantilevers ("console" / "steady_console" in its entry)
 log Bad scenario: suspension "a3" can't be assembled: cantilever 1204-2 on pole "1701-02": the pole has no console for spread cantilevers ("console" / "steady_console" in its entry)
 log Catenary: feeder "feed" ends at "a0_2" without an anchoring (23-0419) - a feeder can't end on an insulator 0301
 log Catenary: feeder "feed" ends at "a3" without an anchoring (23-0419) - a feeder can't end on an insulator 0301
 log Catenary: earthing "feed" goes over "a1": pole 1901-01 takes no feeder arm
-chain # l2 members # # middle false # # connectors # connections # solids # :: 1 1 2 3 0 0 0 0 2460
-copper # at # # # :: 3 2376 -8258.959 499.255 -769.811
-disconnector # sw0 solid # ends false - # - # point false # # # range # # # # :: 1 0 0 0 0 0 0 0 0 0 0 0
-moved # # # # # renamed # :: 1 5 2 3 1 1 1
-part of # # # :: 279 618 1088 0
+moved # # # # # renamed # :: 1 5 2 3 0 1 1
 pole a0_2 '4910-02 + 6130-00 + 0301-09' beam false # # :: 1 0 0
-steel # at # # # :: 5 14604 -13901.691 829.709 -1309.743
 suspension # a0 parts # swing # owner # dismantled # second false net chain # earthings guys :: 1 10 0 0 10 2 -1
 suspension # a0_2 parts # swing # owner # dismantled # second false net chain # earthings # guys :: 1 0 0 0 0 2 -1 0
-kinds of lines gone 9
+kinds of lines gone 2
 ==== chains dismantled
 log Bad scenario: suspension "a3" can't be assembled: cantilever 1204-2 on pole "1701-02": the pole has no console for spread cantilevers ("console" / "steady_console" in its entry)
 # # # :: 36 -100641.788 5710.705 -9693.305
@@ -356,6 +350,8 @@ log Bad scenario: suspension "a3" can't be assembled: cantilever 1204-2 on pole 
 # # # # vis type SKB70-C gap contact # # gap messenger # # :: 7 2.8 0 21 0.28 -7 364.088 -7 364.088
 anchor # k2 parts # chain # true guys # # # # # # :: 1 2 10 1 -2735.275 167.854 -256.514 -2731.903 160.754 -262.013
 chain # l2 members # # middle false # # connectors # connections # solids # :: 1 1 2 3 0 0 0 0 348
+copper # at # # # :: 3 2376 -8258.959 499.255 -769.811
+disconnector # sw0 solid # ends true l2_2 # l1_5 # point true # # # range # # # # :: 1 0 72 1 1 -2903.948 165.878 -294.615 0 49.743 0 49.745
 miss # # # # # :: 2 1 5 0.567 0.352 2
 node # # none model # # # # components/4420-01.t3d siec_new angles # # # endmodel rail # :: 2 2000 0 0 0 0 0 0 -461.572 -180 320.828
 node # # none model # # # # components/4450-01.t3d siec_new angles # # # endmodel rail # :: 1 1000 0 0 0 0 0 0 127.812 0 160.414
@@ -373,22 +369,23 @@ span l2_2 # # linked | none # # # cu # # :: 1 -1 0 0 0 0.01 3 0
 steel # at # # # :: 5 8268 -13898.86 827.747 -1311.475
 suspension # a2 parts # swing # owner # dismantled # second true # # # net chain # earthings # guys # # # # # # :: 1 2 9 0 2 2 -2854.979 165.954 -284.302 1 0 -2855.521 168.138 -282.571 -2862.62 161.038 -281.858
 suspension # a3 parts # swing # owner # dismantled # second false net chain # earthings # guys :: 1 3 0 0 3 2 1 0
-kinds of lines gone 22
+kinds of lines gone 28
 ==== some removed
-# # # :: 24 -66514.424 3830.563 -6313.592
+# # # :: 24 -66514.424 3831.191 -6313.592
 # # # # vis type SKB70-C gap contact # # gap messenger # # :: 4 1.6 0 12 0.16 -4 193.011 -4 193.011
 chain # l1 members # # # # middle false # # connectors # connections # solids # :: 1 0 0 1 4 3 0 0 0 0 2388
 chain # l2 members # middle false # # connectors # connections # solids # :: 1 1 3 0 0 0 0 108
-copper # at # # # :: 3 2376 -8258.961 498.96 -769.8
+copper # at # # # :: 3 2376 -8258.96 499.092 -769.805
+disconnector # sw0 solid # ends false - # - # point true # # # range # # # # :: 1 0 72 0 0 -2903.948 165.878 -294.615 0 0 0 73.425
 grounded false shortening # warnings :: 2 0.101
-lines # at # # # :: 3 10 -8258.875 498.95 -770.205
-node # # none model # # # # components/5270-03.t3d druty_osprzet_new angles # # # endmodel :: 2 240 10 0 0 0 0 0 155.875 -132.464
+lines # at # # # :: 3 10 -8258.875 499.029 -770.205
+node # # none model # # # # components/5270-03.t3d druty_osprzet_new angles # # # endmodel :: 2 240 10 0 0 0 0 0 155.875 -101.421
 node # # none model # # # # slupy/1311-01.t3d fundamenty_lane_1 angles # # # endmodel rail # :: 1 1000 0 0 0 0 0 0 -15.081 0 160.414
 part of # # # :: 199 411 934 0
 pole a2 '! no pole' beam false # # :: 1 0 0
 shape # # # :: 8 -21855.752 1330.126 -1988.512
 steel # at # # # :: 2 7368 -5447.659 332.714 -488.296
-kinds of lines gone 26
+kinds of lines gone 27
 ==== saved true net.txt (5), other.txt (5)
 skin siec_trakcyjna/siec_used
 node 1200 0 p1 suspension scheme 325 2 at -2830.937 165.778 -283.482 attach -2831.988 165.800 -278.565 pull_from p0 endsuspension
@@ -400,17 +397,17 @@ node -1 0 l4 chain power zas1 voltage 3000 current 4500 resistivity 0.01 materia
 node 1000 0 g1_0 gantry beam E133 level high side -1 mast 3122 -2702.606 160.414 -248.682 mast 3122 -2705.449 160.414 -235.382 endgantry
 node 1000 0 g2_0 gantry beam E133 level low side -1 mast 3122 -2663.490 160.414 -240.319 mast 3122 -2666.333 160.414 -227.019 guy 2 320.44 8.777 -0.302 22 0 0 endgantry
 node 1000 0 ed earthing from d0 to d2 start anchor end anchor holder d2 arm away raise -0.943 shift 0.4 jumper_shift -0.5 endearthing
-node -1 0 sw0 disconnector number 62 state open from l2 a3 to l1 a3 card 0661 other_side enddisconnector
-node -1 0 zas1 substation at -2866.8 160.414 -245.952 voltage 3300 internal 0.2 outlet o1 disconnector sw0 trip 2500 outlet o2 partner kab.x1 endsubstation
-node -1 0 kab substation cabin at -2964.59 160.414 -266.859 outlet x1 partner zas1.o2 endsubstation
+node -1 0 zas1 substation at -2866.805 160.414 -245.952 voltage 3300 internal 0.2 outlet o1 disconnector sw0 trip 2500 outlet o2 partner kab.x1 endsubstation
+node -1 0 kab substation cabin at -2964.595 160.414 -266.859 outlet x1 partner zas1.o2 endsubstation
 // Plik sieci trakcyjnej (podwieszenia), zalozony w edytorze scenerii.
 node -1 0 a0_2 suspension scheme 162 5 at -2763.328 165.778 -264.824 rope -2763.352 167.074 -264.712 pole 1701 -2764.207 160.414 -260.713 spread -2764.661 160.414 -260.810 turn_by_hand 17.30 pole_lift -0.837 guy 281.05 6.101 -0.098 35 0 1 dismantled looted endsuspension
 node 1000 0 a1 suspension scheme 1134 1 at -2808.093 165.778 -274.185 rope -2808.110 167.492 -274.106 pole 1901-01 -2808.883 160.414 -271.725 spread -2809.038 160.414 -271.458 stay_gap 0.338 rope_shift 0.005 endsuspension
 node 1200 5 a3 suspension scheme 1204 2 at -2903.948 165.878 -294.615 rope -2903.944 167.103 -294.633 pole 1701-02 -2904.550 160.414 -291.798 spread 0.000 0.000 0.000 stay_shift -0.289 dismantled_turn -8.6 dismantled_tilt 14.1 endsuspension
-node 1000 5 p0 suspension scheme 313 1 at -2831.815 165.778 -279.375 rope -2831.815 166.198 -279.375 pole 1611-11 -2832.651 160.414 -275.463 endsuspension
+node 1000 5 p0 suspension scheme 313 1 at -2831.815 165.778 -279.375 rope -2831.815 166.512 -279.375 pole 1611-11 -2832.651 160.414 -275.463 endsuspension
 node -1 0 a0 suspension scheme 162 5 at -2703.328 165.778 -264.824 rope -2703.352 167.074 -264.712 pole 1701 -2704.207 160.414 -260.713 spread -2764.661 160.414 -260.810 turn_by_hand 17.30 pole_lift -0.837 guy 281.05 6.101 -0.098 35 0 1 dismantled looted endsuspension
 node -1 0 l1 chain power zas1 voltage 3000 current 2500 resistivity 0.01 material cu thickness 3 state 0 type SKB70-C hangers 0.4 4 3 0.04 anchor_start k0 anchor_start_contact k0c dismantled wires insulator a0_2 resin zz suspensions a0_2 a1 p0 a3 endchain
 node -1 0 l2 chain power zas1 voltage 3000 current 2500 resistivity 0.01 material cu thickness 3 state 0 type SKB70-C hangers 0.4 4 3 0.04 anchor_start k2 dismantled looted second_net a3 suspensions a3 endchain
-node 1000 0 k0 anchor device 0461 network SKB70-C pole 1665 -2741.721 160.414 -257.045 gantry g0_0 2 toward -2760.652 165.778 -264.160 distance 400.0 missing 4 dismantled intact endanchor
+node 1000 0 k0 anchor device 0461 network SKB70-C pole 1665 -2741.721 160.414 -257.045 gantry g0_0 2 file net.txt toward -2760.652 165.778 -264.160 distance 400.0 missing 4 dismantled intact endanchor
 node 1000 0 k0c anchor device 0404 network SKB70-C pole 1701-01 -2718.435 160.414 -252.784 toward -2760.652 165.778 -264.160 distance 400.0 color zolty top_color szary ground -0.09 height 6.916 guide old dismantled looted dismantled_weights scattered guy 199.04 6.297 0.745 22 1 0 endanchor
 node 1000 0 feed earthing skin siec_trakcyjna/siec_used line L185 wires tarnished from a0_2 to a3 start split holder a2 away shift 0.4 jumper_shift -0.7 holder a3 arm shift 0.4 jumper_shift -0.7 holder_skin siec_trakcyjna/siec_new endearthing
+node -1 0 sw0 disconnector number 62 state open from l2 a3 to l1 a3 card 0661 other_side enddisconnector

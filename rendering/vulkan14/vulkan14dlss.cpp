@@ -12,7 +12,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "rendering/vulkan14/vulkan14commands.h"
 #include "rendering/vulkan14/vulkan14memory.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "utilities/utilities.h"
 #include "imgui/imgui.h"
 
@@ -187,6 +187,7 @@ struct dlss::state
 		bool valid{false};
 	};
 	resource colour, depth, motion, exposure, output;
+	resource reactive;
 	glm::vec2 jitter{0.f};
 	bool reset{false};
 	float frame_time{0.f};
@@ -344,6 +345,7 @@ struct dlss::state
 		auto depth{wrap(self.depth, false)};
 		auto motion{wrap(self.motion, false)};
 		auto exposure{wrap(self.exposure, false)};
+		auto reactive{wrap(self.reactive, false)};
 		auto output{wrap(self.output, true)};
 		NVSDK_NGX_VK_DLSS_Eval_Params evaluation{};
 		evaluation.Feature.pInColor = &colour;
@@ -351,6 +353,7 @@ struct dlss::state
 		evaluation.pInDepth = &depth;
 		evaluation.pInMotionVectors = &motion;
 		evaluation.pInExposureTexture = (self.exposure.valid ? &exposure : nullptr);
+		evaluation.pInBiasCurrentColorMask = (self.reactive.valid ? &reactive : nullptr);
 		evaluation.InJitterOffsetX = self.jitter.x;
 		evaluation.InJitterOffsetY = self.jitter.y;
 		evaluation.InRenderSubrectDimensions = {self.colour.width, self.colour.height};
@@ -871,6 +874,7 @@ void dlss::evaluate(command_stream &Commands, frame_inputs const &Inputs, deleti
 	describe(Inputs.depth, s.depth);
 	describe(Inputs.motion, s.motion);
 	describe(Inputs.exposure, s.exposure);
+	describe(Inputs.reactive, s.reactive);
 	describe(Inputs.output, s.output);
 	s.jitter = Inputs.jitter * glm::vec2{s.flip_x ? -1.f : 1.f, s.flip_y ? -1.f : 1.f};
 	s.reset = Inputs.reset || s.reset_wanted;

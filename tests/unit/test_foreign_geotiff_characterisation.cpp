@@ -11,6 +11,7 @@
 #include <array>
 #include <bit>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
@@ -198,7 +199,7 @@ std::vector<std::uint8_t> deflated(tiff const &Tiff, std::vector<std::uint8_t> B
 	STBIW_FREE(packed);
 	if (Tiff.damage && result.size() > 6)
 		for (std::size_t i = 2; i < result.size() - 4; ++i)
-			result[i] ^= 0x5A;
+			result[i] = std::to_integer<std::uint8_t>(std::byte{result[i]} ^ std::byte{0x5A});
 	return result;
 }
 
@@ -305,18 +306,19 @@ void add_placement_entries(std::vector<entry> &Entries, tiff const &Tiff)
 	bool const little{Tiff.little};
 	switch (Tiff.placed)
 	{
-	case tiff::placement::tie_point:
+		using enum tiff::placement;
+	case tie_point:
 		add_reals(Entries, little, 33550, {Tiff.step, Tiff.step, 0.0});
 		if (false == Tiff.scale_only)
 			add_reals(Entries, little, 33922, {static_cast<double>(Tiff.tie_column), static_cast<double>(Tiff.tie_row), 0.0, Tiff.x, Tiff.y, 0.0});
 		break;
-	case tiff::placement::matrix:
+	case matrix:
 		if (Tiff.short_matrix)
 			add_reals(Entries, little, 34264, {Tiff.step, 0.0, 0.0, Tiff.x});
 		else
 			add_reals(Entries, little, 34264, {Tiff.step, 0.0, 0.0, Tiff.x, 0.0, Tiff.flipped ? Tiff.step : -Tiff.step, 0.0, Tiff.y, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0});
 		break;
-	case tiff::placement::none:
+	case none:
 		break;
 	}
 }
@@ -511,7 +513,7 @@ terrain_answer ask_terrain(std::string const &Options, std::vector<std::uint8_t>
 	editor_http::client client;
 	std::vector heights(36, Start);
 	std::string error;
-	auto const ok{editor_foreign::terrain(client, 500000.0, 400000.0, 1.0, 6, 6, heights, -100.f, error, [] { return false; })};
+	auto const ok{editor_foreign::terrain(client, {500000.0, 400000.0, 1.0, 6, 6}, heights, -100.f, error, [] { return false; })};
 	return {ok, error, rounded_values(heights)};
 }
 
@@ -1039,7 +1041,7 @@ tile_answer ask_tiles(tile_case const &Case)
 	if (Case.terrain)
 	{
 		std::vector heights(static_cast<std::size_t>(Case.pixels) * Case.rows, -101.f);
-		auto const ok{editor_foreign::terrain(client, west, north, Case.pixel, Case.pixels, Case.rows, heights, -100.f, error, stop)};
+		auto const ok{editor_foreign::terrain(client, {west, north, Case.pixel, Case.pixels, Case.rows}, heights, -100.f, error, stop)};
 		return {ok, error, rounded_values(heights)};
 	}
 	std::vector<std::uint8_t> rgba;
@@ -1199,7 +1201,7 @@ fill_answer run_fill(fill_case const &Case)
 	editor_http::client client;
 	auto heights{heights_given(Case.start)};
 	std::string error;
-	auto const ok{editor_foreign::terrain(client, 500000.0, 400000.0, 1.0, 6, 6, heights, -100.f, error, [] { return false; })};
+	auto const ok{editor_foreign::terrain(client, {500000.0, 400000.0, 1.0, 6, 6}, heights, -100.f, error, [] { return false; })};
 	return {ok, error, rounded_values(heights)};
 }
 
@@ -1483,7 +1485,7 @@ imagery_answer ask_compose(compose_case const &Case)
 	editor_foreign::area const area{500000.0, 400000.0 - 6.0, 500006.0, 400000.0};
 	auto const stop{[] { return false; }};
 	auto const ok{Case.layer.empty() ? editor_foreign::ortho(client, area, 6, rgba, editor_foreign::terrain_cache(), error, stop)
-	                                 : editor_foreign::layer(client, Case.layer, area, 6, rgba, editor_foreign::terrain_cache(), error, stop)};
+	                                 : editor_foreign::layer(client, Case.layer, {area, 6, rgba}, editor_foreign::terrain_cache(), error, stop)};
 	return {ok, error, bytes_text(rgba)};
 }
 

@@ -108,8 +108,8 @@ void opengl46_snow::work_out(opengl46_sky_occlusion const &Maps, glm::ivec2 cons
 	m_drift->bind();
 	glBindTextureUnit(0, Maps.surface_texture());
 	glBindImageTexture(0, m_drifted, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RG32F);
-	glProgramUniform4i(*m_drift, 0, m_side, Camera.x, Camera.y, First);
-	glProgramUniform4f(*m_drift, 1, Maps.map_texel(), reach * 0.6f, reach * 0.3f, 0.f);
+	glProgramUniform4i(m_drift->Handle(), 0, m_side, Camera.x, Camera.y, First);
+	glProgramUniform4f(m_drift->Handle(), 1, Maps.map_texel(), reach * 0.6f, reach * 0.3f, 0.f);
 	m_drift->dispatch(groups(m_side), groups(Rows), 1);
 	glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT);
 	glBindImageTexture(0, 0, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RG32F);
@@ -119,7 +119,7 @@ void opengl46_snow::work_out(opengl46_sky_occlusion const &Maps, glm::ivec2 cons
 	glBindTextureUnit(0, Maps.surface_texture());
 	glBindTextureUnit(1, m_drifted);
 	glBindImageTexture(0, m_cells, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA32F);
-	glProgramUniform4i(*m_settle, 0, m_side, First, 0, 0);
+	glProgramUniform4i(m_settle->Handle(), 0, m_side, First, 0, 0);
 	m_settle->dispatch(groups(m_side), groups(Rows), 1);
 	glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT);
 	glBindImageTexture(0, 0, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA32F);
@@ -157,7 +157,7 @@ bool opengl46_snow::drawn() const
 	return m_drifts.Drawn();
 }
 
-std::size_t opengl46_snow::render(glm::mat4 const &View, glm::mat4 const &Projection, std::function<void(glm::mat4 const &)> const &Modelview)
+std::size_t opengl46_snow::render(glm::mat4 const &View, glm::mat4 const &Projection, function_ref<void(glm::mat4 const &)> const Modelview)
 {
 	if (false == drawn())
 		return 0;
@@ -168,7 +168,7 @@ std::size_t opengl46_snow::render(glm::mat4 const &View, glm::mat4 const &Projec
 	m_drawtimer.begin();
 	m_surface->bind();
 	m_vao->bind();
-	glProgramUniform4i(*m_surface, 0, m_drifts.Across(), 1, gfx::SnowDrifts::BLOCK, gfx::SnowDrifts::BlocksAcross(m_drifts.Across()));
+	glProgramUniform4i(m_surface->Handle(), 0, m_drifts.Across(), 1, gfx::SnowDrifts::BLOCK, gfx::SnowDrifts::BlocksAcross(m_drifts.Across()));
 	// the culling as the pass had it is given back afterwards
 	auto const culling{glIsEnabled(GL_CULL_FACE) == GL_TRUE};
 	if (culling)

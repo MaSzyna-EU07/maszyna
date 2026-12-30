@@ -18,7 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "simulation/simulationtime.h"
 #include "scene/scenelayers.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/Logs.h"
 #include "world/Track.h"
 #include "world/TrackRails.h"
@@ -124,8 +124,8 @@ struct fit_check
 				auto const first{curve.first(T)};
 				return Sign * first.y / std::max(1e-6, std::hypot(first.x, first.z));
 			};
-			ends.emplace_back(joint_end{track, index, curve.point(0.0), grade_at(0.0, 1.0)});
-			ends.emplace_back(joint_end{track, index, curve.point(1.0), grade_at(1.0, -1.0)});
+			ends.emplace_back(track, index, curve.point(0.0), grade_at(0.0, 1.0));
+			ends.emplace_back(track, index, curve.point(1.0), grade_at(1.0, -1.0));
 			for (int tenth = 0; tenth < 10; ++tenth)
 				clearance(curve.point(0.05 + 0.1 * tenth), isswitch ? switch_low : track_low, isswitch ? switch_high : track_high);
 		}
@@ -263,8 +263,8 @@ void log_cants(std::string const &label, double const gauge)
 		if (track == nullptr || track->m_editorremoved || track->eType != tt_Normal || track->m_paths.empty())
 			continue;
 		auto const &path{track->m_paths.front()};
-		ends.emplace_back(joint_end{track, path.points[segment_data::point::start], path.rolls[0]});
-		ends.emplace_back(joint_end{track, path.points[segment_data::point::end], -path.rolls[1]});
+		ends.emplace_back(track, path.points[segment_data::point::start], path.rolls[0]);
+		ends.emplace_back(track, path.points[segment_data::point::end], -path.rolls[1]);
 		auto const length{std::max(0.01, geometry::chord_length(path))};
 		if (auto const ramp{std::abs(mm(path.rolls[1]) - mm(path.rolls[0])) / length}; ramp > steepest)
 		{
@@ -454,18 +454,104 @@ editor_track::snap_target nearest_free_end(glm::dvec3 const &around)
 	return end;
 }
 
-// from the first to the last curve of the line, along it
-std::pair<double, double> curves_span(alignment::result const &result)
+// a curve of the line of laysample: the turn, the radii of its arcs, the metres from its vertex to the next one or to the end
+struct sampled_curve
 {
-	auto from{result.length};
-	auto to{0.0};
-	for (auto const &e : result.elements)
-		if (e.kind != alignment::element_kind::straight)
+	double deflection{0.0};
+	std::vector<double> radii;
+	double after{0.0};
+};
+
+// <deflection> <R[/R2]> <after>...
+std::vector<sampled_curve> sampled_curves(std::istringstream &Words)
+{
+	std::vector<sampled_curve> result;
+	std::string radii;
+	for (sampled_curve curve; Words >> curve.deflection >> radii >> curve.after; curve = {})
+	{
+		std::istringstream each{radii};
+		for (double radius{0.0}; each >> radius; each.ignore(1))
+			curve.radii.push_back(radius);
+		if (false == curve.radii.empty())
+			result.push_back(curve);
+	}
+	return result;
+}
+
+// the vertex of the curve, its cant and transitions of the norms at the speed of the line
+alignment::vertex sampled_vertex(sampled_curve const &Curve, alignment::design const &Truth)
+{
+	alignment::vertex vertex;
+	vertex.radius = Curve.radii.front();
+	auto const sharpest{std::ranges::min(Curve.radii)};
+	if (Curve.radii.size() > 1)
+	{
+		vertex.compound = true;
+		vertex.share = 1.0;
+		for (std::size_t i = 1; i < Curve.radii.size(); ++i)
+			vertex.arcs.push_back({Curve.radii[i], 0.0, 1.0});
+	}
+	auto const allowed{std::min(Truth.speed, alignment::speed_limit(sharpest, Truth.norms))};
+	auto const cant{alignment::recommend(allowed, sharpest, Truth.norms).cant};
+	vertex.cant = cant;
+	vertex.transition_in = alignment::transition_length(allowed, Curve.radii.front(), cant * sharpest / Curve.radii.front(), Truth.norms);
+	vertex.transition_out = alignment::transition_length(allowed, Curve.radii.back(), cant * sharpest / Curve.radii.back(), Truth.norms);
+	if (vertex.compound)
+		alignment::recommend_between(vertex, allowed, Truth.norms);
+	return vertex;
+}
+
+// the line of the curves from the point on: its ends and its vertices
+void design_sample(alignment::design &Truth, glm::dvec2 const &Start, double const Heading, double const Lead, std::vector<sampled_curve> const &Curves)
+{
+	auto point{Start};
+	glm::dvec2 direction{std::cos(Heading), std::sin(Heading)};
+	Truth.start = {point.x, 0.0, point.y};
+	Truth.start_direction = direction;
+	auto leg{Lead};
+	for (auto const &curve : Curves)
+	{
+		point += direction * leg;
+		auto vertex{sampled_vertex(curve, Truth)};
+		vertex.position = point;
+		Truth.vertices.push_back(vertex);
+		direction = geometry::turned(direction, glm::radians(curve.deflection));
+		leg = curve.after;
+	}
+	point += direction * leg;
+	Truth.end = {point.x, 0.0, point.y};
+	Truth.end_direction = direction;
+	if (Truth.vertices.size() >= 2)
+	{
+		Truth.vertices.front().offset = Lead;
+		Truth.vertices.back().offset = leg;
+	}
+}
+
+// the curves the line of laysample was laid with
+void log_sample(alignment::result const &Result)
+{
+	for (auto const &curve : Result.curves)
+	{
+		auto radii{format("%.1f", curve.radius)};
+		if (curve.radii.size() > 1)
 		{
-			from = std::min(from, e.chainage);
-			to = std::max(to, e.chainage + e.length);
+			radii.clear();
+			for (auto const radius : curve.radii)
+				radii += (radii.empty() ? "" : "/") + format("%.1f", radius);
 		}
-	return {from, to};
+		WriteLog(format("SELFTEST laysample truth %d: R %s, L %.1f/%.1f, cant %.0f, deflection %.3f deg, valid %d", curve.vertex, radii.c_str(), curve.transition_in, curve.transition_out, curve.cant, glm::degrees(curve.deflection),
+		                Result.valid ? 1 : 0));
+	}
+	for (auto const &warning : Result.radius_warnings)
+		WriteLog("SELFTEST laysample truth: " + warning);
+}
+
+bool on_curve(alignment::result const &Result, double const Chainage)
+{
+	return std::ranges::any_of(Result.elements, [Chainage](alignment::element const &Element) {
+		return Element.kind != alignment::element_kind::straight && Chainage >= Element.chainage - 1e-6 && Chainage <= Element.chainage + Element.length + 1e-6;
+	});
 }
 
 // a path laid after another along the line
@@ -783,13 +869,13 @@ void log_gizmo_joints(TTrack *track)
 			geometry::bezier const own{track->m_paths[i]};
 			bool const start{kind == editor_track::point_kind::start};
 			auto const out{start ? -own.first(0.0) : own.first(1.0)};
-			for (auto const &partner : editor_track::partners(*track, {i, kind}))
+			for (auto const &[other, joined] : editor_track::partners(*track, {i, kind}))
 			{
-				geometry::bezier const theirs{partner.first->m_paths[partner.second.path]};
-				auto const in{partner.second.kind == editor_track::point_kind::start ? theirs.first(0.0) : -theirs.first(1.0)};
+				geometry::bezier const theirs{other->m_paths[joined.path]};
+				auto const in{joined.kind == editor_track::point_kind::start ? theirs.first(0.0) : -theirs.first(1.0)};
 				auto const angle{glm::degrees(std::acos(std::clamp(glm::dot(glm::normalize(out), glm::normalize(in)), -1.0, 1.0)))};
-				auto const gap{glm::distance(editor_track::point_position(*track, {i, kind}), editor_track::point_position(*partner.first, partner.second))};
-				WriteLog(format("SELFTEST gizmo joint %s[%d].%s - %s[%d]: kink %.4f deg, gap %.4f m", track->name().c_str(), i, start ? "start" : "end", partner.first->name().c_str(), partner.second.path, angle, gap));
+				auto const gap{glm::distance(editor_track::point_position(*track, {i, kind}), editor_track::point_position(*other, joined))};
+				WriteLog(format("SELFTEST gizmo joint %s[%d].%s - %s[%d]: kink %.4f deg, gap %.4f m", track->name().c_str(), i, start ? "start" : "end", other->name().c_str(), joined.path, angle, gap));
 			}
 		}
 }
@@ -800,6 +886,22 @@ std::string line_end_name(TTrack const *track)
 	if (track == nullptr)
 		return "-";
 	return track->name() + (track->eType == tt_Switch ? " (switch)" : "");
+}
+
+// the height of the ground where it was found, else of the last point laid
+double height_or_last(bool const Found, double const Ground, std::vector<glm::dvec3> const &Points)
+{
+	if (Found)
+		return Ground;
+	return Points.empty() ? 0.0 : Points.back().y;
+}
+
+editorSettings::lay_heights lay_heights_of(std::string_view const Word)
+{
+	using enum editorSettings::lay_heights;
+	if (Word == "points")
+		return points;
+	return Word == "level" ? level : fitted;
 }
 } // namespace
 
@@ -943,7 +1045,7 @@ struct editor_mode::selftest_monkey_lines
 };
 
 // join <x> <z> <x> <z> [radius] [variant] [transitions 0|1], layto <x> <z> <x> <z> <layout 0..3> <radius>
-editor_mode::selftest_result editor_mode::selftest_join_ends(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_join_ends(std::string_view const command, std::istringstream &words)
 {
 	glm::dvec3 a{0.0};
 	glm::dvec3 b{0.0};
@@ -958,13 +1060,16 @@ editor_mode::selftest_result editor_mode::selftest_join_ends(std::string const &
 		words >> radius >> variant >> transitions;
 		// of the ends, for sceneries far above zero
 		if (words >> height)
-			a.y = b.y = height;
+		{
+			b.y = height;
+			a.y = height;
+		}
 	}
 	auto const from{editor_track::find_free_end(nullptr, 1, a, 3.0, {})};
 	extend_tool tool;
 	if (from.track == nullptr || false == free_end(*from.track, from.point.path, from.point.kind == editor_track::point_kind::end, tool))
 	{
-		WriteLog("SELFTEST " + command + ": no free end at the first point");
+		WriteLog("SELFTEST " + std::string{command} + ": no free end at the first point");
 		return selftest_result::handled;
 	}
 	std::vector<segment_data> pieces;
@@ -1003,14 +1108,14 @@ editor_mode::selftest_result editor_mode::selftest_join_ends(std::string const &
 		push_track_snapshot({}, created);
 	std::array const kinds{"none", "straight", "arc", "curve", "reverse curve", "free curve"};
 	auto const &join{m_join_last};
-	WriteLog(format("SELFTEST %s: %s, %zu paths, R %.1f m, cant %.0f mm, transitions %.1f m, V %.0f km/h, variants %d%s", command.c_str(), kinds[static_cast<int>(join.kind)], pieces.size(), join.radius, join.cant,
+	WriteLog(format("SELFTEST %s: %s, %zu paths, R %.1f m, cant %.0f mm, transitions %.1f m, V %.0f km/h, variants %d%s", std::string{command}.c_str(), kinds[static_cast<int>(join.kind)], pieces.size(), join.radius, join.cant,
 	                join.transition, join.speed, join.variants, error.empty() ? "" : (", " + error).c_str()));
-	log_joined_paths(command, created, tool.direction, tool.point, b);
+	log_joined_paths(std::string{command}, created, tool.direction, tool.point, b);
 	return selftest_result::handled;
 }
 
 // two ends joined, the free ends and the tracks against the ground and their cant
-editor_mode::selftest_result editor_mode::selftest_join_checks(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_join_checks(std::string_view const command, std::istringstream &words)
 {
 	if (command == "join" || command == "layto")
 		return selftest_join_ends(command, words);
@@ -1057,7 +1162,7 @@ editor_mode::selftest_result editor_mode::selftest_join_checks(std::string const
 }
 
 // the paths meeting at a point, the time a fit of the grade line takes
-editor_mode::selftest_result editor_mode::selftest_join_curves(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_join_curves(std::string_view const command, std::istringstream &words)
 {
 	if (command == "curvejoint")
 	{
@@ -1107,7 +1212,9 @@ editor_mode::selftest_result editor_mode::selftest_join_curves(std::string const
 	{
 		std::string which;
 		words >> which;
-		EditorSettings.heights(which == "points" ? editorSettings::lay_heights::points : which == "level" ? editorSettings::lay_heights::level : editorSettings::lay_heights::fitted);
+		EditorSettings.heights(lay_heights_of(which));
+		// as the user chooses them: traced on the photo too
+		m_lay.heights_chosen = true;
 		WriteLog("SELFTEST layheights: " + which);
 		return selftest_result::handled;
 	}
@@ -1126,9 +1233,10 @@ void editor_mode::selftest_lay_point(glm::dvec3 Point)
 	Point.y = 5000.0;
 	std::vector<char> found;
 	auto const ground{ground_heights({Point}, true, &found)};
-	Point.y = found[0] != 0 ? ground[0] : m_lay.points.empty() ? 0.0 : m_lay.points.back().y;
+	Point.y = height_or_last(found[0] != 0, ground[0], m_lay.points);
 	m_lay.mouse_snap = editor_track::find_free_end(nullptr, 1, Point, 3.0, {});
-	m_lay.mouse = m_lay.mouse_snap.track != nullptr ? Point : lay_bed(Point);
+	m_lay.mouse_height = click_heights::source::fixed;
+	m_lay.mouse = m_lay.mouse_snap.track != nullptr ? Point : lay_bed(Point, &m_lay.mouse_height);
 	lay_click();
 }
 
@@ -1167,13 +1275,18 @@ void editor_mode::selftest_lay_report(std::string const &Label)
 		WriteLog("SELFTEST layplan warning: " + warning);
 	for (auto const &trace : plan.traces)
 		WriteLog(format("SELFTEST layplan trace: %zu points, %zu curves, departure %.3f m, at most %.3f m", trace.points.size(), trace.curves, trace.rms, trace.worst));
+	if (false == plan.traced.has_value())
+		return;
+	for (auto const &curve : plan.traced->curves)
+		WriteLog(format("SELFTEST layplan traced curve: %s, %.0f km/h%s%s%s", trace::radii_text(curve).c_str(), curve.speed, curve.restricted ? ", slowed down" : "", curve.nearly_straight ? ", nearly straight" : "",
+		                curve.refused ? ", refused" : ""));
 }
 
 // a line of known curves going on from the free end nearest the point, within 60 m: segments of the curvature going evenly from the
 // first to the second (1/m, positive turning the way the track of the end turns, to the left from a straight one) over the length. from: the free end
-// clicked, then in the mode of a curve the points along the line every Spacing metres and two on the straight after it, 30 and 60 m
-// on, left for Enter; into: the same line laid towards the free end, the point 60 m on clicked first, the one 30 m on and the ones
-// along the line in the mode of a curve, the free end last, which lays it. The points shifted across by up to Noise
+// clicked, then the points along the line every Spacing metres and two on the straight after it, 30 and 60 m on, left for Enter;
+// into: the same line laid towards the free end, the point 60 m on clicked first, the one 30 m on and the ones along the line, the
+// free end last, which lays it. All traced on the photo. The points shifted across by up to Noise
 editor_mode::selftest_result editor_mode::selftest_lay_walk(std::istringstream &words)
 {
 	std::string way;
@@ -1205,12 +1318,12 @@ editor_mode::selftest_result editor_mode::selftest_lay_walk(std::istringstream &
 	                bend->curvature, chainage, position.x, position.y, heading, along.size()));
 	m_lay.active = true;
 	lay_cancel();
-	if (m_lay.mode != lay_mode::straights)
-		lay_switch_mode();
+	// traced on the photo, every point the same, no Tab
+	auto const mode{m_lay.mode};
+	m_lay.mode = lay_mode::traced;
 	if (way == "into")
 	{
 		selftest_lay_point(shifted(position + out * 60.0, side, 0));
-		lay_switch_mode();
 		selftest_lay_point(shifted(position + out * 30.0, side, 1));
 		for (auto i{along.size()}; i-- > 0;)
 			if (glm::distance(along[i], glm::dvec2{end.position.x, end.position.z}) > 3.5)
@@ -1221,14 +1334,13 @@ editor_mode::selftest_result editor_mode::selftest_lay_walk(std::istringstream &
 	else
 	{
 		selftest_lay_point(end.position);
-		lay_switch_mode();
 		for (std::size_t i = 0; i < along.size(); ++i)
 			selftest_lay_point(shifted(along[i], across[i], static_cast<int>(i)));
 		selftest_lay_point(shifted(position + out * 30.0, side, 1));
 		selftest_lay_point(shifted(position + out * 60.0, side, 2));
 		WriteLog(format("SELFTEST laywalk from: %zu points, start %s", m_lay.points.size(), m_lay.start.track != nullptr ? m_lay.start.track->name().c_str() : "-"));
 	}
-	lay_switch_mode();
+	m_lay.mode = mode;
 	return selftest_result::handled;
 }
 
@@ -1265,8 +1377,33 @@ editor_mode::selftest_result editor_mode::selftest_lay_bends(std::istringstream 
 	return selftest_result::handled;
 }
 
+// the shape of the points clicked from now on, set as the panel sets it, not counted as Tab: traced (on the photo), straights (the
+// bends), curve (a curve traced between bends, the shape of before)
+void editor_mode::selftest_lay_mode(std::string_view const Which)
+{
+	using enum lay_mode;
+	// default: as for the user who hasn't chosen, traced where the photo is on
+	m_lay.shape_chosen = Which != "default";
+	m_lay.mode = straights;
+	if (Which == "traced")
+		m_lay.mode = traced;
+	else if (Which == "curve")
+		m_lay.mode = curve;
+	if (false == m_lay.shape_chosen)
+		lay_shape_default();
+	lay_trim();
+	if (m_lay.mode != curve)
+		std::ranges::fill(m_lay.modes, m_lay.mode);
+	std::string_view name{"straights"};
+	if (m_lay.mode == traced)
+		name = "traced";
+	else if (m_lay.mode == curve)
+		name = "curve";
+	WriteLog(std::format("SELFTEST laymode: {}", name));
+}
+
 // the speed, the mode and the points of the laying
-editor_mode::selftest_result editor_mode::selftest_join_laying(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_join_laying(std::string_view const command, std::istringstream &words)
 {
 	if (command == "layspeed")
 	{
@@ -1280,9 +1417,23 @@ editor_mode::selftest_result editor_mode::selftest_join_laying(std::string const
 	{
 		std::string which;
 		words >> which;
-		if ((which == "curve") != (m_lay.mode == lay_mode::curve))
-			lay_switch_mode();
-		WriteLog("SELFTEST laymode: " + std::string{m_lay.mode == lay_mode::curve ? "curve" : "straights"});
+		selftest_lay_mode(which);
+		return selftest_result::handled;
+	}
+	// the noise of the clicks from now on, m; 0 of the view as it is
+	if (command == "laysigma")
+	{
+		words >> m_lay.sigma_given;
+		WriteLog(format("SELFTEST laysigma: %.3f m", m_lay.sigma_given));
+		return selftest_result::handled;
+	}
+	if (command == "laysettings")
+	{
+		// as a click on the line of their summary while the points are clicked: the settings shown under it, or folded into it again
+		int open{0};
+		words >> open;
+		m_lay.settings_open = open != 0;
+		WriteLog(format("SELFTEST laysettings %d", open));
 		return selftest_result::handled;
 	}
 	if (command == "laytrace")
@@ -1315,79 +1466,55 @@ editor_mode::selftest_result editor_mode::selftest_join_laying(std::string const
 	return selftest_result::unhandled;
 }
 
-// a line of known curves, turning by the deflections given (degrees, to the left positive), the points along its curves clicked as
-// they would be on the photo: the start as a bend, then in the mode of a curve from 30 m before the first curve to the end of the
-// last one and two on the straight after it, every Spacing metres, shifted across by up to Noise
+// a line of known curves, as the photo would show it, the points along it clicked as on the photo, traced, no Tab: from x z heading
+// (degrees) Lead metres to the first vertex, then for each curve its deflection (degrees, to the left positive), its radius and the
+// metres to the next vertex or to the end; its transitions and its cant of the norms at the speed of the line, a compound curve of radii
+// R1/R2 of arcs alike, a curve with no room for them laid smaller (logged). The points every Straight metres on the straights, every
+// Spacing metres along the curves, shifted across by up to Noise, the last one at the end of the line; left for Enter
+//   laysample <x> <z> <heading> <lead> <straight> <spacing> <noise> <deflection> <R[/R2]> <after> [<deflection> <R> <after> ...]
 editor_mode::selftest_result editor_mode::selftest_lay_sample(std::istringstream &words)
 {
-	double x{0.0};
-	double z{0.0};
+	glm::dvec2 start{0.0};
 	double heading{0.0};
+	double lead{400.0};
+	double straight{150.0};
 	double spacing{20.0};
 	double noise{0.0};
-	double deflection{30.0};
-	double radius{1000.0};
-	words >> x >> z >> heading >> spacing >> noise >> deflection >> radius;
-	double apart{0.0};
-	double second{0.0};
-	double secondradius{0.0};
-	auto const two{static_cast<bool>(words >> apart >> second >> secondradius)};
+	words >> start.x >> start.y >> heading >> lead >> straight >> spacing >> noise;
+	auto const curves{sampled_curves(words)};
+	if (straight <= 0.0 || spacing <= 0.0)
+	{
+		editor_selftest::fail();
+		WriteLog("SELFTEST FAIL laysample: no spacing of the points");
+		return selftest_result::handled;
+	}
 	alignment::design truth;
 	truth.norms = laying_norms();
 	truth.shape = m_route.design.shape;
 	truth.speed = design_speed(nullptr, nullptr);
-	glm::dvec2 const start{x, z};
-	glm::dvec2 direction{std::cos(glm::radians(heading)), std::sin(glm::radians(heading))};
-	auto const corner1{start + direction * 400.0};
-	direction = geometry::turned(direction, glm::radians(deflection));
-	auto corner2{corner1};
-	if (two)
-	{
-		corner2 = corner1 + direction * apart;
-		direction = geometry::turned(direction, glm::radians(second));
-	}
-	auto const end{corner2 + direction * 400.0};
-	truth.start = {start.x, 0.0, start.y};
-	truth.end = {end.x, 0.0, end.y};
-	truth.start_direction = glm::normalize(corner1 - start);
-	truth.end_direction = direction;
-	auto const curve_of = [&truth](double const Radius) {
-		alignment::vertex vertex;
-		vertex.radius = Radius;
-		auto const recommended{alignment::recommend(std::min(truth.speed, alignment::speed_limit(Radius, truth.norms)), Radius, truth.norms)};
-		vertex.transition_out = recommended.transition;
-		vertex.transition_in = vertex.transition_out;
-		vertex.cant = recommended.cant;
-		vertex.offset = 400.0;
-		return vertex;
-	};
-	truth.vertices.push_back(curve_of(radius));
-	if (two)
-		truth.vertices.push_back(curve_of(secondradius));
+	design_sample(truth, start, glm::radians(heading), lead, curves);
 	auto const result{alignment::compute(truth)};
-	for (auto const &curve : result.curves)
-		WriteLog(format("SELFTEST laysample truth %d: R %.1f, L %.1f/%.1f, cant %.0f, deflection %.3f deg, valid %d", curve.vertex, curve.radius, curve.transition_in, curve.transition_out, curve.cant, glm::degrees(curve.deflection), result.valid ? 1 : 0));
+	log_sample(result);
 	if (false == result.valid)
 		return selftest_result::handled;
-	auto const [from, to]{curves_span(result)};
 	m_lay.active = true;
 	lay_cancel();
-	if (m_lay.mode != lay_mode::straights)
-		lay_switch_mode();
+	auto const mode{m_lay.mode};
+	m_lay.mode = lay_mode::traced;
 	auto const along = [&result](double const Chainage, double const Shift) {
 		auto const station{alignment::evaluate(result, Chainage)};
 		glm::dvec3 const across{-station.direction.z, 0.0, station.direction.x};
 		return station.position + glm::normalize(across) * Shift;
 	};
-	selftest_lay_point(truth.start);
-	lay_switch_mode();
-	auto const first{std::max(0.0, from - 30.0)};
-	for (int count = 0; first + count * spacing <= to; ++count)
-		selftest_lay_point(along(first + count * spacing, noise * noise_share(count)));
-	selftest_lay_point(along(to + 30.0, noise * 0.5));
-	selftest_lay_point(along(to + 60.0, -noise * 0.5));
-	lay_switch_mode();
-	WriteLog(format("SELFTEST laysample: %zu points clicked over %.1f m of curves", m_lay.points.size(), to - from));
+	double chainage{0.0};
+	for (int count = 0; chainage < result.length - 1.0; ++count)
+	{
+		selftest_lay_point(along(chainage, noise * noise_share(count)));
+		chainage += on_curve(result, chainage) || on_curve(result, chainage + 0.5 * straight) ? spacing : straight;
+	}
+	selftest_lay_point(along(result.length, noise * 0.5));
+	m_lay.mode = mode;
+	WriteLog(format("SELFTEST laysample: %zu points clicked along %.1f m", m_lay.points.size(), result.length));
 	selftest_lay_report("sample");
 	return selftest_result::handled;
 }
@@ -1558,7 +1685,7 @@ editor_mode::selftest_result editor_mode::selftest_lay_chain(std::istringstream 
 }
 
 // the points clicked laid or dropped, the lines followed by the cursor, the tabs of the tracks
-editor_mode::selftest_result editor_mode::selftest_join_lines(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_join_lines(std::string_view const command, std::istringstream &words)
 {
 	if (command == "layenter" || command == "laycancel" || command == "layback")
 	{
@@ -1570,7 +1697,7 @@ editor_mode::selftest_result editor_mode::selftest_join_lines(std::string const 
 			lay_back();
 		else
 			lay_cancel();
-		WriteLog(format("SELFTEST %s: %zu points, history %zu, %s", command.c_str(), m_lay.points.size(), m_history.size(), m_lay.status.c_str()));
+		WriteLog(format("SELFTEST %s: %zu points, history %zu, %s", std::string{command}.c_str(), m_lay.points.size(), m_history.size(), m_lay.status.c_str()));
 		return selftest_result::handled;
 	}
 	if (command == "laysample")
@@ -1646,9 +1773,10 @@ void editor_mode::selftest_lay_clicked(glm::dvec3 point)
 	point.y = 5000.0;
 	std::vector<char> found;
 	auto const ground{ground_heights({point}, true, &found)};
-	point.y = found[0] != 0 ? ground[0] : m_lay.points.empty() ? 0.0 : m_lay.points.back().y;
+	point.y = height_or_last(found[0] != 0, ground[0], m_lay.points);
 	m_lay.mouse_snap = editor_track::find_free_end(nullptr, 1, point, 3.0, {});
-	m_lay.mouse = m_lay.mouse_snap.track != nullptr ? point : lay_bed(point);
+	m_lay.mouse_height = click_heights::source::fixed;
+	m_lay.mouse = m_lay.mouse_snap.track != nullptr ? point : lay_bed(point, &m_lay.mouse_height);
 	WriteLog(format("SELFTEST layclicks ground %.3f, track %.3f", point.y, m_lay.mouse.y));
 	if (false == m_lay.points.empty())
 	{
@@ -1672,7 +1800,7 @@ std::vector<TTrack const *> editor_mode::selftest_laid_since(std::size_t const b
 	std::vector<TTrack const *> laid;
 	for (auto step{before}; step < m_history.size(); ++step)
 		for (auto const *track : m_history[step].created)
-			if (track != nullptr && false == track->m_editorremoved && std::find(laid.begin(), laid.end(), track) == laid.end())
+			if (track != nullptr && false == track->m_editorremoved && std::ranges::find(laid, track) == laid.end())
 				laid.push_back(track);
 	if (false == laid.empty())
 	{
@@ -1786,7 +1914,12 @@ void editor_mode::selftest_gizmo_begin(TTrack *track, std::istringstream &words)
 	auto const chosen{track_gizmo_operation(*track, m_track_point.valid())};
 	m_gizmo_op = previous;
 	track_gizmo_begin(*track, m_track_point.valid(), chosen);
-	WriteLog(format("SELFTEST gizmo begin %s: %s, %zu tracks dragged, %zu joints, %zu partners%s", operation.c_str(), chosen == gizmo_operation::rotate ? "rotate" : chosen == gizmo_operation::scale ? "scale" : "translate", m_track_drag.size(), m_track_joints.size(),
+	auto const *chosen_name{"translate"};
+	if (chosen == gizmo_operation::rotate)
+		chosen_name = "rotate";
+	else if (chosen == gizmo_operation::scale)
+		chosen_name = "scale";
+	WriteLog(format("SELFTEST gizmo begin %s: %s, %zu tracks dragged, %zu joints, %zu partners%s", operation.c_str(), chosen_name, m_track_drag.size(), m_track_joints.size(),
 	                m_track_gizmo_drag.partners.size(), m_track_gizmo_drag.fixed != glm::dvec3{} ? ", fixed direction" : ""));
 }
 
@@ -1796,7 +1929,11 @@ void editor_mode::selftest_gizmo_turn(TTrack *track, std::istringstream &words)
 	double degrees{0.0};
 	std::string axis{"y"};
 	words >> degrees >> axis;
-	m_track_gizmo_drag.ring = axis == "x" ? 0 : axis == "z" ? 2 : 1;
+	m_track_gizmo_drag.ring = 1;
+	if (axis == "x")
+		m_track_gizmo_drag.ring = 0;
+	else if (axis == "z")
+		m_track_gizmo_drag.ring = 2;
 	track_gizmo_turn(*track, m_track_gizmo_drag.ring, glm::radians(degrees));
 	track_gizmo_switches(*track);
 	WriteLog(format("SELFTEST gizmo turn %s: %s", axis.c_str(), track_readout().c_str()));
@@ -1873,7 +2010,7 @@ editor_mode::selftest_result editor_mode::selftest_gizmo(std::istringstream &wor
 }
 
 // the random lines, the points clicked by the lay tool, the gizmo
-editor_mode::selftest_result editor_mode::selftest_join_clicks(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_join_clicks(std::string_view const command, std::istringstream &words)
 {
 	if (command == "laymonkey")
 		return selftest_lay_monkey(words);
@@ -1884,7 +2021,7 @@ editor_mode::selftest_result editor_mode::selftest_join_clicks(std::string const
 	return selftest_result::unhandled;
 }
 
-editor_mode::selftest_result editor_mode::selftest_join(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_join(std::string_view const command, std::istringstream &words)
 {
 	for (auto const group : {&editor_mode::selftest_join_checks, &editor_mode::selftest_join_curves, &editor_mode::selftest_join_laying, &editor_mode::selftest_join_lines, &editor_mode::selftest_join_clicks})
 		if (auto const result{(this->*group)(command, words)}; result != selftest_result::unhandled)

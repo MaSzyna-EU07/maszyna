@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/vehicle.h"
 #include "vehicle/lightsprogrammer.h"
 #include "simulation/simulation.h"
+#include "world/Track.h"
 #include "simulation/blackboxrecorder.h"
 #include "rendering/lightarray.h"
 #include "vehicle/Camera.h"
@@ -39,10 +40,10 @@ http://mozilla.org/MPL/2.0/.
 #include <unordered_set>
 #include <utility>
 #include <vector>
-#include "utilities/Globals.h"
 #include "utilities/Timer.h"
 #include "utilities/workerpool.h"
 #include "vehicle/dynamic/parallelchecks.h"
+#include "vehicle/dynamic/trackwalk.h"
 #include "utilities/Logs.h"
 #include "utilities/glmHelpers.h"
 #include "Console/Console.h"
@@ -57,16 +58,11 @@ http://mozilla.org/MPL/2.0/.
 #include "input/messaging.h"
 #include "application/application.h"
 
-// Ra: taki zapis funkcjonuje lepiej, ale może nie jest optymalny
-#define vWorldFront glm::vec3(0, 0, 1)
-#define vWorldUp glm::vec3(0, 1, 0)
-#define vWorldLeft glm::cross(vWorldUp, vWorldFront)
-
 // the full turn [rad]
 constexpr double two_pi { 2.0 * std::numbers::pi };
 
 TSubModel *
-GetSubmodelFromName( TModel3d * const Model, std::string const &Name );
+GetSubmodelFromName( TModel3d const * const Model, std::string const &Name );
 
 
 // the time spent off the track in a frame which makes it worth a warning [s]. the warnings go to log.txt, not to
@@ -92,11 +88,7 @@ bool same_way( TTrackFollower const &One, TTrackFollower const &Other );
 // physics.parallelchecks
 std::size_t CheckThreads( std::size_t vehicles );
 
-// the track a search along the tracks goes on to past the end of the given one, none where there is no track; the direction of
-// the search (> 0: towards point 2 of the track) turns over where the next track is joined the other way round
-TTrack const *NextTrack( TTrack const *track, int &direction );
-
-// physics.collisions.road, the contacts of a vehicle off the track with another one (vehicle_table::update_off_track_contacts()):
+// physics.collisions.road, the contacts of a vehicle off the track with another one (vehicle_contacts::update_off_track()):
 // whether the other one meets it by the rules of the road collisions (vehicle/roadcontact.h), a road vehicle on its lane with the
 // road collisions acting (physics.collisions new, physics.collisions.road, crashdamage)
 bool RoadWreckMeets( TDynamicObject const &other );

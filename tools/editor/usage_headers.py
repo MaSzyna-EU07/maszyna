@@ -116,33 +116,35 @@ def header(entry, kind, name):
     return lines
 
 
-def main(argv):
-    if len(argv) < 3:
-        print(__doc__)
-        return 1
-    data = argv[1]
-    tables = [arg for arg in argv[2:] if arg.endswith('.tsv')]
-    write = '--write' in argv
-    least = int(argv[argv.index('--least') + 1]) if '--least' in argv else 3
-    uses = read_tables(tables)
+def undescribed(data, file):
+    """the text of a template without a description and the path of the one beside the data, None for one to leave alone"""
+    try:
+        template = under(data, 'scenery', file)
+        beside = under(data, 'editor', 'templates', file)
+    except ValueError as error:
+        print('left out:', error)
+        return None
+    if described(template, beside):
+        return None
+    try:
+        text, _ = decode(load(template))
+    except OSError:
+        return None
+    return text, beside
+
+
+def describe(data, uses, least, write):
+    """describes the templates used at least so many times: the count of each kind, and (uses, file) of the ones no rule knows"""
     counts = {}
     unknown = []
-    for key, entry in sorted(uses.items(), key=lambda item: -len(item[1]['offsets'])):
+    for entry in sorted(uses.values(), key=lambda item: -len(item['offsets'])):
         file = entry['file']
         if len(entry['offsets']) < least:
             continue
-        try:
-            template = under(data, 'scenery', file)
-            beside = under(data, 'editor', 'templates', file)
-        except ValueError as error:
-            print('left out:', error)
+        found = undescribed(data, file)
+        if found is None:
             continue
-        if described(template, beside):
-            continue
-        try:
-            text, _ = decode(load(template))
-        except OSError:
-            continue
+        text, beside = found
         kind = kind_of(file, text)
         if kind is None:
             unknown.append((len(entry['offsets']), file))
@@ -156,6 +158,18 @@ def main(argv):
                 out.write('\n'.join(lines) + '\n')
         else:
             print('%-45s %-12s %s' % (file, kind, lines[3][13:120]))
+    return counts, unknown
+
+
+def main(argv):
+    if len(argv) < 3:
+        print(__doc__)
+        return 1
+    data = argv[1]
+    tables = [arg for arg in argv[2:] if arg.endswith('.tsv')]
+    write = '--write' in argv
+    least = int(argv[argv.index('--least') + 1]) if '--least' in argv else 3
+    counts, unknown = describe(data, read_tables(tables), least, write)
     print('by kind:', ', '.join('%s %d' % item for item in sorted(counts.items())))
     print('%d descriptions %s beside the data' % (sum(counts.values()), 'written' if write else 'would be written'))
     print('not known to the rules, the most used: ' + ', '.join('%s (%d)' % (file, count) for count, file in sorted(unknown, reverse=True)[:25]))

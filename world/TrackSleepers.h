@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <filesystem>
@@ -98,6 +99,7 @@ struct chunk {
 // the beams laid under a track, as the instances of the parts of the model
 struct laid {
     bool active { false }; // the track gets beams and its ballast is lowered under them; set as its geometry is made
+    double lowered { 0.0 }; // how far its ballast was lowered under them as its geometry was made, bed_lowering()
     bool dirty { true }; // the beams are to be laid again before they're drawn
     bool laying { false }; // the beams are being placed, so the tracks about it work out its beams themselves meanwhile
     beam_model const *timbers { nullptr }; // the model the timbers are made of
@@ -114,14 +116,24 @@ struct laid {
 // how far the ballast of a track with beams is lowered, so they stick out of it
 double constexpr bed_drop { 0.06 };
 
+// how far the ballast already moved by Applied is to go down yet to lie Wished up, or bed_drop down where that's deeper
+constexpr double lowering_left( double const Applied, double const Wished ) {
+
+    return Applied - std::min( Wished, -bed_drop );
+}
+
 // the model the timbers are made of where a track has none of its own, set with sleepers3d in eu07.ini and loaded on the first
 // use; null when there's none, and only the tracks with a timbermodel of their own lay beams
 beam_model const *timber_model();
 // the model of the sleepers of the tracks running alone, set with sleepers3dplain; null when there's none
 beam_model const *plain_model();
-// the models the track lays its beams of: those set for it with timbermodel and sleepermodel, else the ones of eu07.ini
+// the models the track lays its beams of: those set for it with timbermodel and sleepermodel, else the ones of eu07.ini. with no
+// timbers in eu07.ini a track with sleepers of its own takes the timbers of the switch it goes on from, so that behind the switch it
+// lies on timbers with the other track rather than on sleepers running into those of it
 beam_model const *timber_model( TTrack const &Track );
 beam_model const *plain_model( TTrack const &Track );
+// the model of timbers set for the track itself or in eu07.ini, not looking at the tracks about it
+beam_model const *own_timber_model( TTrack const &Track );
 // the model the track lays the timbers of the beams of: its own, else that of the tracks most of its timbers carry with one of their
 // own, as a switch it shares its timbers with, else the one of eu07.ini
 beam_model const *timber_model( TTrack const &Track, std::vector<beam> const &Beams );
@@ -134,6 +146,9 @@ double plain_length( TTrack const &Track );
 bool bedded( TTrack const &Track );
 // whether the track gets beams: a rail track with the ballast made by the simulator, and the model is there, its own or of eu07.ini
 bool lays( TTrack const &Track );
+// how far the ballast of the track is lowered for the timbers to stick out of it, over the shift set for its own sleepers. A track with
+// sleepers of its own has it lowered only for the timbers set on the tracks (timbermodel), those of eu07.ini leave it where it was
+double bed_lowering( TTrack const &Track );
 // how far the feet of the blades of the switch ride over those of its other rails, on the slide plates of the chairs of its
 // timbers; 0 where it lays none with chairs
 double blade_rise( TTrack const &Track );
@@ -164,6 +179,9 @@ std::vector<pack_model> const &pack_models();
 std::vector<pack_model> pack_models( std::filesystem::path const &Root );
 // the beams of the track placed anew, as instances of the parts of the model; with the fastenings, or those left for later
 void lay( TTrack &Track, bool const Fastened = true );
+// a piece of the rails of the tracks around the track, which its fastenings go by, found ahead. returns: whether all of them are
+// found, so that fasten() has little left to do
+bool find_rails( TTrack const &Track );
 // the fastenings left out laid on the beams of the track
 void fasten( TTrack &Track );
 // the beams of the tracks around the track to be placed again, as they depend on where it runs

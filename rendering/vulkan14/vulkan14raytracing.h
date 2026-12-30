@@ -25,6 +25,8 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <memory>
 #include <unordered_map>
+#include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace vk14
@@ -96,6 +98,8 @@ class ray_tracing
 	{
 		return (Slot < m_frames.size()) && (m_frames[Slot].written_top != VK_NULL_HANDLE) && (m_frames[Slot].written_records != VK_NULL_HANDLE);
 	}
+	// the gpu wrote the vertices of the chunk Key anew in place (the skinning): its structure follows. not during build()
+	void NoteMoved(std::uint64_t Key);
 	// a scenery is being loaded, or the geometry is gone: the bottom level structures go
 	void clear(std::uint64_t Value);
 	// for the debug panel: the structures, their memory, the instances of the last frame
@@ -113,6 +117,12 @@ class ray_tracing
 		// the triangles of a strip or a fan, which the structure is built from and the shading reads
 		std::shared_ptr<buffer> indices;
 		VkDeviceAddress index_address{0};
+		// a chunk the gpu moves: made so that it can be updated in place, whether the vertices moved since, and the frame it was last
+		// built or updated in
+		bool updatable{false};
+		bool moved{false};
+		std::uint64_t updated{0};
+		VkDeviceSize updateScratch{0};
 	};
 	struct frame_data
 	{
@@ -145,6 +155,21 @@ class ray_tracing
 	// the index of a texture in the array of the set, 0: none (white, or no room)
 	std::uint32_t texture_index(std::uint64_t Id, std::uint64_t Frame);
 	VkDeviceAddress aligned_scratch(frame_data const &Frame) const;
+	// the steps of build()
+	struct pending_build;
+	struct build_pass;
+	struct shading_pass;
+	void find_structures(std::vector<ray_draw> const &Draws, build_pass &Pass);
+	bottom const *findStructure(ray_draw const &Draw, build_pass &Pass);
+	bottom const *make_structure(ray_draw const &Draw, build_pass &Pass);
+	void updateMoved(build_pass &Pass) const;
+	std::shared_ptr<buffer> make_indices(std::uint32_t Primitives, bool Strip) const;
+	void retire(bottom const &Structure, std::uint64_t Value);
+	void record_builds(command_stream *Commands, frame_data &Frame, build_pass &Pass);
+	void give_up_builds(build_pass &Pass);
+	std::size_t make_room(frame_data &Frame, std::size_t Count, std::uint64_t Value);
+	std::uint32_t write_instances(frame_data &Frame, std::vector<ray_draw> const &Draws, build_pass const &Pass, shading_pass &Shading);
+	void write_set(frame_data &Frame, shading_pass &Shading);
 
 	device const *m_device{nullptr};
 	allocator *m_memory{nullptr};
@@ -158,6 +183,7 @@ class ray_tracing
 	std::vector<frame_data> m_frames;
 	std::unordered_map<std::uint64_t, bottom> m_bottoms; // by the chunk
 	VkDeviceSize m_bottombytes{0};
+	std::unordered_set<std::uint64_t> movedChunks; // those the gpu moves (NoteMoved())
 	// the indices of the textures in the array: by the id of the image, the image of each index and the frame it was last used in
 	std::unordered_map<std::uint64_t, std::uint32_t> m_textureindices;
 	std::vector<std::uint64_t> m_textureowners;
@@ -167,6 +193,7 @@ class ray_tracing
 	std::uint32_t m_lastinstances{0};
 	std::uint32_t m_lastrecords{0};
 	std::uint32_t m_lastbuilt{0};
+	std::uint32_t lastUpdated{0};
 	std::uint32_t m_lastwaiting{0};
 	std::uint32_t m_lasttextures{0};
 };

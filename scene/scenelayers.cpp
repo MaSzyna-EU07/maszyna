@@ -11,10 +11,11 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/scenelayers.h"
 
 #include "simulation/simulation.h"
+#include "scene/scene.h"
 #include "model/AnimModel.h"
 #include "world/Track.h"
 #include "world/Traction.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/utilities.h"
 #include "utilities/translation.h"
 #include "editor/editorFormat.hpp"
@@ -26,6 +27,7 @@ http://mozilla.org/MPL/2.0/.
 #include <fstream>
 #include <functional>
 #include <iterator>
+#include <memory>
 #include <sstream>
 #include <string_view>
 
@@ -34,34 +36,7 @@ namespace scene
 
 node_layers Layers;
 
-// converts world space location to the one which produces it when loaded with this context in effect
-glm::dvec3 layer_context::to_local(glm::dvec3 Location) const
-{
-	// reverse of the transformation done by the scenery loader: rotation around the vertical axis, then scale, then offset
-	Location -= offset;
-	Location /= glm::dvec3{scale};
-	if (rotation != glm::vec3{0.f})
-	{
-		Location = glm::rotateY<double>(Location, -glm::radians(static_cast<double>(rotation.y)));
-	}
-	return Location;
-}
-
-glm::dvec3 layer_context::to_world(glm::dvec3 Location) const
-{
-	if (rotation != glm::vec3{0.f})
-	{
-		Location = glm::rotateY<double>(Location, glm::radians(static_cast<double>(rotation.y)));
-	}
-	Location *= glm::dvec3{scale};
-	Location += offset;
-	return Location;
-}
-
-bool layer_context::matches(layer_context const &Other) const
-{
-	return glm::all(glm::epsilonEqual(offset, Other.offset, 1e-4)) && glm::all(glm::epsilonEqual(rotation, Other.rotation, 1e-4f)) && glm::all(glm::epsilonEqual(scale, Other.scale, 1e-5f));
-}
+// layer_context: scene/scenelayercontext.cpp, which the unit tests of the //$ lines of the editor link alone
 
 std::size_t basic_layer::item_count() const
 {
@@ -153,6 +128,11 @@ void node_layers::clear()
 bool node_layers::Stored(layer_handle const Layer) const
 {
 	return m_store != nullptr && valid(Layer) && m_store->Holds(layer(Layer).name);
+}
+
+bool node_layers::Fixed(layer_handle const Layer) const
+{
+	return m_store != nullptr && valid(Layer) && m_store->Fixed(layer(Layer).name);
 }
 
 bool node_layers::Read(layer_handle const Layer, std::string &Text) const
@@ -571,12 +551,12 @@ void node_layers::shape(material_handle const Material, source_span const &Span)
 	m_shapes.emplace_back(current, Span, Material, false);
 }
 
-std::pair<std::size_t, std::size_t> node_layers::erase_shapes(std::set<material_handle> const &Materials, std::set<layer_handle> const *Layers)
+std::pair<std::size_t, std::size_t> node_layers::erase_shapes(std::set<material_handle> const &Materials, std::set<layer_handle> const *Chosen)
 {
 	std::pair<std::size_t, std::size_t> result{0, 0};
 	for (auto &shape : m_shapes)
 	{
-		if (shape.erased || false == Materials.contains(shape.material) || (Layers != nullptr && false == Layers->contains(shape.layer)))
+		if (shape.erased || false == Materials.contains(shape.material) || (Chosen != nullptr && false == Chosen->contains(shape.layer)))
 		{
 			continue;
 		}
@@ -596,13 +576,15 @@ std::pair<std::size_t, std::size_t> node_layers::erase_shapes(std::set<material_
 bool node_layers::is_descendant(layer_handle Layer, layer_handle const Ancestor) const
 {
 	// NOTE: content of a merged layer, includes of other files among it, belongs to the layer it was merged into
-	for (auto hops = 0; hops < 64 && valid(Layer); ++hops)
+	auto hops{0};
+	while (hops < 64 && valid(Layer))
 	{
 		Layer = resolve(layer(Layer).parent);
 		if (Layer == Ancestor)
 		{
 			return true;
 		}
+		++hops;
 	}
 	return false;
 }
@@ -674,8 +656,11 @@ layer_handle node_layers::create(std::string Name, layer_handle Parent, std::str
 		Reason = STR_C("too many layers");
 		return null_handle;
 	}
+	// one kept in the binary format alone is there too
+	auto const beside{m_store != nullptr ? m_store->Beside(Name) : std::string{}};
+	auto const keptBeside{false == beside.empty() && false == FileCased(Global.asCurrentSceneryPath + beside).empty()};
 	// a file there in another case counts as well, path() would write over it
-	if (auto const taken{std::ranges::any_of(m_layers, [&](basic_layer const &Layer) { return Layer.name == Name && false == Layer.dead; })}; taken || false == FileCased(Global.asCurrentSceneryPath + Name).empty())
+	if (auto const taken{std::ranges::any_of(m_layers, [&](basic_layer const &Layer) { return Layer.name == Name && false == Layer.dead; })}; taken || false == FileCased(Global.asCurrentSceneryPath + Name).empty() || keptBeside)
 	{
 		Reason = format(STR_C("the file \"%s\" already exists"), Name.c_str());
 		return null_handle;
@@ -683,7 +668,7 @@ layer_handle node_layers::create(std::string Name, layer_handle Parent, std::str
 
 	// the include directive goes after the last file included by the parent ahead of the scenario initialization,
 	// so the scenery files stay ahead of what follows them in a scenario, like the vehicles
-	auto anchor{null_handle};
+	layer_handle anchor{null_handle};
 	std::streamoff anchorend{-1};
 	auto const &init{layer(Parent).init};
 	for (std::size_t idx = 0; idx < m_layers.size(); ++idx)
@@ -744,7 +729,7 @@ bool node_layers::can_remove(layer_handle Layer, std::string &Reason) const
 		Reason = STR_C("the file is loaded from binary terrain cache");
 		return false;
 	}
-	if (Stored(Layer))
+	if (Fixed(Layer))
 	{
 		// its include stands in the text the package stands for
 		Reason = STR_C("the file is held by a package of the world source");
@@ -835,7 +820,7 @@ bool node_layers::can_merge(layer_handle Source, layer_handle Target, std::strin
 	{
 		return false;
 	}
-	if (Stored(Source))
+	if (Fixed(Source))
 	{
 		Reason = STR_C("the file is held by a package of the world source");
 		return false;
@@ -884,15 +869,12 @@ bool node_layers::can_merge(layer_handle Source, layer_handle Target, std::strin
 		Reason = STR_C("the file is included by an include template (.inc)");
 		return false;
 	}
-	if (resolve(source.sites.front().parent) != Target)
+	// the text is moved to another file. its statements have to keep their meaning there,
+	// and can't leave anything behind for what used to follow it
+	if (resolve(source.sites.front().parent) != Target && (false == source.context_begin.matches(target.context_insert()) || false == source.context_end.matches(source.context_begin)))
 	{
-		// the text is moved to another file. its statements have to keep their meaning there,
-		// and can't leave anything behind for what used to follow it
-		if (false == source.context_begin.matches(target.context_insert()) || false == source.context_end.matches(source.context_begin))
-		{
-			Reason = STR_C("the layers are loaded with different origin, rotation or scale");
-			return false;
-		}
+		Reason = STR_C("the layers are loaded with different origin, rotation or scale");
+		return false;
 	}
 	return true;
 }
@@ -930,8 +912,8 @@ namespace
 {
 // marks of the lines the editor keeps track of. The letters the starters read in a scenery file are left to them: the title //$n,
 // the description //$d, the attachments //$f, the image //$i, the id //$l and the old scenery //$a, in the trainsets //$o and //$r
-// the filled areas of the area fill //$u
-std::array<char const *, 12> const editormarks{"//$p", "//$h", "//$r", "//$b", "//$c", "//$o", "//$s", "//$k", "//$z", "//$w", "//$t", "//$u"};
+// the filled areas of the area fill //$u, the assumptions of the project //$j
+std::array<char const *, 13> const editormarks{"//$p", "//$h", "//$r", "//$b", "//$c", "//$o", "//$s", "//$k", "//$z", "//$w", "//$t", "//$u", "//$j"};
 
 // the marks some of these had before, on the letters of the starters: the download area //$z was //$a, the shared grade lines //$w
 // were //$n, the fitted tracks //$t were //$f. Their lines are read only by the word the editor wrote in them, or by the start of
@@ -961,15 +943,15 @@ bool editor_line(std::string_view const Mark, std::string const &Text)
 {
 	if (Mark == "//$o")
 	{
-		// "on 0" or "on 1", the origin after it (older builds put the settings of the imagery there, from the year on); a trainset
+		// "on 0" or "on 1", the map layer chosen or the origin after it (older builds put the settings of the imagery there, from the year on); a trainset
 		// described as "on ..." isn't the editor's
 		std::istringstream words{Text};
 		std::string on;
 		std::string state;
 		std::string next;
-		return words >> on >> state && on == "on" && (state == "0" || state == "1") && (false == static_cast<bool>(words >> next) || next == "origin" || next == "year");
+		return words >> on >> state && on == "on" && (state == "0" || state == "1") && (false == static_cast<bool>(words >> next) || next == "origin" || next == "layer" || next == "year");
 	}
-	static std::array<std::pair<std::string_view, std::array<std::string_view, 11>>, 8> const words{{
+	static std::array<std::pair<std::string_view, std::array<std::string_view, 11>>, 9> const words{{
 	    {"//$h", {"#", "alignment", "source", "ends", "norms", "pieces", "kept", "vertex", "click", "element", "end"}},
 	    {"//$r", {"#", "switch", "slip", "crossing", "double", "connection"}},
 	    {"//$s", {"#", "station"}},
@@ -977,7 +959,8 @@ bool editor_line(std::string_view const Mark, std::string const &Text)
 	    {"//$z", {"#", "point"}},
 	    {"//$w", {"#", "gradeline"}},
 	    {"//$t", {"#", "fitted"}},
-	    {"//$u", {"#", "area", "outline", "template", "end"}},
+	    {"//$u", {"#", "area", "clear", "rows", "points", "plants", "outline", "template", "end"}},
+	    {"//$j", {"#", "setup"}},
 	}};
 	auto const lookup{std::ranges::find_if(words, [&](auto const &Entry) { return Entry.first == Mark; })};
 	if (lookup == words.end())
@@ -986,6 +969,48 @@ bool editor_line(std::string_view const Mark, std::string const &Text)
 	}
 	auto const word{first_word(Text)};
 	return std::ranges::any_of(lookup->second, [&](std::string_view const Known) { return false == Known.empty() && Known == word; });
+}
+
+// a line of a file by its first character which isn't blank and its end, the end of the line included
+struct content_line
+{
+	std::string_view content;
+	std::size_t first{0};
+	std::size_t end{0};
+};
+
+// the text after the mark, if the line starts with it
+bool marked_text(content_line const &Line, std::string_view const Mark, std::string &Text)
+{
+	auto const &[content, first, end]{Line};
+	auto const length{Mark.size()};
+	if (content.compare(first, length, Mark) != 0 || (first + length < end && content[first + length] != ' ' && content[first + length] != '\t' && content[first + length] != '\r' && content[first + length] != '\n'))
+	{
+		return false;
+	}
+	Text = content.substr(first + length, end - first - length);
+	while (false == Text.empty() && (Text.back() == '\n' || Text.back() == '\r'))
+	{
+		Text.pop_back();
+	}
+	Text.erase(0, Text.find_first_not_of(" \t"));
+	return true;
+}
+
+// the mark the line of the editor starts with, null when it isn't one, and the text after it; Moved when the mark had another letter
+// before
+char const *line_mark(content_line const &Line, std::string &Text, bool &Moved)
+{
+	if (auto const mark{std::ranges::find_if(editormarks, [&Line, &Text](char const *Mark) { return marked_text(Line, Mark, Text); })}; mark != editormarks.end())
+	{
+		return editor_line(*mark, Text) ? *mark : nullptr;
+	}
+	if (auto const before{std::ranges::find_if(movedmarks, [&Line, &Text](moved_mark const &Mark) { return marked_text(Line, Mark.before, Text); })}; before != movedmarks.end())
+	{
+		Moved = true;
+		return first_word(Text) == before->word || Text.starts_with(before->note) ? before->now : nullptr;
+	}
+	return nullptr;
 }
 } // namespace
 
@@ -1017,37 +1042,11 @@ void node_layers::scan(layer_handle const Layer, std::string_view const content)
 		auto end{content.find('\n', begin)};
 		end = (end == std::string::npos ? content.size() : end + 1);
 		auto const first{content.find_first_not_of(" \t", begin)};
-		// the text after the mark, if the line starts with it
-		auto const marked_text = [&content, first, end](std::string_view const Mark, std::string &Text) {
-			auto const length{Mark.size()};
-			if (content.compare(first, length, Mark) != 0 || (first + length < end && content[first + length] != ' ' && content[first + length] != '\t' && content[first + length] != '\r' && content[first + length] != '\n'))
-			{
-				return false;
-			}
-			Text = content.substr(first + length, end - first - length);
-			while (false == Text.empty() && (Text.back() == '\n' || Text.back() == '\r'))
-			{
-				Text.pop_back();
-			}
-			Text.erase(0, Text.find_first_not_of(" \t"));
-			return true;
-		};
 		if (first < end)
 		{
 			std::string text;
-			char const *taken{nullptr};
 			bool moved{false};
-			auto const mark{std::ranges::find_if(editormarks, [&](char const *Mark) { return marked_text(Mark, text); })};
-			if (mark != editormarks.end())
-			{
-				taken = (editor_line(*mark, text) ? *mark : nullptr);
-			}
-			else if (auto const before{std::find_if(movedmarks.begin(), movedmarks.end(), [&](moved_mark const &Moved) { return marked_text(Moved.before, text); })}; before != movedmarks.end())
-			{
-				taken = (first_word(text) == before->word || text.starts_with(before->note) ? before->now : nullptr);
-				moved = true;
-			}
-			if (nullptr != taken)
+			if (auto const *taken{line_mark({content, first, end}, text, moved)}; nullptr != taken)
 			{
 				m_marked[Layer].push_back({taken, {static_cast<std::streamoff>(begin), static_cast<std::streamoff>(end)}, std::move(text), moved});
 			}
@@ -1079,18 +1078,18 @@ std::vector<std::string> node_layers::marked(layer_handle const Layer, std::stri
 std::vector<layer_handle> node_layers::marked_layers(std::string const &Mark) const
 {
 	std::vector<layer_handle> result;
-	for (auto const &entry : m_marked)
+	for (auto const &[owner, lines] : m_marked)
 	{
-		if (listed(entry.first) && std::ranges::any_of(entry.second, [&](marked_line const &Line) { return Line.mark == Mark; }))
+		if (listed(owner) && std::ranges::any_of(lines, [&](marked_line const &Line) { return Line.mark == Mark; }))
 		{
-			result.push_back(entry.first);
+			result.push_back(owner);
 		}
 	}
-	for (auto const &entry : m_marking)
+	for (auto const &[key, lines] : m_marking)
 	{
-		if (entry.first.second == Mark && std::ranges::find(result, entry.first.first) == result.end())
+		if (key.second == Mark && std::ranges::find(result, key.first) == result.end())
 		{
-			result.push_back(entry.first.first);
+			result.push_back(key.first);
 		}
 	}
 	return result;
@@ -1115,7 +1114,7 @@ void node_layers::instance_begin(std::string const &File, source_span const &Spa
 	m_instances.emplace_back();
 	auto &included{m_instances.back()};
 	included.layer = handle();
-	included.file = &(*m_templates.emplace(File).first);
+	included.file = std::to_address(m_templates.emplace(File).first);
 	included.span = Span;
 	included.context = m_context;
 	m_instance = static_cast<instance_handle>(m_instances.size());
@@ -1198,7 +1197,7 @@ void node_layers::removed(instance_handle Instance, bool Removed)
 }
 
 // registers include directive made in the editor, to be written to the file of specified layer on save
-instance_handle node_layers::place(layer_handle Layer, std::string const &File, std::string const &Directive)
+instance_handle node_layers::place(layer_handle Layer, std::string_view const File, std::string_view const Directive)
 {
 	Layer = resolve(Layer);
 	if (false == accepts(Layer) || m_instances.size() + 1 >= untracked_instance)
@@ -1208,7 +1207,7 @@ instance_handle node_layers::place(layer_handle Layer, std::string const &File, 
 	m_instances.emplace_back();
 	auto &included{m_instances.back()};
 	included.layer = Layer;
-	included.file = &(*m_templates.emplace(File).first);
+	included.file = std::to_address(m_templates.emplace(File).first);
 	included.directive = Directive;
 	included.context = layer(Layer).context_insert();
 	return static_cast<instance_handle>(m_instances.size());
@@ -1256,7 +1255,7 @@ void node_layers::forgetDirectives(std::vector<layer_handle> const &layers)
 }
 
 // replaces the directive of specified include, the scenery file receives it on save
-bool node_layers::modify(instance_handle const Instance, std::string const &Directive, std::string const &File)
+bool node_layers::modify(instance_handle const Instance, std::string_view const Directive, std::string_view const File)
 {
 	if (false == tracked(Instance) || m_instances[Instance - 1].dead || Directive.empty())
 	{
@@ -1265,7 +1264,7 @@ bool node_layers::modify(instance_handle const Instance, std::string const &Dire
 	m_instances[Instance - 1].directive = Directive;
 	if (false == File.empty())
 	{
-		m_instances[Instance - 1].file = &(*m_templates.emplace(File).first);
+		m_instances[Instance - 1].file = std::to_address(m_templates.emplace(File).first);
 	}
 	return true;
 }

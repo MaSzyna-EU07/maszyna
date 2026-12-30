@@ -403,7 +403,7 @@ constexpr std::array weightScenarios{
 			input.elongation = 1.6;
 			input.ground = -10.0;
 		}},
-	Scenario{"safety arms too short", "0461", false, [](Input &, Device &device) { device.safety_arm = 0.3; }},
+	Scenario{"safety arms too short", "0461", false, [](Input &, Device &device) { device.safety.arm = 0.3; }},
 	Scenario{"a stack higher than the rod, hanging above the pulley", "0461", false,
 		[](Input &input, Device &device) {
 			device.types[0].stack[0].second = 40;
@@ -413,14 +413,14 @@ constexpr std::array weightScenarios{
 	Scenario{"the ring on the top of the stack, the guide too high and behind the face", "0461", false,
 		[](Input &input, Device &device) {
 			standOn(input, 0.18);
-			device.ring_at = -1.0;
-			device.guide_bottom = 3.5;
+			device.guide.ring_at = -1.0;
+			device.guide.bottom = 3.5;
 			device.brackets[0].hole_out = -0.2;
 		}},
 	Scenario{"no ring, so no guide", "0461", false,
 		[](Input &input, Device &device) {
 			standOn(input, 0.18);
-			device.ring.clear();
+			device.guide.ring.clear();
 		}},
 	Scenario{"a pulley of one groove", "0461", false, [](Input &, Device &device) { device.pulley = "4460-3"; }},
 	Scenario{"the table by its formula", "0461", false,
@@ -766,13 +766,13 @@ constexpr std::array seriesScenarios{
 			input.structure_angle = -0.15;
 			aimAt(input, 50.0, 0.3, 7.2, 5.6);
 		}},
-	Scenario{"pulleys in a row: safety arms too short", "0421", false, [](Input &, Device &device) { device.series_arm = 0.1; }},
+	Scenario{"pulleys in a row: safety arms too short", "0421", false, [](Input &, Device &device) { device.series.arm = 0.1; }},
 	Scenario{"pulleys in a row: no holder and no bar", "0421", false,
 		[](Input &, Device &device) {
-			device.fixed_holder.clear();
-			device.series_bar.clear();
+			device.series.holder.clear();
+			device.series.bar.clear();
 		}},
-	Scenario{"pulleys in a row: no safety", "0421", false, [](Input &, Device &device) { device.series_arm_fixed.clear(); }},
+	Scenario{"pulleys in a row: no safety", "0421", false, [](Input &, Device &device) { device.series.arm_fixed.clear(); }},
 	Scenario{"pulleys in a row: pulled to the structure", "0421", false,
 		[](Input &input, Device &) {
 			input.elongation = 1.3;
@@ -808,7 +808,7 @@ constexpr std::array seriesScenarios{
 	Scenario{"two levers: the second one the same part as the first", "0480", false,
 		[](Input &input, Device &device) {
 			input.type = 12;
-			device.lever2.clear();
+			device.levers.second.clear();
 		}}};
 
 constexpr std::string_view seriesExpected{R"(== pulleys in a row: defaults (0421)
@@ -1027,7 +1027,7 @@ constexpr std::array splitScenarios{
 		[](Input &input, Device &device) {
 			input.messengers = 2;
 			aimAt(input, 45.0, 0.4, 7.3, 5.55);
-			device.messenger_equalizer_z = false;
+			device.fittings.messenger_equalizer_z = false;
 		}},
 	Scenario{"messenger wire alone: two wires, the last suspension too close, the clamp of the type", "0405", false,
 		[](Input &input, Device &device) {
@@ -1040,7 +1040,7 @@ constexpr std::array splitScenarios{
 	Scenario{"contact wires alone: a ring longer than the frame is wide", "0404", false,
 		[](Input &input, Device &device) {
 			standOn(input, 0.18);
-			device.frame_y = 0.3;
+			device.frame.y = 0.3;
 		}},
 	Scenario{"both devices", "0470", true,
 		[](Input &input, Device &) {
@@ -1251,8 +1251,8 @@ constexpr std::array fixedScenarios{
 			input.messengers = 2;
 			aimAt(input, 0.9, 0.0, 7.0, 5.6);
 		}},
-	Scenario{"fixed: the contact wires alone", "0453", false, [](Input &, Device &device) { device.only = "contact"; }},
-	Scenario{"fixed: the messenger wire alone", "0453", false, [](Input &, Device &device) { device.only = "messenger"; }},
+	Scenario{"fixed: the contact wires alone", "0453", false, [](Input &, Device &device) { device.split.only = "contact"; }},
+	Scenario{"fixed: the messenger wire alone", "0453", false, [](Input &, Device &device) { device.split.only = "messenger"; }},
 	Scenario{"fixed: old fittings, the clamp of the type, one contact wire", "0453", false,
 		[](Input &input, Device &) {
 			input.type = 4;
@@ -1267,9 +1267,9 @@ constexpr std::array fixedScenarios{
 	Scenario{"fixed: no joint, no clamps, brackets of the front alone", "0453", false,
 		[](Input &input, Device &device) {
 			standOn(input, 0.18);
-			device.mount.clear();
-			device.messenger_clamp.name.clear();
-			device.contact_clamp.name.clear();
+			device.chains.mount.clear();
+			device.fittings.messenger_clamp.name.clear();
+			device.fittings.contact_clamp.name.clear();
 			device.brackets[0].top_back.clear();
 		}},
 	Scenario{"fixed: brackets of the back alone, a pole of no depth below", "0453", false,
@@ -1389,26 +1389,26 @@ constexpr std::array failedScenarios{
 	Scenario{"no data of the type", "0461", true, [](Input &input, Device &) { input.type = 99; }},
 	Scenario{"no table", "0461", true, [](Input &, Device &device) { device.table = "ghost"; }},
 	Scenario{"no pulley", "0461", true, [](Input &, Device &device) { device.pulley = "ghost"; }},
-	Scenario{"no lever", "0461", true, [](Input &, Device &device) { device.lever = "ghost"; }},
+	Scenario{"no lever", "0461", true, [](Input &, Device &device) { device.levers.first = "ghost"; }},
 	Scenario{"no hole of the lever", "0461", true, [](Input &input, Device &) { input.type = 5; }},
 	Scenario{"no weight", "0461", true, [](Input &, Device &device) { device.types[0].stack.emplace_back("ghost", 1); }},
 	Scenario{"no second lever", "0480", true,
 		[](Input &input, Device &device) {
 			input.type = 7;
-			device.lever2 = "ghost";
+			device.levers.second = "ghost";
 		}},
 	Scenario{"no hole of the second lever", "0480", true, [](Input &input, Device &) { input.type = 9; }},
 	Scenario{"no chain to the second lever", "0480", true,
 		[](Input &input, Device &device) {
 			input.type = 7;
-			device.cascade.clear();
+			device.chains.cascade.clear();
 		}},
 	Scenario{"no chain of the second messenger wire", "0480", true,
 		[](Input &input, Device &device) {
 			input.type = 7;
-			device.messenger2.clear();
+			device.chains.messenger2.clear();
 		}},
-	Scenario{"no small pulley", "0421", true, [](Input &, Device &device) { device.small_pulley = "ghost"; }},
+	Scenario{"no small pulley", "0421", true, [](Input &, Device &device) { device.series.pulley = "ghost"; }},
 	Scenario{"both devices: none for the type", "0470", true, [](Input &input, Device &) { input.type = 11; }},
 	Scenario{"both devices: the one of the messenger wire fails", "0470", true, [](Input &input, Device &) { input.type = 9; }},
 	Scenario{"both devices: the one of the contact wires fails", "0470", true, [](Input &input, Device &) { input.type = 10; }}};
@@ -1490,10 +1490,10 @@ warning no table ghost
 // the old guide of rings and rods on the structure (0454)
 void giveOldGuide(Input &input, Device &device) {
 	input.old_guide = true;
-	device.old_ring = "5060";
-	device.old_rod = "5050";
-	device.old_rings = {3.2, 1.1, 5.3};
-	catenary::tensioner_device::ring_bracket_set brackets;
+	device.old_guide.ring = "5060";
+	device.old_guide.rod = "5050";
+	device.old_guide.rings = {3.2, 1.1, 5.3};
+	catenary::tensioner_ring_brackets brackets;
 	brackets.poles = {"1611"};
 	brackets.hole_out = 0.05;
 	brackets.hole_drop = 0.03;
@@ -1501,7 +1501,7 @@ void giveOldGuide(Input &input, Device &device) {
 	brackets.high_back = "4550-2b";
 	brackets.low_front = "4550-3";
 	brackets.low_back = "4550-3b";
-	device.ring_brackets = {brackets};
+	device.old_guide.brackets = {brackets};
 }
 
 // what came to the devices later: no pull of the wires, the messenger wire alone, the old guide and the anchor under a beam
@@ -1510,10 +1510,10 @@ constexpr std::array laterScenarios{
 	Scenario{"no pull: no safety arms", "0461", false,
 		[](Input &input, Device &device) {
 			input.slack = true;
-			device.safety_fixed.clear();
+			device.safety.arm_fixed.clear();
 		}},
 	Scenario{"no pull: pulleys in a row", "0421", false, [](Input &input, Device &) { input.slack = true; }},
-	Scenario{"pulleys in a row: the holder the other way round", "0421", true, [](Input &, Device &device) { device.fixed_holder = "~4440"; }},
+	Scenario{"pulleys in a row: the holder the other way round", "0421", true, [](Input &, Device &device) { device.series.holder = "~4440"; }},
 	Scenario{"the messenger wire alone", "0461", true,
 		[](Input &input, Device &) {
 			input.messenger_only = true;
@@ -1534,8 +1534,8 @@ constexpr std::array laterScenarios{
 			standOn(input, 0.18);
 			input.structure_angle = 0.2;
 			giveOldGuide(input, device);
-			device.old_rings = {2.5};
-			device.old_rod.clear();
+			device.old_guide.rings = {2.5};
+			device.old_guide.rod.clear();
 		}},
 	Scenario{"the old guide asked of a device without it", "0461", false,
 		[](Input &input, Device &) {
@@ -1546,7 +1546,7 @@ constexpr std::array laterScenarios{
 		[](Input &input, Device &device) {
 			standOn(input, 0.18);
 			giveOldGuide(input, device);
-			device.ring_brackets.clear();
+			device.old_guide.brackets.clear();
 		}},
 	Scenario{"fixed: under a beam", "0453", true,
 		[](Input &input, Device &) {
@@ -1849,4 +1849,28 @@ TEST_CASE("catenary tensioner: the fixed anchor as solved") {
 
 TEST_CASE("catenary tensioner: what the solver says of the data it lacks") {
 	checkLines(dumpScenarios(failedScenarios), failedExpected);
+}
+
+TEST_CASE("catenary tensioner: the mount shifted on the pole moves the anchor and the weights by as much, without it as before") {
+	catenary::tensioner_catalog catalog;
+	std::vector<std::string> errors;
+	catalog.parse(linesOf(catalogueText), "catalogue", errors);
+	REQUIRE(errors.empty());
+	auto const solved = [&catalog](std::string_view const Name, double const Shift) {
+		Input input;
+		input.shift = Shift;
+		catenary::tensioner_result result;
+		auto const *device{catalog.device(Name)};
+		REQUIRE(device != nullptr);
+		REQUIRE(catenary::solve_tensioner(catalog, *device, input, result));
+		return result;
+	};
+	auto const fixed{solved("0453", 0.0)};
+	auto const fixedLower{solved("0453", -1.5)};
+	CHECK(fixedLower.height == doctest::Approx(fixed.height - 1.5));
+	CHECK(fixedLower.rope_height == doctest::Approx(fixed.rope_height - 1.5));
+	auto const weights{solved("0461", 0.0)};
+	auto const weightsLower{solved("0461", -0.5)};
+	CHECK(weightsLower.height == doctest::Approx(weights.height - 0.5));
+	CHECK(weightsLower.s == doctest::Approx(weights.s - 0.5));
 }

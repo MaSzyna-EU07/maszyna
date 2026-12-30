@@ -15,7 +15,9 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorIslands.hpp"
 #include "editor/editorCommands.hpp"
 
+#include <array>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 
 namespace scene
@@ -27,6 +29,7 @@ class basic_node;
 
 struct ImGuiDockNode;
 struct ImGuiTabBar;
+struct ImGuiWindow;
 
 class editor_ui : public ui_layer
 {
@@ -34,10 +37,15 @@ class editor_ui : public ui_layer
   public:
 	// constructors
 	editor_ui();
+	// the windows of the editor, each an entry of the table; the View menu has them
+	void render_windows_entries();
 	// methods
 	// updates state of UI elements
 	void update() override;
 	void set_node(scene::basic_node *Node);
+	// eu07 -model: the model alone, the windows of the scenery (its layers, its tree, the node bank) closed for this session; the
+	// menu opens them again, and the layout the editor keeps isn't changed
+	void ShowModelOnly();
 	scene::basic_node *node() const
 	{
 		return m_node;
@@ -58,6 +66,8 @@ class editor_ui : public ui_layer
 	{
 		return m_nodebankpanel;
 	}
+	// a template was clicked in the node bank since the last call; the insert tool then inserts it, not a random one of its set
+	bool bank_picked();
 	// rotation settings widgets, for tools drawn by the editor mode
 	void render_rotation_controls();
 	// draws the area fill settings in its node bank tab (the fill state lives in the editor mode)
@@ -67,6 +77,10 @@ class editor_ui : public ui_layer
 	}
 	// the open track window takes the mouse over, whichever toolset tab is chosen
 	// the title of the tool options of the tracks; empty: "Tracks"
+	// whether the tool in use has anything for the gizmo to move
+	void set_gizmo_offered(bool const Offered) { m_gizmooffered = Offered; }
+	// the name over the selection where it isn't the one node picked; empty: the name of that node
+	void set_selection_title(std::string Title) { m_selectiontitle = std::move(Title); }
 	void set_track_title(std::string Title) { m_tracktitle = std::move(Title); }
 	void set_track(bool const Track)
 	{
@@ -143,10 +157,14 @@ class editor_ui : public ui_layer
 		m_exportscnavailable = std::move(Available);
 		m_exportscn = std::move(Export);
 	}
+	// "Merge sceneries..." of the File menu
+	void SetMergeSceneries(std::function<void()> Merge) { m_mergesceneries = std::move(Merge); }
 	void set_new_scenery(std::function<void()> New) { m_newscenery = std::move(New); }
 	void set_open_scenery(std::function<void()> Open) { m_openscenery = std::move(Open); }
 	// told of each change of a model made in the inspector, see itemproperties_panel::onChange
 	void OnModelChange(std::function<void(TAnimModel &, std::string const &)> Change) { m_itempropertiespanel.onChange = std::move(Change); }
+	// the fields of the selected element for its card, the same ones the inspector has
+	bool RenderCardFields() { return m_itempropertiespanel.RenderCardFields(); }
 	void set_memcell_focus(std::function<void(scene::basic_node *)> Focus) { m_memcellspanel.focus = std::move(Focus); }
 	void set_model_focus(std::function<void(glm::dvec3 const &, double)> Focus) { m_modelpanel.focus = std::move(Focus); }
 	// the window of an EU07M model shows its own gizmo, of the node picked in it, in place of the one of the editor
@@ -281,13 +299,14 @@ class editor_ui : public ui_layer
 		terrain,
 		models,
 		power,
+		geotools,
 		count_
 	};
 	void set_workspace(workspace const Workspace)
 	{
 		m_workspace = Workspace;
-		auto const &bank{m_workspacebank[static_cast<std::size_t>(Workspace)]};
-		m_nodebankpanel.stand_in(bank.first, bank.second);
+		auto const &[content, title]{m_workspacebank[static_cast<std::size_t>(Workspace)]};
+		m_nodebankpanel.stand_in(content, title);
 	}
 	// content of the window of the node bank while the field of work is chosen, in place of the node bank
 	void set_workspace_bank(workspace const Workspace, std::function<void()> Content, std::string Title)
@@ -320,26 +339,57 @@ class editor_ui : public ui_layer
 	bool window_command_on(editor_commands::command const Id) const;
 	bool window_command_enabled(editor_commands::command const Id) const;
 	// shows outcome of an operation in the layers window
-	void set_status(std::string const &Status, bool const Error = false);
+	void set_status(std::string_view const Status, bool const Error = false);
+	// the same in the colour of a warning: allowed, with a condition told
+	void set_warning(std::string_view const Status);
 	// a warning after an operation done: added to its status, shown by the cursor for a while
 	void set_notice(std::string const &Notice);
 	// the refusal or warning by the cursor taken away before its time, when what it tells of was taken back
 	void drop_refusal() { m_refusal.clear(); }
+	// a refusal told by the cursor only, the tool that refused telling it in its own panel: not in the status line as well
+	void set_refusal(std::string_view const Refusal);
+	// what the cursor tells while it's shown, and the status line; for the expectations of the self-test
+	std::string refusal_shown() const;
+	std::string const &status_line() const { return m_layerspanel.status; }
+	// what the mode draws with the status, a lasting state with a button of its own, while Shown says there is one
+	void set_status_extra(std::function<bool()> Shown, std::function<void()> Renderer)
+	{
+		m_statusextrashown = std::move(Shown);
+		m_statusextra = std::move(Renderer);
+	}
 
   private:
 	// methods
 	void render_refusal() const;
 	void render_mode_options(nodebank_panel::edit_mode const Mode);
 	// windows of the editor drawn by the user interface itself
+	// saves the scenery with the queued Ctrl+S, once the field being typed in gave what was typed
+	void saveQueued();
+	void renderWorkspacebar() const;
+	void renderToolbar() const;
+	void renderStatusbar() const;
 	void render_tool_options();
+	// the heading of the tool options and the options themselves; Active: the field of work whose options they are, none for those of the mode
+	char const *toolOptionsName(nodebank_panel::edit_mode const Mode, workspace const Active) const;
+	void renderGizmoOptions() const;
+	void renderActiveTools(nodebank_panel::edit_mode const Mode, workspace const Active);
 	void render_inspector();
+	// what the inspector tells of the selection
+	void renderSelection();
 	void render_scene();
+	// the list of the models: those which match the filter, or all by their layers and groups; From, To: a range of the entries
+	void renderSceneMatches(std::string const &Filter);
+	void renderSceneLayers();
+	void renderSceneGroups(std::size_t const From, std::size_t const To);
+	void renderSceneRows(std::size_t const From, std::size_t const To);
 	void scene_rebuild();
 	void scene_row(std::size_t const Entry);
 	void render_menu_contents() override;
+	bool f10_asks_to_quit() const override { return false; }
+	// the buttons of the window at the right end of the menu bar: minimise, full screen or back, close
+	void render_window_buttons() const;
 	// the entry of a menu for a command of the table, drawn and run by the editor mode
 	void command_item(editor_commands::command const Id) const;
-	void render_windows_entries();
 	int palette() const override;
 	int accent() const override;
 	// the docks and the islands change places before the frame, while imgui is between frames
@@ -350,13 +400,19 @@ class editor_ui : public ui_layer
 	void build_default_layout(unsigned int const Dockspace) const;
 	// unpinned docks: at the start of the frame the windows are hidden, docked back or placed over the view, at its end the strips and pins are drawn
 	void autohide_begin();
+	bool autohide_toggle_docks();
+	static void autohide_drop_docked();
+	void autohide_put_away();
+	void autohide_hide_rest() const;
 	void autohide_place();
 	void autohide_strips();
+	void autohide_tab_input(unsigned int const Window, bool const Hovered);
 	void autohide_pins();
 	void autohide_show(unsigned int const Window, bool const Focus);
-	void autohide_pin(std::size_t const Group);
+	void autohide_pin(std::size_t const Group) const;
 	static void autohide_node(ImGuiDockNode *Node);
 	static std::size_t autohide_group_of(unsigned int const Window);
+	static std::vector<ImGuiWindow *> autohide_windows(int const Edge);
 	static void autohide_menu(ImGuiContext *Context, ImGuiDockNode *Node, ImGuiTabBar *TabBar);
 	// members
 	itemproperties_panel m_itempropertiespanel{"Node Properties", true}; // not a window of its own, drawn in the toolset window
@@ -368,6 +424,7 @@ class editor_ui : public ui_layer
 	std::function<void()> m_save;
 	std::function<void()> m_export;
 	std::function<void()> m_drive;
+	std::function<void()> m_mergesceneries;
 	std::function<bool()> m_exportscnavailable;
 	std::function<void()> m_exportscn;
 	std::function<void()> m_newscenery;
@@ -388,6 +445,8 @@ class editor_ui : public ui_layer
 	double m_refusaltime{-100.0};
 	bool m_refusalnotice{false}; // a warning rather than a refusal
 	double m_statustime{-100.0};
+	std::function<bool()> m_statusextrashown;
+	std::function<void()> m_statusextra;
 	int m_savequeued{0}; // the frame of a save asked for from a field being typed in
 	bool m_escapetaken{false}; // the Esc of this frame closed an open list or menu
 	bool m_tooloptionsopen{true};
@@ -396,6 +455,8 @@ class editor_ui : public ui_layer
 	std::function<void(scene::basic_node *, bool)> m_sceneselect;
 	std::function<void()> m_tracktools;
 	std::string m_tracktitle;
+	std::string m_selectiontitle;
+	bool m_gizmooffered{true};
 	std::function<void()> m_trackselection;
 	int m_toolmode{-1}; // edit mode or field of work the tool options were drawn for the last time
 	workspace m_workspace{workspace::none};
@@ -412,7 +473,7 @@ class editor_ui : public ui_layer
 	};
 	std::vector<scene_entry> m_sceneentries;
 	std::size_t m_scenesize{static_cast<std::size_t>(-1)};
-	char m_scenefilter[64]{};
+	std::array<char, 64> m_scenefilter{};
 	std::string m_scenefilterused;
 	std::vector<std::size_t> m_scenematches;
 	static glm::vec2 m_viewmin;
@@ -425,11 +486,13 @@ class editor_ui : public ui_layer
 	static editor_islands::rect const &island_rect(island const Which);
 	void lay_islands() const;
 	void render_islands_status() const;
+	// the caption of the status, its bottom at the height given; returns the height its top is at
+	float render_islands_caption(ImVec2 const &padding, float const bottom) const;
 	// the entry of the model sets of the windows menu, with its description
-	static void island_heading(char const *Kind, char const *Name);
+	static void island_heading(char const *Kind, char const *Name, bool *Open = nullptr);
 	void render_islands_dockspace(unsigned int const Dockspace);
 	void render_rail() const;
-	void render_capsule();
+	void render_capsule() const;
 	static inline drawer m_drawer{drawer::none};
 	static inline bool m_trayforced{false}; // brought to the tray from the rail
 	static inline bool m_trayshown{false};
@@ -463,6 +526,8 @@ class editor_ui : public ui_layer
 		int depth{0}; // of the column of docks the node was in, in the tree of the dockspace; outer docks are put back first
 		std::vector<unsigned int> windows;
 	};
+	static unsigned int autohide_dock(autohide_group const &Group, ImGuiDockNode const &Central);
+	static void autohide_read(autohide_group &Group, char const *Line);
 	static std::vector<autohide_group> m_autohide;
 	static unsigned int m_dockspace;
 	unsigned int m_autohideshown{0}; // window of an unpinned dock shown over the view

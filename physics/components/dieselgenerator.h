@@ -23,6 +23,8 @@ http://mozilla.org/MPL/2.0/.
 #include <span>
 #include <vector>
 
+#include "physics/components/seriesmotor.h"
+
 namespace physics
 {
 
@@ -56,6 +58,10 @@ struct BalanceInput
 	double brushDrop{2.0}; // [V]
 	double efficiency{1.0}; // of the transmission, which the moments of MotorParamTable include
 	double motorOmega{0.0}; // the angular speed of the motors [rad/s], negative when they turn against the direction they drive in
+	// the motor by its magnetisation curve, losses and resistance (DEMotor:), in place of the curve of MotorParamTable and of
+	// motorResistance and brushDrop; none, those
+	SeriesMotor const *seriesMotor{nullptr};
+	double fieldShare{1.0}; // of the current in the field of seriesMotor, by the stage of shunting
 };
 
 struct BalanceResult
@@ -87,12 +93,23 @@ class DieselGenerator
 		// DEGenUIEmergency: by the position of the controller running on part of the motors (EmergencyMotors); empty, the
 		// generator takes the tables of DEGenUI then
 		std::array<Table, positions> emergencyTables;
+		// DEGenUIShunt: by the position of the controller with the field of the motors shunted (ScndCtrlPos over 0), for a
+		// generator whose excitation the shunting contactors raise, as the auxiliary contact SB4 of the SM42 shorting a part of
+		// the resistor of its shunt winding (S. Bolewski, E. Kowalczyk, "Lokomotywy spalinowe serii SM42", p. 39-40); empty,
+		// the generator takes the tables of DEGenUI then. running on part of the motors has no shunting, so no table of it
+		std::array<Table, positions> shuntTables;
 		double motorCircuitRes{0.0}; // MotorCircuitRes, one motor's circuit [ohm]; 0, WindingRes times the motors
 		double windingRes{0.0}; // WindingRes, which a diesel-electric reads for nothing else
 		double excitationTime{0.0}; // GenExcitationTime, of the exciter [s]; 0, the excitation follows at once
 		// GenFieldTime, of the field of the generator itself, after the exciter [s]; 0, it follows the exciter at once
 		double fieldTime{0.0};
 		double loadRegulatorTime{0.0}; // LoadRegulatorTime, of the whole range of the rheostat [s]; 0, no regulator
+		// DEMotor: the traction motor of the balance by its magnetisation curve (seriesmotor.h), with the keys of
+		// TractionMotor:, in place of MotorParamTable; its resistance at ResistanceTemp, its windings not heating. the
+		// shares of the current its field keeps at the stages of shunting, FieldShare1 to FieldShare4 of DEMotor:, the full
+		// field first
+		SeriesMotor motor;
+		std::vector<double> fieldShares{1.0};
 	};
 	Config config;
 
@@ -117,10 +134,17 @@ class DieselGenerator
 	// a point of the definition, kept in the order of the current: of DEGenUI, or of DEGenUIEmergency
 	void AddPoint(int Position, dieselelectric::GeneratorPoint Point);
 	void AddEmergencyPoint(int Position, dieselelectric::GeneratorPoint Point);
+	void AddShuntPoint(int Position, dieselelectric::GeneratorPoint Point);
 	// whether the definition has the characteristic: then it sets the current at every position, none where it has no points
 	bool HasTables() const;
 	// whether it has the characteristic for running on part of the motors
 	bool HasEmergencyTables() const;
+	// whether it has the characteristic for the field of the motors shunted
+	bool HasShuntTables() const;
+	// whether DEMotor: defines the traction motor of the balance
+	bool HasMotor() const { return config.motor.IsDefined(); }
+	// the share of the current in the field of DEMotor: at the stage of shunting; past its last share, that one
+	double FieldShare(int Stage) const;
 	// the resistance of the circuit of one motor [ohm]
 	double MotorResistance(int const Motors) const { return config.motorCircuitRes > 0.0 ? config.motorCircuitRes : config.windingRes * Motors; }
 
@@ -135,6 +159,8 @@ class DieselGenerator
 		// the least excitation at its full speed meanwhile
 		bool towardsMinimum{false};
 		bool emergency{false}; // running on part of the motors: the tables of DEGenUIEmergency, where it has them
+		bool shunted{false}; // the field of the motors shunted: the tables of DEGenUIShunt, where it has them
+		double fieldShare{1.0}; // of the current in the field of the motor of DEMotor:, by the stage of shunting
 		bool atSetSpeed{false}; // the engine near the revolutions of the position
 		// how far the engine is under its set revolutions [rpm], by the governor of DieselTorqueModel; 0 without it
 		double speedShortfall{0.0};
@@ -166,8 +192,9 @@ class DieselGenerator
 		int position{-1};
 		double current{0.0};
 		bool emergency{false};
+		bool shunted{false};
 	};
-	State Save() const { return {excitation, field, loadRegulator, filteredPower, lastPosition, lastCurrent, lastEmergency}; }
+	State Save() const { return {excitation, field, loadRegulator, filteredPower, lastPosition, lastCurrent, lastEmergency, lastShunted}; }
 	void Restore(State const &Saved);
 
   private:
@@ -175,8 +202,9 @@ class DieselGenerator
 	// the field of the generator after the exciter, with its own time constant; the table of a new position taken at the
 	// voltage the field gave with that of the old one, so that the voltage doesn't jump with the position
 	void updateField(Inputs const &In, Table const &Points, double SpeedRatio);
-	// the table of the position, of DEGenUIEmergency running on part of the motors where it has them
-	Table const &tableOf(int Position, bool Emergency) const;
+	// the table of the position: of DEGenUIEmergency running on part of the motors, of DEGenUIShunt with the field shunted,
+	// where it has them
+	Table const &tableOf(int Position, bool Emergency, bool Shunted) const;
 	void updateLoadRegulator(Inputs const &In, Table const &Points, double Power);
 
 	double excitation{0.0};
@@ -186,6 +214,7 @@ class DieselGenerator
 	int lastPosition{-1}; // the position of the table of the last step
 	double lastCurrent{0.0}; // [A]
 	bool lastEmergency{false}; // the table of the last step one of DEGenUIEmergency
+	bool lastShunted{false}; // the table of the last step one of DEGenUIShunt
 };
 
 } // namespace physics

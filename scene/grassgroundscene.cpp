@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "scene/grassground.h"
+#include "utilities/globalsession.h"
 
 #include "rendering/renderer.h"
 #include "scene/heightmapterrain.h"
@@ -32,7 +33,11 @@ http://mozilla.org/MPL/2.0/.
 namespace scene
 {
 
-ClassicGrassGround GrassGround;
+ClassicGrassGround &GrassGround()
+{
+	static ClassicGrassGround instance;
+	return instance;
+}
 
 namespace
 {
@@ -224,10 +229,14 @@ gfx::grass_kind groundKind(std::string_view const preset, glm::vec3 const &base,
 
 std::array<gfx::grass_kind, ClassicGrassGround::kindCount> const &groundKinds()
 {
-	static std::array<gfx::grass_kind, ClassicGrassGround::kindCount> const kinds{
-	    groundKind("meadow", {0.10f, 0.16f, 0.05f}, {0.26f, 0.36f, 0.12f}, 0.25f), groundKind("dry grass", {0.26f, 0.24f, 0.12f}, {0.55f, 0.50f, 0.30f}, 0.30f),
-	    // the young cereal of farm05: short and dense as a lawn, in the pale green of the texture
-	    groundKind("lawn", {0.36f, 0.40f, 0.26f}, {0.58f, 0.62f, 0.44f}, 0.12f)};
+	static auto const kinds{[] {
+		std::array<gfx::grass_kind, ClassicGrassGround::kindCount> made{
+		    groundKind("meadow", {0.10f, 0.16f, 0.05f}, {0.26f, 0.36f, 0.12f}, 0.25f), groundKind("dry grass", {0.26f, 0.24f, 0.12f}, {0.55f, 0.50f, 0.30f}, 0.30f),
+		    // the young cereal of farm05: short and dense as a lawn, in the pale green of the texture
+		    groundKind("lawn", {0.36f, 0.40f, 0.26f}, {0.58f, 0.62f, 0.44f}, 0.12f)};
+		made.back().wintergreen = true;
+		return made;
+	}()};
 	return kinds;
 }
 

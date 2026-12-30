@@ -1,0 +1,25 @@
+{
+  "description": "6Dg on td.scn pulls three loaded wagons at 27 km/h and is told to change direction on the move, twice. Its brake pipe, emptied below the lock of the driver's valve, is unlocked by the handle in the charging position only: the AI has to hold it there till the pipe is unlocked, also the second time, with the control reservoirs still holding more than the working pressure.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_turn_back_moving.scn",
+  "vars": {
+    "velocity": "27",
+    "again": "100",
+    "consist": [
+      "node -1 0 {{vehicle}} dynamic pkp\\6dg_v1 6Dg-1244 6Dg 0 headdriver 3 0 enddynamic",
+      "node -1 0 {{vehicle}}_w1 dynamic pkp\\401z_v2 82515993043-7 401zl_2 0 nobody 3 60 gravel enddynamic",
+      "node -1 0 {{vehicle}}_w2 dynamic pkp\\401z_v2 82515942691-5 401zp_1 0 nobody 3 60 gravel enddynamic",
+      "node -1 0 {{vehicle}}_w3 dynamic pkp\\401z_v2 82515940087-8 401zp_2 0 nobody 3 60 gravel enddynamic"
+    ]
+  },
+  "track_events": {
+    "tdo_n1689": "event1 autotest_turn event2 autotest_turn"
+  },
+  "duration": 300,
+  "timeout": 600,
+  "checks": [
+    { "type": "starts_again", "after": 140, "min_speed": 10, "within": 100 },
+    { "type": "log_lacks", "pattern": "derailed" }
+  ]
+}

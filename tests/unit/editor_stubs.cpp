@@ -6,11 +6,11 @@
 #include "editor/editorTrack.hpp"
 #include "world/Track.h"
 
-locale Translations;
-
-const char *locale::lookup_c(const char *msg, bool) { return msg; }
-
-const std::string &locale::lookup_s(const std::string &msg, bool) { return msg; }
+locale &Translations()
+{
+	static locale instance;
+	return instance;
+}
 
 const char *locale::lookup_n(const char *singular, const char *plural, long long n) { return n == 1 ? singular : plural; }
 

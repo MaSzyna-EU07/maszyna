@@ -93,6 +93,14 @@ The axles add up as sound powers, the 10 lg(N_a) of (2.3.8):
 
 The load of the axles is the mean of the consist (`TotalMass / NAxles`).
 
+### The overall volume
+
+`volume` (0.14) is reckoned, not yet set by listening. It was 0.45 up to the change that lowered it, set in #584 when
+the axles of a train didn't count and the speed gave at most 1.5. Since #786 a long train gives up to 2.5 times the
+volume of a locomotive and a fast one up to 3 times, so a passenger train at 160 km/h drove the sources past their full
+volume from 200 m away. 0.14 takes 10 dB off every train, about half as loud to the ear. `audible` went down with it, so
+a train is heard from as far as before.
+
 ### The way along the rails
 
 By ear, set so that on a welded rail in the quiet a heavy or fast train is heard from about 2 km, a jointed line carrying it
@@ -107,7 +115,7 @@ much shorter:
 - Tunnels and bridges make the rail 1.3 and 1.5 times louder, as they do the vehicles.
 
 What that gives against the full sound of the rail, before the volume of the train; a train is played while it's above
-`audible` (0.003, at the `volume` of 0.45 that is -43.5 dB):
+`audible` (0.001, at the `volume` of 0.14 that is -43 dB):
 
 | along the rails | welded | jointed, rails of 25 m |
 |---|---|---|

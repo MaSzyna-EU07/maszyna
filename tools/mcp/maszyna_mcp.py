@@ -58,19 +58,8 @@ class Channel:
         for attempt in (1, 2):
             reused = self.sock is not None
             try:
-                if self.sock is None:
-                    self.sock = socket.create_connection(("127.0.0.1", self.port), self.timeout)
-                    self.pending = b""
-                self.sock.sendall(line.encode("utf-8") + b"\n")
-                reply = json.loads(self.read_line())
+                reply = self.exchange(line, words[0])
                 break
-            except TimeoutError as error:
-                # a reply that comes later would answer the next command: start that one on a new connection
-                self.close()
-                raise SimulatorError(f"the simulator didn't answer {words[0]} in {self.timeout:g} s (still loading?)") from error
-            except json.JSONDecodeError as error:
-                self.close()
-                raise SimulatorError(f"the simulator answered {words[0]} with something that isn't json") from error
             except OSError as error:
                 self.close()
                 if attempt == 2 or not reused:
@@ -81,6 +70,22 @@ class Channel:
         if "error" in reply:
             raise SimulatorError(reply["error"])
         return reply
+
+    def exchange(self, line: str, command: object) -> dict:
+        """Sends the line, on a new connection when there is none, and reads the reply; an OSError is a connection lost."""
+        try:
+            if self.sock is None:
+                self.sock = socket.create_connection(("127.0.0.1", self.port), self.timeout)
+                self.pending = b""
+            self.sock.sendall(line.encode("utf-8") + b"\n")
+            return json.loads(self.read_line())
+        except TimeoutError as error:
+            # a reply that comes later would answer the next command: start that one on a new connection
+            self.close()
+            raise SimulatorError(f"the simulator didn't answer {command} in {self.timeout:g} s (still loading?)") from error
+        except json.JSONDecodeError as error:
+            self.close()
+            raise SimulatorError(f"the simulator answered {command} with something that isn't json") from error
 
     def read_line(self) -> str:
         while b"\n" not in self.pending:

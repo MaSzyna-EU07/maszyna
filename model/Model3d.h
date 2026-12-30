@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Classes.h"
 #include "utilities/Float3d.h"
 #include "rendering/geometrybank.h"
+#include "rendering/meshlevels.h"
 #include "model/material.h"
 #include "model/skinning.h"
 #include "model/clip.h"
@@ -64,6 +65,7 @@ namespace scene {
 class shape_node;
 }
 
+class model_box;
 class TModel3d;
 struct ParsedTextModel;
 namespace eu07m {
@@ -102,12 +104,10 @@ public:
     int iChild{ 0 };
     int eType{ TP_ROTATOR }; // Ra: modele binarne dają więcej możliwości niż mesh złożony z trójkątów
     int iName{ -1 }; // numer łańcucha z nazwą submodelu, albo -1 gdy anonimowy
-public: // chwilowo
     TAnimType b_Anim{ TAnimType::at_None };
 
 	bool HasAnyVertexUserData() const;
 
-public:
     uint32_t iFlags{ 0x0200 }; // bit 9=1: submodel został utworzony a nie ustawiony na wczytany plik
                 // flagi informacyjne:
 				// bit  0: =1 faza rysowania zależy od wymiennej tekstury 0
@@ -137,11 +137,10 @@ public:
 	float transformscalestack { 1.0f }; // tolerancescale used in calculate_indices for whole matrix chain
     int iTexture { 0 }; // numer nazwy tekstury, -1 wymienna, 0 brak
     float fLight { -1.0f }; // próg jasności światła do zadziałania selfillum
-	glm::vec4
-        f4Ambient { 1.0f,1.0f,1.0f,1.0f },
-        f4Diffuse { 1.0f,1.0f,1.0f,1.0f },
-        f4Specular { 0.0f,0.0f,0.0f,1.0f },
-        f4Emision { 1.0f,1.0f,1.0f,1.0f };
+    glm::vec4 f4Ambient { 1.0f,1.0f,1.0f,1.0f };
+    glm::vec4 f4Diffuse { 1.0f,1.0f,1.0f,1.0f };
+    glm::vec4 f4Specular { 0.0f,0.0f,0.0f,1.0f };
+    glm::vec4 f4Emision { 1.0f,1.0f,1.0f,1.0f };
     glm::vec3 DiffuseOverride { -1.f };
     normalization m_normalizenormals { normalization::none }; // indicates vectors need to be normalized due to scaling etc
 	float fHotspotPower { 1.0f }; // natężenie światła punktowego (hotspotpower/100), kolor określa tylko f4Diffuse
@@ -166,10 +165,8 @@ public:
 
 	bool m_rotation_init_done = false;
 
-  public:
     TSubModel *Next { nullptr };
     TSubModel *Child { nullptr };
-public:
     material_handle m_material { null_handle }; // numer tekstury, -1 wymienna, 0 brak
     // index of the top level branch of the model this submodel belongs to. submodels sharing a branch
     // also share the texture variant picked for them, so a multi-mesh load chunk stays consistent
@@ -180,9 +177,9 @@ public:
     float3 v_RotateAxis { 0.0f, 0.0f, 0.0f };
 	float3 v_Angles { 0.0f, 0.0f, 0.0f };
 
-public: // chwilowo
     float3 v_TransVector { 0.0f, 0.0f, 0.0f };
     geometry_data m_geometry { /*this,*/ { 0, 0 }, 0, 0, 0, 0 };
+    std::vector<gfx::MeshLevel> m_levels; // the simplified levels of the mesh, from the finest (gfx.models.simplify)
     gfx::vertex_array Vertices;
 	gfx::userdata_array Userdata;
     gfx::index_array Indices;
@@ -215,7 +212,11 @@ public: // chwilowo
 	std::string m_materialname; // robocza nazwa tekstury do zapisania w pliku binarnym
 	std::string pName; // robocza nazwa
 public:
-	int SeekFaceNormal( std::vector<unsigned int> const &Masks, int const Startface, unsigned int const Mask, glm::vec3 const &Position, gfx::vertex_array const &Vertices ) const;
+	// the first vertex past the triangle of the given one which is at the same place (Next, of gfx::vertices_at_same_place()) and in a
+	// triangle of a common surface (Masks); -1 if there's none
+	static int SeekFaceNormal( std::vector<unsigned int> const &Masks, std::vector<int> const &Next, int const Vertex, unsigned int const Mask );
+	// the positions of the vertices of the submodel, in its space
+	gfx::position_array geometry_positions() const;
 	void RaAnimation(TAnimType a);
 	void RaAnimation(glm::mat4 &m, TAnimType a);
 	// the transform of the submodel from the root of the model, with the animations of the instance drawn (iInstance), in the order the
@@ -226,7 +227,6 @@ public:
     // returns true if the submodel is a smoke emitter attachment point, false otherwise
     bool is_emitter() const;
 
-public:
 	// the state of the walk drawing a model: per thread, as the vulkan renderer walks the passes of the scene on several of them at
 	// once (gfx.vulkan.parallelpasses)
 	static thread_local size_t iInstance; // identyfikator egzemplarza, który aktualnie renderuje model
@@ -240,11 +240,12 @@ public:
 	static thread_local std::string *pasText; // tekst dla wyświetlacza (!!!! do przemyślenia)
     TSubModel() = default;
 	~TSubModel();
-	std::pair<int, int> Load(cParser &Parser, /*TModel3d *Model, int Pos,*/ bool dynamic);
+	std::pair<int, int> Load(cParser &Parser, bool dynamic);
 	void ChildAdd(TSubModel *SubModel);
 	void NextAdd(TSubModel *SubModel);
 	TSubModel * NextGet() { return Next; };
 	TSubModel * ChildGet() { return Child; };
+	TSubModel const * ParentGet() const { return Parent; };
     int count_siblings();
     int count_children();
     // locates submodel mapped with replacable -4
@@ -266,6 +267,9 @@ public:
     inline float4x4 const * GetMatrix() const { return fMatrix; };
     // returns offset vector from root
     glm::vec3 offset( float const Geometrytestoffsetthreshold = 0.f ) const;
+    // adds what is seen of the submodel and of its children to the box, from root, turned and moved by the animations of the instance
+    // (iInstance). offset() gives the pivot, which may be far from it
+    void box( model_box &Box );
     inline void Hide() { iVisible = 0; };
 
     void create_geometry( std::size_t &Indexoffset, std::size_t &Vertexoffset, gfx::geometrybank_handle const &Bank );
@@ -281,11 +285,11 @@ public:
 		iAlpha = a; };
 	// returns id of texture variant to use for provided submodel of the currently rendered instance
 	static std::uint32_t VariantId(TSubModel const *Submodel);
-	void Name_Material( std::string const &Name );
+	void Name_Material( std::string_view const Name );
 	// the material of the submodel fetched, with its self-illumination; noted only, while a worker thread parses the model ahead of
 	// the load (ParseAhead()), to be fetched by the thread which takes the model over
 	void FetchMaterial( std::string const &Name );
-	void Name( std::string const &Name );
+	void Name( std::string_view const Name );
 	// Ra: funkcje do budowania terenu z E3D
 	uint32_t Flags() const { return iFlags; };
 	void UnFlagNext() { iFlags &= 0x00FFFFFF; };
@@ -322,6 +326,8 @@ public:
     void serialize_geometry( std::ostream &Output, bool const Packed, bool const Indexed, bool const UserData ) const;
     int index_size() const;
     void serialize_indices( std::ostream &Output, int const Size ) const;
+    // the simplified levels of the mesh put in the bank of the model (gfx.models.simplify). once the submodel has its parent and its geometry
+    void make_levels( gfx::geometrybank_handle const &Bank );
     // places contained geometry in provided ground node
 };
 
@@ -338,7 +344,7 @@ public:
     };
     TSubModel *Root { nullptr }; // drzewo submodeli
     uint32_t iFlags { 0 }; // Ra: czy submodele mają przezroczyste tekstury
-public: // Ra: tymczasowo
+    // Ra: publiczne tymczasowo
     gfx::geometrybank_handle m_geometrybank;
     int m_indexcount { 0 };
     int m_vertexcount { 0 }; // ilość wierzchołków
@@ -359,6 +365,7 @@ private:
     bool m_lodboundsfound { false };
     bool m_lightpoints { false }; // see HasLightPoints()
     std::uint32_t m_stateversion { 0 }; // see state_version()
+    std::uint32_t m_shapeversion { 0 }; // see ShapeVersion()
     std::vector<skinning::skin> m_skins; // of an EU07M model, the skinned submodels refer to them
     std::vector<animation::clip> m_clips; // of an EU07M model, the nodes are the submodels of the same index
     std::vector<animation::channel> m_channels; // of an EU07M model
@@ -376,6 +383,8 @@ private:
     std::vector<std::unique_ptr<float4x4>> m_editormatrices; // given by the editor to submodels which had none
     float m_swayreach { 0.f }; // see sway_reach()
     bool m_layoutonly { false }; // read without the geometry, see LoadFromBinFile()
+    bool m_lodphases { false }; // see has_lod_phases()
+    float m_largestscale { 1.f }; // see largest_scale()
 
 public:
     // the geometry of the model may be streamed (modelstreaming): set by who asks for the model before it's loaded
@@ -389,8 +398,19 @@ public:
         return m_streamed; }
     // the geometry of a streamed model loaded now and kept for good: the model is wanted by something which reads its vertices (a vehicle)
     void pin_geometry() const;
+    // a model of the catenary with phases of detail ("_LOD<n>") which got their ranges on load (assign_lod_ranges() in Model3d.cpp)
+    bool has_lod_phases() const {
+        return m_lodphases; }
     float bounding_radius() const {
         return Root ? Root->m_boundingradius : 0.f; }
+    // the largest scale an instance of the model was placed at, 1 at least. the draws of a model are shared by its instances, so its
+    // simplified levels are picked for the largest of them (gfx.models.simplify)
+    float largest_scale() const {
+        return m_largestscale; }
+    void placed_at_scale( float const Scale ) {
+        if( Scale > m_largestscale ) {
+            m_largestscale = Scale;
+            state_changed(); } }
     // how far beyond its bounds the vertex shaders can take the model, metres in the world whatever the scale of its node: the
     // sway of a tree of TreeGenX in the wind (model/TreeGenXModels.cpp). the instances are culled with bounds this much larger
     float sway_reach() const {
@@ -414,6 +434,14 @@ public:
     std::uint32_t state_version() const {
         return m_stateversion; }
     void state_changed() {
+        ++m_stateversion;
+        ++m_shapeversion; }
+    // the version of the submodels themselves: their tree, places, geometry and kinds. it stays the same as what is drawn with the
+    // model sets their state before each draw (StateSet()), so what depends on the submodels alone can be kept from frame to frame
+    std::uint32_t ShapeVersion() const {
+        return m_shapeversion; }
+    // the state of the submodels is set for a draw: their lights, animations and visibility, and nothing else of them
+    void StateSet() {
         ++m_stateversion; }
     std::vector<skinning::skin> const & skins() const {
         return m_skins; }
@@ -478,7 +506,9 @@ public:
 	// for the editor: the submodel put back among the children of Parent, after Previous, or as the first child when Previous is none
 	void LinkEditorSubmodel(TSubModel &Submodel, TSubModel &Parent, TSubModel *Previous);
     bool LoadFromFile(std::string const &FileName, bool dynamic);
-    TSubModel *AppendChildFromGeometry(const std::string &name, const std::string &parent, const gfx::vertex_array &vertices, const gfx::index_array &indices);
+	// the model from the text of a .t3d made by the code, with no file behind it; Name is what the log and NameGet() call it
+	bool LoadFromText(std::string const &Name, std::string const &Text);
+    TSubModel *AppendChildFromGeometry(std::string_view const name, const std::string &parent, const gfx::vertex_array &vertices, const gfx::index_array &indices);
 	// returns: whether the whole of the file was written
 	bool SaveToBinFile(std::string const &FileName);
 	uint32_t Flags() const { return iFlags; };

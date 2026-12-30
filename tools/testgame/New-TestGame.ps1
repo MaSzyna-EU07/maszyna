@@ -97,22 +97,32 @@ foreach ($name in $split.Keys) {
 # folders of a run's own output, and the Python of the build
 $skip = @('shaders', 'logs', 'screenshots', 'crashdumps', 'physicslog', 'python64', '.svn')
 
-# a real folder: its files copied (but the excluded ones), the subfolders named in $Copied copied whole, the ones on the
-# way to a named subfolder made the same way, those named in $Own made empty, the other subfolders junctions
-function New-SplitFolder([string] $Source, [string] $Target, [string[]] $Copied, [string[]] $Excluded, [string[]] $Own = @()) {
-    New-Item -ItemType Directory $Target | Out-Null
-    if (-not (Test-Path -LiteralPath $Source)) { return }
+# the files of the folder itself copied, but the excluded ones
+function Copy-FolderFiles([string] $Source, [string] $Target, [string[]] $Excluded) {
     foreach ($file in Get-ChildItem -LiteralPath $Source -File -Force) {
         $left = $false
         foreach ($pattern in $Excluded) { if ($file.Name -like $pattern) { $left = $true } }
         if (-not $left) { Copy-Item -LiteralPath $file.FullName $Target }
     }
+}
+
+# of the paths of subfolders those which lead through the folder of the name, from it on
+function Get-PathsWithin([string] $Name, [string[]] $Paths) {
+    $prefix = $Name + '\'
+    foreach ($path in $Paths) {
+        if ($path.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase)) { $path.Substring($prefix.Length) }
+    }
+}
+
+# a real folder: its files copied (but the excluded ones), the subfolders named in $Copied copied whole, the ones on the
+# way to a named subfolder made the same way, those named in $Own made empty, the other subfolders junctions
+function New-SplitFolder([string] $Source, [string] $Target, [string[]] $Copied, [string[]] $Excluded, [string[]] $Own = @()) {
+    New-Item -ItemType Directory $Target | Out-Null
+    if (-not (Test-Path -LiteralPath $Source)) { return }
+    Copy-FolderFiles $Source $Target $Excluded
     foreach ($folder in Get-ChildItem -LiteralPath $Source -Directory -Force) {
         $path = Join-Path $Target $folder.Name
-        $prefix = $folder.Name + '\'
-        $within = @(foreach ($copy in $Copied) {
-                if ($copy.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase)) { $copy.Substring($prefix.Length) }
-            })
+        $within = @(Get-PathsWithin $folder.Name $Copied)
         if ($Copied -contains $folder.Name) { Copy-Item -LiteralPath $folder.FullName $path -Recurse }
         elseif ($within.Count -gt 0) { New-SplitFolder $folder.FullName $path $within @() }
         elseif ($Own -contains $folder.Name) { New-Item -ItemType Directory $path | Out-Null }

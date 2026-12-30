@@ -12,10 +12,10 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "physics/vehicle.h"
 #include "physics/oerlikonest.h"
-#include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
 #include "utilities/parser.h"
+#include "utilities/utilities.h"
 #include "simulation/simulation.h"
 #include "vehicle/fieldshunting.h"
 #include <algorithm>
@@ -36,6 +36,9 @@ http://mozilla.org/MPL/2.0/.
 void physics::Vehicle::PutCommand(std::string const &NewCommand, double NewValue1, double NewValue2, const TLocation &NewLocation)
 {
 	auto const parsed{ParseVehicleCommand(NewCommand)};
+	auto const waits{CommandIn.Command == parsed.command && CommandIn.Argument == parsed.argument && CommandIn.Value1 == NewValue1 && CommandIn.Value2 == NewValue2 &&
+	                 CommandIn.Location.X == NewLocation.X && CommandIn.Location.Y == NewLocation.Y && CommandIn.Location.Z == NewLocation.Z};
+	EndReplacedLoadExchange(parsed.command);
 	CommandIn.Command = parsed.command;
 	CommandIn.Text = NewCommand;
 	CommandIn.Argument = parsed.argument;
@@ -43,6 +46,13 @@ void physics::Vehicle::PutCommand(std::string const &NewCommand, double NewValue
 	CommandIn.Value2 = NewValue2;
 	CommandIn.Location = NewLocation;
 	// czy uruchomic tu RunInternalCommand? nie wiem
+	if (false == waits && CommandIn.Command != VehicleCommand::none && CommandIn.Command != VehicleCommand::unknown)
+	{
+		// the commands are run by the movement, which a vehicle whose physics sleeps doesn't come to. it's awake for the 5 s of
+		// LastSwitchingTime, and on until the end of the exchange if that's what the command began (exchanging_load_by_command()).
+		// the command which waits already, sent again (eventall0 of a track repeats it), had its try: the vehicle sleeps on
+		switch_physics(true, wake_cause::command);
+	}
 }
 
 // *************************************************************************************************
@@ -56,6 +66,7 @@ bool physics::Vehicle::SetInternalCommand(VehicleCommand const NewCommand, doubl
 		SIC = false;
 	else
 	{
+		EndReplacedLoadExchange(NewCommand);
 		CommandIn.Command = NewCommand;
 		CommandIn.Text = VehicleCommandName(NewCommand);
 		CommandIn.Argument.clear();
@@ -132,6 +143,23 @@ bool physics::Vehicle::RunCommand(VehicleCommand const Command, double CValue1, 
 	return false;
 }
 
+namespace
+{
+
+// restarts the timer of the line contactors as the main controller moves, once the delay of its steps is over
+void restartTimerOnMainStep(physics::LineContactors &contactors, bool const delayed, bool const firstPosition, double const initialDelay, double const delay)
+{
+	if (delayed)
+	{
+		if (contactors.TimeSinceSwitch() >= initialDelay && firstPosition)
+			contactors.RestartSwitchTimer();
+	}
+	else if (contactors.TimeSinceSwitch() > delay)
+		contactors.RestartSwitchTimer();
+}
+
+} // namespace
+
 // RunCommand() for the controllers; returns whether the command is one of them
 bool physics::Vehicle::RunControllerCommand(VehicleCommand const Command, double CValue1, double CValue2, CouplingSet const Couplertype, bool &OK)
 {
@@ -142,13 +170,7 @@ bool physics::Vehicle::RunControllerCommand(VehicleCommand const Command, double
 		if (auto const requested{std::floor(CValue1)}; requested >= 0 && requested <= MainCtrlPosNo - EIMCtrlEmergencyPositions())
 		{
 			mainCtrlPos = MainCtrlPosFromCoupled(static_cast<int>(requested));
-			if (delayCtrlFlag)
-			{
-				if (lineContactors.TimeSinceSwitch() >= initialCtrlDelay && mainCtrlPos == 1)
-					lineContactors.RestartSwitchTimer();
-			}
-			else if (lineContactors.TimeSinceSwitch() > CtrlDelay)
-				lineContactors.RestartSwitchTimer();
+			restartTimerOnMainStep(lineContactors, delayCtrlFlag, mainCtrlPos == 1, initialCtrlDelay, CtrlDelay);
 		}
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
@@ -206,7 +228,10 @@ bool physics::Vehicle::RunRelaysCommand(VehicleCommand const Command, double CVa
 	}
 	else if (Command == VehicleCommand::minCurrentSwitch)
 	{
-		OK = MinCurrentSwitch(CValue1 == 1);
+		// done also where the vehicle has the setting already or has no such switch: a command left waiting would set it
+		// back in every step
+		MinCurrentSwitch(CValue1 == 1);
+		OK = true;
 	}
 	/*test komend oddzialywujacych na tabor*/
 	else
@@ -485,7 +510,7 @@ bool physics::Vehicle::RunBlowersCommand(VehicleCommand const Command, double CV
 	using enum VehicleEnd;
 	if (Command == VehicleCommand::motorBlowersFrontSwitch)
 	{
-		if (MotorBlowers[front].start_type != start_t::manual && MotorBlowers[front].start_type != start_t::manualwithautofallback)
+		if (MotorBlowers[front].start_type == start_t::manual || MotorBlowers[front].start_type == start_t::manualwithautofallback)
 		{
 			// automatic device ignores 'manual' state commands
 			MotorBlowers[front].is_enabled = CValue1 == 1;
@@ -494,7 +519,7 @@ bool physics::Vehicle::RunBlowersCommand(VehicleCommand const Command, double CV
 	}
 	else if (Command == VehicleCommand::motorBlowersFrontSwitchOff)
 	{
-		if (MotorBlowers[front].start_type != start_t::manual && MotorBlowers[front].start_type != start_t::manualwithautofallback)
+		if (MotorBlowers[front].start_type == start_t::manual || MotorBlowers[front].start_type == start_t::manualwithautofallback)
 		{
 			// automatic device ignores 'manual' state commands
 			MotorBlowers[front].is_disabled = CValue1 == 1;
@@ -503,7 +528,7 @@ bool physics::Vehicle::RunBlowersCommand(VehicleCommand const Command, double CV
 	}
 	else if (Command == VehicleCommand::motorBlowersRearSwitch)
 	{
-		if (MotorBlowers[rear].start_type != start_t::manual && MotorBlowers[rear].start_type != start_t::manualwithautofallback)
+		if (MotorBlowers[rear].start_type == start_t::manual || MotorBlowers[rear].start_type == start_t::manualwithautofallback)
 		{
 			// automatic device ignores 'manual' state commands
 			MotorBlowers[rear].is_enabled = CValue1 == 1;
@@ -512,7 +537,7 @@ bool physics::Vehicle::RunBlowersCommand(VehicleCommand const Command, double CV
 	}
 	else if (Command == VehicleCommand::motorBlowersRearSwitchOff)
 	{
-		if (MotorBlowers[rear].start_type != start_t::manual && MotorBlowers[rear].start_type != start_t::manualwithautofallback)
+		if (MotorBlowers[rear].start_type == start_t::manual || MotorBlowers[rear].start_type == start_t::manualwithautofallback)
 		{
 			// automatic device ignores 'manual' state commands
 			MotorBlowers[rear].is_disabled = CValue1 == 1;
@@ -603,6 +628,21 @@ bool physics::Vehicle::RunPowerCommand(VehicleCommand const Command, double CVal
 	{
 		GensetSwitch(CValue1 > 0.5, range_t::local);
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
+	}
+	else if (Command == lineCurrentLimit)
+	{
+		SetLineCurrentLimit(CValue1);
+		if (CValue2 == 0.0)
+		{
+			// from a scenery, which has no direction to give: to both ends, through the control cables alone. the couplings of
+			// the command aren't set then, and none of them would let it through any coupler
+			SendCtrlToNext(Command, CValue1, 1.0, Coupling::control);
+			OK = SendCtrlToNext(Command, CValue1, -1.0, Coupling::control);
+		}
+		else
+		{
+			OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
+		}
 	}
 	else if (Command == gensetFuel)
 	{
@@ -730,10 +770,57 @@ void RunDamageCommand(physics::Vehicle &Vehicle, double const CValue1, double co
 
 } // namespace
 
+// the load can't be exchanged for now: the time of a step counts anew
+void physics::Vehicle::HoldLoadExchange()
+{
+	LastLoadChangeTime = 0.0;
+	if (Vel >= 0.1)
+	{
+		// left before the end: the exchange under way stops. a standing vehicle may be exchanging passengers
+		// (TDynamicObject::update_exchange()) with the command still waiting. one which has just ended (4) stays until
+		// TDynamicObject::LoadUpdate() takes it up with the model of the load
+		loadStatus &= 4;
+	}
+}
+
+namespace
+{
+
+bool is_load_command(VehicleCommand const Command)
+{
+	return Command == VehicleCommand::load || Command == VehicleCommand::unload;
+}
+
+} // namespace
+
+// whether a command of the load is being carried out. one only waiting (away from its place, or for a load the vehicle doesn't take)
+// may wait for good, so it doesn't count
+bool physics::Vehicle::exchanging_load_by_command() const
+{
+	return is_load_command(CommandIn.Command) && (loadStatus & (1 | 2)) != 0;
+}
+
+// whether the next step of the physics can change the load. a command waiting counts before it begins: the step which begins it sets the
+// kind of the load, and the vehicle takes its new model right after that step (TDynamicObject::LoadUpdate())
+bool physics::Vehicle::may_change_load() const
+{
+	return loadStatus != 0 || is_load_command(CommandIn.Command);
+}
+
+// a command other than one of the load takes the place of the one waiting: the exchange it ran won't be ended by it, so it stops here.
+// an exchange of passengers sets its state anew at each step
+void physics::Vehicle::EndReplacedLoadExchange(VehicleCommand const NewCommand)
+{
+	if (is_load_command(CommandIn.Command) && false == is_load_command(NewCommand))
+	{
+		loadStatus &= 4;
+	}
+}
+
 // RunCommand() for the load and the damage; returns whether the command is one of them
 // naladunek/rozladunek
-// TODO: have these commands leverage load exchange system instead
-// TODO: CValue1 defines amount to load/unload
+// GE#639: have these commands leverage load exchange system instead
+// GE#639: CValue1 defines amount to load/unload
 bool physics::Vehicle::RunLoadCommand(VehicleCommand const Command, double CValue1, double CValue2, std::string_view const Argument, bool &OK)
 {
 	if (Command == VehicleCommand::load)
@@ -754,7 +841,7 @@ bool physics::Vehicle::RunLoadCommand(VehicleCommand const Command, double CValu
 		else
 		{
 			// no loading can be done if conditions aren't met
-			LastLoadChangeTime = 0.0;
+			HoldLoadExchange();
 		}
 	}
 	else if (Command == VehicleCommand::unload)
@@ -770,7 +857,7 @@ bool physics::Vehicle::RunLoadCommand(VehicleCommand const Command, double CValu
 		else
 		{
 			// no loading can be done if conditions aren't met
-			LastLoadChangeTime = 0.0;
+			HoldLoadExchange();
 		}
 	}
 	else if (Command == VehicleCommand::setDamage)
@@ -813,4 +900,11 @@ bool physics::Vehicle::RunInternalCommand()
 	else
 		OK = false;
 	return OK;
+}
+
+// tries the command waiting in the vehicle, for its driver; returns whether one is left which the driver is to read and clear. a load
+// being exchanged is no such command: the movement runs it on until it's done, or until the vehicle leaves and the exchange stops
+bool physics::Vehicle::command_left_for_driver()
+{
+	return CommandIn.Command != VehicleCommand::none && false == RunInternalCommand() && false == exchanging_load_by_command();
 }

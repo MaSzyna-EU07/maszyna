@@ -158,6 +158,17 @@ enum class icon
 	save_version,
 	// File / Repository: the files of the scenery committed to git or svn
 	repository,
+	// View / Context card on right click
+	context_card,
+	// the track design: the geometry of the tracks checked against the norms, the assumptions of the project
+	norms,
+	project_setup,
+	// the maps: the field of work, its pages
+	work_geotools,
+	map_layers,
+	map_insert,
+	field_photos,
+	green_strips,
 	count
 };
 

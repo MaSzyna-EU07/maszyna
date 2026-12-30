@@ -22,7 +22,11 @@ namespace track_blend {
 
 namespace {
 
-blending const *current { nullptr };
+blending const *&current() {
+
+    static blending const *weighed_now { nullptr };
+    return weighed_now;
+}
 
 int end_count( TTrack const &Track ) {
 
@@ -223,20 +227,37 @@ blending setup( TTrack const &Track, kind const Kind ) {
     return result;
 }
 
-weighing::weighing( blending const *Blending ) :
-    m_previous { current } {
+joined_ballast ballast_at( TTrack const &Track, int const End ) {
 
-    current = ( Blending != nullptr && Blending->any() ? Blending : nullptr );
+    if( End >= end_count( Track ) || material_of( Track, kind::ballast, End ) == null_handle ) {
+        return {};
+    }
+    auto *const other { neighbour( Track, End ) };
+    glm::dvec3 point;
+    if( glm::dvec3 inward; other == nullptr || other == &Track || false == end_frame( Track, End, point, inward ) ) {
+        return {};
+    }
+    auto const otherend { end_toward( *other, &Track, point ) };
+    if( otherend < 0 || material_of( *other, kind::ballast, otherend ) == null_handle ) {
+        return {};
+    }
+    return { other, otherend };
+}
+
+weighing::weighing( blending const *Blending ) :
+    m_previous { current() } {
+
+    current() = ( Blending != nullptr && Blending->any() ? Blending : nullptr );
 }
 
 weighing::~weighing() {
 
-    current = m_previous;
+    current() = m_previous;
 }
 
 blending const *weighed() {
 
-    return current;
+    return current();
 }
 
 } // namespace track_blend

@@ -28,6 +28,9 @@ rail_layout const *designed_layout( TTrack &Track );
 // crossings, then the layout of each track its rails are carved against, its own among them); false when nothing is left. what's
 // worked out is kept as the planning keeps it, the rails come out the same whenever it's worked out
 bool PlanAheadStep( TTrack &Track );
+// a piece of what the rails of the track go by at the crossings (rail_checks(), the blades), worked out ahead: the shape of a blade, the
+// crossings of a track; false when nothing is left. what's worked out is kept, the same whenever it's worked out
+bool FindCrossingsStep( TTrack const &Track );
 // how many parts carving left with nothing of the head somewhere along them, since the start
 int carve_faults();
 // how far a wing rail reaches past the crossing point of the rails
@@ -35,9 +38,9 @@ double wing_reach( double const Slope );
 double check_length( double const Slope );
 // how far from the tip the nose of a movable frog bends over to the wing rail
 double movable_nose_length( double const Slope );
-// the rails of the track are cut where they cross other rails: plain tracks, and switches whose frog is made from the rails
+// the rails of the track are cut where they cross other rails: plain tracks and switches; none with frogs no in eu07.ini
 bool cut_rails( TTrack const &Track );
-// the blades of the switch are shaped from the tip to the heel: with the rails cut, or alone where only the blades are on, but for the
+// the blades of the switch are shaped from the tip to the heel: with the rails cut, or alone at a switch with the key frogs, but for the
 // switches of a double slip, whose blades end short of crossings found only with the rails cut
 bool shaped_blades( TTrack const &Track );
 int blade_steps( TTrack const &Track, int const Path );
@@ -78,7 +81,7 @@ double knuckle_bend( double const Into );
 bool replaced_check( std::vector<check_rail> const &Checks, double const Wingend, double const Direction, double &Far );
 bool replaced_by_wing( check_rail const &Check, knots::line const &Wingends );
 gauge_line const &rail_line( TTrack const &Track, int const Path, int const Side, bool const Blades );
-check_rail_set const &rail_checks( TTrack &Track );
+check_rail_set const &rail_checks( TTrack const &Track );
 glm::dvec3 rail_point( TTrack const &Track, int const Path, int const Side, double const Distance, double const Lateral );
 void rail_offset( TTrack const &Track, int const Path, int const Side, glm::dvec3 const &Point, double &Distance, double &Lateral );
 

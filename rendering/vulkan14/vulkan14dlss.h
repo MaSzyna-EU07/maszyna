@@ -45,6 +45,7 @@ class dlss
 		image *depth{nullptr}; // reverse z
 		image *motion{nullptr}; // the velocities to the last frame, in parts of the image (uv), without the offset of the frame
 		image *exposure{nullptr}; // 1x1, the exposure the tonemapping applies; null: dlss works it out itself
+		image *reactive{nullptr}; // 0..1, how little of the history a pixel is to take (gfx.upscaler.reactivemask); null: none
 		image *output{nullptr}; // the size of the window
 		// the offset of the projection of the frame in pixels of the colour, along its columns and rows
 		glm::vec2 jitter{0.f};

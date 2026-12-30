@@ -25,7 +25,7 @@ class TTrack;
 class TDynamicObject;
 class path_table;
 
-// the fouling zones of the switches, for the flank contacts of vehicle_table::update_flank_contacts() (vehicle/flankcontact.h):
+// the fouling zones of the switches, for the flank contacts of vehicle_contacts::update_flank() (vehicle/flankcontact.h):
 // for each switch of the rail tracks, the tracks along each of its ways from its points on, up to its fouling point (where the
 // axes of the two ways are 3.50 m apart, world/Fouling.h) and a vehicle length past it, over both ways of the switches of a
 // ladder beyond it (flank::ZoneReach()). made once, from the scenery, the first time the contacts are looked for, and again
@@ -71,7 +71,9 @@ public:
 		bool seen{false}; // in the contact in this update
 	};
 	// by the pair, the vehicles in the order of the table
-	std::map<std::pair<TDynamicObject const *, TDynamicObject const *>, contact> contacts;
+	using contact_map = std::map<std::pair<TDynamicObject const *, TDynamicObject const *>, contact>;
+	contact_map &contacts() { return m_contacts; }
+	contact_map const &contacts() const { return m_contacts; }
 
 private:
 	struct ways
@@ -83,6 +85,7 @@ private:
 	};
 	std::unordered_map<TTrack const *, std::vector<zone>> m_bytrack;
 	std::unordered_map<TTrack const *, ways> m_switches;
+	contact_map m_contacts;
 	std::size_t m_trackcount{0};
 	bool m_built{false};
 };

@@ -22,14 +22,24 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/geometrybank.h"
 #include "rendering/light.h"
 #include "rendering/lightarray.h"
-#include "rendering/common/wiperrubber.h"
-#include "rendering/common/glassinsects.h"
+#include "rendering/common/arcinglines.h"
+#include "rendering/common/cursorpoint.h"
+#include "rendering/common/glassweather.h"
+#include "rendering/common/lightblock.h"
+#include "rendering/common/modeltextures.h"
+#include "rendering/common/overlaylines.h"
+#include "rendering/common/sceneblock.h"
+#include "rendering/common/suncascades.h"
+#include "utilities/functionref.h"
+#include "utilities/globalgraphics.h"
 #include "rendering/common/scenewalk.h"
 #include "rendering/common/locallights.h"
 #include "rendering/common/skylight.h"
 #include "rendering/common/weatherstate.h"
+#include "rendering/common/precipitationtexture.h"
 #include "rendering/common/shadowfit.h"
 #include "rendering/common/gpuparticles.h"
+#include "rendering/common/settledsize.h"
 #include "rendering/common/temporalaa.h"
 #include "rendering/common/freecameramotion.h"
 #include "rendering/common/screenreflections.h"
@@ -47,10 +57,16 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <chrono>
 #include <cstddef>
+#include <exception>
 #include <functional>
+#include <mutex>
+#include <span>
 #include <string_view>
 
 class world_environment;
+class cSun;
+class cMoon;
+class CSkyDome;
 struct texture_source;
 struct VkExtent2D;
 struct VkRenderingInfo;
@@ -60,9 +76,11 @@ namespace vk14
 struct scene_program;
 struct target_formats;
 class image;
+struct viewport_targets;
 class compute_kernel;
 struct draw_constants;
 enum class blend_mode;
+enum class pass_set_kind;
 class instance_cull;
 struct image_use;
 struct ray_draw;
@@ -84,13 +102,14 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 
 	// lifecycle
 	bool Init(GLFWwindow *Window) override;
-	bool AddViewport(global_settings::extraviewport_config const &conf) override;
+	bool AddViewport(extraviewport_config const &conf) override;
 	bool AddTextureWindow(GLFWwindow *Window, ITexture const *Texture, glm::vec2 const &Offset, glm::vec2 const &Scale) override;
 	void RemoveTextureWindow(GLFWwindow const *Window) override;
 	void Shutdown() override;
 	bool Render() override;
 	std::pair<std::size_t, std::size_t> Prewarm_Shaders(double const Milliseconds) override;
 	void SwapBuffers() override;
+	std::unique_ptr<gfx::loading_canvas> Lend_Window() override; // vulkan14loading.cpp
 	float Framerate() override;
 	// geometry
 	gfx::geometrybank_handle Create_Bank() override;
@@ -166,6 +185,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	glm::mat4 Camera_View_Matrix() const override;
 	glm::mat4 Camera_Projection_Matrix() const override;
 	glm::dvec3 Camera_Position() const override;
+	void Highlight(gfx::highlight const &Highlight) override { m_marked = Highlight; }
 	// maintenance
 	void Update(double const Deltatime) override;
 	// reflex (gfx.reflex): the sleep of the driver before the simulation of the frame
@@ -208,7 +228,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 		bool main{false};
 		bool shadow{false}; // its view is taken into the sun shadows
 		std::size_t window{0}; // the swapchain it goes to (vulkan14_renderer::context::windows)
-		enum vp_type
+		enum class vp_type
 		{
 			normal,
 			custom,
@@ -216,15 +236,15 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 			vr_left,
 			vr_right
 		};
-		vp_type proj_type{normal};
+		vp_type proj_type{vp_type::normal};
 		viewport_proj_config projection{};
 		bool eye() const
 		{
-			return (proj_type == vr_left) || (proj_type == vr_right);
+			return (proj_type == vp_type::vr_left) || (proj_type == vp_type::vr_right);
 		}
 		vr_interface::eye_e vrEye() const
 		{
-			return proj_type == vr_right ? vr_interface::eye_right : vr_interface::eye_left;
+			return proj_type == vp_type::vr_right ? vr_interface::eye_right : vr_interface::eye_left;
 		}
 		// the window of a viewport which has none (the right eye)
 		static constexpr std::size_t noWindow{static_cast<std::size_t>(-1)};
@@ -262,6 +282,11 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 
 	// the draws of the shared walk of the scene, recorded
 	void walk_material(material_handle const Material, TSubModel const *Submodel = nullptr, lighting_data const *Lighting = nullptr) override;
+	// its parts: the failure indicator, the programs of the probe of the cab and of the depth prepass
+	void walkInvalidMaterial(material_handle const Material);
+	bool alphaTextureReady(texture_handle const Texture);
+	void walkProbeMaterial(opengl_material::texture_set const &materialtextures, int const prepassclass);
+	void walkDepthMaterial(material_handle const Material, opengl_material::texture_set const &materialtextures);
 	void walk_shadow_material(material_handle const Material) override;
 	// none for a texture made from a file of which every texel passes the alpha test (vk14::vulkan14_texture::passes_alpha_test()):
 	// the program without the test draws the same depth, without reading the texture and with the early depth test
@@ -311,6 +336,8 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	// the walks of the groups of a culling split among the helpers (vulkan14walkers.cpp, the stage M3, gfx.vulkan.parallelmodels)
 	bool walk_groups_parallel(std::size_t const Groups) override;
 	void walk_groups_run(std::size_t const Tasks, std::function<void(gfx::scene_walk &Helper, std::size_t const Task)> const &Work) override;
+	// the Work of a task by its helper; what it threw, if it did, goes to Failure, guarded by Mutex
+	void runHelper(std::size_t Task, function_ref<void(gfx::scene_walk &Helper, std::size_t Task)> Work, std::mutex &Mutex, std::exception_ptr &Failure);
 	// the chunk with its data on the gpu (vk14::vulkan14_geometrybank::source()), its bank marked as used
 	bool chunk_of(gfx::geometry_handle const &Geometry, vk14::chunk_source &Chunk);
 	bool walk_blending_enabled() const override;
@@ -332,7 +359,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	// the draws until they're dropped (nullptr)
 	void use_cull_pass_sets(vk14::instance_cull *Cull);
 	// writes the pass sets (Cull null) or those of the culling
-	void write_pass_sets(vk14::instance_cull *Cull);
+	void write_pass_sets(vk14::instance_cull const *Cull);
 	// draws of the instances made, and the calls which made them
 	struct indirect_counts
 	{
@@ -358,9 +385,9 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	void record_indirect_draws(vk14::instance_cull &Cull, bool const Cascade);
 	// the recorded draws with the commands of the set: their colour with the programs of their materials, their depth with the
 	// programs of the depth prepass, the shadows with the programs of the shadows
-	indirect_counts draw_indirect_colour(vk14::instance_cull &Cull, command_set const Set);
-	indirect_counts draw_indirect_depth(vk14::instance_cull &Cull, command_set const Set);
-	indirect_counts draw_indirect_shadow(vk14::instance_cull &Cull, command_set const Set);
+	indirect_counts draw_indirect_colour(vk14::instance_cull const &Cull, command_set const Set);
+	indirect_counts draw_indirect_depth(vk14::instance_cull const &Cull, command_set const Set);
+	indirect_counts draw_indirect_shadow(vk14::instance_cull const &Cull, command_set const Set);
 	// Count recorded draws from First with the program (a multi draw with more than one) and the state of the draws
 	bool draw_indirect(vk14::instance_cull const &Cull, command_set const Set, std::size_t const First, std::uint32_t const Count, vk14::scene_program &Program, vk14::blend_mode const Blend);
 	// the variant of a program for the multi draws, nullptr when there's none
@@ -397,25 +424,11 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	vk14::instance_cull *m_indirectcull{nullptr}; // the culling the recorded draws were made for
 	command_set m_indirectcolourset{command_set::first}; // the commands the colour pass draws the pending instances with
 	// the cascades of the sun shadows fitted to the depth of the main view (gfx.shadow.sdsm): the cascades of the frame fitted to the
-	// latest measurement (opengl46_renderer::Shadow_Fit()), the measurement of the depth of the finished view, the state for the panel,
-	// the area of the cascade being set up and the sizes setup_pass() found for it
+	// latest measurement (opengl46_renderer::Shadow_Fit()), the measurement of the depth of the finished view
 	bool shadow_fit(viewport_config const &Viewport, std::array<float, gl::MAX_CASCADES + 1> &Splits, gfx::shadow_fit::areas &Areas);
 	char const *shadow_fit_unavailable(viewport_config const &Viewport) const;
 	void measure_shadow_fit(std::size_t const Viewport);
-	gfx::shadow_fit::fit_state m_shadowfitstate;
-	std::array<glm::vec3, 8> const *m_shadowfitarea{nullptr};
-	float m_shadowslicesize{0.f};
-	float m_shadowdrawnsize{0.f};
-	// the corners of the slice of the view of the last shadow pass (setup_pass(), around m_shadowslicecamera in world axes), and
-	// the frames the maps of the cascades were drawn in, none for a map which holds nothing to keep (gfx::shadow_fit::keep_cascade())
-	std::vector<glm::vec4> m_shadowslice;
-	glm::dvec3 m_shadowslicecamera{0.0};
-	// the corners of the view up to the far end of the cascade of the last shadow pass (around m_shadowslicecamera), and how far out
-	// of their outline the sides its casters are left out by lie (gfx::shadow_fit::caster_sides())
-	std::vector<glm::vec4> m_shadowreceivers;
-	float m_shadowsidemargin{0.f};
-	std::array<std::optional<unsigned int>, 3> m_shadowcascadeframes;
-	std::array<glm::dvec3, 3> shadowCascadeCameras{}; // the view the far cascades were drawn for last (keep_cascade())
+	gfx::SunCascades sunCascades;
 
 	// the passes of the sky and the weather of this frame go to the compute queue (the async compute, M6, gfx.vulkan.asynccompute): the
 	// frame is split before the first pass which reads what they make
@@ -443,17 +456,29 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	void join_walks();
 	// the state of the frame a walker takes from the main renderer, before it walks a pass; and a helper from the walk it works for
 	void take_state(vulkan14_renderer const &Main);
+	// the records of a walker of what it didn't draw for a while let go of; the frame that was done in last
+	void expireWalkerRecords();
+	unsigned int recordsExpired{0};
 	void take_helper_state(vulkan14_renderer const &Walk);
 	// a walker of a pass or a helper of the walk of groups takes the state of the thread of the main renderer that was copied to it
 	void adopt_fork_state() const;
-	void walk_forked(std::function<void(vulkan14_renderer &)> const &Job, vk14::command_stream &Stream);
+	void walk_forked(function_ref<void(vulkan14_renderer &)> Job, vk14::command_stream &Stream);
 	// the helpers of the walks of this renderer (M3)
 	std::vector<std::unique_ptr<vulkan14_renderer>> m_helpers;
 	// for the panel: the groups the helpers walked in the last frame; the groups of the walk under way
 	std::size_t m_helpedgroups{0};
 	std::size_t m_helpgroups{0};
 	// the passes the walkers walk, as the main renderer walked them (render_shadows(), render_lamp_shadow(), render_headlight_shadow())
-	void walk_cascade(std::size_t const Index);
+	// what of a cascade a walk draws: all of it, or all but the vehicles given to the map which keeps it, or these over the copy of that
+	enum class cascadePart
+	{
+		whole,
+		scenery,
+		vehicles
+	};
+	void walk_cascade(std::size_t const Index, cascadePart const Part, std::vector<TDynamicObject *> const &Vehicles);
+	void startCascade(std::size_t const Index, cascadePart const Part, std::vector<TDynamicObject *> Vehicles);
+	void drawCascadeVehicles(std::size_t const Index);
 	void walk_lamp(bool const Vehicles, std::vector<TDynamicObject *> const &Dynamics, TDynamicObject const *Cab, TAnimModel const *Owner, vk14::instance_cull *Cull, float const Near);
 	void walk_headlight(TDynamicObject const *Owner, TDynamicObject const *Cab, vk14::instance_cull *Cull);
 	// the walk lock taken by the main thread for the frame (walk_sync::open()) and the walkers given passes in it
@@ -485,8 +510,32 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 
 	// the scene (vulkan14scene.cpp)
 	bool init_scene(std::string &Reason);
+	// its steps. returns: false with the Reason when the renderer can't go on without what one of them makes
+	static bool makePassLayout(context &ctx, std::string &Reason);
+	static bool makeMaterialLayout(context &ctx, std::string &Reason);
+	static bool makeSceneLayout(context &ctx, std::string &Reason);
+	static bool makePostLayout(context &ctx, std::string &Reason);
+	static bool makeClusterLayout(context &ctx, std::string &Reason);
+	static bool makeDrawRings(context &ctx, std::string &Reason);
+	static bool makeWhite(context &ctx, std::string &Reason);
+	static bool makeSunShadowMaps(context &ctx, std::string &Reason);
+	static bool makeEnvironmentMaps(context &ctx, std::string &Reason);
+	static bool makePickImages(context &ctx, std::string &Reason);
+	static bool makeStandins(context &ctx, std::string &Reason);
+	static void chooseFormats(context &ctx);
+	static bool makeClusterBuffers(context &ctx, std::string &Reason);
+	static bool makeOcclusionQueries(context &ctx, std::string &Reason);
+	static void makePostFragments(context &ctx, bool const Headset);
+	static bool makePrograms(context &ctx, bool const Headset, std::string &Reason);
+	static bool initSkyMaps(context &ctx, std::string &Reason);
+	struct scene_callbacks;
+	void initParticles();
+	bool initWindscreenWater(std::string &Reason);
+	static void startThreads(context &ctx);
 	// what the renderer prepares for the frames once it's there: the viewport of the main window, the common textures and geometry
 	void init_frame_data();
+	// the swapchain of the main window. returns: whether it is there, with the reason if it isn't
+	bool startMainWindow(GLFWwindow *Window, std::uint32_t const Framesinflight, std::string &Reason);
 	// the vr headset (vulkan14vr.cpp): the backend with what the renderer gives up for it (startVr()), the eyes as the viewports,
 	// the area of an eye the headset doesn't show drawn over first, and the images of the eyes copied to those of the headset at the
 	// end of the frame
@@ -511,6 +560,13 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	// a walk of the region (Render() or Render_Alpha()) whose draws may wait for their pipelines and textures (the stage M5)
 	void walk_region(scene::basic_region *Region, bool const Alpha);
 	void setup_pass(viewport_config &Viewport, renderpass_config &Config, rendermode const Mode, float const Znear = 0.f, float const Zfar = 1.f, bool const Ignoredebug = false);
+	// its parts: the camera and the projection of the kinds of passes
+	static float passRange(rendermode const Mode, float const Viewrange);
+	struct pass_view;
+	void setupColourView(viewport_config &Viewport, renderpass_config &Config, pass_view &View, float const Znear, float const Zfar, bool const Ignoredebug) const;
+	void setupShadowView(renderpass_config &Config, pass_view &View, float const Znear, float const Zfar);
+	void setupPickView(viewport_config const &Viewport, renderpass_config &Config, pass_view &View, rendermode const Mode) const;
+	void setupReflectionView(renderpass_config &Config, pass_view &View) const;
 	void setup_matrices();
 	// the colour of a viewport, with the passes it needs first: the sun shadows, the environment map, the light clusters
 	void render_viewport(std::size_t const Viewport);
@@ -529,6 +585,9 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	void build_ray_scene(vk14::command_stream &Commands, std::uint64_t const Value);
 	void drop_ray_scene();
 	void gather_ray_draw(gfx::geometry_handle const &Geometry);
+	// the textures of the material of the draw put in Ray, and the id of one of them in the image table
+	void setRayTextures(vk14::ray_draw &Ray);
+	std::uint64_t rayImage(texture_handle const Texture);
 	std::vector<std::unique_ptr<vk14::command_stream>> m_rtbuildstreams; // one for each of the frames in flight
 	vk14::command_stream *m_rtbuild{nullptr};
 	std::uint64_t m_rtbuildvalue{0};
@@ -538,9 +597,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	bool m_rtgather{false};
 	bool m_raytracingon{true}; // switched off in the debug window
 	bool m_rtfoliage{true}; // the alpha tested geometry in the traced reflections, switched off in the debug window
-	// the wind of the trees of TreeGenX (gl::scene_ubs::tree_wind) of the last frame of the main view, for the velocities of the sway
-	glm::vec4 m_treewindlast{0.f};
-	glm::vec4 windGustLast{-1.f};
+	gfx::WindHistory windHistory;
 	std::array<vk14::scene_program const *, 2> m_rtterrain{nullptr, nullptr}; // the programs of the heightmap terrain, the draws of it noted as such
 	double m_rtwalkms{0.0}; // the processor time of the walk and of the build of the ray tracing, averaged
 	double m_rtbuildms{0.0};
@@ -553,12 +610,34 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	void want_hover_pick(double Deltatime);
 	// the sky dome and the sun and the moon
 	void render_environment(world_environment const *Environment);
+	void bindDrawState();
+	void drawSkydome(CSkyDome const &skydome, vk14::scene_program &Program);
+	void drawBody(std::array<glm::vec4, 3> const &Body);
 	void render_particles();
 	void render_precipitation();
+	// its parts on the cpu: the texture for the weather, the cone turned by the wind and the motion of the camera, its draw
+	void fetchPrecipitationTexture();
+	void drawPrecipitation();
 	void render_editor_overlay();
+	void renderCatenaryArcing();
+	// a group of its lines, in the colour of model_ubs.param[0]
+	void drawArcingLines(std::span<gfx::basic_vertex const> vertices);
 	// the post-processing of a viewport: the motion blur, the tonemapping, the chromatic aberration
 	void render_post(std::size_t const Viewport, bool const Motionblur);
+	// its passes, the first three return the image with the result: the upscaler in use (dlss, metalfx or fsr), the temporal
+	// anti-aliasing, the motion blur of Source, the tonemapping of Hdr to the output (Bloom: null without it)
+	vk14::image *renderUpscaled(std::size_t const Viewport);
+	vk14::image *blendTemporal(std::size_t const Viewport);
+	vk14::image *blurMotion(std::size_t const Viewport, vk14::image &Source, bool const Motionblur);
+	void tonemapViewport(std::size_t const Viewport, vk14::image *Hdr, vk14::image *Bloom);
 	void render_dlss(std::size_t const Viewport);
+	// the reactive mask of dlss and fsr (gfx.upscaler.reactivemask): the copies of the colour it's made of, the mask, and its image in
+	// this frame, or null
+	void keepReactiveColour(std::size_t index, std::size_t number);
+	void renderReactiveMask(std::size_t index);
+	vk14::image *reactiveMaskOf(std::size_t index) const;
+	bool reactiveMask{false}; // the view under way has one
+	std::size_t reactiveColours{0}; // the copies made of it so far
 	// the velocities and the exposure dlss, metalfx and fsr take; the exposure image, or null where it isn't made
 	vk14::image *renderUpscalerInputs(std::size_t const index, bool const exposure);
 	// the pass of an upscaler begun: its inputs read and its output written, whichever stages the upscaler uses
@@ -594,8 +673,6 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 #endif
 	// the light buffer of the pass: the sun, the ambient light, the fog, the headlights, the lamps (the clustered lights)
 	void update_lights(light_array &Lights, bool const Headlights = true, bool const Clustered = false);
-	void write_local_light(gl::light_element &Light, gfx::local_lights::light const &Source, glm::dvec3 const &Camera, glm::mat4 const &View) const;
-	void headlight_projector(light_array::light_record const &Light, glm::dvec3 &Position, glm::mat3 &Rotation, glm::mat4 &Projection, float &Near, float &Fieldofview) const;
 	// the light buffer and its header written for the draws which follow
 	void upload_light_header();
 	void upload_scene_block();
@@ -712,15 +789,15 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	// the draws: the pipeline of the program for the state of the walk, made when it's first needed
 	void draw_chunk(gfx::geometry_handle const &Geometry, bool const Newblock);
 	// a pass of the scene recorded with the walk: its targets, its size, its pass set (vk14::scene_state::pass_sets)
-	void start_draws(vk14::target_formats const &Targets, int const Width, int const Height, int const Set, bool const Shadows);
+	void start_draws(vk14::target_formats const &Targets, int const Width, int const Height, vk14::pass_set_kind const Set, bool const Shadows);
 	void end_draws();
 	// the rendering of the colour of a viewport, begun with the images cleared or again where it was
-	void begin_colour_rendering(std::size_t const Viewport, bool const Clear);
+	void begin_colour_rendering(std::size_t Index, bool Clear, bool Resolvedepth);
 	void resolve_colour(std::size_t const Viewport);
 	void push_constants(void const *Constants);
 	// a pipeline of the post-processing (a VkPipeline), nullptr when the shader isn't there. Encode: the colour is encoded by the
-	// shader (OUTPUT_GAMMA), -1: as gfx.shadergamma says
-	void *post_pipeline(char const *Fragment, int const Format, int const Encode = -1);
+	// shader (OUTPUT_GAMMA), -1: as gfx.shadergamma says. Blend: with what is in the image, none by default
+	void *post_pipeline(char const *Fragment, int const Format, int const Encode = -1, vk14::blend_mode const Blend = {});
 	// the screenshot copied with a frame the gpu is done with, saved
 	void update_screenshot();
 	void bind_pass_set();
@@ -756,18 +833,18 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	// viewport takes it, the occlusion worked out from the depth of the scene drawn before the colour (outside a rendering; false: it
 	// couldn't be), and the block of the scene set up for the colour pass to read it
 	bool ao_lighting_wanted(viewport_config const &Viewport) const;
+	void dispatchOcclusion(vk14::viewport_targets const &Targets, vk14::image &Depth);
 	bool compute_ao_lighting(std::size_t const Viewport);
 	void setup_ao_lighting();
 	bool m_aolighting{false};
 	// the probe of the occupied cab (vulkan14cabprobe.cpp, the stage A4; opengl46_renderer::Render_cab_probe()): the resources, the
-	// occupied vehicle whose cab is drawn (nullptr: none), the drawing of the probe when it needs it in this frame
+	// drawing of the probe when it needs it in this frame
 	bool init_cab_probe(std::string &Reason);
 	void destroy_cab_probe();
 	// the skinning of the skinned parts of EU07M models in a compute shader (vulkan14skinning.cpp): the kernel and the bind poses with
 	// their weights on the gpu, made the first time a part is skinned
 	std::shared_ptr<vk14::skin_state> m_skinning;
 	void destroy_skinning();
-	TDynamicObject *cab_probe_vehicle() const;
 	void render_cab_probe();
 	// the particles of the gpu: what the colour pass under way draws them with, and the depth of the scene drawn so far copied for
 	// the soft particles (false: they aren't soft)
@@ -776,6 +853,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	bool m_particlesoft{false};
 	// the grass of the heightmap terrain seen from the main view, over the opaque scene (opengl46_renderer::Render_grass())
 	void render_grass(glm::mat4 const &Future);
+	vk14::scene_program *grassProgram();
 	// the snow lying around the camera (vulkan14snow.cpp; opengl46_snow): the kernels of its drifts (without them the snow lies
 	// evenly), the rows of the drifts worked out in the frame from the maps of the occlusion of the sky (outside a rendering), and the
 	// surface of the drifts seen from the main view, over the opaque scene (opengl46_renderer::Render_snow())
@@ -792,6 +870,9 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	void renderInsectPlaces(glm::mat4 const &future);
 	// the swarms of moths at the lit lamps (gfx::moths), worked out by moths.vert, the pictures of the atlas of the butterflies
 	void renderMoths(glm::mat4 const &future);
+	// the shells of the fireworks in the air (simulation::FireworksShow), among the translucent parts
+	void renderFireworks();
+	vk14::scene_program *fireworksProgram();
 	// a program of the insects or the moths, made the first time; nullptr when it can't be
 	vk14::scene_program *insectProgram(std::shared_ptr<vk14::scene_program> &program, bool &tried, std::string_view vertex);
 	// the atlas of the butterflies, looked for the first time: whether it's made (Atlas its image, white till then)
@@ -800,10 +881,19 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	bool bindInsectChunk(glm::mat4 const &modelview, glm::vec4 const &camera, VkDescriptorImageInfo const *descriptors, vk14::draw_constants &constants);
 	// a pass of the post-processing: the fragment shader drawn over the whole of the target, reading the images (Pass: a pass of
 	// its own, for the gpu times). Repeated: a bit for each input read texel by texel and repeated (the noise of the ssao)
-	void post_pass(char const *Fragment, vk14::image &Target, std::vector<vk14::image *> const &Inputs, vk14::draw_constants const &Constants, char const *Pass = nullptr, unsigned const Repeated = 0);
+	bool post_pass(char const *Fragment, vk14::image &Target, std::vector<vk14::image *> const &Inputs, vk14::draw_constants const &Constants, char const *Pass = nullptr, unsigned const Repeated = 0, vk14::blend_mode const Blend = {});
 	bool bind_scene_pipeline(vk14::scene_program &Program, vk14::target_formats const &Targets, vk14::blend_mode const Blend, int const Topology);
 	// the images of a viewport for its size and the settings, made anew when they changed (render_scene(), Prewarm_Shaders())
 	bool make_viewport_targets(std::size_t const Index);
+	// the scene of the main window drawn at another size once the window has another one for good
+	void followWindowSize();
+	// the upscaler of the main window (dlss, metalfx or fsr) planned anew for a window of the size Output. false: it can't upscale to it
+	bool planUpscaler(glm::ivec2 const &Output, glm::ivec2 &Render);
+	// one of them is there and didn't fail, whether it's switched on now or not
+	bool upscalerUsable() const;
+	bool sizedByWindow{false}; // the size of the scene follows the window, it isn't one of its own
+	glm::ivec2 followedWindow{0}; // the size of the window it was last taken from
+	gfx::SettledSize windowSize;
 	// Prewarm_Shaders(): the pipelines the scene loaded will draw with, listed the first time
 	void list_prewarm_pipelines();
 	// Triangles: the draw is of triangles, which the prepass draws (keepdepth)
@@ -848,7 +938,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	struct settingsBeforeVr
 	{
 		bool renderthread;
-		global_settings::antialiasing_mode antialiasing;
+		GlobalGraphics::antialiasing_mode antialiasing;
 		bool shadergamma;
 	};
 	std::optional<settingsBeforeVr> beforeVr;
@@ -858,15 +948,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	glm::vec3 m_fogcolor{0.f};
 	glm::vec4 m_shadowcolor{colors::shadow};
 	gl::scene_ubs scene_ubs{};
-	// the vehicle whose wipers the timers of the blades in scene_ubs (wiper_timer_out / wiper_timer_return) follow
-	TDynamicObject const *m_wipervehicle{nullptr};
-	// the insects the glasses of that vehicle met and the memory of the blades of each of its cabs
-	gfx::GlassInsects m_glassinsects;
-	gfx::wiper_rubber::Masks m_wipermasks; // the masks of the wipers of the glasses of the cab from the rubbers of the blades
-	// the rain the glass met so far and how wet it is (scene_ubs::rain_state)
-	double m_wiperrain{0.0};
-	double m_glasswet{0.0};
-	double m_glasssteptime{-1.0}; // the time of the frame the glass last met the insects and the rain in
+	gfx::GlassWeather glassWeather; // the rain, the snow and the insects on the glasses of the vehicle, and what its wipers left of them
 	gl::light_data light_data{};
 	std::uint32_t m_lightcount{1}; // lights written to light_data
 	// the copies of the light buffer in the ring of the frame since the lights were last written, by the header and the sun
@@ -889,6 +971,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	gfx::temporal_aa m_taa;
 	// the movement of the camera with no vehicle of its own in the main view, for the motion blur
 	gfx::free_camera_motion m_freecamera;
+	glm::vec3 freeCameraMovement{0.f}; // of the frame, for both eyes of a headset
 	// dlss, metalfx or fsr of the main viewport (gfx.antialiasing dlss, metalfx or fsr): the size the scene is drawn at and the window it's
 	// upscaled to, planned at the start (0: off); the next frame starts its history anew
 	glm::ivec2 m_dlssrender{0};
@@ -908,6 +991,8 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	};
 	generation_camera m_generationcamera;
 	void start_dlss();
+	// the frames dlss generates for each one drawn (gfx.framegeneration), as far as the gpu goes
+	void planGeneration();
 	// dlss is used for the main viewport this frame
 	bool dlss_active() const;
 	// metalfx is used for the main viewport this frame (always false off macOS)
@@ -942,12 +1027,10 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	gfx::InsectPlaces insectPlaces; // the places of the insects on the classic terrain (renderInsectPlaces())
 	texture_handle m_headlightstexture{-1};
 	texture_handle m_precipitationtexture{-1};
-	float m_precipitationovercast{-1.f};
+	gfx::precipitation_texture m_precipitationchoice; // the clouds and the weather it was taken for
 	double m_precipitationrotation{0.0};
-	// the editor overlay
-	gfx::geometrybank_handle m_editor_overlay_bank{};
-	std::vector<gfx::geometry_handle> m_editor_overlay_geometry;
-	unsigned int m_editor_overlay_revision{0};
+	gfx::OverlayLines overlayLines;
+	gfx::ArcingLines arcingLines;
 	unsigned int m_nodestateversion{0};
 	// picking
 	std::vector<std::function<void(TSubModel const *, glm::vec2)>> m_control_pick_requests;
@@ -963,19 +1046,17 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	bool m_pickcontrolswanted{false};
 	bool m_picknodewanted{false};
 	glm::ivec2 m_pickposition{0};
-	glm::vec3 m_worldmousecoordinates{0.f};
+	// the point of the scene under the cursor of the editor, in world space (Update_Mouse_Position())
+	glm::dvec3 m_worldmouseposition{0.0};
+	bool m_mouseknown{false}; // whether the cursor hit anything yet
 	bool m_mousehit{false};
-	// the depths read around the cursor of the editor (walk_editor_cursor()): where they lie in the image, and whether the depth pass of
-	// the scene drew them, with its bias
-	glm::ivec2 m_cursorblockcorner{0};
-	glm::ivec2 m_cursorblocksize{1};
-	bool m_cursorbiased{false};
+	gfx::CursorBlock cursorBlock; // the depths read around the cursor of the editor (walk_editor_cursor())
+	// the point under the cursor from the depths read back, once the gpu is done with them (Update_Mouse_Position())
+	void readCursorDepths();
 	// the state of the draws of the walk being recorded
 	struct draw_state;
 	std::unique_ptr<draw_state> m_draw;
-	// textures used by vehicle models, for the release of far textures
-	std::unordered_map<TModel3d const *, std::vector<texture_handle>> m_modeltextures;
-	std::vector<texture_handle> const &Model_Textures(TModel3d *Model);
+	gfx::ModelTextures modelTextures; // for the release and the read ahead of textures
 
 	// the season and the weather the materials were last given
 	struct simulation_state
@@ -984,6 +1065,8 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 		std::string season;
 	};
 	simulation_state m_simulationstate;
+	// the resources updated if there was an environmental change
+	void updateEnvironment();
 
 	float m_framerate{0.f};
 	double m_updateaccumulator{0.0};
@@ -1000,23 +1083,54 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	// and for the statistics, the counters of the light clusters read back, and the heatmap of the clusters over the output of a
 	// viewport (opengl46_renderer::Render_cluster_heatmap())
 	void draw_debug_ui();
+	void draw_debug_light_clusters() const;
+	void draw_debug_sun_shadows();
+	void draw_debug_sky();
+	void draw_debug_instance_culling();
+	std::string draw_debug_raytracing();
 	std::string cull_info();
 	std::string scene_info();
 	void collect_cluster_stats();
 	void render_cluster_heatmap(std::size_t const Viewport);
-	// the headlights (opengl46_renderer::headlight_config_s), set by the debug window
-	struct headlight_config
-	{
-		float in_cutoff{1.005f};
-		float out_cutoff{0.993f};
-		float falloff_linear{0.15f};
-		float falloff_quadratic{0.15f};
-		float intensity{1.0f};
-		float ambient{0.0f};
-	};
-	headlight_config m_headlightconfig;
+	// the glow around the part of the cab asked for (Highlight()), drawn over the output of the viewport. outside a rendering
+	void render_highlight(std::size_t const Viewport);
+	bool prepare_highlight(VkExtent2D const &Extent);
+	gfx::HeadlightConfig headlightConfig;
 	// the device was lost: what was on the gpu goes to the log
 	void report_device_lost(char const *Where);
+	// the parts of a frame (Render()), of a view of it (render_viewport()) and of the lights of a pass (update_lights())
+	void sync_upscalers();
+	bool reuse_frame(std::uint32_t slot);
+	void collect_lamp_queries(std::uint32_t slot);
+	void take_ready_textures();
+	bool acquire_windows(std::uint32_t slot, bool generating);
+	void clear_standins();
+	void take_simulation(std::uint32_t slot);
+	void forget_scenery();
+	void pick_scene();
+	std::size_t viewport_of(vk14::swapchain const &Window) const;
+	void render_window(vk14::swapchain &Window, std::size_t viewport, bool drawscene, std::uint64_t value);
+	void render_windows(bool drawscene, std::uint64_t value);
+	void copy_viewport_screenshot(std::uint64_t value);
+	bool submit_frame(std::uint32_t slot, std::uint64_t value);
+	void update_scene_records();
+	void begin_scene_frame(std::uint32_t slot, std::uint64_t value);
+	void begin_temporal(viewport_config const &vp, bool dlss);
+	void begin_reflections(std::size_t Index);
+	void set_scene_wind(viewport_config const &vp, bool taa);
+	void render_view_maps(viewport_config &vp);
+	glm::mat4 world_future(bool taa, glm::vec3 const &freecameramovement) const;
+	void render_view_weather(viewport_config const &vp, bool clustered);
+	bool sceneDepthWanted(viewport_config const &vp) const;
+	bool prepare_scene_depth(std::size_t Index, glm::mat4 const &future, bool taa, bool raytracing);
+	void setupViewScene(viewport_config const &vp);
+	void render_view_sky(viewport_config const &vp);
+	void setSunShadowColour();
+	void render_early_cab();
+	void render_cab_last(std::size_t Index, bool taa);
+	void render_ground_cover(viewport_config const &vp, glm::mat4 const &future);
+	void forget_view_depth();
+	void cull_lights();
 
 	static bool renderer_register;
 };

@@ -80,7 +80,9 @@ std::string ties_of(roadpoint_node const &Point)
 	{
 		text += std::format("  stop on {} at {} going {}, {} m wide\n", stop.track->name(), point(stop.position), point(stop.direction), number(stop.width));
 	}
-	return text + shapes_of(Point) + test::take_journal();
+	text += shapes_of(Point);
+	text += test::take_journal();
+	return text;
 }
 
 // the orders left on the tracks for the drivers
@@ -231,7 +233,12 @@ void reset()
 std::string crossing_report(std::string const &What, roadpoint_node &Crossing)
 {
 	Crossing.bind();
-	return What + ": " + ties_of(Crossing) + orders() + reach_of(Crossing);
+	// one after another: the first and the last of them take what is in the journal, and compilers go through the parts of one expression
+	// each in its own order
+	auto text{What + ": " + ties_of(Crossing)};
+	text += orders();
+	text += reach_of(Crossing);
+	return text;
 }
 
 template <typename Lay_> std::string crossing_with(std::string const &What, double const Clearance, double const Warning, Lay_ const &Lay)
@@ -448,11 +455,11 @@ TEST_CASE("road point: a level crossing finds its stops, near and far back along
 	});
 	text += crossing_with("no road", 6.0, 100.0, [] { lay_rails("rails", 0.0); });
 	text += crossing_with("the nearest of the roads", 6.0, 100.0, [] {
-		test::lay_road("above", straight_path({-50.0, 6.0, 0.0}, {50.0, 6.0, 0.0}), two_lanes);
-		test::lay_road("aside", straight_path({-50.0, 0.0, 3.0}, {50.0, 0.0, 3.0}), two_lanes);
-		test::lay_road("nearest", straight_path({-50.0, 0.0, 1.5}, {50.0, 0.0, 1.5}), two_lanes);
-		test::lay_road("farther", straight_path({-50.0, 0.0, 4.0}, {50.0, 0.0, 4.0}), two_lanes);
-		test::lay_road("removed", straight_path({-50.0, 0.0, 1.0}, {50.0, 0.0, 1.0}), two_lanes).m_editorremoved = true;
+		test::lay_road("above", straight_path({-50.0, 6.0, 0.0}, {50.0, 6.0, 0.0}), &two_lanes);
+		test::lay_road("aside", straight_path({-50.0, 0.0, 3.0}, {50.0, 0.0, 3.0}), &two_lanes);
+		test::lay_road("nearest", straight_path({-50.0, 0.0, 1.5}, {50.0, 0.0, 1.5}), &two_lanes);
+		test::lay_road("farther", straight_path({-50.0, 0.0, 4.0}, {50.0, 0.0, 4.0}), &two_lanes);
+		test::lay_road("removed", straight_path({-50.0, 0.0, 1.0}, {50.0, 0.0, 1.0}), &two_lanes).m_editorremoved = true;
 		simulation::Roads.sequence().push_back(nullptr);
 	});
 	test::check_golden_text("road_point_stops", text);
@@ -517,9 +524,9 @@ TEST_CASE("road point: where the vehicles appear, where they're taken away and w
 		Road.backward = 2;
 		Road.missing = {{{1, 1}, {0, 0}}};
 	});
-	test::lay_road("high", straight_path({-50.0, 7.0, -41.0}, {50.0, 7.0, -41.0}), two_lanes);
-	test::lay_road("removed", straight_path({-50.0, 0.0, -42.0}, {50.0, 0.0, -42.0}), two_lanes).m_editorremoved = true;
-	test::lay_road("unlaid", straight_path({-50.0, 0.0, -43.0}, {50.0, 0.0, -43.0}), two_lanes).lane_track(0, 0)->m_paths.clear();
+	test::lay_road("high", straight_path({-50.0, 7.0, -41.0}, {50.0, 7.0, -41.0}), &two_lanes);
+	test::lay_road("removed", straight_path({-50.0, 0.0, -42.0}, {50.0, 0.0, -42.0}), &two_lanes).m_editorremoved = true;
+	test::lay_road("unlaid", straight_path({-50.0, 0.0, -43.0}, {50.0, 0.0, -43.0}), &two_lanes).lane_track(0, 0)->m_paths.clear();
 	simulation::Roads.sequence().push_back(nullptr);
 	std::vector<glm::dvec3> const places{{-99.0, 0.0, 1.0}, {-60.0, 0.0, -1.0}, {2.0, 0.5, 0.3}, {98.0, 0.0, -2.0}, {0.0, 0.0, 48.0}, {45.0, 0.0, 57.0}, {-48.0, 0.0, -40.2}, {0.0, 0.0, -39.7}, {47.0, 0.0, -43.0}, {0.0, 0.0, 20.0}, {300.0, 0.0, 0.0}};
 	for (auto const &place : places)
@@ -609,6 +616,56 @@ TEST_CASE("road point: the traffic of a spawn point not made ready ahead, one wi
 	ready.update(30.0);
 	text += traffic_of(ready, 30.0);
 	test::check_golden_text("road_point_unready", text);
+}
+
+TEST_CASE("road point: the vehicles of a spawn point are counted in the isolated section of their lane only while they're on the road")
+{
+	test::Railway railway; // owns the sections, longer than the lanes have them
+	reset();
+	std::vector<TTrack *> lanes;
+	for (auto const *road : lay_street("street", -100.0, 2, 100.0))
+	{
+		std::ranges::copy(road->tracks(), std::back_inserter(lanes));
+	}
+	for (auto *lane : lanes)
+	{
+		railway.isolate(*lane, "section");
+	}
+	auto const axles = [&lanes] {
+		auto count{0};
+		for (auto const *lane : lanes)
+		{
+			count += lane->Isolated.front()->axles();
+		}
+		return count;
+	};
+	// what the table of the vehicles does with each one taken off, whenever any of them is
+	auto const erase_disabled = [] {
+		for (auto *vehicle : simulation::Vehicles.sequence())
+		{
+			if (false == vehicle->bEnabled)
+			{
+				vehicle->Axle0.CountOut();
+				vehicle->Axle1.CountOut();
+			}
+		}
+	};
+	auto &spawn{put_point("spawn", kind_type::spawn, {-40.0, 0.0, 1.0}, [](roadpoint_node::state &State) {
+		State.count = 3;
+		State.vehicles = vehicle_kinds({"star"});
+	})};
+	spawn.prepare();
+	CHECK(spawn.waiting() == 3);
+	CHECK(axles() == 0);
+	erase_disabled();
+	CHECK(axles() == 0);
+	spawn.update(30.0);
+	CHECK(spawn.waiting() == 2);
+	CHECK(axles() == 2);
+	erase_disabled();
+	CHECK(axles() == 2);
+	test::reset_scenery();
+	test::take_journal();
 }
 
 TEST_CASE("road point: a run of the traffic of a spawn point, its vehicles stuck, gone back, held at a crossing and taken off the road")

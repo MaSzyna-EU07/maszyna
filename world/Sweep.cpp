@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "world/Sweep.h"
+#include "world/CrossingPanels.h"
 #include "editor/editorGauge.hpp"
 
 #include "model/MdlMngr.h"
@@ -16,11 +17,13 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/renderer.h"
 #include "scene/scene.h"
 #include "simulation/simulation.h"
-#include "utilities/Globals.h"
+#include "utilities/functionref.h"
+#include "utilities/globalsimulation.h"
 #include "utilities/Logs.h"
 #include "utilities/parser.h"
 #include <array>
 #include <format>
+#include "world/SweepReading.h"
 #include "world/Track.h"
 #include "world/worldgeometry.h"
 
@@ -318,7 +321,7 @@ void gather_parts(TSubModel *Submodel, glm::dmat4 const &Transform, material_dat
 {
 	for (auto *submodel = Submodel; submodel != nullptr; submodel = submodel->Next)
 	{
-		if (std::find(Lit.begin(), Lit.end(), submodel) != Lit.end())
+		if (std::ranges::find(Lit, submodel) != Lit.end())
 			continue;
 		auto transform{Transform};
 		if ((submodel->iFlags & 0xC000) != 0 && submodel->GetMatrix() != nullptr)
@@ -350,7 +353,7 @@ world_vertex blend(world_vertex const &A, world_vertex const &B, double const T)
 }
 
 // the part of the polygon on one side of the plane Along = Cut: Side 1 keeps what's beyond it, -1 what's before it
-std::vector<world_vertex> clip(std::vector<world_vertex> const &Polygon, std::function<double(glm::dvec3 const &)> const &Along, double const Cut, double const Side)
+std::vector<world_vertex> clip(std::vector<world_vertex> const &Polygon, function_ref<double(glm::dvec3 const &)> const Along, double const Cut, double const Side)
 {
 	std::vector<world_vertex> result;
 	for (std::size_t i = 0; i < Polygon.size(); ++i)
@@ -368,7 +371,7 @@ std::vector<world_vertex> clip(std::vector<world_vertex> const &Polygon, std::fu
 }
 
 // triangles cut across the axis of the model into slices, so a long face bends with the curve instead of spanning it straight
-std::vector<world_vertex> slices(std::vector<world_vertex> const &Vertices, std::function<double(glm::dvec3 const &)> const &Along, double const Low, double const Width)
+std::vector<world_vertex> slices(std::vector<world_vertex> const &Vertices, function_ref<double(glm::dvec3 const &)> const Along, double const Low, double const Width)
 {
 	std::vector<world_vertex> result;
 	result.reserve(Vertices.size());
@@ -417,10 +420,28 @@ struct layout
 	bool edge_far{false};
 };
 
-// the models with anything to show, in the space of what's laid
+// a crossing panel made of its drawings, named in the place of the model (world/CrossingPanels.h)
+laid_model panel_model(crossing_panels::spec const &Panel, glm::dmat4 const &Scaling)
+{
+	model_part part;
+	part.material = GfxRenderer->Fetch_Material(crossing_panels::texture);
+	part.vertices = crossing_panels::geometry(Panel);
+	for (auto &vertex : part.vertices)
+		vertex.position = glm::dvec3(Scaling * glm::dvec4(vertex.position, 1.0));
+	laid_model model;
+	model.parts.push_back(std::move(part));
+	return model;
+}
+
+// the models with anything to show, in the space of what's laid; or a crossing panel in their place
 void gather_models(sweep_node const &Sweep, std::vector<laid_model> &Models)
 {
 	auto const scaling{glm::scale(glm::dmat4(1.0), Sweep.definition().scale)};
+	if (crossing_panels::spec panel; crossing_panels::parse(Sweep.definition().model, panel))
+	{
+		Models.push_back(panel_model(panel, scaling));
+		return;
+	}
 	for (auto const &entry : Sweep.items())
 	{
 		laid_model model;
@@ -659,103 +680,37 @@ constexpr std::array<flag_property, 6> flag_properties{{
     {"platform", &sweep_node::state::platform, true},
 }};
 
-// the names of the anchors, in the order of their numbers
-constexpr std::array<std::string_view, 5> side_anchors{"origin", "near", "far", "centre", "point"};
-constexpr std::array<std::string_view, 5> height_anchors{"origin", "bottom", "top", "edge", "point"};
-
-// the number of the anchor, the origin for a name there isn't
-int anchor_number(std::array<std::string_view, 5> const &Names, std::string_view const Name)
+// the definition of a sweep as it is read, its pieces moved by Offset and put onto the body of world.planet
+sweep_node::state state_of(sweep_reading::Statement const &Read, glm::dvec3 const &Offset)
 {
-	auto const found{std::ranges::find(Names, Name)};
-	return found != Names.end() ? static_cast<int>(found - Names.begin()) : 0;
-}
-
-// returns: whether the property is one of those given by their names alone
-bool import_flag(std::string_view const Property, sweep_node::state &State)
-{
-	auto const found{std::ranges::find(flag_properties, Property, &flag_property::name)};
-	if (found == flag_properties.end())
-		return false;
-	State.*(found->member) = found->value;
-	return true;
-}
-
-void import_parameters(cParser &Input, std::vector<std::string> &Parameters)
-{
-	int count{0};
-	Input.getTokens();
-	Input >> count;
-	Parameters.clear();
-	for (int i = 0; i < count; ++i)
-		Parameters.push_back(Input.getToken<std::string>(false));
-}
-
-// returns: whether the property is one of those of the model: how it's laid, turned and sized
-bool import_model_property(cParser &Input, std::string_view const Property, sweep_node::state &State)
-{
-	if (Property == "mode")
-	{
-		State.bend = Input.getToken<std::string>() != "repeat";
-	}
-	else if (Property == "axis")
-	{
-		State.along_x = Input.getToken<std::string>() == "x";
-	}
-	else if (Property == "parameters")
-	{
-		import_parameters(Input, State.parameters);
-	}
-	else if (Property == "anchor")
-	{
-		State.side_anchor = anchor_number(side_anchors, Input.getToken<std::string>());
-		State.height_anchor = anchor_number(height_anchors, Input.getToken<std::string>());
-	}
-	else if (Property == "point")
-	{
-		Input.getTokens(3);
-		Input >> State.point.x >> State.point.y >> State.point.z;
-	}
-	else if (Property == "scale")
-	{
-		Input.getTokens(3);
-		Input >> State.scale.x >> State.scale.y >> State.scale.z;
-	}
-	else
-	{
-		return false;
-	}
-	return true;
-}
-
-// returns: whether the property is one of those of the place of the copies: the curve and where along and by it they go
-bool import_place_property(cParser &Input, std::string_view const Property, glm::dvec3 const &Offset, sweep_node::state &State)
-{
-	if (Property == "step")
-	{
-		Input.getTokens();
-		Input >> State.step;
-	}
-	else if (Property == "range")
-	{
-		Input.getTokens(2);
-		Input >> State.from >> State.to;
-	}
-	else if (Property == "offset")
-	{
-		Input.getTokens(2);
-		Input >> State.lateral >> State.height;
-	}
-	else if (Property == "piece")
+	sweep_node::state state;
+	state.model = Read.model;
+	state.skin = Read.skin;
+	state.bend = Read.bend;
+	state.step = Read.step;
+	state.from = Read.from;
+	state.to = Read.to;
+	state.lateral = Read.lateral;
+	state.height = Read.height;
+	state.along_x = Read.alongX;
+	state.flip = Read.flip;
+	state.mirror = Read.mirror;
+	state.tilt = Read.tilt;
+	state.face = Read.face;
+	state.widen = Read.widen;
+	state.platform = Read.platform;
+	state.parameters = Read.parameters;
+	state.side_anchor = Read.sideAnchor;
+	state.height_anchor = Read.heightAnchor;
+	state.point = Read.point;
+	state.scale = Read.scale;
+	for (auto const &path : Read.pieces)
 	{
 		segment_data piece;
-		piece.deserialize(Input, Offset);
-		State.pieces.push_back(piece);
+		piece.place(path, Offset);
+		state.pieces.push_back(piece);
 	}
-	else
-	{
-		return false;
-	}
-	return true;
+	return state;
 }
 
 void export_place(std::ostream &Output, sweep_node::state const &State)
@@ -778,7 +733,7 @@ void export_anchors(std::ostream &Output, sweep_node::state const &State)
 {
 	if (State.side_anchor != 0 || State.height_anchor != 0)
 	{
-		Output << "anchor " << side_anchors[std::clamp(State.side_anchor, 0, 4)] << ' ' << height_anchors[std::clamp(State.height_anchor, 0, 4)] << ' ';
+		Output << "anchor " << sweep_reading::SideAnchors[std::clamp(State.side_anchor, 0, 4)] << ' ' << sweep_reading::HeightAnchors[std::clamp(State.height_anchor, 0, 4)] << ' ';
 	}
 	if (State.side_anchor == 4 || State.height_anchor == 4)
 	{
@@ -906,18 +861,18 @@ sweep_node::sweep_node(scene::node_data const &Nodedata) : basic_node(Nodedata) 
 
 void sweep_node::import_from(cParser &Input, glm::dvec3 const &Offset)
 {
-	m_state = state{};
-	m_state.model = Input.getToken<std::string>();
-	m_state.skin = Input.getToken<std::string>();
-	auto token{Input.getToken<std::string>()};
-	while (false == token.empty() && token != "endsweep")
+	sweep_reading::Statement read;
+	static_cast<void>(sweep_reading::Read(Input, read));
+	for (auto const &token : read.unknown)
 	{
-		if (false == import_flag(token, m_state) && false == import_model_property(Input, token, m_state) && false == import_place_property(Input, token, Offset, m_state))
-		{
-			ErrorLog("Bad sweep: unknown property \"" + token + "\" of \"" + m_name + "\" in file \"" + Input.Name() + "\"");
-		}
-		token = Input.getToken<std::string>();
+		ErrorLog("Bad sweep: unknown property \"" + token + "\" of \"" + m_name + "\" in file \"" + Input.Name() + "\"");
 	}
+	import_from(read, Offset);
+}
+
+void sweep_node::import_from(sweep_reading::Statement const &Read, glm::dvec3 const &Offset)
+{
+	m_state = state_of(Read, Offset);
 	rebuild_samples();
 }
 
@@ -1089,7 +1044,7 @@ void sweep_node::clear_chain(std::vector<sample> const &Chain, switch_place cons
 	}
 }
 
-void sweep_node::beside_switches(std::vector<sample> &Samples)
+void sweep_node::beside_switches(std::vector<sample> &Samples) const
 {
 	if (Samples.size() < 3)
 		return;
@@ -1396,10 +1351,9 @@ std::vector<sweep_node::item> sweep_node::items() const
 {
 	std::vector<item> result;
 	auto const &definition{m_state};
-	auto const ends = [](std::string const &Name, std::string const &Extension) { return Name.size() >= Extension.size() && Name.compare(Name.size() - Extension.size(), Extension.size(), Extension) == 0; };
 	auto name{definition.model};
 	std::ranges::transform(name, name.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
-	if (false == ends(name, ".inc"))
+	if (false == name.ends_with(".inc"))
 	{
 		item single;
 		single.model = TModelsManager::GetModel(definition.model, false, false);
@@ -1443,22 +1397,18 @@ double sweep_node::project(glm::dvec3 const &Point, double &Lateral) const
 
 double sweep_node::model_length() const
 {
-	auto const pieces{items()};
-	auto const scaling{glm::scale(glm::dmat4(1.0), m_state.scale)};
+	std::vector<laid_model> models;
+	gather_models(*this, models);
 	double low{std::numeric_limits<double>::max()};
 	double high{-std::numeric_limits<double>::max()};
-	for (auto const &entry : pieces)
-	{
-		std::vector<model_part> parts;
-		gather_parts(entry.model->Root, scaling * entry.transform, entry.skins, entry.model->instance_parts().lights_on, parts);
-		for (auto const &part : parts)
+	for (auto const &model : models)
+		for (auto const &part : model.parts)
 			for (auto const &vertex : part.vertices)
 			{
 				auto const along{m_state.along_x ? vertex.position.x : vertex.position.z};
 				low = std::min(low, along);
 				high = std::max(high, along);
 			}
-	}
 	return high > low ? high - low : 0.0;
 }
 
@@ -1526,16 +1476,6 @@ void sweep_node::hide()
 float sweep_node::radius_() const
 {
 	return static_cast<float>(0.5 * length() + std::abs(m_state.lateral) + 25.0);
-}
-
-void sweep_node::serialize_(std::ostream &Output) const
-{
-	// TODO: implement
-}
-
-void sweep_node::deserialize_(std::istream &Input)
-{
-	// TODO: implement
 }
 
 void sweep_node::export_as_text_(std::ostream &Output) const

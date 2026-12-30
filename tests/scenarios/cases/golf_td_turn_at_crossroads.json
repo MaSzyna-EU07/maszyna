@@ -1,0 +1,31 @@
+{
+  "description": "eu07/maszyna#637: a car on a road of its own on td.scn runs at 40 km/h to crossroads where it can only turn, by 90 degrees on a radius of 10 m, and goes through them at the speed which gives 2.5 m/s2 to the side, 18 km/h. It used to turn at 30 km/h whatever the radius.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_road_turn.scn",
+  "vars": {
+    "car": "road\\golf none golf",
+    "limit": "-1"
+  },
+  "test_config": [
+    "test.standstill 0"
+  ],
+  "duration": 45,
+  "expect": "timeout",
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "keeps_moving",
+      "moving_speed": 20,
+      "min_speed": 8,
+      "until_distance": 220
+    },
+    {
+      "type": "max_speed",
+      "limit": 18,
+      "tolerance": 3,
+      "from_distance": 180,
+      "until_distance": 192
+    }
+  ]
+}

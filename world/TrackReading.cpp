@@ -77,7 +77,7 @@ void readValues( cParser &Input, Attribute &Output ) {
 
 } // namespace
 
-std::size_t PathCount( std::string const &Kind ) {
+std::size_t PathCount( std::string_view const Kind ) {
 
     return ( Kind == "switch" || Kind == "cross" || Kind == "tributary" ) ? 2 : 1;
 }
@@ -101,7 +101,7 @@ bool Read( cParser &Input, Statement &Output ) {
     Input.getTokens();
     Input >> Output.kind;
     Output.file = Input.Name();
-    Output.line = Input.Line();
+    Output.line = static_cast<int>( Input.Line() );
     Input.getTokens( 4 );
     Input
         >> Output.length

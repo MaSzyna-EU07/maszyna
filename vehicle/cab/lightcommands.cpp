@@ -22,7 +22,6 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/compartmentlightsswitch.h"
 #include "vehicle/odometer.h"
 #include "vehicle/mainctrlact.h"
-#include "utilities/Globals.h"
 #include "simulation/simulation.h"
 #include "simulation/blackboxrecorder.h"
 #include "world/Event.h"
@@ -1006,7 +1005,7 @@ void TTrain::OnCommand_redmarkerstoggle(TTrain * /*Train*/, command_data const &
 			return;
 		}
 
-		auto locationHead = vehicle->HeadPosition() - glm::dvec3(Command.location); // TODO: Maybe command_data should be dvec3?
+		auto locationHead = vehicle->HeadPosition() - glm::dvec3(Command.location); // GE#698: Maybe command_data should be dvec3?
 		auto locationRear = vehicle->RearPosition() - glm::dvec3(Command.location);
 		int const CouplNr{std::clamp(vehicle->DirectionGet() * (glm::dot(locationHead, locationHead) > glm::dot(locationRear, locationRear) ? 1 : -1), 0, 1)}; // z [-1,1] zrobić [0,1]
 
@@ -1074,7 +1073,7 @@ void TTrain::OnCommand_headlightsdimenable(TTrain *Train, command_data const &Co
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
 		if (Train->ggDimHeadlightsButton.SubModel != nullptr)
 		{
-			// TODO: proper control deviced definition for the interiors, that doesn't hinge of presence of 3d submodels
+			// GE#625: proper control deviced definition for the interiors, that doesn't hinge of presence of 3d submodels
 			// visual feedback
 			Train->ggDimHeadlightsButton.UpdateValue(1.0, Train->dsbSwitch);
 		}
@@ -1094,7 +1093,7 @@ void TTrain::OnCommand_headlightsdimdisable(TTrain *Train, command_data const &C
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
 		if (Train->ggDimHeadlightsButton.SubModel != nullptr)
 		{
-			// TODO: proper control deviced definition for the interiors, that doesn't hinge of presence of 3d submodels
+			// GE#625: proper control deviced definition for the interiors, that doesn't hinge of presence of 3d submodels
 			// visual feedback
 			Train->ggDimHeadlightsButton.UpdateValue(0.0, Train->dsbSwitch);
 		}
@@ -1256,7 +1255,7 @@ void TTrain::OnCommand_interiorlightenable(TTrain *Train, command_data const &Co
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
 		if (false == Train->m_controlmapper.contains("cablight_sw:"))
 		{
-			// TODO: proper control deviced definition for the interiors, that doesn't hinge of presence of 3d submodels
+			// GE#625: proper control deviced definition for the interiors, that doesn't hinge of presence of 3d submodels
 			WriteLog("Interior Light switch is missing, or wasn't defined");
 			return;
 		}
@@ -1285,7 +1284,7 @@ void TTrain::OnCommand_interiorlightdisable(TTrain *Train, command_data const &C
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
 		if (false == Train->m_controlmapper.contains("cablight_sw:"))
 		{
-			// TODO: proper control deviced definition for the interiors, that doesn't hinge of presence of 3d submodels
+			// GE#625: proper control deviced definition for the interiors, that doesn't hinge of presence of 3d submodels
 			WriteLog("Interior Light switch is missing, or wasn't defined");
 			return;
 		}
@@ -1333,7 +1332,7 @@ void TTrain::OnCommand_interiorlightdimenable(TTrain *Train, command_data const 
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
 		if (Train->ggCabLightDimButton.SubModel == nullptr)
 		{
-			// TODO: proper control deviced definition for the interiors, that doesn't hinge of presence of 3d submodels
+			// GE#625: proper control deviced definition for the interiors, that doesn't hinge of presence of 3d submodels
 			WriteLog("Dim Interior Light switch is missing, or wasn't defined");
 			return;
 		}
@@ -1364,7 +1363,7 @@ void TTrain::OnCommand_interiorlightdimdisable(TTrain *Train, command_data const
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
 		if (Train->ggCabLightDimButton.SubModel == nullptr)
 		{
-			// TODO: proper control deviced definition for the interiors, that doesn't hinge of presence of 3d submodels
+			// GE#625: proper control deviced definition for the interiors, that doesn't hinge of presence of 3d submodels
 			WriteLog("Dim Interior Light switch is missing, or wasn't defined");
 			return;
 		}
@@ -1423,13 +1422,7 @@ void TTrain::OnCommand_compartmentlightsenable(TTrain *Train, command_data const
 
 	if (Command.action == GLFW_PRESS)
 	{
-		Train->occupied->CompartmentLightsSwitch(true);
-		// withdraw the off request, unless a push type control in the cab withdraws it when released
-		if (compartment_lights_switch::withdraws_other_request(Train->m_controlmapper.contains("compartmentlights_sw:"), Train->ggCompartmentLightsButton.is_toggle(),
-		                                                       Train->m_controlmapper.contains("compartmentlightsoff_sw:")))
-		{
-			Train->occupied->CompartmentLightsSwitchOff(false);
-		}
+		compartment_lights_switch::request(*Train->occupied, true);
 		// visual feedback
 		if (Train->m_controlmapper.contains("compartmentlights_sw:"))
 		{
@@ -1462,13 +1455,7 @@ void TTrain::OnCommand_compartmentlightsdisable(TTrain *Train, command_data cons
 
 	if (Command.action == GLFW_PRESS)
 	{
-		Train->occupied->CompartmentLightsSwitchOff(true);
-		// withdraw the on request, unless a push type control in the cab withdraws it when released
-		if (compartment_lights_switch::withdraws_other_request(Train->m_controlmapper.contains("compartmentlights_sw:"), Train->ggCompartmentLightsButton.is_toggle(),
-		                                                       Train->m_controlmapper.contains("compartmentlightson_sw:")))
-		{
-			Train->occupied->CompartmentLightsSwitch(false);
-		}
+		compartment_lights_switch::request(*Train->occupied, false);
 		// visual feedback
 		if (Train->m_controlmapper.contains("compartmentlights_sw:"))
 		{
@@ -1523,7 +1510,7 @@ void TTrain::OnCommand_instrumentlightenable(TTrain *Train, command_data const &
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
 		if (Train->ggInstrumentLightButton.SubModel == nullptr)
 		{
-			// TODO: proper control deviced definition for the interiors, that doesn't hinge of presence of 3d submodels
+			// GE#625: proper control deviced definition for the interiors, that doesn't hinge of presence of 3d submodels
 			WriteLog("Instrument Light switch is missing, or wasn't defined");
 			return;
 		}
@@ -1547,7 +1534,7 @@ void TTrain::OnCommand_instrumentlightdisable(TTrain *Train, command_data const 
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
 		if (Train->ggInstrumentLightButton.SubModel == nullptr)
 		{
-			// TODO: proper control deviced definition for the interiors, that doesn't hinge of presence of 3d submodels
+			// GE#625: proper control deviced definition for the interiors, that doesn't hinge of presence of 3d submodels
 			WriteLog("Instrument Light switch is missing, or wasn't defined");
 			return;
 		}
@@ -1585,7 +1572,7 @@ void TTrain::OnCommand_dashboardlightenable(TTrain *Train, command_data const &C
 
 	if (Train->ggDashboardLightButton.SubModel == nullptr)
 	{
-		// TODO: proper control deviced definition for the interiors, that doesn't hinge of presence of 3d submodels
+		// GE#625: proper control deviced definition for the interiors, that doesn't hinge of presence of 3d submodels
 		WriteLog("Dashboard Light switch is missing, or wasn't defined");
 		return;
 	}
@@ -1609,7 +1596,7 @@ void TTrain::OnCommand_dashboardlightdisable(TTrain *Train, command_data const &
 
 	if (Train->ggDashboardLightButton.SubModel == nullptr)
 	{
-		// TODO: proper control deviced definition for the interiors, that doesn't hinge of presence of 3d submodels
+		// GE#625: proper control deviced definition for the interiors, that doesn't hinge of presence of 3d submodels
 		WriteLog("Dashboard Light switch is missing, or wasn't defined");
 		return;
 	}
@@ -1651,7 +1638,7 @@ void TTrain::OnCommand_timetablelightenable(TTrain *Train, command_data const &C
 
 	if (Train->ggTimetableLightButton.SubModel == nullptr)
 	{
-		// TODO: proper control deviced definition for the interiors, that doesn't hinge of presence of 3d submodels
+		// GE#625: proper control deviced definition for the interiors, that doesn't hinge of presence of 3d submodels
 		WriteLog("Timetable Light switch is missing, or wasn't defined");
 		return;
 	}
@@ -1675,7 +1662,7 @@ void TTrain::OnCommand_timetablelightdisable(TTrain *Train, command_data const &
 
 	if (Train->ggTimetableLightButton.SubModel == nullptr)
 	{
-		// TODO: proper control deviced definition for the interiors, that doesn't hinge of presence of 3d submodels
+		// GE#625: proper control deviced definition for the interiors, that doesn't hinge of presence of 3d submodels
 		WriteLog("Timetable Light switch is missing, or wasn't defined");
 		return;
 	}

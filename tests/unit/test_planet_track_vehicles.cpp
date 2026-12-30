@@ -69,7 +69,7 @@ TEST_CASE("the level share of a vector: x and z with y zero on the plane, bit fo
 TEST_CASE("the level share of a vector on the planet: across the vertical there, so the gap to a buffer stop is the one along the track") {
 	planet const anchor{{latitude, longitude, 100.0}};
 	// the free end of a track running east and climbing 10 per mille, and the point a metre inside it
-	auto const end{anchor.at};
+	auto const &end{anchor.at};
 	auto const inner{end - anchor.world({-1.0, 0.01, 0.0})};
 	auto const level{level_vector(end, end - inner)};
 	CHECK(std::abs(glm::dot(level, current_body().up(end))) < 1e-12);
@@ -92,7 +92,7 @@ TEST_CASE("the level share of a vector on the planet: across the vertical there,
 
 TEST_CASE("a model of a buffer stop on the planet: its place at the end is taken in the plan") {
 	planet const anchor{{latitude, longitude, 100.0}};
-	auto const end{anchor.at};
+	auto const &end{anchor.at};
 	auto const outward{glm::normalize(level_vector(end, anchor.world({-1.0, 0.01, 0.0})))};
 	// a model 2 m past the end and 0.3 m to the north of the track, on the ground a metre under the rails
 	auto const model{end + anchor.world({-2.0, -1.0, 0.3})};

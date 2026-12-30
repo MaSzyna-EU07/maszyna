@@ -22,7 +22,6 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/compartmentlightsswitch.h"
 #include "vehicle/odometer.h"
 #include "vehicle/mainctrlact.h"
-#include "utilities/Globals.h"
 #include "utilities/datanumber.h"
 #include "simulation/simulation.h"
 #include "simulation/blackboxrecorder.h"
@@ -31,6 +30,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Camera.h"
 #include "utilities/Logs.h"
 #include "model/MdlMngr.h"
+#include "model/modelbox.h"
 #include "model/Model3d.h"
 #include "utilities/Timer.h"
 #include "vehicle/Driver.h"
@@ -63,6 +63,31 @@ void control_mapper::insert(TGauge const &Gauge, std::string const &Label)
 	{
 		m_gauges.emplace_back(Label, &Gauge);
 	}
+	if (Gauge.SubModel != nullptr)
+	{
+		m_places.insert_or_assign(Label, Gauge.SubModel);
+	}
+}
+
+TSubModel *control_mapper::submodel(std::string_view const Label) const
+{
+
+	auto const lookup = m_places.find(Label);
+	return lookup != m_places.end() ? lookup->second : nullptr;
+}
+
+model_box TTrain::ElementBox(std::vector<TSubModel *> const &Parts) const
+{
+
+	// the submodels are turned and moved only for the vehicle which has set them so
+	auto const instance{std::exchange(TSubModel::iInstance, reinterpret_cast<std::uintptr_t>(DynamicObject))};
+	model_box box;
+	for (auto *part : Parts)
+	{
+		part->box(box);
+	}
+	TSubModel::iInstance = instance;
+	return box;
 }
 
 void control_mapper::insertNames(TGauge const &Gauge, std::string const &Label)
@@ -70,11 +95,16 @@ void control_mapper::insertNames(TGauge const &Gauge, std::string const &Label)
 
 	if (Gauge.SubModel != nullptr)
 	{
-		m_controlnames.try_emplace(Gauge.SubModel, Label);
+		m_controls.names.try_emplace(Gauge.SubModel, Label);
+		// one which neither moves nor lights up
+		if ((Gauge.SubModelOn == nullptr) && (false == Gauge.moves()))
+		{
+			m_controls.placeholders.emplace(Gauge.SubModel);
+		}
 	}
 	if (Gauge.SubModelOn != nullptr)
 	{
-		m_controlnames.try_emplace(Gauge.SubModelOn, Label);
+		m_controls.names.try_emplace(Gauge.SubModelOn, Label);
 	}
 	// the duplicate submodels of a control (duplicate: yes) work the control as well (eu07/maszyna#527)
 	for (auto const &mirror : Gauge.mirrors())
@@ -86,15 +116,8 @@ void control_mapper::insertNames(TGauge const &Gauge, std::string const &Label)
 std::string control_mapper::find(TSubModel const *Control) const
 {
 
-	auto const lookup = m_controlnames.find(Control);
-	if (lookup != m_controlnames.end())
-	{
-		return lookup->second;
-	}
-	else
-	{
-		return "";
-	}
+	return control_parts::label(
+	    m_controls, Control, [](TSubModel const &Submodel) { return Submodel.ParentGet(); }, [](TSubModel const &Submodel) { return Submodel.screen_touch_list != nullptr; });
 }
 
 bool control_mapper::contains(std::string const &Control) const
@@ -175,7 +198,7 @@ void TCab::Load(cParser &Parser)
 }
 
 TGauge &TCab::Gauge(int n)
-{ // pobranie adresu obiektu aniomowanego ruchem
+{ // returns the control animated by motion
 	if (n < 0)
 	{
 		ggList.emplace_back();
@@ -188,7 +211,7 @@ TGauge &TCab::Gauge(int n)
 };
 
 TButton &TCab::Button(int n)
-{ // pobranie adresu obiektu animowanego wyborem 1 z 2
+{ // returns the control animated by a choice of 1 of 2
 	if (n < 0)
 	{
 		btList.emplace_back();
@@ -201,17 +224,17 @@ TButton &TCab::Button(int n)
 };
 
 void TCab::Update(bool const Power)
-{ // odczyt parametrów i ustawienie animacji submodelom
+{ // reads the parameters and sets the animations of the submodels
 	for (auto &gauge : ggList)
 	{
-		// animacje izometryczne
-		gauge.UpdateValue(); // odczyt parametru i przeliczenie na kąt
-		gauge.Update(); // ustawienie animacji
+		// isometric animations
+		gauge.UpdateValue(); // read the parameter and convert it into an angle
+		gauge.Update(); // set the animation
 	}
 
 	for (auto &button : btList)
 	{
-		// animacje dwustanowe
-		button.Update(Power); // odczyt parametru i wybór submodelu
+		// two-state animations
+		button.Update(Power); // read the parameter and choose the submodel
 	}
 };

@@ -236,6 +236,23 @@ TEST_CASE("timetable: a timetable longer than the table is an error") {
 	CHECK(data.StationCount == Mtable::MaxTTableSize);
 }
 
+TEST_CASE("timetable: a timetable given as text reads as its file, and one without a station is an error") {
+	auto const text{timetable_with("", "R2,H", "po", "R3")};
+	Mtable::timetable_data data;
+	data.TrainName = "file";
+	CHECK(Mtable::read_timetable_text(text, data) == 0);
+	CHECK(contents(data) == contents(read(text).data));
+	// the reader of the files takes an empty one, or one which starts with an empty line, for no timetable, without an error
+	for (std::string const &none : {std::string{}, "\n" + text}) {
+		CAPTURE(none);
+		CHECK(read(none).error == 0);
+		CHECK(Mtable::read_timetable_text(none, data) == Mtable::timetable_no_stations);
+		CHECK(data.StationCount == 0);
+	}
+	// the other errors are those of the reader
+	CHECK(Mtable::read_timetable_text(text.substr(0, text.find("Srodkowa")), data) == Mtable::timetable_truncated);
+}
+
 TEST_CASE("timetable: the reader starts from an empty table, whatever the data held before") {
 	auto const text{timetable_with("", "R2,H", "po", "R3")};
 	auto const [error, fresh]{read(text)};
@@ -268,6 +285,21 @@ TEST_CASE("timetable: the entry whose flags hold at the stop and on the way") {
 	// past the end of the timetable
 	CHECK(timetable::stop_flags_entry(4, 3) == 3);
 	CHECK(timetable::run_flags_entry(5, 3) == 3);
+}
+
+TEST_CASE("timetable: the station after the current one, within the table") {
+	CHECK(timetable::next_station_entry(1, 3) == 2);
+	CHECK(timetable::next_station_entry(2, 3) == 3);
+	// the last station has none after it, and neither has a train past it or without a timetable
+	CHECK_FALSE(timetable::next_station_entry(3, 3).has_value());
+	CHECK_FALSE(timetable::next_station_entry(4, 3).has_value());
+	CHECK_FALSE(timetable::next_station_entry(0, 0).has_value());
+	// a full table: the entry after its last station would be past its end
+	Mtable::timetable_data const data;
+	for (auto station{0}; station <= Mtable::MaxTTableSize; ++station) {
+		CAPTURE(station);
+		CHECK(timetable::next_station_entry(station, Mtable::MaxTTableSize).value_or(0) < static_cast<int>(data.TimeTable.size()));
+	}
 }
 
 TEST_CASE("timetable: the AI opens the doors from the cab as the vehicle and the timetable say") {

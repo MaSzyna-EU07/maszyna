@@ -11,7 +11,8 @@ http://mozilla.org/MPL/2.0/.
 #include "world/mtable.h"
 #include "world/timetablejson.h"
 #include "world/timetablestart.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
+#include "simulation/scenarioshift.h"
 #include "simulation/simulationtime.h"
 #include "utilities/dictionary.h"
 #include "utilities/Logs.h"
@@ -43,7 +44,7 @@ std::string TTrainParameters::NextStop() const
 sound_source
 TTrainParameters::next_stop_sound() const {
     if( StationIndex > StationCount ) {
-        return { sound_placement::engine };
+        return sound_source { sound_placement::engine };
     }
     for( auto stationidx { StationIndex }; stationidx < StationCount + 1; ++stationidx ) {
         auto &station{ TimeTable[ stationidx ] };
@@ -54,7 +55,7 @@ TTrainParameters::next_stop_sound() const {
         return station.name_sound;
     }
     // shouldn't normally get here, unless the timetable is malformed
-    return { sound_placement::engine };
+    return sound_source { sound_placement::engine };
 }
 
 sound_source
@@ -100,7 +101,7 @@ sound_source TTrainParameters::current_stop_sound() const {
     if( StationIndex <= StationCount )
         return TimeTable[ StationIndex ].name_sound;
     else
-        return { sound_placement::engine };
+        return sound_source { sound_placement::engine };
 }
 
 timetable::service_flags const &TTrainParameters::stop_flags() const {
@@ -123,31 +124,28 @@ bool TTrainParameters::UpdateMTable(double hh, double mm, std::string_view NewNa
 {
     bool OK;
     OK = false;
-    if (StationIndex <= StationCount) // Ra: "<=", bo ostatni przystanek jest traktowany wyjątkowo
-    {
-        if (NewName == NextStationName) // jeśli dojechane do następnego
-        { // Ra: wywołanie może być powtarzane, jak stoi na W4
-            if (TimeTable[StationIndex + 1].km - TimeTable[StationIndex].km < 0) // to jest bez sensu
-                Direction = -1;
-            else
-                Direction = 1; // prowizorka bo moze byc zmiana kilometrazu
-            // ustalenie, czy opóźniony (porównanie z czasem odjazdu)
-            LastStationLatency =
-                CompareTime(hh, mm, TimeTable[StationIndex].Dh, TimeTable[StationIndex].Dm);
-            // inc(StationIndex); //przejście do następnej pozycji StationIndex<=StationCount
-            // Ra: "<", bo dodaje 1 przy przejściu do następnej stacji
-            if (StationIndex < StationCount) {
-                // jeśli nie ostatnia stacja
-                NextStationName = TimeTable[StationIndex + 1].StationName; // zapamiętanie nazwy
-                // Ra: nowa prędkość rozkładowa na kolejnym odcinku
-                TTVmax = TimeTable[StationIndex + 1].vmax;
-            }
-            else {
-                // gdy ostatnia stacja, nie ma następnej stacji
-                NextStationName = "";
-            }
-            OK = true;
+    if (StationIndex <= StationCount // Ra: "<=", bo ostatni przystanek jest traktowany wyjątkowo
+        && NewName == NextStationName) // jeśli dojechane do następnego
+    { // Ra: wywołanie może być powtarzane, jak stoi na W4
+        // at the last station there is no next one to tell the direction by: it stays as it was
+        if (auto const next{timetable::next_station_entry(StationIndex, StationCount)}; next.has_value())
+            Direction = TimeTable[*next].km - TimeTable[StationIndex].km < 0 ? -1 : 1; // prowizorka bo moze byc zmiana kilometrazu
+        // ustalenie, czy opóźniony (porównanie z czasem odjazdu)
+        LastStationLatency =
+            CompareTime(hh, mm, TimeTable[StationIndex].Dh, TimeTable[StationIndex].Dm);
+        // inc(StationIndex); //przejście do następnej pozycji StationIndex<=StationCount
+        // Ra: "<", bo dodaje 1 przy przejściu do następnej stacji
+        if (StationIndex < StationCount) {
+            // jeśli nie ostatnia stacja
+            NextStationName = TimeTable[StationIndex + 1].StationName; // zapamiętanie nazwy
+            // Ra: nowa prędkość rozkładowa na kolejnym odcinku
+            TTVmax = TimeTable[StationIndex + 1].vmax;
         }
+        else {
+            // gdy ostatnia stacja, nie ma następnej stacji
+            NextStationName = "";
+        }
+        OK = true;
     }
     return OK; /*czy jest nastepna stacja*/
 }
@@ -204,6 +202,15 @@ double TTrainParameters::seconds_until_departure( double const Hour, double cons
     return 60.0 * CompareTime(Hour, Minute, TimeTable[StationStart].Dh, TimeTable[StationStart].Dm);
 }
 
+double TTrainParameters::RideMinutes(int const Row) const
+{
+    auto const &line{TimeTable[Row]};
+    auto const &previous{TimeTable[Row - 1]};
+    if (line.Ah >= 0)
+        return CompareTime(previous.Dh, previous.Dm, line.Ah, line.Am);
+    return std::max(0.0, CompareTime(previous.Dh, previous.Dm, line.Dh, line.Dm) - 0.5);
+}
+
 std::string TTrainParameters::ShowRelation() const
 /*zwraca informację o relacji*/
 {
@@ -257,6 +264,7 @@ void TTrainParameters::NewName(std::string_view NewTrainName)
     Relation2 = "";
     RelationLabel1 = "";
     RelationLabel2 = "";
+    source = {};
     for (auto &tableline : TimeTable)
     {
         tableline = TMTableLine();
@@ -335,6 +343,10 @@ bool loadTimetableJson(TTrainParameters &train, std::string const &scnpath)
 // of the timetable gives. returns the conversion error, 0 when there is none
 int loadTimetable(TTrainParameters &train, std::string const &scnpath, double vmax)
 {
+    // the name comes from the data: one leading out of the folder of the simulator isn't looked for
+    if (false == DataPathAllowed(scnpath, train.TrainName))
+        return -8;
+
     if (loadTimetableJson(train, scnpath))
         return 0;
 
@@ -387,6 +399,8 @@ bool TTrainParameters::LoadTTfile(std::string const &scnpath, int iPlus, double 
 // wczytanie pliku-tabeli z rozkładem przesuniętym o (fPlus); (vMax) nie ma znaczenia
 {
     int conversionerror = 0;
+    source.file = TrainName; // the file may give the train another name
+    source.shift = iPlus;
     if (TrainName == "")
     { // jeśli pusty rozkład
         // UpdateVelocity(StationCount,vMax); //ograniczenie do prędkości startowej
@@ -395,8 +409,27 @@ bool TTrainParameters::LoadTTfile(std::string const &scnpath, int iPlus, double 
     {
         conversionerror = loadTimetable( *this, scnpath, vmax );
     }
+    source.text.clear();
+    return finishLoading( conversionerror, iPlus );
+}
+
+int TTrainParameters::LoadTTtext(std::string_view const text, int const shift)
+{
+    timetable_data data;
+    data.TrainName = TrainName;
+    auto const conversionError{read_timetable_text(text, data)};
+    takeTimetable(*this, data);
+    source.text = text;
+    source.file.clear();
+    source.shift = shift;
+    finishLoading(conversionError, shift);
+    return conversionError;
+}
+
+bool TTrainParameters::finishLoading(int const conversionError, int const shift)
+{
     // jeśli nazwa pierwszego zgodna z relacją (bez względu na wielkość liter)
-    if (conversionerror == 0 && timetable::starts_at( TimeTable[1].StationName, Relation1 ) && TimeTable[1].Ah < 0) // a nie podany czas przyjazdu
+    if (conversionError == 0 && timetable::starts_at( TimeTable[1].StationName, Relation1 ) && TimeTable[1].Ah < 0) // a nie podany czas przyjazdu
     { // to mamy zatrzymanie na pierwszym, a nie przelot
         TimeTable[1].Ah = TimeTable[1].Dh;
         TimeTable[1].Am = TimeTable[1].Dm;
@@ -404,7 +437,7 @@ bool TTrainParameters::LoadTTfile(std::string const &scnpath, int iPlus, double 
     //
     load_sounds();
     // potentially offset table times
-    if( auto const timeoffset { static_cast<int>( Global.ScenarioTimeOffset * 60 ) + iPlus }; timeoffset != 0 ) // jeżeli jest przesunięcie rozkładu
+    if( auto const timeoffset { scenario_shift::Minutes( Global.ScenarioTimeOffset ) + shift }; timeoffset != 0 ) // jeżeli jest przesunięcie rozkładu
     {
         if( card ) {
             card = timetable::MovedInTime( *card, timeoffset );
@@ -427,7 +460,7 @@ bool TTrainParameters::LoadTTfile(std::string const &scnpath, int iPlus, double 
             }
         }
     }
-    return conversionerror == 0;
+    return conversionError == 0;
 }
 
 void
@@ -445,7 +478,7 @@ TTrainParameters::load_sounds() {
                 station.StationName ) };
 
         auto const [filepath, fileextension]{
-            FileExists(
+            DataFileExists(
                 { Global.asCurrentSceneryPath + stationname, std::string{ paths::sounds } + "sip/" + stationname },
                 { ".ogg", ".flac", ".wav" } ) };
         if( filepath.empty() ) {
@@ -484,7 +517,7 @@ void TTrainParameters::serialize( dictionary_source *Output ) const {
     if( StationCount > 0 ) {
         // timetable stations data, if there's any
         for( auto stationidx = 1; stationidx <= StationCount; ++stationidx ) {
-            auto const stationlabel { "train_station" + std::to_string( stationidx ) + "_" };
+            auto const stationlabel { std::format( "train_station{}_", stationidx ) };
             auto const &timetableline { TimeTable[ stationidx ] };
             Output->insert( stationlabel + "name", Bezogonkow( timetableline.StationName ) );
             Output->insert( stationlabel + "fclt", Bezogonkow( timetableline.StationWare ) );

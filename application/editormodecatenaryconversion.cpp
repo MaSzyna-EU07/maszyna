@@ -15,8 +15,9 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editormodecatenary.h"
 #include "application/editorprojection.h"
 #include "application/editormodeshared.h"
+#include "application/uistyle.h"
 #include "editor/editorFormat.hpp"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/Logs.h"
 #include "world/catenary_scene.h"
 #include "world/catenary_suspension.h"
@@ -198,7 +199,6 @@ void catenary_editor::catenary_conversion_fly(std::size_t const Index)
 // the card of the cantilever: the cards of its family, the ones whose band of A holds its reach marked
 void catenary_editor::render_catenary_conversion_card(Item const &Entry, catenary::conversion::Override &Choice) const
 {
-	auto const start{catenary::conversion::FamilyStart(Entry.curve, Entry.toward)};
 	std::string label;
 	if (Choice.card > 0)
 		label = format("%d / %d", Choice.card, Choice.execution > 0 ? Choice.execution : Entry.execution);
@@ -215,7 +215,7 @@ void catenary_editor::render_catenary_conversion_card(Item const &Entry, catenar
 	}
 	for (auto const &scheme : conversion.catalogue.schemes)
 	{
-		if (scheme.card < start || scheme.card >= start + 10)
+		if (std::ranges::find(Entry.cards, scheme.card) == Entry.cards.end())
 			continue;
 		auto const fits{scheme.reachMin <= Entry.reach && Entry.reach < scheme.reachMax};
 		auto const text{format(STR_C("%d / %d   A %.2f - %.2f m%s"), scheme.card, scheme.execution, scheme.reachMin, scheme.reachMax, fits ? STR_C("   (fits)") : "")};
@@ -272,9 +272,13 @@ void catenary_editor::render_catenary_conversion_item(Item const &Entry)
 	ImGui::TextUnformatted(format("%s  %s", kindName(Entry.kind), labelOf(Entry).c_str()).c_str());
 	if (false == Entry.include.empty() && false == Entry.name.empty())
 		ImGui::TextDisabled("%s", format(STR_C("from %s"), Entry.include.c_str()).c_str());
-	ImGui::TextDisabled("%s", format(STR_C("%s, at byte %zu;  x %.1f  z %.1f"), Entry.source.file.c_str(), Entry.source.begin, Entry.at[0], Entry.at[2]).c_str());
+	// a substation and a support put where there was none come from no old definition
+	if (Entry.source.file.empty() || Entry.source.file.starts_with("made at "))
+		ImGui::TextDisabled("%s", format("x %.1f  z %.1f", Entry.at[0], Entry.at[2]).c_str());
+	else
+		ImGui::TextDisabled("%s", format(STR_C("%s, at byte %zu;  x %.1f  z %.1f"), Entry.source.file.c_str(), Entry.source.begin, Entry.at[0], Entry.at[2]).c_str());
 	for (auto const &doubt : Entry.doubts)
-		ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", doubt.c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.75f, 0.3f, 1.0f)), "%s", doubt.c_str());
 	if (Entry.kind == ItemKind::suspension)
 	{
 		auto const *bend{Entry.curve ? STR_C("curve") : STR_C("straight")};
@@ -284,7 +288,7 @@ void catenary_editor::render_catenary_conversion_item(Item const &Entry)
 	if (Entry.line.has_value() && *Entry.line < state.result->lines.size())
 		ImGui::TextWrapped("%s", state.result->lines[*Entry.line].c_str());
 	for (auto const &warning : state.warnings)
-		ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.4f, 1.0f), "%s", warning.c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.55f, 0.4f, 1.0f)), "%s", warning.c_str());
 	if (Entry.kind != ItemKind::chain && Entry.kind != ItemKind::substation)
 		render_catenary_conversion_choices(Entry);
 }
@@ -315,7 +319,7 @@ void catenary_editor::render_catenary_conversion_groups()
 	auto const &result{*state.result};
 	ImGui::SeparatorText(STR_C("Doubts"));
 	if (result.problems.empty())
-		ImGui::TextColored(ImVec4(0.4f, 0.9f, 0.5f, 1.0f), "%s", STR_C("None: everything was converted as the table says"));
+		ImGui::TextColored(ui_style::Ink(ImVec4(0.4f, 0.9f, 0.5f, 1.0f)), "%s", STR_C("None: everything was converted as the table says"));
 	ImGui::BeginChild("conversion_groups", ImVec2(0.0f, 160.0f), ImGuiChildFlags_Borders);
 	for (auto const &[text, count] : result.problems)
 		if (ImGui::Selectable(format("%6d  %s", count, text.c_str()).c_str(), state.group == text))
@@ -369,12 +373,12 @@ void catenary_editor::render_catenary_conversion_summary()
 		}
 	}
 	if (state.changed && state.result.has_value())
-		ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", STR_C("The choices changed: analyse again to see them"));
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.75f, 0.3f, 1.0f)), "%s", STR_C("The choices changed: analyse again to see them"));
 	if (false == state.result.has_value())
 		return;
 	auto const &result{*state.result};
 	if (false == result.error.empty())
-		ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", format(STR_C("The analysis failed: %s"), result.error.c_str()).c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.45f, 0.35f, 1.0f)), "%s", format(STR_C("The analysis failed: %s"), result.error.c_str()).c_str());
 	ImGui::TextUnformatted(format(STR_C("%zu old spans, %zu pole includes in %zu files; %zu entries, %zu spans taken out"), result.spans, result.poles, result.files,
 	    result.lines.size(), result.convertedSpans).c_str());
 	if (false == state.overrides.empty())
@@ -493,7 +497,7 @@ void catenary_editor::catenary_conversion_selftest_set(std::istringstream &Words
 
 // the self-test of the review: catreview (analyse, waiting for it), catreviewgroup <n> (the n-th kind of doubt, from 1), catreviewitem <n>,
 // catreviewset (see above)
-bool catenary_editor::catenary_conversion_selftest(std::string const &Command, std::istringstream &Words)
+bool catenary_editor::catenary_conversion_selftest(std::string_view const Command, std::istringstream &Words)
 {
 	auto &state{conversion};
 	if (Command == "catreview")

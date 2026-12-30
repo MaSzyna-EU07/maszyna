@@ -17,7 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "vehicle/Driver.h"
 #include "physics/vehicle.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsimulation.h"
 #include "utilities/translation.h"
 #include "utilities/Logs.h"
 #include "utilities/physicslog.h"
@@ -131,7 +131,7 @@ TController::set_velocity_for_uncoupling() {
     if( iVehicleCount < 0 ) {
         // 4th stage: restore initial direction
         if( drivingFlags.press ) {
-            SetVelocity( 0, 0, stopJoin );
+            SetVelocity( 0, 0, TStopReason::stopJoin );
         }
         return;
     }
@@ -142,7 +142,7 @@ TController::set_velocity_for_uncoupling() {
     }
     // 1st stage: bring it to stop
     // 2nd stage: apply consist brakes and change direction
-    SetVelocity( 0, 0, stopJoin );
+    SetVelocity( 0, 0, TStopReason::stopJoin );
 }
 
 // uphill, the gradient alone brings a slow train to a stand within metres, far sooner than a released
@@ -204,11 +204,18 @@ TController::pick_optimal_speed( double const Range ) {
     // basic velocity and acceleration adjustments
     // jeśli manewry, to ograniczamy prędkość
     if( false == OrderCurrentGet().HasAny( DriverOrder::obeyTrain | DriverOrder::bank ) ) { // spokojne manewry
-        SetVelocity( fShuntVelocity, fShuntVelocity );
+        // told to stand, it stops wherever it is; the speed ahead stays that of shunting, as what lies ahead isn't what stops it
+        auto const isheld { drivingFlags.shuntHold && OrderCurrentGet().HasAny( DriverOrder::shunt | DriverOrder::looseShunt ) };
+        SetVelocity( isheld ? 0.0 : fShuntVelocity, fShuntVelocity );
         VelDesired =
             min_speed(
                 VelDesired,
                 fShuntVelocity );
+    }
+    else {
+        drivingFlags.shuntHold = false; // a train again
+        // a train again, by an order or a signal: it stops at the W4 of its stops as any train, also one it comes to by shunting later
+        drivingFlags.shuntPastStop = false;
     }
     // uncoupling mode changes velocity/acceleration between stages
     if( OrderCurrentGet().HasAny(DriverOrder::disconnect) ) {
@@ -234,11 +241,11 @@ TController::pick_optimal_speed( double const Range ) {
 
     // if ordered to turn off the vehicle, try to stop
     if( true == OrderCurrentGet().HasAll(DriverOrder::releaseEngine) ) {
-        SetVelocity( 0, 0, stopSleep );
+        SetVelocity( 0, 0, TStopReason::stopSleep );
     }
     // if ordered to change direction, try to stop
     if( true == OrderCurrentGet().HasAll(DriverOrder::changeDirection) ) {
-        SetVelocity( 0, 0, stopDir );
+        SetVelocity( 0, 0, TStopReason::stopDir );
     }
 
     adjust_desired_speed_for_obstacles();
@@ -282,19 +289,7 @@ TController::adjust_desired_speed_for_obstacles() {
     if (VelDesired < 0.0)
         VelDesired = fVelMax; // bo VelDesired<0 oznacza prędkość maksymalną
 
-    // a car stops short of a level crossing a train keeps closed as short of a vehicle standing there, unless it is too near to
-    if( closedCrossing.has_value() && crossing_yield::Stops( vel, *closedCrossing ) ) {
-        auto const advice { crossing_yield::Advise( vel, *closedCrossing ) };
-        VelDesired = min_speed( VelDesired, std::floor( advice.velocity ) );
-        ActualProximityDist = std::min( ActualProximityDist, crossing_yield::StoppingGap( *closedCrossing ) );
-        if( advice.acceleration < 0.0 ) {
-            AccPreferred = std::min( advice.acceleration, AccPreferred );
-        }
-        // and keeps an eye on it while braking for it or near it, standing too (crossing_yield::creep)
-        if( advice.acceleration < 0.0 || *closedCrossing < car_following::watchDistance ) {
-            ReactionTime = std::min( ReactionTime, 0.1 );
-        }
-    }
+    stop_short_of_closed_crossing( vel );
 
     // Ra: jazda na widoczność
     if( Obstacle.distance < 5000 ) {
@@ -303,113 +298,159 @@ TController::adjust_desired_speed_for_obstacles() {
         auto const k { Obstacle.vehicle->physics->Vel };
 
         if( occupied->CategoryFlag & 2 ) {
-            // a road vehicle keeps its distance to the one ahead as a driver does (car_following). the precaution
-            // below, made for trains, let a car go at 40 km/h within 100 m of a slower one and brake from 50 m short
-            // of it whatever the speeds: one at 70 km/h came into one at 27 km/h. also behind one going away from it,
-            // which the precaution leaves alone: a car standing 3 m behind one setting off at 5 km/h was let go at 30
-            auto const advice { car_following::Follow( vel, k, Obstacle.distance ) };
-            VelDesired = min_speed( VelDesired, std::floor( advice.velocity ) );
-            if( advice.acceleration < 0.0 ) {
-                AccPreferred = std::min( advice.acceleration, AccPreferred );
-            }
-            // and it keeps an eye on the one ahead while it is braking or near it and either moves: some cars of the
-            // data speed up far faster than a car can (clio.fiz: Ftmax 82.4 kN for 990 kg), and one looking around once
-            // in two seconds went from standing to 26 km/h into the one 4 m ahead
-            if( advice.acceleration < 0.0
-             || ( Obstacle.distance < car_following::watchDistance && std::max( vel, k ) > EU07_AI_NOMOVEMENT ) ) {
-                ReactionTime = std::min( ReactionTime, 0.1 );
-            }
+            follow_road_vehicle( vel, k );
         }
 
         if( k - vel < 5 ) {
             // porównanie modułów prędkości [km/h]
             // zatroszczyć się trzeba, jeśli tamten nie jedzie znacząco szybciej
-            if( Obstacle.distance < ActualProximityDist ) {
-                // the vehicle ahead, not the stop found by the scan, is what the train is now to stop short of
-                bStopTargetIsPassengerStop = false;
-            }
-            ActualProximityDist = std::min<double>(
-                ActualProximityDist,
-                Obstacle.distance );
+            adjust_desired_speed_for_vehicle_ahead( vel, k );
+        }
+    }
+}
 
-            // a road vehicle follows the one ahead by car_following, above
-            if( ( occupied->CategoryFlag & 2 ) == 0 && Obstacle.distance <= 250.0 ) {
-                // regardless of driving mode at close distance take precaution measures:
-                // match the other vehicle's speed or slow down if the other vehicle is stopped
-                VelDesired =
-                    min_speed(
-                        VelDesired,
-                        std::max(
-                            k,
-                            20.0 ) );
-                if( vel > VelDesired + fVelPlus ) {
-                    // if going too fast force some prompt braking
-                    AccPreferred = std::min(
-                        -0.30,
-                        AccPreferred );
-                }
-            }
+// a level crossing or a junction closed to a car. Vel: in the direction of the drive
+void
+TController::stop_short_of_closed_crossing( double const Vel ) {
+    // a car stops short of a level crossing a train keeps closed as short of a vehicle standing there, unless it is too near to.
+    // the same at the signs and the lights of a junction
+    auto closed { closedCrossing };
+    if( auto const junction { is_car() ? closed_junction_ahead() : std::nullopt }; junction.has_value() ) {
+        closed = std::min( closed.value_or( *junction ), *junction );
+    }
+    if( closed.has_value() && crossing_yield::Stops( Vel, *closed ) ) {
+        auto const advice { crossing_yield::Advise( Vel, *closed ) };
+        VelDesired = min_speed( VelDesired, std::floor( advice.velocity ) );
+        ActualProximityDist = std::min( ActualProximityDist, crossing_yield::StoppingGap( *closed ) );
+        if( advice.acceleration < 0.0 ) {
+            AccPreferred = std::min( advice.acceleration, AccPreferred );
+        }
+        // and keeps an eye on it while braking for it or near it, standing too (crossing_yield::creep)
+        if( advice.acceleration < 0.0 || *closed < car_following::watchDistance ) {
+            ReactionTime = std::min( ReactionTime, 0.1 );
+        }
+    }
+}
 
-            double const distance = Obstacle.distance - fMaxProximityDist - fBrakeDist * 1.15; // odległość bezpieczna zależy od prędkości
-            if( distance < 0.0 ) {
-                // jeśli odległość jest zbyt mała
-                if( k < 10.0 ) // k - prędkość tego z przodu
-                { // jeśli tamten porusza się z niewielką prędkością albo stoi
-                    // keep speed difference within a safer margin
-                    VelDesired = std::floor(
-                        min_speed(
-                            VelDesired,
-                            Obstacle.distance > 100 ? k + 20.0 : std::min(8.0, k + 4.0) ) );
+// the vehicle ahead of a road one runs at the Speed, this one at Vel
+void
+TController::follow_road_vehicle( double const Vel, double const Speed ) {
+    // a road vehicle keeps its distance to the one ahead as a driver does (car_following). the precaution
+    // below, made for trains, let a car go at 40 km/h within 100 m of a slower one and brake from 50 m short
+    // of it whatever the speeds: one at 70 km/h came into one at 27 km/h. also behind one going away from it,
+    // which the precaution leaves alone: a car standing 3 m behind one setting off at 5 km/h was let go at 30
+    auto const advice { car_following::Follow( Vel, Speed, Obstacle.distance ) };
+    VelDesired = min_speed( VelDesired, std::floor( advice.velocity ) );
+    if( advice.acceleration < 0.0 ) {
+        AccPreferred = std::min( advice.acceleration, AccPreferred );
+    }
+    // and it keeps an eye on the one ahead while it is braking or near it and either moves: some cars of the
+    // data speed up far faster than a car can (clio.fiz: Ftmax 82.4 kN for 990 kg), and one looking around once
+    // in two seconds went from standing to 26 km/h into the one 4 m ahead
+    if( advice.acceleration < 0.0
+     || ( Obstacle.distance < car_following::watchDistance && std::max( Vel, Speed ) > EU07_AI_NOMOVEMENT ) ) {
+        ReactionTime = std::min( ReactionTime, 0.1 );
+    }
+}
 
-                    if( OrderCurrentGet().HasAny( DriverOrder::connect | DriverOrder::looseShunt ) ) {
-                        // jeśli spinanie, to jechać dalej
-                        AccPreferred = std::min( 0.35, AccPreferred ); // nie hamuj
-                        VelNext = std::floor( std::min( 8.0, k + 2.0 ) ); // i pakuj się na tamtego
-                    }
-                    else {
-                        // a normalnie to hamować
-                        VelNext = 0.0;
-                        if( Obstacle.distance <= fMinProximityDist ) {
-                            VelDesired = 0.0;
-                        }
+// a vehicle ahead not much faster than this one: it runs at the Speed, this one at Vel
+void
+TController::adjust_desired_speed_for_vehicle_ahead( double const Vel, double const Speed ) {
+    if( Obstacle.distance < ActualProximityDist ) {
+        // the vehicle ahead, not the stop found by the scan, is what the train is now to stop short of
+        bStopTargetIsPassengerStop = false;
+    }
+    ActualProximityDist = std::min<double>(
+        ActualProximityDist,
+        Obstacle.distance );
 
-                        if( occupied->CategoryFlag & 1
-                            && OrderCurrentGet() & DriverOrder::obeyTrain ) {
-                            // trains which move normally should try to stop at safe margin
-                            ActualProximityDist -= fDriverDist;
-                        }
-                    }
-                }
-                else if( ( occupied->CategoryFlag & 2 ) == 0 ) {
-                    // jeśli oba jadą, to przyhamuj lekko i ogranicz prędkość
-                    // a road vehicle follows the one ahead by car_following, above: braking at 0.9 m/s² here, inside the
-                    // gap it keeps, made it swing around that gap instead of settling at it
-                    if( Obstacle.distance < 2.0 * fMaxProximityDist + 2.0 * vel ) {
-                        // jak tamten jedzie wolniej a jest w drodze hamowania
-                        AccPreferred = std::min( -0.9, AccPreferred );
-                        VelNext = min_speed( std::round( k ) - 5.0, VelDesired );
-                        if( Obstacle.distance <= 2.0 * fMaxProximityDist ) {
-                            // try to force speed change if obstacle is really close
-                            VelDesired = VelNext;
-                        }
-                    }
-                }
-                auto const reactionTime { occupied->Vel > EU07_AI_NOMOVEMENT ?
-                                              0.1 : // orientuj się, bo jest goraco
-                                              2.0 }; // we're already standing still, so take it easy
-                // a road vehicle standing behind one pulling away keeps the 0.1 s car_following set above: with 2 s it
-                // went blind for that long after setting off
-                ReactionTime = ( occupied->CategoryFlag & 2 ) ? std::min( ReactionTime, reactionTime ) : reactionTime;
-            }
-            else {
-                if( OrderCurrentGet() & DriverOrder::connect ) {
-                    // if there's something nearby in the connect mode don't speed up too much
-                    VelDesired =
-                        min_speed(
-                            VelDesired,
-                            Obstacle.distance > 100 ? 20.0 : 4.0 );
-                }
-            }
+    // a road vehicle follows the one ahead by car_following, above
+    if( ( occupied->CategoryFlag & 2 ) == 0 && Obstacle.distance <= 250.0 ) {
+        // regardless of driving mode at close distance take precaution measures:
+        // match the other vehicle's speed or slow down if the other vehicle is stopped
+        VelDesired =
+            min_speed(
+                VelDesired,
+                std::max(
+                    Speed,
+                    20.0 ) );
+        if( Vel > VelDesired + fVelPlus ) {
+            // if going too fast force some prompt braking
+            AccPreferred = std::min(
+                -0.30,
+                AccPreferred );
+        }
+    }
+
+    double const distance = Obstacle.distance - fMaxProximityDist - fBrakeDist * 1.15; // odległość bezpieczna zależy od prędkości
+    if( distance < 0.0 ) {
+        // jeśli odległość jest zbyt mała
+        slow_down_near_vehicle_ahead( Vel, Speed );
+    }
+    else {
+        if( OrderCurrentGet() & DriverOrder::connect ) {
+            // if there's something nearby in the connect mode don't speed up too much
+            VelDesired =
+                min_speed(
+                    VelDesired,
+                    Obstacle.distance > 100 ? 20.0 : 4.0 );
+        }
+    }
+}
+
+// nearer to the vehicle ahead than is safe: it runs at the Speed, this one at Vel
+void
+TController::slow_down_near_vehicle_ahead( double const Vel, double const Speed ) {
+    if( Speed < 10.0 ) // prędkość tego z przodu
+    { // jeśli tamten porusza się z niewielką prędkością albo stoi
+        slow_down_behind_slow_vehicle( Speed );
+    }
+    else if( ( occupied->CategoryFlag & 2 ) == 0
+          && Obstacle.distance < 2.0 * fMaxProximityDist + 2.0 * Vel ) {
+        // jeśli oba jadą, to przyhamuj lekko i ogranicz prędkość
+        // a road vehicle follows the one ahead by car_following, above: braking at 0.9 m/s² here, inside the
+        // gap it keeps, made it swing around that gap instead of settling at it
+        // jak tamten jedzie wolniej a jest w drodze hamowania
+        AccPreferred = std::min( -0.9, AccPreferred );
+        VelNext = min_speed( std::round( Speed ) - 5.0, VelDesired );
+        if( Obstacle.distance <= 2.0 * fMaxProximityDist ) {
+            // try to force speed change if obstacle is really close
+            VelDesired = VelNext;
+        }
+    }
+    auto const reactionTime { occupied->Vel > EU07_AI_NOMOVEMENT ?
+                                  0.1 : // orientuj się, bo jest goraco
+                                  2.0 }; // we're already standing still, so take it easy
+    // a road vehicle standing behind one pulling away keeps the 0.1 s car_following set above: with 2 s it
+    // went blind for that long after setting off
+    ReactionTime = ( occupied->CategoryFlag & 2 ) ? std::min( ReactionTime, reactionTime ) : reactionTime;
+}
+
+// too near to a vehicle ahead which moves slowly, at the Speed, or stands
+void
+TController::slow_down_behind_slow_vehicle( double const Speed ) {
+    // keep speed difference within a safer margin
+    VelDesired = std::floor(
+        min_speed(
+            VelDesired,
+            Obstacle.distance > 100 ? Speed + 20.0 : std::min(8.0, Speed + 4.0) ) );
+
+    if( OrderCurrentGet().HasAny( DriverOrder::connect | DriverOrder::looseShunt ) ) {
+        // jeśli spinanie, to jechać dalej
+        AccPreferred = std::min( 0.35, AccPreferred ); // nie hamuj
+        VelNext = std::floor( std::min( 8.0, Speed + 2.0 ) ); // i pakuj się na tamtego
+    }
+    else {
+        // a normalnie to hamować
+        VelNext = 0.0;
+        if( Obstacle.distance <= fMinProximityDist ) {
+            VelDesired = 0.0;
+        }
+
+        if( occupied->CategoryFlag & 1
+            && OrderCurrentGet() & DriverOrder::obeyTrain ) {
+            // trains which move normally should try to stop at safe margin
+            ActualProximityDist -= fDriverDist;
         }
     }
 }
@@ -446,6 +487,9 @@ TController::adjust_desired_speed_for_limits() {
     if( ExchangeTime > 0
      || occupied->Vel > 2.0 ) { // HACK: force timer reset if the load exchange is cancelled due to departure
         WaitingSet( ExchangeTime );
+    }
+    if( ElapsedTime < busStopHoldEnd ) {
+        VelDesired = 0.0; // a bus in a bay, whatever lies ahead of it
     }
     if( fStopTime < 0 ) {
         VelDesired = 0.0; // jak ma czekać, to nie ma jazdy
@@ -506,12 +550,11 @@ TController::adjust_desired_speed_for_braking_curve( double const Vel ) {
     }
     // allow to coast at reasonably low speed
     auto const brakingdistance { fBrakeDist * braking_distance_multiplier( static_cast<float>( VelNext ) ) };
+    auto const minimaldistance { false == OrderCurrentGet().HasAny(DriverOrder::connect) ? 100.0 : 25.0 };
     if( auto const slowdowndistance { (
             occupied->CategoryFlag == 2 ? // cars can stop on a dime, for bigger vehicles we enforce some minimal braking distance
                 brakingdistance :
-                std::max(
-                    false == OrderCurrentGet().HasAny(DriverOrder::connect) ? 100.0 : 25.0,
-                    brakingdistance ) ) };
+                std::max( minimaldistance, brakingdistance ) ) };
         brakingdistance + std::max(slowdowndistance, fMaxProximityDist) < ActualProximityDist - fMaxProximityDist ) {
         // don't slow down prematurely; as long as we have room to come to a full stop at a safe distance, we're good
         return;
@@ -523,7 +566,7 @@ TController::adjust_desired_speed_for_braking_curve( double const Vel ) {
             VelNext * braking_distance_multiplier( static_cast<float>( VelNext ) ) );
     // both plans of a pneumatic brake are made from the brake table of the consist; with none (in shunting it isn't
     // worked out) the braking curve is the constant deceleration over the distance left, as before them
-    braking_curve::brake_table const braketable { fBrake_a0, fBrake_a1, BrakeAccTableSize, occupied->Vmax() };
+    braking_curve::brake_table const braketable { fBrake_a0.data(), fBrake_a1.data(), BrakeAccTableSize, occupied->Vmax() };
     // making for a passenger stop only the time the brake takes to fill: the look-ahead the horizon
     // keeps as its floor was set for the stops at a signal, and a vehicle that brakes with its
     // independent brake, which leaves the train brake handle where it is, kept braking earlier
@@ -567,11 +610,16 @@ TController::final_approach_range( double const Vel ) const {
     if( ( false == is_train() )
      || ( false == OrderCurrentGet().HasAny( DriverOrder::shunt ) )
      || ( false == occupied->brakes.independentValve->Time )
+     // braked with the train brake it has no use of the longer range: it stops short of the signal and creeps on to it
+     || ( ( BrakeSystem != TBrakeSystem::Individual ) && ( false == brakesAsLightEngine() ) )
      || ( Obstacle.distance < 50 ) ) { // approaching another vehicle it coasts, see below
         return fMaxProximityDist;
     }
     // shunting, the range is some 10 m, which at 10 km/h is run before a brake worked by time acts
-    return fMaxProximityDist + braking_curve::fill_run( Vel, occupied->brakes.IndependentPosition() > 0.0 );
+    return fMaxProximityDist + braking_curve::fill_run(
+        Vel,
+        occupied->brakes.IndependentPosition() > 0.0,
+        braking_curve::fill_time( occupied->brakes.config.maxCylinderPressure[ 0 ] ) );
 }
 
 // the final approach to a stop, inside the proximity range: Vel is the present speed in the direction of travel
@@ -607,7 +655,7 @@ TController::adjust_desired_speed_for_final_approach( double const Vel ) {
             // cast iron blocks grip harder as the train comes to a stand
             braking_curve::shaped_demand(
                 Vel, VelNext, stoppingroom, fAccGravity,
-                { fBrake_a0, fBrake_a1, BrakeAccTableSize, occupied->Vmax() } ) :
+                { fBrake_a0.data(), fBrake_a1.data(), BrakeAccTableSize, occupied->Vmax() } ) :
             ( VelNext * VelNext - Vel * Vel ) / ( 25.92 * stoppingroom ) );
     if( ( fAccGravity < -0.025 )
      && ( AccDesired >= fAccGravity - 0.001 ) // no brake needed at all
@@ -650,73 +698,85 @@ TController::adjust_desired_speed_for_target_speed( double const Range ) {
         // gdy zbliża się i jest za szybki do nowej prędkości, albo stoi na zatrzymaniu
         if (vel > EU07_AI_NOMOVEMENT) {
             // jeśli jedzie
-            if( vel < VelNext
-             && ActualProximityDist > fMaxProximityDist * (1.0 + 0.1 * vel) ) {
-                // jeśli jedzie wolniej niż można i jest wystarczająco daleko, to można przyspieszyć
-                if( AccPreferred > 0.0 ) {
-                    // jeśli nie ma zawalidrogi dojedz do semafora/przeszkody
-                    AccDesired = AccPreferred;
-                }
-            }
-            else if( ( ActualProximityDist > fMinProximityDist )
-                  // only a stop has a final approach of its own inside the proximity range; a lower speed ahead
-                  // keeps the braking curve below right up to where it begins, or the train would stop braking
-                  // (and even take power) that far out
-                  && ( VelNext == 0.0 )
-                  && ( ActualProximityDist < final_approach_range( vel ) ) ) {
-                // jedzie szybciej, niż trzeba na końcu ActualProximityDist, ale jeszcze jest daleko
-                // jak minął już maksymalny dystans po prostu hamuj (niski stopień)
-                // ma stanąć, a jest w drodze hamowania albo ma jechać
-                adjust_desired_speed_for_final_approach( vel );
-                AccDesired = std::min( AccDesired, AccPreferred );
-            }
-            else if (ActualProximityDist > fMinProximityDist) {
-                // jedzie szybciej, niż trzeba na końcu ActualProximityDist, ale jeszcze jest daleko
-                adjust_desired_speed_for_braking_curve( vel );
-                AccDesired = std::min( AccDesired, AccPreferred );
-            }
-            else {
-                // jest bliżej niż fMinProximityDist
-                // utrzymuj predkosc bo juz blisko
-                if( VelNext == 0.0 ) {
-                    VelDesired = VelNext;
-                }
-                else {
-                    if( vel <= VelNext + fVelPlus ) {
-                        // jeśli niewielkie przekroczenie, ale ma jechać
-                        AccDesired = std::max( 0.0, AccPreferred ); // to olej (zacznij luzować)
-                    }
-                }
-                ReactionTime = 0.1; // i orientuj się szybciej
-            }
+            adjust_acceleration_towards_target( vel );
         }
         else {
             // zatrzymany (vel==0.0)
-            if( VelNext > 0.0 ) {
-                // można jechać
+            decide_start_towards_target();
+        }
+    }
+}
+
+// running at Vel, no slower than the speed to have at the target ahead
+void
+TController::adjust_acceleration_towards_target( double const Vel ) {
+    if( Vel < VelNext
+     && ActualProximityDist > fMaxProximityDist * (1.0 + 0.1 * Vel) ) {
+        // jeśli jedzie wolniej niż można i jest wystarczająco daleko, to można przyspieszyć
+        if( AccPreferred > 0.0 ) {
+            // jeśli nie ma zawalidrogi dojedz do semafora/przeszkody
+            AccDesired = AccPreferred;
+        }
+    }
+    else if( ( ActualProximityDist > fMinProximityDist )
+          // only a stop has a final approach of its own inside the proximity range; a lower speed ahead
+          // keeps the braking curve below right up to where it begins, or the train would stop braking
+          // (and even take power) that far out
+          && ( VelNext == 0.0 )
+          && ( ActualProximityDist < final_approach_range( Vel ) ) ) {
+        // jedzie szybciej, niż trzeba na końcu ActualProximityDist, ale jeszcze jest daleko
+        // jak minął już maksymalny dystans po prostu hamuj (niski stopień)
+        // ma stanąć, a jest w drodze hamowania albo ma jechać
+        adjust_desired_speed_for_final_approach( Vel );
+        AccDesired = std::min( AccDesired, AccPreferred );
+    }
+    else if (ActualProximityDist > fMinProximityDist) {
+        // jedzie szybciej, niż trzeba na końcu ActualProximityDist, ale jeszcze jest daleko
+        adjust_desired_speed_for_braking_curve( Vel );
+        AccDesired = std::min( AccDesired, AccPreferred );
+    }
+    else {
+        // jest bliżej niż fMinProximityDist
+        // utrzymuj predkosc bo juz blisko
+        if( VelNext == 0.0 ) {
+            VelDesired = VelNext;
+        }
+        else {
+            if( Vel <= VelNext + fVelPlus ) {
+                // jeśli niewielkie przekroczenie, ale ma jechać
+                AccDesired = std::max( 0.0, AccPreferred ); // to olej (zacznij luzować)
+            }
+        }
+        ReactionTime = 0.1; // i orientuj się szybciej
+    }
+}
+
+// standing within the range of the target ahead: whether to go on to it
+void
+TController::decide_start_towards_target() {
+    if( VelNext > 0.0 ) {
+        // można jechać
+        AccDesired = AccPreferred;
+    }
+    else {
+        // jeśli daleko jechać nie można
+        if( ActualProximityDist > (
+                occupied->CategoryFlag & 2 ?
+                    fMinProximityDist : // cars
+                    fMaxProximityDist ) ) { // trains and others
+            // ale ma kawałek do sygnalizatora
+            if( AccPreferred > 0.0 ) {
+                // dociagnij do semafora
                 AccDesired = AccPreferred;
             }
             else {
-                // jeśli daleko jechać nie można
-                if( ActualProximityDist > (
-                        occupied->CategoryFlag & 2 ?
-                            fMinProximityDist : // cars
-                            fMaxProximityDist ) ) { // trains and others
-                    // ale ma kawałek do sygnalizatora
-                    if( AccPreferred > 0.0 ) {
-                        // dociagnij do semafora
-                        AccDesired = AccPreferred;
-                    }
-                    else {
-                        //stoj
-                        VelDesired = 0.0;
-                    }
-                }
-                else {
-                    // VelNext=0 i stoi bliżej niż fMaxProximityDist
-                    VelDesired = 0.0;
-                }
+                //stoj
+                VelDesired = 0.0;
             }
+        }
+        else {
+            // VelNext=0 i stoi bliżej niż fMaxProximityDist
+            VelDesired = 0.0;
         }
     }
 }
@@ -728,85 +788,10 @@ TController::adjust_desired_speed_for_current_speed() {
 
     if( is_train() ) {
         // on flats or uphill we can be less careful
-        if( vel > VelDesired ) {
-            // jesli jedzie za szybko do AKTUALNEGO
-            if( VelDesired == 0.0 ) {
-                // jesli stoj, to hamuj, ale i tak juz za pozno :)
-                AccDesired = std::min( AccDesired, -0.85 ); // hamuj solidnie
-            }
-            else {
-                // slow down, not full stop
-                if( vel > VelDesired + fVelPlus ) {
-                    // hamuj tak średnio
-                    AccDesired = std::min( AccDesired, -0.05 + fAccThreshold );
-                }
-                else {
-                    // o 5 km/h to olej (zacznij luzować)
-                    AccDesired = std::min(
-                        AccDesired, // but don't override decceleration for VelNext
-                        std::max( 0.0, AccPreferred ) );
-                }
-            }
-        }
+        slow_down_to_desired_speed( vel, -0.85, -0.05 + fAccThreshold );
 
         if( fAccGravity > 0.025 ) {
-            // going sharply downhill we may need to start braking sooner than usual
-            // try to estimate increase of current velocity before engaged brakes start working
-            // look ahead for as long as the brake takes to respond, since that is how long the
-            // present acceleration will last whatever is done with the handle now; a pneumatic
-            // brake applies and releases on its own time scale, which in G is tens of seconds
-            auto const horizon { vehicle_ai::brake_response_horizon( occupied, BrakeSystem, AbsAccS, fBrake_a0[ 0 ] ) };
-            auto const speedestimate = vel + 3.6 * horizon * AbsAccS;
-            // already below a lower limit ahead, the train has no business speeding up towards it
-            auto holdlimit { VelDesired };
-            if( ( VelNext > 0.0 )
-             && ( VelNext < holdlimit )
-             && ( vel <= VelNext + fVelPlus )
-             && ( ActualProximityDist < std::max( 2.0 * fBrakeDist, 500.0 ) ) ) {
-                holdlimit = VelNext;
-            }
-            // hold a band just below the limit; the steeper the descent the harder the train pulls
-            // away once the brake eases, so the band widens with the gradient (about 3 km/h at 20 per mille)
-            // an electro-pneumatic or electric brake responds at once and needs far less room
-            auto const holdspeed { holdlimit - (
-                BrakeSystem == TBrakeSystem::Pneumatic ?
-                    std::clamp( fAccGravity * 15.0, 1.0, 3.0 ) :
-                    std::clamp( fAccGravity * 7.5, 1.0, 1.5 ) ) };
-            // the predicted difference is to be made up over the time the brake takes to respond, not at once: with a
-            // slow brake, a demand sized to remove it at once comes on as a deep application, which then takes as
-            // long to let go, and the train ends up well below the speed it was to hold
-            auto const holdgain { std::min( 0.04, 1.0 / ( 3.6 * std::max( 1.0, horizon ) ) ) };
-            if( ( speedestimate > VelDesired )
-             && ( VelDesired == 0.0 ) ) {
-                // jesli stoj, to hamuj, ale i tak juz za pozno :)
-                AccDesired = std::min( AccDesired, -0.85 ); // hamuj solidnie
-            }
-            else {
-                // one continuous law on both sides of the target, proportional to the predicted
-                // difference: a demand that jumps to the braking threshold above the target and to
-                // full acceleration below it alternates, with a brake that responds in seconds,
-                // between a hard application and a full release
-                AccDesired = std::min(
-                    AccDesired, // but don't override decceleration for VelNext
-                    std::clamp(
-                        EU07_AI_NOACCELERATION - holdgain * ( speedestimate - holdspeed ),
-                        -0.05 + fAccThreshold,
-                        std::max( EU07_AI_NOACCELERATION, AccPreferred ) ) );
-                // HACK: for cargo trains with high braking threshold ensure we cross that threshold
-                auto const crossthreshold { IsCargoTrain && fBrake_a0[ 0 ] > 0.2 && speedestimate > holdlimit };
-                AccDesired -= ( crossthreshold ? std::clamp( fBrake_a0[ 0 ] - 0.2, 0.0, 0.15 ) : 0.0 );
-            }
-            // final tweaks
-            if( vel > EU07_AI_NOMOVEMENT ) {
-                // going downhill also take into account impact of gravity
-                AccDesired -= fAccGravity;
-                // from here on AccDesired is what the brake alone has to deliver, which is what
-                // IncBrake() sizes the handle position for; AbsAccS already contains the gravity,
-                // so the comparisons with it have to add this part back
-                fAccDesiredGravity = fAccGravity;
-                // HACK: if the max allowed speed was exceeded something went wrong; brake harder
-                AccDesired -= 0.15 * std::clamp( vel - VelDesired, 0.0, 5.0 );
-            }
+            hold_desired_speed_downhill( vel );
         }
         // HACK: limit acceleration for cargo trains, to reduce probability of breaking couplers on sudden jolts
 		auto MaxAcc{ 0.5 * occupied->Couplers[occupied->DirAbsolute >= 0 ? VehicleEnd::rear : VehicleEnd::front].FmaxC / fMass };
@@ -818,34 +803,98 @@ TController::adjust_desired_speed_for_current_speed() {
     }
     else {
         // for cars the older version works better
-        if( vel > VelDesired ) {
-            // jesli jedzie za szybko do AKTUALNEGO
-            if( VelDesired == 0.0 ) {
-                // jesli stoj, to hamuj, ale i tak juz za pozno :)
-                AccDesired = std::min( AccDesired, -0.9 ); // hamuj solidnie
-            }
-            else {
-                // slow down, not full stop
-                if( vel > VelDesired + fVelPlus ) {
-                    // hamuj tak średnio
-                    AccDesired = std::min( AccDesired, -fBrake_a0[ 0 ] * 0.5 );
-                }
-                else {
-                    // o 5 km/h to olej (zacznij luzować)
-                    AccDesired = std::min(
-                        AccDesired, // but don't override decceleration for VelNext
-                        std::max( 0.0, AccPreferred ) );
-                }
-            }
-        }
+        slow_down_to_desired_speed( vel, -0.9, -fBrake_a0[ 0 ] * 0.5 );
     }
 
     // NOTE: as a stop-gap measure the routine is limited to trains only while car calculations seem off
     if( is_train() && vel < VelDesired &&
-	    -AccDesired * BrakeAccFactor() < (false == Ready || VelNext > vel - 40.0 ? fBrake_a0[0] * 0.8 : -fAccThreshold) / (1.2 * braking_distance_multiplier(VelNext)) ) {
+	    -AccDesired * BrakeAccFactor() < (false == Ready || VelNext > vel - 40.0 ? fBrake_a0[0] * 0.8 : -fAccThreshold) / (1.2 * braking_distance_multiplier(static_cast<float>(VelNext))) ) {
 		// don't adjust acceleration when going above current target speed
 		AccDesired = std::max(EU07_AI_NOACCELERATION, AccDesired);
 	}
+}
+
+// running at Vel, above the speed to have now: brakes at Stopping when that is a stop, at Slowing when it is well above
+void
+TController::slow_down_to_desired_speed( double const Vel, double const Stopping, double const Slowing ) {
+    if( Vel <= VelDesired ) { return; }
+    // jesli jedzie za szybko do AKTUALNEGO
+    if( VelDesired == 0.0 ) {
+        // jesli stoj, to hamuj, ale i tak juz za pozno :)
+        AccDesired = std::min( AccDesired, Stopping ); // hamuj solidnie
+    }
+    else if( Vel > VelDesired + fVelPlus ) {
+        // slow down, not full stop: hamuj tak średnio
+        AccDesired = std::min( AccDesired, Slowing );
+    }
+    else {
+        // o 5 km/h to olej (zacznij luzować)
+        AccDesired = std::min(
+            AccDesired, // but don't override decceleration for VelNext
+            std::max( 0.0, AccPreferred ) );
+    }
+}
+
+// a train at Vel on a steep descent
+void
+TController::hold_desired_speed_downhill( double const Vel ) {
+    // going sharply downhill we may need to start braking sooner than usual
+    // try to estimate increase of current velocity before engaged brakes start working
+    // look ahead for as long as the brake takes to respond, since that is how long the
+    // present acceleration will last whatever is done with the handle now; a pneumatic
+    // brake applies and releases on its own time scale, which in G is tens of seconds
+    auto const horizon { vehicle_ai::brake_response_horizon( occupied, BrakeSystem, AbsAccS, fBrake_a0[ 0 ] ) };
+    auto const speedestimate = Vel + 3.6 * horizon * AbsAccS;
+    // already below a lower limit ahead, the train has no business speeding up towards it
+    auto holdlimit { VelDesired };
+    if( ( VelNext > 0.0 )
+     && ( VelNext < holdlimit )
+     && ( Vel <= VelNext + fVelPlus )
+     && ( ActualProximityDist < std::max( 2.0 * fBrakeDist, 500.0 ) ) ) {
+        holdlimit = VelNext;
+    }
+    // hold a band just below the limit; the steeper the descent the harder the train pulls
+    // away once the brake eases, so the band widens with the gradient (about 3 km/h at 20 per mille)
+    // an electro-pneumatic or electric brake responds at once and needs far less room
+    auto const holdspeed { holdlimit - (
+        BrakeSystem == TBrakeSystem::Pneumatic ?
+            std::clamp( fAccGravity * 15.0, 1.0, 3.0 ) :
+            std::clamp( fAccGravity * 7.5, 1.0, 1.5 ) ) };
+    // the predicted difference is to be made up over the time the brake takes to respond, not at once: with a
+    // slow brake, a demand sized to remove it at once comes on as a deep application, which then takes as
+    // long to let go, and the train ends up well below the speed it was to hold
+    auto const holdgain { std::min( 0.04, 1.0 / ( 3.6 * std::max( 1.0, horizon ) ) ) };
+    if( ( speedestimate > VelDesired )
+     && ( VelDesired == 0.0 ) ) {
+        // jesli stoj, to hamuj, ale i tak juz za pozno :)
+        AccDesired = std::min( AccDesired, -0.85 ); // hamuj solidnie
+    }
+    else {
+        // one continuous law on both sides of the target, proportional to the predicted
+        // difference: a demand that jumps to the braking threshold above the target and to
+        // full acceleration below it alternates, with a brake that responds in seconds,
+        // between a hard application and a full release
+        AccDesired = std::min(
+            AccDesired, // but don't override decceleration for VelNext
+            std::clamp(
+                EU07_AI_NOACCELERATION - holdgain * ( speedestimate - holdspeed ),
+                -0.05 + fAccThreshold,
+                std::max( EU07_AI_NOACCELERATION, AccPreferred ) ) );
+        // HACK: for cargo trains with high braking threshold ensure we cross that threshold
+        auto const crossthreshold { IsCargoTrain && fBrake_a0[ 0 ] > 0.2 && speedestimate > holdlimit };
+        AccDesired -= ( crossthreshold ? std::clamp( fBrake_a0[ 0 ] - 0.2, 0.0, 0.15 ) : 0.0 );
+    }
+    // final tweaks
+    if( Vel > EU07_AI_NOMOVEMENT ) {
+        // going downhill also take into account impact of gravity
+        AccDesired -= fAccGravity;
+        // from here on AccDesired is what the brake alone has to deliver, which is what
+        // IncBrake() sizes the handle position for; AbsAccS already contains the gravity,
+        // so the comparisons with it have to add this part back
+        fAccDesiredGravity = fAccGravity;
+        // HACK: if the max allowed speed was exceeded something went wrong; brake harder
+        AccDesired -= 0.15 * std::clamp( Vel - VelDesired, 0.0, 5.0 );
+    }
 }
 
 // hamowanie kontrolne

@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorGeometry.hpp"
 #include "editor/editorSwitchStore.hpp"
 #include "simulation/simulation.h"
+#include "utilities/Logs.h"
 #include "utilities/translation.h"
 #include "world/Track.h"
 
@@ -136,7 +137,12 @@ std::string template_tooltip(editor_track::switch_template const &Template)
 	if (Template.double_slip)
 	{
 		text += "\n";
-		text += Template.type == "Rkp" ? STR_C("Single slip (Rkp)") : Template.type == "Rkpd" ? STR_C("Double slip (Rkpd)") : STR_C("Crossing (Skrz)");
+		if (Template.type == "Rkp")
+			text += STR_C("Single slip (Rkp)");
+		else if (Template.type == "Rkpd")
+			text += STR_C("Double slip (Rkpd)");
+		else
+			text += STR_C("Crossing (Skrz)");
 		text += "\n" + format(STR_C("a %.3f m from the middle of the crossing to the joint"), Template.a) + "\n";
 		if (Template.type == "Skrz")
 			text += STR_C("Drag at a crossing of two straights");
@@ -159,7 +165,11 @@ void template_glyph(ImDrawList &Draw, ImVec2 const Low, ImVec2 const High, edito
 {
 	auto const line{ImGui::GetColorU32(ImGuiCol_TextDisabled)};
 	auto const made{Chosen ? IM_COL32(255, 255, 255, 255) : IM_COL32(120, 200, 255, 255)};
-	auto const ratio{Template.ratio > 0.0 ? Template.ratio : Template.radius > 0.0 && Template.length > 0.0 ? 2.0 * Template.radius / Template.length : 9.0};
+	auto ratio{9.0};
+	if (Template.ratio > 0.0)
+		ratio = Template.ratio;
+	else if (Template.radius > 0.0 && Template.length > 0.0)
+		ratio = 2.0 * Template.radius / Template.length;
 	auto const slope{static_cast<float>(std::min(0.9, 3.0 / ratio))};
 	auto const width{High.x - Low.x};
 	auto const middle{std::round((Low.y + High.y) * 0.5f)};
@@ -200,7 +210,7 @@ bool template_row(int const Index, editor_track::switch_template const &Template
 float list_height(int const Rows, int const Headers)
 {
 	auto const row{std::round(ImGui::GetTextLineHeight() * 1.3f) + ImGui::GetStyle().ItemSpacing.y};
-	return std::min(std::round(ImGui::GetFontSize() * 18.0f), (Rows + 0.5f) * row + Headers * ImGui::GetTextLineHeightWithSpacing() + 8.0f);
+	return std::min(std::round(ImGui::GetFontSize() * 18.0f), (static_cast<float>(Rows) + 0.5f) * row + static_cast<float>(Headers) * ImGui::GetTextLineHeightWithSpacing() + 8.0f);
 }
 
 } // namespace
@@ -293,7 +303,7 @@ int editor_mode::switch_template_index(TTrack const &Switch) const
 	return matching_template(*known, known->kind != "connection", movable);
 }
 
-int editor_mode::slip_template_index(switch_store::record const &Record, std::string const &Rail) const
+int editor_mode::slip_template_index(switch_store::record const &Record, std::string_view const Rail) const
 {
 	auto const &templates{m_switch.templates};
 	int found{-1};
@@ -314,7 +324,10 @@ std::string editor_mode::template_change_blocked(TTrack const &Switch) const
 {
 	auto const slip{slip_of(Switch)};
 	if (auto const crossing{slip.has_value() ? std::nullopt : crossing_record(Switch)}; slip.has_value() || crossing.has_value())
-		return (slip.has_value() ? slip->record : *crossing).main_radius != 0.0 ? STR_C("A slip bent into a curve: delete it and lay it again of another template") : std::string{};
+	{
+		auto const &record{slip.has_value() ? slip->record : *crossing};
+		return record.main_radius != 0.0 ? STR_C("A slip bent into a curve: delete it and lay it again of another template") : std::string{};
+	}
 	if (Switch.eType != tt_Switch || Switch.m_paths.size() < 2 || Switch.m_editorremoved)
 		return STR_C("Not a switch");
 	if (false == switch_store::connections(Switch).empty() && false == crossover_of(Switch).has_value())
@@ -337,10 +350,7 @@ std::vector<TTrack *> parts_there(switch_store::record const &record)
 
 bool vehicles_on(std::span<TTrack *const> parts)
 {
-	for (auto const *part : parts)
-		if (false == part->Dynamics.empty())
-			return true;
-	return false;
+	return std::ranges::any_of(parts, [](TTrack const *Part) { return false == Part->Dynamics.empty(); });
 }
 
 // where the two tracks cross, the point drawn a little towards the pair of the tracks a single slip joined; Status: why it can't be told
@@ -366,8 +376,7 @@ bool slip_again_at(std::span<TTrack *const> throughs, editor_track::switch_templ
 		directions[i] = glm::normalize(directions[i]);
 	}
 	double along{0.0};
-	double alongother{0.0};
-	if (false == geometry::lines_cross(plan_of(starts[0]), directions[0], plan_of(starts[1]), directions[1], along, alongother))
+	if (double alongother{0.0}; false == geometry::lines_cross(plan_of(starts[0]), directions[0], plan_of(starts[1]), directions[1], along, alongother))
 	{
 		Status = STR_C("The tracks of the slip don't cross");
 		return false;
@@ -416,7 +425,7 @@ void editor_mode::select_slip_laid(std::string const &name)
 			select_track(first);
 }
 
-bool editor_mode::change_slip_template(TTrack &Part, int const Index)
+bool editor_mode::change_slip_template(TTrack const &Part, int const Index)
 {
 	auto &tool{m_switch};
 	auto const &shape{tool.templates[Index]};
@@ -453,10 +462,11 @@ bool editor_mode::change_slip_template(TTrack &Part, int const Index)
 	if (std::string status; false == slip_again_at(throughs, shape, pair, point, status))
 		return undo(status);
 	tool.keep_slip = record.name;
-	auto const steps{m_history.size()};
+	// the last step, not their number: a full history drops one for each it takes
+	auto const step{history_state().first};
 	auto const laid{insert_double_slip(editor_track::find_straight(*throughs[0], m_straights.tolerance), point, shape, 0)};
 	tool.keep_slip.clear();
-	if (false == laid || m_history.size() == steps)
+	if (false == laid || history_state().first == step)
 		return undo(m_straights.status.empty() ? format(STR_C("%s doesn't fit where the tracks cross"), template_name(shape).c_str()) : m_straights.status);
 	join_last_steps();
 	records_to_history();
@@ -568,6 +578,8 @@ bool editor_mode::apply_switch_template(TTrack &Switch, editor_track::switch_tem
 	auto &first{set.has_value() ? *set->first : Switch};
 	if (first.m_paths.size() < 2 || Shape.twofold() != set.has_value())
 		return false;
+	// the own limit of the main track, kept where it's lower than the speed of the diverging track of the new template
+	auto const limit{editor_track::path_velocity(first, 0)};
 	if (auto const &main{first.m_paths[0]}; set.has_value() || false == has_controls(main))
 	{
 		if (false == apply_template_straight(first, set, Shape, Flip, Notes))
@@ -580,6 +592,10 @@ bool editor_mode::apply_switch_template(TTrack &Switch, editor_track::switch_tem
 	}
 	if (Shape.source == nullptr)
 		give_template_parts(first, set.has_value() ? set->second : nullptr, Shape);
+	// the speed on the diverging track of the new template, as it lies, none of the old one kept
+	for (auto *track : {&first, set.has_value() ? set->second : nullptr})
+		if (track != nullptr)
+			write_switch_speed(*track, Shape.radius, Shape.ratio, limit);
 	if (set.has_value())
 		record_double(*set->first, *set->second, Shape);
 	else
@@ -595,6 +611,9 @@ bool editor_mode::change_switch_template(TTrack &Switch, int const Index)
 	auto &tool{m_switch};
 	if (Index < 0 || Index >= static_cast<int>(tool.templates.size()))
 		return false;
+	// a turnout of the model given another type by its command
+	if (model_switch_template(Switch, tool.templates[Index]))
+		return false == model_refused();
 	// the switch that keeps its template blinks
 	auto const fail = [&](std::string const &Status) {
 		tool.status = Status;
@@ -698,7 +717,7 @@ struct template_short_list
 		if (outside)
 			shown.push_back(Chosen);
 		for (auto const index : shown)
-			if (auto const group{group_of(index)}; std::find(groups.begin(), groups.end(), group) == groups.end())
+			if (auto const group{group_of(index)}; std::ranges::find(groups, group) == groups.end())
 				groups.push_back(group);
 		std::ranges::sort(groups);
 	}
@@ -726,7 +745,11 @@ struct template_short_list
 // the part of the list of all the templates this one is in
 std::string whole_group(editor_track::switch_template const &Template)
 {
-	return Template.source != nullptr ? std::string{STR("From the scenery")} : Template.own ? std::string{STR("Own templates")} : "PLK " + (Template.rail == "-" ? std::string{} : Template.rail);
+	if (Template.source != nullptr)
+		return STR("From the scenery");
+	if (Template.own)
+		return STR("Own templates");
+	return "PLK " + (Template.rail == "-" ? std::string{} : Template.rail);
 }
 
 // the parts of the list of all the templates which fit, and how many of those there are
@@ -737,7 +760,7 @@ template <typename Fitting> std::vector<std::string> whole_groups(std::vector<ed
 		if (Fits(entry))
 		{
 			++rows;
-			if (auto const group{whole_group(entry)}; std::find(wholes.begin(), wholes.end(), group) == wholes.end())
+			if (auto const group{whole_group(entry)}; std::ranges::find(wholes, group) == wholes.end())
 				wholes.push_back(group);
 		}
 	return wholes;
@@ -777,9 +800,9 @@ template <typename Fitting> std::string pick_template_rail(std::vector<editor_tr
 {
 	std::vector<std::string> rails;
 	for (auto const &entry : templates)
-		if (Fits(entry) && entry.source == nullptr && false == entry.own && entry.rail != "-" && std::find(rails.begin(), rails.end(), entry.rail) == rails.end())
+		if (Fits(entry) && entry.source == nullptr && false == entry.own && entry.rail != "-" && std::ranges::find(rails, entry.rail) == rails.end())
 			rails.push_back(entry.rail);
-	if (std::find(rails.begin(), rails.end(), rail_pick) == rails.end() && false == rails.empty())
+	if (std::ranges::find(rails, rail_pick) == rails.end() && false == rails.empty())
 		rail_pick = rails.front();
 	if (rails.size() > 1)
 	{
@@ -817,7 +840,7 @@ int editor_mode::render_template_picker(char const *Id, std::function<bool(edito
 		if (Fits(entry) && entry.source == nullptr && (entry.own || entry.rail == rail || entry.rail == "-"))
 			listed.push_back(i);
 	}
-	auto const outside{Chosen >= 0 && Chosen < count && std::find(listed.begin(), listed.end(), Chosen) == listed.end()};
+	auto const outside{Chosen >= 0 && Chosen < count && std::ranges::find(listed, Chosen) == listed.end()};
 	// the speeds on the diverging track the switches of the rail are made for, each picking the switch usual for it
 	auto speeds{usual_speeds(templates, listed)};
 	picked = pick_by_speed(speeds, templates, Chosen);
@@ -828,6 +851,22 @@ int editor_mode::render_template_picker(char const *Id, std::function<bool(edito
 	render_all_templates(templates, Fits, Chosen, Popup, picked);
 	ImGui::PopID();
 	return picked == Chosen ? -1 : picked;
+}
+
+int editor_mode::usual_switch(std::string const &Rail, double const Speed) const
+{
+	auto const &templates{m_switch.templates};
+	int best{-1};
+	auto const score = [Speed](editor_track::switch_template const &Entry) { return std::make_pair(std::abs(speed_of(Entry) - Speed), std::abs(Entry.ratio - usual_ratio(speed_of(Entry)))); };
+	for (int i = 0; i < static_cast<int>(templates.size()); ++i)
+	{
+		auto const &entry{templates[i]};
+		if (entry.source != nullptr || entry.own || entry.double_slip || entry.twofold() || entry.type != "Rz" || entry.rail != Rail || speed_of(entry) <= 0.0)
+			continue;
+		if (best < 0 || score(entry) < score(templates[best]))
+			best = i;
+	}
+	return best;
 }
 
 namespace
@@ -876,7 +915,7 @@ bool editor_mode::tell_switch_template(int const current, std::optional<switch_s
 	ImGui::TextUnformatted(current >= 0 ? template_name(tool.templates[current]).c_str() : own_shape(known).c_str());
 	if (false == blocked.empty())
 	{
-		ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), "%s", blocked.c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.7f, 0.2f, 1.0f)), "%s", blocked.c_str());
 		return false;
 	}
 	return true;
@@ -884,8 +923,13 @@ bool editor_mode::tell_switch_template(int const current, std::optional<switch_s
 
 void editor_mode::render_switch_template(TTrack &Track, bool const Combo)
 {
-	auto &tool{m_switch};
-	if (false == tool.collected)
+	// a turnout of the model: its type, its side, moved or taken out by its commands
+	if (model_turnout(&Track) != nullptr)
+	{
+		render_model_turnout(Track);
+		return;
+	}
+	if (auto &tool{m_switch}; false == tool.collected)
 	{
 		tool.templates = editor_track::standard_switch_templates();
 		tool.collected = true;
@@ -894,7 +938,7 @@ void editor_mode::render_switch_template(TTrack &Track, bool const Combo)
 	auto const slip{slip_of(Track)};
 	auto const crossing{slip.has_value() ? std::nullopt : crossing_record(Track)};
 	auto const set{double_of(Track)};
-	auto *first{set.has_value() ? set->first : &Track};
+	auto const *first{set.has_value() ? set->first : &Track};
 	std::optional<switch_store::record> known;
 	std::function<bool(editor_track::switch_template const &)> fits;
 	auto rail{editor_track::rail_of(first)};

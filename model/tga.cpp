@@ -59,11 +59,11 @@ void readRunLength(TexelReader &Reader, std::vector<unsigned char> &Texels)
 	std::size_t offset{0};
 	do
 	{
-		unsigned char packet{0};
+		std::byte packet{0};
 		Reader.file.read(reinterpret_cast<char *>(&packet), 1);
 		// the high bit tells a texel repeated from texels given one by one, the rest is their count less one
-		bool const repeated{(packet & 0x80) != 0};
-		auto const end{std::min(offset + ((packet & 0x7f) + std::size_t{1}) * 4, Texels.size())};
+		bool const repeated{(packet & std::byte{0x80}) != std::byte{0}};
+		auto const end{std::min(offset + (std::to_integer<std::size_t>(packet & std::byte{0x7f}) + 1) * 4, Texels.size())};
 		if (repeated)
 		{
 			Reader.next();
@@ -96,7 +96,7 @@ std::optional<Header> ReadHeader(std::istream &File)
 	image.height = bytes[15] * 256u + bytes[14];
 	image.bytesPerPixel = bytes[16] / 8;
 	image.runLength = type == typeColourRunLength || type == typeGreyRunLength;
-	image.topFirst = (bytes[17] & 0x20) != 0;
+	image.topFirst = (std::byte{bytes[17]} & std::byte{0x20}) != std::byte{0};
 	if (image.width == 0 || image.height == 0 || !isTaken(type, image.bytesPerPixel))
 	{
 		return std::nullopt;

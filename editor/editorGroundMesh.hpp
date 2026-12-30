@@ -121,7 +121,8 @@ class ground_mesh
 			if (std::max({entry[0].x, entry[1].x, entry[2].x}) < Low.x || std::min({entry[0].x, entry[1].x, entry[2].x}) > High.x || std::max({entry[0].z, entry[1].z, entry[2].z}) < Low.y ||
 			    std::min({entry[0].z, entry[1].z, entry[2].z}) > High.y)
 				continue;
-			Out.push_back({m_origin + glm::dvec3{entry[0]}, m_origin + glm::dvec3{entry[1]}, m_origin + glm::dvec3{entry[2]}});
+			world_triangle const triangle{m_origin + glm::dvec3{entry[0]}, m_origin + glm::dvec3{entry[1]}, m_origin + glm::dvec3{entry[2]}};
+			Out.push_back(triangle);
 		}
 	}
 

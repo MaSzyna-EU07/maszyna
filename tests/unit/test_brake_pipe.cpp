@@ -126,7 +126,7 @@ TEST_CASE("brake pipe: a passenger train, whose exchange was stable in one step,
 
 namespace {
 
-// Global.physics_sleepheld, off by default, on for the test it's made in
+// Global.physics_sleepheld, on for the test it's made in
 struct sleepheld_on {
 	bool const was{Global.physics_sleepheld};
 	sleepheld_on() { Global.physics_sleepheld = true; }

@@ -20,7 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/TrackRails.h"
 #include "scene/scenelayers.h"
 #include "simulation/simulation.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/Logs.h"
 #include "utilities/translation.h"
 #include "utilities/utilities.h"
@@ -49,9 +49,9 @@ std::string drive_file(std::string Text)
 
 // the track the events of a drive find by the name: the game reads the names of the tracks lower case, the parameters of an include as
 // they're written
-TTrack *track_named(std::string const &Name)
+TTrack const *track_named(std::string const &Name)
 {
-	auto *track{simulation::Paths.find(Name)};
+	auto const *track{simulation::Paths.find(Name)};
 	return track != nullptr ? track : simulation::Paths.find(drive_file(Name));
 }
 
@@ -124,12 +124,7 @@ char const *const kNoseHeader{"// made by the scenery editor on each save: T and
 // true if the file is one of the keys by the movable noses the editor writes
 bool nose_file(std::string const &Path)
 {
-	std::ifstream input{Path, std::ios_base::binary};
-	std::string first;
-	std::getline(input, first);
-	if (false == first.empty() && first.back() == '\r')
-		first.pop_back();
-	return first == kNoseHeader;
+	return first_line_of(Path) == kNoseHeader;
 }
 
 template <typename Families, typename Entry>
@@ -187,20 +182,6 @@ void leaveOtherNoseFiles(std::string const &file)
 	}
 }
 
-void writeNoseFile(std::string const &path, std::string const &content)
-{
-	std::string current;
-	{
-		std::ifstream input{path, std::ios_base::binary};
-		current.assign(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
-	}
-	if (current != content)
-	{
-		std::ofstream output{path, std::ios_base::binary | std::ios_base::trunc};
-		output << content;
-	}
-}
-
 } // namespace
 
 bool editor_mode::scan_switch_drives(bool const Wait)
@@ -246,7 +227,7 @@ void editor_mode::switch_drive_captured(TTrack const &Track)
 	m_drive_buffer.emplace_back(instance, scene::Layers.directive(instance));
 }
 
-void editor_mode::switch_drives_committed(std::vector<TTrack *> const &Tracks)
+void editor_mode::switch_drives_committed(std::span<TTrack *const> const Tracks)
 {
 	if (m_infra_suspended)
 		return;
@@ -288,7 +269,7 @@ std::string editor_mode::missing_drive_variant(int const Family, bool const Righ
 	return format(Rightswitch ? STR_C("The drive %s has no variant for a right-hand switch with the drive %s") : STR_C("The drive %s has no variant for a left-hand switch with the drive %s"), m_switch.drives[Family].name.c_str(), Driveright ? STR_C("on the right") : STR_C("on the left"));
 }
 
-bool editor_mode::place_switch_drive(TTrack &Switch)
+bool editor_mode::place_switch_drive(TTrack const &Switch)
 {
 	auto &tool{m_switch};
 	scan_switch_drives();
@@ -348,7 +329,9 @@ std::map<std::string, editor_mode::switch_drive, std::less<>> const &editor_mode
 	scan_switch_drives(Wait);
 	auto &kept{m_drives_standing};
 	auto const instances{static_cast<std::size_t>(scene::Layers.instance_count())};
-	if (kept.has_value() && kept->frame == ImGui::GetFrameCount() && kept->revision == tool.drives_revision && kept->instances == instances &&
+	// a panel shows them on every frame: read anew twice a second there, or as soon as anything was edited
+	auto const fresh{kept.has_value() && (kept->frame == ImGui::GetFrameCount() || (false == Wait && ImGui::GetFrameCount() - kept->frame < 30 && kept->steps == m_history.size()))};
+	if (fresh && kept->revision == tool.drives_revision && kept->instances == instances &&
 	    std::ranges::none_of(kept->by_switch, [](auto const &Drive) {
 		    auto const &included{scene::Layers.instance(Drive.second.standing.instance)};
 		    return included.removed || included.dead;
@@ -359,6 +342,7 @@ std::map<std::string, editor_mode::switch_drive, std::less<>> const &editor_mode
 	kept->frame = ImGui::GetFrameCount();
 	kept->revision = tool.drives_revision;
 	kept->instances = instances;
+	kept->steps = m_history.size();
 	for (auto const &standing : standing_templates([this, &variants](std::string const &File) { return false == drive_switches(File, variants).empty(); }))
 	{
 		auto const variant{variants.find(standing.file)};
@@ -367,8 +351,8 @@ std::map<std::string, editor_mode::switch_drive, std::less<>> const &editor_mode
 		for (auto const &suffix : drive_switches(standing.file, variants))
 		{
 			// a drive described for the editor goes before one of Rainsted set to the same switch, which the editor kept beside it
-			auto const [entry, fresh]{kept->by_switch.try_emplace(drive_file(standing.values[0] + suffix), standing, family, index)};
-			if (false == fresh && entry->second.family < 0 && family >= 0)
+			auto const [entry, first]{kept->by_switch.try_emplace(drive_file(standing.values[0] + suffix), standing, family, index)};
+			if (false == first && entry->second.family < 0 && family >= 0)
 				entry->second = switch_drive{standing, family, index};
 		}
 	}
@@ -381,7 +365,7 @@ std::vector<std::string> const &editor_mode::drive_switches(std::string const &F
 	if (Variants.contains(File))
 		return single;
 	// a template changed is read again with the next revision of the templates, one which couldn't be read in the next frame
-	return m_drive_templates.of(File, EditorIncludes.revision(), ImGui::GetFrameCount(), editor_includes::switched_tracks);
+	return m_drive_templates.of(File, EditorIncludes.revision(), ImGui::GetFrameCount(), &editor_includes::switched_tracks);
 }
 
 std::map<std::string, std::pair<int, int>, std::less<>> editor_mode::drive_variants() const
@@ -458,7 +442,7 @@ void editor_mode::render_stray_drives()
 	if (stray.empty())
 		return;
 	ImGui::PushID("straydrives");
-	ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.55f, 0.25f, 1.0f));
+	ImGui::PushStyleColor(ImGuiCol_Text, ui_style::Ink(ImVec4(1.0f, 0.55f, 0.25f, 1.0f)));
 	auto const open{ImGui::TreeNode("##straydrives", STR_P("%zu drive with no switch", "%zu drives with no switch", static_cast<long long>(stray.size())), stray.size())};
 	ImGui::PopStyleColor();
 	item_tooltip("Drives set to a switch the scenery hasn't got, left when a switch was deleted or renamed by hand or in an earlier editor: their events throw nothing.\nA click goes to the drive and selects it, Delete removes it; or give a switch its name");
@@ -506,7 +490,7 @@ void editor_mode::draw_stray_drives()
 	}
 }
 
-void editor_mode::apply_switch_drive_choice(TTrack &Switch)
+void editor_mode::apply_switch_drive_choice(TTrack const &Switch)
 {
 	if (m_switch.drive >= 0)
 	{
@@ -520,12 +504,12 @@ void editor_mode::apply_switch_drive_choice(TTrack &Switch)
 		m_switch.status = format(STR_C("Switch %s without a drive now"), Switch.name().c_str());
 }
 
-bool editor_mode::flip_switch_drive(TTrack &Switch)
+bool editor_mode::flip_switch_drive(TTrack const &Switch)
 {
 	return replace_switch_drive(Switch, -1, true);
 }
 
-bool editor_mode::replace_switch_drive(TTrack &Switch, int const Family, bool const Flip)
+bool editor_mode::replace_switch_drive(TTrack const &Switch, int const Family, bool const Flip)
 {
 	auto &tool{m_switch};
 	auto const present{find_switch_drive(Switch)};
@@ -577,7 +561,7 @@ bool editor_mode::replace_switch_drive(TTrack &Switch, int const Family, bool co
 	return true;
 }
 
-std::string editor_mode::undescribed_drive(std::vector<TTrack *> const &Switches)
+std::string editor_mode::undescribed_drive(std::span<TTrack *const> const Switches)
 {
 	// the drives described for the editor read first: before they are, every drive would pass for one not described
 	scan_switch_drives(true);
@@ -595,7 +579,7 @@ std::string editor_mode::undescribed_drive(std::vector<TTrack *> const &Switches
 	return {};
 }
 
-void editor_mode::drives_deleted(std::vector<TTrack *> const &Switches)
+void editor_mode::drives_deleted(std::span<TTrack *const> const Switches)
 {
 	if (m_history.empty())
 		return;
@@ -734,12 +718,10 @@ bool editor_mode::nose_controls(std::vector<std::string> &Rootstatements)
 		text << "node -1 0 " << name << "_dziob eventlauncher " << format("%.3f %.3f %.3f %.1f", nose.x, nose.y, nose.z, noseRange) << " t 0 " << name << "+ " << name << "- end\r\n";
 		++noses;
 	}
-	auto const path{Global.asCurrentSceneryPath + file};
-	std::error_code error;
-	if (auto const exists{std::filesystem::exists(path, error)}; noses == 0 && false == exists)
+	if (noses == 0 && false == made_file_there(file))
 		return false;
 	auto const content{std::string{kNoseHeader} + "\r\n" + text.str()};
-	writeNoseFile(path, content);
+	write_made_file(file, content);
 	leaveOtherNoseFiles(file);
 	if (auto const included{noseIncluded(m_nose_included, file)}; included)
 		return false;

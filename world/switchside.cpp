@@ -33,7 +33,7 @@ bool TurnsRight( glm::dvec3 const &Start, glm::dvec3 const &Straight, glm::dvec3
     while( turn < -std::numbers::pi ) {
         turn += 2 * std::numbers::pi;
     }
-    return turn < 0; // lustrzany układ OXY...
+    return turn < 0; // mirrored OXY axes...
 }
 
 } // namespace switch_side

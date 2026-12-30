@@ -23,11 +23,13 @@ http://mozilla.org/MPL/2.0/.
 class TTrack;
 class path_table;
 
-// what vehicle_table::CrossingClosed() found last at a level crossing, and when. the only part of a crossing which changes after
+// what vehicle_contacts::CrossingClosed() found last at a level crossing, and when. the only part of a crossing which changes after
 // RoadZones made it, so guarded, for the drivers of the cars which might some day be updated at once
 class CrossingLook
 {
 public:
+	// [s] of the simulation between two looks at the same crossing: a train at 160 km/h comes 44 m nearer meanwhile
+	static constexpr double recheck{1.0};
 	CrossingLook() = default;
 	// a copy of a crossing is looked at anew
 	CrossingLook(CrossingLook const &) {}
@@ -44,6 +46,12 @@ public:
 			return closed;
 		}
 		return std::nullopt;
+	}
+	// when that was, for a simulation snapshot
+	double CheckedAt() const
+	{
+		std::scoped_lock const guard{lock};
+		return checkedAt;
 	}
 	void Store(double const Now, bool const Closed) const
 	{
@@ -72,7 +80,7 @@ struct LevelCrossing
 	CrossingLook look;
 };
 
-// the crossing zones of the road collisions of vehicle_table::updateRoadContacts() (vehicle/roadcontact.h): the tracks
+// the crossing zones of the road collisions of vehicle_contacts::updateRoad() (vehicle/roadcontact.h): the tracks
 // where a road crosses the rails (a level crossing, with a roadpoint of its own or a road of an older scenery laid across the
 // rails) or another road (a junction, the ways of a crossroads track), found in the plan by world/WayCrossing.h. each zone
 // takes the tracks within a vehicle length of the crossing too, so that a vehicle with its axles on the tracks next to a short
@@ -108,6 +116,8 @@ public:
 	// the level crossings the road track goes over, none for one that goes over no rails. only a road track of one way has them:
 	// the ways of a crossroads track at a crossing aren't told apart
 	std::vector<LevelCrossing const *> const *CrossingsOf(TTrack const *road) const;
+	// all of them, in the order they were found in
+	std::deque<LevelCrossing> const &LevelCrossings() const { return crossings; }
 
 private:
 	std::unordered_map<TTrack const *, std::vector<TTrack const *>> byTrack;

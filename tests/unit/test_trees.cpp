@@ -975,7 +975,7 @@ TEST_CASE("treegenx: the sky occlusion takes a level of a tree which isn't its n
 	auto const asked{trees::level_distance(trees::occlusion_level)};
 	CHECK(asked > trees::pool_distances[static_cast<std::size_t>(trees::occlusion_level) - 1]);
 	CHECK(asked < trees::pool_distances[static_cast<std::size_t>(trees::occlusion_level)]);
-	// the model of a variant as it's written: the submodels the occlusion takes (sky_occlusion::gather_submodel(): those drawn at
+	// the model of a variant as it's written: the submodels the occlusion takes (sky_occlusion_gatherer::gather_submodel(): those drawn at
 	// the distance) are those of that level, none of the nearest, and far fewer triangles than it
 	test::scratch_folder const folder{"treegenx_occlusion"};
 	auto const path{folder.path("dab_szypulkowy_h14_o_v1.t3d")};
@@ -1469,4 +1469,30 @@ TEST_CASE("treegenx: the include of a classic tree reads a model node of the poo
 	std::vector<std::string> flat{birch};
 	flat[5] = "0";
 	CHECK_FALSE(trees::classic_tree_text("tree.inc", flat, settings).has_value());
+}
+
+TEST_CASE("treegenx: a classic tree placed as a model is grown as the species of its skin, as tall as its quads were")
+{
+	trees::pool_settings const settings;
+	auto const tree{trees::ClassicModelTree("tree.t3d", "l61_plants/drzewo1024a", 1.2f, 120.5, -40.25, settings)};
+	REQUIRE(tree.has_value());
+	CHECK(tree->model.species == "brzoza_brodawkowata");
+	CHECK(tree->model.height == trees::class_height(14.9054f * 1.2f, settings));
+	CHECK(tree->scale.y * static_cast<float>(tree->model.height) == doctest::Approx(14.9054f * 1.2f));
+	// the same in every load, also as the model manager names the model; another tree at another place
+	auto const again{trees::ClassicModelTree("models/tree", "L61_Plants\\Drzewo1024A.dds", 1.2f, 120.5000001, -40.25, settings)};
+	REQUIRE(again.has_value());
+	CHECK(again->model.name() == tree->model.name());
+	CHECK(again->yaw == tree->yaw);
+	CHECK(trees::ClassicModelTree("tree.t3d", "l61_plants/drzewo1024a", 1.2f, 121.5, -40.25, settings)->yaw != tree->yaw);
+	auto const shrubby{trees::ClassicModelTree("tree_small.t3d", "l61_plants/drzewo512c", 1.f, 0.0, 0.0, settings)};
+	REQUIRE(shrubby.has_value());
+	CHECK(shrubby->model.species == "swierk_pospolity");
+	CHECK(shrubby->scale.y * static_cast<float>(shrubby->model.height) == doctest::Approx(5.04492f));
+	// grass on the same quads, another model, also of a like name, and a tree of no height stay as they are
+	CHECK_FALSE(trees::ClassicModelTree("tree_small.t3d", "grass_l61/@18", 1.f, 0.0, 0.0, settings).has_value());
+	CHECK_FALSE(trees::ClassicModelTree("tree.t3d", "none", 1.f, 0.0, 0.0, settings).has_value());
+	CHECK_FALSE(trees::ClassicModelTree("bud/tree.t3d", "l61_plants/drzewo1024a", 1.f, 0.0, 0.0, settings).has_value());
+	CHECK_FALSE(trees::ClassicModelTree("tree_smalls.t3d", "l61_plants/drzewo1024a", 1.f, 0.0, 0.0, settings).has_value());
+	CHECK_FALSE(trees::ClassicModelTree("tree.t3d", "l61_plants/drzewo1024a", 0.f, 0.0, 0.0, settings).has_value());
 }

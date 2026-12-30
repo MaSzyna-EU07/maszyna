@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "application/uilayer.h"
 #include "editor/editorGeoMap.hpp"
+#include "editor/editorProjectSetup.hpp"
 #include "editor/editorPlaces.hpp"
 
 #include <array>
@@ -49,6 +50,11 @@ class scenerywizard_panel : public ui_panel
 	// the centre put on Point, PUWG (east, north), and the map taken there
 	void centre_on(glm::dvec2 const &Point);
 	void render_range();
+	void render_square_sides();
+	void render_drawing();
+	void render_range_told() const;
+	// the last step: what's drawn, the assumptions of the project, a fictional scenery too (it has norms as any other)
+	void render_setup(int const Step);
 	void pick(glm::dvec2 const &Point);
 	// the range as it's written to the scenery, PUWG (east, north); empty while there's none
 	std::vector<glm::dvec2> range() const;
@@ -63,9 +69,9 @@ class scenerywizard_panel : public ui_panel
 
 	editor_map m_map;
 	bool m_realistic{true};
-	char m_filename[64]{};
-	char m_title[128]{};
-	char m_place[64]{};
+	std::array<char, 64> m_filename{};
+	std::array<char, 128> m_title{};
+	std::array<char, 64> m_place{};
 	std::array<char, 64> m_town{};   // the name typed in the search
 	editor_places::search m_towns;   // the places found for it, asked of the geocoding service of GUGiK
 	bool m_town_listed{false};       // the list is shown: from a search until a place is gone to
@@ -75,6 +81,7 @@ class scenerywizard_panel : public ui_panel
 	std::vector<glm::dvec2> m_drawn; // the area of the user's
 	bool m_drawing{false};           // its corners are being clicked
 	std::vector<glm::dvec2> m_before; // the area there was before the drawing began, back with Cancel
+	project_setup::setup m_setup; // written into the scenery, //$j
 };
 
 } // namespace ui

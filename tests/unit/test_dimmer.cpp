@@ -49,7 +49,7 @@ TEST_CASE("dimmer: the high beams have a dimmed position of their own") {
 
 	struct position {
 		bool highbeam;
-		bool dimmed;
+		bool lowered;
 	};
 	auto index{0};
 	for (auto const &[highbeam, isdimmed] : {position{true, false}, position{true, true}, position{false, false}, position{false, true}}) {

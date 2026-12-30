@@ -22,6 +22,11 @@ http://mozilla.org/MPL/2.0/.
 #include "world/Segment.h"
 #include "model/materialdata.h"
 
+namespace sweep_reading
+{
+struct Statement;
+}
+
 namespace scene
 {
 struct scratch_data;
@@ -92,6 +97,8 @@ class sweep_node : public scene::basic_node
 	explicit sweep_node(scene::node_data const &Nodedata);
 
 	void import_from(cParser &Input, glm::dvec3 const &Offset);
+	// the sweep laid out of the words of its statement as read (sweep_reading::Read()), from the text or from its record alike
+	void import_from(sweep_reading::Statement const &Read, glm::dvec3 const &Offset);
 	void define(state const &State);
 	state const &definition() const
 	{
@@ -163,11 +170,9 @@ class sweep_node : public scene::basic_node
   private:
 	void rebuild_samples();
 	float radius_() const override;
-	void serialize_(std::ostream &Output) const override;
-	void deserialize_(std::istream &Input) override;
 	void export_as_text_(std::ostream &Output) const override;
 
-	void beside_switches(std::vector<sample> &Samples);
+	void beside_switches(std::vector<sample> &Samples) const;
 	// widens the gauge of the samples near the switch to clear what runs along the chain
 	void clear_chain(std::vector<sample> const &Chain, switch_place const &Switch, std::vector<sample> &Samples) const;
 	state m_state;

@@ -219,22 +219,33 @@ bool post_on_cpu(std::vector<std::uint8_t> &Pixels, int &Width, int &Height, std
 
 } // namespace
 
+// the schedule of the frames of a screen, asked by several threads
+class guarded_schedule
+{
+  public:
+	explicit guarded_schedule(script_screens::frame_schedule const &Schedule) : m_schedule{Schedule} {}
+
+	bool poll(std::uint64_t const Frame)
+	{
+		std::scoped_lock lock{m_mutex};
+		return m_schedule.poll(Frame);
+	}
+
+  private:
+	std::mutex m_mutex;
+	script_screens::frame_schedule m_schedule;
+};
+
 class script_screen
 {
   public:
 	script_screen(script_screen_queue::screen_request const &Request, script_screens::frame_schedule const &Schedule)
-	    : kind{Request.kind}, language{Request.language}, script{Request.script}, texture{Request.texture}, m_schedule{Schedule}
+	    : kind{Request.kind}, language{Request.language}, script{Request.script}, texture{Request.texture}, schedule{Schedule}
 	{
 	}
 	~script_screen() = default;
 	script_screen(script_screen const &) = delete;
 	script_screen &operator=(script_screen const &) = delete;
-
-	bool poll(std::uint64_t const Frame)
-	{
-		std::scoped_lock lock{m_schedule_mutex};
-		return m_schedule.poll(Frame);
-	}
 
 	// set when made, read-only afterwards
 	script_screen_kind const kind;
@@ -255,11 +266,10 @@ class script_screen
 	int image_height{0};
 	std::vector<script_screens::post_step> post;
 	bool image_pending{false}; // drawn and not yet uploaded
+	std::uint64_t image_serial{0}; // counts the images drawn
 	std::size_t uploaded_texture{no_texture}; // the gl texture the image went to, to upload it again when it's made anew
 
-  private:
-	std::mutex m_schedule_mutex;
-	script_screens::frame_schedule m_schedule;
+	guarded_schedule schedule;
 };
 
 struct script_screen_queue::implementation
@@ -402,6 +412,7 @@ void script_screen_queue::implementation::present(script_screen &Screen, script_
 		Screen.image = std::move(Call.pixels);
 	}
 	Screen.post = std::move(Call.post);
+	++Screen.image_serial;
 	Screen.image_width = Call.width;
 	Screen.image_height = Call.height;
 	Screen.image_pending = true;
@@ -578,7 +589,7 @@ bool script_screen_queue::due(script_screen &Screen) const
 	{
 		return false;
 	}
-	return Screen.poll(m_impl->frame.load());
+	return Screen.schedule.poll(m_impl->frame.load());
 }
 
 void script_screen_queue::submit(std::shared_ptr<script_screen> const &Screen, std::shared_ptr<dictionary_source> Input, std::uint32_t const Vehicle)
@@ -652,3 +663,17 @@ std::unique_ptr<script_screens::runtime> script_screens::make_wasm_runtime()
 	return nullptr;
 }
 #endif
+
+bool script_screens::CopyImage(script_screen &Screen, std::uint64_t &Serial, post_image &Image, std::vector<post_step> &Steps)
+{
+	std::scoped_lock lock{Screen.image_mutex};
+	if (Screen.image_serial == Serial || Screen.image.empty())
+		return false;
+	Serial = Screen.image_serial;
+	Image.width = Screen.image_width;
+	Image.height = Screen.image_height;
+	Steps = Screen.post;
+	// without post-processing left for the gpu the image is kept bottom row first, as the texture takes it
+	Image.pixels = Steps.empty() ? flipped(Screen.image, Image.width, Image.height) : Screen.image;
+	return true;
+}

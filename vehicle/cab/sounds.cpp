@@ -26,6 +26,8 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "simulation/blackboxrecorder.h"
 #include "world/Event.h"
+#include "world/Track.h"
+#include "world/tracknoise.h"
 #include "simulation/simulationtime.h"
 #include "vehicle/Camera.h"
 #include "utilities/Logs.h"
@@ -61,13 +63,21 @@ void playOnce(std::optional<sound_source> &Sound, int const Flags)
 	Sound->play(Flags);
 }
 
-// plays the sound at the volume, or stops it when that's not above the threshold
-void playAbove(sound_source &Sound, double const Volume, double const Threshold)
+// plays the sound at the volume. when that's not above the threshold it fades out, unless it has a sound of its own for the end
+void playAbove(sound_source &Sound, double const Volume, double const Threshold, double const Deltatime)
 {
 	if (Volume > Threshold)
 	{
 		Sound.gain(static_cast<float>(Volume));
 		Sound.play(continuous);
+		return;
+	}
+	constexpr double fadingTime{0.1}; // s, to a third or so of the volume
+	constexpr double silence{0.01};
+	auto const volume{Sound.is_playing() && false == Sound.has_end() ? Sound.gain() * std::exp(-Deltatime / fadingTime) : 0.0};
+	if (volume > silence)
+	{
+		Sound.gain(static_cast<float>(volume));
 	}
 	else
 	{
@@ -99,12 +109,12 @@ void playPressureChange(std::optional<sound_source> &Sound, float const Rate, bo
 constexpr double valveVolumeScale{0.5};
 
 // the hiss of one of the outlets of such a valve
-void playOutlet(std::optional<sound_source> &Sound, TDriverHandle &Valve, int const Outlet)
+void playOutlet(std::optional<sound_source> &Sound, TDriverHandle &Valve, int const Outlet, double const Deltatime)
 {
 	if (false == Sound.has_value())
 		return;
 	auto const volume{Valve.GetSound(Outlet) * Sound->m_amplitudefactor + Sound->m_amplitudeoffset};
-	playAbove(*Sound, volume * valveVolumeScale, 0.05);
+	playAbove(*Sound, volume * valveVolumeScale, 0.05, Deltatime);
 }
 
 // starts or stops the buzzer. returns: true if it wasn't in that state already
@@ -125,14 +135,13 @@ void TTrain::update_sounds(double const Deltatime)
 {
 	updateIndependentBrakeSounds(Deltatime);
 	// McZapkie-280302 - syczenie
-	// TODO: softer volume reduction than plain abrupt stop, perhaps as reusable wrapper?
 	if (occupied->brakes.config.driverValveType == TBrakeHandle::FV4a || occupied->brakes.config.driverValveType == TBrakeHandle::FVel6)
 	{
-		updateFv4aSounds();
+		updateFv4aSounds(Deltatime);
 	}
 	else
 	{
-		updateDriverValveSounds();
+		updateDriverValveSounds(Deltatime);
 	}
 	updateBlocksSound();
 
@@ -190,7 +199,7 @@ void TTrain::updateIndependentBrakeSounds(double const Deltatime)
 }
 
 // the driver's brake valves of the FV4a kind, which tell how loud each of their outlets is
-void TTrain::updateFv4aSounds()
+void TTrain::updateFv4aSounds(double const Deltatime)
 {
 	auto &valve{*occupied->brakes.driverValve};
 	// upuszczanie z PG
@@ -198,37 +207,37 @@ void TTrain::updateFv4aSounds()
 	{
 		fPPress = std::lerp(fPPress, static_cast<float>(valve.GetSound(s_fv4a_b)), 0.05f);
 		auto const volume{fPPress > 0 ? rsHiss->m_amplitudefactor * fPPress * 0.25 + rsHiss->m_amplitudeoffset : 0.0};
-		playAbove(*rsHiss, volume * valveVolumeScale, 0.05);
+		playAbove(*rsHiss, volume * valveVolumeScale, 0.05, Deltatime);
 	}
 	// napelnianie PG
 	if (rsHissU)
 	{
 		fNPress = std::lerp(fNPress, static_cast<float>(valve.GetSound(s_fv4a_u)), 0.25f);
 		auto const volume{fNPress > 0 ? rsHissU->m_amplitudefactor * fNPress + rsHissU->m_amplitudeoffset : 0.f};
-		playAbove(*rsHissU, volume * valveVolumeScale, 0.05);
+		playAbove(*rsHissU, volume * valveVolumeScale, 0.05, Deltatime);
 	}
 	// upuszczanie przy naglym
-	playOutlet(rsHissE, valve, s_fv4a_e);
+	playOutlet(rsHissE, valve, s_fv4a_e, Deltatime);
 	// upuszczanie sterujacego fala
-	playOutlet(rsHissX, valve, s_fv4a_x);
+	playOutlet(rsHissX, valve, s_fv4a_x, Deltatime);
 	// upuszczanie z czasowego
-	playOutlet(rsHissT, valve, s_fv4a_t);
+	playOutlet(rsHissT, valve, s_fv4a_t, Deltatime);
 }
 
 // the other driver's brake valves, by the air through them
-void TTrain::updateDriverValveSounds()
+void TTrain::updateDriverValveSounds(double const Deltatime)
 {
 	// upuszczanie z PG
 	if (rsHiss)
 	{
 		fPPress = static_cast<float>((4.0f * fPPress + std::max(0.0, occupied->brakes.driverValveFlow)) / (4.0f + 1.0f));
-		playAbove(*rsHiss, fPPress > 0.0f ? 2.0 * rsHiss->m_amplitudefactor * fPPress + rsHiss->m_amplitudeoffset : 0.0, 0.05);
+		playAbove(*rsHiss, fPPress > 0.0f ? 2.0 * rsHiss->m_amplitudefactor * fPPress + rsHiss->m_amplitudeoffset : 0.0, 0.05, Deltatime);
 	}
 	// napelnianie PG
 	if (rsHissU)
 	{
 		fNPress = static_cast<float>((4.0f * fNPress + std::min(0.0, occupied->brakes.driverValveFlow)) / (4.0f + 1.0f));
-		playAbove(*rsHissU, fNPress < 0.0f ? -1.0 * rsHissU->m_amplitudefactor * fNPress + rsHissU->m_amplitudeoffset : 0.0, 0.01);
+		playAbove(*rsHissU, fNPress < 0.0f ? -1.0 * rsHissU->m_amplitudefactor * fNPress + rsHissU->m_amplitudeoffset : 0.0, 0.01, Deltatime);
 	}
 }
 
@@ -334,7 +343,7 @@ void TTrain::updatePoweredSounds()
 
 	// buzzer shp
 	switchBuzzer(dsbBuzzerShp, occupied->SecuritySystem.is_cabsignal_beeping());
-	// McZapkie-141102: SHP i czuwak, TODO: sygnalizacja kabinowa
+	// McZapkie-141102: SHP i czuwak
 	// hunter-091012: rozdzielenie alarmow
 	switchAlerterBuzzer(occupied->SecuritySystem.is_beeping());
 
@@ -439,8 +448,7 @@ void TTrain::update_sounds_runningnoise(sound_source &Sound)
 		volume *= 1 + 0.125 * brakeforceratio;
 	}
 	// scale volume by track quality
-	// TODO: track quality and/or environment factors as separate subroutine
-	volume *= std::lerp(0.8, 1.2, std::clamp(DynamicObject->MyTrack->iQualityFlag / 20.0, 0.0, 1.0));
+	volume *= track_noise::Quality(DynamicObject->MyTrack->iQualityFlag);
 	// for single sample sounds muffle the playback at low speeds
 	if (false == Sound.is_combined())
 	{
@@ -457,33 +465,72 @@ void TTrain::update_sounds_runningnoise(sound_source &Sound)
 	}
 }
 
+bool TTrain::radioHeard(int const channel) const
+{
+	return occupied->RadioPowered() && Dynamic()->Mechanik != nullptr && channel == RadioChannel();
+}
+
+bool TTrain::radioElsewhere() const
+{
+	return std::chrono::steady_clock::now() < radioElsewhereUntil;
+}
+
+float TTrain::radioVolumeHere(RadioMessage const &message, float const volume) const
+{
+	return radioHeard(message.channel) && (false == radioElsewhere() || message.sound->PlayedFiles().empty()) ? volume : 0.f;
+}
+
+void TTrain::PlayRadioElsewhere()
+{
+	radioElsewhereUntil = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+}
+
+std::vector<TTrain::RadioSound> TTrain::RadioSounds() const
+{
+	std::vector<RadioSound> sounds;
+	auto const add = [&sounds](std::uint64_t const id, sound_source const &sound, bool const loop, double const started, float const volume) {
+		if (auto files{sound.PlayedFiles()}; false == files.empty())
+			sounds.emplace_back(id, std::move(files), loop, audio::renderer.time() - started, volume);
+	};
+	for (auto const &message : m_radiomessages)
+		if (radioHeard(message.channel) && message.sound->is_playing())
+			add(message.id, *message.sound, false, message.started, m_radiovolume);
+	if (m_radiostop && radioStopId != 0)
+		add(radioStopId, *m_radiostop, true, radioStopStarted, m_radiostop->gain());
+	return sounds;
+}
+
 void TTrain::update_sounds_radio()
 {
 
 	radio_message_played = false;
-	if (false == m_radiomessages.empty())
-	{
-		// erase completed radio messages from the list
-		std::erase_if(m_radiomessages, [](auto const &source) { return false == source.second->is_playing(); });
-	}
+	// erase completed radio messages from the list
+	std::erase_if(m_radiomessages, [](RadioMessage const &message) { return false == message.sound->is_playing(); });
 	// adjust audibility of remaining messages based on current radio conditions
-	auto const radioenabled{occupied->RadioPowered()};
-	for (auto const &[messagechannel, messagesound] : m_radiomessages)
+	for (auto const &message : m_radiomessages)
 	{
-		auto const volume{true == radioenabled && Dynamic()->Mechanik != nullptr && messagechannel == RadioChannel() ? m_radiovolume : 0.0};
-		messagesound->gain(static_cast<float>(volume));
-		radio_message_played |= true == radioenabled && Dynamic()->Mechanik != nullptr && messagechannel == RadioChannel();
+		message.sound->gain(radioVolumeHere(message, m_radiovolume));
+		radio_message_played |= radioHeard(message.channel);
 	}
 	// radiostop
 	if (m_radiostop)
 	{
-		if (true == radioenabled && true == occupied->RadioStopFlag())
+		if (occupied->RadioPowered() && occupied->RadioStopFlag())
 		{
-			m_radiostop->play(sound_flags::exclusive | sound_flags::looping);
+			if (radioStopId == 0)
+			{
+				radioStopId = ++radioSoundId;
+				radioStopStarted = audio::renderer.time();
+			}
+			if (radioElsewhere() && false == m_radiostop->PlayedFiles().empty())
+				m_radiostop->stop(true);
+			else
+				m_radiostop->play(sound_flags::exclusive | sound_flags::looping);
 			radio_message_played |= true;
 		}
 		else
 		{
+			radioStopId = 0;
 			m_radiostop->stop();
 		}
 	}

@@ -84,6 +84,6 @@ class RavenFlocks
 	scene::basic_region const *m_region{nullptr}; // of the scenery the flocks were put in
 };
 
-extern RavenFlocks Ravens;
+RavenFlocks &Ravens();
 
 } // namespace simulation

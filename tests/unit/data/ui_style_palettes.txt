@@ -1,0 +1,920 @@
+palette 0 accent -1 opacity 0.94 scale 1
+Alpha 1
+DisabledAlpha 0.6
+WindowPadding 8 8
+WindowRounding 0
+WindowBorderSize 1
+WindowBorderHoverPadding 4
+WindowMinSize 32 32
+WindowTitleAlign 0 0.5
+WindowMenuButtonPosition 0
+ChildRounding 0
+ChildBorderSize 1
+PopupRounding 0
+PopupBorderSize 1
+FramePadding 4 3
+FrameRounding 0
+FrameBorderSize 1
+ItemSpacing 8 4
+ItemInnerSpacing 4 4
+CellPadding 4 2
+TouchExtraPadding 0 0
+IndentSpacing 21
+ColumnsMinSpacing 6
+ScrollbarSize 14
+ScrollbarRounding 0
+GrabMinSize 12
+GrabRounding 0
+LogSliderDeadzone 4
+ImageBorderSize 0
+TabRounding 0
+TabBorderSize 0
+TabCloseButtonMinWidthSelected -1
+TabCloseButtonMinWidthUnselected 0
+TabBarBorderSize 1
+TabBarOverlineSize 1
+TableAngledHeadersAngle 0.6108652
+TableAngledHeadersTextAlign 0.5 0
+ColorButtonPosition 1
+ButtonTextAlign 0.5 0.5
+SelectableTextAlign 0 0
+SeparatorTextBorderSize 3
+SeparatorTextAlign 0 0.5
+SeparatorTextPadding 20 3
+DisplayWindowPadding 19 19
+DisplaySafeAreaPadding 3 3
+DockingSeparatorSize 2
+MouseCursorScale 1
+AntiAliasedLines 1
+AntiAliasedLinesUseTex 1
+AntiAliasedFill 1
+CurveTessellationTol 1.25
+CircleTessellationMaxError 0.3
+Text 1 1 1 1
+TextDisabled 0.627451 0.627451 0.6352941 1
+WindowBg 0.1176471 0.1372549 0.1529412 0.94
+ChildBg 0 0 0 0
+PopupBg 0.08235294 0.09019608 0.1058824 0.98
+Border 0.227451 0.2588235 0.2901961 1
+BorderShadow 0 0 0 0
+FrameBg 0.07058824 0.08235294 0.09019608 1
+FrameBgHovered 0.1647059 0.1882353 0.2117647 1
+FrameBgActive 0.227451 0.2588235 0.2901961 1
+TitleBg 0.08235294 0.09019608 0.1058824 1
+TitleBgActive 0.1647059 0.1882353 0.2117647 1
+TitleBgCollapsed 0.08235294 0.09019608 0.1058824 0.75
+MenuBarBg 0.1176471 0.1372549 0.1529412 1
+ScrollbarBg 0.08235294 0.09019608 0.1058824 0.6
+ScrollbarGrab 0.227451 0.2588235 0.2901961 1
+ScrollbarGrabHovered 0.3529412 0.3882353 0.4235294 1
+ScrollbarGrabActive 0.5215687 0.5215687 0.5215687 1
+CheckMark 0.254902 0.7686275 0 1
+SliderGrab 0.09019608 0.4980392 0 1
+SliderGrabActive 0.254902 0.7686275 0 1
+Button 0.1647059 0.1882353 0.2117647 1
+ButtonHovered 0.227451 0.2588235 0.2901961 1
+ButtonActive 0.09019608 0.4980392 0 1
+Header 0.1647059 0.1882353 0.2117647 1
+HeaderHovered 0.08627451 0.2941177 0.05490196 1
+HeaderActive 0.09019608 0.4980392 0 1
+Separator 0.227451 0.2588235 0.2901961 1
+SeparatorHovered 0.09019608 0.4980392 0 1
+SeparatorActive 0.254902 0.7686275 0 1
+ResizeGrip 0.227451 0.2588235 0.2901961 0.5
+ResizeGripHovered 0.09019608 0.4980392 0 1
+ResizeGripActive 0.254902 0.7686275 0 1
+TabHovered 0.227451 0.2588235 0.2901961 1
+Tab 0.1647059 0.1882353 0.2117647 1
+TabSelected 0.09019608 0.4980392 0 1
+TabSelectedOverline 0.09019608 0.4980392 0 1
+TabDimmed 0.1647059 0.1882353 0.2117647 1
+TabDimmedSelected 0.08627451 0.2941177 0.05490196 1
+TabDimmedSelectedOverline 0.08627451 0.2941177 0.05490196 1
+DockingPreview 0.254902 0.7686275 0 0.7
+DockingEmptyBg 0.08235294 0.09019608 0.1058824 1
+PlotLines 0.61 0.61 0.61 1
+PlotLinesHovered 1 0.43 0.35 1
+PlotHistogram 0.9 0.7 0 1
+PlotHistogramHovered 1 0.6 0 1
+TableHeaderBg 0.19 0.19 0.2 1
+TableBorderStrong 0.31 0.31 0.35 1
+TableBorderLight 0.23 0.23 0.25 1
+TableRowBg 0 0 0 0
+TableRowBgAlt 1 1 1 0.06
+TextLink 0.26 0.59 0.98 1
+TextSelectedBg 0.09019608 0.4980392 0 0.6
+DragDropTarget 0.254902 0.7686275 0 0.9
+NavCursor 0.254902 0.7686275 0 1
+NavWindowingHighlight 1 1 1 0.7
+NavWindowingDimBg 0.8 0.8 0.8 0.2
+ModalWindowDimBg 0.08235294 0.09019608 0.1058824 0.6
+HoverStationaryDelay 0.15
+HoverDelayShort 0.15
+HoverDelayNormal 0.4
+HoverFlagsForTooltipMouse 41984
+HoverFlagsForTooltipNav 197632
+palette 1 accent -1 opacity 0.94 scale 1
+Alpha 1
+DisabledAlpha 0.6
+WindowPadding 8 8
+WindowRounding 0
+WindowBorderSize 1
+WindowBorderHoverPadding 4
+WindowMinSize 32 32
+WindowTitleAlign 0 0.5
+WindowMenuButtonPosition 0
+ChildRounding 0
+ChildBorderSize 1
+PopupRounding 0
+PopupBorderSize 1
+FramePadding 4 3
+FrameRounding 0
+FrameBorderSize 1
+ItemSpacing 8 4
+ItemInnerSpacing 4 4
+CellPadding 4 2
+TouchExtraPadding 0 0
+IndentSpacing 21
+ColumnsMinSpacing 6
+ScrollbarSize 14
+ScrollbarRounding 0
+GrabMinSize 12
+GrabRounding 0
+LogSliderDeadzone 4
+ImageBorderSize 0
+TabRounding 0
+TabBorderSize 0
+TabCloseButtonMinWidthSelected -1
+TabCloseButtonMinWidthUnselected 0
+TabBarBorderSize 1
+TabBarOverlineSize 1
+TableAngledHeadersAngle 0.6108652
+TableAngledHeadersTextAlign 0.5 0
+ColorButtonPosition 1
+ButtonTextAlign 0.5 0.5
+SelectableTextAlign 0 0
+SeparatorTextBorderSize 3
+SeparatorTextAlign 0 0.5
+SeparatorTextPadding 20 3
+DisplayWindowPadding 19 19
+DisplaySafeAreaPadding 3 3
+DockingSeparatorSize 2
+MouseCursorScale 1
+AntiAliasedLines 1
+AntiAliasedLinesUseTex 1
+AntiAliasedFill 1
+CurveTessellationTol 1.25
+CircleTessellationMaxError 0.3
+Text 0.9019608 0.9098039 0.9215686 1
+TextDisabled 0.5411765 0.572549 0.6117647 1
+WindowBg 0.1215686 0.1333333 0.1490196 0.94
+ChildBg 0 0 0 0
+PopupBg 0.1058824 0.1137255 0.1294118 0.98
+Border 0.227451 0.2470588 0.2784314 1
+BorderShadow 0 0 0 0
+FrameBg 0.08235294 0.09019608 0.1019608 1
+FrameBgHovered 0.172549 0.1882353 0.2117647 1
+FrameBgActive 0.227451 0.2470588 0.2784314 1
+TitleBg 0.1058824 0.1137255 0.1294118 1
+TitleBgActive 0.172549 0.1882353 0.2117647 1
+TitleBgCollapsed 0.1058824 0.1137255 0.1294118 0.75
+MenuBarBg 0.1215686 0.1333333 0.1490196 1
+ScrollbarBg 0.1058824 0.1137255 0.1294118 0.6
+ScrollbarGrab 0.227451 0.2470588 0.2784314 1
+ScrollbarGrabHovered 0.3529412 0.3882353 0.4235294 1
+ScrollbarGrabActive 0.5215687 0.5215687 0.5215687 1
+CheckMark 0.8980392 0.654902 0.227451 1
+SliderGrab 0.6901961 0.4784314 0.1098039 1
+SliderGrabActive 0.8980392 0.654902 0.227451 1
+Button 0.172549 0.1882353 0.2117647 1
+ButtonHovered 0.227451 0.2470588 0.2784314 1
+ButtonActive 0.6901961 0.4784314 0.1098039 1
+Header 0.172549 0.1882353 0.2117647 1
+HeaderHovered 0.3529412 0.2627451 0.09803922 1
+HeaderActive 0.6901961 0.4784314 0.1098039 1
+Separator 0.227451 0.2470588 0.2784314 1
+SeparatorHovered 0.6901961 0.4784314 0.1098039 1
+SeparatorActive 0.8980392 0.654902 0.227451 1
+ResizeGrip 0.227451 0.2470588 0.2784314 0.5
+ResizeGripHovered 0.6901961 0.4784314 0.1098039 1
+ResizeGripActive 0.8980392 0.654902 0.227451 1
+TabHovered 0.227451 0.2470588 0.2784314 1
+Tab 0.172549 0.1882353 0.2117647 1
+TabSelected 0.6901961 0.4784314 0.1098039 1
+TabSelectedOverline 0.6901961 0.4784314 0.1098039 1
+TabDimmed 0.172549 0.1882353 0.2117647 1
+TabDimmedSelected 0.3529412 0.2627451 0.09803922 1
+TabDimmedSelectedOverline 0.3529412 0.2627451 0.09803922 1
+DockingPreview 0.8980392 0.654902 0.227451 0.7
+DockingEmptyBg 0.1058824 0.1137255 0.1294118 1
+PlotLines 0.61 0.61 0.61 1
+PlotLinesHovered 1 0.43 0.35 1
+PlotHistogram 0.9 0.7 0 1
+PlotHistogramHovered 1 0.6 0 1
+TableHeaderBg 0.19 0.19 0.2 1
+TableBorderStrong 0.31 0.31 0.35 1
+TableBorderLight 0.23 0.23 0.25 1
+TableRowBg 0 0 0 0
+TableRowBgAlt 1 1 1 0.06
+TextLink 0.26 0.59 0.98 1
+TextSelectedBg 0.6901961 0.4784314 0.1098039 0.6
+DragDropTarget 0.8980392 0.654902 0.227451 0.9
+NavCursor 0.8980392 0.654902 0.227451 1
+NavWindowingHighlight 1 1 1 0.7
+NavWindowingDimBg 0.8 0.8 0.8 0.2
+ModalWindowDimBg 0.1058824 0.1137255 0.1294118 0.6
+HoverStationaryDelay 0.15
+HoverDelayShort 0.15
+HoverDelayNormal 0.4
+HoverFlagsForTooltipMouse 41984
+HoverFlagsForTooltipNav 197632
+palette 2 accent -1 opacity 0.94 scale 1
+Alpha 1
+DisabledAlpha 0.6
+WindowPadding 12 12
+WindowRounding 12
+WindowBorderSize 1
+WindowBorderHoverPadding 4
+WindowMinSize 32 32
+WindowTitleAlign 0 0.5
+WindowMenuButtonPosition 0
+ChildRounding 10
+ChildBorderSize 0
+PopupRounding 10
+PopupBorderSize 1
+FramePadding 9 5
+FrameRounding 7
+FrameBorderSize 0
+ItemSpacing 8 7
+ItemInnerSpacing 6 5
+CellPadding 6 4
+TouchExtraPadding 0 0
+IndentSpacing 18
+ColumnsMinSpacing 6
+ScrollbarSize 12
+ScrollbarRounding 12
+GrabMinSize 12
+GrabRounding 7
+LogSliderDeadzone 4
+ImageBorderSize 0
+TabRounding 7
+TabBorderSize 0
+TabCloseButtonMinWidthSelected -1
+TabCloseButtonMinWidthUnselected 0
+TabBarBorderSize 0
+TabBarOverlineSize 1
+TableAngledHeadersAngle 0.6108652
+TableAngledHeadersTextAlign 0.5 0
+ColorButtonPosition 1
+ButtonTextAlign 0.5 0.5
+SelectableTextAlign 0 0
+SeparatorTextBorderSize 1
+SeparatorTextAlign 0 0.5
+SeparatorTextPadding 20 3
+DisplayWindowPadding 19 19
+DisplaySafeAreaPadding 3 3
+DockingSeparatorSize 4
+MouseCursorScale 1
+AntiAliasedLines 1
+AntiAliasedLinesUseTex 1
+AntiAliasedFill 1
+CurveTessellationTol 1.25
+CircleTessellationMaxError 0.3
+Text 0.08235294 0.09411765 0.1176471 1
+TextDisabled 0.5411765 0.5764706 0.6352941 1
+WindowBg 1 1 1 0.94
+ChildBg 0 0 0 0
+PopupBg 1 1 1 0.99
+Border 0.07 0.09 0.14 0.1
+BorderShadow 0 0 0 0
+FrameBg 0.9372549 0.945098 0.9607843 1
+FrameBgHovered 0.8980392 0.9098039 0.9333333 1
+FrameBgActive 0.8666667 0.8823529 0.9098039 1
+TitleBg 1 1 1 0.94
+TitleBgActive 1 1 1 0.94
+TitleBgCollapsed 1 1 1 0.75
+MenuBarBg 1 1 1 0.94
+ScrollbarBg 0 0 0 0
+ScrollbarGrab 0.7882353 0.8078431 0.8392157 1
+ScrollbarGrabHovered 0.682353 0.7058824 0.7450981 1
+ScrollbarGrabActive 0.1647059 0.3333333 0.8980392 1
+CheckMark 0.1647059 0.3333333 0.8980392 1
+SliderGrab 0.1647059 0.3333333 0.8980392 1
+SliderGrabActive 0.1647059 0.3333333 0.8980392 1
+Button 0.9372549 0.945098 0.9607843 1
+ButtonHovered 0.8980392 0.9098039 0.9333333 1
+ButtonActive 0.8 0.8392157 0.9764706 1
+Header 0.8823529 0.9058824 0.9843137 1
+HeaderHovered 0.9333333 0.945098 0.9921569 1
+HeaderActive 0.8 0.8392157 0.9764706 1
+Separator 0.8901961 0.9019608 0.9215686 1
+SeparatorHovered 0.1647059 0.3333333 0.8980392 1
+SeparatorActive 0.1647059 0.3333333 0.8980392 1
+ResizeGrip 0 0 0 0
+ResizeGripHovered 0.1647059 0.3333333 0.8980392 0.6
+ResizeGripActive 0.1647059 0.3333333 0.8980392 1
+TabHovered 0.8980392 0.9098039 0.9333333 1
+Tab 0.9372549 0.945098 0.9607843 1
+TabSelected 0.8823529 0.9058824 0.9843137 1
+TabSelectedOverline 0.1647059 0.3333333 0.8980392 1
+TabDimmed 0.9372549 0.945098 0.9607843 1
+TabDimmedSelected 0.9333333 0.945098 0.9921569 1
+TabDimmedSelectedOverline 0.8823529 0.9058824 0.9843137 1
+DockingPreview 0.1647059 0.3333333 0.8980392 0.5
+DockingEmptyBg 0 0 0 0
+PlotLines 0.1647059 0.3333333 0.8980392 1
+PlotLinesHovered 0.1647059 0.3333333 0.8980392 1
+PlotHistogram 0.1647059 0.3333333 0.8980392 1
+PlotHistogramHovered 0.1647059 0.3333333 0.8980392 1
+TableHeaderBg 0.9372549 0.945098 0.9607843 1
+TableBorderStrong 0.8901961 0.9019608 0.9215686 1
+TableBorderLight 0.8901961 0.9019608 0.9215686 1
+TableRowBg 0 0 0 0
+TableRowBgAlt 0.9372549 0.945098 0.9607843 0.5
+TextLink 0.26 0.59 0.98 1
+TextSelectedBg 0.1647059 0.3333333 0.8980392 0.35
+DragDropTarget 0.1647059 0.3333333 0.8980392 0.9
+NavCursor 0.1647059 0.3333333 0.8980392 1
+NavWindowingHighlight 1 1 1 0.7
+NavWindowingDimBg 0.8 0.8 0.8 0.2
+ModalWindowDimBg 0.08235294 0.09411765 0.1176471 0.35
+HoverStationaryDelay 0.15
+HoverDelayShort 0.15
+HoverDelayNormal 0.4
+HoverFlagsForTooltipMouse 41984
+HoverFlagsForTooltipNav 197632
+palette 3 accent -1 opacity 0.94 scale 1
+Alpha 1
+DisabledAlpha 0.6
+WindowPadding 12 12
+WindowRounding 12
+WindowBorderSize 1
+WindowBorderHoverPadding 4
+WindowMinSize 32 32
+WindowTitleAlign 0 0.5
+WindowMenuButtonPosition 0
+ChildRounding 10
+ChildBorderSize 0
+PopupRounding 10
+PopupBorderSize 1
+FramePadding 9 5
+FrameRounding 7
+FrameBorderSize 0
+ItemSpacing 8 7
+ItemInnerSpacing 6 5
+CellPadding 6 4
+TouchExtraPadding 0 0
+IndentSpacing 18
+ColumnsMinSpacing 6
+ScrollbarSize 12
+ScrollbarRounding 12
+GrabMinSize 12
+GrabRounding 7
+LogSliderDeadzone 4
+ImageBorderSize 0
+TabRounding 7
+TabBorderSize 0
+TabCloseButtonMinWidthSelected -1
+TabCloseButtonMinWidthUnselected 0
+TabBarBorderSize 0
+TabBarOverlineSize 1
+TableAngledHeadersAngle 0.6108652
+TableAngledHeadersTextAlign 0.5 0
+ColorButtonPosition 1
+ButtonTextAlign 0.5 0.5
+SelectableTextAlign 0 0
+SeparatorTextBorderSize 1
+SeparatorTextAlign 0 0.5
+SeparatorTextPadding 20 3
+DisplayWindowPadding 19 19
+DisplaySafeAreaPadding 3 3
+DockingSeparatorSize 4
+MouseCursorScale 1
+AntiAliasedLines 1
+AntiAliasedLinesUseTex 1
+AntiAliasedFill 1
+CurveTessellationTol 1.25
+CircleTessellationMaxError 0.3
+Text 0.9333333 0.9411765 0.9568627 1
+TextDisabled 0.454902 0.4901961 0.5450981 1
+WindowBg 0.1019608 0.1137255 0.1372549 0.94
+ChildBg 0 0 0 0
+PopupBg 0.1137255 0.1254902 0.1490196 0.99
+Border 0 0 0 0.45
+BorderShadow 0 0 0 0
+FrameBg 0.1647059 0.1803922 0.2117647 1
+FrameBgHovered 0.2 0.2196078 0.2588235 1
+FrameBgActive 0.2313726 0.254902 0.2980392 1
+TitleBg 0.1019608 0.1137255 0.1372549 0.94
+TitleBgActive 0.1019608 0.1137255 0.1372549 0.94
+TitleBgCollapsed 0.1019608 0.1137255 0.1372549 0.75
+MenuBarBg 0.1019608 0.1137255 0.1372549 0.94
+ScrollbarBg 0 0 0 0
+ScrollbarGrab 0.2313726 0.254902 0.2980392 1
+ScrollbarGrabHovered 0.2901961 0.3176471 0.3686275 1
+ScrollbarGrabActive 0.3568628 0.509804 1 1
+CheckMark 0.4862745 0.6078432 1 1
+SliderGrab 0.3568628 0.509804 1 1
+SliderGrabActive 0.4862745 0.6078432 1 1
+Button 0.1647059 0.1803922 0.2117647 1
+ButtonHovered 0.2 0.2196078 0.2588235 1
+ButtonActive 0.1921569 0.254902 0.4470588 1
+Header 0.1647059 0.2078431 0.345098 1
+HeaderHovered 0.1411765 0.172549 0.2666667 1
+HeaderActive 0.1921569 0.254902 0.4470588 1
+Separator 0.172549 0.1882353 0.2196078 1
+SeparatorHovered 0.3568628 0.509804 1 1
+SeparatorActive 0.4862745 0.6078432 1 1
+ResizeGrip 0 0 0 0
+ResizeGripHovered 0.3568628 0.509804 1 0.6
+ResizeGripActive 0.3568628 0.509804 1 1
+TabHovered 0.2 0.2196078 0.2588235 1
+Tab 0.1647059 0.1803922 0.2117647 1
+TabSelected 0.1647059 0.2078431 0.345098 1
+TabSelectedOverline 0.3568628 0.509804 1 1
+TabDimmed 0.1647059 0.1803922 0.2117647 1
+TabDimmedSelected 0.1411765 0.172549 0.2666667 1
+TabDimmedSelectedOverline 0.1647059 0.2078431 0.345098 1
+DockingPreview 0.3568628 0.509804 1 0.5
+DockingEmptyBg 0 0 0 0
+PlotLines 0.3568628 0.509804 1 1
+PlotLinesHovered 0.4862745 0.6078432 1 1
+PlotHistogram 0.3568628 0.509804 1 1
+PlotHistogramHovered 0.4862745 0.6078432 1 1
+TableHeaderBg 0.1647059 0.1803922 0.2117647 1
+TableBorderStrong 0.172549 0.1882353 0.2196078 1
+TableBorderLight 0.172549 0.1882353 0.2196078 1
+TableRowBg 0 0 0 0
+TableRowBgAlt 0.1647059 0.1803922 0.2117647 0.5
+TextLink 0.26 0.59 0.98 1
+TextSelectedBg 0.3568628 0.509804 1 0.35
+DragDropTarget 0.3568628 0.509804 1 0.9
+NavCursor 0.3568628 0.509804 1 1
+NavWindowingHighlight 1 1 1 0.7
+NavWindowingDimBg 0.8 0.8 0.8 0.2
+ModalWindowDimBg 0.08235294 0.09411765 0.1176471 0.35
+HoverStationaryDelay 0.15
+HoverDelayShort 0.15
+HoverDelayNormal 0.4
+HoverFlagsForTooltipMouse 41984
+HoverFlagsForTooltipNav 197632
+palette 0 accent -1 opacity 0.5 scale 1.5
+Alpha 1
+DisabledAlpha 0.6
+WindowPadding 12 12
+WindowRounding 0
+WindowBorderSize 1
+WindowBorderHoverPadding 6
+WindowMinSize 48 48
+WindowTitleAlign 0 0.5
+WindowMenuButtonPosition 0
+ChildRounding 0
+ChildBorderSize 1
+PopupRounding 0
+PopupBorderSize 1
+FramePadding 6 4
+FrameRounding 0
+FrameBorderSize 1
+ItemSpacing 12 6
+ItemInnerSpacing 6 6
+CellPadding 6 3
+TouchExtraPadding 0 0
+IndentSpacing 31
+ColumnsMinSpacing 9
+ScrollbarSize 21
+ScrollbarRounding 0
+GrabMinSize 18
+GrabRounding 0
+LogSliderDeadzone 6
+ImageBorderSize 0
+TabRounding 0
+TabBorderSize 0
+TabCloseButtonMinWidthSelected -1
+TabCloseButtonMinWidthUnselected 0
+TabBarBorderSize 1
+TabBarOverlineSize 1
+TableAngledHeadersAngle 0.6108652
+TableAngledHeadersTextAlign 0.5 0
+ColorButtonPosition 1
+ButtonTextAlign 0.5 0.5
+SelectableTextAlign 0 0
+SeparatorTextBorderSize 3
+SeparatorTextAlign 0 0.5
+SeparatorTextPadding 30 4
+DisplayWindowPadding 28 28
+DisplaySafeAreaPadding 4 4
+DockingSeparatorSize 3
+MouseCursorScale 1
+AntiAliasedLines 1
+AntiAliasedLinesUseTex 1
+AntiAliasedFill 1
+CurveTessellationTol 1.25
+CircleTessellationMaxError 0.3
+Text 1 1 1 1
+TextDisabled 0.627451 0.627451 0.6352941 1
+WindowBg 0.1176471 0.1372549 0.1529412 0.5
+ChildBg 0 0 0 0
+PopupBg 0.08235294 0.09019608 0.1058824 0.98
+Border 0.227451 0.2588235 0.2901961 1
+BorderShadow 0 0 0 0
+FrameBg 0.07058824 0.08235294 0.09019608 1
+FrameBgHovered 0.1647059 0.1882353 0.2117647 1
+FrameBgActive 0.227451 0.2588235 0.2901961 1
+TitleBg 0.08235294 0.09019608 0.1058824 1
+TitleBgActive 0.1647059 0.1882353 0.2117647 1
+TitleBgCollapsed 0.08235294 0.09019608 0.1058824 0.75
+MenuBarBg 0.1176471 0.1372549 0.1529412 1
+ScrollbarBg 0.08235294 0.09019608 0.1058824 0.6
+ScrollbarGrab 0.227451 0.2588235 0.2901961 1
+ScrollbarGrabHovered 0.3529412 0.3882353 0.4235294 1
+ScrollbarGrabActive 0.5215687 0.5215687 0.5215687 1
+CheckMark 0.254902 0.7686275 0 1
+SliderGrab 0.09019608 0.4980392 0 1
+SliderGrabActive 0.254902 0.7686275 0 1
+Button 0.1647059 0.1882353 0.2117647 1
+ButtonHovered 0.227451 0.2588235 0.2901961 1
+ButtonActive 0.09019608 0.4980392 0 1
+Header 0.1647059 0.1882353 0.2117647 1
+HeaderHovered 0.08627451 0.2941177 0.05490196 1
+HeaderActive 0.09019608 0.4980392 0 1
+Separator 0.227451 0.2588235 0.2901961 1
+SeparatorHovered 0.09019608 0.4980392 0 1
+SeparatorActive 0.254902 0.7686275 0 1
+ResizeGrip 0.227451 0.2588235 0.2901961 0.5
+ResizeGripHovered 0.09019608 0.4980392 0 1
+ResizeGripActive 0.254902 0.7686275 0 1
+TabHovered 0.227451 0.2588235 0.2901961 1
+Tab 0.1647059 0.1882353 0.2117647 1
+TabSelected 0.09019608 0.4980392 0 1
+TabSelectedOverline 0.09019608 0.4980392 0 1
+TabDimmed 0.1647059 0.1882353 0.2117647 1
+TabDimmedSelected 0.08627451 0.2941177 0.05490196 1
+TabDimmedSelectedOverline 0.08627451 0.2941177 0.05490196 1
+DockingPreview 0.254902 0.7686275 0 0.7
+DockingEmptyBg 0.08235294 0.09019608 0.1058824 1
+PlotLines 0.61 0.61 0.61 1
+PlotLinesHovered 1 0.43 0.35 1
+PlotHistogram 0.9 0.7 0 1
+PlotHistogramHovered 1 0.6 0 1
+TableHeaderBg 0.19 0.19 0.2 1
+TableBorderStrong 0.31 0.31 0.35 1
+TableBorderLight 0.23 0.23 0.25 1
+TableRowBg 0 0 0 0
+TableRowBgAlt 1 1 1 0.06
+TextLink 0.26 0.59 0.98 1
+TextSelectedBg 0.09019608 0.4980392 0 0.6
+DragDropTarget 0.254902 0.7686275 0 0.9
+NavCursor 0.254902 0.7686275 0 1
+NavWindowingHighlight 1 1 1 0.7
+NavWindowingDimBg 0.8 0.8 0.8 0.2
+ModalWindowDimBg 0.08235294 0.09019608 0.1058824 0.6
+HoverStationaryDelay 0.15
+HoverDelayShort 0.15
+HoverDelayNormal 0.4
+HoverFlagsForTooltipMouse 41984
+HoverFlagsForTooltipNav 197632
+palette 1 accent -1 opacity 0.5 scale 1.5
+Alpha 1
+DisabledAlpha 0.6
+WindowPadding 12 12
+WindowRounding 0
+WindowBorderSize 1
+WindowBorderHoverPadding 6
+WindowMinSize 48 48
+WindowTitleAlign 0 0.5
+WindowMenuButtonPosition 0
+ChildRounding 0
+ChildBorderSize 1
+PopupRounding 0
+PopupBorderSize 1
+FramePadding 6 4
+FrameRounding 0
+FrameBorderSize 1
+ItemSpacing 12 6
+ItemInnerSpacing 6 6
+CellPadding 6 3
+TouchExtraPadding 0 0
+IndentSpacing 31
+ColumnsMinSpacing 9
+ScrollbarSize 21
+ScrollbarRounding 0
+GrabMinSize 18
+GrabRounding 0
+LogSliderDeadzone 6
+ImageBorderSize 0
+TabRounding 0
+TabBorderSize 0
+TabCloseButtonMinWidthSelected -1
+TabCloseButtonMinWidthUnselected 0
+TabBarBorderSize 1
+TabBarOverlineSize 1
+TableAngledHeadersAngle 0.6108652
+TableAngledHeadersTextAlign 0.5 0
+ColorButtonPosition 1
+ButtonTextAlign 0.5 0.5
+SelectableTextAlign 0 0
+SeparatorTextBorderSize 3
+SeparatorTextAlign 0 0.5
+SeparatorTextPadding 30 4
+DisplayWindowPadding 28 28
+DisplaySafeAreaPadding 4 4
+DockingSeparatorSize 3
+MouseCursorScale 1
+AntiAliasedLines 1
+AntiAliasedLinesUseTex 1
+AntiAliasedFill 1
+CurveTessellationTol 1.25
+CircleTessellationMaxError 0.3
+Text 0.9019608 0.9098039 0.9215686 1
+TextDisabled 0.5411765 0.572549 0.6117647 1
+WindowBg 0.1215686 0.1333333 0.1490196 0.5
+ChildBg 0 0 0 0
+PopupBg 0.1058824 0.1137255 0.1294118 0.98
+Border 0.227451 0.2470588 0.2784314 1
+BorderShadow 0 0 0 0
+FrameBg 0.08235294 0.09019608 0.1019608 1
+FrameBgHovered 0.172549 0.1882353 0.2117647 1
+FrameBgActive 0.227451 0.2470588 0.2784314 1
+TitleBg 0.1058824 0.1137255 0.1294118 1
+TitleBgActive 0.172549 0.1882353 0.2117647 1
+TitleBgCollapsed 0.1058824 0.1137255 0.1294118 0.75
+MenuBarBg 0.1215686 0.1333333 0.1490196 1
+ScrollbarBg 0.1058824 0.1137255 0.1294118 0.6
+ScrollbarGrab 0.227451 0.2470588 0.2784314 1
+ScrollbarGrabHovered 0.3529412 0.3882353 0.4235294 1
+ScrollbarGrabActive 0.5215687 0.5215687 0.5215687 1
+CheckMark 0.8980392 0.654902 0.227451 1
+SliderGrab 0.6901961 0.4784314 0.1098039 1
+SliderGrabActive 0.8980392 0.654902 0.227451 1
+Button 0.172549 0.1882353 0.2117647 1
+ButtonHovered 0.227451 0.2470588 0.2784314 1
+ButtonActive 0.6901961 0.4784314 0.1098039 1
+Header 0.172549 0.1882353 0.2117647 1
+HeaderHovered 0.3529412 0.2627451 0.09803922 1
+HeaderActive 0.6901961 0.4784314 0.1098039 1
+Separator 0.227451 0.2470588 0.2784314 1
+SeparatorHovered 0.6901961 0.4784314 0.1098039 1
+SeparatorActive 0.8980392 0.654902 0.227451 1
+ResizeGrip 0.227451 0.2470588 0.2784314 0.5
+ResizeGripHovered 0.6901961 0.4784314 0.1098039 1
+ResizeGripActive 0.8980392 0.654902 0.227451 1
+TabHovered 0.227451 0.2470588 0.2784314 1
+Tab 0.172549 0.1882353 0.2117647 1
+TabSelected 0.6901961 0.4784314 0.1098039 1
+TabSelectedOverline 0.6901961 0.4784314 0.1098039 1
+TabDimmed 0.172549 0.1882353 0.2117647 1
+TabDimmedSelected 0.3529412 0.2627451 0.09803922 1
+TabDimmedSelectedOverline 0.3529412 0.2627451 0.09803922 1
+DockingPreview 0.8980392 0.654902 0.227451 0.7
+DockingEmptyBg 0.1058824 0.1137255 0.1294118 1
+PlotLines 0.61 0.61 0.61 1
+PlotLinesHovered 1 0.43 0.35 1
+PlotHistogram 0.9 0.7 0 1
+PlotHistogramHovered 1 0.6 0 1
+TableHeaderBg 0.19 0.19 0.2 1
+TableBorderStrong 0.31 0.31 0.35 1
+TableBorderLight 0.23 0.23 0.25 1
+TableRowBg 0 0 0 0
+TableRowBgAlt 1 1 1 0.06
+TextLink 0.26 0.59 0.98 1
+TextSelectedBg 0.6901961 0.4784314 0.1098039 0.6
+DragDropTarget 0.8980392 0.654902 0.227451 0.9
+NavCursor 0.8980392 0.654902 0.227451 1
+NavWindowingHighlight 1 1 1 0.7
+NavWindowingDimBg 0.8 0.8 0.8 0.2
+ModalWindowDimBg 0.1058824 0.1137255 0.1294118 0.6
+HoverStationaryDelay 0.15
+HoverDelayShort 0.15
+HoverDelayNormal 0.4
+HoverFlagsForTooltipMouse 41984
+HoverFlagsForTooltipNav 197632
+palette 2 accent 12866a opacity 0.5 scale 1.5
+Alpha 1
+DisabledAlpha 0.6
+WindowPadding 18 18
+WindowRounding 18
+WindowBorderSize 1
+WindowBorderHoverPadding 6
+WindowMinSize 48 48
+WindowTitleAlign 0 0.5
+WindowMenuButtonPosition 0
+ChildRounding 15
+ChildBorderSize 0
+PopupRounding 15
+PopupBorderSize 1
+FramePadding 13 7
+FrameRounding 10
+FrameBorderSize 0
+ItemSpacing 12 10
+ItemInnerSpacing 9 7
+CellPadding 9 6
+TouchExtraPadding 0 0
+IndentSpacing 27
+ColumnsMinSpacing 9
+ScrollbarSize 18
+ScrollbarRounding 18
+GrabMinSize 18
+GrabRounding 10
+LogSliderDeadzone 6
+ImageBorderSize 0
+TabRounding 10
+TabBorderSize 0
+TabCloseButtonMinWidthSelected -1
+TabCloseButtonMinWidthUnselected 0
+TabBarBorderSize 0
+TabBarOverlineSize 1
+TableAngledHeadersAngle 0.6108652
+TableAngledHeadersTextAlign 0.5 0
+ColorButtonPosition 1
+ButtonTextAlign 0.5 0.5
+SelectableTextAlign 0 0
+SeparatorTextBorderSize 1
+SeparatorTextAlign 0 0.5
+SeparatorTextPadding 30 4
+DisplayWindowPadding 28 28
+DisplaySafeAreaPadding 4 4
+DockingSeparatorSize 6
+MouseCursorScale 1
+AntiAliasedLines 1
+AntiAliasedLinesUseTex 1
+AntiAliasedFill 1
+CurveTessellationTol 1.25
+CircleTessellationMaxError 0.3
+Text 0.08235294 0.09411765 0.1176471 1
+TextDisabled 0.5411765 0.5764706 0.6352941 1
+WindowBg 1 1 1 0.9
+ChildBg 0 0 0 0
+PopupBg 1 1 1 0.99
+Border 0.07 0.09 0.14 0.1
+BorderShadow 0 0 0 0
+FrameBg 0.9372549 0.945098 0.9607843 1
+FrameBgHovered 0.8980392 0.9098039 0.9333333 1
+FrameBgActive 0.8666667 0.8823529 0.9098039 1
+TitleBg 1 1 1 0.9
+TitleBgActive 1 1 1 0.9
+TitleBgCollapsed 1 1 1 0.75
+MenuBarBg 1 1 1 0.9
+ScrollbarBg 0 0 0 0
+ScrollbarGrab 0.7882353 0.8078431 0.8392157 1
+ScrollbarGrabHovered 0.682353 0.7058824 0.7450981 1
+ScrollbarGrabActive 0.07058824 0.5254902 0.4156863 1
+CheckMark 0.07058824 0.5254902 0.4156863 1
+SliderGrab 0.07058824 0.5254902 0.4156863 1
+SliderGrabActive 0.07058824 0.5254902 0.4156863 1
+Button 0.9372549 0.945098 0.9607843 1
+ButtonHovered 0.8980392 0.9098039 0.9333333 1
+ButtonActive 0.7764706 0.8862745 0.8588235 1
+Header 0.8705882 0.9333333 0.9176471 1
+HeaderHovered 0.9254902 0.9607843 0.9529412 1
+HeaderActive 0.7764706 0.8862745 0.8588235 1
+Separator 0.8901961 0.9019608 0.9215686 1
+SeparatorHovered 0.07058824 0.5254902 0.4156863 1
+SeparatorActive 0.07058824 0.5254902 0.4156863 1
+ResizeGrip 0 0 0 0
+ResizeGripHovered 0.07058824 0.5254902 0.4156863 0.6
+ResizeGripActive 0.07058824 0.5254902 0.4156863 1
+TabHovered 0.8980392 0.9098039 0.9333333 1
+Tab 0.9372549 0.945098 0.9607843 1
+TabSelected 0.8705882 0.9333333 0.9176471 1
+TabSelectedOverline 0.07058824 0.5254902 0.4156863 1
+TabDimmed 0.9372549 0.945098 0.9607843 1
+TabDimmedSelected 0.9254902 0.9607843 0.9529412 1
+TabDimmedSelectedOverline 0.8705882 0.9333333 0.9176471 1
+DockingPreview 0.07058824 0.5254902 0.4156863 0.5
+DockingEmptyBg 0 0 0 0
+PlotLines 0.07058824 0.5254902 0.4156863 1
+PlotLinesHovered 0.07058824 0.5254902 0.4156863 1
+PlotHistogram 0.07058824 0.5254902 0.4156863 1
+PlotHistogramHovered 0.07058824 0.5254902 0.4156863 1
+TableHeaderBg 0.9372549 0.945098 0.9607843 1
+TableBorderStrong 0.8901961 0.9019608 0.9215686 1
+TableBorderLight 0.8901961 0.9019608 0.9215686 1
+TableRowBg 0 0 0 0
+TableRowBgAlt 0.9372549 0.945098 0.9607843 0.5
+TextLink 0.26 0.59 0.98 1
+TextSelectedBg 0.07058824 0.5254902 0.4156863 0.35
+DragDropTarget 0.07058824 0.5254902 0.4156863 0.9
+NavCursor 0.07058824 0.5254902 0.4156863 1
+NavWindowingHighlight 1 1 1 0.7
+NavWindowingDimBg 0.8 0.8 0.8 0.2
+ModalWindowDimBg 0.08235294 0.09411765 0.1176471 0.35
+HoverStationaryDelay 0.15
+HoverDelayShort 0.15
+HoverDelayNormal 0.4
+HoverFlagsForTooltipMouse 41984
+HoverFlagsForTooltipNav 197632
+palette 3 accent 2bc49b opacity 0.5 scale 1.5
+Alpha 1
+DisabledAlpha 0.6
+WindowPadding 18 18
+WindowRounding 18
+WindowBorderSize 1
+WindowBorderHoverPadding 6
+WindowMinSize 48 48
+WindowTitleAlign 0 0.5
+WindowMenuButtonPosition 0
+ChildRounding 15
+ChildBorderSize 0
+PopupRounding 15
+PopupBorderSize 1
+FramePadding 13 7
+FrameRounding 10
+FrameBorderSize 0
+ItemSpacing 12 10
+ItemInnerSpacing 9 7
+CellPadding 9 6
+TouchExtraPadding 0 0
+IndentSpacing 27
+ColumnsMinSpacing 9
+ScrollbarSize 18
+ScrollbarRounding 18
+GrabMinSize 18
+GrabRounding 10
+LogSliderDeadzone 6
+ImageBorderSize 0
+TabRounding 10
+TabBorderSize 0
+TabCloseButtonMinWidthSelected -1
+TabCloseButtonMinWidthUnselected 0
+TabBarBorderSize 0
+TabBarOverlineSize 1
+TableAngledHeadersAngle 0.6108652
+TableAngledHeadersTextAlign 0.5 0
+ColorButtonPosition 1
+ButtonTextAlign 0.5 0.5
+SelectableTextAlign 0 0
+SeparatorTextBorderSize 1
+SeparatorTextAlign 0 0.5
+SeparatorTextPadding 30 4
+DisplayWindowPadding 28 28
+DisplaySafeAreaPadding 4 4
+DockingSeparatorSize 6
+MouseCursorScale 1
+AntiAliasedLines 1
+AntiAliasedLinesUseTex 1
+AntiAliasedFill 1
+CurveTessellationTol 1.25
+CircleTessellationMaxError 0.3
+Text 0.9333333 0.9411765 0.9568627 1
+TextDisabled 0.454902 0.4901961 0.5450981 1
+WindowBg 0.1019608 0.1137255 0.1372549 0.9
+ChildBg 0 0 0 0
+PopupBg 0.1137255 0.1254902 0.1490196 0.99
+Border 0 0 0 0.45
+BorderShadow 0 0 0 0
+FrameBg 0.1647059 0.1803922 0.2117647 1
+FrameBgHovered 0.2 0.2196078 0.2588235 1
+FrameBgActive 0.2313726 0.254902 0.2980392 1
+TitleBg 0.1019608 0.1137255 0.1372549 0.9
+TitleBgActive 0.1019608 0.1137255 0.1372549 0.9
+TitleBgCollapsed 0.1019608 0.1137255 0.1372549 0.75
+MenuBarBg 0.1019608 0.1137255 0.1372549 0.9
+ScrollbarBg 0 0 0 0
+ScrollbarGrab 0.2313726 0.254902 0.2980392 1
+ScrollbarGrabHovered 0.2901961 0.3176471 0.3686275 1
+ScrollbarGrabActive 0.1686275 0.7686275 0.6078432 1
+CheckMark 0.3333333 0.8156863 0.6862745 1
+SliderGrab 0.1686275 0.7686275 0.6078432 1
+SliderGrabActive 0.3333333 0.8156863 0.6862745 1
+Button 0.1647059 0.1803922 0.2117647 1
+ButtonHovered 0.2 0.2196078 0.2588235 1
+ButtonActive 0.1254902 0.3490196 0.3058824 1
+Header 0.1176471 0.2705882 0.2509804 1
+HeaderHovered 0.1137255 0.2117647 0.2078431 1
+HeaderActive 0.1254902 0.3490196 0.3058824 1
+Separator 0.172549 0.1882353 0.2196078 1
+SeparatorHovered 0.1686275 0.7686275 0.6078432 1
+SeparatorActive 0.3333333 0.8156863 0.6862745 1
+ResizeGrip 0 0 0 0
+ResizeGripHovered 0.1686275 0.7686275 0.6078432 0.6
+ResizeGripActive 0.1686275 0.7686275 0.6078432 1
+TabHovered 0.2 0.2196078 0.2588235 1
+Tab 0.1647059 0.1803922 0.2117647 1
+TabSelected 0.1176471 0.2705882 0.2509804 1
+TabSelectedOverline 0.1686275 0.7686275 0.6078432 1
+TabDimmed 0.1647059 0.1803922 0.2117647 1
+TabDimmedSelected 0.1137255 0.2117647 0.2078431 1
+TabDimmedSelectedOverline 0.1176471 0.2705882 0.2509804 1
+DockingPreview 0.1686275 0.7686275 0.6078432 0.5
+DockingEmptyBg 0 0 0 0
+PlotLines 0.1686275 0.7686275 0.6078432 1
+PlotLinesHovered 0.3333333 0.8156863 0.6862745 1
+PlotHistogram 0.1686275 0.7686275 0.6078432 1
+PlotHistogramHovered 0.3333333 0.8156863 0.6862745 1
+TableHeaderBg 0.1647059 0.1803922 0.2117647 1
+TableBorderStrong 0.172549 0.1882353 0.2196078 1
+TableBorderLight 0.172549 0.1882353 0.2196078 1
+TableRowBg 0 0 0 0
+TableRowBgAlt 0.1647059 0.1803922 0.2117647 0.5
+TextLink 0.26 0.59 0.98 1
+TextSelectedBg 0.1686275 0.7686275 0.6078432 0.35
+DragDropTarget 0.1686275 0.7686275 0.6078432 0.9
+NavCursor 0.1686275 0.7686275 0.6078432 1
+NavWindowingHighlight 1 1 1 0.7
+NavWindowingDimBg 0.8 0.8 0.8 0.2
+ModalWindowDimBg 0.08235294 0.09411765 0.1176471 0.35
+HoverStationaryDelay 0.15
+HoverDelayShort 0.15
+HoverDelayNormal 0.4
+HoverFlagsForTooltipMouse 41984
+HoverFlagsForTooltipNav 197632

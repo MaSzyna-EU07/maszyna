@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "utilities/wholefile.h"
+#include "utilities/filesopenedahead.h"
 
 #include <filesystem>
 #include <system_error>
@@ -27,6 +28,7 @@ whole_file read_whole_file(std::string const &Path)
 	{
 		return result;
 	}
+	files_opened_ahead::Opened(Path);
 	// without a buffer of its own the stream hands the read to the system in one piece, straight into the memory
 	std::setvbuf(file, nullptr, _IONBF, 0);
 #ifdef _WIN32
@@ -69,6 +71,7 @@ file_parts::file_parts(std::string const &Path)
 	{
 		return;
 	}
+	files_opened_ahead::Opened(Path);
 	std::setvbuf(m_file, nullptr, _IONBF, 0);
 	seek_to(m_file, 0, SEEK_END);
 #ifdef _WIN32
@@ -87,15 +90,15 @@ file_parts::~file_parts()
 	}
 }
 
-bool file_parts::read(std::uint64_t const Offset, std::size_t const Size, void *const Output)
+bool file_parts::read(std::uint64_t const Offset, std::span<std::byte> const Output)
 {
-	if ((m_file == nullptr) || (Offset > m_size) || (Size > m_size - Offset))
+	if ((m_file == nullptr) || (Offset > m_size) || (Output.size() > m_size - Offset))
 	{
 		return false;
 	}
-	if (Size == 0)
+	if (Output.empty())
 	{
 		return true;
 	}
-	return seek_to(m_file, Offset, SEEK_SET) && (std::fread(Output, 1, Size, m_file) == Size);
+	return seek_to(m_file, Offset, SEEK_SET) && (std::fread(Output.data(), 1, Output.size(), m_file) == Output.size());
 }

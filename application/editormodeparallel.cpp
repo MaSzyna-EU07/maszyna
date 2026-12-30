@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editormodeparallel.h"
 #include "application/editorprojection.h"
 #include "application/editormodeshared.h"
+#include "application/uistyle.h"
 #include "editor/editorFormat.hpp"
 #include "editor/editorGeometry.hpp"
 
@@ -23,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/translation.h"
 #include <algorithm>
 #include <cmath>
+#include <format>
 #include <optional>
 #include <array>
 
@@ -94,7 +96,7 @@ void side_picture::track(float const Y, ImU32 const Colour, bool const Dashed) c
 void side_picture::label_at(int const Row, char const *Label, bool const Lit) const
 {
 	auto const size{ImGui::CalcTextSize(Label)};
-	list->AddText(ImVec2(top.x + pad + column - size.x, std::round(top.y + row * (Row + 0.5f) - size.y * 0.5f)), ImGui::GetColorU32(Lit ? ImGuiCol_Text : ImGuiCol_TextDisabled), Label);
+	list->AddText(ImVec2(top.x + pad + column - size.x, std::round(top.y + row * (static_cast<float>(Row) + 0.5f) - size.y * 0.5f)), ImGui::GetColorU32(Lit ? ImGuiCol_Text : ImGuiCol_TextDisabled), Label);
 }
 
 void side_picture::draw_side(int const side, bool const chosen, ImU32 const accent, double const Spacing) const
@@ -108,14 +110,14 @@ void side_picture::draw_side(int const side, bool const chosen, ImU32 const acce
 	auto const x{std::round(left + (right - left) * 0.62f)};
 	ImU32 const dimension{IM_COL32(255, 210, 60, 255)};
 	list->AddLine(ImVec2(x, middle), ImVec2(x, y), dimension, 1.5f);
-	list->AddTriangleFilled(ImVec2(x, middle), ImVec2(x - 3.0f, middle + side * 6.0f), ImVec2(x + 3.0f, middle + side * 6.0f), dimension);
-	list->AddTriangleFilled(ImVec2(x, y), ImVec2(x - 3.0f, y - side * 6.0f), ImVec2(x + 3.0f, y - side * 6.0f), dimension);
-	char text[32];
-	std::snprintf(text, sizeof(text), "%.2f m", Spacing);
-	auto const size{ImGui::CalcTextSize(text)};
+	auto const sidesign{static_cast<float>(side)};
+	list->AddTriangleFilled(ImVec2(x, middle), ImVec2(x - 3.0f, middle + sidesign * 6.0f), ImVec2(x + 3.0f, middle + sidesign * 6.0f), dimension);
+	list->AddTriangleFilled(ImVec2(x, y), ImVec2(x - 3.0f, y - sidesign * 6.0f), ImVec2(x + 3.0f, y - sidesign * 6.0f), dimension);
+	auto const text{std::format("{:.2f} m", Spacing)};
+	auto const size{ImGui::CalcTextSize(text.c_str())};
 	ImVec2 const at{x + 6.0f, std::round((middle + y) * 0.5f - size.y * 0.5f)};
 	list->AddRectFilled(ImVec2(at.x - 3.0f, at.y), ImVec2(at.x + size.x + 3.0f, at.y + size.y), ImGui::GetColorU32(ImGuiCol_FrameBg), 3.0f);
-	list->AddText(at, dimension, text);
+	list->AddText(at, dimension, text.c_str());
 }
 
 // the side of the new track as a picture: three rows, the new track on the left of the line, the line with its direction,
@@ -344,8 +346,7 @@ void parallel_tool::parallel_lay(std::vector<std::pair<TTrack *, segment_data>> 
 		piece.points[segment_data::point::control1] = control1 * startscale;
 		piece.points[segment_data::point::control2] = control2 * endscale;
 		piece.rolls = source.rolls;
-		auto const middle{0.5 * (curvature(source, false) + curvature(source, true))};
-		if (source.radius != 0.0f && std::abs(middle) > 1e-7)
+		if (auto const middle{0.5 * (curvature(source, false) + curvature(source, true))}; source.radius != 0.0f && std::abs(middle) > 1e-7)
 			piece.radius = static_cast<float>(std::copysign(std::abs(std::abs(static_cast<double>(source.radius)) - std::copysign(offset, middle)), static_cast<double>(source.radius)));
 		tool.length += bezier{piece}.plan_length();
 		tool.pieces.push_back(piece);
@@ -396,6 +397,13 @@ void parallel_tool::parallel_update()
 void parallel_tool::parallel_build()
 {
 	auto &tool{m_parallel};
+	// beside a line of the model, the scope the whole line: a line of the model at the spacing, its curves concentric, checked by the norms.
+	// The scope "This path" lays beside the path alone, as the preview shows it, not the whole line
+	if (auto *source{tool.scope == 1 ? parallel_source() : nullptr}; source != nullptr && m_design.model_parallel(*source, tool.spacing, tool.side, tool.status, tool.error))
+	{
+		tool.built_for = nullptr;
+		return;
+	}
 	parallel_update();
 	if (tool.pieces.empty())
 		return;
@@ -479,14 +487,14 @@ void parallel_tool::render_options()
 	if (parallel_target() != nullptr)
 		ImGui::TextDisabled("%s", STR_C("Two tracks selected: set the spacing of the other in the Select tool"));
 	else if (parallel_source() == nullptr)
-		ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "%s", STR_C("Click a track in the view: the new one goes beside it."));
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.8f, 0.3f, 1.0f)), "%s", STR_C("Click a track in the view: the new one goes beside it."));
 	ImGui::PopTextWrapPos();
 	render_parallel_controls();
 	parallel_update();
 	if (false == tool.error.empty())
 	{
 		ImGui::PushTextWrapPos(0.0f);
-		ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), "%s", tool.error.c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.5f, 0.3f, 1.0f)), "%s", tool.error.c_str());
 		ImGui::PopTextWrapPos();
 	}
 	else if (false == tool.pieces.empty())
@@ -518,7 +526,7 @@ void parallel_tool::render_set_options()
 	render_parallel_controls(false);
 	parallel_update();
 	if (false == tool.error.empty())
-		ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), "%s", tool.error.c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.5f, 0.3f, 1.0f)), "%s", tool.error.c_str());
 	else if (false == tool.pieces.empty())
 	{
 		if (ImGui::Button(format(STR_C("Set %s to %.2f m"), name_of(*target).c_str(), tool.spacing).c_str()))

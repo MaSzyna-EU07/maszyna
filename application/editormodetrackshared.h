@@ -94,13 +94,30 @@ inline std::string curve_label(alignment::curve_report const &Curve, alignment::
 	if (Curve.transition_in > 0.0 || Curve.transition_out > 0.0)
 		text += std::abs(Curve.transition_in - Curve.transition_out) < 0.5 ? format("  L %.0f", Curve.transition_in) : format("  L %.0f/%.0f", Curve.transition_in, Curve.transition_out);
 	// a compound curve shows the cant of each arc where they aren't all the same
-	auto const varied{std::ranges::any_of(Curve.cants, [&](double const Cant) { return std::abs(Cant - Curve.cants.front()) >= 0.5; })};
-	if (varied)
+	if (auto const varied{std::ranges::any_of(Curve.cants, [&Curve](double const Cant) { return std::abs(Cant - Curve.cants.front()) >= 0.5; })}; varied)
 		for (std::size_t i = 0; i < Curve.cants.size(); ++i)
 			text += format(i == 0 ? "  h %.0f" : "/%.0f", Curve.cants[i]);
 	else if (Curve.cant > 0.0)
 		text += format("  h %.0f", Curve.cant);
 	return text + speed_of(curve_sharpest(Curve), Limits);
+}
+
+// the radius of a curve, the radii of a compound one one after another
+inline std::string curve_radii(alignment::curve_report const &Curve)
+{
+	if (Curve.radii.empty())
+		return format("%.0f", Curve.radius);
+	std::string text;
+	for (std::size_t i = 0; i < Curve.radii.size(); ++i)
+		text += format(i == 0 ? "%.0f" : "/%.0f", Curve.radii[i]);
+	return text;
+}
+
+// a curve of the line laid in a few words, for its label in the view: the radius and the speed its sharpest arc lets the trains through at
+inline std::string curve_short(alignment::curve_report const &Curve, alignment::limits const &Limits)
+{
+	auto const speed{std::floor(alignment::speed_limit(curve_sharpest(Curve), Limits) / 5.0) * 5.0};
+	return speed > 0.0 ? format(STR_C("R %s · up to %.0f km/h"), curve_radii(Curve).c_str(), speed) : "R " + curve_radii(Curve);
 }
 
 inline std::string lines_of(std::vector<std::string> const &Texts)
@@ -193,9 +210,10 @@ inline char const *point_label(editor_track::point_kind const Kind)
 {
 	switch (Kind)
 	{
-	case editor_track::point_kind::start: return STR_C("Start");
-	case editor_track::point_kind::control1: return STR_C("Control 1");
-	case editor_track::point_kind::control2: return STR_C("Control 2");
+		using enum editor_track::point_kind;
+	case start: return STR_C("Start");
+	case control1: return STR_C("Control 1");
+	case control2: return STR_C("Control 2");
 	default: return STR_C("End");
 	}
 }
@@ -204,6 +222,7 @@ std::array const kPointKinds = {editor_track::point_kind::start, editor_track::p
 
 float const kHandleRadius{10.0f};
 double const kLaySnapRadius{5.0};
+double const kTraceSnap{1.0}; // m on the ground a free end is reached within while tracing the photo
 float const kSnapPixels{16.0f};
 double const kSwitchReach{6.0}; // a press farther from the selected track selects another one instead of placing the switch
 double const kFreeSwitchLock{4.0}; // m of the drag a switch with no track takes the direction of its main track from
@@ -266,8 +285,13 @@ inline double switch_from(editor_track::straight const &Line, double const Lengt
 inline std::string link_summary(editor_track::snap_target const &Target, editor_track::branch_link const &Link, double const Switchradius)
 {
 	auto const name{Target.track != nullptr && false == Target.track->name().empty() ? Target.track->name() : std::string{STR_C("(no name)")}};
-	auto text{Link.reverse ? format(STR_C("The branch leads into %s with reverse curves R %.0f m"), name.c_str(), Link.radius) :
-	          Link.radius > 0.0 ? format(STR_C("The branch leads into %s with an R %.0f m curve"), name.c_str(), Link.radius) : format(STR_C("The branch leads straight into %s"), name.c_str())};
+	std::string text;
+	if (Link.reverse)
+		text = format(STR_C("The branch leads into %s with reverse curves R %.0f m"), name.c_str(), Link.radius);
+	else if (Link.radius > 0.0)
+		text = format(STR_C("The branch leads into %s with an R %.0f m curve"), name.c_str(), Link.radius);
+	else
+		text = format(STR_C("The branch leads straight into %s"), name.c_str());
 	if (Link.insert > 0.0)
 		text += format(STR_C(", a straight of %.1f m between them"), Link.insert);
 	if (Link.reverse && Link.radius < Switchradius - 0.5)

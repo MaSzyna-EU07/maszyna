@@ -1,6 +1,13 @@
 #pragma once
 
+#include <array>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
 #include "simulation/simulation.h"
+#include "world/Track.h"
 #include "world/Event.h"
 #include "scene/scene.h"
 #include "world/MemCell.h"
@@ -42,7 +49,7 @@ struct launcher : public map_object
 	basic_event *first_event = nullptr;
 	basic_event *second_event = nullptr;
 
-	enum type_e {
+	enum class type_e {
 		track_switch,
 		level_crossing
 	};
@@ -50,7 +57,7 @@ struct launcher : public map_object
 
 	gfx::basic_vertex vertex() override {
 		return gfx::basic_vertex(location, glm::vec3(),
-		    type == track_switch ? glm::vec2(0.4f, 0.6f) : glm::vec2(0.6f, 0.8f));
+		    type == type_e::track_switch ? glm::vec2(0.4f, 0.6f) : glm::vec2(0.6f, 0.8f));
 	}
 };
 
@@ -58,7 +65,7 @@ struct launcher : public map_object
 struct track_switch : public map_object
 {
     std::array<basic_event*, 4> action = { nullptr };
-    std::array<char[4], 4> preview;
+    std::array<std::array<char, 4>, 4> preview;
     std::array<TTrack*, 4> track = { nullptr };
 
     gfx::basic_vertex vertex() override {
@@ -86,6 +93,16 @@ struct objects
 {
 	std::vector<std::shared_ptr<map_object>> entries;
 	bool poi_dirty = true;
+
+	// call before the model is deleted: the semaphore it's a part of is shown and lit without it
+	void forget(TAnimModel const *Model) const
+	{
+		for (auto const &entry : entries)
+		{
+			if (auto *signal{dynamic_cast<semaphore *>(entry.get())}; signal != nullptr)
+				std::erase(signal->models, Model);
+		}
+	}
 
 	// returns objects in range from vec3, NaN in Y ignores it
 	sorted_object_list find_in_range(glm::vec3 from, float distance) const;
