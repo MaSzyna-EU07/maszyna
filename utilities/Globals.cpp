@@ -785,6 +785,7 @@ constexpr auto gfxSettings{std::to_array<plain_setting>({
     {"treegenx.season", &readSetting<&global_settings::treegenx_season>},
     {"treegenx.wind", &readSetting<&global_settings::treegenx_wind>},
     {"treegenx.translucency", &readSetting<&global_settings::treegenx_translucency>},
+    {"treegenx.leaflight", &readSetting<&global_settings::treegenxLeafLight>},
     {"treegenx.generate", &readSetting<&global_settings::treegenx_generate>},
     {"treegenx.classic", &readSetting<&global_settings::treegenx_classic>},
     {"treegenx.classicmodels", &readSetting<&global_settings::treegenxClassicModels>},
@@ -804,6 +805,7 @@ constexpr auto gfxSettings{std::to_array<plain_setting>({
     {"gfx.grass.light", &readSetting<&global_settings::gfx_grass_light>},
     {"gfx.grass.shade", &readSetting<&global_settings::gfx_grass_shade>},
     {"gfx.grass.winter", &readSetting<&global_settings::grassWinter>},
+    {"gfx.grass.natural", &readSetting<&global_settings::grassNatural>},
     {"catenary.arcing", &readSetting<&global_settings::CatenaryArcing>},
     {"gfx.smoke.gpu", &readSetting<&global_settings::gfx_smoke_gpu>},
     {"gfx.smoke.lighting", &readSetting<&global_settings::gfx_smoke_lighting>},
@@ -3307,6 +3309,7 @@ global_settings::export_picture_as_text( std::ostream &Output ) const {
     export_as_text( Output, "treegenx.share", treegenx_share );
     export_as_text( Output, "treegenx.wind", treegenx_wind );
     export_as_text( Output, "treegenx.translucency", treegenx_translucency );
+    export_as_text( Output, "treegenx.leaflight", treegenxLeafLight );
     export_as_text( Output, "treegenx.season", treegenx_season );
     export_as_text( Output, "treegenx.generate", treegenx_generate );
     export_as_text( Output, "treegenx.classic", treegenx_classic );
@@ -3328,6 +3331,7 @@ global_settings::export_picture_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.grass.light", gfx_grass_light );
     export_as_text( Output, "gfx.grass.shade", gfx_grass_shade );
     export_as_text( Output, "gfx.grass.winter", grassWinter );
+    export_as_text( Output, "gfx.grass.natural", grassNatural );
     export_as_text( Output, "gfx.grass.distance", gfx_grass_distance );
     export_as_text( Output, "gfx.grass.fadedistance", gfx_grass_fadedistance );
     export_as_text( Output, "gfx.grass.density", gfx_grass_density );

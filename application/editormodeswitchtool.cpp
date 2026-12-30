@@ -428,9 +428,15 @@ std::size_t editor_mode::set_switch_timbers(std::string const &Model)
 		if (taken.insert(Track).second && Track->m_timber_model_name != Model)
 			tracks.push_back(Track);
 	};
+	// the piece between the two switches of a double one lies on their timbers
+	auto const joins_switches = [](TTrack const &Track) {
+		auto constexpr longest{2.0};
+		auto const switched = [](TTrack const *Joined) { return Joined != nullptr && Joined->eType == tt_Switch; };
+		return Track.eType == tt_Normal && Track.Length() < longest && switched(Track.CurrentPrev()) && switched(Track.CurrentNext());
+	};
 	for (auto *track : simulation::Paths.sequence())
 	{
-		if (track == nullptr || track->m_editorremoved || (track->iCategoryFlag & 15) != 1 || (track->eType != tt_Switch && track->m_crossings.empty()))
+		if (track == nullptr || track->m_editorremoved || (track->iCategoryFlag & 15) != 1 || (track->eType != tt_Switch && track->m_crossings.empty() && false == joins_switches(*track)))
 			continue;
 		take(track);
 		// the curves inside a slip cross no rails, but their ballast lies over its timbers too

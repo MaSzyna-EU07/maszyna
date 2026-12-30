@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/bufferstop.h"
 #include "utilities/functionref.h"
 #include "utilities/parser.h"
+#include "world/JunctionSignals.h"
 
 #include <algorithm>
 #include <array>
@@ -104,6 +105,7 @@ std::string_view heading(std::string_view const Type)
 	    entry{"trackweather", "tracks the vehicles cleared of the snow, and when their wheels went over them"},
 	    entry{"bufferstop", "buffer stops a vehicle met: absorber, slid, crush, demolished, overrun, ridden up, peak force, the contact under way"},
 	    entry{"crossing", "road crossings: the way through which was taken last"},
+	    entry{"junction", "road junctions: when each looks at the traffic next, and of each lane leading in its first vehicle and what it was told"},
 	    entry{"crossinglook", "level crossings the drivers of the cars looked at in the last second: where, when, closed by a train or not"},
 	    entry{"levelcrossing", "level crossings of the roads: closed or not, the seconds left to stay so and to the next look at the rails, the trains near"},
 	    entry{"madetrack", "tracks made on the run where a track of the scenery ends: turning loops, derailing tracks"},
@@ -1202,6 +1204,13 @@ constexpr std::size_t buffer_stop_numbers{11};
 constexpr std::array buffer_stop_magnitudes{std::size_t{0}, std::size_t{1}, std::size_t{2}, std::size_t{6}, std::size_t{7}};
 // the numbers of a hit: the end of the track, the speed, the worst outcome, the crush of the end, reported, pending
 constexpr std::size_t buffer_stop_hit_numbers{6};
+// what a junction keeps of a lane, in the order of its key: the speed of the order, the sign shown, going on alone, told to wait, let
+// through, its stop made, waited, idle, and of the lights: closed, decided, passing, the time of the red one
+constexpr std::size_t junction_lane_numbers{12};
+// of those, the times
+constexpr std::array junction_lane_times{std::size_t{6}, std::size_t{7}, std::size_t{11}};
+constexpr int last_road_sign{2}; // road_order::sign_kind::lights
+constexpr double fastest_road_order{1000.0}; // [km/h]
 
 double flag(bool const Value)
 {
@@ -1246,6 +1255,43 @@ bool read_buffer_stop(record const &Entry, int const End, bufferstop::state &Sta
 	State.elastic.force = values[8];
 	State.elastic.deflection = values[9];
 	State.sliding = values[10] != 0.0;
+	return true;
+}
+
+void set_junction_lane(record &Entry, std::size_t const Lane, junction_signals::LaneMemory const &Memory)
+{
+	Entry.set_numbers(std::format("lane{}", Lane + 1),
+	                  std::array{Memory.velocity, static_cast<double>(Memory.sign), flag(Memory.alone), flag(Memory.blocked), flag(Memory.committed), flag(Memory.stopped), Memory.waited, Memory.idle,
+	                             flag(Memory.light.closed), flag(Memory.light.decided), flag(Memory.light.passing), Memory.light.redTime});
+}
+
+bool read_junction_lane(record const &Entry, std::size_t const Lane, junction_signals::LaneMemory &Memory)
+{
+	auto const key{std::format("lane{}", Lane + 1)};
+	if (false == Entry.has(key))
+		return false;
+	auto const values{text_numbers(Entry.text(key))};
+	if (values.size() != junction_lane_numbers)
+	{
+		Entry.refuse(key, "it isn't the twelve numbers of a lane of a junction");
+		return false;
+	}
+	auto const sign{whole_number(values[1], 0, last_road_sign)};
+	if (false == sign.has_value() || values[0] < -1.0 || values[0] > fastest_road_order ||
+	    std::ranges::any_of(junction_lane_times, [&values](std::size_t const Index) { return values[Index] < 0.0; }))
+	{
+		Entry.refuse(key, "the order of the lane isn't one, or a time is below zero");
+		return false;
+	}
+	Memory = {.velocity = values[0],
+	          .sign = *sign,
+	          .alone = values[2] != 0.0,
+	          .blocked = values[3] != 0.0,
+	          .committed = values[4] != 0.0,
+	          .stopped = values[5] != 0.0,
+	          .waited = values[6],
+	          .idle = values[7],
+	          .light = {.closed = values[8] != 0.0, .decided = values[9] != 0.0, .passing = values[10] != 0.0, .redTime = values[11]}};
 	return true;
 }
 

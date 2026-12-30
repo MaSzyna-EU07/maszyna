@@ -606,8 +606,7 @@ void checks_track(TTrack *track, fault_tally &tally)
 	auto const others{rail_ids_of(rail_tracks_around(track, [](TTrack const &) { return true; }))};
 	for (auto const &ours : rail_ids(*track))
 		for (auto const &check : layout.checks[ours.path][ours.right()])
-			if (false == track_rails::replaced_by_wing(check, layout.wingends[ours.path][ours.right()]))
-				check_report(ours, check, others, tally);
+			check_report(ours, check, others, tally);
 }
 
 void checks_command(std::istringstream &words)

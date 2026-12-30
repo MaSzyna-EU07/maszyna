@@ -5,6 +5,7 @@
 #include "physics/bufferstop.h"
 #include "simulation/simulationsnapshot.h"
 #include "utilities/parser.h"
+#include "world/JunctionSignals.h"
 
 #include <algorithm>
 #include <array>
@@ -369,6 +370,50 @@ TEST_CASE("snapshot: a level crossing of a road comes back as its last look at t
 		REQUIRE(none.has_value());
 		CHECK(none->seen.empty());
 		CHECK_FALSE(snapshot::take_refusals().empty());
+	}
+}
+
+TEST_CASE("snapshot: what a junction keeps of a lane comes back, and a damaged entry leaves it as it was")
+{
+	junction_signals::LaneMemory const waiting{.velocity = 0.0, .sign = 1, .blocked = true, .stopped = true, .waited = 12.200000000000003};
+	junction_signals::LaneMemory const going{.velocity = 0.0, .sign = 2, .alone = true, .committed = true, .idle = 0.4, .light = {.closed = false, .decided = true, .passing = true, .redTime = 1.2}};
+	SUBCASE("through the text of the file, each lane under its own key")
+	{
+		snapshot::document document;
+		document.add("snapshot", "1").set("scenery", "td.scn");
+		auto &entry{document.add("junction", "autotest_junction")};
+		snapshot::set_junction_lane(entry, 0, waiting);
+		snapshot::set_junction_lane(entry, 1, going);
+		snapshot::set_junction_lane(entry, 2, {});
+		auto const read{snapshot::parse(snapshot::to_text(document))};
+		CHECK(read.problems.empty());
+		auto const *back{read.find("junction", "autotest_junction")};
+		REQUIRE(back != nullptr);
+		for (auto const &[lane, saved] : {std::pair{std::size_t{0}, waiting}, std::pair{std::size_t{1}, going}, std::pair{std::size_t{2}, junction_signals::LaneMemory{}}})
+		{
+			CAPTURE(lane);
+			junction_signals::LaneMemory memory{.velocity = 30.0, .stopped = true, .waited = 5.0};
+			REQUIRE(snapshot::read_junction_lane(*back, lane, memory));
+			CHECK(memory == saved);
+		}
+		junction_signals::LaneMemory none{.waited = 5.0};
+		CHECK_FALSE(snapshot::read_junction_lane(*back, 3, none));
+		CHECK(none.waited == 5.0);
+		CHECK(snapshot::take_refusals().empty());
+	}
+	SUBCASE("values which can't be ones of a lane are refused whole")
+	{
+		for (auto const *damaged : {"0,1,0", "0,3,0,1,0,1,12,0,0,0,0,0", "0,0.5,0,1,0,1,12,0,0,0,0,0", "-5,1,0,1,0,1,12,0,0,0,0,0", "1e9,1,0,1,0,1,12,0,0,0,0,0", "0,1,0,1,0,1,-12,0,0,0,0,0",
+		                            "0,1,0,1,0,1,12,-1,0,0,0,0", "0,1,0,1,0,1,12,0,0,0,0,-1", "nan,1,0,1,0,1,12,0,0,0,0,0", "word"})
+		{
+			CAPTURE(damaged);
+			snapshot::record entry{"junction", "autotest_junction"};
+			entry.set("lane1", std::string{damaged});
+			auto memory{waiting};
+			CHECK_FALSE(snapshot::read_junction_lane(entry, 0, memory));
+			CHECK(memory == waiting);
+			CHECK_FALSE(snapshot::take_refusals().empty());
+		}
 	}
 }
 

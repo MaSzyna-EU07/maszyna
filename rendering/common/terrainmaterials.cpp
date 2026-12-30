@@ -404,9 +404,10 @@ void terrain_materials::SetGrass(material_handle const Material, far_grass_paint
 void terrain_materials::updateGrass()
 {
 	far_grass_frame frame;
-	if (Global.gfx_grass && Global.gfx_grass_far)
+	if (Global.gfx_grass && (Global.gfx_grass_far || Global.grassNatural))
 	{
-		frame.light = Global.gfx_grass_light;
+		frame.natural = Global.grassNatural;
+		frame.light = Global.gfx_grass_light || Global.grassNatural;
 		frame.shade = Global.gfx_grass_shade;
 		frame.season = GrassSeason(simulation::Time.year_day());
 		frame.dormant = Global.grassWinter ? GrassDormancy(frame.season) : 0.f;

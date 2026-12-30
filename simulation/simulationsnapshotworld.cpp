@@ -40,6 +40,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/EvLaunch.h"
 #include "world/Event.h"
 #include "world/MemCell.h"
+#include "world/Road.h"
 #include "world/RoadOrder.h"
 #include "world/RoadPoint.h"
 #include "simulation/signals.h"
@@ -844,6 +845,61 @@ bool apply_crossing(record const &Entry)
 	if (index < 0 || track->SwitchExtension->Segments[index] == nullptr)
 		return false;
 	track->Segment = track->SwitchExtension->Segments[index];
+	return true;
+}
+
+// the junctions of roads: what each keeps from one look at the traffic to the next. who it let in and who it told to wait, how long they
+// have stood and whether the lights hold them can't be told from where the vehicles are. by the name and the centre, as the names repeat
+void capture_junctions(document &Document)
+{
+	for (auto const *junction : Junctions.sequence())
+	{
+		if (junction == nullptr || junction->m_editorremoved || junction->gates().empty())
+			continue;
+		auto const &gates{junction->gates()};
+		auto const &centre{junction->definition().centre};
+		auto &entry{Document.add("junction", junction->name())};
+		entry.set_numbers("place", std::array{centre.x, centre.y, centre.z}).set("look", junction->next_look()).set("lanes", gates.size());
+		for (std::size_t lane{0}; lane < gates.size(); ++lane)
+		{
+			set_junction_lane(entry, lane, junction->lane_memory(lane));
+			if (gates[lane].first != nullptr)
+				entry.set(std::format("lane{}first", lane + 1), vehicle_reference(gates[lane].first));
+		}
+	}
+}
+
+junction_node *find_junction(record const &Entry)
+{
+	constexpr double reach{0.1}; // m
+	auto const place{Entry.numbers("place")};
+	if (place.size() != 3)
+		return nullptr;
+	glm::dvec3 const centre{place[0], place[1], place[2]};
+	auto const &junctions{Junctions.sequence()};
+	auto const found{std::ranges::find_if(junctions, [&Entry, &centre](junction_node const *Junction) {
+		return Junction != nullptr && false == Junction->m_editorremoved && Junction->name() == Entry.name && glm::distance(Junction->definition().centre, centre) < reach;
+	})};
+	return found != junctions.end() ? *found : nullptr;
+}
+
+// after the vehicles, the first ones of the lanes among them
+bool apply_junction(record const &Entry)
+{
+	constexpr double longest_look{1.0}; // s, past the time from one look to the next
+	auto *junction{find_junction(Entry)};
+	if (junction == nullptr)
+		return false;
+	// with other lanes than it had the junction starts anew
+	if (Entry.value("lanes", std::size_t{0}) != junction->gates().size())
+		return false;
+	if (auto left{0.0}; Entry.get("look", left, -longest_look, longest_look))
+		junction->restore_next_look(left);
+	for (std::size_t lane{0}; lane < junction->gates().size(); ++lane)
+	{
+		if (junction_signals::LaneMemory memory; read_junction_lane(Entry, lane, memory))
+			junction->restore_lane(lane, find_vehicle(Entry.text(std::format("lane{}first", lane + 1))), memory);
+	}
 	return true;
 }
 
@@ -2599,6 +2655,7 @@ document capture()
 	gather("passages", result, capture_passages);
 	gather("buffer stops", result, capture_buffer_stops);
 	gather("crossings", result, capture_crossings);
+	gather("junctions", result, capture_junctions);
 	gather("level crossings", result, capture_crossing_looks);
 	gather("level crossings of roads", result, capture_level_crossings);
 	gather("made tracks", result, capture_made_tracks);
@@ -2677,6 +2734,7 @@ apply_summary apply(document const &Document, bool const Force)
 	auto const moved{apply_isolated(Document, left_axles(Document, left), summary)};
 	apply_drivers(Document, left, summary);
 	apply_owners(Document, left);
+	apply_each(Document, "junction", summary, apply_junction);
 	// the snow the vehicles threw up where they were before is gone, the sources of its particles go where they are now
 	simulation::particles().snow_wake_moved();
 	// the cells after the vehicles, whose sections write to their cells as they're taken and freed

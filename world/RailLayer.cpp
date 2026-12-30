@@ -1140,7 +1140,7 @@ void TTrack::rail_layer::lay_checks() {
     for( auto const &check : m_layout.checks[ m_path ][ m_side > 0 ] ) {
         auto const a { std::max( check.from, m_from ) };
         auto const b { std::min( check.to, m_length ) };
-        if( replaced_by_wing( check, ours( m_layout.wingends ) ) || b - a <= 0.01 ) {
+        if( b - a <= 0.01 ) {
             continue;
         }
         // the flared ends are bent away from the running rail, the whole of the check rail

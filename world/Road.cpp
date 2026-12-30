@@ -5997,6 +5997,38 @@ void junction_node::update(double const Deltatime)
 	}
 }
 
+junction_signals::LaneMemory junction_node::lane_memory(std::size_t const Gate) const
+{
+	auto const &gate{m_gates[Gate]};
+	return {.velocity = gate.order->m_velocity,
+	        .sign = static_cast<int>(gate.order->sign()),
+	        .alone = gate.first != nullptr && gate.order->exempts(gate.first),
+	        .blocked = gate.blocked,
+	        .committed = gate.committed,
+	        .stopped = gate.stopped,
+	        .waited = gate.waited,
+	        .idle = gate.idle,
+	        .light = gate.light.Kept()};
+}
+
+void junction_node::restore_next_look(double const Left)
+{
+	m_scan = Left;
+}
+
+void junction_node::restore_lane(std::size_t const Gate, TDynamicObject *First, junction_signals::LaneMemory const &Memory)
+{
+	auto &gate{m_gates[Gate]};
+	gate.first = First;
+	gate.blocked = Memory.blocked;
+	gate.committed = Memory.committed;
+	gate.stopped = Memory.stopped;
+	gate.waited = Memory.waited;
+	gate.idle = Memory.idle;
+	gate.light.Restore(Memory.light);
+	gate.order->give(Memory.velocity, static_cast<road_order::sign_kind>(Memory.sign), Memory.alone ? First : nullptr);
+}
+
 // true if there's a vehicle on any path of the junction
 bool junction_node::occupied() const
 {

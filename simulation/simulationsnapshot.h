@@ -29,6 +29,9 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/functionref.h"
 
 class cParser;
+namespace junction_signals {
+struct LaneMemory;
+}
 namespace bufferstop {
 struct state;
 }
@@ -319,6 +322,14 @@ void set_buffer_stop(record &Entry, int End, bufferstop::state const &State);
 // the state the entry gives for the stop at the end (0 or 1) into State. returns: false, State as it was, without the
 // key or for one refused (not eleven numbers, a negative depth)
 bool read_buffer_stop(record const &Entry, int End, bufferstop::state &State);
+// what a junction of roads keeps of a lane leading in (junction_node::gates(), world/Road.h): the entry "junction" of the junction has "lane1"
+// for the first one, the numbers of the order its drivers have and of what its first vehicle was told: the speed, the sign shown, whether
+// that vehicle goes on alone, whether it's told to wait, was let through, made its stop at the stop sign, how long it waited [s] and
+// stands since it was let through [s], and what the traffic lights are to it: closed, decided, passing, the time of the red light [s]
+void set_junction_lane(record &Entry, std::size_t Lane, junction_signals::LaneMemory const &Memory);
+// what the entry gives for the lane (from 0) into Memory. returns: false, Memory as it was, without the key or for one refused (not
+// twelve numbers, a sign there's none of, a time below zero, a speed no driver is told)
+bool read_junction_lane(record const &Entry, std::size_t Lane, junction_signals::LaneMemory &Memory);
 // the hit of an end of a vehicle on a buffer stop under way (track_end_contact of physics/vehicle.h): the vehicle entry
 // has "bufferstop0" / "bufferstop1" for its front / rear end, the track of the stop, and "bufferstop0hit" with the
 // end of the track, the speed at the first touch [km/h], the worst outcome so far (its code), the crush of the end of

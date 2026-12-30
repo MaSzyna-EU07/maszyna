@@ -186,6 +186,7 @@ set(SOURCES
 "world/SleeperFeatures.cpp"
 "world/SleeperLines.cpp"
 "world/SleeperFastenings.cpp"
+"world/SleeperClips.cpp"
 "world/SleeperLayout.cpp"
 "world/SleeperModels.cpp"
 "world/SleeperWorker.cpp"

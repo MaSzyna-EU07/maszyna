@@ -38,6 +38,7 @@ double constexpr square_slope { 3.0 };
 double constexpr spacer_length { 0.12 };
 double constexpr spacer_pitch { 0.5 };
 double constexpr check_flangeway { 0.041 };
+double constexpr wing_gap { 0.1 }; // how far past the end of a wing rail a check rail beside the same rail starts at least
 double constexpr guard_planing { 0.015 }; // how far the ends of guard rails are planed off their face toward the running rail
 double constexpr guard_bevel { std::numbers::sqrt3 }; // how far along the flared ends of guard rails are cut back across them, from their face toward the running rail: 30 degrees to the rail
 double constexpr blade_throw { 0.160 };
@@ -306,7 +307,6 @@ struct rail_layout {
     path_sides<knots::line> blocks;
     path_sides<std::vector<rail_tread>> treads;
     path_sides<std::vector<guard_rail>> guards;
-    path_sides<knots::line> wingends; // ends of the wing rails of other rails running along each rail, and which way they run there
     check_rail_set checks;
     std::vector<TTrack *> crossed; // tracks whose rails cross the rails of this one
 };
