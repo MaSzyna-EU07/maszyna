@@ -28,6 +28,15 @@ definition small_car() {
 	return road_vehicle(580.0, 3.054, 2750.0);
 }
 
+definition van() {
+	return road_vehicle(3290.0, 4.79, 18000.0);
+}
+
+// a car whose ends have no damping of their own, and twice the travel, as a fifth of the road vehicles of the game have
+definition car_without_ends() {
+	return road_vehicle(1380.0, 4.65, 0.0).set("BuffCoupl", "CType", "None");
+}
+
 struct contact_result {
 	double fastest; // [km/h] of either vehicle
 	double slowest;
@@ -71,11 +80,22 @@ void check_running_on(contact_result const &Result) {
 } // namespace
 
 TEST_CASE("road contact: a van laid over the small car ahead of it doesn't carry both of them off") {
-	check_running_on(run_together(road_vehicle(3290.0, 4.79, 18000.0), small_car(), 50.0, 3.9));
+	check_running_on(run_together(van(), small_car(), 50.0, 3.9));
 }
 
 TEST_CASE("road contact: a small car laid over the van ahead of it doesn't stop both of them") {
-	check_running_on(run_together(small_car(), road_vehicle(3290.0, 4.79, 18000.0), 50.0, 3.9));
+	check_running_on(run_together(small_car(), van(), 50.0, 3.9));
+}
+
+TEST_CASE("road contact: a van and a car with CType=None laid over each other run on, whichever is ahead") {
+	check_running_on(run_together(van(), car_without_ends(), 50.0, 3.9));
+	check_running_on(run_together(car_without_ends(), van(), 50.0, 3.9));
+}
+
+// the damping of the truck, the only one there is, would turn the motion of the car around faster than it was
+TEST_CASE("road contact: a loaded truck and a car with CType=None laid over each other run on") {
+	check_running_on(run_together(road_vehicle(40000.0, 12.0, 200000.0), car_without_ends(), 50.0, 3.0));
+	check_running_on(run_together(car_without_ends(), road_vehicle(40000.0, 12.0, 200000.0), 50.0, 3.0));
 }
 
 // the springs of a truck throw a car laid over it off, whichever way: only the forces are looked at
