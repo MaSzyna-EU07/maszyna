@@ -1140,13 +1140,30 @@ TEST_CASE("snapshot: a damaged light model of a road vehicle is refused")
 	(void)snapshot::take_refusals();
 	snapshot::apply_mover(second.physics(), through_text(entry));
 	CHECK(snapshot::take_refusals().size() == 4);
-	CHECK(second->RoadSimple());
+	// with nothing its driver asked for, it goes by the forces until the driver decides again
+	CHECK_FALSE(second->RoadSimple());
 	CHECK(second->RoadWay() == 0);
 	CHECK(second->RoadDemand().speed == 0.0);
 	// the limits of its mass then
 	auto const limits{road_motion::LimitsOf(second->TotalMass(), second->Vmax())};
 	CHECK(second->RoadLimits().power == limits.power);
 	CHECK(second->RoadLimits().speed == limits.speed);
+}
+
+TEST_CASE("snapshot: the light model doesn't take a road vehicle whose physics is asleep in the entry")
+{
+	auto const definition{definition::fiz("road/man/nl293")};
+	vehicle first{definition, 0.0, "bus", 1};
+	run_bus(first);
+	auto entry{state_of(first.physics())};
+	REQUIRE(entry.has("physicactivation"));
+	entry.set("physicactivation", false);
+
+	vehicle second{definition, 0.0, "bus", 1};
+	snapshot::apply_mover(second.physics(), through_text(entry));
+	// the light model wouldn't wake it
+	CHECK_FALSE(second->RoadSimple());
+	CHECK(second->RoadDemand().speed == first->RoadDemand().speed);
 }
 
 TEST_CASE("snapshot: a rail vehicle keeps nothing of the light model of the road vehicles")

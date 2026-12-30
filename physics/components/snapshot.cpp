@@ -16,7 +16,6 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/vehicle.h"
 #include "physics/brakes.h"
 #include "simulation/simulationsnapshot.h"
-#include "utilities/utilities.h"
 
 #include <algorithm>
 #include <array>
@@ -1307,7 +1306,7 @@ struct physics::Vehicle::snapshot_members
 	// which it goes by till the next decision, and the acceleration of the last step. kept for the road vehicles only
 	static void capture_road_simple(snap::record &Entry, Vehicle const &V)
 	{
-		if (TestFlag(V.CategoryFlag, 1))
+		if ((V.CategoryFlag & 2) == 0)
 			return;
 		auto const &road{V.roadSimple};
 		Entry.set("roadsimple", road.active);
@@ -1323,24 +1322,20 @@ struct physics::Vehicle::snapshot_members
 	// has it: the forces move the vehicle until its driver decides again
 	static void apply_road_simple(Vehicle &V, snap::record const &Entry)
 	{
-		if (TestFlag(V.CategoryFlag, 1))
+		if ((V.CategoryFlag & 2) == 0)
 			return;
 		auto &road{V.roadSimple};
-		if (auto active{false}; Entry.get("roadsimple", active))
-		{
-			road.active = active;
-			road.limits = road_motion::LimitsOf(V.totalMass, V.vmax);
-		}
 		Entry.get("roadway", road.way, -1, 1);
-		if (auto const numbers{Entry.numbers("roaddemand")}; numbers.size() == 3)
-		{
-			if (numbers[0] >= 0.0 && numbers[0] <= measure_limit("v") && std::abs(numbers[1]) <= measure_limit("acc"))
-				road.demand = {numbers[0], numbers[1], numbers[2] != 0.0};
-			else
-				Entry.refuse("roaddemand", "a number of it is out of its range");
-		}
+		auto const demanded{apply_road_demand(road.demand, Entry)};
 		auto const acceleration{measure_limit("acc")};
 		Entry.get("roadacc", road.acceleration, -acceleration, acceleration);
+		if (auto active{false}; Entry.get("roadsimple", active))
+		{
+			// not without what the driver asked for, which would be to stand, nor with the physics asleep: the light model doesn't
+			// wake it, and the vehicle would stand for good. the forces have it until the driver decides again
+			road.active = active && demanded && V.physicActivation;
+			road.limits = road_motion::LimitsOf(V.totalMass, V.vmax);
+		}
 		if (auto const numbers{Entry.numbers("roadlimits")}; numbers.size() == 5)
 		{
 			if (std::ranges::all_of(numbers, [](double const number) { return number >= 0.0 && number <= measure_limit("v"); }))
@@ -1348,6 +1343,21 @@ struct physics::Vehicle::snapshot_members
 			else
 				Entry.refuse("roadlimits", "a number of them is out of its range");
 		}
+	}
+
+	// returns: true if the entry has what the driver of the road vehicle asked for last, and it was taken
+	static bool apply_road_demand(road_motion::Demand &Demand, snap::record const &Entry)
+	{
+		auto const numbers{Entry.numbers("roaddemand")};
+		if (numbers.size() != 3)
+			return false;
+		if (numbers[0] < 0.0 || numbers[0] > measure_limit("v") || std::abs(numbers[1]) > measure_limit("acc"))
+		{
+			Entry.refuse("roaddemand", "a number of it is out of its range");
+			return false;
+		}
+		Demand = {numbers[0], numbers[1], numbers[2] != 0.0};
+		return true;
 	}
 
 	// the track under the vehicle as the last step was given it. the next step works its constants out from this one
