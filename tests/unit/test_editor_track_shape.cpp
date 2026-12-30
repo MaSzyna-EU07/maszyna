@@ -250,6 +250,42 @@ TEST_CASE("track shape: the drive of a switch stands by the tips of its blades")
 		CHECK(std::abs(spot->tilt.x) < 1e-9);
 		CHECK(std::abs(spot->tilt.y) < 1e-9);
 	}
+	SUBCASE("a drive goes with its bay over the one between two timbers past the tips of the blades, wherever its zero is") {
+		auto const &track{scenery.track({main, diverging}, tt_Switch)};
+		// across the switch as it goes, given from either end; the tips are 1.35 m from the joint
+		auto const timbers_at = [](std::vector<double> const &Stations) {
+			std::vector<track_sleepers::beam> timbers;
+			for (auto const at : Stations) {
+				timbers.push_back({{timbers.size() % 2 == 0 ? -1.3 : 1.3, 2.0, at}, {timbers.size() % 2 == 0 ? 1.3 : -1.3, 2.0, at}, {0.0, 0.0, 1.0}});
+			}
+			return timbers;
+		};
+		auto const bay{editor_track::timber_bay(track, timbers_at({2.1, 0.3, 0.9, 1.5, 2.7}))};
+		REQUIRE(bay.has_value());
+		CHECK(*bay == doctest::Approx(1.8));
+		// the rods don't go by the tips themselves, nor where a timber is missing, nor far from them
+		CHECK(editor_track::timber_bay(track, timbers_at({1.1, 1.7, 2.3})).value_or(0.0) == doctest::Approx(2.0));
+		CHECK_FALSE(editor_track::timber_bay(track, timbers_at({0.3, 0.9, 2.1})).has_value());
+		CHECK_FALSE(editor_track::timber_bay(track, timbers_at({3.0, 3.6})).has_value());
+		CHECK_FALSE(editor_track::timber_bay(track, {}).has_value());
+		for (auto const middle : {0.57, 0.325, 0.0, 1.79}) {
+			CAPTURE(middle);
+			auto const spot{editor_track::drive_spot_of(track, {middle}, bay)};
+			REQUIRE(spot.has_value());
+			checkPoint(spot->location + glm::dvec3{0.0, 0.0, middle}, {0.0, 2.0, 1.8}, 1e-3);
+			auto const alone{editor_track::drive_spot_of(track, {middle})};
+			REQUIRE(alone.has_value());
+			checkPoint(alone->location + glm::dvec3{0.0, 0.0, middle}, {0.0, 2.0, 1.675}, 1e-3);
+		}
+		// one which doesn't say goes by the tips, timbers or not
+		auto const old{editor_track::drive_spot_of(track, {}, bay)};
+		REQUIRE(old.has_value());
+		checkPoint(old->location, {0.0, 2.0, 1.35}, 1e-3);
+		// the height over the points of the track
+		auto const lifted{editor_track::drive_spot_of(track, {0.57, 0.05})};
+		REQUIRE(lifted.has_value());
+		CHECK(lifted->location.y == doctest::Approx(2.05));
+	}
 	SUBCASE("the other hand") {
 		diverging.points[end].x = 1.5;
 		auto const spot{editor_track::drive_spot_of(scenery.track({main, diverging}, tt_Switch))};

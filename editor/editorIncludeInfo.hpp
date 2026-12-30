@@ -39,6 +39,13 @@ struct include_info
 	std::string switch_drive; // and the side the drive stands on
 	bool switch_default{false}; // the drive put with a new switch until another is picked
 	double switch_height{0.0};
+	// m, along the switch from where the template is put, away from the joint before the blades, to the middle of the bay between the two
+	// timbers its rods run in: 0.325 before or past the arms it's screwed to each of them with. the editor puts it by the bay of the switch.
+	// none: it goes by the tips of the blades
+	std::optional<double> switch_bay;
+	// m, how high in the template the undersides of the plates are the drive is screwed to the timbers with: the editor puts them on the tops
+	// of the timbers of the switch. none: the drive goes by its height over the track alone
+	std::optional<double> switch_seat;
 	double turntable_length{0.0};
 	int turntable_angles{0};
 	int turntable_positions{0};

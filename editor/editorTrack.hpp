@@ -19,6 +19,7 @@ http:
 #include <glm/glm.hpp>
 
 #include "world/Segment.h"
+#include "world/TrackSleepers.h"
 #include "editor/editorAlignment.hpp"
 #include "editor/editorSwitchDesign.hpp"
 #include "world/TrackUneven.h"
@@ -219,7 +220,23 @@ class editor_track
 		glm::dvec2 tilt{0.0};
 		bool rightswitch{false};
 	};
-	// the drive of the switch by the tips of its blades, where the rods throw them over
+	// how a model of a drive is made
+	struct drive_model
+	{
+		// m along the switch from its zero to the middle between the two timbers it's screwed to, with its rods; none: its zero goes by the
+		// tips of the blades
+		std::optional<double> bay;
+		double height{0.0}; // of its zero over the points of the track, which lie at the foot of the rail
+		std::optional<double> seat; // how high in it the undersides of its plates are, which lie on the timbers
+	};
+	// how far past the tips of the blades the rods of the drive go at least, and where they go with no timbers to go between
+	static double constexpr rods_least{0.1};
+	static double constexpr rods_plain{0.325};
+	// where along the main path of the switch the middle of the first bay between two of its timbers with room for the rods past the tips of
+	// the blades is; none where the timbers leave none
+	static std::optional<double> timber_bay(TTrack const &Switch, std::vector<track_sleepers::beam> const &Timbers);
+	// where the zero of the drive goes: the middle of its timbers over the Bay of those of the switch, or where the rods go without
+	static std::optional<drive_spot> drive_spot_of(TTrack const &Switch, drive_model const &Model, std::optional<double> Bay = std::nullopt);
 	static std::optional<drive_spot> drive_spot_of(TTrack const &Switch);
 	// how far along the main track of the switch the tips of its blades lie, where the pre-blade stretch from the joint ends: as the
 	// blades are shaped, else where the diverging track is broken at the tip of a blade planed back from the start; 0 at the start

@@ -321,14 +321,53 @@ double editor_track::blade_tip_of(TTrack const &Switch)
 
 std::optional<editor_track::drive_spot> editor_track::drive_spot_of(TTrack const &Switch)
 {
+	return drive_spot_of(Switch, drive_model{});
+}
+
+std::optional<double> editor_track::timber_bay(TTrack const &Switch, std::vector<track_sleepers::beam> const &Timbers)
+{
+	if (Switch.eType != tt_Switch || Switch.m_paths.size() < 2)
+		return std::nullopt;
+	auto const start{Switch.m_paths[0].points[segment_data::point::start]};
+	auto const along{plan_of(bezier{Switch.m_paths[0]}.first(0.0))};
+	if (glm::length(along) < 1e-9)
+		return std::nullopt;
+	auto const heading{glm::normalize(along)};
+	// where the timbers cross the line the switch starts along, which the tips of the blades are still by
+	std::vector<double> stations;
+	for (auto const &timber : Timbers)
+	{
+		auto const axis{plan_of(timber.to - timber.from)};
+		if (auto const turn{cross(heading, axis)}; std::abs(turn) > 1e-6)
+			stations.push_back(cross(plan_of(timber.from - start), axis) / turn);
+	}
+	std::ranges::sort(stations);
+	// no closer than two timbers are laid, no wider than one is left out
+	auto constexpr closest{0.45};
+	auto constexpr widest{0.75};
+	auto const least{blade_tip_of(Switch) + rods_least};
+	for (std::size_t index{1}; index < stations.size(); ++index)
+	{
+		auto const gap{stations[index] - stations[index - 1]};
+		auto const middle{0.5 * (stations[index] + stations[index - 1])};
+		if (middle >= least && middle <= least + widest && gap >= closest && gap <= widest)
+			return middle;
+	}
+	return std::nullopt;
+}
+
+std::optional<editor_track::drive_spot> editor_track::drive_spot_of(TTrack const &Switch, drive_model const &Model, std::optional<double> const Bay)
+{
 	if (Switch.eType != tt_Switch || Switch.m_paths.size() < 2)
 		return std::nullopt;
 	auto const &main{Switch.m_paths[0]};
 	auto const &diverging{Switch.m_paths[1]};
 	auto const start{main.points[segment_data::point::start]};
-	// by the tips of the blades, not at the joint before them
+	// by the tips of the blades, not at the joint before them; before the joint the line goes on as the switch starts
 	bezier const curve{main};
-	auto const at{curve.parameter(blade_tip_of(Switch))};
+	auto const tip{blade_tip_of(Switch)};
+	auto const zero{Model.bay.has_value() ? Bay.value_or(tip + rods_plain) - *Model.bay : tip};
+	auto const at{curve.parameter(std::max(0.0, zero))};
 	auto const along{curve.first(at)};
 	auto heading{plan_of(along)};
 	if (glm::length(heading) < 1e-9)
@@ -337,7 +376,8 @@ std::optional<editor_track::drive_spot> editor_track::drive_spot_of(TTrack const
 	glm::dvec2 const right{-heading.y, heading.x};
 	drive_spot spot;
 	spot.rightswitch = glm::dot(plan_of(diverging.points[segment_data::point::end] - start), right) > 0.0;
-	spot.location = curve.point(at);
+	spot.location = curve.point(at) + along * (std::min(0.0, zero) / glm::length(plan_of(along)));
+	spot.location.y += Model.height;
 	auto const yaw{glm::degrees(std::atan2(heading.x, heading.y))};
 	spot.yaw = yaw < 0.0 ? yaw + 360.0 : yaw;
 	auto const run{glm::length(plan_of(along))};

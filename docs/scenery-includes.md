@@ -87,6 +87,42 @@ include lamps/lamp.inc station_l1 1250.5 0.2 -300 45 end
 - `rotate 0 0 0` also takes off the turn set outside, so a template with a `rotate` of its own can't stand in a turned part.
 - Tracks, roads and wires in a template follow `origin`, not `rotate`.
 
+### The drive of a switch
+
+The editor puts a drive beside a switch by the description at the top of its template, comments starting with `//$e`. `category: switch
+drive`, the `switch:` line and the parameters with their roles make a template a drive; the rest of the file is as in any other.
+
+```
+//$e version: 1
+//$e name: eea-5
+//$e category: switch drive
+//$e switch: {hand: left, drive: left, bay: 1.79, seat: 0.01}
+//$e params:
+//$e   - {id: 1, role: track, label: Switch}
+//$e   - {id: 2, role: pos.x}
+//$e   - {id: 3, role: pos.y}
+//$e   - {id: 4, role: pos.z}
+//$e   - {id: 5, role: rot.y}
+//$e   - {id: 6, role: rot.x}
+//$e   - {id: 7, role: rot.z}
+```
+
+| Key of `switch:` | What it says | Without it |
+| --- | --- | --- |
+| `hand` | The side of the diverging track, `left` or `right`, looking from the joint before the blades | Not a drive for the editor |
+| `drive` | The side the drive stands on, looking the same way | Not a drive for the editor |
+| `default` | `true`: put with new switches until another is picked | `false` |
+| `bay` | Metres along the track, away from that joint, from the point the template is put at to the middle between the two timbers the rods run between: halfway between the arms the drive is screwed to the two timbers with. With arms to one timber only, 0.3 less than to their middle when it is the timber past the rods, 0.3 more when it is the one before them, as timbers go 60 cm apart | The template is put at the tips of the blades |
+| `seat` | Metres from the height the template is put at to the undersides of the plates the drive is screwed to the timbers with: they lie on the tops of the timbers then, of wood or concrete, whatever the plates under the rails are | The drive goes by `height` |
+| `height` | Metres the template is put over the points of the track, which lie at the foot of the rail, on the timbers | 0 |
+
+The arms lie on the ends of those timbers: from about 0.9 to 1.3 m from the middle of the track, where a timber of 2.6 m ends, and within
+its width of 26 cm.
+
+The editor puts the drive so that the middle of its bay comes to the first bay between two timbers of the switch past the tips of its
+blades, for a switch of any radius, and moves it along when the switch changes. The timbers stay where they are. Where the program lays
+none, the bay is 0.325 m past the tips. So a template needs no offset for one kind of switch: `bay` tells the one it has.
+
 ## The order
 
 The files are read from the first word to the last. Most names are tied together only at `firstinit`, so in front of it the order is

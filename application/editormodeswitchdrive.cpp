@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/Segment.h"
 #include "world/Track.h"
 #include "world/TrackRails.h"
+#include "world/TrackSleepers.h"
 #include "scene/scenelayers.h"
 #include "simulation/simulation.h"
 #include "utilities/globalsession.h"
@@ -93,6 +94,20 @@ int drive_side(std::string_view const Side)
 	return Side == "right" ? 1 : -1;
 }
 
+// where the drive of the switch goes: its plates on two of the timbers the switch lays, where its model says where they are in it
+std::optional<editor_track::drive_spot> drive_spot_on_timbers(TTrack const &Switch, editor_track::drive_model const &Model)
+{
+	std::optional<double> bay;
+	if (Model.bay.has_value() && track_sleepers::lays(Switch))
+		bay = editor_track::timber_bay(Switch, track_sleepers::place(Switch));
+	auto spot{editor_track::drive_spot_of(Switch, Model, bay)};
+	if (false == spot.has_value() || false == Model.seat.has_value())
+		return spot;
+	if (auto const top{track_sleepers::timber_top(Switch)}; top.has_value())
+		spot->location.y += *top - *Model.seat - Model.height;
+	return spot;
+}
+
 std::optional<std::string> pose_value(std::string_view const Role, glm::dvec3 const &Local, editor_track::drive_spot const &Spot)
 {
 	if (Role == "pos.x")
@@ -147,7 +162,7 @@ void collectDrive(Families &Drives, Entry const &entry)
 		family = std::prev(Drives.end());
 	}
 	family->files[hand * 2 + drive] = entry.file;
-	family->heights[hand * 2 + drive] = info.switch_height;
+	family->models[hand * 2 + drive] = {info.switch_bay, info.switch_height, info.switch_seat};
 	family->preferred = family->preferred || info.switch_default;
 }
 
@@ -240,16 +255,18 @@ void editor_mode::switch_drives_committed(std::span<TTrack *const> const Tracks)
 		if (false == drives.has_value())
 			drives = switch_drives_standing();
 		auto const found{drives->find(drive_file(track->name()))};
-		auto const spot{editor_track::drive_spot_of(*track)};
 		// a drive not described for the editor has no parameters known to set it with, nor a height above the rail; it stays put
-		if (found == drives->end() || found->second.family < 0 || false == spot.has_value())
+		if (found == drives->end() || found->second.family < 0)
+			continue;
+		auto const spot{drive_spot_on_timbers(*track, m_switch.drives[found->second.family].models[found->second.index])};
+		if (false == spot.has_value())
 			continue;
 		auto const &drive{found->second.standing};
 		auto const &included{scene::Layers.instance(drive.instance)};
 		include_info info;
 		if (std::string error; included.file == nullptr || false == editor_includes::load(*included.file, info, error))
 			continue;
-		auto const local{spot->location + glm::dvec3{0.0, m_switch.drives[found->second.family].heights[found->second.index], 0.0} - included.context.offset};
+		auto const local{spot->location - included.context.offset};
 		auto values{drive.values};
 		for (auto const &parameter : info.parameters)
 		{
@@ -288,7 +305,7 @@ bool editor_mode::place_switch_drive(TTrack const &Switch)
 		tool.status = refused(missing_drive_variant(tool.drive, spot->rightswitch, driveright));
 		return false;
 	}
-	item.location = spot->location + glm::dvec3{0.0, family.heights[index], 0.0};
+	item.location = drive_spot_on_timbers(Switch, family.models[index])->location;
 	item.yaw = spot->yaw;
 	item.described = true;
 	item.track = Switch.name();
@@ -538,8 +555,8 @@ bool editor_mode::replace_switch_drive(TTrack const &Switch, int const Family, b
 	}
 	if (drive_file(item.file) == found.file)
 		return false;
-	auto const spot{editor_track::drive_spot_of(Switch)};
-	item.location = spot.has_value() ? spot->location + glm::dvec3{0.0, tool.drives[family].heights[index], 0.0} : found.location;
+	auto const spot{drive_spot_on_timbers(Switch, tool.drives[family].models[index])};
+	item.location = spot.has_value() ? spot->location : found.location;
 	item.yaw = found.yaw;
 	item.described = true;
 	item.track = Switch.name();
