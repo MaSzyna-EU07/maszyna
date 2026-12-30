@@ -90,48 +90,38 @@ TEST_CASE("the includes read inside one another past the limit are told of once"
 	CHECK(told(lines, {"the one in line 2 of the file", "open.scm", "has no end ahead of the next include"}) == 1);
 }
 
-TEST_CASE("one include without its end is told of by its line") {
+TEST_CASE("an include without its end is told of by its line, unless it takes nothing") {
+	std::string file;
+	std::vector<std::string> expected;
+	std::string_view place;
+	SUBCASE("in the middle of a file") {
+		file = "first\ninclude part.inc end\ninclude part.inc a\nsecond\nlast\n";
+		expected = {"first", "part", "part", "after", "part"};
+		place = "the one in line 3 of the file";
+	}
+	SUBCASE("closed by an end of something else") {
+		file = "first\ninclude part.inc a\ninclude part.inc end\n1 2 3 end\nlast\ninclude part.inc end\n";
+		expected = {"first", "part", "last", "part", "after", "part"};
+		place = "the one in line 2 of the file";
+	}
+	SUBCASE("in the last line") {
+		file = "first\ninclude part.inc a // the last one\n\n";
+		expected = {"first", "part", "after", "part"};
+	}
 	test::scratch_folder const folder{"limits_one_open"};
 	static_cast<void>(folder.write("part.inc", "part\n"));
-	static_cast<void>(folder.write("open.scm", "first\ninclude part.inc end\ninclude part.inc a\nsecond\nlast\n"));
+	static_cast<void>(folder.write("open.scm", file));
 	static_cast<void>(folder.write("whole.scm", "include open.scm end\nafter\ninclude part.inc end"));
 	test::log_capture const log;
 	cParser parser{"whole.scm", cParser::buffer_FILE, folder.path(), true};
 	std::vector<std::string> read;
 	for (auto word{parser.getToken<std::string>()}; false == word.empty(); word = parser.getToken<std::string>())
 		read.emplace_back(word);
-	CHECK(read == std::vector<std::string>{"first", "part", "part", "after", "part"});
+	CHECK(read == expected);
 	auto const lines{log.lines()};
-	CHECK(told(lines, {"has no end"}) == 1);
-	CHECK(told(lines, {"the one in line 3 of the file", "open.scm"}) == 1);
-}
-
-TEST_CASE("an include without its end which an end of something else closes is told of by its line") {
-	test::scratch_folder const folder{"limits_other_end"};
-	static_cast<void>(folder.write("part.inc", "part\n"));
-	static_cast<void>(folder.write("open.scm", "first\ninclude part.inc a\ninclude part.inc end\n1 2 3 end\nlast\ninclude part.inc end\n"));
-	test::log_capture const log;
-	cParser parser{"open.scm", cParser::buffer_FILE, folder.path(), true};
-	CHECK(parser.getToken<std::string>() == "first");
-	CHECK(parser.getToken<std::string>() == "part");
-	CHECK(parser.getToken<std::string>() == "last");
-	CHECK(parser.getToken<std::string>() == "part");
-	CHECK(parser.getToken<std::string>().empty());
-	auto const lines{log.lines()};
-	CHECK(told(lines, {"has no end"}) == 1);
-	CHECK(told(lines, {"the one in line 2 of the file", "open.scm"}) == 1);
-}
-
-TEST_CASE("an include without its end in the last line takes nothing, and isn't told of") {
-	test::scratch_folder const folder{"limits_last_line"};
-	static_cast<void>(folder.write("part.inc", "(p1)\n"));
-	static_cast<void>(folder.write("open.scm", "first\ninclude part.inc a // the last one\n\n"));
-	test::log_capture const log;
-	cParser parser{"open.scm", cParser::buffer_FILE, folder.path(), true};
-	CHECK(parser.getToken<std::string>() == "first");
-	CHECK(parser.getToken<std::string>() == "a");
-	CHECK(parser.getToken<std::string>().empty());
-	CHECK(log.lines().empty());
+	auto const messages{place.empty() ? 0 : 1};
+	CHECK(told(lines, {"has no end"}) == messages);
+	CHECK(told(lines, {place, "open.scm", "has no end"}) == messages);
 }
 
 TEST_CASE("the random sets read inside one another past the limit are told of once") {

@@ -1592,17 +1592,20 @@ std::vector<std::string> deserialize_shuffled_set(cParser &Input, char const *Br
 		// simple case, single token
 		return {token};
 	}
-	cParser::random_set_scope const set{Input};
-	if (false == set.taken())
-	{
-		return {token};
-	}
 	// if instead of a single token we've encountered '[' this marks a beginning of a random set
 	// we retrieve all entries, then put them in a random order
 	std::vector<std::string> tokens;
-	while ((token = deserialize_random_set(Input, Break)) != "" && token != "]")
+	// the set counts as open until all of its entries are read
+	if (cParser::random_set_scope const set{Input}; set.taken())
 	{
-		tokens.emplace_back(token);
+		for (token = deserialize_random_set(Input, Break); false == token.empty() && token != "]"; token = deserialize_random_set(Input, Break))
+		{
+			tokens.emplace_back(token);
+		}
+	}
+	else
+	{
+		return {token};
 	}
 	// scenery random set: must replay from the shared run seed, not a security concern. a thread reading ahead of the load
 	// leaves the engine to the load, which draws the same sets
