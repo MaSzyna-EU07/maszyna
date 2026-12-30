@@ -411,6 +411,7 @@ class cParser //: public std::stringstream
 	bool directiveTaken() const;
 	includes_count &includesCount();
 	std::streamoff mOpenParameter { -1 }; // of an include without its end: where the last of its parameters starts, for tellMissingEnd()
+	bool mIncludeInside { false }; // another include stands among the parameters of the one read last, for tellMissingEnd()
 	void tellMissingEnd(std::streamoff From, std::size_t Line);
 	std::shared_ptr<includes_count> mIncludes;
 	int mIncludeDepth { 0 }; // how many files the one read is included in

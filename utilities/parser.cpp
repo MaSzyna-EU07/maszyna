@@ -989,10 +989,17 @@ scene::include_site cParser::include_site() const
 	return site;
 }
 
-// tells of an include without its end which took the lines after it for its parameters. one in the last line takes nothing
+// tells of an include without its end which took the lines after it for its parameters, up to the end of the file or to an end of
+// something else, with another include on the way. one in the last line takes nothing
 void cParser::tellMissingEnd(std::streamoff const From, std::size_t const Line)
 {
 	auto const last{std::exchange(mOpenParameter, -1)};
+	// for the include this one stands in the parameters of, if there is one
+	if (std::exchange(mIncludeInside, true))
+	{
+		ErrorLog(std::format(R"(Bad include: the one in line {} of the file "{}" has no end ahead of the next include, what follows it is read as its parameters)", Line, mName));
+		return;
+	}
 	if (last <= From || mPosition < mSize || static_cast<std::size_t>(last) > mBuffer.size())
 	{
 		return;
@@ -1017,6 +1024,7 @@ bool cParser::handleIncludeIfPresent(std::string_view const token, bool ToLower,
 		mIncludeLine = mLine;
 		auto const begin{mTokenBegin};
 		auto const line{mLine};
+		mIncludeInside = false;
 		std::string includefile;
 		if (allowRandomIncludes)
 			includefile = deserialize_random_set(*this);

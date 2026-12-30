@@ -87,13 +87,13 @@ TEST_CASE("a file whose includes miss their ends is read to its end, and told of
 	CHECK(parser.eof());
 	auto const lines{log.lines()};
 	CHECK(told(lines, {"from line 2 of the file", "open.scm", "have no end"}) == 1);
-	CHECK(told(lines, {"the one in line 2 of the file", "open.scm", "has no end"}) == 1);
+	CHECK(told(lines, {"the one in line 2 of the file", "open.scm", "has no end ahead of the next include"}) == 1);
 }
 
 TEST_CASE("one include without its end is told of by its line") {
 	test::scratch_folder const folder{"limits_one_open"};
 	static_cast<void>(folder.write("part.inc", "part\n"));
-	static_cast<void>(folder.write("open.scm", "first\ninclude part.inc end\ninclude part.inc a\nsecond\ninclude part.inc end\nlast\n"));
+	static_cast<void>(folder.write("open.scm", "first\ninclude part.inc end\ninclude part.inc a\nsecond\nlast\n"));
 	static_cast<void>(folder.write("whole.scm", "include open.scm end\nafter\ninclude part.inc end"));
 	test::log_capture const log;
 	cParser parser{"whole.scm", cParser::buffer_FILE, folder.path(), true};
@@ -104,6 +104,22 @@ TEST_CASE("one include without its end is told of by its line") {
 	auto const lines{log.lines()};
 	CHECK(told(lines, {"has no end"}) == 1);
 	CHECK(told(lines, {"the one in line 3 of the file", "open.scm"}) == 1);
+}
+
+TEST_CASE("an include without its end which an end of something else closes is told of by its line") {
+	test::scratch_folder const folder{"limits_other_end"};
+	static_cast<void>(folder.write("part.inc", "part\n"));
+	static_cast<void>(folder.write("open.scm", "first\ninclude part.inc a\ninclude part.inc end\n1 2 3 end\nlast\ninclude part.inc end\n"));
+	test::log_capture const log;
+	cParser parser{"open.scm", cParser::buffer_FILE, folder.path(), true};
+	CHECK(parser.getToken<std::string>() == "first");
+	CHECK(parser.getToken<std::string>() == "part");
+	CHECK(parser.getToken<std::string>() == "last");
+	CHECK(parser.getToken<std::string>() == "part");
+	CHECK(parser.getToken<std::string>().empty());
+	auto const lines{log.lines()};
+	CHECK(told(lines, {"has no end"}) == 1);
+	CHECK(told(lines, {"the one in line 2 of the file", "open.scm"}) == 1);
 }
 
 TEST_CASE("an include without its end in the last line takes nothing, and isn't told of") {
@@ -162,7 +178,7 @@ TEST_CASE("an include among the parameters of another is read as one") {
 	CHECK(parser.getToken<std::string>() == "a");
 	CHECK(parser.getToken<std::string>() == "c");
 	CHECK(parser.getToken<std::string>().empty());
-	CHECK(log.lines().empty());
+	CHECK(told(log.lines(), {"the one in line 1 of the file", "has no end ahead of the next include"}) == 1);
 }
 
 TEST_CASE("files included deeper than those of any scenery are read whole") {
