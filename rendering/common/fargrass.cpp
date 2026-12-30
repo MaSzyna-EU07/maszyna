@@ -56,6 +56,15 @@ std::uint8_t far_grass_average(std::uint8_t const *Plane, int const Samples, int
 	return static_cast<std::uint8_t>((sum + count / 2) / count);
 }
 
+// how deep the shade under a sward of the kind is with gfx.grass.natural: none under a lawn, whole under a meadow; below 0 for a crop,
+// which is no part of the sward. 0 without the setting
+float shadeDepth(grass_kind const &Kind, bool const Natural)
+{
+	if (false == Natural)
+		return 0.f;
+	return GrassKindIsCrop(Kind) ? -1.f : std::clamp((Kind.height - 0.05f) / 0.2f, 0.f, 1.f);
+}
+
 } // namespace
 
 glm::vec3 GrassSeason(int const Yearday)
@@ -201,12 +210,7 @@ std::vector<float> FarGrassTable(std::vector<float> const &Layers, int const Col
 		// those of a kind of the default density; gfx.grass.light draws more blades of the grasses
 		auto const light{(Frame.light && false == GrassKindIsCrop(Paint.kinds[kind])) ? grassLightDensity : 1.f};
 		auto const thickness{std::max(0.f, Paint.kinds[kind].density * Frame.density * light / gfx::grass_kind{}.density)};
-		// how deep the shade under a sward of the kind is: none under a lawn, whole under a meadow; below 0 for a crop, which is no
-		// part of the sward
-		auto depth{Frame.natural ? -1.f : 0.f};
-		if (sward)
-			depth = std::clamp((Paint.kinds[kind].height - 0.05f) / 0.2f, 0.f, 1.f);
-		std::ranges::copy(std::array{lod.y, lod.z, thickness, depth}, texel(kind, 3));
+		std::ranges::copy(std::array{lod.y, lod.z, thickness, shadeDepth(Paint.kinds[kind], Frame.natural)}, texel(kind, 3));
 	}
 	std::ranges::copy(std::array{static_cast<float>(Paint.side), Frame.natural ? 1.f : 0.f}, texel(4, 3));
 	auto const side{static_cast<std::size_t>(Paint.side)};
