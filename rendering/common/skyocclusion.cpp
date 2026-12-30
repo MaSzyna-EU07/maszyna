@@ -289,6 +289,7 @@ void sky_occlusion::start(int const Level)
 	for (std::size_t slot = 0; slot < count; ++slot)
 		std::ranges::copy(m_neutralsurface, m_surfaces.begin() + slot * tiletexels * 4);
 	m_trackrefs.assign(count * tiletexels, track_ref{});
+	m_tracktexels.assign(count, {});
 	m_keylight = glm::vec3{0.f, 1.f, 0.f};
 	m_checkslot = 0;
 	m_worker.start(m_layout, {.sun = m_sun, .tunnels = m_tunnels, .snowsurface = m_snowsurface});
@@ -388,6 +389,7 @@ void sky_occlusion::neutral(int const Slot)
 	{
 		std::ranges::copy(m_neutralsurface, m_surfaces.begin() + static_cast<std::size_t>(Slot) * tiletexels * 4);
 		std::fill_n(m_trackrefs.begin() + static_cast<std::size_t>(Slot) * tiletexels, tiletexels, track_ref{});
+		m_tracktexels[Slot].clear();
 	}
 	++m_uploaded;
 }
@@ -425,13 +427,22 @@ void sky_occlusion::apply(tile_result &Result)
 		for (std::size_t texel = 0; texel < snowtexels; ++texel)
 		{
 			if (auto const &ref{Result.trackrefs[texel]}; (ref.track != nullptr) && (false == ref.track->m_editorremoved))
-				Result.surface[texel * 4 + 3] = static_cast<float>(ref.track->snow_at(ref.distance));
+				Result.surface[texel * 4 + 3] = static_cast<float>(ref.track->snow_drawn(ref.distance));
 		}
 		gpu_upload_surface(x0, z0, px, Result.surface.data());
 		// kept for the snow on the tracks written into it as it changes
 		std::ranges::copy(Result.surface, m_surfaces.begin() + static_cast<std::size_t>(Result.slot) * tiletexels * 4);
 		if (Result.trackrefs.size() == tiletexels)
+		{
 			std::ranges::copy(Result.trackrefs, m_trackrefs.begin() + static_cast<std::size_t>(Result.slot) * tiletexels);
+			auto &texels{m_tracktexels[Result.slot]};
+			texels.clear();
+			for (std::uint32_t texel = 0; texel < tiletexels; ++texel)
+			{
+				if (Result.trackrefs[texel].track != nullptr)
+					texels.push_back(texel);
+			}
+		}
 	}
 	++m_uploaded;
 }
@@ -443,14 +454,28 @@ bool sky_occlusion::track_snow_shown() const
 	return m_snowsurface && Global.physics_snow && (false == EditorModeFlag);
 }
 
+namespace
+{
+
+// s between two readings of the snow on the tracks while the vehicles clear it: a texel of a metre at 72 km/h
+double constexpr TRACK_SNOW_DRIVEN{0.05};
+
+} // namespace
+
 void sky_occlusion::update_track_snow()
 {
 	if ((false == track_snow_shown()) || m_surfaces.empty())
 		return;
+	// all of the tracks as the snow comes, every second; those the wheels clear at once
 	auto const now{Timer::GetTime()};
-	if (now - m_tracksnowtime < 1.0)
+	auto const drives{TTrack::snow_drives()};
+	auto const all{now - m_tracksnowtime >= 1.0};
+	if ((false == all) && ((drives == m_tracksnowdrives) || (now - m_tracksnowdriven < TRACK_SNOW_DRIVEN)))
 		return;
-	m_tracksnowtime = now;
+	auto const since{std::exchange(m_tracksnowdrives, drives)};
+	m_tracksnowdriven = now;
+	if (all)
+		m_tracksnowtime = now;
 	auto const px{m_layout.tile_texels};
 	auto const tiletexels{static_cast<std::size_t>(px) * px};
 	for (std::size_t slot = 0; slot < m_slots.size(); ++slot)
@@ -460,10 +485,10 @@ void sky_occlusion::update_track_snow()
 		auto changed{false};
 		auto *surface{m_surfaces.data() + slot * tiletexels * 4};
 		auto *refs{m_trackrefs.data() + slot * tiletexels};
-		for (std::size_t texel = 0; texel < tiletexels; ++texel)
+		for (std::size_t const texel : m_tracktexels[slot])
 		{
 			auto &ref{refs[texel]};
-			if (ref.track == nullptr)
+			if ((ref.track == nullptr) || ((false == all) && (false == ref.track->snow_driven_since(since))))
 				continue;
 			// a track the editor removed (it keeps the object, out of the scene): the snow kept down as before over it, until the
 			// changed signature of the tile has it gathered again without the track
@@ -475,7 +500,7 @@ void sky_occlusion::update_track_snow()
 				continue;
 			}
 			// the snow lying on the track there, as the trains go through it (5 mm steps)
-			auto const snow{static_cast<float>(ref.track->snow_at(ref.distance))};
+			auto const snow{static_cast<float>(ref.track->snow_drawn(ref.distance))};
 			if (std::abs(snow - surface[texel * 4 + 3]) < 0.005f)
 				continue;
 			surface[texel * 4 + 3] = snow;

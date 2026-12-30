@@ -964,12 +964,10 @@ void TTrain::radio_message(sound_source const *Message, int const Channel)
 		return;
 	}
 	// NOTE: we initiate playback of all sounds in range, in case the user switches on the radio or tunes to the right channel mid-play
-	m_radiomessages.emplace_back(Channel, std::make_shared<sound_source>(m_radiosound));
+	auto const &message{m_radiomessages.emplace_back(Channel, std::make_shared<sound_source>(m_radiosound), ++radioSoundId, audio::renderer.time())};
 	// assign sound to the template and play it
-	auto &message = *m_radiomessages.back().second.get();
-	auto const radioenabled{occupied->RadioPowered()};
-	auto const volume{true == radioenabled && Dynamic()->Mechanik != nullptr && Channel == RadioChannel() ? 1.0 : 0.0};
-	message.copy_sounds(*Message).gain(static_cast<float>(volume)).play();
+	message.sound->copy_sounds(*Message);
+	message.sound->gain(radioVolumeHere(message, 1.f)).play();
 }
 
 uint16_t TTrain::id()

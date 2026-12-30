@@ -399,6 +399,46 @@ void changeAlarms(SoundedCab &Sounded, Chance &Random)
 
 } // namespace
 
+TEST_CASE("cab sounds: the signal of the radio-stop is silent here while a phone plays it")
+{
+	SoundedCab sounded;
+	auto &train{sounded.cab.train()};
+	auto &signal{test::sound(train.m_radiostop.value())};
+	sounded.power(true);
+	sounded.frame("quiet");
+	CHECK(train.RadioSounds().empty());
+	sounded.vehicle().SetRadioStopFlag(true);
+	sounded.frame("here");
+	CHECK(signal.playing);
+	auto const heard{train.RadioSounds()};
+	REQUIRE(heard.size() == 1);
+	CHECK(heard.front().files == std::vector<std::string>{"radiostop"});
+	CHECK(heard.front().loop);
+	train.PlayRadioElsewhere();
+	sounded.frame("on the phone");
+	CHECK_FALSE(signal.playing);
+	// the phone goes on with the same one
+	REQUIRE(train.RadioSounds().size() == 1);
+	CHECK(train.RadioSounds().front().id == heard.front().id);
+	// one which the phone can't have stays here
+	signal.combined = true;
+	sounded.frame("of chunks");
+	CHECK(signal.playing);
+	CHECK(train.RadioSounds().empty());
+	signal.combined = false;
+	// the phone is gone
+	train.radioElsewhereUntil = {};
+	sounded.frame("back");
+	CHECK(signal.playing);
+	sounded.vehicle().SetRadioStopFlag(false);
+	sounded.frame("over");
+	CHECK_FALSE(signal.playing);
+	CHECK(train.RadioSounds().empty());
+	sounded.vehicle().SetRadioStopFlag(true);
+	sounded.frame("another");
+	CHECK(train.RadioSounds().front().id != heard.front().id);
+}
+
 TEST_CASE("cab sounds: states at random")
 {
 	Chance random;

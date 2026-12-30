@@ -698,6 +698,8 @@ private:
     // moving part and other external sounds
     sound_source m_startjolt { sound_placement::general }; // movement start jolt, played once on initial acceleration at slow enough speed
     bool m_startjoltplayed { false };
+    TTrackFollower m_wheelprobe; // goes over the tracks the wheels of a bogie went over, clear_drawn_snow()
+    std::vector<TTrackFollower::Passage> m_wheelpassages;
     bool m_snowwake { false }; // it's among the vehicles throwing up a cloud of snow (gfx.snow.wake), particle_manager::insert_snow_wake()
     double m_snowahead { 0.0 }; // m, the snow lying on the track just before the vehicle, not yet cleared by its axles
     std::array<snow_ahead::Axle, 2> m_axlesnow; // the snow Axle0 and Axle1 run into, meet_snow()
@@ -791,6 +793,8 @@ private:
     // the snow the vehicle runs into into Track (the more of its two axles: the leading one meets it), the places the moving
     // vehicle goes over pushed clear of it (TTrack::snow_cleared(), physics.snow)
     void snow_on_track( TTrackParam &Track );
+    // the snow drawn on the tracks gone where the wheels went as the vehicle moved by Distance (TTrack::snow_drawn())
+    void clear_drawn_snow( double const Distance );
     // the friction of the heads of the rails under the vehicle, as the weather (physics/weatherphysics.h) and the wheels gone over
     // them left them; the wheels of a moving vehicle go over them now
     void rails_on_track( TTrackParam &Track );

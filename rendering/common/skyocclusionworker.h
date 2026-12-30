@@ -60,7 +60,7 @@ class sky_occlusion_worker
 		glm::vec3 c;
 		bool down;
 	};
-	// a place on a track (TTrack::snow_at())
+	// a place on a track (TTrack::snow_drawn())
 	struct track_ref
 	{
 		TTrack const *track{nullptr};

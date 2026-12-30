@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include <sndfile.h>
 
 #include "audio/audio.h"
+#include "audio/wavebytes.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/filesopenedahead.h"
@@ -99,6 +100,12 @@ ALuint upload_sound( decoded_sound const &Sound ) {
 }
 
 } // namespace
+
+std::string WaveOfFile( std::string const &File ) {
+
+	auto const sound { decode_sound( File ) };
+	return WaveBytes( sound.samples, sound.rate );
+}
 
 openal_buffer::openal_buffer( std::string const &Filename ) :
     name( Filename ) {

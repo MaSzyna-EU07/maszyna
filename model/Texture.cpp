@@ -941,19 +941,57 @@ void delete_thread_upload(GLuint const Texture, GLsync const Fence)
 }
 } // namespace
 
+void opengl_texture::delete_thread_textures()
+{
+	std::scoped_lock lock{m_threaduploadmutex};
+	for (auto const &spare : m_threadspares.TakeAll())
+		delete_thread_upload(spare.id, spare.fence);
+	if (m_threadupload.has_value())
+		delete_thread_upload(m_threadupload->id, m_threadupload->fence);
+	m_threadupload.reset();
+	m_idfromthread = false;
+}
+
 void opengl_texture::upload_from_thread(size_t width, size_t height, const uint8_t *raw)
 {
-	// a texture of its own each time: the one drawn from may be in use by the gpu for the drawing context, and writing it from
-	// here, with nothing to order the two contexts, could leave it incomplete or half written for a frame
+	// never the texture drawn from: it may be in use by the gpu for the drawing context, and writing it from here, with nothing
+	// to order the two contexts, could leave it incomplete or half written for a frame
+	std::optional<texture_thread_upload> spare;
+	{
+		std::scoped_lock lock{m_threaduploadmutex};
+		spare = m_threadspares.Take();
+	}
+	if (spare.has_value() && spare->fence != nullptr)
+	{
+		// what the drawing context drew with it comes first
+		glWaitSync(spare->fence, 0, GL_TIMEOUT_IGNORED);
+		glDeleteSync(spare->fence);
+		spare->fence = nullptr;
+	}
+	if (spare.has_value() && (spare->width != width || spare->height != height))
+	{
+		glDeleteTextures(1, &spare->id);
+		spare.reset();
+	}
+
 	texture_thread_upload upload;
 	upload.width = width;
 	upload.height = height;
-	glGenTextures(1, &upload.id);
-	glBindTexture(target, upload.id);
-	set_filtering();
-	glTexParameteri(target, GL_TEXTURE_WRAP_S, wrap_mode_s);
-	glTexParameteri(target, GL_TEXTURE_WRAP_T, wrap_mode_t);
-	glTexImage2D(target, 0, GL_SRGB8_ALPHA8, static_cast<GLsizei>(width), static_cast<GLsizei>(height), 0, GL_RGBA, GL_UNSIGNED_BYTE, raw);
+	if (spare.has_value())
+	{
+		upload.id = spare->id;
+		glBindTexture(target, upload.id);
+		glTexSubImage2D(target, 0, 0, 0, static_cast<GLsizei>(width), static_cast<GLsizei>(height), GL_RGBA, GL_UNSIGNED_BYTE, raw);
+	}
+	else
+	{
+		glGenTextures(1, &upload.id);
+		glBindTexture(target, upload.id);
+		set_filtering();
+		glTexParameteri(target, GL_TEXTURE_WRAP_S, wrap_mode_s);
+		glTexParameteri(target, GL_TEXTURE_WRAP_T, wrap_mode_t);
+		glTexImage2D(target, 0, GL_SRGB8_ALPHA8, static_cast<GLsizei>(width), static_cast<GLsizei>(height), 0, GL_RGBA, GL_UNSIGNED_BYTE, raw);
+	}
 	if (glGenerateMipmap)
 		glGenerateMipmap(target);
 	glBindTexture(target, 0);
@@ -972,15 +1010,11 @@ void opengl_texture::upload_from_thread(size_t width, size_t height, const uint8
 		glFlush();
 	}
 
-	std::optional<texture_thread_upload> superseded;
+	std::scoped_lock lock{m_threaduploadmutex};
+	if (auto const superseded{std::exchange(m_threadupload, upload)}; superseded.has_value())
 	{
-		std::scoped_lock lock{m_threaduploadmutex};
-		superseded = std::exchange(m_threadupload, upload);
-	}
-	if (superseded.has_value())
-	{
-		// the drawing thread didn't take it, so nothing drew from it
-		delete_thread_upload(superseded->id, superseded->fence);
+		// the drawing thread didn't take it, so nothing drew from it: for a next image as well
+		m_threadspares.Add(*superseded);
 	}
 }
 
@@ -1004,9 +1038,28 @@ bool opengl_texture::commit_thread_upload()
 		m_threadupload.reset();
 	}
 
-	if (id != invalid_id)
+	if (id != invalid_id && m_idfromthread)
+	{
+		// kept for a next image, once the gpu is done with what was drawn with it
+		texture_thread_upload shown;
+		shown.id = id;
+		shown.width = data_width;
+		shown.height = data_height;
+		if (glFenceSync)
+		{
+			shown.fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+			// the worker waits for the fence in its own context, which can't send it to the gpu for this one (OpenGL 4.6, 4.1.2)
+			glFlush();
+		}
+		std::scoped_lock lock{m_threaduploadmutex};
+		m_threadspares.Add(shown);
+	}
+	else if (id != invalid_id)
+	{
 		glDeleteTextures(1, &id);
+	}
 	id = upload.id;
+	m_idfromthread = true;
 	data_width = static_cast<unsigned int>(upload.width);
 	data_height = static_cast<unsigned int>(upload.height);
 	data_format = GL_SRGB8_ALPHA8;
@@ -2118,6 +2171,7 @@ texture_bank::delete_textures() {
 void
 opengl_texture::destroy() {
 
+    delete_thread_textures();
     if( id > 0
      && id != -1 ) {
         ::glDeleteTextures( 1, &id );
@@ -2127,6 +2181,7 @@ opengl_texture::destroy() {
 void
 opengl_texture::unload_object() {
 
+    delete_thread_textures();
     // deleted outright: release() would read the texture back from the card with gfx.resource.move, only for it to be dropped
     if( ( id != invalid_id ) && ( id != 0 ) ) {
         ::glDeleteTextures( 1, &id );

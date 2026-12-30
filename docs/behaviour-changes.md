@@ -171,6 +171,11 @@ existing data.
 - **The two displays of the Vectron are two screens on a phone** (#1507), the diagnostic one and the ETCS one, each a choice of
   its own. They lie so close to each other on one texture that they were taken for one display. The screens of the other vehicles
   are divided as before. Notices: whoever uses the "Phone / tablet" window in the Vectron. Needs: nothing.
+- **The radio of the cab on a phone** (feat/phone-radio-sound). At the display of a radiotelephone in the "Phone / tablet" view a
+  button "Radio sound" moves the messages of the radio and the signal of the radio-stop to the phone; the computer doesn't play
+  them as long as a phone does, and plays them again when it stops or goes away. Without a touch of the button everything
+  sounds as before. See `docs/phone-timetable.md`. Notices: whoever uses the button. Needs: the new `lang/phone_pl.po` in the
+  `lang` folder of the game for the Polish text of the button, English without it.
 - **The window of the transcripts opens on the right side of the screen.** (#1461) Before, it opened in the same place as the scenario and
   the driving aid, over them, and the texts showed one through another. Notices: players who start with a new layout of the
   windows; the one kept in `imgui.ini` stays as it is. Needs: nothing.
@@ -1476,8 +1481,20 @@ existing data.
   each was a single pixel. Notices: players on OpenGL, by larger points of the far lights. Needs: nothing.
 - **The rear headlights follow the gradient** (#1353). On a gradient the lights of the rear cab shone above the track or
   into the ground. Notices: players at night on steep lines. Needs: nothing.
+- **No snow is drawn on the vehicles** (#1558). With `gfx.snow` it lay on the roofs of the wagons, the locomotives and the cars,
+  and in a wind stuck to their walls in white streaks, which looked bad. Both renderers leave it out, on their loads too; the
+  snow on the glasses of the cab stays, and so does the wet (`gfx.wetsurfaces`). A vehicle put in the scenery as a model of its
+  own still takes the snow. Notices: players with `gfx.snow`. Needs: nothing.
 - **Tracks buried in the snow stay buried** (#1353). With `gfx.snow` and `physics.snow` the rails showed for up to a
   second about once a minute. Notices: players in deep snow. Needs: nothing.
+- **The snow on the tracks lies right up to the wheels** (#1564). With `gfx.snow` and `physics.snow` it was drawn gone up
+  to a metre past the pivots of the bogies: short of the first wheels of a vehicle with long bogies, and past those of one
+  with two axles; behind a moving one it went up to a second later, and it came back under vehicles standing for over 30 s once
+  one of them moved. Now it goes by the wheels themselves, by the half a metre or the metre of the maps it is drawn from
+  (`gfx.skyvisibility`), read twenty times a second where wheels clear it (at a lower frame rate less often) and worked out over a few frames, so
+  behind a fast train it goes a few metres late. It stays gone until more falls, and a snapshot keeps it; the snow which holds
+  the trains back is as it was. The wheels are where the `wheel_clatter:` of the `.mmd` has them if that agrees with the `Bd` of
+  the `.fiz`, otherwise by its `Ad`. On a switch both ways are cleared at once, as before. Notices: players in the snow. Needs: nothing.
 - **OpenGL: with a second window on another monitor (`extraviewport`) the smoke, the rain and the snow are worked out on
   the processor** (#1353), as those of the graphics card broke the picture of the main window. Notices: players with a
   second window, by simpler smoke, rain and snow. Needs: nothing.
@@ -1716,6 +1733,14 @@ existing data.
   leaves it out of new switches, which the releases before this one draw without a frog.
   Notices: everyone, all switches and crossings of tracks look different; where a scenery has a model of its own of a frog,
   the two overlap. Needs: nothing.
+- **The grass is brown and muddy green in winter, with some lush blades in it** (#1563). From the late autumn till the early
+  spring (it comes in over October and November and goes in the last third of March) four blades in five are brown or, where they dried out
+  less, a muddy green, and every fifth is a lush green; before, all of them turned the dry colour of their kind. Dry
+  grass has no green of its own. The less a kind follows the seasons, the weaker it is. The ground beyond the blades (`gfx.grass.far`) has the
+  colour of both. The grass of the terrain, the tufts of `gfx.grass.classic` near the camera and the blades on the ground of the
+  older sceneries (`gfx.grass.ground`, which has none while the winter textures are shown) have it. The crops, the young winter
+  cereals among them, and the kinds which follow the seasons by less than half don't. Notices: players.
+  Needs: nothing; `gfx.grass.winter no` brings the old colours back.
 
 ## Editor
 

@@ -3349,19 +3349,36 @@ double constexpr SNOW_PASSAGE_GAP { 30.0 };
 // how much higher than on the open ground the snow gets on a track the wind fills up (sunk in the snow around, in a cutting)
 double constexpr SNOW_TRACK_DRIFT { 1.5 };
 
+// the snow lying on a track cleared when so much had been Brought, m: what came since, no more than lies around it
+double snow_since( double const Brought ) {
+
+    auto const &snow { simulation::Environment.weather().snow() };
+    auto const around { static_cast<double>( snow.depth() ) * ( 1.0 + SNOW_TRACK_DRIFT * static_cast<double>( snow.drift() ) ) };
+    return std::clamp( snow.brought() - Brought, 0.0, around );
+}
+
 } // namespace
 
 double TTrack::snow_at( double const Distance, double const Slack ) const {
 
     if( false == Global.physics_snow ) { return 0.0; }
-    auto const &snow { simulation::Environment.weather().snow() };
     auto const cleared {
         ( m_snow.from <= m_snow.to )
      && ( Distance >= m_snow.from - Slack )
      && ( Distance <= m_snow.to + Slack ) };
-    auto const since { snow.brought() - ( cleared ? m_snow.now : m_snow.before ) };
-    auto const around { static_cast<double>( snow.depth() ) * ( 1.0 + SNOW_TRACK_DRIFT * static_cast<double>( snow.drift() ) ) };
-    return std::clamp( since, 0.0, around );
+    return snow_since( cleared ? m_snow.now : m_snow.before );
+}
+
+double TTrack::snow_drawn( double const Distance ) const {
+
+    return Global.physics_snow ? snow_since( m_snowdrawn.BroughtAt( Distance ) ) : 0.0;
+}
+
+void TTrack::snow_driven( double const First, double const Last ) {
+
+    if( m_snowdrawn.Clear( std::min( First, Last ), std::max( First, Last ), simulation::Environment.weather().snow().brought() ) ) {
+        m_snowdrive = ++m_snowdrives;
+    }
 }
 
 void TTrack::snow_cleared( double const Distance ) {
