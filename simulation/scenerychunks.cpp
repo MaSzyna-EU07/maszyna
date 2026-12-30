@@ -739,10 +739,12 @@ bool any_shows( world_load::ReadRegion::Run const &Run ) {
 
 } // namespace
 
-void add_shows( std::vector<std::unique_ptr<world_load::ReadRegion>> Regions ) {
+void add_shows( std::vector<std::unique_ptr<world_load::ReadRegion>> &&Regions ) {
 
+    // taken over, so that they are let go of here
+    auto const regions { std::move( Regions ) };
     auto &stream { state().stream };
-    for( auto const &region : Regions ) {
+    for( auto const &region : regions ) {
         if( false == std::ranges::any_of( region->runs, &any_shows ) ) { continue; }
         auto const tile { world_geometry::tile_id::from_raw( region->region ) };
         auto const ofplane { tile.valid() && tile.planar() && tile.level() == world_geometry::logic_region_level };
