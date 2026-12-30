@@ -114,7 +114,7 @@ void TerrainModelTool::ChooseYear(std::string const &Name)
 
 void TerrainModelTool::keepSheets()
 {
-	EditorSettings.sheets(state.sheetscenery, {state.sheets, state.sheetfolder, static_cast<double>(state.correction)});
+	EditorSettings.sheets(state.sheetscenery, {state.sheets, state.sheetfolder.data(), static_cast<double>(state.correction)});
 	EditorSettings.save();
 	Locate();
 	reloadArea();
@@ -234,7 +234,7 @@ void TerrainModelTool::RenderYears()
 void TerrainModelTool::renderSheets()
 {
 	ImGui::SetNextItemWidth(-FLT_MIN);
-	ImGui::InputTextWithHint("##nmtsheets", STR_C("Folder with the sheets, e.g. G:\\NMT\\2011"), state.sheetfolder, sizeof(state.sheetfolder));
+	ImGui::InputTextWithHint("##nmtsheets", STR_C("Folder with the sheets, e.g. G:\\NMT\\2011"), state.sheetfolder.data(), state.sheetfolder.size());
 	auto changed{ImGui::IsItemDeactivatedAfterEdit()};
 	if (ImGui::IsItemHovered())
 		ImGui::SetTooltip("%s", STR_C("The terrain model is taken from the sheets downloaded by hand from geoportal.gov.pl (ESRI ASCII grid, .asc), as the older ones of before the land was dug over;\n"

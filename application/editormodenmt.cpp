@@ -320,7 +320,7 @@ void TerrainModelTool::Locate()
 		state.sheetscenery = scenery;
 		auto const stored{EditorSettings.sheets(scenery)};
 		state.sheets = stored.on;
-		*std::format_to_n(state.sheetfolder, sizeof(state.sheetfolder) - 1, "{}", stored.folder).out = '\0';
+		*std::format_to_n(state.sheetfolder.data(), state.sheetfolder.size() - 1, "{}", stored.folder).out = '\0';
 		state.correction = static_cast<float>(stored.correction);
 	}
 	// as stored, not as being typed
