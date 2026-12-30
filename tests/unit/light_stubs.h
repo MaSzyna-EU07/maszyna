@@ -13,7 +13,7 @@ namespace test
 // what the code under test told the instances, the vehicles and the moths, a line for each call in the order they came
 std::vector<std::string> &light_calls();
 
-// the snow TTrack::snow_at() says lies on every track, m
+// the snow TTrack::snow_drawn() says lies on every track, m
 double &snow_on_tracks();
 
 // the time of the simulation Timer::GetTime() says, s

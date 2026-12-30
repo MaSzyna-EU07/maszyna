@@ -255,7 +255,6 @@ ortho_4k 1
 ortho_drape 0
 ortho_lift 0.2
 ortho_in_scene 1
-ortho_on 1
 platform_edge 1.725
 signal_offset 2.5
 signal_plate_look 3
@@ -263,6 +262,7 @@ nodebank_previews 0
 nodebank_card 96
 colours 1
 first_steps 0
+model_editing 0
 download_photos 0
 download_terrain 0
 terrain_offer 0
@@ -451,10 +451,11 @@ switch Bare
 			for (auto const &part : *parts)
 				values.insert(values.end(), {part.length, part.radius1, part.radius2});
 	}
-	CHECK(names == "My own|Rz|60E1;Double|Rpd|49E1;Bare|Rz|-;");
+	// one with a name alone has nothing to lay
+	CHECK(names == "My own|Rz|60E1;Double|Rpd|49E1;");
 	check_values(values, std::array{
 	                     27.1, 0.0, 1.2, 0.1, -1.0, -1.0, 0.5, -1.0, 6.0, 0.15, 16.6, 16.7, 5.5, 0.0, 0.0, 21.6, 300.0, 300.0, 40.0, 12.0, 0.0, 0.0, 1.3, 0.2, 0.0, 0.6, 0.0,
-	                     0.0, 0.0, 0.0, 20.0, 200.0, 200.0, 21.0, 190.0, 190.0, 0.0, 0.0, 0.0, 0.0, -1.0, -1.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0});
+	                     0.0, 0.0, 0.0, 20.0, 200.0, 200.0, 21.0, 190.0, 190.0});
 	std::string error;
 	REQUIRE(switch_design::save_own(all, error));
 	CHECK(switch_design::own().size() == all.size());
@@ -478,7 +479,7 @@ TEST_CASE("switch curve: switches laid on curves both ways")
 			}
 			auto const report{switch_curve::check(main, diverging, way, 30.0, 57.0, 300.0, 9.0, 0.0)};
 			values.insert(values.end(), {report.main_start, report.main_end, report.branch_start, report.branch_end, report.cant_start, report.cant_end, report.curved ? 1.0 : 0.0, report.transition ? 1.0 : 0.0,
-			                             static_cast<double>(report.notes.size()), static_cast<double>(report.warnings.size())});
+			                             static_cast<double>(report.notes.size()), static_cast<double>(report.warnings.size() + report.refusals.size())});
 		}
 	check_values(values, std::array{
 	                     0.0, 0.0, 0.00333333333, 0.00333333333, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.00333333333, 0.00333333333, 15.0, 28.5, 0.0, 0.0, 1.0, 1.0,

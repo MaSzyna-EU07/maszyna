@@ -167,6 +167,9 @@ constexpr std::array<entry, static_cast<std::size_t>(command::count)> table{{
     {command::power_wire, STRN("Conductor"), STRN("The poles clicked one after another with LMB get the conductor chosen in the tool options hung between them; Enter or Esc ends the line."), icon::power_wire, cs('P'), power, group::power_tools},
     {command::catenary_hang, STRN("Hang the wires to another pole"), STRN("The span from the selected pole is hung to the poles clicked after it; pressed again, it stops."), icon::wires, cs('H'), catenary, group::catenary_tools},
     {command::catenary_next_remark, STRN("Next remark"), STRN("The camera flies to the pole of the next remark of the checks of the catenary, in turn."), icon::place, cs('N'), catenary, group::catenary_tools},
+    // of the menus and the toolbar alone
+    {command::tracks_norms, STRN("Norms check"), STRN("The geometry of the tracks checked against the norms of the line: which straights, curves, ramps and grades don't meet them, and by how much. Nothing is changed by it."), icon::norms, {}, tracks, group::tracks_tools},
+    {command::project_setup, STRN("Norms..."), STRN("The norms, the speed of the line, the traffic, the kind of the track, the gauge and the rail the track tools go by. Kept with the scenery."), icon::project_setup, {}, everywhere, group::map},
 }};
 
 // the table is in the order of the commands, so a command is found by its number

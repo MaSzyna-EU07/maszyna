@@ -1215,6 +1215,8 @@ struct package_lines {
 	// of the binary form, whose package file holds the text the package stands for
 	bool binary{false};
 	std::string standsFor;
+	// package::model
+	std::string model;
 	// of version 9
 	std::map<std::string, budget_category::Category, std::less<>> categories;
 };
@@ -1336,7 +1338,7 @@ std::array<float, 3> readFloats(world_source_binary::FieldReader &fields) {
 std::string readPackageFields(std::string_view const Bytes, package_lines &Lines) {
 	std::string unpacked;
 	std::uint32_t fileVersion{0};
-	if (auto const failure{world_source_binary::Unpack(Bytes, world_source_binary::package_type, unpacked, &fileVersion)}; false == failure.empty())
+	if (auto const failure{world_source_binary::Unpack(Bytes, world_source_binary::package_type, unpacked, &fileVersion, &Lines.model)}; false == failure.empty())
 		return failure;
 	world_source_binary::FieldReader fields{unpacked};
 	if (fields.U8() != 0)
@@ -1460,6 +1462,7 @@ void headerOf(package_lines const &Lines, package &Header) {
 	Header.scale = Lines.scale;
 	Header.key = Lines.key;
 	Header.layers = Lines.layers;
+	Header.model = Lines.model;
 	Header.categories = Lines.categories;
 }
 
@@ -1792,7 +1795,9 @@ void write_stored_piece(world_source_binary::FieldWriter &head, world_source_rec
 
 } // namespace
 
-std::string StoreFile(std::string const &path, std::string_view const name, std::string_view const bytes, write_counts &counts, StoredRecords const records) {
+std::string StoreFile(std::string const &path, std::string_view const name, std::string_view const bytes, write_counts &counts, StoredRecords const records,
+                      std::optional<std::string_view> const model) {
+	auto const kept{model.has_value() ? std::string{*model} : StoredModel(path)};
 	// its name, and its bytes as they are, the line ends of the checkout included, as the packages copy them; a file of version 7 its
 	// pieces, the statements of the types of records as records
 	world_source_binary::FieldWriter head;
@@ -1803,14 +1808,14 @@ std::string StoreFile(std::string const &path, std::string_view const name, std:
 			write_stored_piece(head, piece);
 		// version 8 where it holds what version 8 brought, or where the newest version is asked for; 7 otherwise
 		auto const newest{stored.newer || records == StoredRecords::newest};
-		auto const packed{world_source_binary::Pack(world_source_binary::file_type, {head.Bytes()},
-		                                            newest ? world_source_binary::NewestVersion(world_source_binary::file_type) : world_source_binary::record_version)};
+		auto const packed{world_source_binary::PackWithModel(world_source_binary::file_type, {head.Bytes()},
+		                                                     newest ? world_source_binary::NewestVersion(world_source_binary::file_type) : world_source_binary::record_version, kept)};
 		if (packed.empty())
 			return std::format("the file \"{}\" can't be packed", path);
 		return StorePacked(path, packed, counts);
 	}
 	head.U64(bytes.size());
-	auto const packed{world_source_binary::Pack(world_source_binary::file_type, {head.Bytes(), bytes})};
+	auto const packed{world_source_binary::PackWithModel(world_source_binary::file_type, {head.Bytes(), bytes}, world_source_binary::first_version, kept)};
 	if (packed.empty())
 		return std::format("the file \"{}\" can't be packed", path);
 	return StorePacked(path, packed, counts);
@@ -2082,7 +2087,7 @@ struct scenario_parts {
 } // namespace
 
 std::string StoreScenario(std::string const &path, std::string_view const name, std::string_view const bytes, std::vector<stored_run> const &runs, write_counts &counts,
-                          StoredRecords const records) {
+                          StoredRecords const records, std::optional<std::string_view> const model) {
 	auto const text{LfLineEnds(bytes)};
 	std::vector<std::string> texts;
 	for (auto const &run : runs)
@@ -2107,10 +2112,27 @@ std::string StoreScenario(std::string const &path, std::string_view const name, 
 	auto version{parts.records ? world_source_binary::record_version : world_source_binary::first_version};
 	if (parts.instances || records == StoredRecords::newest)
 		version = world_source_binary::NewestVersion(world_source_binary::scenario_type);
-	auto const packed{world_source_binary::Pack(world_source_binary::scenario_type, {head.Bytes(), parts.fields.Bytes()}, version)};
+	auto const kept{model.has_value() ? std::string{*model} : StoredModel(path)};
+	auto const packed{world_source_binary::PackWithModel(world_source_binary::scenario_type, {head.Bytes(), parts.fields.Bytes()}, version, kept)};
 	if (packed.empty())
 		return std::format("the scenario \"{}\" can't be packed", path);
 	return StorePacked(path, packed, counts);
+}
+
+std::string StoredModel(std::string const &path) {
+	using namespace world_source_binary;
+	std::filesystem::path const file{path};
+	for (auto const type : {scenario_type, file_type}) {
+		// the header alone of the files without one
+		if (FileHeaderVersion(file, type) != model_version)
+			continue;
+		std::string packed;
+		std::string fields;
+		std::string model;
+		if (read_file(file, packed) && Unpack(packed, type, fields, nullptr, &model).empty())
+			return model;
+	}
+	return {};
 }
 
 std::string StoredScenarioRuns(std::string const &path, std::vector<stored_run> &runs) {
@@ -2271,10 +2293,7 @@ std::string HeldTexts(std::string_view const packed, std::vector<std::string> &t
 	return scenarioTexts(fields, texts);
 }
 
-bool ReadStoredFile(std::string const &path, std::string &bytes) {
-	std::string packed;
-	if (false == read_file(std::filesystem::path{path}, packed))
-		return false;
+std::string StoredText(std::string const &path, std::string_view const packed, std::string &bytes) {
 	std::string fields;
 	std::string content;
 	std::uint32_t version{0};
@@ -2283,12 +2302,21 @@ bool ReadStoredFile(std::string const &path, std::string &bytes) {
 		failure = stored_file_text(fields, version, content);
 	else if (world_source_binary::Unpack(packed, world_source_binary::scenario_type, fields).empty())
 		failure = stored_scenario_text(path, fields, content);
-	if (false == failure.empty()) {
+	if (failure.empty())
+		bytes = std::move(content);
+	return failure;
+}
+
+bool ReadStoredFile(std::string const &path, std::string &bytes) {
+	std::string packed;
+	if (false == read_file(std::filesystem::path{path}, packed))
+		return false;
+	if (auto const failure{StoredText(path, packed, bytes)}; false == failure.empty()) {
 		ErrorLog(std::format(R"(Bad world source: the stored file "{}" can't be read: {})", path, failure));
 		return false;
 	}
-	bytes = std::move(content);
 	return true;
+
 }
 
 std::string region_text(package const &Package, std::uint64_t const Region, bool const Surroundings) {
@@ -2832,7 +2860,7 @@ std::string packedPackage(package const &written, std::string const &standsFor, 
 		}
 		fields += added.Bytes();
 	}
-	return world_source_binary::Pack(world_source_binary::package_type, {fields}, version);
+	return world_source_binary::PackWithModel(world_source_binary::package_type, {fields}, version, written.model);
 }
 
 } // namespace

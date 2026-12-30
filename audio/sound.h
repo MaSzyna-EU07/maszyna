@@ -169,6 +169,9 @@ public:
         range( float const Range );
     float
         range() const;
+    // the files the sound plays now, in their order: the opening bookend, if any, and the main sound. none for a sound of chunks
+    std::vector<std::string>
+        PlayedFiles() const;
     // sets the main sound of the emitter to specified buffer, such as one made by the code
     void
         main_buffer( audio::buffer_handle const Buffer );

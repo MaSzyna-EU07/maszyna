@@ -24,12 +24,15 @@ public:
 
 	bool load();
 	bool save() const;
+	// the settings as the file keeps them, read and written
+	void read(std::istream &Stream);
+	void write(std::ostream &Stream) const;
 
 	movement_scheme movement() const { return m_movement; }
 	void movement(movement_scheme scheme) { m_movement = scheme; }
 
-	// geoportal orthophoto layer (editor_orthophoto), how it's shown and whether it's on; the origin is kept per scenery, and the
-	// scenery keeps it too
+	// geoportal orthophoto layer (editor_orthophoto), how it's shown; whether it's on and the origin are kept per scenery, and the
+	// scenery keeps them too
 	struct orthophoto_settings
 	{
 		int radius{2};
@@ -40,8 +43,6 @@ public:
 		bool drape{true};
 		float lift{0.05f};
 		bool in_scene{false};
-		// turned on or off by the user, for every scenery; none chosen yet: as the scenery keeps it, or the terrain model turns it on
-		std::optional<bool> on;
 	};
 	orthophoto_settings &orthophoto() { return m_orthophoto; }
 	// what's downloaded by itself, in the background: the aerial photos of the download area ahead of their use; the terrain model, of
@@ -56,6 +57,11 @@ public:
 	// PUWG 1992 northing/easting of the scenery's (0,0,0) point; false when none was stored
 	bool orthophoto_origin(std::string const &Scenery, double &North, double &East) const;
 	void orthophoto_origin(std::string const &Scenery, double North, double East);
+	// the photo turned on or off by the user in the scenery; none: not chosen there yet, as the scenery keeps it
+	std::optional<bool> orthophoto_on(std::string const &Scenery) const;
+	void orthophoto_on(std::string const &Scenery, bool const On);
+	// what's kept of the scenery's photo, its choice and its origin, forgotten
+	void orthophoto_forget(std::string const &Scenery);
 	// the WMS layers the user added under the scenery, over the orthophoto, the top one first: the address of the service, the
 	// layers asked of it, its title and terms as its capabilities gave them. Kept with the editor, not with the scenery
 	struct wms_layer
@@ -136,7 +142,11 @@ public:
 	// the tutorial (Help > Tutorial) opens by itself when an editor session starts
 	bool first_steps() const { return m_first_steps; }
 	void first_steps(bool Show) { m_first_steps = Show; }
-	// a scenery begun with no terrain is offered the terrain model as the first track is laid
+	// the tracks laid and edited through the model of the track geometry, its commands and the project file of the map, a trial: off,
+	// the editor works as it did
+	bool model_editing() const { return m_model_editing; }
+	void model_editing(bool const On) { m_model_editing = On; }
+	// a scenery begun with no terrain has the terrain model loaded as the first track is laid
 	bool terrain_offer() const { return m_terrain_offer; }
 	void terrain_offer(bool Offer) { m_terrain_offer = Offer; }
 	// a track laid and hidden in the ground is told of, with the way to fit the ground to it
@@ -212,6 +222,7 @@ private:
 	download_settings m_downloads;
 	camera_settings m_camera;
 	std::map<std::string, std::pair<double, double>, std::less<>> m_orthophoto_origins;
+	std::map<std::string, bool, std::less<>> m_orthophoto_on;
 	std::map<std::string, nmt_sheets, std::less<>> m_sheets;
 	std::map<std::string, std::vector<std::string>, std::less<>> m_photo_folders;
 	std::map<std::string, std::string, std::less<>> m_catenary_files;
@@ -228,6 +239,7 @@ private:
 	int m_nodebank_card{96};
 	int m_palette{0};
 	bool m_first_steps{true};
+	bool m_model_editing{false};
 	bool m_terrain_offer{true};
 	bool m_terrain_buried_ask{true};
 	bool m_track_tools_more{false};

@@ -59,9 +59,12 @@ TEST_CASE("sand: with AutoSand=No the sand the AI asks for stays on until the AI
 	HeldLocomotive bare{locomotive().set("Param", "AutoSand", "No")};
 	bare.full_power();
 	auto slipped{false};
-	for (int step = 0; step < 2000 && false == slipped; ++step) {
+	for (int step = 0; step < 2000; ++step) {
 		bare.loco.step({0.03, 0.0, test::catenary_3kv});
-		slipped = bare.cab().SlippingWheels();
+		if (bare.cab().SlippingWheels()) {
+			slipped = true;
+			break;
+		}
 	}
 	REQUIRE(slipped);
 	REQUIRE_FALSE(bare.cab().SandDose());

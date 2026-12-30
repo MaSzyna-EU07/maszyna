@@ -65,6 +65,11 @@ sound_source &sound_source::pitch(float const Pitch)
 }
 bool sound_source::is_playing(bool) const { return test::sound(*this).playing; }
 bool sound_source::is_combined() const { return test::sound(*this).combined; }
+std::vector<std::string> sound_source::PlayedFiles() const
+{
+	auto const &sound{test::sound(*this)};
+	return sound.combined ? std::vector<std::string>{} : std::vector{sound.name};
+}
 bool sound_source::has_end() const { return test::sound(*this).ending; }
 glm::dvec3 sound_source::location() const { return {}; }
 float sound_source::soundproofing_factor() { return 1.f; } // NOSONAR(cpp:S5817) signature from audio/sound.h

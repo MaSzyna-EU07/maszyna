@@ -558,7 +558,7 @@ void editor_mode::render_nmt_all_tracks(bool const Terrain_panel)
 	if (false == placed)
 	{
 		ImGui::PushTextWrapPos(0.0f);
-		ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", STR_C("First show where the scenery lies"));
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.75f, 0.3f, 1.0f)), "%s", STR_C("First show where the scenery lies"));
 		ImGui::PopTextWrapPos();
 		if (ImGui::Button(external_data_text().c_str()))
 			open_external_data();
@@ -644,7 +644,7 @@ void editor_mode::render_nmt_finding(nmt_state::finding const &finding, std::siz
 	auto const *label{finding.what == kind::off ? STR_C("off the line") : STR_C("apart from the model")};
 	if (finding.what == kind::refused)
 		label = STR_C("refused");
-	ImGui::TextColored(colour, "%s", label);
+	ImGui::TextColored(ui_style::Ink(colour), "%s", label);
 	ImGui::SameLine();
 	ImGui::TextUnformatted(finding.text.c_str());
 	if (ImGui::IsItemHovered() && false == finding.text.empty())
@@ -681,7 +681,7 @@ void editor_mode::render_nmt_result()
 		ImGui::TextDisabled(STR_C("Turntables set level: %zu"), state.levelled);
 	if (state.findings.empty())
 	{
-		ImGui::TextColored(good, "%s", STR_C("Nothing to look at: every line lies on the model"));
+		ImGui::TextColored(ui_style::Ink(good), "%s", STR_C("Nothing to look at: every line lies on the model"));
 		return;
 	}
 	// the refused first, then the paths off their lines, then the lines apart from the model, the farther the sooner
@@ -2184,7 +2184,7 @@ std::unordered_set<TTrack const *> editor_mode::nmt_laid_since(std::size_t const
 bool editor_mode::nmt_fit_laid(std::size_t const From, glm::dvec3 const End)
 {
 	auto &state{m_nmt_state};
-	if (EditorSettings.heights() != editorSettings::lay_heights::fitted || state.stage != nmt_state::automatic::idle || false == terrainModel->Model().placed() || From >= m_history.size())
+	if (lay_heights_now() != editorSettings::lay_heights::fitted || state.stage != nmt_state::automatic::idle || false == terrainModel->Model().placed() || From >= m_history.size())
 		return false;
 	std::unordered_set<TTrack const *> laid;
 	for (auto step{From}; step < m_history.size(); ++step)

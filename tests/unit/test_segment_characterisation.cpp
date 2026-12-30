@@ -258,6 +258,12 @@ TEST_CASE("segment: the place on the path nearest to a point, as a share of it")
 	}
 	CHECK(curve.segment.find_nearest_point({0.0, 0.0, -10.0}) == doctest::Approx(0.0));
 	CHECK(curve.segment.find_nearest_point({110.0, 0.0, radius}) == doctest::Approx(1.0));
+
+	// the distance to it, from the end the way begins at
+	CHECK(line.segment.DistanceToNearestPoint({5.0, 0.0, 30.0}, 1.0) == doctest::Approx(30.0));
+	CHECK(line.segment.DistanceToNearestPoint({5.0, 0.0, 30.0}, -1.0) == doctest::Approx(70.0));
+	CHECK(line.segment.DistanceToNearestPoint({5.0, 0.0, 130.0}, -1.0) == doctest::Approx(0.0));
+	CHECK(curve.segment.DistanceToNearestPoint({0.0, 0.0, -10.0}, -1.0) == doctest::Approx(curve.segment.GetLength()));
 }
 
 TEST_CASE("segment: a path made of a straight and a curve goes on from one to the other") {

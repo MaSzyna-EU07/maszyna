@@ -607,13 +607,21 @@ editor_mode::selftest_result editor_mode::selftest_scene_layers(std::string_view
 	}
 	if (command == "layer")
 	{
-		// layer list | active <file> | lock <file> <0|1>: the layers listed, one made active or (un)locked as the layers panel does
+		// layer list | create <file> | active <file> | lock <file> <0|1>: the layers listed, one made in the scenery file, made active or
+		// (un)locked as the layers panel does
 		std::string what;
 		std::string name;
 		words >> what >> name;
 		if (what == "list")
 		{
 			log_layers();
+			return selftest_result::handled;
+		}
+		if (what == "create")
+		{
+			std::string reason;
+			auto const made{scene::Layers.create(name, scene::layer_handle{1}, reason)};
+			WriteLog("SELFTEST layer create " + name + ": " + (made != null_handle ? std::string{"done"} : reason));
 			return selftest_result::handled;
 		}
 		auto const handle{selftest_layer(name)};
@@ -1431,6 +1439,14 @@ editor_mode::selftest_result editor_mode::selftest_scene_streaming(std::string_v
 		words >> name;
 		auto const *cell{simulation::Memory.find(name)};
 		WriteLog("SELFTEST memcell " + name + (cell != nullptr ? format(": %s %.1f %.1f", cell->Text().c_str(), cell->Value1(), cell->Value2()) : std::string{": none"}));
+		return selftest_result::handled;
+	}
+	if (command == "bankpick")
+	{
+		// a click on the card of the template of the node bank at the index
+		std::size_t index{0};
+		words >> index;
+		WriteLog(ui()->nodebank().pick(index) ? format("SELFTEST bankpick %zu", index) : format("SELFTEST bankpick %zu: no template there", index));
 		return selftest_result::handled;
 	}
 	if (command == "newscenerypopup")

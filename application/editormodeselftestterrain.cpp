@@ -449,6 +449,14 @@ editor_mode::selftest_result editor_mode::selftest_terrain_orthophoto(std::strin
 			WriteLog("SELFTEST orthophoto off");
 			return selftest_result::handled;
 		}
+		if (words.str().find(" forget") != std::string::npos)
+		{
+			// what the editor keeps of the photo of the scenery forgotten: its choice and its origin, as for a scenery never opened
+			EditorSettings.orthophoto_forget(m_orthophoto_scenery);
+			EditorSettings.save();
+			WriteLog("SELFTEST orthophoto forget " + m_orthophoto_scenery);
+			return selftest_result::handled;
+		}
 		int fit{1};
 		int inscene{0};
 		float height{0.0f};
@@ -467,6 +475,15 @@ editor_mode::selftest_result editor_mode::selftest_terrain_orthophoto(std::strin
 		choose_work_area(work_area::power);
 	if (command.starts_with("power") && power_tool().selftest(std::string{command}, words))
 		return selftest_result::handled;
+	if (command == "toolbar")
+	{
+		// the button of the toolbar of the key or the name given clicked
+		std::string name;
+		std::getline(words >> std::ws, name);
+		auto const pressed{press_toolbar(name)};
+		WriteLog(format("SELFTEST toolbar %s: %s, orthophoto %d", name.c_str(), pressed ? "pressed" : "no such button", m_orthophoto.enabled() ? 1 : 0));
+		return selftest_result::handled;
+	}
 	if (command == "orthoarea")
 	{
 		// the download area through the points of the world (x, z), as drawn on the map; clear: none
@@ -544,31 +561,29 @@ void editor_mode::selftest_nmt_setting(std::string_view const key, double const 
 	else if (key == "fitted")
 		terrainModel->SetOffset(terrainModel->Offset(), value != 0.0);
 	else if (key == "grow")
-	{
-		terrainModel->SetGrowsWhileLaying(value != 0.0);
-		EditorSettings.terrain_while_laying(value != 0.0);
-		EditorSettings.save();
-	}
+		terrainModel->SetGrowsWhileLaying(value != 0.0); // for the run only, as area: the setting isn't touched, so the tester's own file stays as it was
 	else if (key == "downloadphotos")
 		EditorSettings.downloads().photos = value != 0.0;
 	else if (key == "downloadterrain")
 		EditorSettings.downloads().terrain = value != 0.0;
 	else if (key == "area")
 		terrainModel->SetAreaForRun(value != 0.0); // for the run only: the setting isn't touched, so no save keeps it
+	else if (key == "hold")
+		terrainModel->Hold(value != 0.0); // the terrain held back: the chunks waiting aren't made, the model isn't read for the ground
 }
 
 // nmtsettings <key> <value>...
 editor_mode::selftest_result editor_mode::selftest_nmt_settings(std::istringstream &words)
 {
-	// as the terrain panel changes them, kept with the editor the next frame (keep_nmt_settings); the terrain while laying at
-	// once, as its chip keeps it
+	// as the terrain panel changes them, kept with the editor the next frame (keep_nmt_settings); the terrain while laying and
+	// the area for the run only, the settings of the tester's own editor left as they are
 	auto const &model{*terrainModel};
 	std::string key;
 	double value{0.0};
 	while (words >> key >> value)
 		selftest_nmt_setting(key, value);
-	WriteLog(format("SELFTEST nmtsettings band %.0f around %d shape %d follow %d grow %d offset %+.2f fitted %d", model.Band(), m_terrain_add_count, model.ShapesTracks() ? 1 : 0, model.FollowsTracks() ? 1 : 0, model.GrowsWhileLaying() ? 1 : 0, model.Offset(),
-	                model.IsFitted() ? 1 : 0));
+	WriteLog(format("SELFTEST nmtsettings band %.0f around %d shape %d follow %d grow %d offset %+.2f fitted %d hold %d", model.Band(), m_terrain_add_count, model.ShapesTracks() ? 1 : 0, model.FollowsTracks() ? 1 : 0, model.GrowsWhileLaying() ? 1 : 0, model.Offset(),
+	                model.IsFitted() ? 1 : 0, model.IsHeld() ? 1 : 0));
 	return selftest_result::handled;
 }
 
@@ -1024,6 +1039,38 @@ editor_mode::selftest_result editor_mode::selftest_terrain_fit(std::string_view 
 		}
 		auto const degrees{editor_geo::to_degrees(point)};
 		WriteLog(format("SELFTEST nmtplace%s: X %.1f Y %.1f, %.6f N %.6f E", text.c_str(), point.y, point.x, degrees.x, degrees.y));
+		return selftest_result::handled;
+	}
+	if (command == "nmtquestion")
+	{
+		// the question of the terrain of a new scenery: open, as the first L in an empty scenery opens it, or answered without
+		// terrain, as its card does it; restore: the terrain made by itself as it was before the answer. The answer keeps to the
+		// scenery open, so the settings of the tester aren't written
+		std::string answer;
+		words >> answer;
+		auto const &model{EditorSettings.terrain_model()};
+		// as the first L in a new scenery: the line of the offer in the panel of the laying, the terrain loaded in the background where
+		// the scenery is placed, no question asked
+		auto const kept{std::pair{EditorSettings.terrain_while_laying(), model.area}};
+		if (answer == "open")
+			terrainModel->StartOffer();
+		else if (answer == "flat")
+		{
+			m_selftest.terrain_kept = std::pair{terrainModel->GrowsWhileLaying(), terrainModel->IsDeclined()};
+			terrainModel->DeclineOffer();
+		}
+		else if (answer == "restore" && m_selftest.terrain_kept.has_value())
+		{
+			terrainModel->SetGrowsWhileLaying(m_selftest.terrain_kept->first);
+			terrainModel->SetDeclined(m_selftest.terrain_kept->second);
+		}
+		// the settings as they were: the offer and its answer are for this scenery alone
+		if (std::pair{EditorSettings.terrain_while_laying(), model.area} != kept)
+		{
+			editor_selftest::fail();
+			WriteLog("SELFTEST FAIL nmtquestion " + answer + ": the settings of the terrain changed");
+		}
+		WriteLog(format("SELFTEST nmtquestion %s: prompt %d, loading %d, terrain while laying %d, around the camera %d", answer.c_str(), terrainModel->IsOffering() ? 1 : 0, terrainModel->IsOfferLoading() ? 1 : 0, terrainModel->GrowsWhileLaying() ? 1 : 0, terrainModel->IsAreaOn() ? 1 : 0));
 		return selftest_result::handled;
 	}
 	if (command == "nmtgrow")

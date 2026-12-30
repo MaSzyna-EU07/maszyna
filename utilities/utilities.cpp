@@ -827,6 +827,12 @@ std::optional<bool> listed(std::string const &name)
 	auto const slash{name.rfind('/')};
 	return listing(name.substr(0, slash)).contains(std::string_view{name}.substr(slash + 1));
 }
+#else
+// the case of the names matters here, so the listing answers for none
+std::optional<bool> listed(std::string_view /*name*/)
+{
+	return std::nullopt;
+}
 #endif
 } // namespace
 
@@ -888,11 +894,7 @@ std::optional<bool> exists(std::string const &Name)
 		return std::nullopt;
 	if (auto const found{cached.existing.find(Name)}; found != cached.existing.end())
 		return found->second;
-#ifdef _WIN32
 	return listed(name);
-#else
-	return std::nullopt;
-#endif
 }
 
 void keep_exists(std::string const &Name, bool const Exists)

@@ -159,13 +159,54 @@ std::string Pack(std::uint32_t const type, std::vector<std::string_view> const &
 	return bytes;
 }
 
-std::string Unpack(std::string_view const bytes, std::uint32_t const type, std::string &fields, std::uint32_t *const fileVersion) {
+std::string PackWithModel(std::uint32_t const type, std::vector<std::string_view> parts, std::uint32_t const fileVersion, std::string_view const model) {
+	if (model.empty())
+		return Pack(type, parts, fileVersion);
+	FieldWriter end;
+	end.U64(model.size());
+	end.U32(fileVersion);
+	parts.push_back(model);
+	parts.emplace_back(end.Bytes());
+	return Pack(type, parts, model_version);
+}
+
+namespace {
+
+// the fields of a file of model_version without the model at their end, which goes to model where given. returns the empty string on
+// success, the reason why the file can't be read otherwise
+std::string takeModel(std::string &fields, std::uint32_t *const fileVersion, std::string *const model) {
+	constexpr std::size_t end_size{12};
+	if (fields.size() < end_size)
+		return "the model of its tracks is broken";
+	FieldReader end{std::string_view{fields}.substr(fields.size() - end_size)};
+	auto const size{end.U64()};
+	auto const inner{end.U32()};
+	fields.resize(fields.size() - end_size);
+	if (size > fields.size())
+		return "the model of its tracks is broken";
+	if (inner < first_version || inner > version)
+		return std::format("of the version {}, newer than this build reads ({})", inner, version);
+	auto const start{fields.size() - static_cast<std::size_t>(size)};
+	if (model != nullptr)
+		*model = fields.substr(start);
+	if (fileVersion != nullptr)
+		*fileVersion = inner;
+	fields.resize(start);
+	return {};
+}
+
+} // namespace
+
+std::string Unpack(std::string_view const bytes, std::uint32_t const type, std::string &fields, std::uint32_t *const fileVersion, std::string *const model) {
+	if (model != nullptr)
+		model->clear();
 	if (bytes.size() < header_size || false == IsBinary(bytes))
 		return "not a file of the binary form";
 	if (get(bytes, 4, 4) != type)
 		return "a file of another kind";
 	auto const found{get(bytes, 8, 4)};
-	if (found > version)
+	auto const withModel{found == model_version && (type == package_type || type == scenario_type || type == file_type)};
+	if (found > version && false == withModel)
 		return std::format("of the version {}, newer than this build reads ({})", found, version);
 	if (found < first_version)
 		return std::format("of an unknown version {}", found);
@@ -184,7 +225,7 @@ std::string Unpack(std::string_view const bytes, std::uint32_t const type, std::
 		return packed.empty() ? std::string{} : std::string{"its packed fields are broken"};
 	if (auto const unpacked{ZSTD_decompress(fields.data(), fields.size(), packed.data(), packed.size())}; ZSTD_isError(unpacked) || unpacked != size)
 		return "its packed fields are broken";
-	return {};
+	return withModel ? takeModel(fields, fileVersion, model) : std::string{};
 }
 
 void FieldWriter::U8(std::uint8_t const value) {

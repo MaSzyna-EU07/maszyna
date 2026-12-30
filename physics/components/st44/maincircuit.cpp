@@ -129,7 +129,7 @@ bool physics::st44::MainCircuit::Decides(std::string_view const line)
 	return line.starts_with(excitationTitle) || line.starts_with(motorsTitle) || line.starts_with(settingsTitle);
 }
 
-physics::DieselElectricMainCircuit::Section physics::st44::MainCircuit::SectionOf(std::string const &line)
+physics::DieselElectricMainCircuit::Section physics::st44::MainCircuit::SectionOf(std::string_view const line)
 {
 	using enum SectionKind;
 	if (line.starts_with(excitationTitle))

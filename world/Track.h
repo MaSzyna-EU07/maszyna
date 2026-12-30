@@ -31,6 +31,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/TrackBuckle.h"
 #include "world/TrackUneven.h"
 #include "world/trackpassages.h"
+#include "world/drawnsnow.h"
 #include "model/material.h"
 #include "scene/scenenode.h"
 #include "utilities/Names.h"
@@ -440,6 +441,9 @@ public:
 
 	void create_geometry( gfx::geometrybank_handle const &Bank ); // wypełnianie VBO
 	void rebuild_geometry( gfx::geometrybank_handle const &Bank );
+    // whether the sleepers of the model of the track are laid with the timbers of a switch beside it, told anew after a track about it
+    // changed; only for a track with its geometry made, the others tell it as it's made
+    void settle_sleepers();
 	void create_map_geometry(std::vector<gfx::basic_vertex> &Bank, const gfx::geometrybank_handle Extra);
 	void get_map_active_paths(map_colored_paths &handles) const;
     void get_map_paths_for_state(map_colored_paths &handles, int state) const;
@@ -484,6 +488,21 @@ public:
     double snow_at( double const Distance, double const Slack = 1.0 ) const;
     // a vehicle goes over the place at Distance: it pushes the snow lying there away
     void snow_cleared( double const Distance );
+    // the same snow as it is drawn: gone where the wheels went, which stand before and behind the axles of the physics (the pivots of
+    // the bogies), until more comes
+    double snow_drawn( double const Distance ) const;
+    // wheels went over the track from First to Last
+    void snow_driven( double const First, double const Last );
+    DrawnSnow const &drawn_snow() const {
+        return m_snowdrawn; }
+    void drawn_snow( DrawnSnow const &Snow ) {
+        m_snowdrawn = Snow; }
+    // whether wheels cleared something of the snow drawn on the track since snow_drives() was Drives
+    bool snow_driven_since( std::uint32_t const Drives ) const {
+        return m_snowdrive > Drives; }
+    // goes up each time wheels cleared something of the snow drawn on any of the tracks
+    static std::uint32_t snow_drives() {
+        return m_snowdrives; }
     // the wheels of a vehicle go over the place at Distance: they take off a part of what lies on the heads of the rails
     // (physics/weatherphysics.h)
     void wheels_passed( double const Distance );
@@ -493,7 +512,8 @@ public:
     track_snow const &snow_passages() const {
         return m_snow; }
     void snow_passages( track_snow const &Snow ) {
-        m_snow = Snow; }
+        m_snow = Snow;
+        m_snowdrawn.Restore( Snow ); }
     track_wheels const &wheel_passages() const {
         return m_wheels; }
     void wheel_passages( track_wheels const &Wheels ) {
@@ -593,6 +613,9 @@ private:
     using profiles_array = std::vector<gfx::vertex_array>;
     using profiles_map = std::unordered_map<std::string, int, transparent_string_hash, std::equal_to<>>;
     track_snow m_snow;
+    DrawnSnow m_snowdrawn;
+    std::uint32_t m_snowdrive { 0 }; // snow_drives() as wheels last cleared something of it
+    inline static std::uint32_t m_snowdrives { 0 };
     track_wheels m_wheels;
 // methods
     // radius() subclass details, calculates node's bounding radius

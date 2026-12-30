@@ -421,6 +421,13 @@ bool driver_mode::update()
 	update_camera(deltarealtime);
 	Timer::subsystem.sim_camera.stop();
 
+	// with world.regions: the regions the camera came near, wherever the vehicles are. not in a network session nor in the test mode, whose
+	// runs load the same regions whatever is looked at
+	if (simulation::is_ready && false == Global.test.enabled && Global.network_servers.empty() && false == Global.network_client.has_value())
+	{
+		simulation::State.UpdateCameraRegions(Global.pCamera.Pos, deltarealtime);
+	}
+
 	Timer::subsystem.sim_precipitation.start();
 	simulation::Environment.update_precipitation(); // has to be launched after camera step to work properly
 	Timer::subsystem.sim_precipitation.stop();

@@ -12,40 +12,40 @@ namespace test::fiz {
 namespace {
 
 // the lists of LoadFIZ_Parse(), as bits of the set of the ones reading a row
-constexpr std::uint64_t brake_table{1ull << 0}; // startBPT
-constexpr std::uint64_t motor_table{1ull << 1}; // startMPT
-constexpr std::uint64_t motor_table0{1ull << 2}; // startMPT0
-constexpr std::uint64_t resistors{1ull << 3}; // startRLIST
-constexpr std::uint64_t universal{1ull << 4}; // startUCLIST
-constexpr std::uint64_t diesel{1ull << 5}; // startDLIST
-constexpr std::uint64_t diesel_momentum{1ull << 6}; // startDIZELMOMENTUMLIST
-constexpr std::uint64_t diesel_v2n{1ull << 7}; // startDIZELV2NMAXLIST
-constexpr std::uint64_t hydro{1ull << 8}; // startHYDROTCLIST
-constexpr std::uint64_t diesel_pmax{1ull << 9}; // startPMAXLIST
-constexpr std::uint64_t field{1ull << 10}; // startFFLIST
-constexpr std::uint64_t field_brake{1ull << 11}; // startFFEDLIST
-constexpr std::uint64_t generator{1ull << 12}; // startWWLIST
-constexpr std::uint64_t generator_ui{1ull << 13}; // startDEGENUI
-constexpr std::uint64_t wipers{1ull << 14}; // startWiperList
-constexpr std::uint64_t dimmer{1ull << 15}; // startDimmerList
-constexpr std::uint64_t lights{1ull << 16}; // startLIGHTSLIST
-constexpr std::uint64_t compressors{1ull << 17}; // startCOMPRESSORLIST
-constexpr std::uint64_t generator_emergency{1ull << 18}; // startWWLISTEMERGENCY
-constexpr std::uint64_t generator_ui_emergency{1ull << 19}; // startDEGENUIEMERGENCY
-constexpr std::uint64_t diesel_full_load{1ull << 20}; // startDIESELFULLLOAD
-constexpr std::uint64_t field_rheostat{1ull << 21}; // startFIELDRHEOSTAT
-constexpr std::uint64_t load_schedule{1ull << 22}; // startLOADSCHEDULE
-constexpr std::uint64_t alternator_limit{1ull << 23}; // startALTERNATORLIMIT
+constexpr std::uint64_t brake_table{1ULL << 0}; // startBPT
+constexpr std::uint64_t motor_table{1ULL << 1}; // startMPT
+constexpr std::uint64_t motor_table0{1ULL << 2}; // startMPT0
+constexpr std::uint64_t resistors{1ULL << 3}; // startRLIST
+constexpr std::uint64_t universal{1ULL << 4}; // startUCLIST
+constexpr std::uint64_t diesel{1ULL << 5}; // startDLIST
+constexpr std::uint64_t diesel_momentum{1ULL << 6}; // startDIZELMOMENTUMLIST
+constexpr std::uint64_t diesel_v2n{1ULL << 7}; // startDIZELV2NMAXLIST
+constexpr std::uint64_t hydro{1ULL << 8}; // startHYDROTCLIST
+constexpr std::uint64_t diesel_pmax{1ULL << 9}; // startPMAXLIST
+constexpr std::uint64_t field{1ULL << 10}; // startFFLIST
+constexpr std::uint64_t field_brake{1ULL << 11}; // startFFEDLIST
+constexpr std::uint64_t generator{1ULL << 12}; // startWWLIST
+constexpr std::uint64_t generator_ui{1ULL << 13}; // startDEGENUI
+constexpr std::uint64_t wipers{1ULL << 14}; // startWiperList
+constexpr std::uint64_t dimmer{1ULL << 15}; // startDimmerList
+constexpr std::uint64_t lights{1ULL << 16}; // startLIGHTSLIST
+constexpr std::uint64_t compressors{1ULL << 17}; // startCOMPRESSORLIST
+constexpr std::uint64_t generator_emergency{1ULL << 18}; // startWWLISTEMERGENCY
+constexpr std::uint64_t generator_ui_emergency{1ULL << 19}; // startDEGENUIEMERGENCY
+constexpr std::uint64_t diesel_full_load{1ULL << 20}; // startDIESELFULLLOAD
+constexpr std::uint64_t field_rheostat{1ULL << 21}; // startFIELDRHEOSTAT
+constexpr std::uint64_t load_schedule{1ULL << 22}; // startLOADSCHEDULE
+constexpr std::uint64_t alternator_limit{1ULL << 23}; // startALTERNATORLIMIT
 // the lists of the SM41's main circuit (startCIRCUITLIST) and the tables of its governor (governorTable), one read at a time
-constexpr std::uint64_t exciter_magnetisation{1ull << 24};
-constexpr std::uint64_t tacho_generator{1ull << 25};
-constexpr std::uint64_t excitation_steps{1ull << 26};
-constexpr std::uint64_t generator_magnetisation{1ull << 27};
-constexpr std::uint64_t generator_iron_loss{1ull << 28};
-constexpr std::uint64_t diesel_part_load{1ull << 29};
-constexpr std::uint64_t diesel_fill_steps{1ull << 30};
-constexpr std::uint64_t generator_ui_shunt{1ull << 31}; // startDEGENUISHUNT
-constexpr std::uint64_t drive_curve{1ull << 32}; // driveCurve
+constexpr std::uint64_t exciter_magnetisation{1ULL << 24};
+constexpr std::uint64_t tacho_generator{1ULL << 25};
+constexpr std::uint64_t excitation_steps{1ULL << 26};
+constexpr std::uint64_t generator_magnetisation{1ULL << 27};
+constexpr std::uint64_t generator_iron_loss{1ULL << 28};
+constexpr std::uint64_t diesel_part_load{1ULL << 29};
+constexpr std::uint64_t diesel_fill_steps{1ULL << 30};
+constexpr std::uint64_t generator_ui_shunt{1ULL << 31}; // startDEGENUISHUNT
+constexpr std::uint64_t drive_curve{1ULL << 32}; // driveCurve
 
 // the issection() calls of LoadFIZ_Parse()
 std::array const sections{

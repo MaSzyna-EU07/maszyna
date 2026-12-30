@@ -140,7 +140,7 @@ public:
             for( auto const *track : simulation::Paths.sequence() ) {
                 if( track != nullptr && bedded( *track ) ) {
                     plain_model( *track );
-                    timber_model( *track );
+                    own_timber_model( *track );
                 }
             }
         }
@@ -246,6 +246,11 @@ void prefetch( TTrack &Track ) {
 void outdate_layouts() {
 
     ++layout_epoch();
+}
+
+std::uint64_t layout_version() {
+
+    return layout_epoch();
 }
 
 std::optional<std::vector<beam>> laid_out( TTrack const &Track ) {

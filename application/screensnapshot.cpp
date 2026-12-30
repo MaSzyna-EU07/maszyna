@@ -82,7 +82,7 @@ void addMonitors(std::vector<screen_snapshot::Monitor> &monitors, TTrain::Shared
 	if (parts.empty())
 		parts.emplace_back();
 	for (std::size_t i = 0; i < parts.size(); ++i)
-		monitors.emplace_back(parts.size() > 1 ? std::format("{} {}", screen.name, i + 1) : screen.name, screen.python, screen.script, screen.touches, parts[i], screen.model, screen.material);
+		monitors.emplace_back(parts.size() > 1 ? std::format("{} {}", screen.name, i + 1) : screen.name, screen.python, screen.script, screen.touches, parts[i], screen.model, screen.material, screen.radio);
 }
 
 // a submodel of the cab where it is now

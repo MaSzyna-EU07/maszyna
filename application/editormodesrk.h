@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include "application/editortool.h"
+#include "editor/editorRecords.hpp"
 #include "editor/editorStation.hpp"
 #include "scene/scenelayers.h"
 
@@ -87,13 +88,8 @@ class srk_tool final : public editor_tool
 	editor_templates &m_templates;
 	editor_signals &m_signals;
 	editor_guide &m_guide;
-	// the block of a line out of the station
-	enum class block_kind
-	{
-		semi, // semi-automatic: a warning disc before the entry signal
-		three, // the automatic one of three aspects: the block sections no shorter than the braking distance
-		four // of four aspects, the warning two signals ahead: the sections no shorter than half of it
-	};
+	// the block of a line out of the station: semi-automatic, the automatic one of three aspects, of four, as the //$s lines keep it
+	using block_kind = editor_records::block_kind;
 	// where the block of a line out of the station comes from
 	enum class block_reason
 	{
@@ -385,14 +381,6 @@ class srk_tool final : public editor_tool
 	std::string m_numbering_confirm;
 
 	void load();
-	// a station as its line in the file of the layer keeps it, the lists of its lines and of its joints
-	static void read_blocks(std::string_view const word, record &entry);
-	static void read_ways(std::string_view const word, record &entry);
-	static void read_joints(std::string_view const word, record &entry);
-	static void read_record(std::istringstream &words, record &entry);
-	static std::string blocks_text(record const &entry);
-	static std::string ways_text(record const &entry);
-	static std::string joints_text(record const &entry);
 	void open(TTrack &Track);
 	void refresh();
 	record &record_of_open();
@@ -401,7 +389,7 @@ class srk_tool final : public editor_tool
 	struct overlay_drawing;
 	void render_found();
 	// the station as the Station tool set it, for the other tools; Line: the line and the km needed
-	void render_summary(bool const Line);
+	void render_summary();
 	void render_station();
 	// parts of render_station(): a field of its table, Set given what was typed, and the rows of the table; the joints edited by hand,
 	// the number of the track selected

@@ -1336,7 +1336,7 @@ void TerrainTool::renderGrassUi()
     }
     ImGui::TextDisabled("%s", STR_C("A chunk holds up to 4 kinds of grass. LMB grows the chosen kind, Shift+LMB takes all grass away"));
     if (false == Global.gfx_grass)
-        ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "%s", STR_C("The grass isn't drawn: gfx.grass is off"));
+        ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.8f, 0.3f, 1.0f)), "%s", STR_C("The grass isn't drawn: gfx.grass is off"));
 }
 
 void TerrainTool::FillArea()
