@@ -676,7 +676,7 @@ class junction_node : public scene::basic_node
 	struct pending_data;
 	// methods
 	// a property of the arms, kept in Pending; of the surface and the corners, set at once; false where the entry is none of these
-	bool import_arm_property(node_entries::Entry const &Entry, pending_data &Pending);
+	bool import_arm_property(node_entries::Entry const &Entry, pending_data &Pending) const;
 	bool import_surface_property(node_entries::Entry const &Entry, std::string const &Label);
 	float radius_() const override;
 	void export_as_text_(std::ostream &Output) const override;
