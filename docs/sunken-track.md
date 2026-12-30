@@ -116,8 +116,18 @@ They combine: a hollow on a track sunk deep in patches is `0.5;0.8;0.8;0.6`.
 ### The grooves
 
 Where the ground lies less than 55 mm under the top of the rail, the flanges would cut into it. There a groove is left along the inner
-side of each rail, by itself, with nothing to set. It has the measures of the grooves in the roads (`world/RoadCrossing.h`): 67, 75 or
-80 mm wide by the radius of the curve, 40 mm deep, with a sloped wall, so the two go on into each other. A rail profile with a groove of its own (`ri60n`) doesn't need it.
+side of each rail, by itself, with nothing to set.
+
+**Its shape comes from the structure gauge** (skrajnia budowli). The outline the editor has (`common_lower` in `editor/editorGauge.cpp`)
+leaves the wheel a rectangle 58 mm wide and 38 mm deep, from the running edge of the rail. The groove has to hold all of it, down to its
+bottom, and may only get wider upwards. The regulation in force (Dz.U. 2025 item 1105, § 36) says the same: it gives no figures of its own and
+points to the gauge, as small as that allows.
+
+The grooves in the roads (`world/RoadCrossing.h`) should take it from there too, so there is one source and the two go on into each other.
+Today they are 67 mm wide at 14 mm under the top of the rail, but their sloped wall leaves only 49 mm at the depth of 38 mm. A steeper wall
+holds both: 58 mm at the bottom and 67 mm at 14 mm. In sharp curves they are wider (75 and 80 mm), which stays.
+
+A rail profile with a groove of its own (`ri60n`) doesn't need it.
 
 At `1` the unevenness of the ground only goes down, so the heads stay clear.
 
@@ -235,7 +245,8 @@ Each has the answer proposed now.
   settled before the first version, as it decides how the attribute is written. *Proposed: all four values in the format, the last three
   optional.*
 - **Q9. Which ones.** Is a variation met on real lines missing from the tables in section 4, or is one of them of no use? Photos help most.
-- **Q10. The groove.** Made by itself wherever the ground is that high, or something to switch on? *Proposed: by itself.*
+- **Q10. The groove.** Made by itself wherever the ground is that high, or something to switch on? *Proposed: by itself, its shape from the
+  structure gauge.*
 - **Q11. Uncovering.** Is a covered track which a train uncovers worth its cost, and should it do more than look so: hold the train back,
   as `physics.snow` does, or raise dust? *Proposed: worth it, as a stage of its own; the picture alone at first.*
 - **Q12. Two soils.** Should the ground between the rails have a texture of its own? *Proposed: not now. The format can take it later
