@@ -4903,7 +4903,7 @@ hang_under_beam( anchor_job &Job ) {
     Job.beamskin = drop_beam_skin( suspension_named( anchor_pole_file( Job.anchor ), data.on ) );
     Job.input.beam = true;
     glm::dvec3 eye { 0.0 };
-    if( CatenaryFittings.point != nullptr && CatenaryFittings.point( Job.catalog.models() + Job.device->beam_clamp + ".t3d", "eye", eye ) && std::abs( eye.z ) > 1e-3 ) {
+    if( CatenaryFittings.point != nullptr && CatenaryFittings.point( Job.catalog.models() + Job.device->beam.clamp + ".t3d", "eye", eye ) && std::abs( eye.z ) > 1e-3 ) {
         Job.input.beam_reach = std::abs( eye.z );
     }
 }
@@ -4930,7 +4930,7 @@ device_for_network( catenary::tensioner_catalog const &Devices, catenary::tensio
     auto const card { Name.substr( 0, Name.find( '-' ) ) };
     catenary::tensioner_device const *kind { nullptr };
     for( auto const &other : Devices.devices() ) {
-        if( other.fixed != Device.fixed || other.only != Device.only || other.type( Type ) == nullptr ) { continue; }
+        if( other.fixed != Device.fixed || other.split.only != Device.split.only || other.type( Type ) == nullptr ) { continue; }
         if( std::string_view( other.name ).substr( 0, other.name.find( '-' ) ) == card ) { return &other; }
         if( kind == nullptr ) { kind = &other; }
     }
@@ -5200,14 +5200,14 @@ draw_anchor_rope( anchor_job const &Job, std::vector<catenary::tensioner_vertex>
     auto const *device { Job.device };
     std::vector<catenary::tensioner_vertex> tube;
     // rozebrana sieć: lina bez uch i przekładki (Jan 2026-11-25)
-    auto const eye { Job.wreck == anchor_wreck::none ? device->rope_eye : std::string() };
-    auto const spacer { Job.wreck == anchor_wreck::none ? device->rope_spacer : std::string() };
-    catenary::tensioner_rope_solid( result, 0.5 * device->rope_diameter, 8, eye, device->rope_eye_length, tube, spacer, device->rope_spacer_length );
+    auto const eye { Job.wreck == anchor_wreck::none ? device->rope.eye : std::string() };
+    auto const spacer { Job.wreck == anchor_wreck::none ? device->rope.spacer : std::string() };
+    catenary::tensioner_rope_solid( result, 0.5 * device->rope.diameter, 8, eye, device->rope.eye_length, tube, spacer, device->rope.spacer_length );
     // kotwienie rozdzielone: druga lina (urządzenie przewodów), z uchami
     if( false == result.rope2.empty() ) {
         catenary::tensioner_result second;
         second.rope = result.rope2;
-        catenary::tensioner_rope_solid( second, 0.5 * device->rope_diameter, 8, eye, device->rope_eye_length, tube, spacer, device->rope_spacer_length );
+        catenary::tensioner_rope_solid( second, 0.5 * device->rope.diameter, 8, eye, device->rope.eye_length, tube, spacer, device->rope.spacer_length );
         for( auto part : second.parts ) { part.role = "contact_device." + part.role; result.parts.push_back( part ); }
     }
     tube.insert( tube.end(), Stubs.begin(), Stubs.end() );
@@ -10384,12 +10384,12 @@ earthing_bracket( earthing_wall const &Wall, std::string_view const Part, glm::d
 }
 
 void
-earthing_brackets( earthing_wall const &Wall, catenary::tensioner_device const &Device, catenary::tensioner_device::bracket_set const &Set, std::vector<catenary::cantilever_placement> &Parts ) {
+earthing_brackets( earthing_wall const &Wall, catenary::tensioner_device const &Device, catenary::tensioner_brackets const &Set, std::vector<catenary::cantilever_placement> &Parts ) {
     auto const add = [ &Wall, &Parts ]( std::string const &Part, glm::dvec3 const &At, std::array<glm::dvec3, 3> const &Axes ) {
         if( false == Part.empty() && Part != "-" ) { Parts.push_back( earthing_bracket( Wall, Part, At, Axes ) ); }
     };
-    auto const top { Device.pivot_top + Set.hole_drop };
-    auto const bottom { -Device.pivot_bottom - Set.hole_drop };
+    auto const top { Device.pivot.top + Set.hole_drop };
+    auto const bottom { -Device.pivot.bottom - Set.hole_drop };
     add( Set.top_front, { 0.0, 0.0, top }, { { { -1.0, 0.0, 0.0 }, { 0.0, -1.0, 0.0 }, { 0.0, 0.0, 1.0 } } } );
     add( Set.bottom_front, { 0.0, 0.0, bottom }, { { { -1.0, 0.0, 0.0 }, { 0.0, 1.0, 0.0 }, { 0.0, 0.0, -1.0 } } } );
     add( Set.top_back, { -Wall.thick, 0.0, top }, { { { 1.0, 0.0, 0.0 }, { 0.0, 1.0, 0.0 }, { 0.0, 0.0, 1.0 } } } );
@@ -15984,12 +15984,12 @@ catenary_anchor_devices( std::string_view Only ) {
     static std::set<std::string, std::less<>> const middle { "0406", "0406-2", "0408", "0408-2", "0418", "0418-2" };
     if( auto const *devices { tensioners() }; devices != nullptr ) {
         for( auto const &device : devices->devices() ) {
-            if( device.only != Only || middle.contains( device.name ) ) { continue; }
+            if( device.split.only != Only || middle.contains( device.name ) ) { continue; }
             // odmiany dla typów sieci (-10, -32, ...) dobiera się samo; połówki rozdzielonego (-m, -c) i nazwane - na liście
             auto const dash { device.name.find( '-' ) };
             auto const half { dash != std::string::npos && ( device.name.substr( dash ) == "-m" || device.name.substr( dash ) == "-c" ) };
             if( dash == std::string::npos || false == device.title.empty() || ( false == Only.empty() && half ) ) {
-                result.emplace_back( device.name, device.fixed, false == device.small_pulley.empty() || device.split, device.split, device.title );
+                result.emplace_back( device.name, device.fixed, false == device.series.pulley.empty() || device.split.joined, device.split.joined, device.title );
             }
         }
     }
