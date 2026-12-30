@@ -84,8 +84,9 @@ std::vector<shown_line> shown_lines(layout::network const &Before, layout::netwo
 	return result;
 }
 
-// the tracks which lie in the scenery already are taken out of the ones found: how many
-std::size_t leave_out_laid(photo_lay::found &Found, std::function<bool(glm::dvec2 const &, glm::dvec2 const &)> const &Laid)
+// the tracks which lie in the scenery already are taken out of the ones found: how many. The turnouts where a new track leaves one of them,
+// or one of them a new track, go to the ones left to be laid by hand
+std::size_t leave_out_laid(photo_lay::found &Found, std::function<bool(glm::dvec2 const &, glm::dvec2 const &)> const &Laid, std::vector<photo_lay::left_out> &Left)
 {
 	std::size_t result{0};
 	for (auto &track : Found.tracks)
@@ -97,6 +98,12 @@ std::size_t leave_out_laid(photo_lay::found &Found, std::function<bool(glm::dvec
 		track.axis.clear();
 		++result;
 	}
+	auto const there = [&Found](int const Track) { return Track >= 0 && Found.tracks[Track].axis.empty(); };
+	std::erase_if(Found.turnouts, [&there, &Left](photo_auto::turnout const &Turnout) {
+		if (there(Turnout.main) != there(Turnout.branch))
+			Left.emplace_back(Turnout.main, Turnout.branch, Turnout.branch_start, Turnout.tip, "one of its tracks is in the scenery already");
+		return there(Turnout.main) || there(Turnout.branch);
+	});
 	return result;
 }
 
@@ -162,6 +169,7 @@ struct editor_mode::photo_tracks
 	std::future<photo_lay::result> laying;
 	photo_lay::found found;
 	std::size_t there_already{0};
+	std::vector<photo_lay::left_out> at_there; // the turnouts by the tracks there already
 	photo_lay::height height;
 	// the network the tracks were laid on: another one since, and they're laid anew before they're taken over
 	layout::network base;
@@ -240,6 +248,7 @@ void editor_mode::photo_tracks_start(glm::dvec2 const &Low, glm::dvec2 const &Hi
 	photo_search::settings settings;
 	settings.rails = photo_rails();
 	settings.threads = kSearchThreads;
+	settings.stopped = [work = tracks.under_way] { return work->stopped.load(); };
 	WriteLog(format("Editor: the tracks of the photo looked for from %.0f %.0f to %.0f %.0f", Low.x, Low.y, High.x, High.y));
 	tracks.search = std::async(std::launch::async, [work = tracks.under_way, area = tracks.area, settings] {
 		auto const source = [photo = work->photo](glm::dvec2 const &Centre, double const Half) { return photo->patch(Centre, Half, true); };
@@ -273,7 +282,7 @@ void editor_mode::photo_tracks_update(bool const Wait)
 	{
 		tracks.found = tracks.search.get();
 		WriteLog(format("Editor: %zu tracks and %zu turnouts seen on the photo, %.0f s", tracks.found.tracks.size(), tracks.found.turnouts.size(), std::chrono::duration<double>(std::chrono::steady_clock::now() - tracks.began).count()));
-		tracks.there_already = leave_out_laid(tracks.found, laid_tracks_test());
+		tracks.there_already = leave_out_laid(tracks.found, laid_tracks_test(), tracks.at_there);
 		photo_auto::track const *longest{nullptr};
 		for (auto const &track : tracks.found.tracks)
 			if (track.axis.size() > 1 && (longest == nullptr || track.length() > longest->length()))
@@ -295,6 +304,8 @@ void editor_mode::photo_tracks_update(bool const Wait)
 	if (tracks.now == photo_tracks::phase::laying && done(tracks.laying))
 	{
 		tracks.laid = tracks.laying.get();
+		tracks.laid.told.turnouts += tracks.at_there.size();
+		tracks.laid.told.left.insert(tracks.laid.told.left.end(), tracks.at_there.begin(), tracks.at_there.end());
 		tracks.lines = shown_lines(tracks.base, tracks.laid.network);
 		tracks.now = photo_tracks::phase::ready;
 		auto const &told{tracks.laid.told};

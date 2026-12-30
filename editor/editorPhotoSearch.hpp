@@ -34,6 +34,8 @@ struct settings
 {
 	double rails{1.5}; // m from the axis of the one rail to that of the other, as they show on the photo
 	int threads{4};
+	// asked on the threads all the time: true ends the search at once, with nothing found. The progress is asked between the passes alone
+	std::function<bool()> stopped{};
 	bool slips{true}; // looked for where two tracks meet at an angle, too: slow on a large station
 };
 

@@ -51,8 +51,11 @@ class search
 	photo_lay::found run();
 
   private:
+	bool stopped() const { return m_settings.stopped && m_settings.stopped(); }
 	bool going_on(double const Done)
 	{
+		if (stopped())
+			m_stopped = true;
 		if (m_progress && false == m_progress(Done))
 			m_stopped = true;
 		return false == m_stopped;
@@ -82,7 +85,8 @@ class search
 
 search::search(photo_follow::photo_source const &Photo, area const &Area, settings const &Settings, progress const &Progress)
     : m_area{Area}, m_settings{Settings}, m_progress{Progress},
-      m_finder{[Photo, Area](glm::dvec2 const &Centre, double const Half) { return Area.holds(Centre) ? Photo(Centre, Half) : photo_snap::raster{}; }, Settings.rails}
+      // with no photo once it's stopped a track being followed ends there
+      m_finder{[this, Photo, Area](glm::dvec2 const &Centre, double const Half) { return Area.holds(Centre) && false == stopped() ? Photo(Centre, Half) : photo_snap::raster{}; }, Settings.rails}
 {
 }
 
@@ -91,8 +95,8 @@ void search::on_threads(std::size_t const Count, std::function<void(std::size_t)
 	std::atomic<std::size_t> next{0};
 	std::vector<std::jthread> threads;
 	for (int i = 0; i < std::max(1, m_settings.threads); ++i)
-		threads.emplace_back([&next, &Work, Count] {
-			for (auto k{next++}; k < Count; k = next++)
+		threads.emplace_back([this, &next, &Work, Count] {
+			for (auto k{next++}; k < Count && false == stopped(); k = next++)
 				Work(k);
 		});
 }
@@ -123,7 +127,7 @@ bool search::follow(std::vector<photo_auto::seed> Seeds)
 {
 	auto any{false};
 	for (auto const &seed : Seeds)
-		any = m_finder.follow(seed) || any;
+		any = (false == stopped() && m_finder.follow(seed)) || any;
 	return any;
 }
 

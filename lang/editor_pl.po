@@ -38242,6 +38242,9 @@ msgstr "Ułóż je  (Enter)"
 msgid "Lays the tracks shown on the map; Ctrl+Z takes them all back at once"
 msgstr "Układa tory pokazane na mapie; Ctrl+Z cofa wszystkie naraz"
 
+msgid "one of its tracks is in the scenery already"
+msgstr "jeden z jego torów jest już w scenerii"
+
 msgid "Drop them"
 msgstr "Odrzuć"
 

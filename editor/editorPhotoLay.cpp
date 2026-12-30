@@ -257,6 +257,7 @@ class layer
 	std::vector<trace_station::turnout_shape> m_type_shapes;
 
 	std::map<end_key, photo_auto::turnout> m_at_end; // the turnout an end of a track leaves
+	std::set<layout::line_id> m_there; // the lines of the network given
 	std::map<end_key, photo_auto::turnout> m_all_ends; // the same, with the ones laid later
 	std::map<end_key, photo_auto::turnout> m_later;
 	std::map<end_key, std::size_t> m_slip_at;
@@ -273,6 +274,8 @@ class layer
 layer::layer(layout::network const &Network, found const &Found, std::set<end_key> Forced, height const &Height, progress const &Progress)
     : m_model{Network}, m_turnouts{Found.turnouts}, m_slips{Found.slips}, m_forced{std::move(Forced)}, m_height{Height}, m_progress{Progress}
 {
+	for (auto const &[id, line] : Network.lines())
+		m_there.insert(id);
 	for (auto const &track : Found.tracks)
 	{
 		piece one;
@@ -550,7 +553,8 @@ layer::spot layer::locate(glm::dvec2 const &Point, glm::dvec2 const &Way) const
 	spot result;
 	for (auto const &[id, line] : m_model.state().lines())
 	{
-		if (line.turnout != layout::turnout_id::none || false == line.solved.valid())
+		// of the lines laid now alone: the ones there were stay as they are, changed by hand or not
+		if (m_there.contains(id) || line.turnout != layout::turnout_id::none || false == line.solved.valid())
 			continue;
 		auto const at{line.solved.nearest(Point)};
 		if (auto const off{glm::distance(line.solved.position(at), Point)}; off < result.off && std::abs(glm::dot(line.solved.tangent(at), Way)) > 0.99)

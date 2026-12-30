@@ -9,6 +9,7 @@
 #include "editor/layout/layoutTurnout.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <optional>
 #include <vector>
@@ -235,4 +236,40 @@ TEST_CASE("two tracks of a photo are found, and nothing beside them")
 		CHECK(std::ranges::all_of(track.axis, [](photo_follow::point const &Point) { return std::min(std::abs(Point.position.x + 10.0), std::abs(Point.position.x + 5.5)) < 0.1; }));
 	}
 	CHECK(photo_search::find(photo_of({0.0}), area, settings, [](double) { return false; }).tracks.empty());
+}
+
+TEST_CASE("a search stopped ends at once, not at the end of its pass")
+{
+	photo_search::area const area{{-60.0, 0.0}, {60.0, 260.0}};
+	std::atomic<int> asked{0};
+	auto const counted = [&asked, photo = photo_of({-10.0, -5.5})](glm::dvec2 const &Centre, double const Half) {
+		++asked;
+		return photo(Centre, Half);
+	};
+	photo_search::settings settings;
+	settings.threads = 2;
+	// in the first pass, which asks for the photo hundreds of times
+	settings.stopped = [&asked] { return asked >= 20; };
+	CHECK(photo_search::find(counted, area, settings).tracks.empty());
+	CHECK(asked < 30);
+}
+
+TEST_CASE("a turnout goes onto the tracks laid with it, not onto a line which was there")
+{
+	layout::model model;
+	layout::create_line beside;
+	beside.start = {0.6, 0.0, 0.0};
+	beside.end = {0.6, 0.0, 600.0};
+	REQUIRE(model.execute(beside).done);
+	auto const before{model.state()};
+	auto found{with_turnout()};
+	// seen half a metre aside, nearer to the line there than to its own track
+	found.turnouts.front().tip.x = 0.5;
+	auto const laid{photo_lay::lay(before, found)};
+	CHECK(laid.told.laid == 2);
+	for (auto const &[id, line] : before.lines())
+	{
+		REQUIRE(laid.network.find(id) != nullptr);
+		CHECK(*laid.network.find(id) == line);
+	}
 }
