@@ -34,6 +34,9 @@ struct settings
 {
 	double rails{1.5}; // m from the axis of the one rail to that of the other, as they show on the photo
 	int threads{4};
+	// where tracks are known to run into the area: the search goes on from there and from what it finds beside, and on the open line the
+	// photo away from the tracks isn't asked for. At a station, or with none given, the whole area is gone through
+	std::vector<photo_auto::seed> seeds{};
 	// asked on the threads all the time: true ends the search at once, with nothing found. The progress is asked between the passes alone
 	std::function<bool()> stopped{};
 	bool slips{true}; // looked for where two tracks meet at an angle, too: slow on a large station

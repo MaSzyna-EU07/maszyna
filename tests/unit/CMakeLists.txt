@@ -22,6 +22,7 @@ file(GLOB TRACK_TEST_CASES CONFIGURE_DEPENDS
 	"${CMAKE_CURRENT_SOURCE_DIR}/test_photo_follow.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/test_photo_tracks.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/test_photo_rules.cpp"
+	"${CMAKE_CURRENT_SOURCE_DIR}/test_photo_sewing.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/test_photo_snap.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/test_project_*.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/test_road_crossing.cpp"
@@ -400,6 +401,7 @@ add_executable(${TRACK_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/editor/editorPhotoLine.cpp"
 	"${CMAKE_SOURCE_DIR}/editor/editorPhotoLay.cpp"
 	"${CMAKE_SOURCE_DIR}/editor/editorPhotoSearch.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/editorPhotoSewing.cpp"
 	# and the heights of the tracks laid, and of the points clicked laying them
 	"${CMAKE_SOURCE_DIR}/editor/editorGroundFollow.cpp"
 	"${CMAKE_SOURCE_DIR}/editor/editorClickHeights.cpp"
