@@ -16,6 +16,8 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <numbers>
+#include <string_view>
 
 namespace layout
 {
@@ -31,15 +33,16 @@ double constexpr kJoint{0.05}; // m: the slip curves end at least this far insid
 
 turnout_kind kind_of_type(std::string const &Type)
 {
+	using enum turnout_kind;
 	if (switch_design::symmetric_switch(Type))
-		return turnout_kind::symmetric;
+		return symmetric;
 	if (switch_design::double_switch(Type))
-		return turnout_kind::twofold;
+		return twofold;
 	if (Type == "Skrz")
-		return turnout_kind::crossing;
+		return crossing;
 	if (switch_design::slip_switch(Type))
-		return turnout_kind::slip;
-	return turnout_kind::ordinary;
+		return slip;
+	return ordinary;
 }
 
 // the slip or the crossing of the catalogue: its half length and its angle, the slip curves of the blades of the ordinary switch of the
@@ -59,8 +62,8 @@ std::optional<turnout_type> slip_type_of(switch_design::design const &Design)
 	result.angle = std::atan(1.0 / Design.ratio);
 	if (result.kind == turnout_kind::slip)
 	{
-		auto const blade{switch_design::secant_blade(Design.rail, Design.radius, Design.ratio)};
-		result.curve = switch_design::slip_of(Design.radius, Design.middle, result.angle, kSlipPass, blade.first, blade.second);
+		auto const [lead, entry]{switch_design::secant_blade(Design.rail, Design.radius, Design.ratio)};
+		result.curve = switch_design::slip_of(Design.radius, Design.middle, result.angle, kSlipPass, lead, entry);
 		result.curve.tip = switch_design::cut_tip(Design.rail, result.curve.radius);
 		result.slip_curves = Design.type == "Rkp" ? 1 : 2;
 		// the slip curves of the blades outside of the diamond passing the crossing as near as the rails of the profile of the simulator
@@ -147,15 +150,27 @@ void sample(solved_line const &Line, double const From, double const To, std::ve
 		if (false == Into.empty())
 		{
 			auto const previous{Into.back().heading};
-			heading = previous + std::remainder(heading - previous, 2.0 * 3.14159265358979323846);
+			heading = previous + std::remainder(heading - previous, 2.0 * std::numbers::pi);
 		}
-		Into.push_back({offset + span * i / count, heading, Line.cant_at(std::clamp(s, 0.0, Line.length)) * way});
+		Into.emplace_back(offset + span * i / count, heading, Line.cant_at(std::clamp(s, 0.0, Line.length)) * way);
 	}
 }
 
 std::string turnout_name(turnout const &Turnout)
 {
 	return std::format("turnout {} ({})", number(Turnout.id), Turnout.type);
+}
+
+// an arc of the curvature, or a straight, to be placed by a track_builder
+element arc_or_straight(double const Curvature, double const Length)
+{
+	return std::abs(Curvature) < 1e-12 ? make_straight({}, {1.0, 0.0}, Length) : make_arc({}, {1.0, 0.0}, Curvature, Length);
+}
+
+// the curvature of the radius turning to the hand, 0 for a straight
+double curvature_of(double const Radius, int const Hand)
+{
+	return Radius != 0.0 ? Hand / Radius : 0.0;
 }
 
 // the elements of a track one after another from the origin along the direction, a turn between two where a secant blade meets the stock
@@ -182,7 +197,7 @@ class track_builder
 	void curve(double const Curvature, double const Length)
 	{
 		if (Length > 1e-9)
-			push(std::abs(Curvature) < 1e-12 ? make_straight({}, {1.0, 0.0}, Length) : make_arc({}, {1.0, 0.0}, Curvature, Length));
+			push(arc_or_straight(Curvature, Length));
 	}
 	void turn(double const Angle) { m_direction = geometry::turned(m_direction, Angle); }
 	double chainage() const { return m_chainage; }
@@ -383,108 +398,190 @@ double bent_curvature(double const Basic, double const Main, double const Square
 	return (Basic + Main) / (1.0 - Basic * Main * Squared);
 }
 
+std::string no_turn_off(turnout_type const &Type, double const Main)
+{
+	return std::format("{}: bent into R {:.0f} m its diverging curve doesn't turn off the main track", Type.name, 1.0 / std::max(1e-12, std::abs(Main)));
+}
+
 // the diverging track on a main track whose curvature changes under the turnout, a transition curve: laid on in steps, each one's curvature
 // at its ends by table 11.8 with the curvature of the main track at the station it runs by (the main track along the turnout, its heading off
 // the main one), each part as long as keeps its turn off the main track; the straights and the lead with the main track
-solved_line lay_on_transition(turnout_frame const &Frame, turnout_type const &Type, int const Hand)
+class track_on_transition
 {
-	double constexpr kStep{2.0}; // m, the most a step of the diverging track runs on
-	solved_line result;
-	auto const hand{static_cast<double>(Hand)};
-	auto const squared{tangent_squared(Type)};
-	track_builder build{geometry::plan_of(Frame.position), Frame.heading};
-	auto station{0.0}; // along the main track from the start of the turnout
-	auto off{0.0}; // the heading of the diverging track off the main one's at the station
-	// the curvature of the diverging track of the curvature in the basic switch at the station
-	auto const bent = [&](double const Basic, double const Main) {
+  public:
+	track_on_transition(turnout_frame const &Frame, turnout_type const &Type, int const Hand)
+	    : m_frame{Frame}, m_type{Type}, m_hand{Hand}, m_squared{tangent_squared(Type)}, m_build{geometry::plan_of(Frame.position), Frame.heading}
+	{
+	}
+
+	solved_line lay()
+	{
+		solved_line failed;
+		if (m_type.lead > 1e-9)
+			along_main(m_type.lead);
+		if (m_type.entry > 0.0)
+		{
+			m_build.turn(m_hand * m_type.entry);
+			m_off += m_hand * m_type.entry;
+		}
+		for (auto const &part : m_type.parts)
+		{
+			basic_curve const basic{curvature_of(part.radius1, m_hand), curvature_of(part.radius2, m_hand), part.length};
+			if (basic.from == 0.0 && basic.to == 0.0)
+				along_main(part.length);
+			else if (false == lay_curve(basic))
+			{
+				failed.errors.push_back(no_turn_off(m_type, m_frame.curvature_at(m_station)));
+				return failed;
+			}
+		}
+		if (m_build.chainage() <= 0.0)
+		{
+			failed.errors.push_back(std::format("{}: no diverging track", m_type.name));
+			return failed;
+		}
+		return m_build.finish(m_frame);
+	}
+
+  private:
+	static double constexpr kStep{2.0}; // m, the most a step of the diverging track runs on
+
+	// a curve of the basic switch, its curvatures at its ends
+	struct basic_curve
+	{
+		double from;
+		double to;
+		double length;
+
+		// the turn it keeps off the main track
+		double turn() const { return 0.5 * (from + to) * length; }
+		// its curvature where it has turned by Made: of a transition k^2 = from^2 + 2 Made (to - from) / length
+		double curvature_at(double const Made) const
+		{
+			if (from == to)
+				return from;
+			auto const squared{from * from + 2.0 * Made * (to - from) / length};
+			return std::copysign(std::sqrt(std::max(0.0, squared)), to != 0.0 ? to : from);
+		}
+	};
+	// a step of the diverging track: its length, its curvature at its end and its turn off the main track
+	struct curve_step
+	{
+		double length;
+		double curvature;
+		double turned;
+	};
+
+	// the curvature of the diverging track of the curvature Basic in the basic switch, its main track bent to Main
+	double bent(double const Basic, double const Main) const
+	{
 		if (Basic == 0.0)
 			return Main;
-		if (std::abs(std::abs(Basic) - 1.0 / Type.radius) < 1e-12)
-		{
-			auto const radius{switch_curve::bent_radius(bending_of(Main, Hand), Type.radius, Type.ratio)};
-			return radius != 0.0 ? hand / radius : 0.0;
-		}
-		return bent_curvature(Basic, Main, squared);
-	};
-	auto const step = [&](double const From, double const To, double const Length) {
-		build.push(std::abs(From - To) < 1e-15 ? (std::abs(From) < 1e-15 ? make_straight({}, {1.0, 0.0}, Length) : make_arc({}, {1.0, 0.0}, From, Length))
-		                                       : make_spiral(element_kind::clothoid, {}, {1.0, 0.0}, From, To, Length));
-	};
+		if (std::abs(std::abs(Basic) - 1.0 / m_type.radius) < 1e-12)
+			return curvature_of(switch_curve::bent_radius(bending_of(Main, m_hand), m_type.radius, m_type.ratio), m_hand);
+		return bent_curvature(Basic, Main, m_squared);
+	}
+
+	void step(double const From, double const To, double const Length)
+	{
+		if (std::abs(From - To) < 1e-15)
+			m_build.push(std::abs(From) < 1e-15 ? make_straight({}, {1.0, 0.0}, Length) : make_arc({}, {1.0, 0.0}, From, Length));
+		else
+			m_build.push(make_spiral(element_kind::clothoid, {}, {1.0, 0.0}, From, To, Length));
+	}
+
 	// with the main track, as far
-	auto const along_main = [&](double const Length) {
+	void along_main(double const Length)
+	{
 		auto const count{std::max(1, static_cast<int>(std::ceil(Length / kStep)))};
 		for (int i = 0; i < count; ++i)
 		{
 			auto const ds{Length / count};
-			auto const next{station + ds * std::cos(off)};
-			step(Frame.curvature_at(station), Frame.curvature_at(next), ds);
-			station = next;
-		}
-	};
-	if (Type.lead > 1e-9)
-		along_main(Type.lead);
-	if (Type.entry > 0.0)
-	{
-		build.turn(hand * Type.entry);
-		off += hand * Type.entry;
-	}
-	for (auto const &part : Type.parts)
-	{
-		auto const from{part.radius1 != 0.0 ? hand / part.radius1 : 0.0};
-		auto const to{part.radius2 != 0.0 ? hand / part.radius2 : 0.0};
-		if (from == 0.0 && to == 0.0)
-		{
-			along_main(part.length);
-			continue;
-		}
-		// the turn it keeps off the main track, the curvature of the basic switch by the share of it made
-		auto const turn{0.5 * (from + to) * part.length};
-		auto const basic_at = [&](double const Made) {
-			if (from == to)
-				return from;
-			// the curvature of the basic transition where it has turned by Made: k^2 = from^2 + 2 Made (to - from) / length
-			auto const squared_k{from * from + 2.0 * Made * (to - from) / part.length};
-			return std::copysign(std::sqrt(std::max(0.0, squared_k)), to != 0.0 ? to : from);
-		};
-		auto made{0.0};
-		for (int guard = 0; guard < 10000 && std::abs(turn - made) > 1e-12 * std::abs(turn); ++guard)
-		{
-			auto const main0{Frame.curvature_at(station)};
-			auto const k0{bent(basic_at(made), main0)};
-			auto const rate0{k0 - main0 * std::cos(off)};
-			if (rate0 * turn <= 0.0)
-			{
-				result.errors.push_back(std::format("{}: bent into R {:.0f} m its diverging curve doesn't turn off the main track", Type.name, 1.0 / std::max(1e-12, std::abs(main0))));
-				return result;
-			}
-			// the step's turn by the rates at both its ends; the last one fitted to the turn left
-			auto const last{(turn - made) / rate0 <= kStep};
-			auto ds{last ? (turn - made) / rate0 : kStep};
-			double k1{k0};
-			double turned{0.0};
-			for (int i = 0; i < 8; ++i)
-			{
-				auto const main1{Frame.curvature_at(station + ds * std::cos(off))};
-				auto const reached{std::clamp(made + rate0 * ds, std::min(0.0, turn), std::max(0.0, turn))};
-				k1 = bent(basic_at(reached), main1);
-				auto const rate1{k1 - main1 * std::cos(off)};
-				turned = 0.5 * (rate0 + rate1) * ds;
-				if ((false == last && std::abs(made + turned) <= std::abs(turn)) || std::abs(turned) < 1e-15)
-					break;
-				ds *= (turn - made) / turned;
-			}
-			step(k0, k1, ds);
-			station += ds * std::cos(off);
-			off += turned;
-			made = last ? turn : made + turned;
+			auto const next{m_station + ds * std::cos(m_off)};
+			step(m_frame.curvature_at(m_station), m_frame.curvature_at(next), ds);
+			m_station = next;
 		}
 	}
-	if (build.chainage() <= 0.0)
+
+	// the curve bent with the main track; false where it doesn't turn off it
+	bool lay_curve(basic_curve const &Basic)
 	{
-		result.errors.push_back(std::format("{}: no diverging track", Type.name));
+		auto const turn{Basic.turn()};
+		auto made{0.0}; // of the turn so far
+		for (int guard = 0; guard < 10000; ++guard)
+		{
+			if (std::abs(turn - made) <= 1e-12 * std::abs(turn))
+				break;
+			auto const main{m_frame.curvature_at(m_station)};
+			auto const start{bent(Basic.curvature_at(made), main)};
+			auto const rate{start - main * std::cos(m_off)};
+			if (rate * turn <= 0.0)
+				return false;
+			auto const last{(turn - made) / rate <= kStep};
+			auto const next{fitted_step(Basic, made, rate)};
+			step(start, next.curvature, next.length);
+			m_station += next.length * std::cos(m_off);
+			m_off += next.turned;
+			made = last ? turn : made + next.turned;
+		}
+		return true;
+	}
+
+	// the step on from where the curve has turned by Made at the Rate: its turn by the rates at both its ends; the last one fitted to the
+	// turn left
+	curve_step fitted_step(basic_curve const &Basic, double const Made, double const Rate) const
+	{
+		auto const turn{Basic.turn()};
+		auto const left{turn - Made};
+		auto const last{left / Rate <= kStep};
+		curve_step result{last ? left / Rate : kStep, 0.0, 0.0};
+		for (int i = 0; i < 8; ++i)
+		{
+			auto const main{m_frame.curvature_at(m_station + result.length * std::cos(m_off))};
+			auto const reached{std::clamp(Made + Rate * result.length, std::min(0.0, turn), std::max(0.0, turn))};
+			result.curvature = bent(Basic.curvature_at(reached), main);
+			auto const rate{result.curvature - main * std::cos(m_off)};
+			result.turned = 0.5 * (Rate + rate) * result.length;
+			if ((false == last && std::abs(Made + result.turned) <= std::abs(turn)) || std::abs(result.turned) < 1e-15)
+				break;
+			result.length *= left / result.turned;
+		}
 		return result;
 	}
-	return build.finish(Frame);
+
+	turnout_frame const &m_frame;
+	turnout_type const &m_type;
+	int m_hand;
+	double m_squared; // of the tangent of the basic switch
+	track_builder m_build;
+	double m_station{0.0}; // along the main track from the start of the turnout
+	double m_off{0.0}; // the heading of the diverging track off the main one's at the station
+};
+
+// a curve of the diverging track of the basic switch, its main track bent to Main: a transition with its curvatures at its ends by table
+// 11.8, an arc of the radius of the switch by the table itself, another by its formula with the tangent of the basic switch; as long as keeps
+// its turn off the main track, the angle of the frog. None where it doesn't turn off it
+std::optional<element> bent_part(switch_design::part const &Part, turnout_type const &Type, double const Main, int const Hand)
+{
+	auto const from{curvature_of(Part.radius1, Hand)};
+	auto const to{curvature_of(Part.radius2, Hand)};
+	auto const arc{from == to};
+	auto start{from};
+	auto end{to};
+	auto length{Part.length};
+	if (Main != 0.0)
+	{
+		auto const squared{tangent_squared(Type)};
+		auto const of_switch{arc && std::abs(std::abs(Part.radius1) - Type.radius) < 0.5};
+		start = of_switch ? curvature_of(switch_curve::bent_radius(bending_of(Main, Hand), Type.radius, Type.ratio), Hand) : bent_curvature(from, Main, squared);
+		end = arc ? start : bent_curvature(to, Main, squared);
+		auto const relative{0.5 * (start + end) - Main};
+		auto const turn{0.5 * (from + to) * Part.length};
+		if (std::abs(relative) < 1e-12 || relative * turn <= 0.0)
+			return std::nullopt;
+		length = turn / relative;
+	}
+	return arc ? arc_or_straight(start, length) : make_spiral(element_kind::clothoid, {}, {1.0, 0.0}, start, end, length);
 }
 
 // why the curvature of the track changes its sign along it, empty where it doesn't: turning to the hand and the other way
@@ -539,6 +636,63 @@ bool runs_between(line const &Line, node_id const From, node_id const To, int co
 	return Direction > 0 ? Line.start == From && Line.end == To : Line.start == To && Line.end == From;
 }
 
+// a track of the turnout between two of its legs
+struct leg_track
+{
+	line_id line;
+	node_id from;
+	node_id to;
+	int direction; // 1: from its start to its end, else as the turnout runs along its line
+};
+
+// the tracks the turnout has by its kind
+std::vector<leg_track> tracks_by_kind(turnout const &Turnout, turnout_type const &Type)
+{
+	using enum turnout_kind;
+	auto const direction{Turnout.direction};
+	leg_track const main{Turnout.main, Turnout.start, Turnout.main_end, direction};
+	leg_track const crossing_track{Turnout.crossing, Turnout.cross_start, Turnout.cross_end, 1};
+	switch (Type.kind)
+	{
+	case symmetric: return {{Turnout.main, Turnout.start, Turnout.main_end, 1}, {Turnout.diverging, Turnout.start, Turnout.diverging_end, 1}};
+	case twofold:
+		return {{Turnout.main, Turnout.start, Turnout.second, direction},
+		        {Turnout.main2, Turnout.second, Turnout.main_end, direction},
+		        {Turnout.diverging, Turnout.start, Turnout.diverging_end, 1},
+		        {Turnout.diverging2, Turnout.second, Turnout.diverging2_end, 1}};
+	case slip:
+	{
+		std::vector result{main, crossing_track, leg_track{Turnout.diverging, Turnout.start, Turnout.cross_end, 1}};
+		if (Type.slip_curves >= 2)
+			result.emplace_back(Turnout.diverging2, Turnout.cross_start, Turnout.main_end, 1);
+		return result;
+	}
+	case crossing: return {main, crossing_track};
+	case ordinary:
+	default: return {main, {Turnout.diverging, Turnout.start, Turnout.diverging_end, 1}};
+	}
+}
+
+// the track is there, the turnout's, between its legs; false where there's none
+bool check_track(network const &Network, turnout const &Turnout, leg_track const &Track, std::vector<std::string> &Reasons)
+{
+	auto const name{turnout_name(Turnout)};
+	for (auto const leg : {Track.from, Track.to})
+		if (Network.find(leg) == nullptr)
+			Reasons.push_back(std::format("{}: no node {} at a leg", name, number(leg)));
+	auto const *found{Network.find(Track.line)};
+	if (found == nullptr)
+	{
+		Reasons.push_back(std::format("{}: a track of it is missing", name));
+		return false;
+	}
+	if (found->turnout != Turnout.id)
+		Reasons.push_back(std::format("{}: a track of it is another's", name));
+	if (false == runs_between(*found, Track.from, Track.to, Track.direction))
+		Reasons.push_back(std::format("{}: line {} doesn't run between the legs of its track", name, number(Track.line)));
+	return true;
+}
+
 // the legs and the tracks of the turnout as its kind has them: each there and the turnout's, between its legs, laid; the main tracks as long
 // as the type has them, straight where it isn't bent. False where they aren't whole, for the rules not to be looked at
 bool check_layout(network const &Network, turnout const &Turnout, turnout_type const &Type, std::vector<std::string> &Reasons)
@@ -546,51 +700,9 @@ bool check_layout(network const &Network, turnout const &Turnout, turnout_type c
 	auto const name{turnout_name(Turnout)};
 	auto const count{Reasons.size()};
 	auto const kind{Type.kind};
-	struct between
-	{
-		line_id line;
-		node_id from;
-		node_id to;
-		int direction; // 1: from its start to its end, else as the turnout runs along its line
-	};
-	std::vector<between> tracks;
-	auto const direction{Turnout.direction};
-	switch (kind)
-	{
-	case turnout_kind::symmetric:
-		tracks = {{Turnout.main, Turnout.start, Turnout.main_end, 1}, {Turnout.diverging, Turnout.start, Turnout.diverging_end, 1}};
-		break;
-	case turnout_kind::twofold:
-		tracks = {{Turnout.main, Turnout.start, Turnout.second, direction},
-		          {Turnout.main2, Turnout.second, Turnout.main_end, direction},
-		          {Turnout.diverging, Turnout.start, Turnout.diverging_end, 1},
-		          {Turnout.diverging2, Turnout.second, Turnout.diverging2_end, 1}};
-		break;
-	case turnout_kind::slip:
-		tracks = {{Turnout.main, Turnout.start, Turnout.main_end, direction}, {Turnout.crossing, Turnout.cross_start, Turnout.cross_end, 1}, {Turnout.diverging, Turnout.start, Turnout.cross_end, 1}};
-		if (Type.slip_curves >= 2)
-			tracks.push_back({Turnout.diverging2, Turnout.cross_start, Turnout.main_end, 1});
-		break;
-	case turnout_kind::crossing: tracks = {{Turnout.main, Turnout.start, Turnout.main_end, direction}, {Turnout.crossing, Turnout.cross_start, Turnout.cross_end, 1}}; break;
-	case turnout_kind::ordinary:
-	default: tracks = {{Turnout.main, Turnout.start, Turnout.main_end, direction}, {Turnout.diverging, Turnout.start, Turnout.diverging_end, 1}}; break;
-	}
-	for (auto const &track : tracks)
-	{
-		for (auto const leg : {track.from, track.to})
-			if (Network.find(leg) == nullptr)
-				Reasons.push_back(std::format("{}: no node {} at a leg", name, number(leg)));
-		auto const *found{Network.find(track.line)};
-		if (found == nullptr)
-		{
-			Reasons.push_back(std::format("{}: a track of it is missing", name));
-			return false;
-		}
-		if (found->turnout != Turnout.id)
-			Reasons.push_back(std::format("{}: a track of it is another's", name));
-		if (false == runs_between(*found, track.from, track.to, track.direction))
-			Reasons.push_back(std::format("{}: line {} doesn't run between the legs of its track", name, number(track.line)));
-	}
+	auto const tracks{tracks_by_kind(Turnout, Type)};
+	if (false == std::ranges::all_of(tracks, [&Network, &Turnout, &Reasons](leg_track const &Track) { return check_track(Network, Turnout, Track, Reasons); }))
+		return false;
 	// the tracks of no other kind
 	if (tracks_of(Turnout).size() != tracks.size())
 		Reasons.push_back(std::format("{}: tracks of another kind of turnout", name));
@@ -598,9 +710,8 @@ bool check_layout(network const &Network, turnout const &Turnout, turnout_type c
 		Reasons.push_back(std::format("{}: no hand", name));
 	if (Reasons.size() > count)
 		return false;
-	for (auto const &track : tracks)
-		if (false == Network.find(track.line)->solved.valid())
-			return false;
+	if (false == std::ranges::all_of(tracks, [&Network](leg_track const &Track) { return Network.find(Track.line)->solved.valid(); }))
+		return false;
 	auto const *main{Network.find(Turnout.main)};
 	// the main tracks as long as the type has them
 	auto const length_of = [&](line_id const Id, double const Length) {
@@ -626,6 +737,77 @@ bool check_layout(network const &Network, turnout const &Turnout, turnout_type c
 	if (auto const bent{bent_refusal(Network, Turnout, Type)}; false == bent.empty())
 		Reasons.push_back(std::format("{}: {}", name, bent));
 	return Reasons.size() == count;
+}
+
+// the line on past its end or up to it, as far as the rules look off a turnout
+void sample_beside(line const &Line, line_end const End, bool const Toward, std::vector<switch_curve::track_point> &Into)
+{
+	auto const length{Line.solved.length};
+	auto const at{End == line_end::start ? 0.0 : length};
+	auto const off{End == line_end::start ? std::min(length, kReach) : std::max(0.0, length - kReach)};
+	sample(Line.solved, Toward ? off : at, Toward ? at : off, Into);
+}
+
+// the line the turnout starts from, run toward its start
+void sample_before(network const &Network, turnout const &Turnout, end_ref const *Held, std::vector<switch_curve::track_point> &Into)
+{
+	auto const &ends{Network.find(Turnout.start)->ends};
+	auto const found{std::ranges::find_if(ends, [Held](end_ref const &End) { return End.side() != Held->side(); })};
+	if (found == ends.end())
+		return;
+	if (auto const *before{Network.find(found->line)}; before != nullptr && before->solved.valid())
+		sample_beside(*before, found->end, true, Into);
+}
+
+// the line going on from the end of the main track of the turnout
+void sample_after(network const &Network, turnout const &Turnout, std::vector<switch_curve::track_point> &Into)
+{
+	auto const *at{Network.find(Turnout.main_end)};
+	if (at == nullptr)
+		return;
+	auto const found{std::ranges::find_if(at->ends, [&Network, &Turnout](end_ref const &End) {
+		auto const *owner{owner_of(Network, End.line)};
+		return owner == nullptr || owner->id != Turnout.id;
+	})};
+	if (found == at->ends.end())
+		return;
+	if (auto const *after{Network.find(found->line)}; after != nullptr && after->solved.valid())
+		sample_beside(*after, found->end, false, Into);
+}
+
+// the rules of switch_curve for the tracks of the turnout from its start and the line around it: the line it starts from, its main track, the
+// line going on from its end
+switch_curve::switch_report report_of(network const &Network, turnout const &Turnout, turnout_type const &Type, bool const Forward)
+{
+	auto const *main{Network.find(Turnout.main)};
+	// the track which leaves the main one: the diverging track, the main one itself of a crossing, whose tracks only cross
+	auto const *diverging{Network.find(Turnout.diverging != line_id::none ? Turnout.diverging : Turnout.main)};
+	auto const sample_main = [Forward](line const &Track, std::vector<switch_curve::track_point> &Into) {
+		sample(Track.solved, Forward ? 0.0 : Track.solved.length, Forward ? Track.solved.length : 0.0, Into);
+	};
+	std::vector<switch_curve::track_point> along;
+	sample_main(*main, along);
+	std::vector<switch_curve::track_point> branch;
+	sample(diverging->solved, 0.0, diverging->solved.length, branch);
+	std::vector<switch_curve::track_point> around;
+	sample_before(Network, Turnout, end_at(Network, *main, Turnout.start), around);
+	auto const from{around.empty() ? 0.0 : around.back().station};
+	// along its main track, and the one of the second switch of a double switch
+	for (auto const id : {Turnout.main, Turnout.main2})
+		if (auto const *part{Network.find(id)})
+			sample_main(*part, around);
+	auto const to{around.back().station};
+	if (Type.kind != turnout_kind::symmetric)
+		sample_after(Network, Turnout, around);
+	// the ratio left out: the rule of the steep switches is the model's own, which knows a main track from a side one
+	auto report{switch_curve::check(along, branch, around, from, to, Type.radius, 0.0)};
+	// the curvature of the diverging tracks of one sign all along them, from their elements rather than from the headings sampled
+	// (9.7 pkt 12, 11.4 pkt 6)
+	std::erase_if(report.refusals, [](std::string_view const Refusal) { return Refusal.find("(KZW II)") != std::string_view::npos; });
+	for (auto const id : {Turnout.diverging, Turnout.diverging2})
+		if (auto const sign_change{sign_change_of(Network, id, Turnout.hand)}; false == sign_change.empty())
+			report.refusals.push_back(sign_change);
+	return report;
 }
 
 } // namespace
@@ -667,25 +849,27 @@ std::vector<std::string> turnout_types()
 
 turnout_kind kind_of(turnout const &Turnout)
 {
+	using enum turnout_kind;
 	if (Turnout.crossing != line_id::none)
-		return Turnout.diverging != line_id::none ? turnout_kind::slip : turnout_kind::crossing;
+		return Turnout.diverging != line_id::none ? slip : crossing;
 	if (Turnout.second != node_id::none)
-		return turnout_kind::twofold;
+		return twofold;
 	auto const &entries{switch_design::catalogue_entries()};
 	auto const found{std::ranges::find_if(entries, [&](switch_design::design const &Each) { return Each.name == Turnout.type; })};
-	return found != entries.end() ? kind_of_type(found->type) : turnout_kind::ordinary;
+	return found != entries.end() ? kind_of_type(found->type) : ordinary;
 }
 
 std::string bent_refusal(network const &Network, turnout const &Turnout, turnout_type const &Type)
 {
+	using enum turnout_kind;
 	if (Type.bendable())
 		return {};
 	// a slip and a crossing lie in one plane, their tracks crossing at one height
-	if (Type.kind == turnout_kind::slip || Type.kind == turnout_kind::crossing)
+	if (Type.kind == slip || Type.kind == crossing)
 		if (auto const *main{Network.find(Turnout.main)}; main != nullptr && main->solved.profile.size() > 2)
 			return "the grade line breaks under it, where no slip nor crossing is laid";
 	auto bent{false};
-	if (Type.kind == turnout_kind::symmetric)
+	if (Type.kind == symmetric)
 		bent = std::abs(frame_of(Network, Turnout).curvature) >= kStraight;
 	else
 		for (auto const id : {Turnout.main, Turnout.main2})
@@ -694,9 +878,9 @@ std::string bent_refusal(network const &Network, turnout const &Turnout, turnout
 	if (false == bent)
 		return {};
 	char const *what{"slip nor crossing"};
-	if (Type.kind == turnout_kind::twofold)
+	if (Type.kind == twofold)
 		what = "double switch";
-	else if (Type.kind == turnout_kind::symmetric)
+	else if (Type.kind == symmetric)
 		what = "symmetric switch";
 	return std::format("it lies in a curve, where no {} is laid (ST-T1-A6 11.4 pkt 4; table 11.8 bends the ordinary switches only)", what);
 }
@@ -730,7 +914,7 @@ solved_line lay_diverging(turnout_frame const &Frame, turnout_type const &Type, 
 {
 	// a main track whose curvature changes under the turnout: each part bent by its curvature where it runs (table 11.8 taken exactly)
 	if (Frame.varying)
-		return lay_on_transition(Frame, Type, Hand);
+		return track_on_transition{Frame, Type, Hand}.lay();
 	solved_line result;
 	// the main track not laid: no place to lay the diverging one from, which would otherwise start at the origin and take its end
 	// node there
@@ -740,9 +924,6 @@ solved_line lay_diverging(turnout_frame const &Frame, turnout_type const &Type, 
 		return result;
 	}
 	auto const curvature{Frame.curvature};
-	auto const bending{bending_of(curvature, Hand)};
-	auto const hand{static_cast<double>(Hand)};
-	auto const squared{tangent_squared(Type)};
 	track_builder build{geometry::plan_of(Frame.position), Frame.heading};
 	// along the main track, bent with it: the lead and the straights through the frog
 	auto const along_main = [curvature](double const Length) {
@@ -754,60 +935,21 @@ solved_line lay_diverging(turnout_frame const &Frame, turnout_type const &Type, 
 		build.push(along_main(Type.lead));
 	// secant blades: the diverging track turns off the main one at their tips, the rest of the angle of the frog on its parts
 	if (Type.entry > 0.0)
-		build.turn(hand * Type.entry);
+		build.turn(Hand * Type.entry);
 	for (auto const &part : Type.parts)
 	{
-		auto const from{part.radius1 != 0.0 ? hand / part.radius1 : 0.0};
-		auto const to{part.radius2 != 0.0 ? hand / part.radius2 : 0.0};
-		if (from == 0.0 && to == 0.0)
+		if (curvature_of(part.radius1, Hand) == 0.0 && curvature_of(part.radius2, Hand) == 0.0)
 		{
 			build.push(along_main(part.length));
 			continue;
 		}
-		if (from != to)
+		auto const bent{bent_part(part, Type, curvature, Hand)};
+		if (false == bent.has_value())
 		{
-			// a transition of the diverging track: on a straight as it is; bent, its curvatures at its ends by table 11.8, as long as keeps
-			// its turn off the main track
-			if (curvature == 0.0)
-			{
-				build.push(make_spiral(element_kind::clothoid, {}, {1.0, 0.0}, from, to, part.length));
-				continue;
-			}
-			auto const start{bent_curvature(from, curvature, squared)};
-			auto const end{bent_curvature(to, curvature, squared)};
-			auto const relative{0.5 * (start + end) - curvature};
-			auto const turn{0.5 * (from + to) * part.length};
-			if (std::abs(relative) < 1e-12 || relative * turn <= 0.0)
-			{
-				result.errors.push_back(std::format("{}: bent into R {:.0f} m its diverging curve doesn't turn off the main track", Type.name, 1.0 / std::abs(curvature)));
-				return result;
-			}
-			build.push(make_spiral(element_kind::clothoid, {}, {1.0, 0.0}, start, end, turn / relative));
-			continue;
+			result.errors.push_back(no_turn_off(Type, curvature));
+			return result;
 		}
-		auto bent{from};
-		auto length{part.length};
-		if (curvature != 0.0)
-		{
-			// the curve of the basic switch bent by table 11.8, an arc of another radius by its formula with the tangent of the basic switch;
-			// as long as keeps the turn off the main track, the angle of the frog
-			if (std::abs(std::abs(part.radius1) - Type.radius) < 0.5)
-			{
-				auto const radius{switch_curve::bent_radius(bending, Type.radius, Type.ratio)};
-				bent = radius != 0.0 ? hand / radius : 0.0;
-			}
-			else
-				bent = bent_curvature(from, curvature, squared);
-			auto const relative{bent - curvature};
-			auto const turn{from * part.length};
-			if (std::abs(relative) < 1e-12 || relative * turn <= 0.0)
-			{
-				result.errors.push_back(std::format("{}: bent into R {:.0f} m its diverging curve doesn't turn off the main track", Type.name, 1.0 / std::abs(curvature)));
-				return result;
-			}
-			length = turn / relative;
-		}
-		build.push(std::abs(bent) < 1e-12 ? make_straight({}, {1.0, 0.0}, length) : make_arc({}, {1.0, 0.0}, bent, length));
+		build.push(*bent);
 	}
 	if (build.chainage() <= 0.0)
 	{
@@ -924,64 +1066,9 @@ void check_turnout(network const &Network, turnout const &Turnout, verdict &Resu
 	}
 	if (false == check_layout(Network, Turnout, *type, Result.reasons))
 		return;
-	auto const symmetric{type->kind == turnout_kind::symmetric};
 	auto const *main{Network.find(Turnout.main)};
-	// the track which leaves the main one: the diverging track, the main one itself of a crossing, whose tracks only cross
-	auto const *diverging{Network.find(Turnout.diverging != line_id::none ? Turnout.diverging : Turnout.main)};
-	auto const *main_held{end_at(Network, *main, Turnout.start)};
-
-	// the tracks from the start, and the line around it: the line it starts from, its main track, the line going on from its end
-	auto const frame{frame_of(Network, Turnout)};
-	auto const forward{symmetric || frame.along > 0};
-	std::vector<switch_curve::track_point> tracks[2];
-	sample(main->solved, forward ? 0.0 : main->solved.length, forward ? main->solved.length : 0.0, tracks[0]);
-	sample(diverging->solved, 0.0, diverging->solved.length, tracks[1]);
-	std::vector<switch_curve::track_point> around;
-	auto const *start{Network.find(Turnout.start)};
-	for (auto const &end : start->ends)
-	{
-		if (end.side() == main_held->side())
-			continue;
-		if (auto const *before{Network.find(end.line)}; before != nullptr && before->solved.valid())
-		{
-			auto const length{before->solved.length};
-			// run toward the start of the turnout
-			if (end.end == line_end::end)
-				sample(before->solved, std::max(0.0, length - kReach), length, around);
-			else
-				sample(before->solved, std::min(length, kReach), 0.0, around);
-		}
-		break;
-	}
-	auto const from{around.empty() ? 0.0 : around.back().station};
-	// along its main track, and the one of the second switch of a double switch
-	for (auto const id : {Turnout.main, Turnout.main2})
-		if (auto const *part{Network.find(id)})
-			sample(part->solved, forward ? 0.0 : part->solved.length, forward ? part->solved.length : 0.0, around);
-	auto const to{around.back().station};
-	if (auto const *at{Network.find(Turnout.main_end)}; at != nullptr && false == symmetric)
-		for (auto const &end : at->ends)
-		{
-			if (auto const *owner{owner_of(Network, end.line)}; owner != nullptr && owner->id == Turnout.id)
-				continue;
-			if (auto const *after{Network.find(end.line)}; after != nullptr && after->solved.valid())
-			{
-				auto const length{after->solved.length};
-				if (end.end == line_end::start)
-					sample(after->solved, 0.0, std::min(length, kReach), around);
-				else
-					sample(after->solved, length, std::max(0.0, length - kReach), around);
-			}
-			break;
-		}
-	// the ratio left out: the rule of the steep switches is the model's own, which knows a main track from a side one
-	auto report{switch_curve::check(tracks[0], tracks[1], around, from, to, type->radius, 0.0)};
-	// the curvature of the diverging tracks of one sign all along them, from their elements rather than from the headings sampled
-	// (9.7 pkt 12, 11.4 pkt 6)
-	std::erase_if(report.refusals, [](std::string const &Refusal) { return Refusal.find("(KZW II)") != std::string::npos; });
-	for (auto const id : {Turnout.diverging, Turnout.diverging2})
-		if (auto const sign_change{sign_change_of(Network, id, Turnout.hand)}; false == sign_change.empty())
-			report.refusals.push_back(sign_change);
+	auto const forward{type->kind == turnout_kind::symmetric || frame_of(Network, Turnout).along > 0};
+	auto const report{report_of(Network, Turnout, *type, forward)};
 	auto const told = [&](std::string const &Text, norms::tier const Level, std::vector<notice> &Into) {
 		notice found;
 		found.line = main->id;
@@ -997,8 +1084,7 @@ void check_turnout(network const &Network, turnout const &Turnout, verdict &Resu
 	for (auto const &warning : report.warnings)
 		told(warning, norms::tier::warn, Result.notices);
 	// 11.4 pkt 4: in the running and the main tracks no switch of 1:9.403 nor steeper than 1:9 is bent
-	auto const steep{type->ratio < 8.95 || std::abs(type->ratio - 9.403) < 0.05};
-	if (Turnout.bent() && steep && main->category.track == norms::track_kind::main)
+	if (auto const steep{type->ratio < 8.95 || std::abs(type->ratio - 9.403) < 0.05}; Turnout.bent() && steep && main->category.track == norms::track_kind::main)
 		told(std::format("bent into R {:.0f} m in a main track, where no switch of 1:9.403 nor steeper than 1:9 is bent (11.4 pkt 4)", std::abs(Turnout.main_radius)), norms::tier::block, Result.blocks);
 	// laid on a transition curve: with the consent of the manager of the line (11.4 pkt 5)
 	if (report.transition)
