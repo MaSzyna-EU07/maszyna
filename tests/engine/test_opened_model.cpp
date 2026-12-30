@@ -20,6 +20,7 @@
 
 std::string treegenx::resolve(std::string const &Name) { return Name; }
 float treegenx::sway_reach(TModel3d const &) { return 0.f; }
+void treegenx::range_levels(TModel3d &) { /* no trees in these tests */ }
 void TModel3d::pin_geometry() const { /* no geometry here */ }
 
 TEST_CASE("the model opened by its whole path is loaded")

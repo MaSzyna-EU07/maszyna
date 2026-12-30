@@ -404,6 +404,24 @@ std::string resolve(std::string const &Name)
 	return session().resolve(Name, make, failed);
 }
 
+void range_levels(TModel3d &Model)
+{
+	auto const range{Global.treegenxLodRange};
+	if (range >= 1.f)
+		return;
+	auto const ranged = [range](float const Square) {
+		auto const distance{std::sqrt(Square)};
+		auto const result{trees::ranged_distance(distance, range, trees::shaped_leaves_end)};
+		return result == distance ? Square : result * result;
+	};
+	// the levels lie side by side under the root (treeexport.cpp)
+	for (auto *submodel{Model.Root}; submodel != nullptr; submodel = submodel->Next)
+	{
+		submodel->fSquareMinDist = ranged(submodel->fSquareMinDist);
+		submodel->fSquareMaxDist = ranged(submodel->fSquareMaxDist);
+	}
+}
+
 float sway_reach(TModel3d const &Model)
 {
 	auto reach{0.f};

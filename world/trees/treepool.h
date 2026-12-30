@@ -33,7 +33,7 @@ namespace trees
 // the folder of the models of the pool among the models of the game, as the sceneries name them
 inline constexpr std::string_view pool_folder{"treegenx/"};
 // raised with every change to what the generator makes: the models made before are then made again, in a folder of their own
-inline constexpr int generator_version{16};
+inline constexpr int generator_version{17};
 
 struct pool_settings
 {
@@ -129,6 +129,15 @@ constexpr std::array<float, levels> variant_distances(int const Height)
 	result[0] *= scale;
 	result[1] *= scale;
 	return result;
+}
+// a distance a level of detail of a made model ends at, with the levels drawn Range (0..1, treegenx.lodrange) as far as the model was
+// written with: 1 as it was written. where the farthest level ends stays, so no tree goes sooner, and so does whatever ends within Near
+// (the leaves drawn near by in their outline)
+constexpr float ranged_distance(float const Distance, float const Range, float const Near)
+{
+	if ((Distance <= Near) || (Distance >= pool_distances.back()))
+		return Distance;
+	return std::max(Near, Distance * Range);
 }
 // the square of the distance the shadows of a tree pick its levels of detail by (treegenx.shadowlod): no nearer than the end of
 // its nearest level (NearestEnd, squared), so near by the shadow is cast by its second level, of far fewer and larger leaves, and

@@ -195,6 +195,7 @@ TModelsManager::GetModel(std::string const &Name, bool const Dynamic, bool const
         if( tree && ( model != nullptr ) ) {
             // the wind takes the crown beyond the bounds of the model: its instances are culled with as much to spare
             model->sway_reach( treegenx::sway_reach( *model ) );
+            treegenx::range_levels( *model );
         }
     }
     else {

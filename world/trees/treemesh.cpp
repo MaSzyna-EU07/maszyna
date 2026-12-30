@@ -288,14 +288,20 @@ class builder
 		return points;
 	}
 
-	void make_bark()
+	// the radius of the thinnest branch this level has the bark of, metres
+	float thinnestDrawn() const
 	{
-		auto &bark{part_of(part::bark, false)};
 		auto trunk{0.f};
 		for (auto const &branch : m_skeleton.chains)
 			if (branch.order == 0)
 				trunk = std::max(trunk, m_skeleton.nodes[branch.nodes.front()].radius);
-		auto const thinnest{std::max(m_detail.thinnest, m_detail.thinnest_share * trunk)};
+		return std::max(m_detail.thinnest, m_detail.thinnest_share * trunk);
+	}
+
+	void make_bark()
+	{
+		auto &bark{part_of(part::bark, false)};
+		auto const thinnest{thinnestDrawn()};
 		for (std::size_t index = 0; index < m_skeleton.chains.size(); ++index)
 		{
 			auto const &branch{m_skeleton.chains[index]};
@@ -566,11 +572,6 @@ class builder
 		return glm::vec2{static_cast<float>(cell % 2), static_cast<float>(cell / 2)} * 0.5f + glm::clamp(Uv, 0.02f, 0.98f) * 0.5f;
 	}
 
-	static glm::vec2 clump_uv(leaf const &Leaf, glm::vec2 const &Uv, bool const Atlas)
-	{
-		return Atlas ? atlas_uv(Leaf, Uv) : Uv;
-	}
-
 	// a leaf: a diamond of two triangles folded along its midrib, its sides where the outline of the species is widest. the texture
 	// gives it the rest; it's a few pixels wide anywhere but at arm's length
 	void leaf_blade(mesh_part &Part, leaf const &Leaf) const
@@ -626,23 +627,60 @@ class builder
 		triangle(into, left, right, last);
 	}
 
-	// a clump of foliage for the distance: a broad diamond about the place of the leaf, facing out of the crown, which the texture of
-	// the leaves covers as a mottle
-	// a bare crown from afar: its thin twigs, left out of the bark there, as clumps where the leaves would be, smaller and in the
-	// colour of the twigs, so the crown is a haze rather than a few sticks
+	// the area the twigs left out of the bark of this level, which the nearest one draws, take on the screen, square metres
+	float leftOutTwigs() const
+	{
+		auto const drawn{thinnestDrawn()};
+		auto const nearest{detail_of(0, 1.f, true).thinnest};
+		auto area{0.f};
+		for (auto const &branch : m_skeleton.chains)
+		{
+			if (auto const thickest{m_skeleton.nodes[branch.nodes.front()].radius}; branch.order == 0 || thickest >= drawn || thickest < nearest)
+				continue;
+			for (auto const index : branch.nodes)
+			{
+				auto const &point{m_skeleton.nodes[index]};
+				if (point.parent >= 0)
+					area += 2.f * point.radius * glm::distance(point.position, m_skeleton.nodes[point.parent].position);
+			}
+		}
+		return area;
+	}
+
+	// a bare crown from afar: its thin twigs, left out of the bark there, as fewer and longer ones where the leaves would be, two at each
+	// place, of the area of those they stand for: the sky shows through the crown as much as it does near by
 	void make_twig_haze()
 	{
-		auto leaves{place_leaves()};
+		auto const places{place_leaves()};
+		if (places.empty())
+			return;
+		constexpr float slender{16.f}; // how many times longer than wide a twig is
+		constexpr float seen{0.64f}; // the part of a flat piece turned any way about its length which shows
+		auto const area{leftOutTwigs() / (seen * 2.f * static_cast<float>(places.size()))};
+		auto const length{std::sqrt(2.f * area * slender)};
 		auto &part{part_of(part::twigs, true)};
 		part.lit_as_crown = true;
-		for (auto &placed : leaves)
+		for (auto const &placed : places)
 		{
-			placed.size *= 0.6f;
-			clump(part, placed, false);
+			twig(part, placed, placed.twig, length, length / slender);
+			twig(part, placed, unit(placed.twig * 0.7f + placed.along * 0.7f, placed.twig), length, length / slender);
 		}
 	}
 
-	void clump(mesh_part &Part, leaf const &Leaf, bool const Atlas = true) const
+	// a twig from afar: a triangle from the place of the leaf to its tip
+	void twig(mesh_part &into, leaf const &placed, glm::vec3 const &along, float const length, float const width) const
+	{
+		auto const side{turned(square_to(along), along, placed.phase * two_pi) * (width * 0.5f)};
+		auto const face{unit(glm::cross(side, along), placed.outward)};
+		auto const a{add(into, leaf_vertex(placed, placed.base - side, face, {0.f, 0.f}, unit(side, up)))};
+		auto const b{add(into, leaf_vertex(placed, placed.base + side, face, {1.f, 0.f}, unit(side, up)))};
+		auto const c{add(into, leaf_vertex(placed, placed.base + along * length, face, {0.5f, 1.f}, unit(side, up)))};
+		triangle(into, a, b, c);
+	}
+
+	// a clump of foliage for the distance: a broad diamond about the place of the leaf, facing out of the crown, which the texture of
+	// the leaves covers as a mottle
+	void clump(mesh_part &Part, leaf const &Leaf) const
 	{
 		auto const face{unit(Leaf.outward * 0.7f + up * 0.3f + Leaf.face * 0.3f, up)};
 		auto const along{unit(Leaf.along - face * glm::dot(Leaf.along, face), square_to(face))};
@@ -651,10 +689,10 @@ class builder
 		auto const half{Leaf.size * clump_half()};
 		auto const width{half * 0.8f};
 		// the texture of a whole leaf, slanted, so the midrib doesn't run along the clump
-		auto const a{add(Part, leaf_vertex(Leaf, Leaf.base - along * half, face, clump_uv(Leaf, {0.3f, 0.12f}, Atlas), side))};
-		auto const b{add(Part, leaf_vertex(Leaf, Leaf.base + side * width + face * (half * 0.15f), face, clump_uv(Leaf, {0.82f, 0.5f}, Atlas), side))};
-		auto const c{add(Part, leaf_vertex(Leaf, Leaf.base + along * half, face, clump_uv(Leaf, {0.7f, 0.88f}, Atlas), side))};
-		auto const d{add(Part, leaf_vertex(Leaf, Leaf.base - side * width + face * (half * 0.15f), face, clump_uv(Leaf, {0.18f, 0.5f}, Atlas), side))};
+		auto const a{add(Part, leaf_vertex(Leaf, Leaf.base - along * half, face, atlas_uv(Leaf, {0.3f, 0.12f}), side))};
+		auto const b{add(Part, leaf_vertex(Leaf, Leaf.base + side * width + face * (half * 0.15f), face, atlas_uv(Leaf, {0.82f, 0.5f}), side))};
+		auto const c{add(Part, leaf_vertex(Leaf, Leaf.base + along * half, face, atlas_uv(Leaf, {0.7f, 0.88f}), side))};
+		auto const d{add(Part, leaf_vertex(Leaf, Leaf.base - side * width + face * (half * 0.15f), face, atlas_uv(Leaf, {0.18f, 0.5f}), side))};
 		triangle(Part, a, b, c);
 		triangle(Part, a, c, d);
 	}

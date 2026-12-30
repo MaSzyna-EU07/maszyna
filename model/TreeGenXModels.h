@@ -50,6 +50,9 @@ bool is_tree(std::string_view Name);
 // instances are culled with are widened by, on the cpu and the gpu alike. read off the model as it was loaded
 float sway_reach(TModel3d const &Model);
 
+// the levels of detail of a tree just loaded drawn treegenx.lodrange as far as its model was written with (trees::ranged_distance())
+void range_levels(TModel3d &Model);
+
 // a scenery is about to be loaded: the variants met so far and the time of the year are forgotten
 void reset();
 // the scenery being loaded, empty once it's loaded: the first tree of it whose model has to be made has the models of all its trees
