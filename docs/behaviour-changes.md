@@ -1531,7 +1531,7 @@ existing data.
   green of the white ground where the surface of the drifts isn't drawn: everywhere with `gfx.snow surfaces` or without
   `gfx.skyvisibility`, under thin snow, and past the edge of the drifts (some 130 m from the camera, 65 m at the low level of
   `gfx.skyvisibility`), which showed on the crops and with the grass drawn farther than by default. The same goes for the
-  blades of the older sceneries (`gfx.grass.classic`, `gfx.grass.ground`), but not for the flat tufts of the scenery itself,
+  blades of the older sceneries (`gfx.grass.classic`), but not for the flat tufts of the scenery itself,
   which stand where the blades end. Notices: players on sceneries with
   grass in the snow, by shorter blades. Needs: nothing.
 - **The guys of the catenary poles stay in the ground** (#1365) when the temperature turns the cantilevers. Notices:
@@ -1771,10 +1771,13 @@ existing data.
   spring (it comes in over October and November and goes in the last third of March) four blades in five are brown or, where they dried out
   less, a muddy green, and every fifth is a lush green; before, all of them turned the dry colour of their kind. Dry
   grass has no green of its own. The less a kind follows the seasons, the weaker it is. The ground beyond the blades (`gfx.grass.far`) has the
-  colour of both. The grass of the terrain, the tufts of `gfx.grass.classic` near the camera and the blades on the ground of the
-  older sceneries (`gfx.grass.ground`, which has none while the winter textures are shown) have it. The crops, the young winter
+  colour of both. The grass of the terrain and the tufts of `gfx.grass.classic` near the camera have it. The crops, the young winter
   cereals among them, and the kinds which follow the seasons by less than half don't. Notices: players.
   Needs: nothing; `gfx.grass.winter no` brings the old colours back.
+- **The game no longer grows grass on the ground of the older sceneries by itself.** `gfx.grass.ground` put blades on every nearly
+  level surface whose material had grass in its name, where the author of the scenery had put none. Notices: whoever had it on;
+  the ground looks as its author made it. Needs: nothing; the key is read past, with a line in the log. An author who wants the
+  grass paints it in the editor (F4 Terrain, Grass).
 
 ## Editor
 

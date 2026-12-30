@@ -109,7 +109,7 @@ bool GrassKindIsCrop(gfx::grass_kind const &Kind)
 
 float GrassKindDormancy(gfx::grass_kind const &Kind, float const Dormant)
 {
-	return (Kind.wintergreen || GrassKindIsCrop(Kind) || Kind.seasonal < follows_winter) ? 0.f : Dormant * Kind.seasonal;
+	return (GrassKindIsCrop(Kind) || Kind.seasonal < follows_winter) ? 0.f : Dormant * Kind.seasonal;
 }
 
 bool GrassKindDrawn(gfx::grass_kind const &Kind, float const Crops)

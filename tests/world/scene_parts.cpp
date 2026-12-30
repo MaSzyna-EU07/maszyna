@@ -11,7 +11,6 @@
 #include "rendering/common/fieldinsects.h"
 #include "rendering/geometrystreamer.h"
 #include "rendering/renderer.h"
-#include "scene/grassground.h"
 #include "simulation/simulation.h"
 #include "utilities/Timer.h"
 #include "widgets/map_objects.h"
@@ -23,18 +22,11 @@
 
 // the engine's extern globals, declared in the headers; they can't be const
 map::objects map::Objects; // NOSONAR(cpp:S5421)
-scene::ClassicGrassGround &scene::GrassGround()
-{
-	static scene::ClassicGrassGround instance;
-	return instance;
-}
 event_manager simulation::Events; // NOSONAR(cpp:S5421)
 bool simulation::is_ready{false}; // NOSONAR(cpp:S5421)
 
 int gfx::ModelKind(std::string_view const) { return -1; }
 double Timer::GetDeltaTime() { return 0.0; }
-void scene::ClassicGrassGround::Clear() { /* there's no grass */ } // NOSONAR(cpp:S5817) signature from scene/grassground.h
-void scene::ClassicGrassGround::Publish(glm::dvec3 const &, double, std::vector<gfx::grass_kind> &, std::vector<gfx::grass_chunk> &) { /* there's no grass */ } // NOSONAR(cpp:S5817) signature from scene/grassground.h
 gfx::far_grass_paint gfx::FarGrassPaint(int const, std::uint8_t const *, std::array<int, 4> const &, std::vector<grass_kind> const &) { return {}; }
 
 // the tracks, which aren't drawn ------------------------------------------------------------------------------------------

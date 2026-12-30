@@ -31,7 +31,6 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/heightlayer.h"
 #include "scene/sharedcache.h"
 #include "scene/grassclumps.h"
-#include "scene/grassground.h"
 #include "scene/ownednodes.h"
 #include "world/TrackRails.h"
 #include "rendering/renderer.h"
@@ -2489,7 +2488,6 @@ basic_region::basic_region() = default;
 basic_region::~basic_region() {
 
     GrassClumps().Clear();
-    GrassGround().Clear();
 
     m_sections.clear();
     // no section waits on a damaged file any more, and the next start writes it anew

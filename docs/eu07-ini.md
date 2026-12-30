@@ -612,7 +612,6 @@ empty value. A **level** is `no`, `low`, `medium` or `high`, or a number 0 to 3;
 | `gfx.grass.density` | 0–4 | 1 | yes | How dense |
 | `gfx.grass.crops` | 0–4 | 1 | – | Multiplier of the range of the crops; 0: none |
 | `gfx.grass.classic` | yes/no | no | yes | Clumps of the older sceneries drawn as blades |
-| `gfx.grass.ground` | yes/no | no | yes | Blades on the ground of the older sceneries |
 | `gfx.grass.far` | yes/no | no | yes | The ground beyond has the colour of the grass |
 | `gfx.grass.light` | yes/no | no | yes | Blades are lit as blades |
 | `gfx.grass.shade` | yes/no | yes | – | Blades are darker lower down |
