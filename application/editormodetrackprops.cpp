@@ -1157,7 +1157,7 @@ bool editor_mode::select_route_between(std::vector<TTrack *> const &Tracks)
 	return true;
 }
 
-std::size_t editor_mode::tracks_apply(std::vector<TTrack *> const &Tracks, std::function<bool(TTrack &)> const &Change, bool const Rebuild, char const *What)
+std::size_t editor_mode::tracks_apply(std::vector<TTrack *> const &Tracks, function_ref<bool(TTrack &)> const Change, bool const Rebuild, char const *What)
 {
 	std::vector<std::pair<TTrack *, editor_track::state>> states;
 	std::vector<TTrack *> changed;

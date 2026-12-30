@@ -1457,6 +1457,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_gizmo_options();
 	// how the top view draws the tracks: as a combo with the colour of the rails, or as items of a menu
 	void render_top_tracks_choice(bool const Combo);
+	// the items of the menu for the colours the tracks are drawn in
+	void render_track_colour_choice();
 	// the tools of the field of work in the toolbar under the menu
 	void render_toolbar();
 	// an edit mode of the node bank as the field of work, from the toolbar or its key (1-5)
@@ -1607,7 +1609,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void track_gizmo_take_points(TTrack const &Track);
 	void track_gizmo_take_partners(TTrack &Track);
 	void track_gizmo_take_switch_joints(TTrack const &Track, bool const Controlmode);
-	track_gizmo_drag::switch_joint track_gizmo_link(TTrack const &Track, editor_track::point_ref const &Own, std::pair<TTrack *, editor_track::point_ref> const &Connection, std::function<bool(TTrack const *)> const &Movable);
+	track_gizmo_drag::switch_joint track_gizmo_link(TTrack const &Track, editor_track::point_ref const &Own, std::pair<TTrack *, editor_track::point_ref> const &Connection, function_ref<bool(TTrack const *)> Movable);
 	void track_gizmo_take_switches(TTrack const &Track);
 	// the other switch of a double switch and the track between them go with the moved or turned switch as a whole
 	void track_gizmo_take_double(TTrack const &Track);
@@ -2899,7 +2901,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	static bool plan_facing_crossover(editor_track::switch_template const &shape, glm::dvec3 const &frog, glm::dvec2 const &tangent, glm::dvec3 const &origin, crossover_plan &Plan);
 	bool plan_angled_crossover(editor_track::switch_template const &shape, segment_data const &main, glm::dvec2 const &axis, glm::dvec3 const &frog, glm::dvec3 const &ground, crossover_plan &Plan) const;
 	bool start_curved_placement(TTrack *track, glm::dvec3 const &ground);
-	void twofold_placed(std::vector<TTrack *> const &Created, TTrack const &First);
+	void twofold_placed(std::span<TTrack *const> Created, TTrack const &First);
 	struct straights_drawing;
 	void reshape_design(double const Radius);
 	bool start_straight_drag(editor_track::straight const &line);
@@ -3320,7 +3322,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// line marked by its first and its last track. returns: false when no route joins them, told in the status
 	bool select_route_between(std::vector<TTrack *> const &Tracks);
 	// changes each track which can be changed, in one step of the undo; false from Change: the track stays as it was
-	std::size_t tracks_apply(std::vector<TTrack *> const &Tracks, std::function<bool(TTrack &)> const &Change, bool const Rebuild, char const *What);
+	std::size_t tracks_apply(std::vector<TTrack *> const &Tracks, function_ref<bool(TTrack &)> Change, bool const Rebuild, char const *What);
 	// the model of the timbers, with the fastenings where it has them, set on all the switches and crossings of the scenery, in one
 	// step of the undo; empty: the one of eu07.ini. returns: the tracks changed
 	std::size_t set_switch_timbers(std::string const &Model);
@@ -3478,7 +3480,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::optional<drives_standing> m_drives_standing; // emptied when an include changes
 	std::string missing_drive_variant(int const Family, bool const Rightswitch, bool const Driveright) const;
 	bool replace_switch_drive(TTrack const &Switch, int Family, bool Flip);
-	void apply_switch_drive_choice(TTrack &Switch);
+	void apply_switch_drive_choice(TTrack const &Switch);
 	void switch_drive_captured(TTrack const &Track);
 	void switch_drives_committed(std::span<TTrack *const> const Tracks);
 	// the drives of the switches deleted go with them, in the step of the undo history the deletion made last
@@ -4157,7 +4159,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_turnout_flip(turnout_view const &view);
 	void render_bent_turnout_slide(TTrack *track);
 	void render_turnout_slide(turnout_view const &view);
-	void render_drive_items(TTrack &Switch, int const family);
+	void render_drive_items(TTrack const &Switch, int const family);
 	void sync_track_name(TTrack const &Track, std::string const &current);
 	void apply_track_name(TTrack &Track);
 	void render_rename_button(TTrack &Track, std::string const &current, std::string const &typed);

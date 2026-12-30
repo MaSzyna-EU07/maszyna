@@ -758,18 +758,23 @@ std::size_t editor_mode::nmt_join_ends()
 namespace
 {
 
-// the ends of the paths of the track put to the turntables they run up to
+// an end of a path of the track put to the turntables it runs up to
+template <typename Turntable_>
+void add_rim_end(TTrack &Track, int const Path, bool const Atend, std::vector<Turntable_> &Turntables)
+{
+	auto const end{end_of(Track, Path, Atend)};
+	for (auto &table : Turntables)
+		if (on_rim(end, table.centre, table.rim))
+			table.ends.emplace_back(&Track, Path, Atend);
+}
+
+// the same of both ends of all its paths
 template <typename Turntable_>
 void add_rim_ends(TTrack &Track, std::vector<Turntable_> &Turntables)
 {
 	for (int path = 0; path < static_cast<int>(Track.m_paths.size()); ++path)
 		for (auto const atend : {false, true})
-		{
-			auto const end{end_of(Track, path, atend)};
-			for (auto &table : Turntables)
-				if (on_rim(end, table.centre, table.rim))
-					table.ends.emplace_back(&Track, path, atend);
-		}
+			add_rim_end(Track, path, atend, Turntables);
 }
 
 } // namespace
@@ -804,7 +809,6 @@ std::vector<editor_mode::nmt_state::turntable> editor_mode::nmt_turntables() con
 // the heights of the tracks running up to the turntable: of the ones fitted already and of the model beside its rim
 void editor_mode::nmt_rim_heights(nmt_state::turntable const &table, std::vector<double> &fitted, std::vector<double> &model)
 {
-	auto const &state{m_nmt_state};
 	for (auto const &[track, path, atend] : table.ends)
 	{
 		auto const end{end_of(*track, path, atend)};
@@ -1755,7 +1759,7 @@ void editor_mode::nmt_line_fit::apply()
 		}
 		else
 			bridges.push_back(stretch);
-	std::erase_if(bridges, [&](profile::departure const &Bridge) { return Bridge.to - Bridge.from < kCulvert; });
+	std::erase_if(bridges, [](profile::departure const &Bridge) { return Bridge.to - Bridge.from < kCulvert; });
 	profile.fitting = true;
 	mode.profile_apply(false, bridges, Laid ? kFewest : 0.0);
 	profile.fitting = false;
@@ -3349,8 +3353,7 @@ void editor_mode::nmt_share_grades()
 // the model offset by how far the tracks lie from it, lift; kept: the same of the tracks fitted already
 void editor_mode::nmt_auto_offset(double const lift, std::vector<double> &kept)
 {
-	auto &state{m_nmt_state};
-	if (state.unfitted && false == kept.empty())
+	if (m_nmt_state.unfitted && false == kept.empty())
 	{
 		// the tracks fitted already stay where they are, and the model keeps the offset they were fitted to, told by them
 		std::ranges::nth_element(kept, kept.begin() + kept.size() / 2);
@@ -3490,7 +3493,7 @@ bool editor_mode::nmt_auto_line()
 		WriteLog("Editor: NMT - " + terrainModel->Error(), logtype::generic);
 		return false;
 	}
-	std::erase_if(state.left, [&](TTrack const *Track) { return done.contains(Track); });
+	std::erase_if(state.left, [&done](TTrack const *Track) { return done.contains(Track); });
 	return true;
 }
 

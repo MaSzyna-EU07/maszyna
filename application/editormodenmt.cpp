@@ -598,8 +598,8 @@ std::optional<double> TerrainModelTool::terrainOffset(std::vector<glm::dvec2> co
 	Foreign = false;
 	std::vector<double> differences;
 	for (auto const &point : Points)
-		if (double terrain, model; streamer.height_at(point.x, point.y, terrain) && nmt.height(point.x, point.y, model))
-			differences.push_back(terrain - model);
+		if (double ground, model; streamer.height_at(point.x, point.y, ground) && nmt.height(point.x, point.y, model))
+			differences.push_back(ground - model);
 	if (differences.size() < 5)
 		return std::nullopt;
 	std::ranges::nth_element(differences, differences.begin() + differences.size() / 2);
@@ -916,10 +916,10 @@ TerrainModelTool::ChunkResult TerrainModelTool::addChunk(heightmap::chunk_key co
 bool TerrainModelTool::flatChunk(heightmap::chunk_key const &Key) const
 {
 	auto const middle{heightmap::chunk_corner(Key) + glm::dvec2{0.5 * heightmap::chunk_size}};
-	auto const *terrain{streamer.terrain_at(middle.x, middle.y)};
-	if (terrain == nullptr || terrain->key() != Key)
+	auto const *chunk{streamer.terrain_at(middle.x, middle.y)};
+	if (chunk == nullptr || chunk->key() != Key)
 		return false;
-	auto const &data{terrain->data()};
+	auto const &data{chunk->data()};
 	auto const &ground{data.base.empty() ? data.heights : data.base};
 	if (ground.empty())
 		return false;
