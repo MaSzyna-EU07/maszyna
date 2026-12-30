@@ -85,11 +85,11 @@ class word_reader
 	std::string mBuffer; // content of the open file or the provided text, loaded on creation.
 	bool mEofBit { false }; // input state, maintained the way a stream would do it
 	bool mFailBit { false };
-	enum charclass : unsigned char {
-		char_break = 1, // separates tokens
-		char_special = 2 // can't be simply added to the token: line end, quote, or potential end of a comment mark
-	};
-	std::array<unsigned char, 256> mCharClasses {}; // lookup built for the most recently used set of token separators
+	// the classes of the characters: what separates tokens,
+	static constexpr std::byte char_break{1};
+	// and what can't be simply added to the token: line end, quote, or potential end of a comment mark
+	static constexpr std::byte char_special{2};
+	std::array<std::byte, 256> mCharClasses {}; // lookup built for the most recently used set of token separators
 	std::string mCharClassesBreak; // set of separators the lookup was built for
 	bool mCharClassesValid { false };
 	std::size_t mLine { 0 }; // currently processed line

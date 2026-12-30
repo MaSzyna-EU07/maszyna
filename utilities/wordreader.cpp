@@ -106,7 +106,7 @@ void word_reader::updateCharClasses(char const *Break)
 		return;
 	}
 	mCharClassesBreak = Break;
-	mCharClasses.fill(0);
+	mCharClasses.fill(std::byte{0});
 	for (unsigned char const c : mCharClassesBreak)
 	{
 		mCharClasses[c] |= char_break;
@@ -138,7 +138,7 @@ void word_reader::appendPlainRun(std::string &token, bool const toLower)
 	auto const size{mBuffer.size()};
 	auto const begin{static_cast<std::size_t>(mPosition)};
 	auto end{begin + 1};
-	while (end < size && mCharClasses[static_cast<unsigned char>(data[end])] == 0)
+	while (end < size && mCharClasses[static_cast<unsigned char>(data[end])] == std::byte{0})
 	{
 		++end;
 	}
@@ -164,7 +164,7 @@ void word_reader::skipSeparators()
 	auto const *const data{mBuffer.data()};
 	auto const size{mBuffer.size()};
 	auto next{static_cast<std::size_t>(mPosition)};
-	while (next < size && (mCharClasses[static_cast<unsigned char>(data[next])] & char_break)) {
+	while (next < size && (mCharClasses[static_cast<unsigned char>(data[next])] & char_break) != std::byte{0}) {
 		if (data[next] == '\n') {
 			++mLine;
 		}
@@ -183,7 +183,7 @@ bool word_reader::readSpecialChar(std::string &token, bool const toLower, bool &
 		++mLine;
 	}
 
-	if (mCharClasses[static_cast<unsigned char>(c)] & char_break) {
+	if ((mCharClasses[static_cast<unsigned char>(c)] & char_break) != std::byte{0}) {
 		// separator ends token (or continues skipping if token empty)
 		if (!token.empty()) {
 			separated = true;
@@ -217,7 +217,7 @@ void word_reader::read(std::string &token, bool const ToLower, char const *Break
 	while (token.empty() && hasChar()) {
 		bool ended = false;
 		while (!ended && hasChar()) {
-			if (mCharClasses[static_cast<unsigned char>(mBuffer[static_cast<std::size_t>(mPosition)])] == 0)
+			if (mCharClasses[static_cast<unsigned char>(mBuffer[static_cast<std::size_t>(mPosition)])] == std::byte{0})
 			{
 				appendPlainRun(token, ToLower);
 			}
