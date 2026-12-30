@@ -66,6 +66,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/RailClatter.h"
 #include "world/Event.h"
 #include "world/Track.h"
+#include "world/tracknoise.h"
 #include <cassert>
 #include <cstring>
 
@@ -743,24 +744,7 @@ void TDynamicObject::moveByPhysics( double const moveLength, double const dt1 )
 // how loud the clatter is by the quality of the track and its surroundings
 double TDynamicObject::clatterVolume() const
 {
-    // GE#685: track quality and/or environment factors as separate subroutine
-    auto const volume =
-        std::lerp(
-            0.8, 1.2,
-            std::clamp(
-                MyTrack->iQualityFlag / 10.0,
-                0.0, 1.5 ) );
-    switch( MyTrack->eEnvironment ) {
-        case e_tunnel: {
-            return volume * 1.3;
-        }
-        case  e_bridge: {
-            return volume * 1.5;
-        }
-        default: {
-            return volume;
-        }
-    }
+    return track_noise::ClatterQuality( MyTrack->iQualityFlag ) * track_noise::Environment( MyTrack->eEnvironment );
 }
 
 void TDynamicObject::trimClatterInside()

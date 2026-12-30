@@ -45,6 +45,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/glmHelpers.h"
 #include "Console/Console.h"
 #include "world/Traction.h"
+#include "world/tracknoise.h"
 #include "audio/sound.h"
 #include "model/MdlMngr.h"
 #include "model/Model3d.h"
@@ -975,13 +976,7 @@ void TDynamicObject::renderRunningNoise( double const brakeforceratio ) {
             volume *= 1 + 0.125 * brakeforceratio;
         }
         // scale volume by track quality
-        // GE#685: track quality and/or environment factors as separate subroutine
-        volume *=
-            std::lerp(
-                0.8, 1.2,
-                std::clamp(
-                    MyTrack->iQualityFlag / 20.0,
-                    0.0, 1.0 ) );
+        volume *= track_noise::Quality( MyTrack->iQualityFlag );
         // for single sample sounds muffle the playback at low speeds
         if( false == bogiesound.is_combined() ) {
             volume *=
@@ -991,19 +986,7 @@ void TDynamicObject::renderRunningNoise( double const brakeforceratio ) {
                         physics->Vel / 40.0,
                         0.0, 1.0 ) );
         }
-                        switch( MyTrack->eEnvironment ) {
-                    case e_tunnel: {
-                        volume *= 1.3;
-                        break;
-                    }
-                    case  e_bridge: {
-                        volume *= 1.5;
-                        break;
-                    }
-                    default: {
-                        break;
-                    }
-                }
+        volume *= track_noise::Environment( MyTrack->eEnvironment );
 
         if( volume > 0.05 ) {
             // apply calculated parameters to all motor instances
