@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorPhotoLine.hpp"
 #include "editor/editorPhotoPlan.hpp"
 #include "editor/layout/layoutTurnout.hpp"
+#include "utilities/stepped.h"
 
 #include <algorithm>
 #include <array>
@@ -42,6 +43,9 @@ constexpr double kNotToEnd{4.0}; // m a turnout keeps from the end of the track:
 constexpr double kOff{1.0}; // m a tip lies off the line laid at most
 constexpr double kWorst{0.2}; // m, the branch off the diverging track of a type
 constexpr double kSeen{0.12}; // m, of a turnout the photo itself told
+constexpr double kLoose{70.0}; // m from a turnout its track is joined to it at most
+constexpr double kMovedAside{1.0}; // m a track moves for that at most
+constexpr double kStraightOn{3.0}; // m past the end of a turnout where the curve of its track begins at the earliest
 constexpr int kRounds{3};
 
 // the turnouts in common use, first the ones a branch is taken for when it fits several alike. The 1:6,6 isn't in the catalogue: a branch of
@@ -242,6 +246,25 @@ class layer
 	std::vector<int> waits_for(int Track) const;
 	bool free_one();
 	void join_later();
+	// a diverging track nothing goes on from, and the line of its track lying loose by it: where that comes nearest, and which way it goes on
+	struct loose
+	{
+		layout::node_id tip{layout::node_id::none};
+		layout::line_id line{layout::line_id::none};
+		double at{0.0};
+		double ahead{1.0};
+		layout::node_id near_end{layout::node_id::none};
+		layout::node_id far_end{layout::node_id::none};
+	};
+	std::vector<layout::node_id> loose_tips() const;
+	std::optional<loose> loose_by(layout::node_id Tip) const;
+	bool join_loose(loose const &Loose, double Reach, bool Strict);
+	bool moved_aside(std::vector<glm::dvec2> const &Seen) const;
+	bool lead_to(layout::node_id Tip, layout::node_id To, norms::line_class Category, bool Strict);
+	glm::dvec2 way_out(layout::node_id Free) const;
+	bool join_loose(layout::node_id Tip);
+	void join_loose();
+	void drop_scraps();
 	bool going_on();
 
 	layout::model m_model;
@@ -1165,6 +1188,170 @@ void layer::join_later()
 	}
 }
 
+// the ends of the diverging tracks laid now which no line goes on from
+std::vector<layout::node_id> layer::loose_tips() const
+{
+	std::vector<layout::node_id> result;
+	for (auto const &[id, turnout] : m_model.state().turnouts())
+		for (auto const node : {turnout.diverging_end, turnout.diverging2_end})
+			if (auto const *end{m_model.state().find(node)}; end != nullptr && end->ends.size() == 1 && false == m_there.contains(end->ends.front().line))
+				result.push_back(node);
+	return result;
+}
+
+// the way the only line at the node runs on out of it
+glm::dvec2 layer::way_out(layout::node_id const Free) const
+{
+	auto const &end{m_model.state().find(Free)->ends.front()};
+	auto const &line{solved(end.line)};
+	return end.end == layout::line_end::end ? line.tangent(line.length) : -line.tangent(0.0);
+}
+
+// a line of one curve between the two ends where their tangents meet, at the speed the curve lets beyond the turnout
+bool layer::lead_to(layout::node_id const Tip, layout::node_id const To, norms::line_class Category, bool const Strict)
+{
+	auto const from{place(Tip)};
+	auto const to{place(To)};
+	auto const out{way_out(Tip)};
+	auto const in{way_out(To)};
+	auto const sine{cross(out, in)};
+	if (std::abs(sine) < 0.002)
+		return false;
+	auto const along{cross(to - from, in) / sine};
+	auto const back{cross(to - from, out) / sine};
+	// the turnout goes on straight for some metres, the model joins no line to it right at its end
+	auto const room{std::min(along - kStraightOn, back)};
+	if (room < 5.0 || glm::dot(out, in) > 0.0)
+		return false;
+	auto const half{0.5 * std::asin(std::min(1.0, std::abs(sine)))};
+	auto const steps{m_model.undoable()};
+	for (auto const speed : {60.0, 40.0, 30.0})
+		for (auto const transition : {30.0, 20.0, 0.0})
+		{
+			// round to 10 m, downwards
+			auto const radius{std::min(3000.0, std::floor((room - 0.5 * transition - 0.1) / std::tan(half) / 10.0) * 10.0)};
+			if (speed > Category.vmax || radius < 150.0)
+				continue;
+			Category.vmax = speed;
+			layout::create_line line;
+			line.category = Category;
+			line.start = m_model.state().find(Tip)->position + glm::dvec3{out.x, 0.0, out.y} * kStraightOn;
+			line.end = m_model.state().find(To)->position;
+			line.end_node = To;
+			line.vertices.push_back({layout::vertex_id::none, from + out * along, radius, transition, transition, 0.0});
+			photo_line::cant(line.vertices, {0}, speed);
+			auto const made{execute(line, Strict)};
+			if (made.done && execute(layout::join_ends{Tip, made.nodes.front()}, Strict).done)
+				return true;
+			back_to(steps);
+		}
+	return false;
+}
+
+// the line with a free end nearest ahead of it, or beside it, hardly off the way it runs
+std::optional<layer::loose> layer::loose_by(layout::node_id const Tip) const
+{
+	auto const &state{m_model.state()};
+	auto const out{way_out(Tip)};
+	auto const from{place(Tip)};
+	std::optional<loose> result;
+	auto nearest{kLoose};
+	for (auto const &[id, line] : state.lines())
+	{
+		if (m_there.contains(id) || line.turnout != layout::turnout_id::none || false == line.solved.valid())
+			continue;
+		auto const at{line.solved.nearest(from)};
+		auto const to{line.solved.position(at) - from};
+		auto const tangent{line.solved.tangent(at)};
+		auto const along{glm::dot(to, out)};
+		if (along < -1.0 || along >= nearest || std::abs(cross(out, to)) > 1.0 + 0.1 * std::max(0.0, along) || std::abs(glm::dot(tangent, out)) < 0.97)
+			continue;
+		auto const ahead{glm::dot(tangent, out) > 0.0 ? 1.0 : -1.0};
+		loose const found{Tip, id, at, ahead, ahead > 0.0 ? line.start : line.end, ahead > 0.0 ? line.end : line.start};
+		if (state.find(found.near_end)->ends.size() != 1)
+			continue;
+		nearest = along;
+		result = found;
+	}
+	return result;
+}
+
+// the lines laid now run past one of the places further off than a track may move for being joined
+bool layer::moved_aside(std::vector<glm::dvec2> const &Seen) const
+{
+	return std::ranges::any_of(Seen, [this](glm::dvec2 const &Point) {
+		return std::ranges::none_of(m_model.state().lines(), [this, &Point](auto const &Entry) {
+			auto const &line{Entry.second.solved};
+			return false == m_there.contains(Entry.first) && line.valid() && glm::distance(line.position(line.nearest(Point)), Point) < kMovedAside;
+		});
+	});
+}
+
+// the line cut that far past the diverging track, or taken away whole, and the piece on to the rest of it laid anew
+bool layer::join_loose(loose const &Loose, double const Reach, bool const Strict)
+{
+	auto const steps{m_model.undoable()};
+	auto const category{m_model.state().find(Loose.line)->category};
+	auto to{Loose.near_end};
+	std::vector<glm::dvec2> seen; // where the piece laid anew ran
+	if (Reach > 0.0)
+	{
+		auto const &line{solved(Loose.line)};
+		for (auto const on : stepped(0.0, Reach, 5.0))
+			if (auto const at{Loose.at + Loose.ahead * on}; at >= 0.0 && at <= line.length)
+				seen.push_back(line.position(at));
+		auto const cut{Loose.at + Loose.ahead * Reach};
+		if (cut < 5.0 || cut > solved(Loose.line).length - 5.0)
+			to = Loose.far_end;
+		else if (auto const made{execute(layout::split_line{Loose.line, cut}, Strict)}; made.done)
+			to = made.nodes.front();
+		else
+			return false;
+		auto const piece{m_model.state().find(Loose.near_end)->ends.front().line};
+		if (false == execute(layout::delete_line{piece}, Strict).done || m_model.state().find(to) == nullptr)
+		{
+			back_to(steps);
+			return false;
+		}
+	}
+	if (execute(layout::join_ends{Loose.tip, to}, Strict).done || (m_model.state().find(to)->ends.size() == 1 && lead_to(Loose.tip, to, category, Strict)))
+		if (false == moved_aside(seen))
+			return true;
+	back_to(steps);
+	return false;
+}
+
+bool layer::join_loose(layout::node_id const Tip)
+{
+	auto const found{loose_by(Tip)};
+	if (false == found.has_value())
+		return false;
+	for (auto const strict : {true, false})
+		for (auto const reach : {0.0, 5.0, 10.0, 20.0, 35.0, 50.0, 80.0, 120.0})
+			if (join_loose(*found, reach, strict))
+				return true;
+	return false;
+}
+
+// the tracks which couldn't be laid from a turnout by the norms whole, laid free: joined to it now by a piece laid anew
+void layer::join_loose()
+{
+	for (auto const tip : loose_tips())
+		join_loose(tip);
+}
+
+// what is left of a track under its turnouts, a few metres of it joined to nothing
+void layer::drop_scraps()
+{
+	std::vector<layout::line_id> scraps;
+	auto const &state{m_model.state()};
+	for (auto const &[id, line] : state.lines())
+		if (false == m_there.contains(id) && line.turnout == layout::turnout_id::none && line.solved.length < kNothing && state.find(line.start)->ends.size() == 1 && state.find(line.end)->ends.size() == 1)
+			scraps.push_back(id);
+	for (auto const id : scraps)
+		execute(layout::delete_line{id}, false);
+}
+
 bool layer::run()
 {
 	drop_short();
@@ -1180,9 +1367,12 @@ bool layer::run()
 	while (false == m_stopped && (lay_ready(false) || free_one()))
 	{
 	}
-	if (false == m_stopped)
-		join_later();
-	return false == m_stopped;
+	if (m_stopped)
+		return false;
+	join_later();
+	join_loose();
+	drop_scraps();
+	return true;
 }
 
 report layer::told() const

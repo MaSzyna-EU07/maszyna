@@ -273,3 +273,39 @@ TEST_CASE("a turnout goes onto the tracks laid with it, not onto a line which wa
 		CHECK(*laid.network.find(id) == line);
 	}
 }
+
+TEST_CASE("a turnout laid is joined to its track, however soon that curves back beside the main one")
+{
+	for (auto const radius : {190.0, 250.0, 300.0})
+		for (auto const beside : {4.0, 4.5, 4.75, 6.0})
+		{
+			CAPTURE(radius);
+			CAPTURE(beside);
+			auto found{with_turnout()};
+			auto &branch{found.tracks.back()};
+			auto const &turnout{found.turnouts.front()};
+			// straight on from the turnout till the curve brings it in line that far from the main track
+			auto const angle{std::atan(1.0 / 9.0)};
+			auto const bend{turnout.end + turnout.heading * ((beside - radius * (1.0 - std::cos(angle)) - turnout.end.x) / turnout.heading.x)};
+			auto points{straight_points(branch.axis.front().position, turnout.heading, glm::distance(branch.axis.front().position, bend))};
+			glm::dvec2 const centre{bend + glm::dvec2{-turnout.heading.y, turnout.heading.x} * radius};
+			for (int i = 1; i * 5.0 < radius * angle; ++i)
+				points.push_back(centre + glm::dvec2{std::cos(angle - i * 5.0 / radius), -std::sin(angle - i * 5.0 / radius)} * radius);
+			for (auto const &point : straight_points(centre + glm::dvec2{radius, 0.0}, {0.0, 1.0}, 300.0))
+				points.push_back(point);
+			branch.axis = axis_through(points);
+			auto const made{photo_lay::lay({}, found)};
+			REQUIRE(made.network.turnouts().size() == 1);
+			CHECK(made.network.find(made.network.turnouts().begin()->second.diverging_end)->ends.size() == 2);
+			// and it lies where the track was found
+			auto worst{0.0};
+			for (auto const &point : points)
+			{
+				auto off{1000.0};
+				for (auto const &[id, line] : made.network.lines())
+					off = std::min(off, glm::distance(line.solved.position(line.solved.nearest(point)), point));
+				worst = std::max(worst, off);
+			}
+			CHECK(worst < 1.0);
+		}
+}
