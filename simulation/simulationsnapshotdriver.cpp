@@ -644,7 +644,7 @@ std::optional<std::pair<TDynamicObject *, int>> load_coupling_vehicle(simulation
 
 } // namespace
 
-void TController::snapshot_load(simulation::snapshot::record const &Entry, std::function<bool(TDynamicObject const *)> const &Left)
+void TController::snapshot_load(simulation::snapshot::record const &Entry, function_ref<bool(TDynamicObject const *)> const Left)
 {
 	using members = snapshot_members;
 	auto converted{members::take(*this)};
