@@ -35,6 +35,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <chrono>
 #include <format>
+#include <functional>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -627,18 +628,21 @@ bool global_settings::ConfigParseAudioDevice(cParser& Parser, std::string_view c
 
 namespace
 {
+// the settings the readers below fill
+using settings_ref = std::reference_wrapper<global_settings>;
+
 // reads a value into its setting, as it's written or in lower case
 template <auto Setting>
-void readSetting(global_settings &Settings, cParser &Parser, bool const Lowercase)
+void readSetting(settings_ref const Settings, cParser &Parser, bool const Lowercase)
 {
-	ParseOne(Parser, Settings.*Setting, 1, Lowercase);
+	ParseOne(Parser, Settings.get().*Setting, 1, Lowercase);
 }
 
 // a key followed by one value, kept in its setting as it's read
 struct plain_setting
 {
 	std::string_view key;
-	void (*read)(global_settings &Settings, cParser &Parser, bool Lowercase);
+	void (*read)(settings_ref Settings, cParser &Parser, bool Lowercase);
 };
 
 // a key followed by a number, kept within its limits
@@ -1031,7 +1035,7 @@ constexpr auto removedSettings{std::to_array<removed_setting>({
 })};
 
 // the readers of the tables: false for a key which isn't in theirs
-bool readPlain(std::span<plain_setting const> const Table, global_settings &Settings, cParser &Parser, std::string_view const Key, bool const Lowercase)
+bool readPlain(std::span<plain_setting const> const Table, settings_ref const Settings, cParser &Parser, std::string_view const Key, bool const Lowercase)
 {
 	auto const row{std::ranges::find(Table, Key, &plain_setting::key)};
 	if (row == Table.end())
@@ -1041,12 +1045,12 @@ bool readPlain(std::span<plain_setting const> const Table, global_settings &Sett
 }
 
 template <typename T>
-bool readLimited(std::span<limited_setting<T> const> const Table, global_settings &Settings, cParser &Parser, std::string_view const Key)
+bool readLimited(std::span<limited_setting<T> const> const Table, settings_ref const Settings, cParser &Parser, std::string_view const Key)
 {
 	auto const row{std::ranges::find(Table, Key, &limited_setting<T>::key)};
 	if (row == Table.end())
 		return false;
-	ParseOneClamped(Parser, Settings.*row->setting, row->least, row->most, 1, true);
+	ParseOneClamped(Parser, Settings.get().*row->setting, row->least, row->most, 1, true);
 	return true;
 }
 
