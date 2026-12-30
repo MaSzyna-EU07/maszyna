@@ -2518,10 +2518,8 @@ read_ahead( std::string const &Scenariofile ) {
 
 } // namespace
 
-std::shared_ptr<deserializer_state>
-state_serializer::deserialize_begin( std::string const &Scenariofile ) {
-
-    crashreport_add_info("scenario", Scenariofile);
+void
+state_serializer::clearScenery() {
 
     // drop any streamed editor terrain from a previously loaded scenery before the old region (and
     // its sections, which those chunks referenced) is destroyed below
@@ -2536,9 +2534,7 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
     catenary_arcing::clear();
     // the trees of TreeGenX the previous scenery asked for, and the time of the year they were made for
     treegenx::reset();
-    treegenx::Loading( Scenariofile );
 
-    // TODO: move initialization to separate routine so we can reuse it
     SafeDelete( Region );
     Region = new scene::basic_region();
     // the instances made from the tiles of the old scenery were in the old region, which is gone
@@ -2553,6 +2549,15 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
     simulation::State.init_scripting_interface();
     // the weather section of the previous scenery doesn't carry over
     simulation::Environment.weather().reset();
+}
+
+std::shared_ptr<deserializer_state>
+state_serializer::deserialize_begin( std::string const &Scenariofile ) {
+
+    crashreport_add_info("scenario", Scenariofile);
+
+    clearScenery();
+    treegenx::Loading( Scenariofile );
 
     // world.planet: the scenery goes onto the fictional planet as it is read. its binary files hold it on the plane, so they're
     // neither read nor written then. the cache of the shapes holds it on the plane too, and its sections go onto the body whole
@@ -4166,7 +4171,7 @@ state_serializer::deserialize_description( cParser &Input, scene::scratch_data &
 void
 state_serializer::deserialize_event( cParser &Input, scene::scratch_data &Scratchpad ) {
 
-    // TODO: refactor event class and its de/serialization. do offset and rotation after deserialization is done
+    // GE#677: refactor event class and its de/serialization. do offset and rotation after deserialization is done
     auto *event = make_event( Input, Scratchpad );
     if( event == nullptr ) {
         // something went wrong at initial stage, move on
