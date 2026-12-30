@@ -62,12 +62,13 @@ std::optional<double> tier_value(norms::thresholds const &Limits)
 // what each element is in its curve: the transitions there are, first and last, and the arc between them
 void name_roles(std::vector<element> &Elements, bool const In, bool const Out)
 {
+	using enum element_role;
 	for (auto &element : Elements)
-		element.role = element_role::arc;
+		element.role = arc;
 	if (Out)
-		Elements.back().role = element_role::transition_out;
+		Elements.back().role = transition_out;
 	if (In)
-		Elements.front().role = element_role::transition_in;
+		Elements.front().role = transition_in;
 }
 
 // the line laid between its ends, a step after another: each false, with the reason in the errors, where the line can't be laid as given

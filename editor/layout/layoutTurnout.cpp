@@ -748,11 +748,14 @@ void sample_beside(line const &Line, line_end const End, bool const Toward, std:
 	sample(Line.solved, Toward ? off : at, Toward ? at : off, Into);
 }
 
-// the line the turnout starts from, run toward its start
-void sample_before(network const &Network, turnout const &Turnout, end_ref const *Held, std::vector<switch_curve::track_point> &Into)
+// the line the turnout starts from, run toward its start: the one on the other side of it than Main
+void sample_before(network const &Network, turnout const &Turnout, line const &Main, std::vector<switch_curve::track_point> &Into)
 {
+	auto const *held{end_at(Network, Main, Turnout.start)};
+	if (held == nullptr)
+		return;
 	auto const &ends{Network.find(Turnout.start)->ends};
-	auto const found{std::ranges::find_if(ends, [Held](end_ref const &End) { return End.side() != Held->side(); })};
+	auto const found{std::ranges::find_if(ends, [side = held->side()](end_ref const &End) { return End.side() != side; })};
 	if (found == ends.end())
 		return;
 	if (auto const *before{Network.find(found->line)}; before != nullptr && before->solved.valid())
@@ -790,7 +793,7 @@ switch_curve::switch_report report_of(network const &Network, turnout const &Tur
 	std::vector<switch_curve::track_point> branch;
 	sample(diverging->solved, 0.0, diverging->solved.length, branch);
 	std::vector<switch_curve::track_point> around;
-	sample_before(Network, Turnout, end_at(Network, *main, Turnout.start), around);
+	sample_before(Network, Turnout, *main, around);
 	auto const from{around.empty() ? 0.0 : around.back().station};
 	// along its main track, and the one of the second switch of a double switch
 	for (auto const id : {Turnout.main, Turnout.main2})
