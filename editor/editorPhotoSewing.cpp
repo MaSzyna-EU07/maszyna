@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <cmath>
 #include <limits>
+#include <ranges>
 
 namespace photo_line_search
 {
@@ -293,6 +294,17 @@ photo_lay::found sewing::result() const
 		result.slips.push_back(slip);
 	}
 	return result;
+}
+
+void tell_once(std::vector<photo_lay::left_out> &Told, std::vector<photo_lay::left_out> const &Found)
+{
+	auto const before{Told.size()};
+	for (auto const &one : Found)
+	{
+		auto const same = [&one](photo_lay::left_out const &Other) { return (Other.branch < 0) == (one.branch < 0) && glm::distance(Other.place, one.place) < kSame; };
+		if (std::ranges::none_of(std::views::take(Told, static_cast<std::ptrdiff_t>(before)), same))
+			Told.push_back(one);
+	}
 }
 
 } // namespace photo_line_search

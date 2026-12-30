@@ -194,3 +194,28 @@ TEST_CASE("photo sewing: a square without tracks ends the search, one done isn't
 	CHECK(squares.at({-1.0, 1024.0}) == square{-1, 1});
 	CHECK(squares.core({-1, 1}).low == glm::dvec2{-1024.0, 1024.0});
 }
+
+TEST_CASE("a turnout by the border of two squares which can't be laid is told once") {
+	photo_lay::left_out turnout;
+	turnout.main = 0;
+	turnout.branch = 1;
+	turnout.place = {1020.0, 300.0};
+	auto beside{turnout}; // two in one square, close to each other: both are there
+	beside.place.y += 1.0;
+	std::vector<photo_lay::left_out> told;
+	photo_line_search::tell_once(told, {turnout, beside});
+	CHECK(told.size() == 2);
+	// seen again from the square beside, a little aside, its tracks numbered otherwise there
+	auto again{turnout};
+	again.main = 4;
+	again.branch = 2;
+	again.place.x += 0.4;
+	auto slip{turnout}; // a slip there is another thing
+	slip.branch = -1;
+	auto other{turnout};
+	other.place.x += 200.0;
+	photo_line_search::tell_once(told, {again, slip, other});
+	REQUIRE(told.size() == 4);
+	CHECK(told[2].branch == -1);
+	CHECK(told[3].place == other.place);
+}

@@ -337,7 +337,9 @@ void editor_mode::photo_line_found(photo_lay::found Found)
 {
 	auto &tracks{*m_photo_tracks};
 	auto &whole{*tracks.whole};
-	tracks.there_already += leave_out_laid(Found, laid_tracks_test(), tracks.at_there);
+	std::vector<photo_lay::left_out> at_there;
+	tracks.there_already += leave_out_laid(Found, laid_tracks_test(), at_there);
+	photo_line_search::tell_once(tracks.at_there, at_there);
 	whole.sewn.add(whole.now, Found);
 	whole.next = whole.sewn.next();
 	auto const sewn{whole.sewn.result()};

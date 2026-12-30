@@ -77,4 +77,8 @@ class sewing
 	std::optional<square> beyond(int Part, bool Last) const;
 };
 
+// the turnouts and the slips of a square which can't be laid, put to the ones of the squares done before it: one by the border is seen from
+// both sides of it and told once
+void tell_once(std::vector<photo_lay::left_out> &Told, std::vector<photo_lay::left_out> const &Found);
+
 } // namespace photo_line_search
