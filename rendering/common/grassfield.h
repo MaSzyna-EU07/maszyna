@@ -199,6 +199,7 @@ class grass_field
 		glm::dvec3 camera{0.0}; // in the axes of the chunk
 		float tallest{0.f}; // of its plants
 		bool drawn{false}; // it has a draw in this frame already
+		std::array<bool, tiles * tiles> const &planted; // the tiles whose crops are drawn, which have the insects of the tile already
 	};
 	// the draw of a layer of the sward in the square, after the others; false when nothing of it is drawn there
 	bool addSward(SwardSquare const &Square, SwardLayer const &Sward, prepare_pass const &Pass, bool Hosts);

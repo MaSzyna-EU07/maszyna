@@ -104,7 +104,7 @@ struct far_grass_frame
 // layers, Columns wide and two rows high, as rgba; Width, Height: of the table given back, the same as the table of the layers
 // when the paint has no grass. under the layers: a row of the colours of the kinds (FarGrassColour(), a: whether the kind is
 // drawn), a row of the distances the ground takes them over at (x: where the blades start to fade, y: where they end, z: how
-// thick they are against a kind of the default density, with gfx.grass.density; a: how deep the shade under it is, with gfx.grass.natural) with the
+// thick they are against a kind of the default density, with gfx.grass.density; a: how deep the shade under it is, with gfx.grass.natural, below 0 for a crop) with the
 // samples along a side in x of its fifth texel and 1 with gfx.grass.natural in y, and the side x side densities of the kinds, 0..1
 std::vector<float> FarGrassTable(std::vector<float> const &Layers, int const Columns, far_grass_paint const &Paint, far_grass_frame const &Frame, int &Width, int &Height);
 

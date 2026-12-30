@@ -106,6 +106,7 @@ vec3 far_grass(vec3 albedo, vec2 local, float distance, float footprint, float e
 	// gfx.grass.natural: under the blades there is old litter in the shade
 	bool natural = texelFetch(layertable, ivec2(4, 3), 0).y > 0.5;
 	float under = 0.0;
+	float swardcover = 0.0; // what of the cover is the sward's, the crops cover the ground as they always did
 	vec3 floorcolour = vec3(0.0);
 	vec3 colour = vec3(0.0);
 	float cover = 0.0;
@@ -119,6 +120,9 @@ vec3 far_grass(vec3 albedo, vec2 local, float distance, float footprint, float e
 		float share = density[kind] * reach.z * smoothstep(reach.x, reach.y, distance);
 		colour += kindcolour.rgb * share;
 		cover += share;
+		if (reach.a < 0.0)
+			continue;
+		swardcover += share;
 		float below = density[kind] * (1.0 - smoothstep(reach.x, reach.y, distance));
 		under += below;
 		floorcolour += mix(kindcolour.rgb, FAR_GRASS_LITTER, reach.a) * below;
@@ -132,7 +136,7 @@ vec3 far_grass(vec3 albedo, vec2 local, float distance, float footprint, float e
 	float fine = (far_grass_noise(f_coord, 4.0) - 0.5) * (1.0 - smoothstep(0.5, 1.5, footprint));
 	float coarse = far_grass_noise(f_coord, 16.0) - 0.5;
 	colour *= 1.0 + 0.3 * fine + 0.2 * coarse;
-	return mix(albedo, colour, min(1.0, min(cover, 1.0) * (natural ? 0.95 : far_grass_cover(elevation)) * (1.0 + 0.6 * coarse)));
+	return mix(albedo, colour, min(1.0, min(cover, 1.0) * mix(far_grass_cover(elevation), 0.95, natural ? swardcover / cover : 0.0) * (1.0 + 0.6 * coarse)));
 }
 
 void main()

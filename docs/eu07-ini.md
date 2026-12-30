@@ -618,7 +618,7 @@ empty value. A **level** is `no`, `low`, `medium` or `high`, or a number 0 to 3;
 | `gfx.grass.light` | yes/no | no | yes | Blades are lit as blades |
 | `gfx.grass.shade` | yes/no | yes | – | Blades are darker lower down |
 | `gfx.grass.winter` | yes/no | yes | – | Brown and muddy green in winter, a fifth of the blades lush |
-| `gfx.grass.natural` | yes/no | no | – | Grass as a sward: thin blades in tufts, flowering stems, dead blades; brings `gfx.grass.light` and `gfx.grass.far` with it |
+| `gfx.grass.natural` | yes/no | no | – | Grass as a sward: thin blades in tufts, flowering stems, dead blades; brings `gfx.grass.light` and `gfx.grass.far` with it. Its cost goes with the number of blades, so mostly with `gfx.grass.density` and `gfx.grass.distance`; in a low view over an open meadow it took about a fifth longer than the grass without it, in most other views less |
 
 ### Screens of the vehicles
 

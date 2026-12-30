@@ -534,11 +534,23 @@ TEST_CASE("terrain grass: the stems and the dead blades of the sward (gfx.grass.
 	CHECK(given.stems == 0.f);
 	CHECK(given.stemHeight == 0.8f);
 	CHECK(given.dead == 0.5f);
+	// a head set upright stays so, also through terrain.yaml, and isn't taken for one which isn't given
+	CHECK(worked.head_droop > 0.f);
+	meadow.head_droop = 0.f;
+	CHECK(heightmap::GrassKind(meadow).head_droop == 0.f);
+	heightmap::manifest written;
+	written.grass = {meadow, lawn};
+	test::scratch_folder const folder{"terrain_droop"};
+	auto const read{again(folder, written)};
+	REQUIRE(read.grass.size() == 2);
+	CHECK(read.grass[0].head_droop == 0.f);
+	CHECK(read.grass[1].head_droop < 0.f);
 	// a crop has none of them, and its head is its own
 	heightmap::grass_def crop;
 	crop.archetype = heightmap::grass_archetype::cereal;
 	auto const sown{heightmap::GrassKind(crop)};
 	CHECK(sown.stems == 0.f);
+	CHECK(sown.head_droop == 0.f);
 	CHECK(sown.head_length == 0.f);
 }
 

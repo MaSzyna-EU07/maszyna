@@ -57,7 +57,7 @@ void gfx::SetSceneWind(gl::scene_ubs &Scene)
 	Scene.tree_wind = glm::vec4{wind, static_cast<float>(std::fmod(Timer::GetTime(), static_cast<double>(trees::sway_period)))};
 	// no velocity of the sway until the colour pass of a view with the temporal anti-aliasing says otherwise (WindHistory)
 	Scene.tree_wind_past = Scene.tree_wind;
-	Scene.vegetation = glm::vec4{Global.gfx_grass_light ? 1.f : 0.f, Global.treegenxLeafLight ? 1.f : 0.f, 0.f, 0.f};
+	Scene.vegetation = glm::vec4{(Global.gfx_grass_light || Global.grassNatural) ? 1.f : 0.f, (Global.treegenxLeafLight && Global.treegenx_translucency) ? 1.f : 0.f, 0.f, 0.f};
 	Scene.wind_gust = gl::WindGust(Global.gfxWindGusts, simulation::Environment.GustScroll());
 }
 

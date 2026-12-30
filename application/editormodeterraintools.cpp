@@ -1264,7 +1264,7 @@ TerrainTool::FieldState TerrainTool::renderSwardEdit(heightmap::grass_def &kind)
         kind.head = own ? glm::pow(worked.head, glm::vec3{1.f / 2.2f}) : glm::vec3{0.f};
         kind.head_length = own ? worked.head_length : 0.f;
         kind.head_width = own ? worked.head_width : 0.f;
-        kind.head_droop = own ? worked.head_droop : 0.f;
+        kind.head_droop = own ? worked.head_droop : -1.f;
         state.changed = true;
     }
     item_tooltip("Off: the stems, their heads and the dead blades follow from the height and the colours of the kind");

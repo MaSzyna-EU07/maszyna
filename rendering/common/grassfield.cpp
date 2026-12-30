@@ -511,6 +511,7 @@ void grass_field::prepare_chunk(std::uint64_t const Id, chunk const &Chunk, prep
 
 	auto const tilesize{Chunk.size / tiles};
 	bool set{false};
+	std::array<bool, tiles * tiles> planted{};
 	for (int tile = 0; tile < tiles * tiles; ++tile)
 	{
 		auto const tz{tile / tiles};
@@ -553,12 +554,13 @@ void grass_field::prepare_chunk(std::uint64_t const Id, chunk const &Chunk, prep
 		draw.vertices = plan.vertices;
 		draw.distance = distance;
 		m_tiledraws.push_back(draw);
+		planted[static_cast<std::size_t>(tile)] = true;
 		++m_chunkdraws.back().count;
 		m_chunkdraws.back().nearest = std::min(m_chunkdraws.back().nearest, distance);
 		m_triangles += static_cast<std::size_t>(count) * static_cast<std::size_t>(std::max(0, plan.vertices - 2));
 	}
 	if (sward[0].densest > 0.f)
-		prepareSward(ChunkSeen{Id, Chunk, camera, tallest, set}, kinds.table(), sward, Pass, Visible);
+		prepareSward(ChunkSeen{Id, Chunk, camera, tallest, set, planted}, kinds.table(), sward, Pass, Visible);
 }
 
 void grass_field::prepareSward(ChunkSeen const &Seen, chunk_draw const &Table, std::array<SwardLayer, 2> const &Sward, prepare_pass const &Pass, function_ref<bool(scene::bounding_area const &)> const Visible)
@@ -571,7 +573,8 @@ void grass_field::prepareSward(ChunkSeen const &Seen, chunk_draw const &Table, s
 	{
 		auto const row{square / parts};
 		auto const column{square % parts};
-		auto const &ground{chunk.parts[static_cast<std::size_t>(row / swardParts) * tiles + column / swardParts]};
+		auto const tile{static_cast<std::size_t>(row / swardParts) * tiles + static_cast<std::size_t>(column / swardParts)};
+		auto const &ground{chunk.parts[tile]};
 		glm::vec4 const most{ground.most[0], ground.most[1], ground.most[2], ground.most[3]};
 		if (glm::dot(most, Sward[0].share + Sward[1].share) <= 0.f)
 			continue;
@@ -590,7 +593,7 @@ void grass_field::prepareSward(ChunkSeen const &Seen, chunk_draw const &Table, s
 		auto const seedz{static_cast<float>(std::floor(chunk.corner.y / side + 0.5) + row)};
 		SwardSquare const place{most, {static_cast<float>(column) * side, static_cast<float>(row) * side, seedx, seedz}, side, distance};
 		auto &draw{m_chunkdraws.back()};
-		auto hosts{true};
+		auto hosts{false == Seen.planted[tile]};
 		for (auto const &layer : Sward)
 		{
 			if (false == addSward(place, layer, Pass, hosts))

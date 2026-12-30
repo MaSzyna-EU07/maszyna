@@ -956,7 +956,9 @@ void write_plant(YAML::Emitter &Out, grass_def const &Kind)
 	};
 	number("head_length", Kind.head_length);
 	number("head_width", Kind.head_width);
-	number("head_droop", Kind.head_droop);
+	// an upright ear is what a crop has without the key, for a grass it is told from the droop worked out
+	if (Kind.head_droop > 0.f || (Kind.head_droop == 0.f && Kind.archetype == grass_archetype::blade))
+		Out << YAML::Key << "head_droop" << YAML::Value << Kind.head_droop;
 	number("awns", Kind.awns);
 	number("translucency", Kind.translucency);
 	number("sheen", Kind.sheen);
@@ -992,7 +994,7 @@ void swardOf(grass_def const &Kind, gfx::grass_kind &Entry)
 		Entry.head_length = Entry.stemHeight * 0.3f;
 	if (Kind.head_width <= 0.f)
 		Entry.head_width = 0.005f;
-	if (Kind.head_droop <= 0.f)
+	if (Kind.head_droop < 0.f)
 		Entry.head_droop = 0.35f;
 }
 } // namespace
@@ -1026,7 +1028,7 @@ gfx::grass_kind GrassKind(grass_def const &kind)
 	entry.head = glm::pow(glm::clamp(kind.head, glm::vec3{0.f}, glm::vec3{1.f}), glm::vec3{2.2f});
 	entry.head_length = kind.head_length;
 	entry.head_width = kind.head_width;
-	entry.head_droop = kind.head_droop;
+	entry.head_droop = std::max(0.f, kind.head_droop);
 	entry.awns = kind.awns;
 	entry.translucency = kind.translucency;
 	entry.sheen = kind.sheen;

@@ -158,8 +158,12 @@ TEST_CASE("far grass: the ground is told of the sward (gfx.grass.natural) and ta
 	CHECK(texel(sward, field.width, 4, 3).y == 1.f);
 	CHECK(texel(sward, field.width, 4, 3).x == texel(plain, field.width, 4, 3).x);
 	CHECK(texel(sward, field.width, 0, 2).g < texel(plain, field.width, 0, 2).g);
-	// the crop is no part of it
+	// the crop is no part of it, and the shader is told so: the ground under it and beyond it stays as it was
 	CHECK(texel(sward, field.width, 1, 2) == texel(plain, field.width, 1, 2));
+	CHECK(texel(sward, field.width, 0, 3).w >= 0.f);
+	CHECK(texel(sward, field.width, 1, 3).w < 0.f);
+	CHECK(texel(plain, field.width, 0, 3).w == 0.f);
+	CHECK(texel(plain, field.width, 1, 3).w == 0.f);
 }
 
 TEST_CASE("far grass: the table keeps the layers and adds the kinds, their distances and the densities") {

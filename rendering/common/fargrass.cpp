@@ -201,8 +201,11 @@ std::vector<float> FarGrassTable(std::vector<float> const &Layers, int const Col
 		// those of a kind of the default density; gfx.grass.light draws more blades of the grasses
 		auto const light{(Frame.light && false == GrassKindIsCrop(Paint.kinds[kind])) ? grassLightDensity : 1.f};
 		auto const thickness{std::max(0.f, Paint.kinds[kind].density * Frame.density * light / gfx::grass_kind{}.density)};
-		// how deep the shade under a sward of the kind is: none under a lawn, whole under a meadow
-		auto const depth{sward ? std::clamp((Paint.kinds[kind].height - 0.05f) / 0.2f, 0.f, 1.f) : 0.f};
+		// how deep the shade under a sward of the kind is: none under a lawn, whole under a meadow; below 0 for a crop, which is no
+		// part of the sward
+		auto depth{Frame.natural ? -1.f : 0.f};
+		if (sward)
+			depth = std::clamp((Paint.kinds[kind].height - 0.05f) / 0.2f, 0.f, 1.f);
 		std::ranges::copy(std::array{lod.y, lod.z, thickness, depth}, texel(kind, 3));
 	}
 	std::ranges::copy(std::array{static_cast<float>(Paint.side), Frame.natural ? 1.f : 0.f}, texel(4, 3));

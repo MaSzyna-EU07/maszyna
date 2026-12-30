@@ -94,18 +94,28 @@ int natural_kind(vec4 cover, float pick)
 	return -1;
 }
 
-// how tall the sward stands at a place in the world, against the height of its kind
-float sward_height(vec2 place)
+// two value noises of the ground at once, 0..1, smooth between the corners of the squares of side 1: a hash for a corner, as the
+// sward asks for them at every vertex
+vec2 corner_pair(vec2 corner)
 {
-	float broad = patch_noise(place / 5.3 + 11.0);
-	float fine = patch_noise(place / 0.9 + 73.0);
-	return 0.38 + 0.5 * broad + 0.62 * fine;
+	uint bits = hash((uint(int(corner.x)) * 0x8DA6B343U) ^ (uint(int(corner.y)) * 0xD8163841U));
+	return vec2(float(bits & 0xFFFFU), float(bits >> 16)) * (1.0 / 65535.0);
+}
+
+vec2 pair_noise(vec2 p)
+{
+	vec2 cell = floor(p);
+	vec2 f = p - cell;
+	f = f * f * (3.0 - 2.0 * f);
+	vec2 bottom = mix(corner_pair(cell), corner_pair(cell + vec2(1.0, 0.0)), f.x);
+	vec2 top = mix(corner_pair(cell + vec2(0.0, 1.0)), corner_pair(cell + vec2(1.0, 1.0)), f.x);
+	return mix(bottom, top, f.y);
 }
 
 // which way the sward lies at a place in the world and how far, rad: pressed down by the wind and the rain in patches
 vec2 sward_lie(vec2 place)
 {
-	return (vec2(patch_noise(place / 2.1 + 5.0), patch_noise(place / 2.1 + 57.0)) - 0.5) * 1.3 + (vec2(patch_noise(place / 7.0 + 91.0), patch_noise(place / 7.0 + 23.0)) - 0.5) * 0.9;
+	return (pair_noise(place / 2.1 + 5.0) - 0.5) * 1.3 + (pair_noise(place / 7.0 + 91.0) - 0.5) * 0.9;
 }
 
 void natural_out(vec3 position, vec3 past, vec3 normal, vec3 albedo, vec4 canopy, vec4 bladeframe)
@@ -126,7 +136,6 @@ void natural_plant()
 	int layer = grass_layer();
 	int segments = natural_segments();
 	bool stem = (layer == GRASS_LAYER_STEMS);
-	read_shares();
 
 	int number = INSTANCE_ID;
 	uint tileseed = hash(uint(int(grass_part.z)) * 0x85EBCA6BU ^ hash(uint(int(grass_part.w)) + 0x165667B1U + uint(layer) * 0x3C6EF372U));
@@ -174,6 +183,7 @@ void natural_plant()
 	vec4 density = texture(grass_density, (local * grass_chunk.z + 0.5) / (grass_chunk.z + 1.0));
 	float holeside = float(textureSize(grass_holes, 0).x);
 	float hole = texture(grass_holes, (local * (holeside - 1.0) + 0.5) / holeside).r;
+	read_shares();
 	vec4 shares = stem ? vec4(grass_light[0].w, grass_light[1].w, grass_light[2].w, grass_light[3].w) : vec4(grass_light[0].z, grass_light[1].z, grass_light[2].z, grass_light[3].z);
 	int kind = natural_kind(density * shares / max(grass_part.x, 1e-3), random(state));
 	if (kind < 0 || hole > 0.5)
@@ -196,7 +206,9 @@ void natural_plant()
 	vec2 place = grass_part.zw * side + (point - grass_tile.xy);
 	float seasonal = grass_dry[kind].a;
 	float painted = clamp(density[kind] * 1.5, 0.0, 1.0);
-	float stands = sward_height(place);
+	// how tall the sward stands here, against the height of its kind, and how yellow or blue it is by the patch
+	vec2 broad = pair_noise(place / 5.3 + 11.0);
+	float stands = 0.38 + 0.5 * broad.x + 0.62 * pair_noise(place / 0.9 + 73.0).x;
 	float grown = mix(1.0, grass_season.z, seasonal) * mix(0.45, 1.0, painted) * stands;
 	float sward = grass_shape[kind].x * grown;
 	// the last of the plants drawn at the distance grow in
@@ -271,7 +283,7 @@ void natural_plant()
 		dry = 1.0;
 	}
 	// yellower and bluer by the tuft and by the patch
-	float clumps = patch_noise(place / 9.0 + 41.0) * 2.0 - 1.0;
+	float clumps = broad.y * 2.0 - 1.0;
 	float hue = 0.5 * clumps + 0.35 * tufthue + 0.3 * (fract(shade * 13.7) * 2.0 - 1.0);
 	vec3 tint = vec3(1.0 + 0.26 * hue, 1.0 + 0.06 * hue, 1.0 - 0.26 * hue) * (0.68 + 0.64 * shade) * NATURAL_ALBEDO * NATURAL_WARMTH;
 	// the low patches lie in the shade of the taller ones about them

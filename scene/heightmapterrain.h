@@ -336,7 +336,7 @@ struct grass_def
 	glm::vec3 head{0.f}; // colour of the ear, the panicle, the flowers or the cut end, sRGB 0..1
 	float head_length{0.f}; // metres, of the ear (the panicle, the cap of flowers)
 	float head_width{0.f}; // metres, of the ear (a flower, a spikelet)
-	float head_droop{0.f}; // how the ear bows: 0 upright .. 1 hanging down
+	float head_droop{-1.f}; // how the ear bows: 0 upright .. 1 hanging down; below 0: not given, worked out for a grass and upright for a crop
 	float awns{0.f}; // metres, of the awns over the ear
 	float translucency{0.f}; // 0..1, how much the light of the sun comes through the leaves seen against it
 	float sheen{0.f}; // 0..1, the sheen of the wax and the awns at grazing angles
