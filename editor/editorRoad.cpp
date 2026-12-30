@@ -1697,9 +1697,8 @@ road_node const *editor_road::beside_busbay(road_node const &Road, road_busbay::
 	{
 		if (other == nullptr || other->m_editorremoved)
 			continue;
-		auto const &state{other->definition()};
 		// the axis is no longer than the lines joining its points: the pieces which are nowhere near are told by that
-		if (glm::distance(other->location(), middle) > halfOfLines(curve_points(state.axis)) + road_busbay::reach + 60.0)
+		if (glm::distance(other->location(), middle) > halfOfLines(curve_points(other->definition().axis)) + road_busbay::reach + 60.0)
 			continue;
 		// the road of the bay itself, and the pieces it goes on to past the bay
 		if (std::ranges::any_of(places, [other](auto const &Place) { return Place.first == other || ends_within(*Place.first, *other, kSamePoint); }))
