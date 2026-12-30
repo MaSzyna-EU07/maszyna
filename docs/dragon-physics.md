@@ -2,7 +2,7 @@
 
 The two locomotives of Newag share the body, the bogies and the motors, and differ in how their drive and their brakes
 behave. The game already has the drive with induction motors; what it lacked for them is on this branch
-(`feat/dragon-physics`), each part switched on by optional keys of the `.fiz`. Without the keys a vehicle runs exactly as
+with #1482, each part switched on by optional keys of the `.fiz`. Without the keys a vehicle runs exactly as
 before: the unit tests and the golden traces of every vehicle of the game pass number for number.
 
 The sources: **D1**, the operating manual of the E6ACT (DTR 015920-3, volume 2, 2013), and **D2**, the operating manual of the
