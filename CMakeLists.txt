@@ -280,6 +280,7 @@ set(SOURCES
 "vehicle/ai/driver.cpp"
 "vehicle/ai/engine.cpp"
 "vehicle/ai/force.cpp"
+"vehicle/ai/genset.cpp"
 "vehicle/ai/obstacles.cpp"
 "vehicle/ai/orders.cpp"
 "vehicle/ai/physicslog.cpp"
@@ -547,6 +548,7 @@ set(SOURCES
 "application/editormodetrackgizmo.cpp"
 "application/editormoderecords.cpp"
 "application/editormodeopenscenery.cpp"
+"application/editormodemerge.cpp"
 "application/editormodeswitchdrive.cpp"
 "application/editormodeswitchtool.cpp"
 "application/editormodeswitchtemplate.cpp"
@@ -1374,6 +1376,8 @@ set(CORE_SOURCES
 "simulation/simulationsnapshotweather.cpp"
 "simulation/simulationsnapshotwriter.cpp"
 "vehicle/aipower.cpp"
+"vehicle/gensettakeover.cpp"
+"vehicle/multipletraction.cpp"
 "vehicle/carfollowing.cpp"
 "vehicle/crossingyield.cpp"
 "vehicle/aiwire.cpp"
@@ -1493,6 +1497,10 @@ set(CORE_SOURCES
 "world/worldsourcepatch.cpp"
 # and the editor on the packages of a migrated scenery: its maps read and saved through them, and exported as text
 "world/worldsourceeditor.cpp"
+# and two sceneries of the binary format joined into a new one, for the editor
+"world/scenerymergescene.cpp"
+"world/scenerymergeground.cpp"
+"world/scenerymerge.cpp"
 # and the index of a scenario for the starters, written beside the packages of its maps
 "world/scenarioindex.cpp"
 # and the reach of the cells of its catenary, written beside the index, for a load which streams the surroundings

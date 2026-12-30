@@ -86,6 +86,7 @@ file_output::~file_output() {
 	}
 	catch (...) {
 		// the recording is being dropped anyway: what didn't reach the file stays out of it
+		m_state.reset();
 	}
 }
 

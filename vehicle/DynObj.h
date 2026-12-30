@@ -36,6 +36,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/mirrors.h"
 #include "vehicle/doorwings.h"
 #include "vehicle/pantographclip.h"
+#include "vehicle/snowahead.h"
 #include "scripting/scriptscreenrules.h"
 
 #include <array>
@@ -480,11 +481,23 @@ private:
         TTrack const *rails { nullptr }; // under the axle at the last look, for comparing alone
         bool inswitch { false }; // those rails are of a switch
         SwitchJoint switchjoint; // the joint at the end of a switch near it then
+        TTrack *under { nullptr }; // the track right under the axle, which may be past an end of that of the follower
+        int path { 0 }; // the path of that track the axle runs on
+        double along { 0.0 }; // the place of the axle along that track
+        double railLength { 0.0 }; // the length of the rails under the axle, 0: none to count, as on a switch or a jointless track
+        double sinceSwitch { -1.0 }; // how far the axle has run past the end of a switch while it goes by the joints of its follower's track, -1: it hasn't
     };
     // whether the axle has just passed a rail joint. On a track with dipping joints it goes by them, elsewhere the axle counts a rail off itself
     bool axle_passed_joint( axle_sounds &Axle, double const Move, int const Direction ) const;
-    // whether it has just passed the joint at an end of a switch
-    bool axle_passed_switch_end( axle_sounds &Axle ) const;
+    // whether it has just passed the joint at an end of a switch. With slipAsOne not where a double slip goes on past the end of its part
+    bool axle_passed_switch_end( axle_sounds &Axle, bool const slipAsOne ) const;
+    // sound.switchclatter: the axle counts the rails of the plain track under itself, and clatters on the joints where a switch or a double slip
+    // meets other tracks and on the gaps of their frogs and crossings
+    static bool axlePassedRails( axle_sounds &axle, TTrackFollower const &follower, double const offset, double const move, int const direction );
+    // whether the axle, Offset ahead of the Follower, has just run over a joint at an end of a switch or a double slip, or over a gap in it
+    static bool passedSwitchFeature( axle_sounds &axle, TTrackFollower const &follower, double const offset, double const step );
+    // the same for an axle going by the joints of its track, over which axlePassedRails() doesn't look at the switches
+    bool axlePassedGap( axle_sounds &axle, double const move ) const;
 
     struct powertrain_sounds {
         sound_source inverter { sound_placement::engine };
@@ -687,6 +700,7 @@ private:
     bool m_startjoltplayed { false };
     bool m_snowwake { false }; // it's among the vehicles throwing up a cloud of snow (gfx.snow.wake), particle_manager::insert_snow_wake()
     double m_snowahead { 0.0 }; // m, the snow lying on the track just before the vehicle, not yet cleared by its axles
+    std::array<snow_ahead::Axle, 2> m_axlesnow; // the snow Axle0 and Axle1 run into, meet_snow()
     double m_snowlifted { 0.0 }; // m, the snow it throws up: before it, or beside the track behind a vehicle which cleared it (snow_wake::Lifted())
     float m_snowthrown { 0.f }; // 0..1, how much of a cloud it makes of that at its speed, in the snow as it lies now (snow_wake::Strength())
     ByEnd<coupler_sounds> m_couplersounds; // always front and rear
@@ -758,6 +772,8 @@ private:
     // the axle the vehicle is counted by, and the other one
     TTrackFollower const &LeadingAxle() const { return iAxleFirst ? Axle1 : Axle0; }
     TTrackFollower const &TrailingAxle() const { return iAxleFirst ? Axle0 : Axle1; }
+    // a search of find_vehicle() along the tracks
+    struct VehicleSearch;
     // whether the end of the vehicle at specified coupler is clear of the way of the fork for a vehicle of specified width
     bool ClearOfForkWay( TTrack const &Fork, std::size_t const Way, int const Coupler, double const Width ) const;
     // ABuFindObject() for such a fork, over the way of it into the bay or the one of the lane: Direction 1 looks the way of the
@@ -770,8 +786,10 @@ private:
     // the way of the switch an axle of the vehicle is on, -1 off it or with its axles on both ways of it
     int path_on( TTrack const *Switch ) const;
     void ABuCheckMyTrack();
-    // the snow on the track under the axles into Track (the more of the two: the leading one meets it), the places the moving
-    // vehicle goes over pushed clear of it (TTrack::snow_at(), physics.snow)
+    // the snow lying on the track before each axle (m_axlesnow), before any of it is pushed away in this update
+    void meet_snow();
+    // the snow the vehicle runs into into Track (the more of its two axles: the leading one meets it), the places the moving
+    // vehicle goes over pushed clear of it (TTrack::snow_cleared(), physics.snow)
     void snow_on_track( TTrackParam &Track );
     // the friction of the heads of the rails under the vehicle, as the weather (physics/weatherphysics.h) and the wheels gone over
     // them left them; the wheels of a moving vehicle go over them now
@@ -1048,6 +1066,20 @@ private:
     void moveByPhysics( double moveLength, double dt1 );
     double clatterVolume() const;
     void updateAxleClatter( double dDOMoveLen );
+    // the clatter of the axles on the step; false where it isn't followed
+    bool followAxleClatter( double dDOMoveLen );
+    // the counts of the axles on a change of the rail length under the centre of the vehicle
+    void resetAxleCounts();
+    // the rails the axles count from, as the vehicle is placed on the Track
+    void placeAxleRails( TTrack const &track );
+    // sound.clatterinside: how fast the clatter of the vehicle's own wheels fades with the distance heard inside it. As recordings in the
+    // cars and at the open window of a coach have it: the second axle of a bogie about 3 dB quieter than the first, the far bogie about 5 dB
+    static constexpr float clatterRolloffInside { 0.2f };
+    // the volume trim of the clatter heard inside, so that all the axles together are as loud as they were heard before, where the listener is
+    void trimClatterInside();
+    float clatterTrim { 1.f }; // the last trim passed on to the clatter of the axles
+    // forgets where the axles were, when the clatter isn't followed: the next step takes them from where they are then
+    void forgetAxlePlaces();
     void applyJointJolt( int axleindex );
     void updateWheelAngles( double dt1 );
     void updateCurrentCollectors( double dt1 );

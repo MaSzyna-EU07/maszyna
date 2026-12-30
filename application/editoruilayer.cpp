@@ -1764,6 +1764,8 @@ void editor_ui::render_menu_contents()
 	{
 		command_item(new_scenery);
 		command_item(open_scenery);
+		if (ImGui::MenuItem(STR_C("Merge sceneries...")) && m_mergesceneries)
+			m_mergesceneries();
 		ImGui::Separator();
 		command_item(save);
 		command_item(save_version);

@@ -31,7 +31,7 @@ namespace
 {
 
 glm::ivec3 const concrete{168, 166, 160};
-glm::ivec3 const steel{150, 155, 160};
+glm::ivec3 const steelColour{150, 155, 160};
 glm::ivec3 const porcelain{120, 70, 45};
 glm::ivec3 const housing{118, 122, 126};
 glm::ivec3 const bowlUnlit{205, 205, 200};
@@ -100,33 +100,34 @@ double wholeDegrees(double const Degrees)
 
 std::optional<PoleProfile> profileOf(Catalog const &Catalogue, PoleSpec const &Spec)
 {
+	using enum PoleFamily;
 	switch (Spec.family)
 	{
-	case PoleFamily::spun:
+	case spun:
 		if (auto const *pole{Catalogue.FindSpun(Spec.code)}; pole != nullptr)
 		{
 			return PoleProfile::Of(*pole);
 		}
 		break;
-	case PoleFamily::zn:
+	case zn:
 		if (auto const *pole{Catalogue.FindZn(Spec.code)}; pole != nullptr)
 		{
 			return PoleProfile::Of(*pole);
 		}
 		break;
-	case PoleFamily::lighting:
+	case lighting:
 		if (auto const *pole{Catalogue.FindLighting(Spec.code)}; pole != nullptr)
 		{
 			return PoleProfile::Of(*pole);
 		}
 		break;
-	case PoleFamily::steel:
+	case steel:
 		if (auto const *pole{Catalogue.FindSteel(Spec.code)}; pole != nullptr)
 		{
 			return PoleProfile::Of(*pole);
 		}
 		break;
-	case PoleFamily::lattice:
+	case lattice:
 		// no shaft of one section: buildTower()
 		break;
 	}
@@ -171,7 +172,7 @@ void buildFlange(t3d::Model &Model, SteelPole const &Pole)
 {
 	t3d::Builder const foundation{Model.Mesh("foundation", "pole", {}, concrete), 1.0};
 	squareBlock(foundation, Pole.plinth, -buriedShown, foundationProud);
-	t3d::Builder const plate{Model.Mesh("fittings", "pole", {}, steel), 1.0};
+	t3d::Builder const plate{Model.Mesh("fittings", "pole", {}, steelColour), 1.0};
 	squareBlock(plate, Pole.bolts + 2.0 * plateMargin, foundationProud, foundationProud + plateThickness);
 }
 
@@ -187,7 +188,7 @@ void rectangleBlock(t3d::Builder const &Builder, double const Bottom, double con
 // the shaft of the pole, piece by piece between the heights its shape changes at
 void buildShaft(t3d::Model &Model, PoleProfile const &Profile, double const Depth, std::string const &Material)
 {
-	t3d::Builder const builder{Model.Mesh("pole", {}, Material, Profile.Family() == PoleFamily::steel ? steel : concrete), 2.0};
+	t3d::Builder const builder{Model.Mesh("pole", {}, Material, Profile.Family() == PoleFamily::steel ? steelColour : concrete), 2.0};
 	auto const lowest{Depth - std::min(Depth, buriedShown)};
 	auto breaks{Profile.Breaks()};
 	std::erase_if(breaks, [lowest](double const Height) { return Height < lowest; });
@@ -244,7 +245,7 @@ bool buildClamp(t3d::Model &Model, Catalog const &Catalogue, std::string const &
 	}
 	auto const y{Pole.height - clamp->drop};
 	auto const face{halfAcross(Profile, Depth, y)};
-	t3d::Builder const builder{Model.Mesh("fittings", "pole", {}, steel), 1.0};
+	t3d::Builder const builder{Model.Mesh("fittings", "pole", {}, steelColour), 1.0};
 	auto const halfWidth{0.5 * clamp->width};
 	auto const out{face + clamp->offset};
 	builder.Solid({glm::dvec3{-halfWidth, y - clamp->height, face}, glm::dvec3{halfWidth, y - clamp->height, face}, glm::dvec3{halfWidth, y - clamp->height, out},
@@ -262,7 +263,7 @@ bool buildCrossarm(t3d::Model &Model, Catalog const &Catalogue, std::string cons
 		return false;
 	}
 	auto const y{Pole.height - arm->drop};
-	t3d::Builder const beam{Model.Mesh("fittings", "pole", {}, steel), 1.0};
+	t3d::Builder const beam{Model.Mesh("fittings", "pole", {}, steelColour), 1.0};
 	beam.Bar({0.0, y, -0.5 * arm->length}, {0.0, y, 0.5 * arm->length}, arm->section, arm->section);
 	t3d::Builder const insulators{Model.Mesh("insulators", "pole", {}, porcelain), 1.0};
 	auto const seat{y + arm->section};
@@ -406,7 +407,7 @@ void buildLamp(t3d::Model &Model, LampParts const &Parts, LampSpec const &Spec, 
 	glm::dvec3 const out{std::sin(heading), 0.0, std::cos(heading)};
 	auto const axis{armAxis(arm, Foot, out)};
 	// one tube along the whole arm, its pieces meeting in the bend without a gap
-	t3d::Builder const tube{Model.Mesh("arms", "pole", {}, steel), 1.0};
+	t3d::Builder const tube{Model.Mesh("arms", "pole", {}, steelColour), 1.0};
 	tube.Tube(axis, 0.5 * arm.tube, tubeSides, 1.0, true);
 	// the luminaire on the end of the arm, tilted up by the arm and by itself, then as it's mounted: turned aside round
 	// the upright and rolled about its own axis

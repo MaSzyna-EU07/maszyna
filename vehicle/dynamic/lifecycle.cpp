@@ -773,6 +773,7 @@ TDynamicObject::Init(std::string const &Name, // nazwa pojazdu, np. "EU07-424"
 
     findSections();
     placeAxleSounds( *Track, Reversed, fDist );
+    placeAxleRails( *Track );
     // McZapkie-250202 end.
     Track->AddDynamicObject(this); // wstawiamy do toru na pozycję 0, a potem przesuniemy
     // McZapkie: zmieniono na ilosc osi brane z chk

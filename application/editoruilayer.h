@@ -157,6 +157,8 @@ class editor_ui : public ui_layer
 		m_exportscnavailable = std::move(Available);
 		m_exportscn = std::move(Export);
 	}
+	// "Merge sceneries..." of the File menu
+	void SetMergeSceneries(std::function<void()> Merge) { m_mergesceneries = std::move(Merge); }
 	void set_new_scenery(std::function<void()> New) { m_newscenery = std::move(New); }
 	void set_open_scenery(std::function<void()> Open) { m_openscenery = std::move(Open); }
 	// told of each change of a model made in the inspector, see itemproperties_panel::onChange
@@ -422,6 +424,7 @@ class editor_ui : public ui_layer
 	std::function<void()> m_save;
 	std::function<void()> m_export;
 	std::function<void()> m_drive;
+	std::function<void()> m_mergesceneries;
 	std::function<bool()> m_exportscnavailable;
 	std::function<void()> m_exportscn;
 	std::function<void()> m_newscenery;

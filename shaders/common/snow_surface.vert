@@ -21,6 +21,7 @@ layout(location = 12) out vec4 f_snow;
 #include "common.glsl"
 #include "weather_common.glsl"
 #include "snow.glsl"
+#include "snow_edge.glsl"
 
 // x: the vertices across the grid (fewer than the texels across the maps, which reach further than they're filled), y: the texels
 // skipped between two vertices, z: the squares across a block of the grid, w: the blocks across the grid
@@ -67,20 +68,12 @@ vec2 place_of(ivec2 t, float texel)
 	return (vec2(t) + 0.5) * texel - sky_occlusion_origin.xy;
 }
 
-// how much of the snow at a texel is drawn: towards the edge of the maps the snow sinks into the ground, and the thin snow is left to
-// the surfaces under it the farther the more, so the two don't fight over the depth
-float edge_of(vec2 place)
-{
-	return 1.0 - smoothstep(sky_occlusion_params.z * 0.85, sky_occlusion_params.z, max(abs(place.x - sky_occlusion_center.x), abs(place.y - sky_occlusion_center.y)));
-}
-
 // -1 where nothing is known (the triangle is left out), else 1 with enough snow and 0 without, interpolated across a triangle: the
 // fragments cut the surface where it falls under a half, so its edge runs across the texels (along a track at any angle) instead of
 // going in steps of whole triangles
 float drawn_at(vec4 cell, vec2 place)
 {
-	float least = 0.04 + length(place) * 0.0006;
-	return (cell.x > SNOW_NONE) ? ((cell.y * edge_of(place) > least) ? 1.0 : 0.0) : -1.0;
+	return (cell.x > SNOW_NONE) ? ((cell.y * snow_edge(place) > snow_least(place)) ? 1.0 : 0.0) : -1.0;
 }
 
 // whether the triangle with the corners First..First+2 of CORNERS over the square Quad is drawn: within the grid, something known
@@ -125,7 +118,7 @@ void main()
 	vec2 place = place_of(t, texel);
 	float ground = cell.x - cell.y;
 	float drawn = drawn_at(cell, place);
-	float height = ground + cell.y * edge_of(place);
+	float height = ground + cell.y * snow_edge(place);
 
 	// the normal from the heights around
 	float h = cell.x;

@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include <ranges>
 #include <span>
 #include "application/editormode.h"
+#include "application/editormodemerge.h"
 #include "application/editormodeterrainmodel.h"
 #include "vehicle/DynObj.h"
 #include "vehicle/Train.h"
@@ -758,6 +759,8 @@ editor_mode::editor_mode() {
 	ui()->set_export_scn_action([]() { return nullptr != dynamic_cast<world_source_editor::MapStore const *>(scene::Layers.Store()); }, [this]() { exportScn(); });
 	ui()->set_new_scenery([this]() { m_newscenery_asked = true; });
 	ui()->set_open_scenery([this]() { ask_open_scenery(); });
+	m_merge = std::make_unique<SceneryMergeWindow>(SceneryMergeWindow::Host{[]() { return std::filesystem::path{Global.SceneryFile}.lexically_normal().generic_string(); }, [this]() { return unsaved(); }, [this]() { return save(); }, [this](std::string const &Name) { return restart_editor(Name); }});
+	ui()->SetMergeSceneries([this]() { m_merge->Open(); });
 	ui()->OnModelChange([this](TAnimModel &Model, std::string_view const Name) {
 		push_snapshot(&Model, EditorSnapshot::Action::Properties);
 		m_history.back().node_name = Name;
@@ -2103,6 +2106,7 @@ bool editor_mode::update()
 
     render_new_scenery_popup();
     render_open_scenery_popup();
+    m_merge->Render();
     render_save_version_popup();
     renderRepositoryPopup();
     render_leave_popup();
