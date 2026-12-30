@@ -218,7 +218,7 @@ class layer
 
 	int end_at(int Track, photo_auto::slip const &Slip) const;
 	void put_slip(std::size_t Slip);
-	bool put_slip(photo_auto::slip const &Slip, spot const &Spot, layout::turnout_type const &Type, bool Strict);
+	bool put_slip(photo_auto::slip const &Slip, spot const &Spot, layout::turnout_type const &Type, bool Strict, std::string &Why);
 	glm::dvec2 main_way(photo_auto::turnout const &Turnout) const;
 	bool on_straight(photo_auto::turnout const &Turnout) const;
 	spot under(photo_auto::turnout const &Turnout);
@@ -285,8 +285,7 @@ class layer
 	std::map<end_key, photo_auto::turnout> m_later;
 	std::map<end_key, std::size_t> m_slip_at;
 	std::map<end_key, tip> m_slip_tips;
-	std::set<std::size_t> m_slips_tried;
-	std::size_t m_slips_laid{0};
+	std::map<std::size_t, std::string> m_slip_why; // of the ones tried, empty once laid
 	std::map<end_key, std::string> m_why; // empty once laid
 	std::set<end_key> m_put;
 	std::map<end_key, layout::node_id> m_free_ends;
@@ -592,7 +591,7 @@ int layer::end_at(int const Track, photo_auto::slip const &Slip) const
 	return glm::distance(axis.front().position, Slip.middle) < glm::distance(axis.back().position, Slip.middle) ? 0 : 1;
 }
 
-bool layer::put_slip(photo_auto::slip const &Slip, spot const &Spot, layout::turnout_type const &Type, bool const Strict)
+bool layer::put_slip(photo_auto::slip const &Slip, spot const &Spot, layout::turnout_type const &Type, bool const Strict, std::string &Why)
 {
 	auto const name{slip_name(Slip)};
 	auto const direction{glm::dot(solved(Spot.line).tangent(Spot.at), Slip.way) > 0.0 ? 1 : -1};
@@ -601,7 +600,11 @@ bool layer::put_slip(photo_auto::slip const &Slip, spot const &Spot, layout::tur
 		{
 			auto const outcome{execute(layout::insert_turnout{Spot.line, Spot.at - direction * Type.half + moved, name, hand, direction}, Strict)};
 			if (false == outcome.done)
+			{
+				if (moved == 0.0 && false == outcome.reasons.empty())
+					Why = outcome.reasons.front();
 				continue;
+			}
 			auto const &made{*m_model.state().find(outcome.turnouts.front())};
 			auto const middle{0.5 * (place(made.cross_start) + place(made.cross_end))};
 			if (std::abs(cross(glm::normalize(place(made.cross_end) - place(made.cross_start)), Slip.across)) > 0.03)
@@ -615,7 +618,7 @@ bool layer::put_slip(photo_auto::slip const &Slip, spot const &Spot, layout::tur
 				if (auto const track{glm::dot(out, Slip.across) < 0.0 ? Slip.before : Slip.after}; track >= 0 && m_tracks[track].axis().size() > 1)
 					m_slip_tips[{track, end_at(track, Slip)}] = {node, {place(node), out}};
 			}
-			++m_slips_laid;
+			Why.clear();
 			return true;
 		}
 	return false;
@@ -624,13 +627,23 @@ bool layer::put_slip(photo_auto::slip const &Slip, spot const &Spot, layout::tur
 // the slip laid on its main track, the two tracks crossing it leaving its nodes
 void layer::put_slip(std::size_t const Slip)
 {
-	if (false == m_slips_tried.insert(Slip).second)
+	auto const [known, first]{m_slip_why.try_emplace(Slip)};
+	if (false == first)
 		return;
+	auto &why{known->second};
 	auto const &slip{m_slips[Slip]};
 	auto const type{layout::turnout_type_of(slip_name(slip))};
 	auto const at{locate(slip.middle, slip.way)};
-	if (type.has_value() && at.line != layout::line_id::none && at.off <= 0.7 && false == put_slip(slip, at, *type, true))
-		put_slip(slip, at, *type, false);
+	if (false == type.has_value())
+		why = "no type of the catalogue";
+	else if (at.line == layout::line_id::none || at.off > 0.7)
+		why = "its track isn't laid there";
+	else
+	{
+		why = "the tracks don't cross at the angle of its type";
+		if (false == put_slip(slip, at, *type, true, why))
+			put_slip(slip, at, *type, false, why);
+	}
 }
 
 // the way of the track a turnout lies on, at its tip: the branch runs off it by up to ten degrees
@@ -1383,7 +1396,6 @@ report layer::told() const
 	result.laid = static_cast<std::size_t>(std::ranges::count_if(m_tracks, [](piece const &Track) { return Track.laid && false == Track.dropped; }));
 	result.turnouts = m_all_ends.size();
 	result.slips = m_slips.size();
-	result.slips_laid = m_slips_laid;
 	for (auto const &[key, turnout] : m_all_ends)
 	{
 		if (m_put.contains(key))
@@ -1394,6 +1406,14 @@ report layer::told() const
 		auto const reason{m_why.find(key)};
 		result.left.push_back({turnout.main, turnout.branch, turnout.branch_start, turnout.tip, reason != m_why.end() ? reason->second : std::string{}});
 	}
+	for (std::size_t k = 0; k < m_slips.size(); ++k)
+	{
+		auto const tried{m_slip_why.find(k)};
+		if (tried != m_slip_why.end() && tried->second.empty())
+			++result.slips_laid;
+		else
+			result.left.push_back({m_slips[k].main, -1, true, m_slips[k].middle, tried != m_slip_why.end() ? tried->second : "the track crossing there isn't laid"});
+	}
 	return result;
 }
 
@@ -1401,7 +1421,7 @@ std::set<end_key> layer::refused_for_curves() const
 {
 	std::set<end_key> result;
 	for (auto const &one : told().left)
-		if (tells(one.why, "curvature") || tells(one.why, "cant "))
+		if (one.branch >= 0 && (tells(one.why, "curvature") || tells(one.why, "cant ")))
 			result.emplace(one.branch, one.branch_start ? 0 : 1);
 	return result;
 }

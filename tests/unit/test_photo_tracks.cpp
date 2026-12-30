@@ -309,3 +309,22 @@ TEST_CASE("a turnout laid is joined to its track, however soon that curves back 
 			CHECK(worst < 1.0);
 		}
 }
+
+TEST_CASE("a slip which can't be laid is told with its place and why")
+{
+	auto found{with_turnout()};
+	photo_auto::slip slip;
+	slip.main = 0;
+	slip.middle = {40.0, 400.0}; // no track runs there
+	slip.pattern = {9.0, 190.0, 17.0};
+	SUBCASE("the track crossing there found") { slip.before = 1; }
+	SUBCASE("none found") {}
+	found.slips = {slip};
+	auto const told{photo_lay::lay({}, found).told};
+	CHECK(told.slips == 1);
+	CHECK(told.slips_laid == 0);
+	CHECK(told.turnouts_laid == 1);
+	REQUIRE(told.left.size() == 1);
+	CHECK(told.left.front().place == slip.middle);
+	CHECK_FALSE(told.left.front().why.empty());
+}

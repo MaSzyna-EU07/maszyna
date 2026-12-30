@@ -35,11 +35,11 @@ struct found
 // the shapes of the turnouts the finder looks for; the ones in common use are laid, each as its type of the catalogue
 std::vector<trace_station::turnout_shape> shapes();
 
-// a turnout found which couldn't be laid, and why
+// a turnout or a slip found which couldn't be laid, and why
 struct left_out
 {
 	int main{-1};
-	int branch{-1};
+	int branch{-1}; // -1 of a slip
 	bool branch_start{true};
 	glm::dvec2 place{0.0};
 	std::string why;

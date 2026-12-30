@@ -104,6 +104,13 @@ std::size_t leave_out_laid(photo_lay::found &Found, std::function<bool(glm::dvec
 			Left.emplace_back(Turnout.main, Turnout.branch, Turnout.branch_start, Turnout.tip, "one of its tracks is in the scenery already");
 		return there(Turnout.main) || there(Turnout.branch);
 	});
+	// a slip goes onto its main track: with that there already it's left as well, unless all of it is there
+	std::erase_if(Found.slips, [&there, &Left](photo_auto::slip const &Slip) {
+		auto const fresh = [&there](int const Track) { return Track >= 0 && false == there(Track); };
+		if (there(Slip.main) && (fresh(Slip.before) || fresh(Slip.after)))
+			Left.emplace_back(Slip.main, -1, true, Slip.middle, "one of its tracks is in the scenery already");
+		return there(Slip.main);
+	});
 	return result;
 }
 
