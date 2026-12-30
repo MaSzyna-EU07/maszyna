@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editoruilayer.h"
 #include "editor/editorFormat.hpp"
 #include "editor/editorPhotoSearch.hpp"
+#include "editor/editorSettings.hpp"
 
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
@@ -193,8 +194,15 @@ std::string editor_mode::photo_tracks_refusal() const
 		return STR("Switch to the top view first: the tracks are looked for in the part of the map you see");
 	if (false == m_orthophoto.enabled())
 		return STR("Turn the aerial photo on first");
+	if (false == model_taken())
+		return EditorSettings.model_editing() ? STR("Open the scenery again: Editing on the model takes effect then, and these tracks are laid on it")
+		                                      : STR("Turn on \"Editing on the model\" in the settings of the editor and open the scenery again: these tracks are laid on the model");
 	if (false == model_on())
-		return STR("This scenery isn't edited through the model of the tracks, which these tracks are laid on");
+	{
+		// a scenery in the text format say
+		auto const error{model_error()};
+		return error.empty() ? STR("The model of the tracks of this scenery couldn't be opened, and these tracks are laid on it") : error;
+	}
 	auto const size{glm::dvec2{editor_ui::view_max() - editor_ui::view_min()} * view_metres_per_pixel()};
 	if (std::max(size.x, size.y) > kWidest || size.x * size.y > kLargest)
 		return STR("Zoom in: at most 6 km of the map at once");
@@ -221,6 +229,8 @@ void editor_mode::photo_tracks_start()
 
 void editor_mode::photo_tracks_start(glm::dvec2 const &Low, glm::dvec2 const &High)
 {
+	if (false == model_on())
+		return;
 	m_photo_tracks.reset(new photo_tracks{}); // NOSONAR: a unique_ptr with a deleter of its own has no make function
 	auto &tracks{*m_photo_tracks};
 	tracks.area = {Low, High};

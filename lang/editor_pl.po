@@ -38194,8 +38194,14 @@ msgstr "Najpierw przełącz na widok z góry: tory są szukane w widocznej czę�
 msgid "Turn the aerial photo on first"
 msgstr "Najpierw włącz zdjęcie lotnicze"
 
-msgid "This scenery isn't edited through the model of the tracks, which these tracks are laid on"
-msgstr "Ta sceneria nie jest edytowana przez model torów, a na nim te tory są układane"
+msgid "Open the scenery again: Editing on the model takes effect then, and these tracks are laid on it"
+msgstr "Otwórz scenerię ponownie: dopiero wtedy zadziała „Edycja na modelu”, a na modelu te tory są układane"
+
+msgid "Turn on \"Editing on the model\" in the settings of the editor and open the scenery again: these tracks are laid on the model"
+msgstr "Włącz „Edycja na modelu” w ustawieniach edytora i otwórz scenerię ponownie: te tory są układane na modelu"
+
+msgid "The model of the tracks of this scenery couldn't be opened, and these tracks are laid on it"
+msgstr "Nie udało się otworzyć modelu torów tej scenerii, a na nim te tory są układane"
 
 msgid "Zoom in: at most 6 km of the map at once"
 msgstr "Przybliż mapę: naraz najwyżej 6 km"
