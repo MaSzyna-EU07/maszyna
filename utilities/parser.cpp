@@ -38,17 +38,6 @@ http://mozilla.org/MPL/2.0/.
 
 namespace
 {
-inline char toLowerChar(char c)
-{
-	// Only fold ASCII letters. Bytes >= 0x80 belong to multibyte UTF-8
-	// sequences and must be passed through untouched, otherwise a non-"C"
-	// global locale could remap them and corrupt UTF-8 encoded text.
-	// The remaining ASCII characters have no lower case form, and don't need the call.
-	if (c >= 'A' && c <= 'Z')
-		return static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-	return c;
-}
-
 inline bool startsWithBOM(const std::string &s)
 {
 	return s.size() >= 3
@@ -202,20 +191,29 @@ cParser::cParser(std::string const &Stream, buffertype const Type, std::string c
 		// read before in the loading of the scenery (load_cache)
 		if (auto const kept{load_cache::file(Path + Stream)}; kept != nullptr)
 		{
-			mBuffer = *kept;
+			mText.open(*kept);
 		}
 		else
 		{
-		mFailBit = false == readWholeFile(name, mBuffer);
-		if (auto const stored{storedFiles().load()}; true == mFailBit && stored != nullptr)
+		std::string text;
+		auto read{readWholeFile(name, text)};
+		if (auto const stored{storedFiles().load()}; false == read && stored != nullptr)
 		{
 			// not on the disk: the file the store keeps of it, if it keeps one
-			mFailBit = false == stored(Path + Stream, mBuffer);
+			read = stored(Path + Stream, text);
 		}
-		if (false == mFailBit && load_cache::enabled())
+		if (read && load_cache::enabled())
 		{
 			// the copy for the cache only when there is one (a scenery loading): later reads don't copy each file they read
-			load_cache::keep_file(Path + Stream, mBuffer);
+			load_cache::keep_file(Path + Stream, text);
+		}
+		if (read)
+		{
+			mText.open(std::move(text));
+		}
+		else
+		{
+			mText.fail();
 		}
 		}
 		// content of *.inc files is potentially grouped together
@@ -229,7 +227,7 @@ cParser::cParser(std::string const &Stream, buffertype const Type, std::string c
 	}
 	case buffer_TEXT:
 	{
-		mBuffer = Stream;
+		mText.open(Stream);
 		break;
 	}
 	default:
@@ -237,16 +235,10 @@ cParser::cParser(std::string const &Stream, buffertype const Type, std::string c
 		break;
 	}
 	}
-	// calculate stream size
-	if (true == mFailBit)
+	if (mText.failed())
 	{
 		// only a file fails to open, named by the folder and its name
 		ErrorLog("Failed to open file \"" + Path + Stream + "\"");
-	}
-	else
-	{
-		mSize = static_cast<std::streamoff>(mBuffer.size());
-		mLine = 1;
 	}
 	// set parameter set if one was provided
 	if (false == Parameters.empty())
@@ -255,7 +247,7 @@ cParser::cParser(std::string const &Stream, buffertype const Type, std::string c
 	}
 }
 
-cParser::cParser(parser_tape::reader &Tape) : mSize{static_cast<std::streamoff>(Tape.size())}, mLine{Tape.current().line}, m_replay{&Tape}
+cParser::cParser(parser_tape::reader &Tape) : m_replay{&Tape}
 {
 }
 
@@ -430,190 +422,17 @@ bool cParser::getTokens(unsigned int Count, bool ToLower, const char *Break)
 		return true;
 }
 
-// mimics std::istream::peek() != EOF of the stream the parser used to read from
-bool cParser::hasChar()
-{
-	if (mEofBit || mFailBit)
-	{
-		// an attempt to read from a stream which isn't in good state marks it as failed
-		mFailBit = true;
-		return false;
-	}
-	if (static_cast<std::size_t>(mPosition) >= mBuffer.size())
-	{
-		mEofBit = true;
-		return false;
-	}
-	return true;
-}
-
-// mimics std::istream::get(char&). NOTE: doesn't advance the read position, the caller does
-bool cParser::getChar(char &Char)
-{
-	if (mEofBit || mFailBit)
-	{
-		mFailBit = true;
-		return false;
-	}
-	if (static_cast<std::size_t>(mPosition) >= mBuffer.size())
-	{
-		// failed extraction at the end of data sets both flags
-		mEofBit = true;
-		mFailBit = true;
-		return false;
-	}
-	Char = mBuffer[static_cast<std::size_t>(mPosition)];
-	return true;
-}
-
-// prepares character lookup for specified set of token separators
-void cParser::updateCharClasses(char const *Break)
-{
-	if (Break == nullptr)
-	{
-		Break = "";
-	}
-	if (mCharClassesValid && mCharClassesBreak == Break)
-	{
-		// the set of separators rarely changes from one token to another
-		return;
-	}
-	mCharClassesBreak = Break;
-	mCharClasses.fill(0);
-	for (unsigned char const c : mCharClassesBreak)
-	{
-		mCharClasses[c] |= char_break;
-	}
-	// characters which need more than being added to the token:
-	// line ends are counted,
-	mCharClasses[static_cast<unsigned char>('\n')] |= char_special;
-	// quotes glue the text they enclose into a single token,
-	mCharClasses[static_cast<unsigned char>('\"')] |= char_special;
-	// and a comment can start only once the last character of its opening mark arrives
-	for (auto const &[opening, closing] : mComments)
-	{
-		for (auto character{0}; character < 256; ++character)
-		{
-			// NOTE: the mark is compared with the token, which can hold the character converted to lower case
-			if (opening.empty() || opening.back() == static_cast<char>(character) || opening.back() == toLowerChar(static_cast<char>(character)))
-			{
-				mCharClasses[character] |= char_special;
-			}
-		}
-	}
-	mCharClassesValid = true;
-}
-
-// adds the run of regular characters, which only need to be added to the token
-void cParser::appendPlainRun(std::string &token, bool const toLower)
-{
-	auto const *const data{mBuffer.data()};
-	auto const size{mBuffer.size()};
-	auto const begin{static_cast<std::size_t>(mPosition)};
-	auto end{begin + 1};
-	while (end < size && mCharClasses[static_cast<unsigned char>(data[end])] == 0)
-	{
-		++end;
-	}
-	if (token.empty())
-	{
-		mTokenBegin = mPosition;
-	}
-	auto const converted{token.size()};
-	token.append(data + begin, end - begin);
-	if (toLower)
-	{
-		for (auto index{converted}; index < token.size(); ++index)
-		{
-			token[index] = toLowerChar(token[index]);
-		}
-	}
-	mPosition = static_cast<std::streamoff>(end);
-}
-
-// moves past the rest of a run of separators
-void cParser::skipSeparators()
-{
-	auto const *const data{mBuffer.data()};
-	auto const size{mBuffer.size()};
-	auto next{static_cast<std::size_t>(mPosition)};
-	while (next < size && (mCharClasses[static_cast<unsigned char>(data[next])] & char_break)) {
-		if (data[next] == '\n') {
-			++mLine;
-		}
-		++next;
-	}
-	mPosition = static_cast<std::streamoff>(next);
-}
-
-// takes a character which needs more than being added to the token. returns: true if the token ends there; separated: set if it was
-// ended by a separator, which isn't a part of it
-bool cParser::readSpecialChar(std::string &token, bool const toLower, bool &separated)
-{
-	char c = mBuffer[static_cast<std::size_t>(mPosition)];
-	++mPosition;
-	if (c == '\n') {
-		++mLine;
-	}
-
-	if (mCharClasses[static_cast<unsigned char>(c)] & char_break) {
-		// separator ends token (or continues skipping if token empty)
-		if (!token.empty()) {
-			separated = true;
-			return true;
-		}
-		// the rest of a run of separators is skipped right away
-		skipSeparators();
-		return false;
-	}
-
-	if (token.empty()) {
-		mTokenBegin = mPosition - 1;
-	}
-	if (toLower) c = toLowerChar(c);
-	token.push_back(c);
-
-	if (findQuotes(token)) {
-		return false; // glue quoted content
-	}
-	return skipComments && trimComments(token); // don't glue tokens separated by comment
-}
-
-void cParser::readTokenFromStream(std::string &token, bool ToLower, const char *Break)
-{
-	token.clear();
-
-	updateCharClasses(Break);
-	bool separated = false; // the token was ended by a separator, which isn't a part of it
-
-	while (token.empty() && hasChar()) {
-		bool ended = false;
-		while (!ended && hasChar()) {
-			if (mCharClasses[static_cast<unsigned char>(mBuffer[static_cast<std::size_t>(mPosition)])] == 0)
-			{
-				appendPlainRun(token, ToLower);
-			}
-			else
-			{
-				ended = readSpecialChar(token, ToLower, separated);
-			}
-		}
-	}
-	// NOTE: comment glued to the end of a token is counted as a part of it
-	mTokenEnd = separated ? mPosition - 1 : mPosition;
-}
-
 void cParser::stripFirstTokenBOM(std::string& token, bool ToLower, const char* Break) {
 	if (!mFirstToken) return;
 	mFirstToken = false;
 
 	if (startsWithBOM(token)) {
 		token.erase(0, 3);
-		mTokenBegin += 3;
+		mText.trimTokenBegin(3);
 	}
 
 	// if first "token" was standalone BOM, read the next real token (avoid recursion)
-	if (token.empty() && hasChar()) {
+	if (token.empty() && mText.hasChar()) {
 		// readToken will not re-enter BOM stripping because mFirstToken is now false
 		readToken(token, ToLower, Break);
 	}
@@ -641,7 +460,7 @@ void cParser::substituteParameters(std::string& token, bool ToLower) {
 		bool const cut{repl.size() + token.size() > world_source_limits::most_word};
 		if (cut)
 		{
-			ErrorLog(std::format("Bad include: a word with its parameters put in is longer than {} characters, the rest of it is left out (\"{}\", line {})", world_source_limits::most_word, mName, mLine));
+			ErrorLog(std::format("Bad include: a word with its parameters put in is longer than {} characters, the rest of it is left out (\"{}\", line {})", world_source_limits::most_word, mName, mText.line()));
 			token.resize(pos);
 			repl.resize(std::min(repl.size(), world_source_limits::most_word - std::min(pos, world_source_limits::most_word)));
 		}
@@ -651,7 +470,7 @@ void cParser::substituteParameters(std::string& token, bool ToLower) {
 		if (ToLower) {
 			// Lowercase only what we inserted (same intent as original)
 			for (size_t i = insertPos; i < insertPos + repl.size(); ++i) {
-				token[i] = toLowerChar(token[i]);
+				token[i] = word_reader::toLowerChar(token[i]);
 			}
 		}
 
@@ -665,7 +484,7 @@ void cParser::skipIncludeBlock() {
 	std::string t;
 	std::streamoff last{-1};
 	do {
-		last = mTokenBegin;
+		last = mText.tokenBegin();
 		readToken(t, true);
 	} while (t != "end" && !t.empty());
 	mOpenParameter = t.empty() ? last : -1;
@@ -724,12 +543,11 @@ void cParser::openIncludeFile(std::string const &includefile, std::vector<std::s
 	mIncludeParser->mIncludes = mIncludes;
 	mIncludeParser->mIncludeDepth = mIncludeDepth + 1;
 	mIncludeParser->mRewrite = mRewrite;
-	if (mRewrite && mIncludeParser->mSize > 0)
+	if (mRewrite && mIncludeParser->mText.size() > 0)
 	{
 		if (auto text{mRewrite(includefile, mIncludeParser->parameters)}; text.has_value())
 		{
-			mIncludeParser->mBuffer = std::move(*text);
-			mIncludeParser->mSize = static_cast<std::streamoff>(mIncludeParser->mBuffer.size());
+			mIncludeParser->mText.open(std::move(*text));
 		}
 	}
 	mIncludeParser->autoclear(m_autoclear);
@@ -747,11 +565,11 @@ void cParser::openIncludeFile(std::string const &includefile, std::vector<std::s
 		}
 		entry.templated = mIncludeParser->mIncFile;
 		entry.parameters = false == mIncludeParser->parameters.empty();
-		entry.empty = mIncludeParser->mSize <= 0;
+		entry.empty = mIncludeParser->mText.size() == 0;
 		mIncludeParser->mRecordedInclude = record_include(parentname, mIncludeParser->Name(), entry);
 	}
 
-	if (mIncludeParser->mSize <= 0) {
+	if (mIncludeParser->mText.size() == 0) {
 		ErrorLog("Bad include: can't open file \"" + includefile + "\"");
 	}
 }
@@ -766,14 +584,13 @@ void cParser::openIncludeLayer(std::string const &includefile, std::string const
 		scene::Layers.template_used(includefile);
 		// include of a template made directly by a layer file is handled by the editor as a whole. templates
 		// included by that template are a part of it
-		auto const site{include_site()};
-		if (false == site.fixed && scene::Layers.instance() == 0 && mIncludeParser->mSize > 0)
+		if (auto const site{include_site()}; false == site.fixed && scene::Layers.instance() == 0 && mIncludeParser->mText.size() > 0)
 		{
 			scene::Layers.instance_begin(includefile, site.span);
 			mIncludeParser->mInstanceFile = true;
 		}
 	}
-	else if (mIncludeParser->mSize > 0)
+	else if (mIncludeParser->mText.size() > 0)
 	{
 		auto site{include_site()};
 		site.parameters = false == mIncludeParser->parameters.empty();
@@ -789,7 +606,7 @@ bool cParser::includeAllowed(std::string_view const includefile) const {
 	// lowercase, the folder may have capitals
 	std::string_view const scenery{Global.asCurrentSceneryPath};
 	if (auto const inscenery{false == scenery.empty() && includefile.size() >= scenery.size() &&
-	                         std::ranges::equal(includefile.substr(0, scenery.size()), scenery, {}, toLowerChar, toLowerChar)};
+	                         std::ranges::equal(includefile.substr(0, scenery.size()), scenery, {}, word_reader::toLowerChar, word_reader::toLowerChar)};
 	    mPath.empty() && inscenery)
 	{
 		return DataPathAllowed(scenery, includefile.substr(scenery.size()));
@@ -842,7 +659,7 @@ class cParser::directive_scope
 		if (auto &includes{m_parser.includesCount()}; ++includes.directives == 1)
 		{
 			includes.firstDirective = &m_parser;
-			includes.firstLine = m_parser.mLine;
+			includes.firstLine = m_parser.mText.line();
 		}
 	}
 	~directive_scope() { --m_parser.mIncludes->directives; }
@@ -947,23 +764,19 @@ void cParser::startIncludeFromParser(cParser& srcParser, bool /*ToLower*/, std::
 
 bool cParser::substituteInclude(std::string includefile)
 {
-	if (!mSubstitution || allowRandomIncludes || mIncludeBegin < 0 || mFile.empty() || static_cast<std::size_t>(mIncludeBegin) >= mBuffer.size())
+	if (!mSubstitution || allowRandomIncludes || mIncludeBegin < 0 || mFile.empty() || static_cast<std::size_t>(mIncludeBegin) >= mText.size())
 	{
 		return false;
 	}
 	replace_slashes(includefile);
 	auto const begin{static_cast<std::size_t>(mIncludeBegin)};
-	auto substitute{mSubstitution(mPath + includefile, std::string_view{mBuffer}.substr(begin))};
+	auto substitute{mSubstitution(mPath + includefile, std::string_view{mText.text()}.substr(begin))};
 	if (false == substitute.has_value())
 	{
 		return false;
 	}
 	// the directives it stands for are passed over, their lines counted as the reading of them would count them
-	auto const end{std::min(begin + substitute->length, mBuffer.size())};
-	auto const from{std::min(static_cast<std::size_t>(mPosition), end)};
-	mLine += static_cast<std::size_t>(std::count(mBuffer.data() + from, mBuffer.data() + end, '\n'));
-	mPosition = static_cast<std::streamoff>(end);
-	mTokenEnd = mPosition;
+	mText.passTo(begin + substitute->length);
 	mIncludeParser = std::make_shared<cParser>(substitute->text, buffer_TEXT, mPath, LoadTraction);
 	mIncludeParser->mFile = std::move(substitute->name);
 	mIncludeParser->mName = mPath + mIncludeParser->mFile;
@@ -984,7 +797,7 @@ scene::include_site cParser::include_site() const
 	site.fixed = mIncludeBegin < 0 || mFile.empty() || mIncFile;
 	if (false == site.fixed)
 	{
-		site.span = {mIncludeBegin, mTokenEnd};
+		site.span = {mIncludeBegin, mText.tokenEnd()};
 	}
 	return site;
 }
@@ -1000,11 +813,11 @@ void cParser::tellMissingEnd(std::streamoff const From, std::size_t const Line)
 		ErrorLog(std::format(R"(Bad include: the one in line {} of the file "{}" has no end ahead of the next include, what follows it is read as its parameters)", Line, mName));
 		return;
 	}
-	if (last <= From || mPosition < mSize || static_cast<std::size_t>(last) > mBuffer.size())
+	if (last <= From || mText.position() < static_cast<std::streamoff>(mText.size()) || static_cast<std::size_t>(last) > mText.size())
 	{
 		return;
 	}
-	if (std::string_view{mBuffer}.substr(static_cast<std::size_t>(From), static_cast<std::size_t>(last - From)).find('\n') != std::string_view::npos)
+	if (std::string_view{mText.text()}.substr(static_cast<std::size_t>(From), static_cast<std::size_t>(last - From)).find('\n') != std::string_view::npos)
 	{
 		ErrorLog(std::format(R"(Bad include: the one in line {} of the file "{}" has no end, the rest of the file is read as its parameters)", Line, mName));
 	}
@@ -1020,10 +833,10 @@ bool cParser::handleIncludeIfPresent(std::string_view const token, bool ToLower,
 	}
 	// token-mode include: token == "include"
 	if (expandIncludes && token == "include") {
-		mIncludeBegin = mTokenBegin;
-		mIncludeLine = mLine;
-		auto const begin{mTokenBegin};
-		auto const line{mLine};
+		mIncludeBegin = mText.tokenBegin();
+		mIncludeLine = mText.line();
+		auto const begin{mText.tokenBegin()};
+		auto const line{mText.line()};
 		mIncludeInside = false;
 		std::string includefile;
 		if (allowRandomIncludes)
@@ -1173,12 +986,12 @@ void cParser::replayToken(std::string &out)
 	{
 		// the end of the tape, or text the reader didn't ask for: the data ends here
 		out.clear();
-		mEofBit = true;
+		mReplayEnded = true;
 		return;
 	}
 	out = m_replay->next_text();
 	m_replay->pop();
-	mPosition = static_cast<std::streamoff>(m_replay->consumed());
+	mReplayPosition = static_cast<std::streamoff>(m_replay->consumed());
 }
 
 parser_tape::state const &cParser::replayState() const
@@ -1234,12 +1047,12 @@ void cParser::readTokenSource(std::string &out, bool ToLower, const char *Break)
 			{
 				mIncludeParser = nullptr;
 				mIncludeTape = nullptr;
-				readTokenFromStream(out, ToLower, Break);
+				mText.read(out, ToLower, Break, skipComments);
 			}
 		}
 		else
 		{
-			readTokenFromStream(out, ToLower, Break);
+			mText.read(out, ToLower, Break, skipComments);
 		}
 
 		// NOTE: the checks repeat what the called methods test first, to skip the calls for vast majority of the tokens
@@ -1262,102 +1075,16 @@ std::vector<std::string> cParser::readParameters(cParser &Input)
 
 	std::vector<std::string> includeparameters;
 	std::string parameter;
-	auto last{Input.mTokenBegin};
+	auto last{Input.mText.tokenBegin()};
 	Input.readToken(parameter, false); // w parametrach nie zmniejszamy
 	while (parameter.empty() == false && parameter != "end")
 	{
-		last = Input.mTokenBegin;
+		last = Input.mText.tokenBegin();
 		includeparameters.emplace_back(parameter);
 		Input.readToken(parameter, false);
 	}
 	Input.mOpenParameter = parameter.empty() ? last : -1;
 	return includeparameters;
-}
-
-std::string cParser::readQuotes(char const Quote)
-{ // read the stream until specified char or stream end
-	std::string token;
-	char c{0};
-	bool escaped = false;
-	while (getChar(c))
-	{ // get all chars until the quote mark
-		++mPosition;
-		if (escaped)
-		{
-			escaped = false;
-		}
-		else
-		{
-			if (c == '\\')
-			{
-				escaped = true;
-				continue;
-			}
-			else if (c == Quote)
-				break;
-		}
-
-		if (c == '\n')
-			++mLine; // update line counter
-		token += c;
-	}
-
-	return token;
-}
-
-void cParser::skipComment(std::string_view const Endmark)
-{ // pobieranie znaków aż do znalezienia znacznika końca
-	char c{0};
-	if (false == getChar(c))
-	{
-		return;
-	}
-	auto const begin{static_cast<std::size_t>(mPosition)};
-	// szukanie znacznika końca
-	// NOTE: with nothing to look for the comment runs until the end of data
-	auto const found{Endmark.empty() ? std::string::npos : mBuffer.find(Endmark, begin)};
-	auto const end{found != std::string::npos ? found + Endmark.size() : mBuffer.size()};
-	// update line counter
-	mLine += static_cast<std::size_t>(std::count(mBuffer.data() + begin, mBuffer.data() + end, '\n'));
-	mPosition = static_cast<std::streamoff>(end);
-	if (found == std::string::npos)
-	{
-		// the data ended before the comment did; record the attempt to read past the end
-		getChar(c);
-	}
-	return;
-}
-
-bool cParser::findQuotes(std::string &String)
-{
-
-	if (String.back() == '\"')
-	{
-
-		String.pop_back();
-		String += readQuotes();
-		return true;
-	}
-	return false;
-}
-
-bool cParser::trimComments(std::string &String)
-{
-	for (auto const &[opening, closing] : mComments)
-	{
-		if (String.size() < opening.size())
-		{
-			continue;
-		}
-
-		if (String.compare(String.size() - opening.size(), opening.size(), opening) == 0)
-		{
-			skipComment(closing);
-			String.resize(String.rfind(opening));
-			return true;
-		}
-	}
-	return false;
 }
 
 void cParser::injectString(const std::string &str)
@@ -1381,7 +1108,9 @@ void cParser::injectString(const std::string &str)
 
 int cParser::getProgress() const
 {
-	return (mSize > 0 ? static_cast<int>(mPosition * 100 / mSize) : 100);
+	auto const size{static_cast<std::streamoff>(m_replay != nullptr ? m_replay->size() : mText.size())};
+	auto const position{m_replay != nullptr ? mReplayPosition : mText.position()};
+	return (size > 0 ? static_cast<int>(position * 100 / size) : 100);
 }
 
 int cParser::getFullProgress() const
@@ -1418,9 +1147,7 @@ std::size_t cParser::count()
 void cParser::addCommentStyle(std::string const &Commentstart, std::string const &Commentend)
 {
 
-	mComments.try_emplace(Commentstart, Commentend);
-	// the character lookup depends on the comment marks
-	mCharClassesValid = false;
+	mText.addCommentStyle(Commentstart, Commentend);
 }
 
 // returns name of currently open file, or empty string for text type stream
@@ -1455,7 +1182,7 @@ std::size_t cParser::Line() const
 	}
 	else
 	{
-		return mLine;
+		return mText.line();
 	}
 }
 
@@ -1513,7 +1240,7 @@ int cParser::LineMain() const
 		return replayState().line_main;
 	}
 	// the text of a package (its runs placed) isn't the scenario: no line of it is one of the scenario's
-	return (mIncludeParser || false == mRunPlaces.empty()) ? -1 : static_cast<int>(mLine);
+	return (mIncludeParser || false == mRunPlaces.empty()) ? -1 : static_cast<int>(mText.line());
 }
 
 std::streamoff cParser::TokenBegin() const
@@ -1522,7 +1249,7 @@ std::streamoff cParser::TokenBegin() const
 	{
 		return replayState().begin;
 	}
-	return mIncludeParser ? mIncludeParser->TokenBegin() : mTokenBegin;
+	return mIncludeParser ? mIncludeParser->TokenBegin() : mText.tokenBegin();
 }
 
 std::streamoff cParser::TokenEnd() const
@@ -1531,7 +1258,7 @@ std::streamoff cParser::TokenEnd() const
 	{
 		return replayState().end;
 	}
-	return mIncludeParser ? mIncludeParser->TokenEnd() : mTokenEnd;
+	return mIncludeParser ? mIncludeParser->TokenEnd() : mText.tokenEnd();
 }
 
 bool cParser::InLayerFile() const
@@ -1581,7 +1308,7 @@ std::string_view cParser::remainingTextSource(std::vector<std::string const *> *
 	auto const *source{this};
 	while (true)
 	{
-		if ((false == source->parameters.empty() && Parameters == nullptr) || false == source->skipComments || source->mComments.size() != 2)
+		if ((false == source->parameters.empty() && Parameters == nullptr) || false == source->skipComments || false == source->mText.standardComments())
 		{
 			return {};
 		}
@@ -1599,11 +1326,7 @@ std::string_view cParser::remainingTextSource(std::vector<std::string const *> *
 		source = source->mIncludeParser.get();
 	}
 	// NOTE: the first token of a file is left to the regular code, which deals with the byte order mark
-	if (source->mFirstToken || source->mEofBit || source->mFailBit || static_cast<std::size_t>(source->mPosition) >= source->mBuffer.size())
-	{
-		return {};
-	}
-	return std::string_view{source->mBuffer}.substr(static_cast<std::size_t>(source->mPosition));
+	return source->mFirstToken ? std::string_view{} : source->mText.rest();
 }
 
 std::string_view cParser::remainingTextToSkip(std::vector<std::string const *> *Parameters) const
@@ -1631,8 +1354,5 @@ void cParser::skipText(std::size_t const Count, std::size_t const Lines, std::si
 		mIncludeParser->skipText(Count, Lines, Tokenlength);
 		return;
 	}
-	mPosition = static_cast<std::streamoff>(std::min(static_cast<std::size_t>(mPosition) + Count, mBuffer.size()));
-	mLine += Lines;
-	mTokenEnd = mPosition;
-	mTokenBegin = mPosition - static_cast<std::streamoff>(std::min(Tokenlength, static_cast<std::size_t>(mPosition)));
+	mText.skip(Count, Lines, Tokenlength);
 }
