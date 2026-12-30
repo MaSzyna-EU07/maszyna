@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/vehicle.h"
 #include "physics/brakes.h"
 #include "simulation/simulationsnapshot.h"
+#include "utilities/globalsimulation.h"
 
 #include <algorithm>
 #include <array>
@@ -1360,6 +1361,62 @@ struct physics::Vehicle::snapshot_members
 		return true;
 	}
 
+	// what the forces of the next step go by, and only the driver and the weather set after them: how hard the AI may speed a road
+	// vehicle up, and with physics.weather or physics.snow the weather around the vehicle, the snow on its track, and the water and
+	// the ice its brakes gathered
+	static void capture_surroundings(snap::record &Entry, Vehicle const &V)
+	{
+		if ((V.CategoryFlag & 2) != 0)
+			Entry.set("accelerationcap", V.accelerationCap);
+		if (false == Global.physics_weather.enabled && false == Global.physics_snow)
+			return;
+		auto const &weather{V.runningWeather};
+		Entry.set_numbers("runningweather",
+		                  std::array{weather.rain, weather.snow, weather.temperature, weather.wind_along, weather.wind_across, weather.air_density});
+		auto const &track{V.RunningTrack};
+		Entry.set_numbers("runningsnow", std::array{track.snow, track.snow_density, track.friction_dry});
+		Entry.set_numbers("brakeweather", std::array{V.brakeWeather.water, V.brakeWeather.ice});
+	}
+
+	// after the track. an entry without any of these, as the snapshots had none before, leaves the vehicle as it is
+	static void apply_surroundings(Vehicle &V, snap::record const &Entry)
+	{
+		if ((V.CategoryFlag & 2) != 0)
+			Entry.get("accelerationcap", V.accelerationCap, 0.0, measure_limit("acc"));
+		if (std::array<double, 6> numbers{}; numbers_within(Entry, "runningweather", numbers, {{{0.0, 1.0}, {0.0, 1.0}, {-100.0, 100.0}, {-200.0, 200.0}, {0.0, 200.0}, {0.1, 10.0}}}))
+			V.runningWeather = {numbers[0], numbers[1], numbers[2], numbers[3], numbers[4], numbers[5]};
+		if (std::array<double, 3> numbers{}; numbers_within(Entry, "runningsnow", numbers, {{{0.0, 100.0}, {0.0, 1000.0}, {0.0, 10.0}}}))
+		{
+			auto &track{V.RunningTrack};
+			track.snow = numbers[0];
+			track.snow_density = numbers[1];
+			track.friction_dry = numbers[2];
+		}
+		if (std::array<double, 2> numbers{}; numbers_within(Entry, "brakeweather", numbers, {{{0.0, 1.0}, {0.0, 1.0}}}))
+			V.brakeWeather = {numbers[0], numbers[1]};
+	}
+
+	// the numbers of the key, each within its range. returns: false, with one out of it refused, if they aren't all there
+	template <std::size_t Count_>
+	static bool numbers_within(snap::record const &Entry, std::string_view const Key, std::array<double, Count_> &Numbers,
+	                           std::array<std::pair<double, double>, Count_> const &Ranges)
+	{
+		auto const numbers{Entry.numbers(Key)};
+		if (numbers.size() != Count_)
+			return false;
+		for (std::size_t index = 0; index < Count_; ++index)
+		{
+			auto const &[least, most]{Ranges[index]};
+			if (numbers[index] < least || numbers[index] > most)
+			{
+				Entry.refuse(Key, "a number of it is out of its range");
+				return false;
+			}
+			Numbers[index] = numbers[index];
+		}
+		return true;
+	}
+
 	// the track under the vehicle as the last step was given it. the next step works its constants out from this one
 	// (the resistance of a curve in ComputeConstans()) before it's given the track anew
 	static void capture_running(snap::record &Entry, Vehicle const &V)
@@ -1589,6 +1646,7 @@ void physics::Vehicle::SnapshotSave(simulation::snapshot::record &Entry) const
 	members::capture_power(Entry, *this);
 	members::capture_dieselelectric(Entry, *this);
 	members::capture_running(Entry, *this);
+	members::capture_surroundings(Entry, *this);
 	members::capture_road_simple(Entry, *this);
 	members::capture_couplers(Entry, *this);
 	members::capture_derailment(Entry, *this);
@@ -1623,6 +1681,7 @@ void physics::Vehicle::SnapshotLoad(simulation::snapshot::record const &Entry)
 	members::apply_power(*this, Entry);
 	members::apply_dieselelectric(*this, Entry);
 	members::apply_running(*this, Entry);
+	members::apply_surroundings(*this, Entry);
 	members::apply_road_simple(*this, Entry);
 	members::apply_couplers(*this, Entry);
 	members::apply_derailment(*this, Entry);

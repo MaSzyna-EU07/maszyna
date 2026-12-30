@@ -1172,3 +1172,172 @@ TEST_CASE("snapshot: a rail vehicle keeps nothing of the light model of the road
 	auto const entry{state_of(locomotive.physics())};
 	CHECK(std::ranges::none_of(through_text(entry).fields, [](auto const &field) { return field.first.starts_with("road"); }));
 }
+
+namespace {
+
+// physics.weather and physics.snow as a test sets them (off by default), given back as they were afterwards
+class weather_setting {
+public:
+	explicit weather_setting(bool const Enabled)
+	{
+		Global.physics_weather.enabled = Enabled;
+		Global.physics_snow = Enabled;
+	}
+	~weather_setting()
+	{
+		Global.physics_weather = m_weather;
+		Global.physics_snow = m_snow;
+	}
+	weather_setting(weather_setting const &) = delete;
+	weather_setting &operator=(weather_setting const &) = delete;
+
+private:
+	weather_physics::settings m_weather{Global.physics_weather};
+	bool m_snow{Global.physics_snow};
+};
+
+TWeatherParam blizzard()
+{
+	TWeatherParam weather;
+	weather.snow = 1.0;
+	weather.temperature = -10.0;
+	weather.wind_along = -15.0;
+	weather.wind_across = 5.0;
+	weather.air_density = 1.09;
+	return weather;
+}
+
+// a wagon at 90 km/h which has gone through a blizzard for a while, its brakes let off
+void run_wagon(vehicle &Wagon)
+{
+	Wagon->SetRunningWeather(blizzard());
+	Wagon.hold_brake_pipe(5.0);
+	Wagon.run(120.0);
+	REQUIRE(Wagon.speed() > 10.0);
+	REQUIRE(Wagon->BrakeWeather().ice > 0.01);
+}
+
+} // namespace
+
+TEST_CASE("snapshot: the AI speeds a road vehicle up no harder in the first step after the load")
+{
+	auto const definition{definition::fiz("road/man/nl293")};
+	test::track const road{0.6, 0.0, 0.0, 2};
+	vehicle first{definition, 0.0, "bus", 1};
+	auto const driven{test::driving(first)};
+	REQUIRE(test::start_up(driven, road));
+	test::release_brakes(driven.cab);
+	while (first->IncMainCtrl(1))
+	{
+		// up to the last position
+	}
+	first->AccelerationCap(0.5);
+	first.run(2.0, road);
+	auto const saved{through_text(state_of(first.physics()))};
+
+	vehicle second{definition, 0.0, "bus", 1};
+	snapshot::apply_mover(second.physics(), saved);
+	CHECK(second->AccelerationCap() == 0.5);
+	first.step(road);
+	second.step(road);
+	CHECK(second->AccS() == first->AccS());
+	CHECK(second->V() == first->V());
+}
+
+TEST_CASE("snapshot: a vehicle goes on through the weather it was saved in")
+{
+	weather_setting const on{true};
+	auto const definition{definition::load("wagon")};
+	// the times of the brakes are drawn as a vehicle is made
+	test::reseed_random();
+	vehicle first{definition, 90.0};
+	run_wagon(first);
+	first->RunningTrack.snow = 0.3;
+	first->RunningTrack.snow_density = 150.0;
+	first->RunningTrack.friction_dry = 0.25;
+	auto const saved{through_text(state_of(first.physics()))};
+
+	test::reseed_random();
+	vehicle second{definition, 0.0};
+	second.hold_brake_pipe(5.0);
+	(void)snapshot::take_refusals();
+	snapshot::apply_mover(second.physics(), saved);
+	CHECK(snapshot::take_refusals().empty());
+	auto const restored{state_of(second.physics())};
+	CHECK_MESSAGE(restored == saved, differences(saved, restored));
+	CHECK(second->SnowForce() == first->SnowForce());
+	CHECK(second->SnowForce() > 0.0);
+	CHECK(second->RunningTrack.friction_dry == 0.25);
+	CHECK(second->BrakeWeather().water == first->BrakeWeather().water);
+	CHECK(second->BrakeWeather().ice == first->BrakeWeather().ice);
+	// the wind against it, by the drag the step works out first
+	first.begin_step();
+	second.begin_step();
+	CHECK(second->WeatherDragForce() == first->WeatherDragForce());
+	CHECK(second->WeatherDragForce() < 0.0);
+	// the ice on the brakes takes as much of their force
+	first.hold_brake_pipe(3.5);
+	second.hold_brake_pipe(3.5);
+	for (auto step{0}; step < 10; ++step)
+	{
+		first.run(0.5);
+		second.run(0.5);
+		CHECK(second->V() == first->V());
+	}
+}
+
+TEST_CASE("snapshot: an older entry without the weather around a vehicle loads as before")
+{
+	weather_setting const on{true};
+	auto const definition{definition::load("wagon")};
+	vehicle first{definition, 90.0};
+	run_wagon(first);
+	auto older{state_of(first.physics())};
+	older.settle();
+	std::erase_if(older.fields, [](auto const &field) { return field.first == "runningweather" || field.first == "runningsnow" || field.first == "brakeweather"; });
+
+	vehicle second{definition, 0.0};
+	(void)snapshot::take_refusals();
+	snapshot::apply_mover(second.physics(), through_text(older));
+	CHECK(snapshot::take_refusals().empty());
+	CHECK(second->V() == first->V());
+	CHECK(second->RunningWeather().wind_along == 0.0);
+	CHECK(second->BrakeWeather().ice == 0.0);
+}
+
+TEST_CASE("snapshot: the weather around a vehicle is kept only with the weather in the physics")
+{
+	auto const definition{definition::load("wagon")};
+	auto const keys = [&definition](bool const Weather) {
+		weather_setting const chosen{Weather};
+		vehicle wagon{definition, 90.0};
+		wagon.run(1.0);
+		auto const entry{through_text(state_of(wagon.physics()))};
+		// a rail vehicle has nothing which holds the AI back
+		CHECK_FALSE(entry.has("accelerationcap"));
+		return (entry.has("runningweather") ? 1 : 0) + (entry.has("runningsnow") ? 1 : 0) + (entry.has("brakeweather") ? 1 : 0);
+	};
+	CHECK(keys(false) == 0);
+	CHECK(keys(true) == 3);
+}
+
+TEST_CASE("snapshot: a damaged weather around a vehicle is refused")
+{
+	weather_setting const on{true};
+	vehicle first{definition::fiz("road/man/nl293"), 0.0, "bus", 1};
+	first.run(1.0);
+	auto entry{state_of(first.physics())};
+	entry.set("accelerationcap", -1.0);
+	entry.set_numbers("runningweather", std::vector{0.0, 0.0, 15.0, 1e30, 0.0, 1.0});
+	entry.set_numbers("runningsnow", std::vector{-1.0, 100.0, 0.3});
+	entry.set_numbers("brakeweather", std::vector{0.0, 2.0});
+
+	vehicle second{definition::fiz("road/man/nl293"), 0.0, "bus", 1};
+	(void)snapshot::take_refusals();
+	snapshot::apply_mover(second.physics(), through_text(entry));
+	CHECK(snapshot::take_refusals().size() == 4);
+	CHECK(second->AccelerationCap() == 0.0);
+	CHECK(second->RunningWeather().wind_along == 0.0);
+	CHECK(second->RunningTrack.snow == 0.0);
+	CHECK(second->BrakeWeather().ice == 0.0);
+}

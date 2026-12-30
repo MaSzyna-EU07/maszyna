@@ -1041,6 +1041,11 @@ existing data.
   what their drivers asked for last and the acceleration weren't kept, so after a load the cars went by the forces of the
   train model until their drivers decided again, and drove otherwise than in the game which was saved. Trains weren't
   touched by it. Older saves load as before. Notices: players who load saved games. Needs: nothing.
+- **A saved game keeps the weather around the vehicles, and the water and the ice on their brakes** (#1608; with
+  `physics.weather` or `physics.snow`, both off by default). After a load the brakes were dry, so wet or iced ones braked better than in the game
+  which was saved, and the first frame went without the wind and the snow. The cars of the AI which go by the forces also
+  went that frame with all the force of their engine, instead of that of a driver in traffic. Older saves load as before.
+  Notices: players who load saved games. Needs: nothing.
 - **The launcher of the game has a list of the saved games** ("Saved games", beside the list of the scenarios): the
   snapshots written with [Ctrl]+[Shift]+[F9], the newest first, with the vehicle, the time in the game and the date. One is
   loaded with its scenario, trainsets and seed, or deleted, after a question, its own file only. The list tells of a
