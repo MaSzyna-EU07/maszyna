@@ -670,6 +670,7 @@ set(SOURCES
 "rendering/common/localshadows.cpp"
 "rendering/common/cabprobe.cpp"
 "rendering/common/skyocclusion.cpp"
+"rendering/common/skyocclusionworker.cpp"
 "rendering/common/skincache.cpp"
 "rendering/common/snowwakefield.cpp"
 "rendering/common/snowdrifts.cpp"

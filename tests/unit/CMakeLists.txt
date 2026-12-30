@@ -202,6 +202,7 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/vehicle/AirCoupler.cpp"
 	"${CMAKE_SOURCE_DIR}/rendering/common/locallights.cpp"
 	"${CMAKE_SOURCE_DIR}/rendering/common/skyocclusion.cpp"
+	"${CMAKE_SOURCE_DIR}/rendering/common/skyocclusionworker.cpp"
 	# and the cascades of the sun shadows, with the cameras they're drawn from (test_shadow_fit.cpp)
 	"${CMAKE_SOURCE_DIR}/rendering/common/shadowfit.cpp"
 	"${CMAKE_SOURCE_DIR}/rendering/openglcamera.cpp"
