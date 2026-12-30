@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include <string>
 #include <string_view>
 #include "utilities/Classes.h"
+#include "utilities/functionref.h"
 #include "utilities/utilities.h"
 #include "physics/vehicletypes.h"
 #include "physics/components/fieldshuntbutton.h"
@@ -375,7 +376,7 @@ public:
     // timetable and what it has made up its mind about, written to an entry of the snapshot and set from one. Left tells
     // the vehicles the load left as the scenery made them, which can't be the ends of the consist
     void snapshot_save( simulation::snapshot::record &Entry ) const;
-    void snapshot_load( simulation::snapshot::record const &Entry, std::function<bool( TDynamicObject const * )> const &Left );
+    void snapshot_load( simulation::snapshot::record const &Entry, function_ref<bool( TDynamicObject const * )> Left );
 private:
     void snapshot_save_table( simulation::snapshot::record &Entry ) const;
     bool snapshot_load_table( simulation::snapshot::record const &Entry );

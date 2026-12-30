@@ -456,6 +456,8 @@ bool make_tile_part( surroundings_stream &Stream, stream_tile &Tile, std::option
 // makes the tiles read, in turn, till the time runs out (none: all of them)
 void make_tiles( surroundings_stream &Stream, std::optional<std::chrono::steady_clock::time_point> const &Until ) {
 
+    // world.planet: the statements go onto the body where the load put the rest of the scenery
+    world_geometry::scenery_placement_scope const placed;
     while( false == Stream.making.empty() ) {
         auto &tile { Stream.tiles[ Stream.making.front() ] };
         auto const done { make_tile_part( Stream, tile, Until ) };

@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/renderer.h"
 #include "scene/scene.h"
 #include "simulation/simulation.h"
+#include "utilities/functionref.h"
 #include "utilities/globalsimulation.h"
 #include "utilities/Logs.h"
 #include "utilities/parser.h"
@@ -352,7 +353,7 @@ world_vertex blend(world_vertex const &A, world_vertex const &B, double const T)
 }
 
 // the part of the polygon on one side of the plane Along = Cut: Side 1 keeps what's beyond it, -1 what's before it
-std::vector<world_vertex> clip(std::vector<world_vertex> const &Polygon, std::function<double(glm::dvec3 const &)> const &Along, double const Cut, double const Side)
+std::vector<world_vertex> clip(std::vector<world_vertex> const &Polygon, function_ref<double(glm::dvec3 const &)> const Along, double const Cut, double const Side)
 {
 	std::vector<world_vertex> result;
 	for (std::size_t i = 0; i < Polygon.size(); ++i)
@@ -370,7 +371,7 @@ std::vector<world_vertex> clip(std::vector<world_vertex> const &Polygon, std::fu
 }
 
 // triangles cut across the axis of the model into slices, so a long face bends with the curve instead of spanning it straight
-std::vector<world_vertex> slices(std::vector<world_vertex> const &Vertices, std::function<double(glm::dvec3 const &)> const &Along, double const Low, double const Width)
+std::vector<world_vertex> slices(std::vector<world_vertex> const &Vertices, function_ref<double(glm::dvec3 const &)> const Along, double const Low, double const Width)
 {
 	std::vector<world_vertex> result;
 	result.reserve(Vertices.size());

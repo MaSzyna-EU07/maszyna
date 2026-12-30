@@ -3172,18 +3172,6 @@ event_manager::departure_delay( basic_event const &Event, TDynamicObject const &
         + Event.m_delaydeparture;
 }
 
-// puts the event in the queue behind the ones which run no later than it does
-void
-event_manager::insert_queued( basic_event *Event ) {
-
-    auto **link { &QueryRootEvent };
-    while( *link != nullptr && ( *link )->m_launchtime <= Event->m_launchtime ) {
-        link = &( *link )->m_next;
-    }
-    Event->m_next = *link;
-    *link = Event;
-}
-
 // legacy method, inserts specified event in the event query
 bool
 event_manager::AddToQuery( basic_event *Event, TDynamicObject const *Owner, double delay ) {
@@ -3217,7 +3205,7 @@ event_manager::AddToQuery( basic_event *Event, TDynamicObject const *Owner, doub
         }
         // NOTE: sanity check, as departure-based delay math can potentially produce negative overall delay
         Event->m_launchtime = std::max( Event->m_launchtime, 0.0 );
-        insert_queued( Event );
+        m_queue.insert( *Event );
     }
 
     return true;
@@ -3227,12 +3215,7 @@ event_manager::AddToQuery( basic_event *Event, TDynamicObject const *Owner, doub
 void
 event_manager::clear_queue() {
 
-    while( QueryRootEvent != nullptr ) {
-        auto *queued { QueryRootEvent };
-        QueryRootEvent = queued->m_next;
-        queued->m_next = nullptr;
-        queued->m_inqueue = 0;
-    }
+    m_queue.clear();
 }
 
 // puts the event in the queue to run at the given time, with none of its delays added
@@ -3244,7 +3227,7 @@ event_manager::restore_queued( basic_event *Event, TDynamicObject const *Activat
     Event->m_activator = Activator;
     Event->m_launchtime = Launchtime;
     Event->m_inqueue = 1;
-    insert_queued( Event );
+    m_queue.insert( *Event );
     return true;
 }
 
@@ -3252,13 +3235,12 @@ event_manager::restore_queued( basic_event *Event, TDynamicObject const *Activat
 bool
 event_manager::CheckQuery() {
 
-    while( QueryRootEvent != nullptr
-        && QueryRootEvent->m_launchtime < Timer::GetTime() )
+    while( false == m_queue.empty()
+        && m_queue.first().m_launchtime < Timer::GetTime() )
     { // eventy są posortowana wg czasu wykonania
-        m_workevent = QueryRootEvent; // wyjęcie eventu z kolejki
         // jeśli jest kolejny o takiej samej nazwie, to teraz on będzie następny do wykonania, a jak nazwa jest unikalna, to kolejka idzie dalej
         // w sumie można by go dodać normalnie do kolejki, ale trzeba te połączone posortować wg czasu wykonania
-        QueryRootEvent = queue_past( *m_workevent );
+        m_workevent = &m_queue.take_first(); // wyjęcie eventu z kolejki
         if( false == m_workevent->Ignored() && false == m_workevent->m_passive ) {
             // w zasadzie te wyłączone są skanowane i nie powinny się nigdy w kolejce znaleźć
             --m_workevent->m_inqueue; // teraz moze być ponownie dodany do kolejki

@@ -1433,15 +1433,16 @@ void editor_ui::render_mode_options(nodebank_panel::edit_mode const Mode)
 
 char const *editor_ui::toolOptionsName(nodebank_panel::edit_mode const Mode, workspace const Active) const
 {
-	if (Active == workspace::roads)
+	using enum workspace;
+	if (Active == roads)
 		return STR_C("Roads");
-	if (Active == workspace::terrain)
+	if (Active == terrain)
 		return STR_C("Terrain");
-	if (Active == workspace::models)
+	if (Active == models)
 		return STR_C("Models");
-	if (Active == workspace::power)
+	if (Active == power)
 		return STR_C("Power lines");
-	if (Active == workspace::geotools)
+	if (Active == geotools)
 		return STR_C("GeoTools");
 	switch (Mode)
 	{

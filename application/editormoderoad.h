@@ -327,7 +327,7 @@ class RoadTool final : public editor_tool
 	void renderStructureOptions(road_node *Road);
 	void renderStructureKind();
 	// What done with the road selected for it, the profile sampled anew afterwards
-	void onProfile(road_node *Road, std::function<void()> const &What);
+	void onProfile(road_node *Road, function_ref<void()> What);
 	// what's chosen in the window done to the selected nodes
 	void profileOperation();
 	void selectRoad(road_node *Road);

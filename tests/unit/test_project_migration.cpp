@@ -16,6 +16,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <map>
 #include <string>
@@ -47,8 +48,11 @@ project::marked_file records_file(std::string const &Name) {
 project::legacy_record const *legacy_of(project::document const &Project, char const Mark, std::size_t const Nth = 0) {
 	std::size_t seen{0};
 	for (auto const &record : Project.legacy) {
-		if (record.mark == Mark && seen++ == Nth) {
-			return &record;
+		if (record.mark == Mark) {
+			if (seen == Nth) {
+				return &record;
+			}
+			++seen;
 		}
 	}
 	return nullptr;
@@ -287,7 +291,7 @@ TEST_CASE("project migration: the //$r switches on the lines made of the alignme
 	test::layout_fixture::check_structure(network);
 	CHECK(layout::check_all(network).reasons.empty());
 	// the two on the straight: their types, hands and ways along the line, their starts where the records put them
-	std::map<std::string, layout::turnout const *> by_type;
+	std::map<std::string, layout::turnout const *, std::less<>> by_type;
 	for (auto const &[id, turnout] : network.turnouts()) {
 		by_type[turnout.type] = &turnout;
 	}
@@ -380,8 +384,8 @@ TEST_CASE("project migration: a switch record two types of the catalogue fit isn
 	REQUIRE_MESSAGE(first != nullptr, "the catalogue has no two Rpd alike in what a record tells");
 	CAPTURE(first->name);
 	CAPTURE(second->name);
-	std::vector<std::string> const switches{std::format("switch z6 Rpd {} {:.3f} {:.3f} L {:.3f} {:.3f} 0.000 parts 1 z6 start 0.0000 0.0000 200.0000 dir 0.000000000 1.000000000 km - number - source designed",
-	                                                    first->rail, first->radius, first->ratio, first->a, first->b)};
+	std::vector const switches{std::format("switch z6 Rpd {} {:.3f} {:.3f} L {:.3f} {:.3f} 0.000 parts 1 z6 start 0.0000 0.0000 200.0000 dir 0.000000000 1.000000000 km - number - source designed",
+	                                       first->rail, first->radius, first->ratio, first->a, first->b)};
 	auto const migrated{project::migrate({{"double.scn", {}, project::marked_lines(alignment_with(switches))}})};
 	CAPTURE(notes_of(migrated.notes));
 	CHECK(migrated.project.network.turnouts().empty());

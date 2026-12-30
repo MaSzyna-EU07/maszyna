@@ -6,8 +6,10 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
+#include <format>
 #include <limits>
 #include <cmath>
+#include <numbers>
 #include <random>
 #include <string>
 #include <vector>
@@ -16,7 +18,7 @@
 // spread across by the noise of the clicks (fixed seeds), traced click after click; what it makes of them
 namespace {
 
-double constexpr pi{3.14159265358979323846};
+double constexpr pi{std::numbers::pi};
 
 glm::dvec2 heading(double const Degrees) { return {std::cos(Degrees * pi / 180.0), std::sin(Degrees * pi / 180.0)}; }
 
@@ -53,7 +55,8 @@ alignment::design line_of(std::vector<leg> const &Legs, double const Last, doubl
 alignment::vertex arc(double const Radius, double const Transition, double const Cant = 0.0) {
 	alignment::vertex vertex;
 	vertex.radius = Radius;
-	vertex.transition_in = vertex.transition_out = Transition;
+	vertex.transition_in = Transition;
+	vertex.transition_out = Transition;
 	vertex.cant = Cant;
 	return vertex;
 }
@@ -64,8 +67,9 @@ alignment::vertex compound(std::vector<double> const &Radii, std::vector<double>
 	vertex.compound = true;
 	vertex.share = Shares.front();
 	for (std::size_t i = 1; i < Radii.size(); ++i)
-		vertex.arcs.push_back({Radii[i], Between, Shares[i]});
-	vertex.transition_in = vertex.transition_out = Transition;
+		vertex.arcs.emplace_back(Radii[i], Between, Shares[i]);
+	vertex.transition_in = Transition;
+	vertex.transition_out = Transition;
 	return vertex;
 }
 
@@ -99,10 +103,9 @@ clicks sampled(alignment::result const &Line, double const Straight, double cons
 	std::mt19937 random{Seed}; // NOSONAR: seeded on purpose, the test is repeated the same
 	portable_normal noise{0.0, Sigma};
 	auto const curved = [&](double const Chainage) {
-		for (auto const &e : Line.elements)
-			if (e.kind != alignment::element_kind::straight && Chainage >= e.chainage - 1e-6 && Chainage <= e.chainage + e.length + 1e-6)
-				return true;
-		return false;
+		return std::ranges::any_of(Line.elements, [Chainage](alignment::element const &Element) {
+			return Element.kind != alignment::element_kind::straight && Chainage >= Element.chainage - 1e-6 && Chainage <= Element.chainage + Element.length + 1e-6;
+		});
 	};
 	clicks result;
 	for (auto s{From}; s <= To + 1e-6;) {
@@ -126,7 +129,7 @@ double relative(double const A, double const B) { return std::abs(A - B) / std::
 // the radii the line was laid with: those given, where the curves had room enough
 std::vector<double> radii_of(alignment::result const &Line, std::size_t const Curve) {
 	auto const &curve{Line.curves.at(Curve)};
-	std::vector<double> radii{curve.radius};
+	std::vector radii{curve.radius};
 	radii.insert(radii.end(), curve.radii.begin(), curve.radii.end());
 	if (curve.radii.size() > 1)
 		radii = curve.radii;
@@ -142,11 +145,23 @@ alignment::result laid(alignment::design const &Design) {
 
 // the radii of the curves found, sorted per curve as they are
 std::string described(trace::result const &Line) {
-	std::string text{std::to_string(Line.curves.size()) + " curves:"};
-	for (auto const &curve : Line.curves)
-		text += " R " + trace::radii_text(curve) + (curve.restricted ? " v " + std::to_string(static_cast<int>(curve.speed)) : "");
-	text += ", worst " + std::to_string(Line.worst) + (Line.error.empty() ? "" : ", " + Line.error);
+	std::string text{std::format("{} curves:", Line.curves.size())};
+	for (auto const &curve : Line.curves) {
+		text += std::format(" R {}", trace::radii_text(curve));
+		if (curve.restricted)
+			text += std::format(" v {}", static_cast<int>(curve.speed));
+	}
+	text += std::format(", worst {:f}", Line.worst);
+	if (false == Line.error.empty())
+		text += std::format(", {}", Line.error);
 	return text;
+}
+
+// the radii found within 2 % of the ones the line was laid with
+void check_radii(std::vector<double> const &Found, std::vector<double> const &Laid) {
+	REQUIRE(Found.size() == Laid.size());
+	for (std::size_t i = 0; i < Found.size(); ++i)
+		CHECK(relative(Found[i], Laid[i]) < 0.02);
 }
 
 } // namespace
@@ -222,10 +237,7 @@ TEST_CASE("trace: compound curves of two and three radii") {
 				INFO("sigma " << sigma << ": " << described(line));
 				REQUIRE(line.valid);
 				REQUIRE(line.curves.size() == 1);
-				auto const &found{line.curves.front().radii};
-				REQUIRE(found.size() == radii.size());
-				for (std::size_t i = 0; i < found.size(); ++i)
-					CHECK(relative(found[i], radii[i]) < 0.02);
+				check_radii(line.curves.front().radii, radii);
 			}
 	}
 }
@@ -390,14 +402,16 @@ TEST_CASE("trace: a click of the worst case, a compound curve of three radii of 
 	REQUIRE(points.points.size() >= 60);
 	// over and over, each click its quickest: the same work each time, the machine busy with something else at times (the builds of
 	// the other worktrees beside it); done once every click came in within the time, ten times at most
-	std::vector<double> quickest(points.points.size(), std::numeric_limits<double>::max());
+	std::vector quickest(points.points.size(), std::numeric_limits<double>::max());
 	std::vector<std::size_t> evaluations(points.points.size(), 0);
 	trace::result last;
 	auto slowest{std::numeric_limits<double>::max()};
 	// the time only where it's asked for (EU07_TRACE_TIMING set): the coverage job of the CI builds the tests with no optimisation and
 	// takes several times as long; the evaluations, the same everywhere, are checked always
 	auto const timed{std::getenv("EU07_TRACE_TIMING") != nullptr};
-	for (int run = 0; run < (timed ? 10 : 2) && slowest > 30.0; ++run) {
+	auto const runs{timed ? 10 : 2};
+	int run{0};
+	while (run < runs && slowest > 30.0) {
 		trace::tracer line{settings_at(100.0)};
 		for (std::size_t i = 0; i < points.points.size(); ++i) {
 			line.add(points.points[i], points.sigmas[i]);
@@ -407,9 +421,10 @@ TEST_CASE("trace: a click of the worst case, a compound curve of three radii of 
 			evaluations[i] = line.now().evaluations;
 		}
 		last = line.now();
-		slowest = *std::max_element(quickest.begin(), quickest.end());
+		slowest = *std::ranges::max_element(quickest);
+		++run;
 	}
-	MESSAGE("slowest click " << slowest << " ms, most evaluations " << *std::max_element(evaluations.begin(), evaluations.end()));
+	MESSAGE("slowest click " << slowest << " ms, most evaluations " << *std::ranges::max_element(evaluations));
 	INFO(described(last));
 	CHECK(last.curves.size() == 1);
 	if (timed)
@@ -433,7 +448,7 @@ TEST_CASE("trace: a run beside a neighbour at a constant spacing is parallel") {
 	CHECK(beside.mean == doctest::Approx(4.75).epsilon(0.02));
 	// one drifting away isn't
 	for (std::size_t i = 0; i < points.size(); ++i)
-		points[i].y += 0.2 * i;
+		points[i].y += 0.2 * static_cast<double>(i);
 	CHECK_FALSE(trace::spacing_to(points, sigmas, neighbour).parallel);
 }
 

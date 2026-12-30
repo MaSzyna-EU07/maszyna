@@ -15,6 +15,7 @@
 #include <cmath>
 #include <fstream>
 #include <memory>
+#include <ranges>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -59,8 +60,8 @@ std::string fields(TTrack &Track) {
 	}
 	for (auto const *events : {&Track.m_events0, &Track.m_events0all, &Track.m_events1, &Track.m_events1all, &Track.m_events2, &Track.m_events2all}) {
 		text << "events";
-		for (auto const &event : *events) {
-			text << ' ' << event.first;
+		for (auto const &name : *events | std::views::keys) {
+			text << ' ' << name;
 		}
 		text << '\n';
 	}
@@ -107,7 +108,10 @@ std::vector<std::string> entries(std::string const &File) {
 std::string entry(std::string const &File, std::string const &Name) {
 	for (auto const &text : entries(File)) {
 		std::istringstream words{text};
-		std::string node, rangemax, rangemin, name;
+		std::string node;
+		std::string rangemax;
+		std::string rangemin;
+		std::string name;
 		words >> node >> rangemax >> rangemin >> name;
 		if (name == Name) {
 			return text;

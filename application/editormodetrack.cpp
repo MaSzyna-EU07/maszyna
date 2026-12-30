@@ -1579,7 +1579,7 @@ void editor_mode::draw_turnout_plan(turnout_view const &view, std::string const 
 }
 
 // the drives to put in place of the one of the family
-void editor_mode::render_drive_items(TTrack &Switch, int const family)
+void editor_mode::render_drive_items(TTrack const &Switch, int const family)
 {
 	for (int i = 0; i < static_cast<int>(m_switch.drives.size()); ++i)
 		if (ImGui::Selectable(m_switch.drives[i].name.c_str(), family == i) && i != family)
@@ -1587,7 +1587,7 @@ void editor_mode::render_drive_items(TTrack &Switch, int const family)
 }
 
 // the drive standing by the switch: another one in its place, the side it's on
-void editor_mode::render_standing_drive(TTrack &Switch, switch_drive const &drive)
+void editor_mode::render_standing_drive(TTrack const &Switch, switch_drive const &drive)
 {
 	auto const family{drive.family};
 	auto const variant{drive.index};

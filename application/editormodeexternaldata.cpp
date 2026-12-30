@@ -63,7 +63,8 @@ std::string wait_text(double const Seconds)
 
 bool in_trouble(condition const Condition)
 {
-	return Condition == condition::held || Condition == condition::retrying || Condition == condition::outside;
+	using enum condition;
+	return Condition == held || Condition == retrying || Condition == outside;
 }
 
 // what's wrong with a download; empty: nothing the user has to know of
@@ -189,8 +190,7 @@ void editor_mode::render_external_state()
 {
 	auto const photos{photos_download()};
 	auto const terrain{terrainModel->Download()};
-	auto const done{downloaded(photos.progress, terrain.progress)};
-	if (done.has_value() && *done >= 1.0f)
+	if (auto const done{downloaded(photos.progress, terrain.progress)}; done.has_value() && *done >= 1.0f)
 		ImGui::TextColored(ui_style::Ink(colour_good), "%s", STR_C("Downloaded"));
 	else if (done.has_value())
 		ImGui::ProgressBar(*done, ImVec2(-FLT_MIN, 0.0f), format(STR_C("Downloading %.0f%%"), std::floor(100.0f * *done)).c_str());

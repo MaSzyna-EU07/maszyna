@@ -851,7 +851,7 @@ bool apply_crossing(record const &Entry)
 void capture_crossing_looks(document &Document)
 {
 	auto index{0};
-	for (auto const &finding : Vehicles.CrossingFindings())
+	for (auto const &finding : Vehicles.contacts().CrossingFindings())
 	{
 		Document.add("crossinglook", std::to_string(++index))
 		    .set("x", finding.point.x)
@@ -864,11 +864,11 @@ void capture_crossing_looks(document &Document)
 
 bool apply_crossing_look(record const &Entry)
 {
-	vehicle_table::CrossingFinding finding;
+	vehicle_contacts::CrossingFinding finding;
 	if (false == (Entry.get("x", finding.point.x) && Entry.get("y", finding.point.y) && Entry.get("z", finding.point.z) && Entry.get("at", finding.checkedAt, 0.0, Timer::GetTime())))
 		return false;
 	finding.closed = (Entry.value("closed", 0, 0, 1) == 1);
-	return Vehicles.RestoreCrossingFinding(finding);
+	return Vehicles.contacts().RestoreCrossingFinding(finding);
 }
 
 // the tracks made on the run, each by the track of the scenery it was made at and the end of it. they come back in
@@ -939,7 +939,7 @@ bool apply_track(record const &Entry)
 void capture_events(document &Document)
 {
 	auto const now{Timer::GetTime()};
-	for (auto const *queued{Events.begin()}; queued != nullptr; queued = queued->m_next)
+	for (auto const *queued : Events.queued())
 	{
 		auto &entry{Document.add("event", queued->m_name)};
 		if (auto const sibling{event_sibling(queued)}; sibling != 0)
@@ -1302,7 +1302,7 @@ bool apply_visibility(document const &Document, record const &Entry, model_finde
 std::unordered_map<TDynamicObject const *, std::vector<flank_contact>> flank_contacts()
 {
 	std::unordered_map<TDynamicObject const *, std::vector<flank_contact>> result;
-	auto const *state{std::as_const(Vehicles).flank_state()};
+	auto const *state{std::as_const(Vehicles).contacts().flank_state()};
 	if (state == nullptr)
 		return result;
 	for (auto const &[pair, contact] : state->contacts())
@@ -1605,7 +1605,7 @@ void restore_contact(flank_zones::contact &contact, flank_contact const &kept, b
 // puts the contacts Saved back in the table of the contacts; returns how many of them were of vehicles which aren't where the snapshot has them
 int restore_flank_contacts(saved_contacts const &Saved, vehicle_set const &Left)
 {
-	auto &contacts{Vehicles.flank_state().contacts()};
+	auto &contacts{Vehicles.contacts().flank_state().contacts()};
 	std::unordered_map<TDynamicObject const *, std::size_t> places;
 	for (std::size_t place = 0; place < Vehicles.sequence().size(); ++place)
 		places.emplace(Vehicles.sequence()[place], place);
@@ -1620,7 +1620,7 @@ int restore_flank_contacts(saved_contacts const &Saved, vehicle_set const &Left)
 				++dropped;
 				continue;
 			}
-			// the pair in the order of the table, as update_flank_contacts() keys it
+			// the pair in the order of the table, as vehicle_contacts keys it
 			auto const inorder{places[vehicle] < places[other]};
 			auto *first{inorder ? vehicle : other};
 			auto *second{inorder ? other : vehicle};
@@ -1641,9 +1641,9 @@ void apply_flank_contacts(document const &Document, vehicle_set const &Left, app
 			saved.emplace_back(find_vehicle(entry->name), std::move(contacts));
 	}
 	// a contact of the scenery as it's loaded can't be going on, but a snapshot put over a running one gives way to these
-	if (saved.empty() && std::as_const(Vehicles).flank_state() == nullptr)
+	if (saved.empty() && std::as_const(Vehicles).contacts().flank_state() == nullptr)
 		return;
-	auto &contacts{Vehicles.flank_state().contacts()};
+	auto &contacts{Vehicles.contacts().flank_state().contacts()};
 	contacts.clear();
 	auto const dropped{restore_flank_contacts(saved, Left)};
 	if (false == contacts.empty())

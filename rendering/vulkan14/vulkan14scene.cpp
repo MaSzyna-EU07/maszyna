@@ -28,6 +28,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
 #include "rendering/common/glarefade.h"
+#include "rendering/common/depthbias.h"
 #include "rendering/common/texturealpha.h"
 #include "utilities/utilities.h"
 
@@ -366,45 +367,9 @@ VkImageView layer_view(VkDevice Device, vk14::image const &Image, std::uint32_t 
 	return view;
 }
 
-// the biases of the depth, constant and slope. the depth is reversed (VK_COMPARE_OP_GREATER_OR_EQUAL): a positive bias comes nearer
-// the camera. the depth pass of the scene draws everything a little farther than it lies (render_scene_depth())
-struct DepthBias
-{
-	float constant{0.f};
-	float slope{0.f};
-};
-constexpr DepthBias prepassBias{-1.f, -1.f};
-// a decal goes as much nearer as glPolygonOffset(2, 8) of the opengl renderer takes it (slope 2, constant 8)
-constexpr DepthBias decalBias{8.f, 2.f};
-// a draw whose depth the prepass kept (draw_state::keepdepth) doesn't write it, and passes wherever its own depth is as near as the
-// one there. tested without a bias, it passed on a surface lying up to the whole bias of the prepass behind the one the prepass found
-// in front (a pixel's worth of the slope: at a grazing angle a few millimetres some metres away), and the draw made last covered the
-// other one: a sticker a millimetre off the body of a vehicle, drawn before the body, was lost. so it tests its depth moved as the
-// prepass moved it, nearer by two units and a sixteenth of the slope for what the two programs may still work out apart (the
-// position is invariant in both)
-constexpr DepthBias keptBias{prepassBias.constant + 2.f, prepassBias.slope + 1.f / 16.f};
-
-// the bias of a draw of the colour pass of the kind colourDepthKind() gives
-DepthBias colourDepthBias(int const Kind)
-{
-	DepthBias bias;
-	if ((Kind & 2) != 0)
-	{
-		bias = keptBias;
-	}
-	if ((Kind & 1) != 0)
-	{
-		bias.constant += decalBias.constant;
-		bias.slope += decalBias.slope;
-	}
-	return bias;
-}
-
-// which bias a draw of the colour pass tests its depth with: 0 none, 1 a decal, 2 its depth kept from the prepass, 3 both
-int colourDepthKind(bool const Kept, bool const Decal)
-{
-	return (Kept ? 2 : 0) | (Decal ? 1 : 0);
-}
+// a decal goes as much nearer as glPolygonOffset(2, 8) of the opengl renderer takes it (slope 2, constant 8). the depth is reversed
+// (VK_COMPARE_OP_GREATER_OR_EQUAL): a positive bias comes nearer the camera
+constexpr gfx::DepthBias decalBias{8.f, 2.f};
 
 } // namespace
 
@@ -2293,9 +2258,9 @@ void vulkan14_renderer::walk_decal(bool const Enabled)
 	if (draw.depthpass)
 	{
 		if (Enabled)
-			draw.commands->set_depth_bias(prepassBias.constant + decalBias.constant, 0.f, prepassBias.slope + decalBias.slope);
+			draw.commands->set_depth_bias(gfx::prepassBias.constant + decalBias.constant, 0.f, gfx::prepassBias.slope + decalBias.slope);
 		else
-			draw.commands->set_depth_bias(prepassBias.constant, 0.f, prepassBias.slope);
+			draw.commands->set_depth_bias(gfx::prepassBias.constant, 0.f, gfx::prepassBias.slope);
 		return;
 	}
 	// the colour pass sets it with the draws (apply_draw_state())
@@ -3466,16 +3431,14 @@ void vulkan14_renderer::apply_draw_state(bool const Triangles)
 	{
 		return;
 	}
-	auto const biasKind{colourDepthKind(kept, draw.decal)};
-	if (biasKind != draw.depthBias)
+	if (auto const bias{draw.decal ? 1 : 0}; bias != draw.depthBias)
 	{
-		draw.commands->set_depth_bias_enable(biasKind != 0 ? VK_TRUE : VK_FALSE);
-		if (biasKind != 0)
+		draw.commands->set_depth_bias_enable(draw.decal ? VK_TRUE : VK_FALSE);
+		if (draw.decal)
 		{
-			auto const bias{colourDepthBias(biasKind)};
-			draw.commands->set_depth_bias(bias.constant, 0.f, bias.slope);
+			draw.commands->set_depth_bias(decalBias.constant, 0.f, decalBias.slope);
 		}
-		draw.depthBias = biasKind;
+		draw.depthBias = bias;
 	}
 }
 

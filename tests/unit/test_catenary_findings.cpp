@@ -184,17 +184,17 @@ TEST_CASE("catenary tensioner: the old guide, its ring brackets and the beam fit
 	CHECK(errors.empty());
 	auto const *device{catalog.device("Good")};
 	REQUIRE(device != nullptr);
-	CHECK(device->old_ring == "5060");
-	CHECK(device->old_ring_mount == 0.21);
-	CHECK(device->old_rings == std::vector<double>{1.5, 3.25});
-	CHECK(device->old_rod == "5050");
-	CHECK(device->old_rod_at[0] == -0.18);
-	CHECK(device->old_rod_at[1] == 0.01);
-	CHECK(device->old_rod_at[2] == 0.03);
-	CHECK(device->old_rods == 3);
-	CHECK(device->old_rod_turn == 30.0);
-	REQUIRE(device->ring_brackets.size() == 2);
-	auto const &first{device->ring_brackets[0]};
+	CHECK(device->old_guide.ring == "5060");
+	CHECK(device->old_guide.ring_mount == 0.21);
+	CHECK(device->old_guide.rings == std::vector<double>{1.5, 3.25});
+	CHECK(device->old_guide.rod == "5050");
+	CHECK(device->old_guide.rod_at[0] == -0.18);
+	CHECK(device->old_guide.rod_at[1] == 0.01);
+	CHECK(device->old_guide.rod_at[2] == 0.03);
+	CHECK(device->old_guide.rods == 3);
+	CHECK(device->old_guide.rod_turn == 30.0);
+	REQUIRE(device->old_guide.brackets.size() == 2);
+	auto const &first{device->old_guide.brackets[0]};
 	CHECK(first.poles == std::vector<std::string>{"1611-11", "1611-12"});
 	CHECK(first.hole_out == 0.05);
 	CHECK(first.hole_drop == 0.03);
@@ -202,14 +202,14 @@ TEST_CASE("catenary tensioner: the old guide, its ring brackets and the beam fit
 	CHECK(first.low_back.empty()); // "-": no back part
 	CHECK(first.high_front == "4550-2");
 	CHECK(first.high_back == "4550-3");
-	auto const &second{device->ring_brackets[1]};
+	auto const &second{device->old_guide.brackets[1]};
 	CHECK(second.poles == std::vector<std::string>{"1612"});
 	CHECK(second.low_back == "4550-5");
 	CHECK(second.high_front.empty());
-	CHECK(device->beam_clamp == "4590-03");
-	CHECK(device->beam_reach == 0.4);
-	CHECK(device->beam_shackle.name == "4720-02");
-	CHECK(device->beam_shackle.length == 0.12);
+	CHECK(device->beam.clamp == "4590-03");
+	CHECK(device->beam.reach == 0.4);
+	CHECK(device->beam.shackle.name == "4720-02");
+	CHECK(device->beam.shackle.length == 0.12);
 
 	// bad forms are reported, what follows an unknown word isn't read
 	catalog.parse(linesOf("device Bad kind weights\n"
@@ -226,9 +226,9 @@ TEST_CASE("catenary tensioner: the old guide, its ring brackets and the beam fit
 	CHECK(mentions(errors, "bad beam fitting"));
 	device = catalog.device("Bad");
 	REQUIRE(device != nullptr);
-	CHECK(device->old_rod_turn == 45.0);
-	REQUIRE(device->ring_brackets.size() == 1);
-	CHECK(device->ring_brackets[0].high_front.empty());
+	CHECK(device->old_guide.rod_turn == 45.0);
+	REQUIRE(device->old_guide.brackets.size() == 1);
+	CHECK(device->old_guide.brackets[0].high_front.empty());
 }
 
 namespace {

@@ -299,7 +299,7 @@ of far sections whole is a later step.
   ahead of the camera.
 - **Shadows and reflections** draw the same banks as the colour pass. Any walk that draws a bank keeps it, and their ranges are smaller
   than the draw range, so they hold no more than the colour pass does.
-- **The sky occlusion** (`rendering/common/skyocclusion.cpp`) reads the vertices of the shapes. It makes the shapes of a section at
+- **The sky occlusion** (`rendering/common/skyocclusiongatherer.cpp`) reads the vertices of the shapes. It makes the shapes of a section at
   once if they aren't yet (`basic_section::MakeShapesNow()`), and a streamed bank read so loads its data at once
   (`geometry_bank::load_now()`), as for the models.
 - **The editor** doesn't use `world.terrain`, so it doesn't stream: it edits the shapes, which it holds in RAM.

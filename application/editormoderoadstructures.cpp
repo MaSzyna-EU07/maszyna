@@ -491,7 +491,7 @@ void RoadTool::addModifiers(road_node const &Road, bridge_plan::Decks const &Bri
 		if (left != right)
 			middle += aside_of(state, T) * (0.5 * (left - right));
 		// just under the surface, so the ground doesn't show through the road
-		modifier.points.push_back({middle, point.y - 0.05, 0.5 * (state.span(T) + left + right) + beside});
+		modifier.points.emplace_back(middle, point.y - 0.05, 0.5 * (state.span(T) + left + right) + beside);
 	};
 	road_bridge::entry const *over{nullptr}; // the bridge the road is on
 	auto beneath{false};
@@ -1417,7 +1417,7 @@ void texture_choice(char const *Id, std::vector<std::string> const &Found, std::
 
 } // namespace
 
-void RoadTool::onProfile(road_node *Road, std::function<void()> const &What)
+void RoadTool::onProfile(road_node *Road, function_ref<void()> const What)
 {
 	auto *const before{toolState.selected};
 	toolState.selected = Road;

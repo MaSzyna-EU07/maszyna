@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/screenshot.h"
 #include "rendering/editoroverlay.h"
 #include "rendering/common/celestial.h"
+#include "rendering/common/depthbias.h"
 #include "rendering/common/exposure.h"
 #include "rendering/common/passcamera.h"
 #include "rendering/common/passprojection.h"
@@ -2430,7 +2431,7 @@ void vulkan14_renderer::render_scene_depth(std::size_t const Index, glm::mat4 co
 	m_prepassincomplete = false;
 	m_prepassunready.clear();
 	commands->set_depth_bias_enable(VK_TRUE);
-	commands->set_depth_bias(-1.f, 0.f, -1.f);
+	commands->set_depth_bias(gfx::prepassBias.constant, 0.f, gfx::prepassBias.slope);
 	auto const colourstats{m_renderpass.draw_stats};
 	m_renderpass.draw_stats = {};
 	walk_blending(false);
@@ -2977,7 +2978,7 @@ void vulkan14_renderer::walk_editor_cursor()
 	scene.cursor.value = ctx.timelinevalue + 1;
 	scene.cursor.pending = true;
 	auto const &camera{m_colorpass.pass_camera};
-	block.biased = draw.depthpass;
+	block.bias = draw.depthpass ? gfx::prepassBias : gfx::DepthBias{};
 	block.view = glm::mat4(glm::mat3(camera.modelview()));
 	block.projection = camera.projection();
 	block.camera = camera.position();

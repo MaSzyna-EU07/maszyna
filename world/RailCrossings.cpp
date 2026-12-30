@@ -656,8 +656,8 @@ bool find_own_crossings( TTrack const &Track ) {
     if( false == cut_rails( Track ) || memo_of( Track ).own.has_value() ) {
         return false;
     }
-    auto const others { nearby_rails( Track ) };
-    if( std::ranges::any_of( others, []( TTrack const *Other ) { return find_blade( *Other ); } ) ) {
+    if( auto const others { nearby_rails( Track ) };
+        std::ranges::any_of( others, []( TTrack const *Other ) { return find_blade( *Other ); } ) ) {
         return true;
     }
     Track.rail_crossings( false );

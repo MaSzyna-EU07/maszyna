@@ -631,7 +631,7 @@ std::string editorSettings::terrain_survey(std::string const &Scenery) const
 	return found == m_terrain_surveys.end() ? std::string{} : found->second;
 }
 
-void editorSettings::terrain_survey(std::string const &Scenery, std::string const &Name)
+void editorSettings::terrain_survey(std::string const &Scenery, std::string_view const Name)
 {
 	if (Name.empty())
 		m_terrain_surveys.erase(scenery_key(survey_prefix, Scenery));

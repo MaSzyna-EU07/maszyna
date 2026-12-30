@@ -310,6 +310,7 @@ set(SOURCES
 "vehicle/dynamic/offtrack.cpp"
 "vehicle/dynamic/sounds.cpp"
 "vehicle/dynamic/update.cpp"
+"vehicle/dynamic/vehiclecontacts.cpp"
 "vehicle/dynamic/vehicletable.cpp"
 "vehicle/dynamic/visual.cpp"
 "vehicle/continuousload.cpp"
@@ -497,6 +498,7 @@ set(SOURCES
 "editor/layout/layoutLegacy.cpp"
 "editor/layout/layoutLine.cpp"
 "editor/layout/layoutNetwork.cpp"
+"editor/layout/layoutHeights.cpp"
 "editor/layout/layoutParallel.cpp"
 "editor/layout/layoutRecognition.cpp"
 "editor/layout/layoutTurnout.cpp"
@@ -626,6 +628,7 @@ set(SOURCES
 "application/editormodeselftestsleepers.cpp"
 "application/editormodeselftestsweep.cpp"
 "application/editormodeselftesttrack.cpp"
+"application/editormodeselftestmeasure.cpp"
 "application/editormodeselftestswitch.cpp"
 "application/editormodeselftestjoin.cpp"
 "application/editormodeselftestsignal.cpp"
@@ -717,6 +720,8 @@ set(SOURCES
 "rendering/common/localshadows.cpp"
 "rendering/common/cabprobe.cpp"
 "rendering/common/skyocclusion.cpp"
+"rendering/common/skyocclusiongatherer.cpp"
+"rendering/common/skyocclusionworker.cpp"
 "rendering/common/skincache.cpp"
 "rendering/common/snowwakefield.cpp"
 "rendering/common/snowdrifts.cpp"
@@ -1445,6 +1450,7 @@ set(CORE_SOURCES
 # and the import of a flat scenery onto a curved body
 "world/worldimport.cpp"
 "simulation/scenariovalues.cpp"
+"simulation/sceneryexport.cpp"
 # and its cache files: the header, the name table, the directory of tiles and the tile blocks
 "world/worldcache.cpp"
 # and the cache of the logic of a scenery: the tape of its parser, replayed while it is current
