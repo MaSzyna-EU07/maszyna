@@ -431,6 +431,37 @@ TEST_CASE("trace: a click of the worst case, a compound curve of three radii of 
 		CHECK(slowest <= 30.0);
 }
 
+TEST_CASE("trace: a transition running off winding round isn't worked out") {
+	// the end of a curve told by few clicks: a fit runs its transition off to a length no line has. Worked out, it took over a second on
+	// this line and minutes on others, in no more evaluations than with it refused: only the pieces it's worked out by tell the difference
+	// (12 634 at most for a click with it refused, 5 229 698 worked out)
+	std::vector<glm::dvec2> const points{
+	    {-35.08, -75.87}, {-60.17, -129.20}, {-100.79, -217.94}, {-123.97, -267.57}, {-154.45, -333.31}, {-180.56, -389.61},
+	    {-201.94, -435.36}, {-221.22, -476.63}, {-258.72, -548.86}, {-306.35, -632.23}, {-345.00, -693.25}, {-395.77, -765.66}};
+	std::vector const sigmas{0.25, 0.22, 0.17, 0.19, 0.25, 0.25, 0.21, 0.21, 0.21, 0.19, 0.22, 0.21};
+	auto settings{settings_at(90.0)};
+	settings.shape = alignment::transition_shape::clothoid;
+	settings.budget = 2105;
+	settings.norms.cant_max = 150.0;
+	trace::hold start;
+	start.heading = {std::cos(-2.0047213275650293), std::sin(-2.0047213275650293)};
+	start.curvature = -0.00096962765934584857;
+	trace::tracer line{settings, start};
+	std::size_t evaluations{0};
+	std::size_t pieces{0};
+	for (std::size_t i = 0; i < points.size(); ++i) {
+		line.add(points[i], sigmas[i]);
+		evaluations = std::max(evaluations, line.now().evaluations);
+		pieces = std::max(pieces, line.now().pieces);
+	}
+	MESSAGE("most evaluations of a click " << evaluations << ", most pieces " << pieces);
+	INFO(described(line.now()));
+	CHECK(line.now().valid);
+	CHECK(line.now().curves.size() == 3);
+	CHECK(evaluations <= settings.budget);
+	CHECK(pieces <= 100000);
+}
+
 TEST_CASE("trace: a run beside a neighbour at a constant spacing is parallel") {
 	std::vector<glm::dvec2> neighbour;
 	for (int i = 0; i <= 20; ++i)

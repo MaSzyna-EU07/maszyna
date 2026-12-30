@@ -46,6 +46,10 @@ constexpr double kRadiusGentlest{30000.0};
 constexpr double kTransitionSnap{5.0};
 // the arcs of a compound curve differ this many times at most: a flatter one is a straight between two curves
 constexpr double kCompoundSpread{2.5};
+// a transition tried turns by this at most, some 160 times round. None of a railway turns by more than a fraction of one, but a fit on its
+// way to a sound line passes through ones winding round a few times, seldom over 16; the ones beyond are run off, millions of kilometres
+// long, never come back from, and the time to work one out grows with its turn: minutes for a single one
+constexpr double kMostWinding{1000.0};
 // a point further off than this many of its sigmas, a click gone astray, pulls the line less than the square of its departure would
 constexpr double kRobust{kWithin};
 
@@ -143,6 +147,19 @@ struct local
 	double angle{0.0};
 };
 
+// how far a transition may turn over the Distance from its start, by the sharper of its curvatures there
+double turn_over(segment const &Segment, double const Distance)
+{
+	auto const change{Segment.length > 1e-12 ? (Segment.to - Segment.from) / Segment.length : 0.0};
+	return std::max(std::abs(Segment.from), std::abs(Segment.from + change * Distance)) * Distance;
+}
+
+// the pieces a transition is worked out by, each turning 0.3 rad at most
+int pieces_of(double const Turn)
+{
+	return std::max(1, static_cast<int>(std::ceil(Turn / 0.3)));
+}
+
 // the point Distance along the segment in the frame of its start; an arc or a straight carried on back for a Distance below 0
 local along(segment const &Segment, double const Distance)
 {
@@ -155,15 +172,15 @@ local along(segment const &Segment, double const Distance)
 			return {Distance - k * k * Distance * Distance * Distance / 6.0, 0.5 * k * Distance * Distance, angle};
 		return {std::sin(angle) / k, (1.0 - std::cos(angle)) / k, angle};
 	}
-	// Gauss-Legendre over pieces turning 0.3 rad at most: of 4 points where they turn 0.1 rad at most, within a micrometre, else of 8
+	// Gauss-Legendre over the pieces: of 4 points where they turn 0.1 rad at most, within a micrometre, else of 8
 	static constexpr std::array<double, 4> nodes{0.1834346424956498, 0.5255324099163290, 0.7966664774136267, 0.9602898564975363};
 	static constexpr std::array<double, 4> weights{0.3626837833783620, 0.3137066458778873, 0.2223810344533745, 0.1012285362903763};
 	static constexpr std::array<double, 2> nodes4{0.3399810435848563, 0.8611363115940526};
 	static constexpr std::array<double, 2> weights4{0.6521451548625461, 0.3478548451374539};
 	auto const heading = [&](double const S) { return Segment.from * S + 0.5 * change * S * S; };
 	auto const distance{std::max(0.0, Distance)};
-	auto const turn{std::max(std::abs(Segment.from), std::abs(Segment.from + change * distance)) * distance};
-	int const pieces{std::max(1, static_cast<int>(std::ceil(turn / 0.3)))};
+	auto const turn{turn_over(Segment, distance)};
+	int const pieces{pieces_of(turn)};
 	auto const h{distance / pieces};
 	auto const gentle{turn < 0.1};
 	double x{0.0};
@@ -339,6 +356,7 @@ struct budget
 {
 	std::size_t left{0};
 	std::size_t used{0};
+	std::size_t pieces{0}; // the transitions of the lines tried were worked out by
 	bool spent{false};
 	bool take()
 	{
@@ -839,6 +857,12 @@ bool is_curve(curve_made const &Curve)
 	return turn <= 0.95 * kPi;
 }
 
+// a transition run off to where it winds round and round
+bool is_run_off(segment const &Segment)
+{
+	return Segment.from != Segment.to && 0.5 * (std::abs(Segment.from) + std::abs(Segment.to)) * Segment.length > kMostWinding;
+}
+
 made make(anchor const &Anchor, form const &Shape, std::vector<double> const &X, settings const &Settings)
 {
 	made line;
@@ -852,7 +876,7 @@ made make(anchor const &Anchor, form const &Shape, std::vector<double> const &X,
 	// a straight after the last curve ending on one, or the whole open end a straight
 	if (Shape.curves.empty() || false == Shape.curves.back().open)
 		line.segments.emplace_back(0.0, 0.0, 0.0);
-	line.valid = std::ranges::all_of(line.curves, is_curve);
+	line.valid = std::ranges::all_of(line.curves, is_curve) && std::ranges::none_of(line.segments, is_run_off);
 	return line;
 }
 
@@ -1605,10 +1629,13 @@ struct tracer::impl
 		candidate result;
 		auto const &anchor{State.from};
 		auto const &shape{Start.shape};
-		auto const residuals = [this, &anchor, &shape, &Indices, &End](std::vector<double> const &X, std::vector<double> &R) {
+		auto const residuals = [this, &anchor, &shape, &Indices, &End, &Budget](std::vector<double> const &X, std::vector<double> &R) {
 			auto const line{make(anchor, shape, X, options)};
 			if (false == line.valid)
 				return false;
+			for (auto const &each : line.segments)
+				if (each.from != each.to)
+					Budget.pieces += pieces_of(turn_over(each, each.length));
 			auto const laid{chain_of(line.start, line.segments)};
 			R.clear();
 			for (auto const i : Indices)
@@ -2479,6 +2506,7 @@ struct tracer::impl
 		State.fit = best->fit;
 		auto line{built(State, End)};
 		line.evaluations = spend.used;
+		line.pieces = spend.pieces;
 		return line;
 	}
 };
@@ -2505,6 +2533,7 @@ void tracer::add(glm::dvec2 const &Point, double const Sigma)
 	budget spend{self.options.budget};
 	auto next{self.click(self.states.back(), spend)};
 	next.line.evaluations = spend.used;
+	next.line.pieces = spend.pieces;
 	next.line.budget_spent = spend.spent;
 	next.line.milliseconds = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
 	self.states.push_back(std::move(next));

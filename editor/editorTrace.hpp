@@ -98,6 +98,7 @@ struct result
 	// of the last click
 	double milliseconds{0.0};
 	std::size_t evaluations{0};
+	std::size_t pieces{0}; // the transitions of the lines tried were worked out by, the measure of the work in them
 	bool budget_spent{false};
 };
 
