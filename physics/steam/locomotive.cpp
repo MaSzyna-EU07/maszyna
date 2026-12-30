@@ -180,7 +180,7 @@ locomotive_output locomotive::step(double const Deltatime, double const Omega, l
 	for (std::size_t index{0}; index < output.chamber_pressures.size(); ++index)
 	{
 		output.chamber_pressures[index] = (engine_result.chamber_pressures[index] - ambient.pressure) * to_bar;
-		output.wall_temperatures[index] = steam_engine.wall_temperature[index] - kelvin;
+		output.wall_temperatures[index] = engine_result.wall_temperatures[index] - kelvin;
 	}
 	output.tender_water = tender_water;
 	output.tender_coal = tender_coal;

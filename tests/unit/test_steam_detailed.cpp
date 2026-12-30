@@ -407,14 +407,19 @@ TEST_CASE("engine: a time step that isn't a positive number leaves the engine as
 	input.steam_enthalpy = steam.vapour_enthalpy;
 	input.superheater_temperature = 640.0;
 	input.smokebox_pressure = 1.0e5;
+	engine_output before;
 	for (auto step{0}; step < 20; ++step)
 	{
-		drive.step(0.01, 8.0, input);
+		before = drive.step(0.01, 8.0, input);
 	}
-	auto const crank{drive.crank};
-	auto const chest{drive.chest.mass};
-	auto const chamber{drive.chambers[0].energy};
-	auto const wall{drive.wall_temperature[0]};
+	// one like it, which gets none of the steps below
+	engine untouched{drive};
+	auto const as_before{[&before](engine_output const &Output) {
+		CHECK(Output.crank == before.crank);
+		CHECK(Output.chest_pressure == before.chest_pressure);
+		CHECK((Output.chamber_pressures == before.chamber_pressures));
+		CHECK((Output.wall_temperatures == before.wall_temperatures));
+	}};
 	for (auto const bad : {0.0, -0.01, std::numeric_limits<double>::quiet_NaN(), -std::numeric_limits<double>::infinity()})
 	{
 		auto const output{drive.step(bad, 8.0, input)};
@@ -423,19 +428,33 @@ TEST_CASE("engine: a time step that isn't a positive number leaves the engine as
 		CHECK(output.regulator_flow == 0.0);
 		CHECK(std::isfinite(output.chest_pressure));
 		CHECK(output.nozzle_velocity == 0.0);
+		as_before(output);
 	}
 	// the wheels at a velocity that isn't a number: the same
-	CHECK(drive.step(0.01, std::numeric_limits<double>::quiet_NaN(), input).torque == 0.0);
-	CHECK(drive.step(0.01, std::numeric_limits<double>::infinity(), input).torque == 0.0);
-	CHECK(drive.crank == crank);
-	CHECK(drive.chest.mass == chest);
-	CHECK(drive.chambers[0].energy == chamber);
-	CHECK(drive.wall_temperature[0] == wall);
-	// and it goes on from there as if nothing happened
-	auto const after{drive.step(0.01, 8.0, input)};
+	for (auto const bad : {std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()})
+	{
+		auto const output{drive.step(0.01, bad, input)};
+		CHECK(output.torque == 0.0);
+		as_before(output);
+	}
+	// and it goes on from there as if nothing happened: to the bit as the one which got no such step, so nothing in it changed,
+	// what the figures of a step don't show (the masses, the energies, the cylinder castings) among it
+	auto after{drive.step(0.01, 8.0, input)};
 	CHECK(std::isfinite(after.torque));
 	CHECK(after.torque > 0.0);
-	CHECK(drive.crank != crank);
+	CHECK(after.crank != before.crank);
+	auto expected{untouched.step(0.01, 8.0, input)};
+	for (auto step{0}; step < 20; ++step)
+	{
+		CHECK(after.torque == expected.torque);
+		CHECK(after.crank == expected.crank);
+		CHECK(after.chest_pressure == expected.chest_pressure);
+		CHECK(after.exhaust.pressure == expected.exhaust.pressure);
+		CHECK((after.chamber_pressures == expected.chamber_pressures));
+		CHECK((after.wall_temperatures == expected.wall_temperatures));
+		after = drive.step(0.01, 8.0, input);
+		expected = untouched.step(0.01, 8.0, input);
+	}
 }
 
 TEST_CASE("engine: a step far too long, or wheels far too fast, is cut to what a call can work through")
@@ -458,7 +477,7 @@ TEST_CASE("engine: a step far too long, or wheels far too fast, is cut to what a
 	auto const second{other.step(1.0, 5.0, input)};
 	CHECK(std::isfinite(hour.torque));
 	CHECK(hour.torque == second.torque);
-	CHECK(drive.crank == other.crank);
+	CHECK(hour.crank == second.crank);
 	// a billion radians a second would be a billion substeps and an int overflown: the wheels turn at the limit instead
 	auto const fast{drive.step(0.001, 1.0e9, input)};
 	CHECK(std::isfinite(fast.torque));
