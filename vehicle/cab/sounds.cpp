@@ -27,6 +27,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/blackboxrecorder.h"
 #include "world/Event.h"
 #include "world/Track.h"
+#include "world/tracknoise.h"
 #include "simulation/simulationtime.h"
 #include "vehicle/Camera.h"
 #include "utilities/Logs.h"
@@ -447,8 +448,7 @@ void TTrain::update_sounds_runningnoise(sound_source &Sound)
 		volume *= 1 + 0.125 * brakeforceratio;
 	}
 	// scale volume by track quality
-	// GE#685: track quality and/or environment factors as separate subroutine
-	volume *= std::lerp(0.8, 1.2, std::clamp(DynamicObject->MyTrack->iQualityFlag / 20.0, 0.0, 1.0));
+	volume *= track_noise::Quality(DynamicObject->MyTrack->iQualityFlag);
 	// for single sample sounds muffle the playback at low speeds
 	if (false == Sound.is_combined())
 	{

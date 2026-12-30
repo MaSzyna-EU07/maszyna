@@ -416,6 +416,7 @@ add_executable(${TRACK_TESTS_NAME}
 	# the tracks read from the text of the scenery files and written back, with no scene (test_track_text.cpp): the track and
 	# what reading and writing it takes, the rest of the engine it reaches for stood in by track_stubs.cpp
 	"${CMAKE_SOURCE_DIR}/world/Track.cpp"
+	"${CMAKE_SOURCE_DIR}/world/drawnsnow.cpp"
 	"${CMAKE_SOURCE_DIR}/world/Segment.cpp"
 	"${CMAKE_SOURCE_DIR}/world/TrackUneven.cpp"
 	"${CMAKE_SOURCE_DIR}/world/TrackJoints.cpp"
