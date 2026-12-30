@@ -16,6 +16,8 @@ http://mozilla.org/MPL/2.0/.
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <utility>
+#include <vector>
 #include "utilities/winheaders.h"
 #include "utilities/memorystats.h"
 #include <string>
@@ -215,6 +217,29 @@ struct texture_thread_upload {
     size_t height { 0 };
 };
 
+// the textures a script screen no longer shows, or never did, for its next images. with a new texture for each image, deleted by
+// another context than the one which made it, a crash dump (Intel 27.20.100.9079) held 618 blocks of the size of a timetable
+// screen, 4 GB in all
+class texture_thread_spares {
+public:
+    void Add( texture_thread_upload const &Texture ) { m_textures.push_back( Texture ); }
+    // the oldest texture, once a newer one was put away after it: a window drawing in a context of its own may show the last one
+    // put away for a frame yet
+    std::optional<texture_thread_upload> Take() {
+        if( m_textures.size() < 2 ) {
+            return std::nullopt;
+        }
+        auto const oldest { m_textures.front() };
+        m_textures.erase( m_textures.begin() );
+        return oldest;
+    }
+    // all of them, for the caller to delete
+    std::vector<texture_thread_upload> TakeAll() { return std::exchange( m_textures, {} ); }
+
+private:
+    std::vector<texture_thread_upload> m_textures; // the oldest first
+};
+
 // a texture of the opengl renderer
 struct opengl_texture : public texture_source {
 // constructors
@@ -271,8 +296,12 @@ struct opengl_texture : public texture_source {
 
     std::mutex m_threaduploadmutex;
     std::optional<texture_thread_upload> m_threadupload; // guarded by m_threaduploadmutex
+    texture_thread_spares m_threadspares; // guarded by m_threaduploadmutex
+    bool m_idfromthread { false }; // the id was made by upload_from_thread(). used by the drawing thread only
 
 // methods
+    // deletes the textures of upload_from_thread() which aren't shown
+    void delete_thread_textures();
     void set_filtering() const;
     void set_wrapping() const;
     // the gl object bound, without an image, for the renderer to draw to
