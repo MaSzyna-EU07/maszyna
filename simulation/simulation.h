@@ -130,8 +130,8 @@ public:
 	// with world.regions: lets go of again the regions a snapshot had let go of (state_serializer::release_restored())
 	void
 	    release_restored( std::map<std::uint64_t, region_release::region_state> States );
-    // stores class data in specified file, in legacy (text) format
-    void
+    // stores class data in specified file, in legacy (text) format. the path of the file which couldn't be written, empty when all are
+    [[nodiscard]] std::string
         export_as_text( std::string const &Scenariofile ) const;
     // the vehicle derailed: the log, the black box, the test mode, and the scenery which asked for it. the scenery's
     // memory cells __simulation.derailment and <vehicle>:derailed get the notice (derailment::cell_text(), value 1 the

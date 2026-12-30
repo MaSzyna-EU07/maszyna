@@ -3898,10 +3898,15 @@ void editor_mode::export_scenery()
     for (auto const layer : hiddenlayers)
         scene::Layers.visible(layer, true);
 
-    simulation::State.export_as_text(Global.SceneryFile);
+    auto const failed{simulation::State.export_as_text(Global.SceneryFile)};
 
     for (auto const layer : hiddenlayers)
         scene::Layers.visible(layer, false);
+
+    if (failed.empty())
+        ui()->set_status(STR("Scenery exported"));
+    else
+        ui()->set_status(format(STR_C("The scenery isn't exported: the file %s can't be written. Is the disk full, or the file read-only?"), failed.c_str()), true);
 }
 
 bool editor_mode::exportScn()

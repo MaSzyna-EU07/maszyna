@@ -1,7 +1,7 @@
 // BR 189 / ES64F4 (Siemens), cztery systemy zasilania, warianty z Polska (H, M, O; D, I, P - pantografy)
 // S1 = instrukcja (4)E44010-B0552-U990 w. 2.0; S2 = A6Z00035888841 indeks B. Liczby po "s." to strony PDF.
 // Kody: A dokumentacja, O odczyt wykresu, W wyliczone, I identyfikacja, L inne zrodlo, Z zalozenie, K kabina/interfejs gry (nie fizyka).
-// Wymaga kodu z galezi feat/br189-physics (PhRes, ResistorFansByCurrent, EimEDLevel, LineCurrentLimit, SupplySystem, TripVoltage, MredWeight); starszy program pomija te klucze.
+// Wymaga kodu z PR #1481 (PhRes, ResistorFansByCurrent, EimEDLevel, LineCurrentLimit, SupplySystem, TripVoltage, MredWeight); starszy program pomija te klucze.
 // Z es64f4.fiz.inc wzieto tylko ustawienia (K).
 // M 87 t (A, S1 s.26-30), Mred (W, Z-01), piasek 500 kg (A); MredWeight=No: nacisk kol i pochylenie licza 87 t, masa wirujaca tylko bezwladnosc
 Param. Category=train M=87000 Mred=8600 MredWeight=No Vmax=140 PWR=6000 SandCap=500

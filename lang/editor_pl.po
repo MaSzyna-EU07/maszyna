@@ -17763,6 +17763,12 @@ msgstr "Brak pojazdu w promieniu 50 m od kamery"
 msgid "The scenery isn't exported: the models of its surroundings are streamed around the camera (world.load.tiles). Load it in the editor to export it"
 msgstr "Sceneria nie została wyeksportowana: modele jej otoczenia są wczytywane wokół kamery (world.load.tiles). Aby ją wyeksportować, wczytaj ją w edytorze"
 
+msgid "The scenery isn't exported: the file %s can't be written. Is the disk full, or the file read-only?"
+msgstr "Sceneria nie została wyeksportowana: nie można zapisać pliku %s. Czy dysk jest pełny albo plik tylko do odczytu?"
+
+msgid "Scenery exported"
+msgstr "Sceneria wyeksportowana"
+
 msgid "Leave the editor into the cab of the nearest vehicle"
 msgstr "Wyjście z edytora do kabiny najbliższego pojazdu"
 

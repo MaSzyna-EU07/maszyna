@@ -81,24 +81,24 @@ std::string dumpType(catenary::tensioner_type const &type) {
 
 std::string dumpDevice(catenary::tensioner_device const &device) {
 	auto text{std::format("device {} table={} pulley={} lever={} lever2={} rod={} rope={} rope_diameter={} rope_eye={}:{} rope_spacer={}:{} fixed={} split={}\n", device.name,
-		device.table, device.pulley, device.lever, device.lever2, device.rod, device.rope, device.rope_diameter, device.rope_eye, device.rope_eye_length, device.rope_spacer,
-		device.rope_spacer_length, device.fixed, device.split)};
-	text += std::format("  mount={} holder={} hanger={}\n  messenger={} contact={} cascade={} messenger2={}\n", linksOf(device.mount), linksOf(device.holder),
-		linksOf(device.hanger), linksOf(device.messenger), linksOf(device.contact), linksOf(device.cascade), linksOf(device.messenger2));
-	text += std::format("  messenger_each={} contact_each={} messenger_old={} contact_old={}\n", linksOf(device.messenger_each), linksOf(device.contact_each),
-		linksOf(device.messenger_old), linksOf(device.contact_old));
-	text += std::format("  small_pulley={} fixed_holder={} small_spacing={} dead_end={}\n", device.small_pulley, device.fixed_holder, device.small_spacing, device.dead_end);
-	text += std::format("  only={} split_messenger={} split_contact={} frame={} frame_length={} frame_y={} frame_side={} frame_owner={}\n", device.only, device.split_messenger,
-		device.split_contact, device.frame, device.frame_length, device.frame_y, device.frame_side, device.frame_owner);
-	text += std::format("  messenger_equalizer={} messenger_spread={} messenger_equalizer_z={} equalizer={} equalizer_spread={}\n", linkOf(device.messenger_equalizer),
-		device.messenger_spread, device.messenger_equalizer_z, linkOf(device.equalizer), device.equalizer_spread);
-	text += std::format("  messenger_clamp={} contact_clamp={} contact_clamp_old={}\n", linkOf(device.messenger_clamp), linkOf(device.contact_clamp),
-		linkOf(device.contact_clamp_old));
-	text += std::format("  safety={}/{} safety_arm={} safety_offset={} series={}/{}/{} series_arm={} series_bar_length={}\n", device.safety_fixed, device.safety_moving,
-		device.safety_arm, device.safety_offset, device.series_arm_fixed, device.series_arm_moving, device.series_bar, device.series_arm, device.series_bar_length);
-	text += std::format("  title={}| guide={} ring={} guide_length={} guide_mount={} guide_bottom={} ring_arm={} ring_turn={} ring_at={}\n", device.title, device.guide, device.ring,
-		device.guide_length, device.guide_mount, device.guide_bottom, device.ring_arm, device.ring_turn, device.ring_at);
-	text += std::format("  pivot_top={} pivot_bottom={} mount_rise={}\n", device.pivot_top, device.pivot_bottom, device.mount_rise);
+		device.table, device.pulley, device.levers.first, device.levers.second, device.rod, device.rope.name, device.rope.diameter, device.rope.eye, device.rope.eye_length, device.rope.spacer,
+		device.rope.spacer_length, device.fixed, device.split.joined)};
+	text += std::format("  mount={} holder={} hanger={}\n  messenger={} contact={} cascade={} messenger2={}\n", linksOf(device.chains.mount), linksOf(device.chains.holder),
+		linksOf(device.chains.hanger), linksOf(device.chains.messenger), linksOf(device.chains.contact), linksOf(device.chains.cascade), linksOf(device.chains.messenger2));
+	text += std::format("  messenger_each={} contact_each={} messenger_old={} contact_old={}\n", linksOf(device.chains.messenger_each), linksOf(device.chains.contact_each),
+		linksOf(device.chains.messenger_old), linksOf(device.chains.contact_old));
+	text += std::format("  small_pulley={} fixed_holder={} small_spacing={} dead_end={}\n", device.series.pulley, device.series.holder, device.series.spacing, device.series.dead_end);
+	text += std::format("  only={} split_messenger={} split_contact={} frame={} frame_length={} frame_y={} frame_side={} frame_owner={}\n", device.split.only, device.split.messenger,
+		device.split.contact, device.frame.part, device.frame.length, device.frame.y, device.frame.side, device.frame.owner);
+	text += std::format("  messenger_equalizer={} messenger_spread={} messenger_equalizer_z={} equalizer={} equalizer_spread={}\n", linkOf(device.fittings.messenger_equalizer),
+		device.fittings.messenger_spread, device.fittings.messenger_equalizer_z, linkOf(device.fittings.equalizer), device.fittings.equalizer_spread);
+	text += std::format("  messenger_clamp={} contact_clamp={} contact_clamp_old={}\n", linkOf(device.fittings.messenger_clamp), linkOf(device.fittings.contact_clamp),
+		linkOf(device.fittings.contact_clamp_old));
+	text += std::format("  safety={}/{} safety_arm={} safety_offset={} series={}/{}/{} series_arm={} series_bar_length={}\n", device.safety.arm_fixed, device.safety.arm_moving,
+		device.safety.arm, device.safety.offset, device.series.arm_fixed, device.series.arm_moving, device.series.bar, device.series.arm, device.series.bar_length);
+	text += std::format("  title={}| guide={} ring={} guide_length={} guide_mount={} guide_bottom={} ring_arm={} ring_turn={} ring_at={}\n", device.title, device.guide.part, device.guide.ring,
+		device.guide.length, device.guide.mount, device.guide.bottom, device.guide.ring_arm, device.guide.ring_turn, device.guide.ring_at);
+	text += std::format("  pivot_top={} pivot_bottom={} mount_rise={}\n", device.pivot.top, device.pivot.bottom, device.pivot.rise);
 	for (auto const &set : device.brackets) {
 		text += std::format("  brackets poles={} hole_out={} hole_drop={} bolt={} top={}/{} bottom={}/{}\n", namesOf(set.poles), set.hole_out, set.hole_drop, set.bolt,
 			set.top_front, set.top_back, set.bottom_front, set.bottom_back);
