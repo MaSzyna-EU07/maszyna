@@ -982,9 +982,9 @@ void swardOf(grass_def const &Kind, gfx::grass_kind &Entry)
 	if (Kind.archetype != grass_archetype::blade || Kind.reach > 0.f)
 		return;
 	// a lawn is mown before it flowers
-	auto const flowers{Kind.height >= 0.2f};
+	auto const worked{Kind.height >= 0.2f ? 22.f : 0.f};
 	Entry.dead = Kind.dead >= 0.f ? Kind.dead : 0.10f;
-	Entry.stems = Kind.stems >= 0.f ? Kind.stems : (flowers ? 22.f : 0.f);
+	Entry.stems = Kind.stems >= 0.f ? Kind.stems : worked;
 	Entry.stemHeight = Kind.stemHeight >= 0.f ? Kind.stemHeight : Kind.height * 1.5f;
 	if (Kind.head == glm::vec3{0.f})
 		Entry.head = linearColour(glm::mix(Kind.tip, Kind.dry, 0.6f));
