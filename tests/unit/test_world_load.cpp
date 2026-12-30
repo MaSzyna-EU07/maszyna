@@ -55,13 +55,14 @@ Value readValue(world_load::Fields &fields, Field const &field);
 
 // a value of a group or a scalar field read through world_load::Fields, by the kind of its field, into the form of a Record's value
 Scalar readScalar(world_load::Fields &fields, Field const &field) {
+	using enum FieldKind;
 	switch (field.kind) {
-	case FieldKind::real:
+	case real:
 		return fields.Real();
-	case FieldKind::integer:
-	case FieldKind::choice:
+	case integer:
+	case choice:
 		return fields.Integer();
-	case FieldKind::flag:
+	case flag:
 		return std::int64_t{fields.Flag() ? 1 : 0};
 	default:
 		return std::string{fields.Text()};
@@ -361,8 +362,7 @@ std::unique_ptr<world_load::Statement> takeModel(std::uint32_t, std::uint32_t co
 	// the place and the turn
 	for (auto number = 0; number < 4; ++number)
 		static_cast<void>(Values.Real());
-	model_words::record_values model;
-	if (false == world_source_scenery::ReadModelSource(Values, Version, model))
+	if (model_words::record_values model; false == world_source_scenery::ReadModelSource(Values, Version, model))
 		return nullptr;
 	return std::make_unique<kept_statement>(Where);
 }

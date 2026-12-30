@@ -100,7 +100,7 @@ struct running_braking {
 			Unit.step(0.005);
 		}
 		most = Unit.blending.Figures()[electrodynamic];
-		for (auto *car : Unit.cars) {
+		for (auto const *car : Unit.cars) {
 			motors -= car->Ft() * 0.001;
 			cylinders += car->brakes.cylinderPressure;
 		}
@@ -111,7 +111,7 @@ struct running_braking {
 };
 
 // the inverters past the first half of each car switched off
-void halve_inverters(elf &Unit) {
+void halve_inverters(elf const &Unit) {
 	for (auto *car : Unit.cars) {
 		auto const count{car->inductionMotor.inverterCount};
 		for (auto index = 0; index < count; ++index) {
@@ -384,7 +384,7 @@ constexpr auto fade_ignored{"EdFadeRate ignored"};
 
 bool logged(test::log_capture const &Log, std::string_view const Text) {
 	auto const lines{Log.lines()};
-	return std::ranges::any_of(lines, [Text](std::string const &Line) { return Line.find(Text) != std::string::npos; });
+	return std::ranges::any_of(lines, [Text](std::string_view const Line) { return Line.find(Text) != std::string::npos; });
 }
 
 // the ED brake of a Vectron, which has a lever of its own for it, at full with the speed held: its force at each of the speeds [kN]
@@ -564,7 +564,7 @@ namespace {
 // the Elf held by its holding brake, on the level or a grade, then power demanded, with the state of the start every 0.1 s
 struct held_start {
 	struct moment {
-		double demand{0.0}; // of the controller, as the cab shows it
+		double shown{0.0}; // the demand of the controller, as the cab shows it
 		double force{0.0}; // of all the motors [kN]
 		double current{0.0}; // the most of the motor currents [A]
 		double inverter{0.0}; // the frequency the sound of the inverters goes by
@@ -588,7 +588,7 @@ struct held_start {
 		for (int tenth = 0; tenth < 120; ++tenth) {
 			unit.step(0.095);
 			moment now;
-			now.demand = unit.cab().EimicReal();
+			now.shown = unit.cab().EimicReal();
 			now.speed = unit.cab().Vel;
 			position += unit.cab().V() * 0.1;
 			back = std::min(back, position);
@@ -613,7 +613,7 @@ TEST_CASE("consist braking: the motors stay off until the holding brake lets go,
 	held_start const start{2.0, 0.0};
 	for (auto const second : {0.2, 0.9, 1.5, 1.9, 2.1, 2.5, 3.0, 3.5, 4.0, 6.0, 8.0}) {
 		auto const &now{start.at(second)};
-		MESSAGE(second << " s: demand " << now.demand << ", " << now.force << " kN, " << now.current << " A, inverter " << now.inverter << ", " << now.speed << " km/h");
+		MESSAGE(second << " s: demand " << now.shown << ", " << now.force << " kN, " << now.current << " A, inverter " << now.inverter << ", " << now.speed << " km/h");
 	}
 	for (int tenth = 1; tenth < 20; ++tenth) {
 		CAPTURE(tenth);
@@ -623,7 +623,7 @@ TEST_CASE("consist braking: the motors stay off until the holding brake lets go,
 		CHECK(start.at(0.1 * tenth).speed < 0.01);
 	}
 	// the demand shown isn't held back
-	CHECK(start.at(1.9).demand > 0.1);
+	CHECK(start.at(1.9).shown > 0.1);
 	// no jump as the brake lets go, nor anywhere on the way to the demand
 	auto const full{start.at(12.0).force};
 	for (std::size_t index = 1; index < start.run.size(); ++index) {
