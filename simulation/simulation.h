@@ -118,6 +118,9 @@ public:
 	// with world.regions: loads the regions of the logic the vehicles came near
 	void
 	    update_regions( double const Deltatime );
+	// with world.regions: loads the regions of the logic the camera came near, by the real time
+	void
+	    UpdateCameraRegions( glm::dvec3 const &Camera, double RealTime );
 	// with world.regions: the groups of regions loaded after the start of a scenery loaded by regions, nullopt for one loaded whole
 	std::optional<std::vector<std::vector<std::uint64_t>>> const &
 	    late_regions() const;

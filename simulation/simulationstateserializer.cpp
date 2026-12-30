@@ -3306,6 +3306,27 @@ state_serializer::update_regions( double const Deltatime ) {
     release_regions();
 }
 
+void
+state_serializer::UpdateCameraRegions( glm::dvec3 const &Camera, double const RealTime ) {
+
+    if( m_regions.state == nullptr ) {
+        return;
+    }
+    m_regions.sinceCameraCheck += RealTime;
+    if( m_regions.sinceCameraCheck < 1.0 ) {
+        return;
+    }
+    m_regions.sinceCameraCheck = 0.0;
+    auto const around { world_logic_cache::with_bound_regions( m_regions.state->replaytable, RegionsAround( Camera ) ) };
+    if( auto const waiting { waiting_among( around ) }; false == waiting.empty() ) {
+        load_regions( waiting );
+    }
+    auto const now { Timer::GetTime() };
+    for( auto const region : around ) {
+        m_regionseen[ region ] = now;
+    }
+}
+
 namespace {
 
 // how long a region of the logic stays loaded with no vehicle needing it [s of the simulation]; EU07_WORLD_RELEASE_AFTER gives another

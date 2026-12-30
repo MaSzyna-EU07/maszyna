@@ -132,6 +132,12 @@ state_manager::update_regions( double const Deltatime ) {
     m_serializer->update_regions( Deltatime );
 }
 
+void
+state_manager::UpdateCameraRegions( glm::dvec3 const &Camera, double const RealTime ) {
+
+    m_serializer->UpdateCameraRegions( Camera, RealTime );
+}
+
 std::optional<std::vector<std::vector<std::uint64_t>>> const &
 state_manager::late_regions() const {
 
