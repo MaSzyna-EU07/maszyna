@@ -449,8 +449,8 @@ TEST_CASE("brake handles: the ep brake of a car with a driver who doesn't work t
 }
 
 // a part uncoupled from the train has no cab in charge until its driver takes one, but keeps CabActive from the train: its driver has to
-// have the ep brake at once, on the handle they sit at
-TEST_CASE("brake handles: the driver of a part uncoupled from the train has the ep brake of that part") {
+// have the ep brake of their car at once, on the handle they sit at. the other cars of the part don't follow it yet
+TEST_CASE("brake handles: the driver of a part uncoupled from the train has the ep brake of their car") {
 	auto const joined{Coupling::coupler | Coupling::brakeHose | Coupling::mainHose | Coupling::control | Coupling::power110v | Coupling::power24v};
 	test::consist train;
 	train.add(definition::fiz("en57_v1/5bgaiii_led_spot"), 1);

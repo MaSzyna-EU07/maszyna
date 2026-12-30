@@ -220,7 +220,7 @@ existing data.
 - **The ep brake of a car with a driver who doesn't work the train follows the cab in charge** (eu07/maszyna#591). With the FVel6 and
   FVE408 handles (the EN57 and others) a car with a driver in its cab went by the handle of that cab, cut out, whatever came along the
   wires. In a train with a driver at both ends the last car didn't brake with the ep brake, and after the train turned round the car
-  now last held the brake for good, so the train stood. Notices: such trains brake a little stronger, and go after they turn round.
+  now last held the brake for good, so the train stood. A car uncoupled from the cab in charge goes by its own handle again. Notices: such trains brake a little stronger, and go after they turn round.
   Needs: nothing.
 - **A shunting driver whom the signal ahead lets go doesn't turn round for one behind them** (#1336). With a farther
   signal at stop, the AI took its way ahead for closed and turned to a signal behind it which let it go; there it found

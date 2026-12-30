@@ -982,7 +982,6 @@ void physics::Vehicle::UpdateDistributorSettings()
 	} // switch
 }
 
-// the ep brake of the FVel6 and FVE408 handles, passed along the unit
 bool physics::Vehicle::WorkedFromOtherVehicle() const
 {
 	if (CabActive == 0 || cabMaster)
@@ -992,7 +991,7 @@ bool physics::Vehicle::WorkedFromOtherVehicle() const
 	for (int const side : {0, 1})
 	{
 		auto const *coupler{&Couplers[side]};
-		while (coupler->Connected != nullptr && coupler->CouplingFlag.HasAll(Coupling::control))
+		while (coupler->Connected != nullptr && coupler->Connected != this && coupler->CouplingFlag.HasAll(Coupling::control))
 		{
 			auto const &other{*coupler->Connected};
 			auto const facing{static_cast<int>(coupler->ConnectedNr)};
@@ -1005,6 +1004,7 @@ bool physics::Vehicle::WorkedFromOtherVehicle() const
 	return false;
 }
 
+// the ep brake of the FVel6 and FVE408 handles, passed along the unit
 void physics::Vehicle::UpdateEPBrake()
 {
 	if (EPBrakeControlPowered()) // tu powinien byc jeszcze bezpiecznik EP i baterie -
