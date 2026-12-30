@@ -558,7 +558,7 @@ place_events( deserializer_state &Loading ) {
         if( false == launches_package_wide( *launcher ) ) {
             continue;
         }
-        for( auto const *event : { launcher->Event1, launcher->Event2 } ) {
+        for( auto const *event : { launcher->first_event(), launcher->second_event() } ) {
             if( auto const lookup { indexof.find( event ) }; lookup != indexof.end() ) {
                 launched.push_back( lookup->second );
             }
@@ -589,7 +589,7 @@ node_referred_names() {
         refer( cell->Track );
     }
     for( auto const *launcher : simulation::Events.launchers() ) {
-        refer( launcher->MemCell );
+        refer( launcher->memory_cell() );
     }
     for( auto const *track : simulation::Paths.sequence() ) {
         refer( track->m_friction.second );
@@ -718,9 +718,9 @@ bind_references( deserializer_state &Loading ) {
             continue;
         }
         auto const region { node_region( Loading, launcher ) };
-        bind_noted( Loading, region, event_region( Loading, launcher->Event1 ), "an event launcher", launcher->name() );
-        bind_noted( Loading, region, event_region( Loading, launcher->Event2 ), "an event launcher", launcher->name() );
-        bind_noted( Loading, region, node_region( Loading, launcher->MemCell ), "an event launcher", launcher->name() );
+        bind_noted( Loading, region, event_region( Loading, launcher->first_event() ), "an event launcher", launcher->name() );
+        bind_noted( Loading, region, event_region( Loading, launcher->second_event() ), "an event launcher", launcher->name() );
+        bind_noted( Loading, region, node_region( Loading, launcher->memory_cell() ), "an event launcher", launcher->name() );
     }
     for( auto const *cell : simulation::Memory.sequence() ) {
         auto const region { node_region( Loading, cell ) };
@@ -2120,7 +2120,7 @@ starting_regions( deserializer_state const &Loading ) {
     auto regions { regions_around_vehicles() };
     for( auto const *launcher : simulation::Events.launchers() ) {
         if( launches_package_wide( *launcher ) ) {
-            regions.push_back( node_region( Loading, launcher->MemCell ) );
+            regions.push_back( node_region( Loading, launcher->memory_cell() ) );
         }
     }
     for( auto const *event : simulation::Events.sequence() ) {
@@ -7000,7 +7000,7 @@ TEventLauncher *state_serializer::create_eventlauncher(const std::string &src, s
 	if (!launcher)
 		return nullptr;
 
-	launcher->Event1 = simulation::Events.FindEvent( launcher->asEvent1Name );
+	launcher->first_event( simulation::Events.FindEvent( launcher->first_event_name() ) );
 	launcher->location(position);
 	simulation::Events.insert(launcher);
 	simulation::Region->insert(launcher);
