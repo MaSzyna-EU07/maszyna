@@ -2187,8 +2187,7 @@ std::string scenarioStoredIn(std::filesystem::directory_entry const &entry) {
 		// a name the code page of the system can't hold
 		return {};
 	}
-	std::error_code error;
-	if (false == name.ends_with(".scn.eu07") || name.starts_with('$') || false == entry.is_regular_file(error))
+	if (std::error_code error; false == name.ends_with(".scn.eu07") || name.starts_with('$') || false == entry.is_regular_file(error))
 		return {};
 	return name.substr(0, name.size() - binary_extension.size());
 }
