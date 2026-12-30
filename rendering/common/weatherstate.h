@@ -117,6 +117,12 @@ class weather_state
 		m_weather.snow_wake_params = Params;
 		m_weather.snow_wake_clear = Clear;
 	}
+	// whether the surface of the drifts is drawn (gfx::SnowDrifts::Drawn()), for the grass it buries. to be set before the block
+	// of the frame is uploaded
+	void snow_surface(bool const Drawn)
+	{
+		m_weather.sky_model.y = Drawn ? 1.f : 0.f;
+	}
 
 	gl::weather_ubs const &block() const
 	{

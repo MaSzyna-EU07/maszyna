@@ -16,6 +16,7 @@ layout(location = 0) out vec4 out_color;
 #include "motion_output.glsl"
 
 #include "light_common.glsl"
+#include "snow_edge.glsl"
 #include "apply_fog.glsl"
 #include "tonemapping.glsl"
 
@@ -27,9 +28,9 @@ void main()
 	vec3 stable = vec3(world.x + sky_occlusion_origin.x, world.y + sky_occlusion_origin.z, world.z + sky_occlusion_origin.y);
 	// the thin edges of the drifts break up into patches
 	float depth = f_snow.x;
-	float edge = snow_fbm(stable.xz * 1.3);
+	float edge = snow_edge_noise(stable.xz);
 	// the edge across a triangle partly over the snow (snow_surface.vert), broken up a little like the thin edges
-	if ((f_snow.z < 0.35 + 0.3 * edge) || (depth < 0.05 + 0.08 * edge))
+	if ((f_snow.z < 0.35 + 0.3 * edge) || (depth < snow_thin(edge)))
 		discard;
 
 	float exposure = f_snow.y;

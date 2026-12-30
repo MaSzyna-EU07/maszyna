@@ -175,7 +175,7 @@ What the renderers draw:
 
 - on every surface lit in the open, by how much it faces the sky and how deep the snow is: thin snow lies in patches on flat ground
   only, deeper snow on steeper slopes too. Nothing lies under a roof, a bridge or in a tunnel, on the vehicles and inside them,
-  on the water and on the grass, whose blades stick out of it;
+  on the water and on the grass, whose blades stick out of it by what they are taller than it is deep;
 - around the camera (as far as the maps of `gfx.skyvisibility` reach: 192 m at the medium level), from the shape of the scenery
   seen from above, how the wind worked the snow: the drifts in the lee of what stands in its way (as long as about 10 to 15 times
   the height of the obstacle, never higher than it), less in front of it with a gap swept at its foot, the hollows, ditches and

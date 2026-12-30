@@ -772,6 +772,8 @@ private:
     // the axle the vehicle is counted by, and the other one
     TTrackFollower const &LeadingAxle() const { return iAxleFirst ? Axle1 : Axle0; }
     TTrackFollower const &TrailingAxle() const { return iAxleFirst ? Axle0 : Axle1; }
+    // a search of find_vehicle() along the tracks
+    struct VehicleSearch;
     // whether the end of the vehicle at specified coupler is clear of the way of the fork for a vehicle of specified width
     bool ClearOfForkWay( TTrack const &Fork, std::size_t const Way, int const Coupler, double const Width ) const;
     // ABuFindObject() for such a fork, over the way of it into the bay or the one of the lane: Direction 1 looks the way of the

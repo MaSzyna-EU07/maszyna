@@ -148,6 +148,7 @@ void opengl46_renderer::fetchFrameData()
 		m_skyocclusion.update(simulation::Region, Global.pCamera.Pos, -m_sunlight.direction);
 		// the drifts of the snow, from the maps as they are now and the weather block of the frame
 		m_snow.update(m_skyocclusion, Global.pCamera.Pos);
+		m_weather.snow_surface(m_snow.drawn());
 	}
 }
 
