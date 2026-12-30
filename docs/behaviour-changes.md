@@ -458,7 +458,7 @@ existing data.
   scenery"). They are found by their names where they stood, and a driver whose order is gone looks at the road ahead anew. Games
   saved before this keep being refused. So is, as before, one saved with cars of a spawn point on the road, over the cars.
   Notices: whoever saves a game with road traffic. Needs: nothing.
-- **The traffic at a junction of roads goes on from a saved game as it would have without it** (#NNNN). The junction didn't keep
+- **The traffic at a junction of roads goes on from a saved game as it would have without it** (#1616). The junction didn't keep
   which car it had let in, how long the others waited, who made its stop at the stop sign and who the traffic lights let go on, so
   a car about to turn could be stopped at its line after the load, and the cars behind it with it. Games saved before load as they
   did. Notices: whoever loads a game with road traffic. Needs: nothing.
