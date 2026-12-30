@@ -379,6 +379,8 @@ struct TController::snapshot_members {
 		Visit("sandedstart", D.sandedStart.active);
 		// drives a bank engine in the train of another driver (eu07/maszyna#49)
 		Visit("banks", D.banks);
+		// the driver of a road vehicle handed it what it asks for, so the light model may take the vehicle (physics.roadsimple)
+		Visit("roaddemandhanded", D.roadDemandHanded);
 	}
 
 	template <typename Driver_, typename Converted_, typename Visit_> static void texts(Driver_ &D, Converted_ &, Visit_ const &Visit)
