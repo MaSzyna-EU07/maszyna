@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include <cstddef>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -105,7 +106,7 @@ class tracer
 {
   public:
 	tracer();
-	tracer(settings const &Settings, std::optional<hold> const &Start = {});
+	explicit tracer(settings const &Settings, std::optional<hold> const &Start = {});
 	tracer(tracer const &Other);
 	tracer &operator=(tracer const &Other);
 	~tracer();
@@ -125,7 +126,7 @@ class tracer
 
   private:
 	struct impl;
-	impl *m_impl{nullptr};
+	std::unique_ptr<impl> m_impl;
 };
 
 // the line of the points clicked one after another, as a tracer makes it
