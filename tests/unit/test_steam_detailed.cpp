@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "doctest.h"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <numbers>
@@ -95,6 +96,27 @@ TEST_CASE("steam tables: superheating lifts the volume and the enthalpy of the s
 	CHECK(hot.enthalpy > line.vapour_enthalpy + 1.9e5);
 }
 
+TEST_CASE("steam tables: hot steam is found again from its energy and volume, however hot it is")
+{
+	// steam shut in and compressed in a cylinder gets hotter than any the superheater gives
+	for (auto const pressure : {1.0e5, 5.0e5, 15.0e5})
+	{
+		for (auto const superheat : {100.0, 325.0, 335.0, 450.0, 570.0, 800.0})
+		{
+			CAPTURE(pressure);
+			CAPTURE(superheat);
+			auto const temperature{saturation_temperature(pressure) + superheat};
+			auto const steam{superheated_steam(pressure, temperature)};
+			auto const found{state_from_energy_and_volume(steam.energy, steam.volume)};
+			CHECK(found.pressure == doctest::Approx(pressure).epsilon(1.0e-6));
+			CHECK(found.temperature == doctest::Approx(temperature).epsilon(1.0e-6));
+			CHECK(found.dryness == 1.0);
+		}
+	}
+	// at the pressure of the atmosphere such steam is all but an ideal gas
+	CHECK(superheated_steam(1.0e5, 900.0).volume == doctest::Approx(461.526 * 900.0 / 1.0e5).epsilon(1.0e-3));
+}
+
 TEST_CASE("valve gear: the cutoff found for the weigh shaft is the one asked for, and the gear reverses")
 {
 	parameters const data;
@@ -152,6 +174,38 @@ TEST_CASE("engine: with the regulator shut the engine takes air and brakes the w
 	auto const idle{run_engine(50.0, 0.0)};
 	CHECK(idle.regulator_flow == 0.0);
 	CHECK(idle.torque < 0.0);
+}
+
+TEST_CASE("locomotive: coasting fast, or with the gear against the motion, the steam shut in the cylinders gives numbers")
+{
+	struct drive_state
+	{
+		double speed; // km/h
+		double regulator;
+		double reverser;
+	};
+	for (auto const &state : {drive_state{110.0, 0.0, 0.0}, drive_state{110.0, 0.0, 0.3}, drive_state{30.0, 0.3, -0.5}, drive_state{30.0, 0.3, -0.8}})
+	{
+		CAPTURE(state.speed);
+		CAPTURE(state.reverser);
+		locomotive machine;
+		locomotive_controls controls;
+		controls.regulator = state.regulator;
+		controls.reverser = state.reverser;
+		auto const omega{state.speed / 3.6 / (parameters{}.wheel_diameter / 2.0)};
+		auto finite{true};
+		auto torque{0.0};
+		for (auto step{0}; step < 400; ++step)
+		{
+			auto const output{machine.step(0.01, omega, controls, {})};
+			finite = finite && std::isfinite(output.torque) && std::isfinite(output.chest_pressure) && std::isfinite(output.steam_temperature) &&
+			         std::ranges::all_of(output.chamber_pressures, [](double const Pressure) { return std::isfinite(Pressure); });
+			torque += output.torque / 400.0;
+		}
+		CHECK(finite);
+		// and the engine brakes the wheels
+		CHECK(torque < 0.0);
+	}
 }
 
 TEST_CASE("boiler: the fire, the draught and the heat exchange agree with the steady state of the reference model")
