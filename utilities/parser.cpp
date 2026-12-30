@@ -794,6 +794,46 @@ bool cParser::includeAllowed(std::string_view const includefile) const {
 	return DataPathAllowed(mPath, includefile);
 }
 
+// counts an include directive among those being read for the time of its reading
+class cParser::directive_scope
+{
+  public:
+	explicit directive_scope(cParser &Parser) : m_parser{Parser}
+	{
+		if (m_parser.mIncludes == nullptr)
+		{
+			m_parser.mIncludes = std::make_shared<includes_count>();
+		}
+		if (auto &includes{*m_parser.mIncludes}; ++includes.directives == 1)
+		{
+			includes.firstDirective = &m_parser;
+			includes.firstLine = m_parser.mLine;
+		}
+	}
+	~directive_scope() { --m_parser.mIncludes->directives; }
+	directive_scope(directive_scope const &) = delete;
+	directive_scope &operator=(directive_scope const &) = delete;
+
+  private:
+	cParser &m_parser;
+};
+
+// whether the include directive just counted is read as one: the parameters of an include go up to its end, so where ends are missing
+// the directives after it are read inside one another. past the limit they're words like any others. told of once for each file the
+// loader reads
+bool cParser::directiveTaken() {
+	auto &includes{*mIncludes};
+	if (includes.directives <= world_source_limits::most_open_directives)
+	{
+		return true;
+	}
+	if (false == std::exchange(includes.endsTold, true))
+	{
+		ErrorLog(std::format(R"(Bad include: the includes from line {} of the file "{}" on have no end, some of them aren't opened)", includes.firstLine, includes.firstDirective->mName));
+	}
+	return false;
+}
+
 // whether one more include is opened: not one of a file which includes itself, nor any past the limits. told of once for each file the
 // loader reads
 bool cParser::includeTaken(std::string_view const includefile) {
@@ -918,6 +958,13 @@ scene::include_site cParser::include_site() const
 }
 
 bool cParser::handleIncludeIfPresent(std::string_view const token, bool ToLower, const char* Break) {
+	if (false == token.starts_with("include")) {
+		return false;
+	}
+	directive_scope const directive{*this};
+	if (false == directiveTaken()) {
+		return false;
+	}
 	// token-mode include: token == "include"
 	if (expandIncludes && token == "include") {
 		mIncludeBegin = mTokenBegin;

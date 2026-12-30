@@ -381,7 +381,14 @@ class cParser //: public std::stringstream
 		std::size_t opened { 0 };
 		bool deepTold { false };
 		bool manyTold { false };
+		// the include directives being read, one inside the parameters of another, and where the first of them is
+		int directives { 0 };
+		cParser const *firstDirective { nullptr };
+		std::size_t firstLine { 0 };
+		bool endsTold { false };
 	};
+	class directive_scope;
+	bool directiveTaken();
 	std::shared_ptr<includes_count> mIncludes;
 	int mIncludeDepth { 0 }; // how many files the one read is included in
 };
