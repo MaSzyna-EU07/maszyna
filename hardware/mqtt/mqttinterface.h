@@ -63,7 +63,7 @@ class MqttControls
 	};
 
 	void set(ClientState &Client, user_command Command, double Value);
-	void press(ClientState &Client, user_command Command);
+	void press(ClientState &Client, user_command Command) const;
 	void release(ClientState &Client, user_command Command) const;
 	void leave(std::uint64_t Client);
 	// gives the topics which start so, with their values, in JSON

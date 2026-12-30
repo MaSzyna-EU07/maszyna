@@ -201,7 +201,7 @@ void MqttControls::set(ClientState &Client, user_command const Command, double c
 	relay.post(Command, Value, 0.0, GLFW_PRESS, 0);
 }
 
-void MqttControls::press(ClientState &Client, user_command const Command)
+void MqttControls::press(ClientState &Client, user_command const Command) const
 {
 	// pressed anew in another vehicle, its release would never get to the one before
 	release(Client, Command);
