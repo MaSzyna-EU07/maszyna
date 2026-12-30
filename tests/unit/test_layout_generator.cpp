@@ -11,8 +11,12 @@
 #include "editor/project/projectFile.hpp"
 
 #include <algorithm>
+#include <format>
+#include <functional>
+#include <map>
 #include <set>
 #include <sstream>
+#include <string>
 
 namespace {
 
@@ -67,6 +71,14 @@ float element_radius(layout::solved_line const &Line, double const From, double 
 	return sharpest > 1e-9 ? static_cast<float>(1.0 / sharpest) : 0.f;
 }
 
+char const *shape_name(layout::transition_shape const Shape) {
+	using enum layout::transition_shape;
+	if (Shape == clothoid) {
+		return "clothoid";
+	}
+	return Shape == bloss ? "bloss" : "cubic parabola";
+}
+
 layout::model laid(layout::create_line const &Line) {
 	layout::model model;
 	auto const made{model.execute(Line)};
@@ -84,7 +96,7 @@ TEST_CASE("layout generator: the pieces of clothoids, Bloss curves and cubic par
 	};
 	std::vector<sample> samples;
 	for (auto const shape : {layout::transition_shape::clothoid, layout::transition_shape::bloss, layout::transition_shape::cubic_parabola}) {
-		samples.push_back({shape == layout::transition_shape::clothoid ? "clothoid" : shape == layout::transition_shape::bloss ? "bloss" : "cubic parabola", three_curves(shape)});
+		samples.emplace_back(shape_name(shape), three_curves(shape));
 	}
 	// tight and wide arcs: a slow siding round R 190 m, a gentle bend of R 5 km, vertical curves on the straights
 	auto tight{three_curves()};
@@ -93,14 +105,15 @@ TEST_CASE("layout generator: the pieces of clothoids, Bloss curves and cubic par
 	tight.end = {420.0, 100.0, 420.0};
 	tight.vertices = {curve({300.0, 0.0}, 190.0)};
 	tight.vertices.front().cant = 40.0;
-	tight.vertices.front().transition_in = tight.vertices.front().transition_out = 30.0;
+	tight.vertices.front().transition_in = 30.0;
+	tight.vertices.front().transition_out = 30.0;
 	tight.grades.clear();
-	samples.push_back({"R 190", tight});
+	samples.emplace_back("R 190", tight);
 	auto wide{three_curves()};
 	wide.end = {3000.0, 100.0, 300.0};
 	wide.vertices = {curve({1500.0, 0.0}, 5000.0)};
 	wide.grades = {{700.0, 106.0, 5000.0}, {2200.0, 98.0, 8000.0}};
-	samples.push_back({"R 5000 and vertical curves", wide});
+	samples.emplace_back("R 5000 and vertical curves", wide);
 	for (auto const &[name, line] : samples) {
 		CAPTURE(name);
 		auto const model{laid(line)};
@@ -147,7 +160,7 @@ TEST_CASE("layout generator: the tracks read back by TTrack::Load end at the nod
 	auto const &state{model.state()};
 	REQUIRE(state.lines().size() == 3);
 	std::map<line_id, std::vector<std::unique_ptr<TTrack>>> tracks;
-	std::set<std::string> names;
+	std::set<std::string, std::less<>> names;
 	for (auto const &[id, line] : state.lines()) {
 		CAPTURE(layout::number(id));
 		auto const made{layout::generate(state, id)};
@@ -275,7 +288,7 @@ TEST_CASE("layout generator: the names come from the ids of the line and its ver
 	auto const id{line.id};
 	auto const before{layout::generate(model.state(), id)};
 	REQUIRE(before.errors.empty());
-	auto const prefix{"l" + std::to_string(layout::number(id)) + "_"};
+	auto const prefix{std::format("l{}_", layout::number(id))};
 	for (auto const &piece : before.pieces) {
 		CHECK(piece.name.starts_with(prefix));
 	}
@@ -285,7 +298,7 @@ TEST_CASE("layout generator: the names come from the ids of the line and its ver
 	REQUIRE(model.execute(layout::set_vertex{id, last, 700.0, tightened.transition, tightened.transition, tightened.cant}).done);
 	auto const after{layout::generate(model.state(), id)};
 	REQUIRE(after.errors.empty());
-	auto const key{"s" + std::to_string(layout::number(last))};
+	auto const key{std::format("s{}", layout::number(last))};
 	std::vector<std::string> kept_before;
 	std::vector<std::string> kept_after;
 	for (auto const *made : {&before, &after}) {
@@ -320,7 +333,7 @@ TEST_CASE("layout generator: the joints of old tracks as hard points of the piec
 	auto const ends_at = [&](double const Chainage) { return std::ranges::any_of(made.pieces, [&](layout::generated_piece const &Piece) { return std::abs(Piece.to - Chainage) < 1e-9; }); };
 	CHECK(ends_at(350.0));
 	CHECK(ends_at(length - 100.0));
-	std::map<std::string, std::string> texts;
+	std::map<std::string, std::string, std::less<>> texts;
 	for (auto const &piece : made.pieces) {
 		CHECK(texts.emplace(piece.name, piece.text).second);
 	}

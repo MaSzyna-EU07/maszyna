@@ -9,6 +9,7 @@
 #include "layout_fixture.h"
 
 #include <cmath>
+#include <numbers>
 
 namespace {
 
@@ -156,7 +157,7 @@ TEST_CASE("layout connection: a crossover between curved lines alongside, one cu
 	auto const curved = [](double const Offset, double const Radius) {
 		// the tangents of the first line moved to their left by the offset
 		layout::create_line result;
-		auto const turn{3.14159265358979323846 / 6.0};
+		auto const turn{std::numbers::pi / 6.0};
 		glm::dvec2 const out{std::cos(turn), std::sin(turn)};
 		glm::dvec2 const left{-std::sin(turn), std::cos(turn)};
 		auto const at{glm::dvec2{800.0, 0.0} + left * Offset + out * (Offset * std::tan(turn * 0.5))};
@@ -166,7 +167,8 @@ TEST_CASE("layout connection: a crossover between curved lines alongside, one cu
 		layout::vertex vertex;
 		vertex.point = at;
 		vertex.radius = Radius;
-		vertex.transition_in = vertex.transition_out = 80.0;
+		vertex.transition_in = 80.0;
+		vertex.transition_out = 80.0;
 		result.vertices = {vertex};
 		result.category = line_class();
 		return result;

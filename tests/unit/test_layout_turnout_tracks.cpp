@@ -10,6 +10,7 @@
 #include "editor/layout/layoutGenerator.hpp"
 
 #include <algorithm>
+#include <numbers>
 #include <set>
 
 namespace {
@@ -68,14 +69,15 @@ layout::create_line bend() {
 	layout::create_line result;
 	result.start = {0.0, 100.0, 500.0};
 	glm::dvec2 const corner{700.0, 500.0};
-	auto const turn{3.14159265358979323846 / 6.0};
+	auto const turn{std::numbers::pi / 6.0};
 	auto const end{corner + glm::dvec2{std::cos(turn), std::sin(turn)} * 700.0};
 	result.end = {end.x, 100.0, end.y};
 	layout::vertex curve;
 	curve.point = corner;
 	curve.radius = 1200.0;
 	curve.cant = 60.0;
-	curve.transition_in = curve.transition_out = 70.0;
+	curve.transition_in = 70.0;
+	curve.transition_out = 70.0;
 	result.vertices = {curve};
 	result.category = line_class();
 	return result;
@@ -108,7 +110,7 @@ struct drawn_chain {
 	}
 	double length() const { return lengths.back(); }
 	glm::dvec2 at(double const S) const {
-		auto const next{static_cast<std::size_t>(std::lower_bound(lengths.begin(), lengths.end(), S) - lengths.begin())};
+		auto const next{static_cast<std::size_t>(std::ranges::lower_bound(lengths, S) - lengths.begin())};
 		auto const i{std::clamp<std::size_t>(next, 1, points.size() - 1)};
 		auto const t{(S - lengths[i - 1]) / std::max(1e-12, lengths[i] - lengths[i - 1])};
 		return geometry::plan_of(glm::mix(points[i - 1], points[i], std::clamp(t, 0.0, 1.0)));
