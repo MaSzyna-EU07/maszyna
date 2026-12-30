@@ -107,11 +107,6 @@ class tracer
   public:
 	tracer();
 	explicit tracer(settings const &Settings, std::optional<hold> const &Start = {});
-	tracer(tracer const &) = delete;
-	tracer &operator=(tracer const &) = delete;
-	tracer(tracer &&) noexcept = default;
-	tracer &operator=(tracer &&) noexcept = default;
-	~tracer() = default;
 
 	// a point clicked, with the noise of its click in metres
 	void add(glm::dvec2 const &Point, double const Sigma);
@@ -128,7 +123,12 @@ class tracer
 
   private:
 	struct impl;
-	std::shared_ptr<impl> m_impl; // of this tracer alone; shared, as that one is let go of where impl isn't known
+	// lets go of impl in the source file, where it's known: the tracer needs no destructor of its own, and so it moves but isn't copied
+	struct impl_release
+	{
+		void operator()(impl *Impl) const noexcept;
+	};
+	std::unique_ptr<impl, impl_release> m_impl;
 };
 
 // the line of the points clicked one after another, as a tracer makes it

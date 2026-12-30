@@ -2483,11 +2483,16 @@ struct tracer::impl
 	}
 };
 
-tracer::tracer() : m_impl{std::make_shared<impl>(settings{}, std::nullopt)}
+void tracer::impl_release::operator()(impl *Impl) const noexcept
+{
+	std::default_delete<impl>{}(Impl);
+}
+
+tracer::tracer() : tracer{settings{}}
 {
 }
 
-tracer::tracer(settings const &Settings, std::optional<hold> const &Start) : m_impl{std::make_shared<impl>(Settings, Start)}
+tracer::tracer(settings const &Settings, std::optional<hold> const &Start) : m_impl{std::make_unique<impl>(Settings, Start).release()}
 {
 }
 
