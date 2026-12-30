@@ -844,6 +844,7 @@ constexpr auto gfxSettings{std::to_array<plain_setting>({
     {"gfx.water.fog", &readSetting<&global_settings::gfx_water_fog>},
     {"gfx.skyvisibility.sun", &readSetting<&global_settings::gfx_skyvisibility_sun>},
     {"gfx.wetsurfaces", &readSetting<&global_settings::gfx_wetsurfaces>},
+    {"gfx.puddles", &readSetting<&global_settings::fieldPuddles>},
     {"gfx.skyvisibility.fog", &readSetting<&global_settings::gfx_skyvisibility_fog>},
     {"gfx.skyvisibility.tunnels", &readSetting<&global_settings::gfx_skyvisibility_tunnels>},
     {"gfx.tunnelflags", &readSetting<&global_settings::gfx_tunnelflags>},
@@ -3440,6 +3441,7 @@ global_settings::export_picture_as_text( std::ostream &Output ) const {
         export_as_text( Output, "gfx.snow", std::string{ snowlevels[ static_cast<std::size_t>( std::clamp( gfx_snow, 0, 2 ) ) ] } );
     }
     export_as_text( Output, "gfx.wetsurfaces", gfx_wetsurfaces );
+    export_as_text( Output, "gfx.puddles", fieldPuddles );
     {
         std::array<std::string_view, 3> const wakelevels { "no", "medium", "max" };
         export_as_text( Output, "gfx.snow.wake", std::string{ wakelevels[ static_cast<std::size_t>( std::clamp( gfx_snow_wake, 0, 2 ) ) ] } );

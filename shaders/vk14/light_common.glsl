@@ -1105,6 +1105,8 @@ void apply_wet(vec3 fragnormal, float snow, inout vec3 texturecolor, inout float
     reflectivity = mix(reflectivity, max(reflectivity, 0.25), covered * 0.8);
 }
 
+#include "puddles.glsl"
+
 // the snow on the leaves of an alpha tested material at Uv of Tex: their normals lie flat on planes standing upright, the snow
 // can't be laid on them by the slope. it lies on the upper edges of the clumps of leaves instead, where the texture is clear a
 // little above the fragment (up in the world, as the texture runs across the plane), and in flakes over the rest
@@ -1170,6 +1172,16 @@ vec3 shade_surface(vec3 fragcolor, vec3 fragnormal, vec3 texturecolor, float ref
     // and the vehicles, which take no snow
     if ((false == sunless) && snow_receiver && (cab_interior < 0.5) && (surface_state.x + surface_state.y > 0.01))
         apply_wet(fragnormal, snowcover, texturecolor, reflectivity, specularity);
+#ifdef FIELD_SOIL
+    field_soil = (param[2].x == FIELD_MARK) ? 1.0 : 0.0;
+#endif
+    if (sky_model.z > 0.001)
+    {
+        // read before the branches which differ between the pixels
+        float across = min(length(dFdx(f_pos.xyz)), length(dFdy(f_pos.xyz)));
+        if ((false == sunless) && (field_soil > 0.0) && (cab_interior < 0.5))
+            apply_puddles(snowcover, across, fragnormal, texturecolor, reflectivity, specularity);
+    }
 #ifdef PBR_SURFACE
     pbr_roughness = 1.0 - glossiness / max(abs(param[1].w), 1.0);
 #endif

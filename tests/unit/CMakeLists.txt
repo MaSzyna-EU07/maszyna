@@ -88,6 +88,7 @@ add_executable(${UNIT_TESTS_NAME}
 	# and the radius of a curve read from its plan
 	"${CMAKE_SOURCE_DIR}/editor/editorArcReading.cpp"
 	"${CMAKE_SOURCE_DIR}/environment/railsurface.cpp"
+	"${CMAKE_SOURCE_DIR}/environment/fieldpuddles.cpp"
 	"${CMAKE_SOURCE_DIR}/world/drawnsnow.cpp"
 	# and the ice on the water, as the frost of the weeks before makes it
 	"${CMAKE_SOURCE_DIR}/environment/waterice.cpp"

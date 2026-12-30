@@ -16,7 +16,7 @@ layout(location = 0) out vec4 out_color;
 // the textures of all layers of the terrain are kept in texture arrays; the table of the chunk tells which layers it has:
 //   row 0, per layer: index in the arrays, 1 / metres the textures repeat at, has normal map, its third map: 1 specular/gloss,
 //   2 occlusion/roughness/metalness (a material of shader: pbr)
-//   row 1, per layer: reflection, cosine and sine of the angle the textures are turned by
+//   row 1, per layer: reflection, cosine and sine of the angle the textures are turned by, 1 for the bare soil of a field
 // f_coord holds metres from the corner of the pack of chunks, along x and -z
 
 #pragma param(color, 0, 0, 4, diffuse)
@@ -151,6 +151,7 @@ void main()
 	float specularity = 0.0;
 	float gloss = 0.0;
 	float metal = 0.0;
+	float soil = 0.0;
 	float total = 0.0;
 	for (int i = 0; i < 8; ++i)
 	{
@@ -204,6 +205,7 @@ void main()
 		}
 		albedo += layeralbedo * weight;
 		reflectivity += layerreflection * weight;
+		soil += extra.w * weight;
 		total += weight;
 	}
 	total = max(total, 0.004);
@@ -214,6 +216,7 @@ void main()
 	reflectivity = param[1].z * reflectivity / total;
 	glossiness = (gloss / total) * abs(param[1].w);
 	metalic = metal;
+	field_soil = soil / total;
 
 	vec3 fragnormal = normalize(f_tbn * normalize(normal));
 	vec3 fragcolor = ambient;

@@ -592,6 +592,7 @@ empty value. A **level** is `no`, `low`, `medium` or `high`, or a number 0 to 3;
 | `gfx.snow` | word | no | – | `no`, `false` or `0`: none; `surfaces` or `1`: white surfaces; anything else: drifts too |
 | `gfx.snow.wake` | word | medium | – | Snow thrown up by the trains: `no`, `max`; anything else: `medium`. Needs `gfx.snow` and `physics.snow` |
 | `gfx.wetsurfaces` | yes/no | no | – | Wet and iced surfaces |
+| `gfx.puddles` | yes/no | yes | – | Puddles on the bare fields in a downpour |
 | `gfx.wind.gusts` | yes/no | no | yes | Trees and grass sway in the same gusts |
 | `gfx.precipitation.gpu` | yes/no | yes | – | Rain and snow as particles |
 | `gfx.precipitation.particles` | 0–1048576 | 65536 | yes | How many at most |

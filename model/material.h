@@ -92,6 +92,7 @@ struct opengl_material : public IMaterial {
     int path{ -1 }; // index to material path
     bool update_on_weather_change{ false };
     bool update_on_season_change{ false };
+    bool bareField{ false }; // shows the soil of a ploughed or a harrowed field (BareField()), with puddles in a downpour
 
 private:
 // types

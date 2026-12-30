@@ -465,6 +465,9 @@ struct GlobalGraphics : GlobalSimulation {
     // gfx.wetsurfaces: the surfaces in the open darker and glossier where wet, glassy where iced, as the weather leaves the rails
     // (environment/railsurface.h); in the opengl 4.6 and the vulkan renderers. off by default, as gfx_snow
     bool gfx_wetsurfaces { false };
+    // gfx.puddles: a downpour leaves puddles on the ploughed and the harrowed fields (environment/fieldpuddles.h, puddles.glsl), in the
+    // opengl 4.6 and the vulkan renderers. off: the fields as before
+    bool fieldPuddles { true };
     // gfx.snow.wake: the cloud of snow the vehicles throw up going through the loose snow on the tracks (vehicle/snowwake.h); only
     // with gfx.snow and physics.snow on. 0 (no): none; 1 (medium): the haze of the snow in the fog of the main view on a coarser
     // map and a few particles under the vehicles next to the camera; 2 (max): the haze on a finer map, more particles, further

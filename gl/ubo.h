@@ -848,6 +848,7 @@ namespace gl
         glm::mat4 snow_wake_clear;
         // x: 1 with the spectral atmosphere (gfx.atmosphere.spectral): the air between the camera and the land, the light of a thick fog.
         // y: 1 when the surface of the drifts of the snow is drawn (gfx::weather_state::snow_surface())
+        // z: how much of the hollows of the bare fields is under water, 0..1 (environment/fieldpuddles.h)
         glm::vec4 sky_model;
         std::array<cloud_layer_ubs, MAX_CLOUD_LAYERS> cloud_layers;
         // filled on the gpu (fog_horizon.comp) while the atmosphere is used, by the cpu otherwise
