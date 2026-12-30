@@ -1188,6 +1188,11 @@ vec3 shade_surface(vec3 fragcolor, vec3 fragnormal, vec3 texturecolor, float ref
 #ifndef NO_WEATHERING
         float weathered = (param[2].w > 0.0 ? clamp(param[2].w * UserData.x, 0.0, 1.0) : 0.0);
         float tinted = (param[2].w < 0.0 ? clamp(-param[2].w * UserData.x, 0.0, 1.0) : 0.0);
+#ifndef NO_SNOW
+        // the snow lies over the rust and the tint
+        weathered *= 1.0 - snowcover;
+        tinted *= 1.0 - snowcover;
+#endif
         // a tint only scales the colour of the texture, the steel keeps its own polish
         polished = weathered * smoothstep(0.03, 0.12, dot(texturecolor, vec3(0.2126, 0.7152, 0.0722)));
         float weatheredluma = min(dot(texturecolor, vec3(0.2126, 0.7152, 0.0722)), 0.05);

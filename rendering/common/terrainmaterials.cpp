@@ -409,6 +409,7 @@ void terrain_materials::updateGrass()
 		frame.light = Global.gfx_grass_light;
 		frame.shade = Global.gfx_grass_shade;
 		frame.season = GrassSeason(simulation::Time.year_day());
+		frame.dormant = Global.grassWinter ? GrassDormancy(frame.season) : 0.f;
 		frame.lod = GrassFrameLod(Global.gfx_grass_distance, Global.gfx_grass_fadedistance);
 		frame.crops = Global.gfx_grass_crops;
 		frame.density = Global.gfx_grass_density;

@@ -76,7 +76,8 @@ layout(std140, PASS_BINDING(WEATHER_UBO)) uniform weather_ubo
 	// the vehicle the camera is in, whose air is clear of that haze: the world around the camera of the fog volume
 	// to the box of the vehicle, -1 .. 1 inside. all zero when the camera is in none
 	mat4 snow_wake_clear;
-	// x: 1 with the spectral atmosphere (gfx.atmosphere.spectral), z: the level of the puddles on the fields (gfx.puddles, puddles.glsl)
+	// x: 1 with the spectral atmosphere (gfx.atmosphere.spectral), y: 1 when the surface of the drifts is drawn (snow_surface.vert),
+	// z: the level of the puddles on the fields (gfx.puddles, puddles.glsl)
 	vec4 sky_model;
 	cloud_layer_s cloud_layers[MAX_CLOUD_LAYERS];
 #ifdef RENDERER_VULKAN

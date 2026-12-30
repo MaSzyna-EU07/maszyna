@@ -512,6 +512,7 @@ set(SOURCES
 "application/editormodetrackgizmo.cpp"
 "application/editormoderecords.cpp"
 "application/editormodeopenscenery.cpp"
+"application/editormodemerge.cpp"
 "application/editormodeswitchdrive.cpp"
 "application/editormodeswitchtool.cpp"
 "application/editormodeswitchtemplate.cpp"
@@ -1446,6 +1447,10 @@ set(CORE_SOURCES
 "world/worldsourcepatch.cpp"
 # and the editor on the packages of a migrated scenery: its maps read and saved through them, and exported as text
 "world/worldsourceeditor.cpp"
+# and two sceneries of the binary format joined into a new one, for the editor
+"world/scenerymergescene.cpp"
+"world/scenerymergeground.cpp"
+"world/scenerymerge.cpp"
 # and the index of a scenario for the starters, written beside the packages of its maps
 "world/scenarioindex.cpp"
 # and the reach of the cells of its catenary, written beside the index, for a load which streams the surroundings

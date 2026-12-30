@@ -91,6 +91,32 @@ inline bool IsListedGlow(std::string_view const Name, std::string_view const Lis
 	return false;
 }
 
+// m of snow on a track from which its rails are buried: the heads stand so high over the sleepers. snow_drift.comp and
+// snow_settle.comp have the same number
+inline constexpr double RAILS_STAND{0.17};
+
+// whether the rails of a track of Length are drawn as buried in the snow. a train going along the track has cleared a part of it
+// (Partly), and the mark is one for the whole track: then the places along it which are Seen decide, all of them buried, and with
+// both kinds seen the rails are left as they are. SnowAt: the depth at a distance along the track, m
+template <typename Reading, typename Seeing>
+bool RailsBuried(double const Length, bool const Partly, Reading const &SnowAt, Seeing const &Seen)
+{
+	if (false == Partly)
+		return SnowAt(0.5 * Length) > RAILS_STAND;
+	auto const steps{std::clamp(static_cast<int>(Length / 25.0), 2, 80)};
+	auto buried{false};
+	for (int step = 0; step <= steps; ++step)
+	{
+		auto const distance{Length * step / steps};
+		if (false == Seen(distance))
+			continue;
+		if (SnowAt(distance) <= RAILS_STAND)
+			return false;
+		buried = true;
+	}
+	return buried;
+}
+
 // bounds of the visible instances, for Bucket_Culled(): the centre of the box around their locations, and the spheres
 // around it which hold the locations and the instances whole. the gpu leaves out the ones which aren't visible
 inline void BoundRecords(scene::basic_cell::instance_bucket_cache &Cache, glm::dvec3 const &Origin)
