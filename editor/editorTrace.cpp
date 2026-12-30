@@ -15,8 +15,11 @@ http://mozilla.org/MPL/2.0/.
 #include <chrono>
 #include <cmath>
 #include <cstdio>
-#include <functional>
+#include <format>
 #include <limits>
+#include <memory>
+#include <numbers>
+#include <ranges>
 #include <utility>
 
 namespace trace
@@ -25,7 +28,7 @@ namespace trace
 namespace
 {
 
-constexpr double kPi{3.14159265358979323846};
+constexpr double kPi{std::numbers::pi};
 constexpr double kGravity{9.81};
 // a point further from the line than this many of its sigmas doesn't keep to it
 constexpr double kWithin{3.0};
@@ -269,8 +272,7 @@ projection onto(chain const &Line, std::size_t const Index, glm::dvec2 const &Po
 		auto const start{piece.start.position - centre};
 		auto const turned{std::atan2(cross(start, radial), glm::dot(start, radial)) * sign_of(k)};
 		// an arc carried on only half a turn either way
-		auto const reach{std::abs(k) * shape.length};
-		if (turned < (first ? -0.5 * kPi : -1e-9) || turned > (last ? reach + 0.5 * kPi : reach + 1e-9))
+		if (auto const reach{std::abs(k) * shape.length}; turned < (first ? -0.5 * kPi : -1e-9) || turned > (last ? reach + 0.5 * kPi : reach + 1e-9))
 			return result;
 		result.found = true;
 		result.offset = sign_of(k) * (1.0 / std::abs(k) - glm::length(radial));
@@ -297,6 +299,29 @@ projection onto(chain const &Line, std::size_t const Index, glm::dvec2 const &Po
 	return result;
 }
 
+// the point by the nearest joint of the pieces of the line
+projection by_joint(chain const &Line, glm::dvec2 const &Point)
+{
+	projection best;
+	auto nearest{std::numeric_limits<double>::max()};
+	for (std::size_t i = 0; i < Line.pieces.size(); ++i)
+	{
+		auto const &piece{Line.pieces[i]};
+		for (auto const *end : {&piece.start, &piece.end})
+		{
+			auto const distance{glm::distance(Point, end->position)};
+			if (distance >= nearest)
+				continue;
+			nearest = distance;
+			best.found = true;
+			best.piece = i;
+			best.distance = end == &piece.start ? 0.0 : piece.shape.length;
+			best.offset = cross(unit(end->heading), Point - end->position);
+		}
+	}
+	return best;
+}
+
 // the point set square onto the line: the nearest of the pieces it lies abreast of
 projection project(chain const &Line, glm::dvec2 const &Point)
 {
@@ -304,22 +329,8 @@ projection project(chain const &Line, glm::dvec2 const &Point)
 	for (std::size_t i = 0; i < Line.pieces.size(); ++i)
 		if (auto const here{onto(Line, i, Point)}; here.found && (false == best.found || std::abs(here.offset) < std::abs(best.offset)))
 			best = here;
-	if (false == best.found && false == Line.pieces.empty())
-	{
-		// past a joint where the pieces don't quite meet: the nearest joint
-		auto nearest{std::numeric_limits<double>::max()};
-		for (std::size_t i = 0; i < Line.pieces.size(); ++i)
-			for (auto const *end : {&Line.pieces[i].start, &Line.pieces[i].end})
-				if (auto const distance{glm::distance(Point, end->position)}; distance < nearest)
-				{
-					nearest = distance;
-					best.found = true;
-					best.piece = i;
-					best.distance = end == &Line.pieces[i].start ? 0.0 : Line.pieces[i].shape.length;
-					best.offset = cross(unit(end->heading), Point - end->position);
-				}
-	}
-	return best;
+	// past a joint where the pieces don't quite meet: the nearest joint
+	return best.found ? best : by_joint(Line, Point);
 }
 
 // --- least squares within a budget ---
@@ -342,8 +353,6 @@ struct budget
 	}
 };
 
-using residuals_of = std::function<bool(std::vector<double> const &, std::vector<double> &)>;
-
 double squares(std::vector<double> const &Values)
 {
 	double sum{0.0};
@@ -352,123 +361,201 @@ double squares(std::vector<double> const &Values)
 	return sum;
 }
 
-// Levenberg-Marquardt; none where the residuals fail where it starts or the budget runs out
-std::optional<double> minimize(std::vector<double> &Parameters, residuals_of const &Residuals, budget &Budget, int const Iterations = 60)
+// the normal equations of a step of the least squares, the matrix of rows one after another
+struct normal_equations
 {
-	std::vector<double> residuals;
-	auto const evaluate = [&](std::vector<double> const &At, std::vector<double> &Into) { return Budget.take() && Residuals(At, Into); };
-	if (false == evaluate(Parameters, residuals))
-		return std::nullopt;
-	auto cost{squares(residuals)};
-	auto const n{Parameters.size()};
-	auto const m{residuals.size()};
-	if (n == 0)
-		return cost;
-	double damping{1e-3};
-	std::vector<double> trial;
-	std::vector<double> jacobian(n * m, 0.0);
-	for (int iteration = 0; iteration < Iterations && cost > 1e-14; ++iteration)
+	std::vector<double> matrix;
+	std::vector<double> gradient;
+};
+
+// Jacobian: a column of the size of the residuals for each parameter, one after another
+normal_equations normal_of(std::vector<double> const &Jacobian, std::vector<double> const &Residuals, std::size_t const Parameters)
+{
+	auto const n{Parameters};
+	auto const m{Residuals.size()};
+	normal_equations result{std::vector(n * n, 0.0), std::vector(n, 0.0)};
+	for (std::size_t j = 0; j < n; ++j)
 	{
-		for (std::size_t j = 0; j < n; ++j)
+		for (std::size_t i = 0; i < m; ++i)
+			result.gradient[j] += Jacobian[j * m + i] * Residuals[i];
+		for (std::size_t k = j; k < n; ++k)
 		{
-			auto parameters{Parameters};
-			auto const step{1e-6 * std::max(1.0, std::abs(Parameters[j]))};
-			parameters[j] += step;
-			auto sign{1.0};
-			if (false == evaluate(parameters, trial) || trial.size() != m)
-			{
-				if (Budget.spent)
-					return std::nullopt;
-				parameters[j] = Parameters[j] - step;
-				sign = -1.0;
-				if (false == evaluate(parameters, trial) || trial.size() != m)
-				{
-					if (Budget.spent)
-						return std::nullopt;
-					std::fill(jacobian.begin() + j * m, jacobian.begin() + (j + 1) * m, 0.0);
-					continue;
-				}
-			}
+			double sum{0.0};
 			for (std::size_t i = 0; i < m; ++i)
-				jacobian[j * m + i] = sign * (trial[i] - residuals[i]) / step;
+				sum += Jacobian[j * m + i] * Jacobian[k * m + i];
+			result.matrix[j * n + k] = sum;
+			result.matrix[k * n + j] = sum;
 		}
-		std::vector<double> normal(n * n, 0.0);
-		std::vector<double> gradient(n, 0.0);
-		for (std::size_t j = 0; j < n; ++j)
-		{
-			for (std::size_t i = 0; i < m; ++i)
-				gradient[j] += jacobian[j * m + i] * residuals[i];
-			for (std::size_t k = j; k < n; ++k)
-			{
-				double sum{0.0};
-				for (std::size_t i = 0; i < m; ++i)
-					sum += jacobian[j * m + i] * jacobian[k * m + i];
-				normal[j * n + k] = normal[k * n + j] = sum;
-			}
-		}
-		auto better{false};
-		auto settled{false};
-		for (int attempt = 0; attempt < 10 && false == better; ++attempt)
-		{
-			auto system{normal};
-			std::vector<double> step(n);
-			for (std::size_t j = 0; j < n; ++j)
-			{
-				system[j * n + j] += damping * std::max(normal[j * n + j], 1e-9);
-				step[j] = -gradient[j];
-			}
-			// Gauss with partial pivoting
-			for (std::size_t c = 0; c < n; ++c)
-			{
-				auto pivot{c};
-				for (std::size_t r = c + 1; r < n; ++r)
-					if (std::abs(system[r * n + c]) > std::abs(system[pivot * n + c]))
-						pivot = r;
-				if (std::abs(system[pivot * n + c]) < 1e-300)
-					break;
-				for (std::size_t k = 0; k < n; ++k)
-					std::swap(system[c * n + k], system[pivot * n + k]);
-				std::swap(step[c], step[pivot]);
-				for (std::size_t r = c + 1; r < n; ++r)
-				{
-					auto const factor{system[r * n + c] / system[c * n + c]};
-					for (std::size_t k = c; k < n; ++k)
-						system[r * n + k] -= factor * system[c * n + k];
-					step[r] -= factor * step[c];
-				}
-			}
-			for (std::size_t c = n; c-- > 0;)
-			{
-				for (std::size_t k = c + 1; k < n; ++k)
-					step[c] -= system[c * n + k] * step[k];
-				step[c] = std::abs(system[c * n + c]) > 1e-300 ? step[c] / system[c * n + c] : 0.0;
-			}
-			auto candidate{Parameters};
-			for (std::size_t j = 0; j < n; ++j)
-				candidate[j] += step[j];
-			if (evaluate(candidate, trial) && trial.size() == m && squares(trial) < cost)
-			{
-				auto const lower{squares(trial)};
-				// a thousandth of a sigma squared less is no better: the fit is as close as it gets
-				settled = cost - lower < std::max(1e-6 * cost, 1e-3);
-				Parameters = candidate;
-				residuals = trial;
-				cost = lower;
-				damping = std::max(1e-9, damping * 0.3);
-				better = true;
-			}
-			else
-			{
-				if (Budget.spent)
-					return std::nullopt;
-				damping *= 8.0;
-			}
-		}
-		if (false == better || settled)
-			break;
 	}
-	return cost;
+	return result;
 }
+
+// the row of the largest value in the column, from the diagonal down
+std::size_t pivot_of(std::vector<double> const &System, std::size_t const Size, std::size_t const Column)
+{
+	auto pivot{Column};
+	for (std::size_t r = Column + 1; r < Size; ++r)
+	{
+		if (std::abs(System[r * Size + Column]) > std::abs(System[pivot * Size + Column]))
+			pivot = r;
+	}
+	return pivot;
+}
+
+// the column cleared below the diagonal, the right side with it
+void eliminate(std::vector<double> &System, std::vector<double> &Right, std::size_t const Column)
+{
+	auto const n{Right.size()};
+	for (std::size_t r = Column + 1; r < n; ++r)
+	{
+		auto const factor{System[r * n + Column] / System[Column * n + Column]};
+		for (std::size_t k = Column; k < n; ++k)
+			System[r * n + k] -= factor * System[Column * n + k];
+		Right[r] -= factor * Right[Column];
+	}
+}
+
+// the system solved in place, the right side made into the solution: Gauss with partial pivoting
+void solve(std::vector<double> &System, std::vector<double> &Right)
+{
+	auto const n{Right.size()};
+	for (std::size_t c = 0; c < n; ++c)
+	{
+		auto const pivot{pivot_of(System, n, c)};
+		if (std::abs(System[pivot * n + c]) < 1e-300)
+			break;
+		for (std::size_t k = 0; k < n; ++k)
+			std::swap(System[c * n + k], System[pivot * n + k]);
+		std::swap(Right[c], Right[pivot]);
+		eliminate(System, Right, c);
+	}
+	for (std::size_t c = n; c-- > 0;)
+	{
+		for (std::size_t k = c + 1; k < n; ++k)
+			Right[c] -= System[c * n + k] * Right[k];
+		Right[c] = std::abs(System[c * n + c]) > 1e-300 ? Right[c] / System[c * n + c] : 0.0;
+	}
+}
+
+// the parameters a step further, as the normal equations damped have it
+std::vector<double> stepped_on(std::vector<double> const &Parameters, normal_equations const &Normal, double const Damping)
+{
+	auto const n{Parameters.size()};
+	auto system{Normal.matrix};
+	std::vector<double> step(n);
+	for (std::size_t j = 0; j < n; ++j)
+	{
+		system[j * n + j] += Damping * std::max(Normal.matrix[j * n + j], 1e-9);
+		step[j] = -Normal.gradient[j];
+	}
+	solve(system, step);
+	auto result{Parameters};
+	for (std::size_t j = 0; j < n; ++j)
+		result[j] += step[j];
+	return result;
+}
+
+// Levenberg-Marquardt: the parameters brought to where the sum of the squares of their residuals is the least. Residuals: called with the
+// parameters and the vector which receives the residuals, false where the parameters make none
+template <typename ResidualsOf> class least_squares
+{
+  public:
+	least_squares(std::vector<double> &Parameters, ResidualsOf const &Residuals, budget &Budget) : m_parameters{Parameters}, m_residuals_of{Residuals}, m_budget{Budget} {}
+
+	// the sum reached; none where the residuals fail where it starts or the budget runs out
+	std::optional<double> minimize(int const Iterations = 60)
+	{
+		if (false == evaluate(m_parameters, m_residuals))
+			return std::nullopt;
+		m_cost = squares(m_residuals);
+		if (m_parameters.empty())
+			return m_cost;
+		auto left{Iterations};
+		auto gain{progress::better};
+		while (left > 0 && gain == progress::better && m_cost > 1e-14)
+		{
+			--left;
+			gain = differentiate() ? improve(normal_of(m_jacobian, m_residuals, m_parameters.size())) : progress::spent;
+		}
+		return gain == progress::spent ? std::nullopt : std::optional{m_cost};
+	}
+
+  private:
+	enum class progress
+	{
+		none,
+		better,
+		settled, // better, and as close as it gets
+		spent // the budget
+	};
+
+	bool evaluate(std::vector<double> const &At, std::vector<double> &Into)
+	{
+		return m_budget.take() && m_residuals_of(At, Into);
+	}
+
+	// the slopes of the residuals by each parameter: a step up, a step down where that makes none; false where the budget runs out
+	bool differentiate()
+	{
+		auto const m{m_residuals.size()};
+		m_jacobian.resize(m_parameters.size() * m);
+		for (std::size_t j = 0; j < m_parameters.size(); ++j)
+		{
+			auto const column{m_jacobian.begin() + static_cast<std::ptrdiff_t>(j * m)};
+			auto parameters{m_parameters};
+			auto const step{1e-6 * std::max(1.0, std::abs(m_parameters[j]))};
+			auto sign{1.0};
+			parameters[j] = m_parameters[j] + step;
+			auto made{evaluate(parameters, m_trial) && m_trial.size() == m};
+			if (false == made && false == m_budget.spent)
+			{
+				sign = -1.0;
+				parameters[j] = m_parameters[j] - step;
+				made = evaluate(parameters, m_trial) && m_trial.size() == m;
+			}
+			if (m_budget.spent)
+				return false;
+			if (made)
+				std::ranges::transform(m_trial, m_residuals, column, [sign, step](double const Moved, double const Here) { return sign * (Moved - Here) / step; });
+			else
+				std::fill_n(column, m, 0.0);
+		}
+		return true;
+	}
+
+	// a step taken, damped the more the longer none is better
+	progress improve(normal_equations const &Normal)
+	{
+		for (int attempt = 0; attempt < 10; ++attempt)
+		{
+			auto const candidate{stepped_on(m_parameters, Normal, m_damping)};
+			auto const made{evaluate(candidate, m_trial) && m_trial.size() == m_residuals.size()};
+			if (auto const lower{made ? squares(m_trial) : m_cost}; lower < m_cost)
+			{
+				// a thousandth of a sigma squared less is no better: the fit is as close as it gets
+				auto const settled{m_cost - lower < std::max(1e-6 * m_cost, 1e-3)};
+				m_parameters = candidate;
+				m_residuals = m_trial;
+				m_cost = lower;
+				m_damping = std::max(1e-9, m_damping * 0.3);
+				return settled ? progress::settled : progress::better;
+			}
+			if (m_budget.spent)
+				return progress::spent;
+			m_damping *= 8.0;
+		}
+		return progress::none;
+	}
+
+	std::vector<double> &m_parameters;
+	ResidualsOf const &m_residuals_of;
+	budget &m_budget;
+	std::vector<double> m_residuals;
+	std::vector<double> m_trial;
+	std::vector<double> m_jacobian; // a column for each parameter, one after another
+	double m_cost{0.0};
+	double m_damping{1e-3};
+};
 
 // --- the shape of the open end of the line and its parameters ---
 
@@ -583,142 +670,189 @@ double radius_parameter(double const Curvature)
 	return std::log(std::clamp(1.0 / std::max(std::abs(Curvature), 1e-12), kRadiusLeast, kRadiusMost));
 }
 
-// the cants of the arcs in the fit: the norms' at the speed the sharpest allows, the others in proportion to the curvature
-std::vector<double> fit_cants(std::vector<double> const &Curvatures, double const Speed, alignment::limits const &Norms)
+double sharpest_of(std::vector<double> const &Curvatures)
 {
 	double sharpest{0.0};
 	for (auto const k : Curvatures)
 		sharpest = std::max(sharpest, std::abs(k));
-	auto const radius{1.0 / std::max(sharpest, 1e-12)};
-	auto const cant{norm_cant(Speed, radius, Norms)};
+	return sharpest;
+}
+
+// the cants of the arcs in the fit: the norms' at the speed the sharpest allows, the others in proportion to the curvature
+std::vector<double> fit_cants(std::vector<double> const &Curvatures, double const Speed, alignment::limits const &Norms)
+{
+	auto const sharpest{std::max(sharpest_of(Curvatures), 1e-12)};
+	auto const cant{norm_cant(Speed, 1.0 / sharpest, Norms)};
 	std::vector<double> cants;
 	for (auto const k : Curvatures)
-		cants.push_back(cant * std::abs(k) / std::max(sharpest, 1e-12));
+		cants.push_back(cant * std::abs(k) / sharpest);
 	return cants;
+}
+
+// the parameters taken one after another, 0 past the last one
+class parameter_reader
+{
+  public:
+	explicit parameter_reader(std::vector<double> const &Values) : m_values{Values} {}
+	double next()
+	{
+		if (m_at >= m_values.size())
+			return 0.0;
+		auto const value{m_values[m_at]};
+		++m_at;
+		return value;
+	}
+
+  private:
+	std::vector<double> const &m_values;
+	std::size_t m_at{0};
+};
+
+// where the chain of the fit starts
+pose start_of(anchor const &Anchor, form const &Shape, parameter_reader &Values)
+{
+	if (Shape.free)
+	{
+		auto const across{Values.next()};
+		auto const heading{Values.next()};
+		return {Anchor.first + left_of(heading) * across, heading};
+	}
+	return Anchor.slides ? Anchor.before : Anchor.start;
+}
+
+// the last arc of the curve frozen last and its transition out, as far as they slide; false where nothing is left of the arc
+bool add_slide(made &Line, anchor const &Anchor, form const &Shape, parameter_reader &Values)
+{
+	auto arc{Anchor.arc};
+	auto const slide{Shape.slide ? Values.next() : 0.0};
+	arc.length = Anchor.arc.length + slide;
+	if (arc.length < 1.0)
+		return false;
+	Line.segments.push_back(arc);
+	if (Anchor.out.length > 0.0)
+	{
+		auto out{Anchor.out};
+		if (Shape.slide_out)
+		{
+			out.length = length_of(Values.next());
+			Line.priors.push_back((out.length - Anchor.out.length) / kTransitionScale);
+		}
+		Line.segments.push_back(out);
+	}
+	return true;
+}
+
+// a curve of what the parameters tell: its straight before, its transitions in and out, its arcs
+curve_made curve_of(anchor const &Anchor, curve_form const &Form, parameter_reader &Values)
+{
+	curve_made curve;
+	curve.shape = Form;
+	if (false == Form.inside && false == Form.held)
+	{
+		curve.lead = length_of(Values.next());
+		curve.in = length_of(Values.next());
+	}
+	for (int i = 0; i < Form.radii; ++i)
+	{
+		if (Form.fixed && i == 0)
+			curve.curvatures.push_back(Anchor.curvature);
+		else
+			curve.curvatures.push_back(curvature_of(Values.next(), Form.side));
+		curve.arcs.push_back(Form.open && i + 1 == Form.radii ? 0.0 : length_of(Values.next()));
+	}
+	if (false == Form.open)
+		curve.out = length_of(Values.next());
+	return curve;
+}
+
+// the transition into a curve going on from the curvature the line is held to at its start, by the norms. The curve turns one way: a held
+// curvature the other way, or none, begins it by a transition
+double held_transition(anchor const &Anchor, curve_made const &Curve, double const Cant, alignment::limits const &Norms)
+{
+	if (Curve.shape.fixed)
+		return 0.0;
+	auto const same{Anchor.curvature * Curve.shape.side > 0.0};
+	auto const held{same ? std::abs(Anchor.curvature) : 0.0};
+	auto const first{std::abs(Curve.curvatures.front())};
+	// a curvature changing by 5 % at most and the cant by less than 5 mm goes on with none, as the norms take it
+	if (same && std::abs(first - held) <= 0.05 * held)
+		return 0.0;
+	auto const length{norm_between(Curve.speed, held, same ? Anchor.cant : 0.0, first, Cant, Norms)};
+	return length > 0.0 ? length + 2.5 : length;
+}
+
+// the segments of the curve: the straight before it and the transition into it, its arcs with the transitions between them, the one out
+void add_segments(made &Line, curve_made const &Curve)
+{
+	if (Curve.lead > 0.0)
+		Line.segments.emplace_back(0.0, 0.0, Curve.lead);
+	if (Curve.in > 0.0)
+		Line.segments.emplace_back(Curve.from, Curve.curvatures.front(), Curve.in);
+	for (std::size_t i = 0; i < Curve.curvatures.size(); ++i)
+	{
+		if (i > 0 && Curve.between[i - 1] > 0.0)
+			Line.segments.emplace_back(Curve.curvatures[i - 1], Curve.curvatures[i], Curve.between[i - 1]);
+		Line.segments.emplace_back(Curve.curvatures[i], Curve.curvatures[i], Curve.arcs[i]);
+	}
+	if (false == Curve.shape.open && Curve.out > 0.0)
+		Line.segments.emplace_back(Curve.curvatures.back(), 0.0, Curve.out);
+}
+
+void add_curve(made &Line, anchor const &Anchor, curve_form const &Form, parameter_reader &Values, settings const &Settings)
+{
+	auto const &norms{Settings.norms};
+	auto curve{curve_of(Anchor, Form, Values)};
+	curve.speed = allowed_speed(Settings.speed, 1.0 / std::max(sharpest_of(curve.curvatures), 1e-12), norms);
+	auto const cants{fit_cants(curve.curvatures, curve.speed, norms)};
+	for (std::size_t i = 1; i < curve.curvatures.size(); ++i)
+		curve.between.push_back(norm_between(curve.speed, std::abs(curve.curvatures[i - 1]), cants[i - 1], std::abs(curve.curvatures[i]), cants[i], norms) + 2.5);
+	if (Form.held)
+	{
+		curve.from = Anchor.curvature;
+		curve.in = held_transition(Anchor, curve, cants.front(), norms);
+	}
+	auto const first{Line.segments.size()};
+	add_segments(Line, curve);
+	Line.spans.emplace_back(first, Line.segments.size());
+	// the transitions in and out keep to the ones of the norms where the points don't show otherwise
+	if (false == Form.inside && false == Form.held)
+		Line.priors.push_back((curve.in - (norm_between(curve.speed, 0.0, 0.0, std::abs(curve.curvatures.front()), cants.front(), norms) + 2.5)) / kTransitionScale);
+	if (false == Form.open)
+		Line.priors.push_back((curve.out - (norm_between(curve.speed, std::abs(curve.curvatures.back()), cants.back(), 0.0, 0.0, norms) + 2.5)) / kTransitionScale);
+	Line.curves.push_back(std::move(curve));
+}
+
+// a curve the points can show: not one turning round; a compound one of an arc this many times flatter than its sharpest one is a straight
+// between two curves; a radius run off past the gentlest curve a line is laid with is none either
+bool is_curve(curve_made const &Curve)
+{
+	auto flattest{std::numeric_limits<double>::max()};
+	for (auto const k : Curve.curvatures)
+		flattest = std::min(flattest, std::abs(k));
+	if (Curve.curvatures.size() > 1 && sharpest_of(Curve.curvatures) > kCompoundSpread * flattest)
+		return false;
+	if (flattest < 1.0 / kRadiusGentlest)
+		return false;
+	double turn{0.0};
+	for (std::size_t i = 0; i < Curve.curvatures.size(); ++i)
+		turn += std::abs(Curve.curvatures[i]) * Curve.arcs[i];
+	return turn <= 0.95 * kPi;
 }
 
 made make(anchor const &Anchor, form const &Shape, std::vector<double> const &X, settings const &Settings)
 {
 	made line;
-	std::size_t at{0};
-	auto const next = [&]() { return at < X.size() ? X[at++] : 0.0; };
-	if (Shape.free)
-	{
-		auto const across{next()};
-		auto const heading{next()};
-		line.start = {Anchor.first + left_of(heading) * across, heading};
-	}
-	else if (Anchor.slides)
-		line.start = Anchor.before;
-	else
-		line.start = Anchor.start;
-	if (Anchor.slides)
-	{
-		auto arc{Anchor.arc};
-		auto const slide{Shape.slide ? next() : 0.0};
-		arc.length = Anchor.arc.length + slide;
-		if (arc.length < 1.0)
-			return line;
-		line.segments.push_back(arc);
-		if (Anchor.out.length > 0.0)
-		{
-			auto out{Anchor.out};
-			if (Shape.slide_out)
-			{
-				out.length = length_of(next());
-				line.priors.push_back((out.length - Anchor.out.length) / kTransitionScale);
-			}
-			line.segments.push_back(out);
-		}
-	}
+	parameter_reader values{X};
+	line.start = start_of(Anchor, Shape, values);
+	if (Anchor.slides && false == add_slide(line, Anchor, Shape, values))
+		return line;
 	line.first_tail = line.segments.size();
-	auto const &norms{Settings.norms};
-	for (std::size_t c = 0; c < Shape.curves.size(); ++c)
-	{
-		auto const &form{Shape.curves[c]};
-		curve_made curve;
-		curve.shape = form;
-		auto const first{line.segments.size()};
-		if (false == form.inside && false == form.held)
-		{
-			curve.lead = length_of(next());
-			curve.in = length_of(next());
-		}
-		for (int i = 0; i < form.radii; ++i)
-		{
-			if (form.fixed && i == 0)
-				curve.curvatures.push_back(Anchor.curvature);
-			else
-				curve.curvatures.push_back(curvature_of(next(), form.side));
-			curve.arcs.push_back(form.open && i + 1 == form.radii ? 0.0 : length_of(next()));
-		}
-		if (false == form.open)
-			curve.out = length_of(next());
-		// the curve turns one way: a held curvature the other way, or none, begins it by a transition
-		double sharpest{0.0};
-		for (auto const k : curve.curvatures)
-			sharpest = std::max(sharpest, std::abs(k));
-		curve.speed = allowed_speed(Settings.speed, 1.0 / std::max(sharpest, 1e-12), norms);
-		auto const cants{fit_cants(curve.curvatures, curve.speed, norms)};
-		for (std::size_t i = 1; i < curve.curvatures.size(); ++i)
-			curve.between.push_back(norm_between(curve.speed, std::abs(curve.curvatures[i - 1]), cants[i - 1], std::abs(curve.curvatures[i]), cants[i], norms) + 2.5);
-		if (form.held)
-		{
-			curve.from = Anchor.curvature;
-			auto const same{Anchor.curvature * form.side > 0.0};
-			curve.in = form.fixed ? 0.0 : norm_between(curve.speed, same ? std::abs(Anchor.curvature) : 0.0, same ? Anchor.cant : 0.0, std::abs(curve.curvatures.front()), cants.front(), norms);
-			// a curvature changing by 5 % at most and the cant by less than 5 mm goes on with none, as the norms take it
-			if (same && std::abs(std::abs(curve.curvatures.front()) - std::abs(Anchor.curvature)) <= 0.05 * std::abs(Anchor.curvature))
-				curve.in = 0.0;
-			else if (curve.in > 0.0)
-				curve.in += 2.5;
-		}
-		// the straight before the curve, the transition into it
-		if (curve.lead > 0.0)
-			line.segments.push_back({0.0, 0.0, curve.lead});
-		if (curve.in > 0.0)
-			line.segments.push_back({curve.from, curve.curvatures.front(), curve.in});
-		for (std::size_t i = 0; i < curve.curvatures.size(); ++i)
-		{
-			if (i > 0 && curve.between[i - 1] > 0.0)
-				line.segments.push_back({curve.curvatures[i - 1], curve.curvatures[i], curve.between[i - 1]});
-			line.segments.push_back({curve.curvatures[i], curve.curvatures[i], curve.arcs[i]});
-		}
-		if (false == form.open && curve.out > 0.0)
-			line.segments.push_back({curve.curvatures.back(), 0.0, curve.out});
-		line.spans.emplace_back(first, line.segments.size());
-		// the transitions in and out keep to the ones of the norms where the points don't show otherwise
-		if (false == form.inside && false == form.held)
-			line.priors.push_back((curve.in - (norm_between(curve.speed, 0.0, 0.0, std::abs(curve.curvatures.front()), cants.front(), norms) + 2.5)) / kTransitionScale);
-		if (false == form.open)
-			line.priors.push_back((curve.out - (norm_between(curve.speed, std::abs(curve.curvatures.back()), cants.back(), 0.0, 0.0, norms) + 2.5)) / kTransitionScale);
-		line.curves.push_back(std::move(curve));
-	}
+	for (auto const &form : Shape.curves)
+		add_curve(line, Anchor, form, values, Settings);
 	// a straight after the last curve ending on one, or the whole open end a straight
 	if (Shape.curves.empty() || false == Shape.curves.back().open)
-		line.segments.push_back({0.0, 0.0, 0.0});
-	// a curve turning round; a compound one of an arc this many times flatter than its sharpest one is a straight between two curves
-	for (auto const &curve : line.curves)
-	{
-		double sharpest{0.0};
-		auto flattest{std::numeric_limits<double>::max()};
-		for (auto const k : curve.curvatures)
-		{
-			sharpest = std::max(sharpest, std::abs(k));
-			flattest = std::min(flattest, std::abs(k));
-		}
-		if (curve.curvatures.size() > 1 && sharpest > kCompoundSpread * flattest)
-			return line;
-		// a radius run off past the gentlest curve a line is laid with: no curve the points show
-		if (flattest < 1.0 / kRadiusGentlest)
-			return line;
-		double turn{0.0};
-		for (std::size_t i = 0; i < curve.curvatures.size(); ++i)
-			turn += std::abs(curve.curvatures[i]) * curve.arcs[i];
-		if (turn > 0.95 * kPi)
-			return line;
-	}
-	line.valid = true;
+		line.segments.emplace_back(0.0, 0.0, 0.0);
+	line.valid = std::ranges::all_of(line.curves, is_curve);
 	return line;
 }
 
@@ -802,8 +936,564 @@ alignment::design alone(alignment::design const &Design, alignment::vertex const
 		one.end_radius = 0.0;
 		one.end_turn = 0;
 	}
-	one.start_reserve = one.end_reserve = 0.0;
+	one.start_reserve = 0.0;
+	one.end_reserve = 0.0;
 	return one;
+}
+
+// the open end laid by a model: the chain, its curves, the points measured
+struct laid_end
+{
+	made line;
+	chain laid;
+	departures measured;
+};
+
+// the parameters of the curve C begin where in the vector
+std::size_t offset_of(form const &Shape, std::size_t const Curve)
+{
+	std::size_t at{(Shape.free ? 2u : 0u) + (Shape.slide ? 1u : 0u) + (Shape.slide_out ? 1u : 0u)};
+	for (std::size_t c = 0; c < Curve; ++c)
+	{
+		form one;
+		one.curves = {Shape.curves[c]};
+		at += parameter_count(one);
+	}
+	return at;
+}
+
+// how far the line ends off the end held: across its last straight, its heading, the end not behind it
+bool end_residuals(chain const &Laid, hold const &End, std::vector<double> &Residuals)
+{
+	constexpr double kEnd{0.005};
+	constexpr double kLever{100.0};
+	if (Laid.pieces.empty())
+		return false;
+	auto const &last{Laid.pieces.back()};
+	if (std::abs(last.shape.from) > 1e-12 || std::abs(last.shape.to) > 1e-12)
+		return false;
+	auto const t{unit(last.start.heading)};
+	auto const offset{End.position - last.start.position};
+	Residuals.push_back(cross(t, offset) / kEnd);
+	Residuals.push_back(std::sin(wrapped(last.start.heading - angle_of(End.heading))) * kLever / kEnd);
+	Residuals.push_back(std::min(0.0, glm::dot(t, offset)) / kEnd);
+	return true;
+}
+
+// --- the curves frozen ---
+
+// how many points of the open end lie on the straight after the closed curve C: abreast of the lead of the next curve or of the last straight.
+// Indices: the points measured
+std::size_t points_after(state const &State, laid_end const &End, std::size_t const C, std::vector<std::size_t> const &Indices, std::vector<double> const &Sigmas)
+{
+	auto const &line{End.line};
+	auto const from{line.spans[C].second};
+	auto to{End.laid.pieces.size()};
+	if (C + 1 < line.curves.size())
+		to = line.spans[C + 1].first + (line.curves[C + 1].lead > 0.0 ? 1 : 0);
+	std::size_t on{0};
+	for (std::size_t k = 0; k < Indices.size(); ++k)
+	{
+		if (auto const piece{End.measured.pieces[k]}; Indices[k] >= State.tail && piece >= from && piece < to && std::abs(End.measured.offsets[k]) <= kWithin * Sigmas[Indices[k]])
+			++on;
+	}
+	return on;
+}
+
+// the last closed curve of the open end with two points on the straight after it
+std::optional<std::size_t> frozen_upto(state const &State, laid_end const &End, std::vector<std::size_t> const &Indices, std::vector<double> const &Sigmas)
+{
+	auto const &curves{State.fit.shape.curves};
+	std::optional<std::size_t> upto;
+	for (std::size_t c = 0; c < curves.size(); ++c)
+	{
+		if (curves[c].open)
+			break;
+		if (points_after(State, End, c, Indices, Sigmas) >= 2)
+			upto = c;
+	}
+	// three curves in the open end: the first one frozen whatever comes after it
+	if (false == upto.has_value() && curves.size() >= 3 && false == curves.front().open)
+		upto = 0;
+	return upto;
+}
+
+// the slide of the curve frozen before goes into its arc for good
+void keep_slide(state &State, made const &Line)
+{
+	if (false == State.from.slides || State.slide_segment >= State.frozen.size())
+		return;
+	auto &curve{State.frozen_curves.back()};
+	auto const arc{Line.segments.front().length};
+	State.frozen[State.slide_segment].length = arc;
+	if (false == curve.curve.arcs.empty())
+		curve.curve.arcs.back() = arc;
+	if (State.from.out.length > 0.0 && Line.segments.size() > 1 && State.slide_segment + 1 < State.frozen.size())
+	{
+		auto const out{Line.segments[1].length};
+		State.frozen[State.slide_segment + 1].length = out;
+		curve.curve.out = out;
+	}
+	curve.settled.reset();
+}
+
+// the curves of the open end up to C frozen, the last arc of C the one which slides from now on
+void freeze_curves(state &State, laid_end const &End, std::size_t const C)
+{
+	auto const &line{End.line};
+	auto const base{State.frozen.size()};
+	auto const first{line.first_tail};
+	auto const past{line.spans[C].second};
+	for (std::size_t s = first; s < past; ++s)
+		State.frozen.push_back(line.segments[s]);
+	for (std::size_t k = 0; k <= C; ++k)
+	{
+		frozen_curve curve;
+		curve.curve = line.curves[k];
+		curve.first = base + (line.spans[k].first - first);
+		curve.last = base + (line.spans[k].second - first);
+		State.frozen_curves.push_back(curve);
+	}
+	// the new anchor: the pose before the last arc of the curve frozen, the arc and its transition out
+	auto const curved_out{line.curves[C].out > 0.0};
+	auto const arc{past - (curved_out ? 2 : 1)};
+	State.slide_segment = base + (arc - first);
+	State.from.slides = true;
+	State.from.before = End.laid.pieces[arc].start;
+	State.from.arc = line.segments[arc];
+	State.from.out = curved_out ? line.segments[arc + 1] : segment{};
+	State.from.held = false;
+}
+
+// the open end begun after the curve C frozen. Indices: the points measured, Points: how many there are in all
+void begin_after(state &State, laid_end const &End, std::size_t const C, std::vector<std::size_t> const &Indices, std::size_t const Points)
+{
+	auto const &line{End.line};
+	auto const past{line.spans[C].second};
+	auto const out{line.curves[C].out};
+	auto const arc{past - (out > 0.0 ? 2 : 1)};
+	// the points the slide moves: those abreast of the arc and of its transition out; the open end from the first one after them
+	std::vector<std::size_t> sliding;
+	auto tail{Points};
+	for (std::size_t k = 0; k < Indices.size(); ++k)
+	{
+		auto const piece{End.measured.pieces[k]};
+		if (piece >= arc && piece < past)
+			sliding.push_back(Indices[k]);
+		if (piece >= past && Indices[k] >= State.tail)
+			tail = std::min(tail, Indices[k]);
+	}
+	State.sliding = sliding;
+	State.tail = tail;
+	auto const &shape{State.fit.shape};
+	auto const &parameters{State.fit.parameters};
+	form rest;
+	rest.slide = true;
+	rest.slide_out = out > 0.0;
+	rest.curves.assign(shape.curves.begin() + static_cast<std::ptrdiff_t>(C + 1), shape.curves.end());
+	std::vector x{0.0};
+	if (rest.slide_out)
+		x.push_back(parameter_of(out));
+	if (C + 1 < shape.curves.size())
+		x.insert(x.end(), parameters.begin() + static_cast<std::ptrdiff_t>(offset_of(shape, C + 1)), parameters.end());
+	State.fit = {rest, x};
+}
+
+// --- the whole line as the design lays it ---
+
+// the frozen segments from the start, the slide applied to the arc of the last frozen curve, the open end after them
+struct whole_line
+{
+	pose start;
+	std::vector<segment> segments;
+	std::vector<curve_made> curves;
+	std::vector<std::pair<std::size_t, std::size_t>> spans; // of the segments of each curve, the last one past it
+	chain laid;
+};
+
+whole_line whole_of(state const &State, made const &Line)
+{
+	whole_line whole;
+	whole.start = State.frozen.empty() && false == State.from.slides ? Line.start : State.start;
+	whole.segments = State.frozen;
+	for (auto const &curve : State.frozen_curves)
+	{
+		whole.curves.push_back(curve.curve);
+		whole.spans.emplace_back(curve.first, curve.last);
+	}
+	if (State.from.slides && State.slide_segment < whole.segments.size())
+	{
+		auto const arc{Line.segments.front().length};
+		whole.segments[State.slide_segment].length = arc;
+		auto &last{whole.curves.back()};
+		if (false == last.arcs.empty())
+			last.arcs.back() = arc;
+		if (State.from.out.length > 0.0 && Line.segments.size() > 1 && State.slide_segment + 1 < whole.segments.size())
+		{
+			auto const out{Line.segments[1].length};
+			whole.segments[State.slide_segment + 1].length = out;
+			last.out = out;
+		}
+	}
+	auto const base{whole.segments.size()};
+	for (std::size_t s = Line.first_tail; s < Line.segments.size(); ++s)
+		whole.segments.push_back(Line.segments[s]);
+	for (std::size_t c = 0; c < Line.curves.size(); ++c)
+	{
+		auto const [first, past]{Line.spans[c]};
+		whole.curves.push_back(Line.curves[c]);
+		whole.spans.emplace_back(base + first - Line.first_tail, base + past - Line.first_tail);
+	}
+	whole.laid = chain_of(whole.start, whole.segments);
+	return whole;
+}
+
+// the line ended abreast of the target, within its last piece carried on
+void end_abreast(whole_line &Whole, glm::dvec2 const &Target)
+{
+	auto const tip{onto(Whole.laid, Whole.laid.pieces.size() - 1, Target)};
+	auto const length{std::max(0.0, tip.found ? tip.distance : 0.0)};
+	Whole.segments.back().length = length;
+	if (false == Whole.curves.empty() && Whole.curves.back().shape.open && Whole.spans.back().second == Whole.segments.size())
+		Whole.curves.back().arcs.back() = length;
+	Whole.laid = chain_of(Whole.start, Whole.segments);
+}
+
+// a curve of the whole line as it's told of
+struct told_curve
+{
+	curve one;
+	std::size_t made_of{0}; // the curve of the fit it is
+	glm::dvec2 in{0.0}; // the ways of the straights either side of it
+	glm::dvec2 out{0.0};
+};
+
+alignment::vertex vertex_of(curve_made const &Made, glm::dvec2 const &Position)
+{
+	alignment::vertex vertex;
+	vertex.position = Position;
+	vertex.radius = 1.0 / std::abs(Made.curvatures.front());
+	vertex.transition_in = Made.in;
+	vertex.transition_out = Made.shape.open ? 0.0 : Made.out;
+	if (Made.curvatures.size() < 2)
+		return vertex;
+	vertex.compound = true;
+	vertex.share = std::abs(Made.curvatures.front()) * Made.arcs.front();
+	for (std::size_t i = 1; i < Made.curvatures.size(); ++i)
+	{
+		alignment::compound_arc arc;
+		arc.radius = 1.0 / std::abs(Made.curvatures[i]);
+		arc.transition = Made.between[i - 1];
+		arc.share = std::abs(Made.curvatures[i]) * Made.arcs[i];
+		vertex.arcs.push_back(arc);
+	}
+	return vertex;
+}
+
+// the curve C of the line, its vertex where the straights either side of it cross; none where it turns hardly at all: it's laid as a straight
+std::optional<told_curve> told(whole_line const &Whole, std::size_t const C)
+{
+	auto const &made{Whole.curves[C]};
+	auto const &pieces{Whole.laid.pieces};
+	auto const [first, past]{Whole.spans[C]};
+	auto const begins{first + (made.lead > 0.0 ? 1 : 0)};
+	if (past > pieces.size() || begins >= past)
+		return std::nullopt;
+	auto const &entry{pieces[begins].start};
+	auto const &exit{pieces[past - 1].end};
+	told_curve result;
+	result.made_of = C;
+	result.in = unit(entry.heading);
+	result.out = unit(exit.heading);
+	auto const determinant{cross(result.in, result.out)};
+	if (std::abs(determinant) < 1e-7 && glm::dot(result.in, result.out) > 0.0)
+		return std::nullopt;
+	auto const along{cross(exit.position - entry.position, result.out) / determinant};
+	auto &one{result.one};
+	one.vertex = vertex_of(made, entry.position + result.in * along);
+	for (auto const k : made.curvatures)
+		one.radii.push_back(1.0 / std::abs(k));
+	one.open = made.shape.open && past == Whole.segments.size();
+	one.inside = begins == 0 && (made.shape.inside || made.shape.held);
+	one.nearly_straight = one.sharpest() >= kNearlyStraight;
+	return result;
+}
+
+// the start of the design: a line beginning within an arc, at a curved end held or anywhere, goes on with its curve from there
+void design_start(alignment::design &Design, whole_line const &Whole, std::vector<told_curve> const &Told, std::optional<hold> const &Held)
+{
+	auto const curved{Held.has_value() && std::abs(Held->curvature) > 1e-12};
+	if (false == Told.empty() && Told.front().one.inside)
+	{
+		auto const &first{Whole.curves[Told.front().made_of]};
+		Design.start_curved = true;
+		Design.start_radius = std::abs(first.from) > 1e-12 ? 1.0 / std::abs(first.from) : Told.front().one.radii.front();
+		Design.start_turn = first.shape.side;
+		Design.start_held = first.shape.fixed;
+		if (curved)
+			Design.start_cant = std::max(0.0, Held->cant);
+	}
+	else if (curved)
+	{
+		// a straight right from a curved end: the curvature jumps there, as at the end of a switch
+		Design.start_radius = 1.0 / std::abs(Held->curvature);
+		Design.start_turn = Held->curvature > 0.0 ? 1 : -1;
+		Design.start_held = Held->fixed;
+	}
+}
+
+// the design of the line in the plan, its curves as they were fitted, the norms not asked yet
+alignment::design design_of(whole_line const &Whole, std::vector<told_curve> const &Told, settings const &Settings, std::optional<hold> const &Held, std::optional<hold> const &End)
+{
+	auto const &start{Whole.start};
+	auto const &tail{Whole.laid.pieces.back()};
+	alignment::design design;
+	design.speed = Settings.speed;
+	design.norms = Settings.norms;
+	design.shape = Settings.shape;
+	design.start = {start.position.x, 0.0, start.position.y};
+	design.start_direction = unit(start.heading);
+	auto const finish{End.has_value() ? End->position : tail.end.position};
+	design.end = {finish.x, 0.0, finish.y};
+	design.end_direction = End.has_value() ? glm::normalize(End->heading) : unit(tail.end.heading);
+	for (auto const &each : Told)
+		design.vertices.push_back(each.one.vertex);
+	design_start(design, Whole, Told, Held);
+	// a line ending within an arc goes on into it
+	auto const open{false == Told.empty() && Told.back().one.open};
+	if (open)
+	{
+		design.end_curved = true;
+		design.end_radius = Told.back().one.radii.back();
+		design.end_turn = Whole.curves[Told.back().made_of].shape.side;
+	}
+	// the curves laid with the transitions of the norms may need a little more room than the fit took: the straights at the ends of the
+	// line carried on, not one before a free end held
+	design.end_reserve = End.has_value() ? 0.0 : 1000.0;
+	design.start_reserve = Held.has_value() || design.start_curved ? 0.0 : 1000.0;
+	if (open && Told.size() == 1 && design.start_curved)
+		design.end_reserve = 1.0;
+	if (design.vertices.size() >= 2)
+	{
+		design.vertices.front().offset = glm::dot(design.vertices.front().position - start.position, unit(start.heading));
+		design.vertices.back().offset = glm::dot(finish - design.vertices.back().position, glm::normalize(design.end_direction));
+	}
+	return design;
+}
+
+// m up to whole 5 m
+double whole_fives(double const Length)
+{
+	return std::ceil(Length / 5.0 - 1e-9) * 5.0;
+}
+
+// a transition of the fit: the one of the norms where it's about so long, else whole metres
+double snapped(double const Fitted, double const Norm)
+{
+	if (Fitted <= 0.0)
+		return 0.0;
+	return std::abs(Fitted - Norm) <= kTransitionSnap ? Norm : std::round(Fitted);
+}
+
+// the transitions, the cant and the speed of the curve K of the design as the norms ask for at the speed it's laid for: the highest at
+// which its radius and its transitions meet them, the line's where they do
+class curve_settling
+{
+  public:
+	curve_settling(alignment::design const &Design, std::size_t const K, told_curve const &Told, settings const &Settings, std::optional<hold> const &Held)
+	    : m_design{Design}, m_told{Told}, m_settings{Settings}, m_held{Held}, m_starts_curved{K == 0 && Design.start_curved}, m_ends_curved{K + 1 == Design.vertices.size() && Design.end_curved},
+	      m_sharpest{Told.one.sharpest()}, m_vertex{with_norm_transitions(Design.vertices[K])}
+	{
+	}
+
+	settled_curve settled() const
+	{
+		auto speed{m_settings.speed};
+		auto laid{laid_at(speed)};
+		while (false == meets(laid, speed) && speed > m_settings.speed_least + 1e-6)
+		{
+			// the next speed down, a whole step
+			auto const step{std::max(1.0, m_settings.speed_step)};
+			speed = std::max(m_settings.speed_least, std::min(std::ceil(speed / step - 1e-9) * step - step, speed - 1e-6));
+			laid = laid_at(speed);
+		}
+		settled_curve result;
+		result.in = laid.transition_in;
+		result.out = laid.transition_out;
+		for (auto const &arc : m_vertex.arcs)
+			result.between.push_back(arc.transition);
+		result.cant = laid.cant;
+		result.speed = laid.speed;
+		result.refused = m_settings.radius_least > 0.0 && m_sharpest < m_settings.radius_least - 1e-6;
+		return result;
+	}
+
+  private:
+	// the transition of the norms between a straight and the arc of the radius, the sharpest arc having the cant
+	double norm_transition(double const Speed, double const Radius, double const Cant) const
+	{
+		return alignment::transition_length(Speed, Radius, Cant * m_sharpest / std::max(1.0, Radius), m_settings.norms);
+	}
+
+	// the transitions of the norms at the speed the radius allows, where the fit has them about so long
+	alignment::vertex with_norm_transitions(alignment::vertex Vertex) const
+	{
+		auto const &radii{m_told.one.radii};
+		auto const allowed{allowed_speed(m_settings.speed, m_sharpest, m_settings.norms)};
+		auto const cant{alignment::recommend(allowed, m_sharpest, m_settings.norms).cant};
+		if (false == m_starts_curved)
+			Vertex.transition_in = snapped(Vertex.transition_in, norm_transition(allowed, radii.front(), cant));
+		else
+			Vertex.transition_in = Vertex.transition_in > 0.0 ? whole_fives(Vertex.transition_in) : 0.0;
+		if (false == m_ends_curved)
+			Vertex.transition_out = snapped(Vertex.transition_out, norm_transition(allowed, radii.back(), cant));
+		for (auto &arc : Vertex.arcs)
+			arc.transition = whole_fives(arc.transition);
+		return Vertex;
+	}
+
+	// the transitions the cant is ramped along: in and out, one of them where the curve begins or ends within its arc
+	double ramp() const
+	{
+		if (m_starts_curved && m_ends_curved)
+			return 0.0;
+		auto const in{m_vertex.transition_in};
+		auto const out{m_vertex.transition_out};
+		if (auto const shorter{std::min(m_starts_curved ? out : in, m_ends_curved ? in : out)}; shorter > 0.0)
+			return shorter;
+		return std::max(m_starts_curved ? 0.0 : in, m_ends_curved ? 0.0 : out);
+	}
+
+	// the cant a held curve goes on with
+	bool keeps_cant() const
+	{
+		if (false == m_starts_curved || false == m_held.has_value() || std::abs(m_held->curvature) <= 1e-12)
+			return false;
+		return std::abs(m_told.one.radii.front() - 1.0 / std::abs(m_held->curvature)) <= 0.05 / std::abs(m_held->curvature);
+	}
+
+	// a curve the fit begins or ends right off a straight, with no transition: the norms ask for one at any speed, 5 m at the slowest, so
+	// no speed meets them and slowing the curve down would only lay it at the slowest; it gets the one of the norms at the speed tried, the
+	// points telling how far the track is from it. a transition the points show, however short, is kept and the curve slowed down for it
+	bool none_in() const
+	{
+		return false == m_starts_curved && m_vertex.transition_in <= 0.0;
+	}
+	bool none_out() const
+	{
+		return false == m_ends_curved && m_vertex.transition_out <= 0.0;
+	}
+
+	double cant_at(double const Speed) const
+	{
+		if (keeps_cant())
+			return std::max(0.0, m_held->cant);
+		auto const norm{alignment::recommend(Speed, m_sharpest, m_settings.norms).cant};
+		auto const length{ramp()};
+		// ramped along the transitions of the norms
+		if ((m_starts_curved && m_ends_curved) || (length <= 0.0 && (none_in() || none_out())))
+			return norm;
+		return ramped_cant(norm, length, Speed, m_settings.norms);
+	}
+
+	alignment::vertex laid_at(double const Speed) const
+	{
+		auto const &radii{m_told.one.radii};
+		auto const allowed{allowed_speed(Speed, m_sharpest, m_settings.norms)};
+		auto laid{m_vertex};
+		laid.cant = cant_at(allowed);
+		if (none_in())
+			laid.transition_in = norm_transition(allowed, radii.front(), laid.cant);
+		if (none_out())
+			laid.transition_out = norm_transition(allowed, radii.back(), laid.cant);
+		laid.speed = Speed < m_settings.speed - 1e-6 ? Speed : 0.0;
+		return laid;
+	}
+
+	bool meets(alignment::vertex const &Laid, double const Speed) const
+	{
+		auto const &norms{m_settings.norms};
+		if (m_starts_curved && m_ends_curved)
+		{
+			// the line within the arc from end to end: its transitions lie beyond it, the radius and the cant tell
+			auto const recommended{alignment::recommend(Speed, m_sharpest, norms)};
+			return m_sharpest >= recommended.radius_min - 1e-6 && alignment::unbalanced_acceleration(Speed, m_sharpest, Laid.cant, norms) <= norms.unbalanced + 1e-6 && Laid.cant <= norms.cant_max + 1e-6;
+		}
+		auto trial{alone(m_design, Laid, m_told.in, m_told.out, m_starts_curved, m_ends_curved)};
+		if (m_ends_curved)
+			trial.end_cant = Laid.cant;
+		if (m_starts_curved && false == m_held.has_value())
+			trial.start_cant = Laid.cant;
+		auto const computed{alignment::compute(trial)};
+		return computed.valid && false == computed.curves.empty() && alignment::meets_norms(computed.curves.front(), trial);
+	}
+
+	alignment::design const &m_design;
+	told_curve const &m_told;
+	settings const &m_settings;
+	std::optional<hold> const &m_held;
+	bool m_starts_curved;
+	bool m_ends_curved;
+	double m_sharpest;
+	alignment::vertex m_vertex; // its transitions the ones of the norms where the fit has them about so long
+};
+
+// the curve of the design as the norms have it. Speed: of the line
+void lay_by(settled_curve const &Settled, double const Speed, alignment::vertex &Vertex, curve &One)
+{
+	Vertex.transition_in = Settled.in;
+	Vertex.transition_out = Settled.out;
+	for (std::size_t i = 0; i < Vertex.arcs.size() && i < Settled.between.size(); ++i)
+		Vertex.arcs[i].transition = Settled.between[i];
+	Vertex.cant = Settled.cant;
+	Vertex.speed = Settled.speed;
+	One.vertex = Vertex;
+	One.speed = Settled.speed > 0.0 ? Settled.speed : Speed;
+	One.restricted = Settled.speed > 0.0;
+	One.refused = Settled.refused;
+}
+
+// where each curve lies along the line laid
+void place_curves(std::vector<curve> &Curves, alignment::result const &Laid)
+{
+	for (auto &one : Curves)
+	{
+		one.from = Laid.length;
+		one.to = 0.0;
+	}
+	for (auto const &e : Laid.elements)
+	{
+		if (e.vertex < 0 || e.vertex >= static_cast<int>(Curves.size()) || e.kind == alignment::element_kind::straight || e.length <= 1e-6)
+			continue;
+		auto &one{Curves[static_cast<std::size_t>(e.vertex)]};
+		one.from = std::min(one.from, e.chainage);
+		one.to = std::max(one.to, e.chainage + e.length);
+	}
+}
+
+// the points measured against the line laid
+void measure_points(result &Result, std::vector<glm::dvec2> const &Points)
+{
+	auto const projections{alignment::project(Result.laid, Points)};
+	double sum{0.0};
+	for (std::size_t i = 0; i < Points.size(); ++i)
+	{
+		auto const known{i < projections.size()};
+		auto const offset{known ? projections[i].offset : 0.0};
+		Result.offsets.push_back(offset);
+		sum += offset * offset;
+		Result.worst = std::max(Result.worst, std::abs(offset));
+		auto const curved{known && std::ranges::any_of(Result.curves, [chainage = projections[i].chainage](curve const &One) { return chainage > One.from && chainage < One.to; })};
+		Result.on_straight.push_back(curved ? 0 : 1);
+	}
+	Result.rms = Points.empty() ? 0.0 : std::sqrt(sum / static_cast<double>(Points.size()));
+}
+
+std::string radius_text(double const Radius, bool const Kilometres)
+{
+	if (false == Kilometres)
+		return std::format("{:.0f}", Radius);
+	return Radius >= 9950.0 ? std::format("{:.0f}", Radius / 1000.0) : std::format("{:.1f}", Radius / 1000.0);
 }
 
 } // namespace
@@ -827,12 +1517,9 @@ std::string radii_text(curve const &Curve)
 	auto const kilometres{Curve.sharpest() >= kNearlyStraight};
 	for (auto const radius : Curve.radii)
 	{
-		char part[32];
-		if (kilometres)
-			std::snprintf(part, sizeof(part), radius >= 9950.0 ? "%.0f" : "%.1f", radius / 1000.0);
-		else
-			std::snprintf(part, sizeof(part), "%.0f", radius);
-		text += (text.empty() ? "" : "/") + std::string{part};
+		if (false == text.empty())
+			text += "/";
+		text += radius_text(radius, kilometres);
 	}
 	return text + (kilometres ? " km" : " m");
 }
@@ -903,24 +1590,6 @@ struct tracer::impl
 		return result;
 	}
 
-	// how far the line ends off the end held: across its last straight, its heading, the end not behind it
-	static bool end_residuals(chain const &Laid, hold const &End, std::vector<double> &Residuals)
-	{
-		constexpr double kEnd{0.005};
-		constexpr double kLever{100.0};
-		if (Laid.pieces.empty())
-			return false;
-		auto const &last{Laid.pieces.back()};
-		if (std::abs(last.shape.from) > 1e-12 || std::abs(last.shape.to) > 1e-12)
-			return false;
-		auto const t{unit(last.start.heading)};
-		auto const offset{End.position - last.start.position};
-		Residuals.push_back(cross(t, offset) / kEnd);
-		Residuals.push_back(std::sin(wrapped(last.start.heading - angle_of(End.heading))) * kLever / kEnd);
-		Residuals.push_back(std::min(0.0, glm::dot(t, offset)) / kEnd);
-		return true;
-	}
-
 	struct candidate
 	{
 		model fit;
@@ -936,7 +1605,7 @@ struct tracer::impl
 		candidate result;
 		auto const &anchor{State.from};
 		auto const &shape{Start.shape};
-		residuals_of const residuals{[&](std::vector<double> const &X, std::vector<double> &R) {
+		auto const residuals = [this, &anchor, &shape, &Indices, &End](std::vector<double> const &X, std::vector<double> &R) {
 			auto const line{make(anchor, shape, X, options)};
 			if (false == line.valid)
 				return false;
@@ -951,9 +1620,9 @@ struct tracer::impl
 			}
 			R.insert(R.end(), line.priors.begin(), line.priors.end());
 			return false == End.has_value() || end_residuals(laid, *End, R);
-		}};
+		};
 		auto parameters{Start.parameters};
-		auto const cost{minimize(parameters, residuals, Budget)};
+		auto const cost{least_squares{parameters, residuals, Budget}.minimize()};
 		if (false == cost.has_value())
 			return result;
 		auto const line{make(anchor, shape, parameters, options)};
@@ -983,20 +1652,13 @@ struct tracer::impl
 	static std::optional<candidate> choose(std::vector<candidate> const &Candidates)
 	{
 		std::optional<candidate> best;
-		auto const any_within{std::any_of(Candidates.begin(), Candidates.end(), [](candidate const &C) { return C.valid && C.worst <= kWithin; })};
+		auto const any_within{std::ranges::any_of(Candidates, [](candidate const &C) { return C.valid && C.worst <= kWithin; })};
 		for (auto const &c : Candidates)
 			if (c.valid && (false == any_within || c.worst <= kWithin) && (false == best.has_value() || c.score() < best->score()))
 				best = c;
 		return best;
 	}
 
-	// the open end laid by the model: the chain, its curves, the points measured
-	struct laid_end
-	{
-		made line;
-		chain laid;
-		departures measured;
-	};
 	laid_end lay_end(state const &State, model const &Fit) const
 	{
 		laid_end result;
@@ -1007,19 +1669,6 @@ struct tracer::impl
 			result.measured = measure(result.laid, fitted_points(State));
 		}
 		return result;
-	}
-
-	// the parameters of the curve C begin where in the vector
-	static std::size_t offset_of(form const &Shape, std::size_t const Curve)
-	{
-		std::size_t at{(Shape.free ? 2u : 0u) + (Shape.slide ? 1u : 0u) + (Shape.slide_out ? 1u : 0u)};
-		for (std::size_t c = 0; c < Curve; ++c)
-		{
-			form one;
-			one.curves = {Shape.curves[c]};
-			at += parameter_count(one);
-		}
-		return at;
 	}
 
 	// the parameters of one curve in the order make() reads them
@@ -1081,8 +1730,7 @@ struct tracer::impl
 	// a curve opened at the end of the straight the open end ends with, turning towards the point clicked last
 	std::vector<model> opened(state const &State) const
 	{
-		auto const &shape{State.fit.shape};
-		if (false == shape.curves.empty() && shape.curves.back().open)
+		if (auto const &curves{State.fit.shape.curves}; false == curves.empty() && curves.back().open)
 			return {};
 		return open_after(State, State.fit);
 	}
@@ -1096,11 +1744,8 @@ struct tracer::impl
 		{
 			auto const longer{first_straight(count + 1)};
 			auto const t{unit(longer.parameters[1])};
-			auto const origin{points.front() + left_of(longer.parameters[1]) * longer.parameters[0]};
-			auto within{true};
-			for (std::size_t i = 0; i <= count && within; ++i)
-				within = std::abs(cross(t, points[i] - origin)) <= kWithin * sigmas[i];
-			if (false == within)
+			if (auto const origin{points.front() + left_of(longer.parameters[1]) * longer.parameters[0]};
+			    std::ranges::any_of(std::views::iota(std::size_t{0}, count + 1), [this, &t, &origin](std::size_t const Index) { return std::abs(cross(t, points[Index] - origin)) > kWithin * sigmas[Index]; }))
 				break;
 			fit = longer;
 			++count;
@@ -1169,7 +1814,7 @@ struct tracer::impl
 			parameters.push_back(parameter_of(in));
 			parameters.push_back(radius_parameter(1.0 / radius));
 			with.curves.push_back(form);
-			guesses.push_back({with, parameters});
+			guesses.emplace_back(with, parameters);
 		}
 		return guesses;
 	}
@@ -1213,13 +1858,12 @@ struct tracer::impl
 		auto const reach{onto(current.laid, current.laid.pieces.size() - 1, Target)};
 		auto const side{static_cast<double>(form.side)};
 		auto low{1.0};
-		auto high{std::max(2.0, reach.found ? reach.distance : 1.0)};
-		auto const at_low{across(low)};
-		auto const at_high{across(high)};
-		if (at_low.has_value() && at_high.has_value() && *at_low * side > 0.0 && *at_high * side < 0.0)
+		if (auto high{std::max(2.0, reach.found ? reach.distance : 1.0)}; across(low).value_or(0.0) * side > 0.0 && across(high).value_or(0.0) * side < 0.0)
 		{
-			for (int i = 0; i < 40 && high - low > 0.01; ++i)
+			auto left{40};
+			while (left > 0 && high - low > 0.01)
 			{
+				--left;
 				auto const middle{0.5 * (low + high)};
 				auto const value{across(middle)};
 				if (false == value.has_value())
@@ -1265,11 +1909,11 @@ struct tracer::impl
 		{
 			auto values_now{values};
 			values_now.arcs.back() = parameter_of(before.distance);
-			values_now.radii.push_back(radius_parameter(next));
-			values_now.arcs.push_back(std::nullopt);
+			values_now.radii.emplace_back(radius_parameter(next));
+			values_now.arcs.emplace_back(std::nullopt);
 			auto with{shape};
 			with.curves.back() = form;
-			guesses.push_back({with, replaced(shape, State.fit.parameters, c, form, values_now)});
+			guesses.emplace_back(with, replaced(shape, State.fit.parameters, c, form, values_now));
 		}
 		return guesses;
 	}
@@ -1310,14 +1954,15 @@ struct tracer::impl
 				}
 				auto const radius{1.0 / std::abs(curve.curvatures[i])};
 				auto const half{parameter_of(0.5 * curve.arcs[i])};
-				values_now.radii.push_back(form.fixed && i == 0 ? std::nullopt : std::optional<double>{std::log(radius * (sharper ? 0.85 : 1.15))});
-				values_now.arcs.push_back(half);
-				values_now.radii.push_back(std::log(radius * (sharper ? 1.15 : 0.85)));
-				values_now.arcs.push_back(half);
+				auto const first{std::log(radius * (sharper ? 0.85 : 1.15))};
+				values_now.radii.push_back(form.fixed && i == 0 ? std::nullopt : std::optional{first});
+				values_now.arcs.emplace_back(half);
+				values_now.radii.emplace_back(std::log(radius * (sharper ? 1.15 : 0.85)));
+				values_now.arcs.emplace_back(half);
 			}
 			auto with{shape};
 			with.curves[C] = form;
-			guesses.push_back({with, replaced(shape, Fit.parameters, C, form, values_now)});
+			guesses.emplace_back(with, replaced(shape, Fit.parameters, C, form, values_now));
 		}
 		return guesses;
 	}
@@ -1369,6 +2014,29 @@ struct tracer::impl
 		return {model{with, replaced(shape, State.fit.parameters, c, form, values)}};
 	}
 
+	// the parameters of a curve with its last arc dropped, or its first one, the arc next to it taking over its length. Values: of the curve
+	// as it is, Arcs: the lengths of its arcs, Open: it's to end within its last arc
+	static curve_parameters without_arc(curve_parameters const &Values, std::vector<double> const &Arcs, bool const Last, bool const Open)
+	{
+		curve_parameters result;
+		result.lead = Values.lead;
+		result.in = Values.in;
+		auto const dropped{Last ? Arcs.size() - 1 : std::size_t{0}};
+		auto const beside{Last ? dropped - 1 : dropped + 1};
+		for (std::size_t i = 0; i < Arcs.size(); ++i)
+		{
+			if (i == dropped)
+				continue;
+			result.radii.push_back(Values.radii[i]);
+			result.arcs.emplace_back(parameter_of(std::max(1.0, i == beside ? Arcs[i] + Arcs[dropped] : Arcs[i])));
+		}
+		if (Open)
+			result.arcs.back().reset();
+		else
+			result.out = Values.out.value_or(Values.in.value_or(parameter_of(40.0)));
+		return result;
+	}
+
 	// the curve C of an arc less than it has, the first or the last one dropped, the one next to it taking over its length; closed where
 	// Close says so
 	std::vector<model> fewer_radii(state const &State, model const &Fit, std::size_t const C, bool const Close) const
@@ -1382,7 +2050,6 @@ struct tracer::impl
 		auto const line{make(State.from, shape, Fit.parameters, options)};
 		if (false == line.valid)
 			return guesses;
-		auto const &curve{line.curves[C]};
 		auto const open{form.open && false == Close};
 		for (auto const last : {true, false})
 		{
@@ -1391,26 +2058,9 @@ struct tracer::impl
 			auto fewer{form};
 			--fewer.radii;
 			fewer.open = open;
-			curve_parameters values_now;
-			values_now.lead = values.lead;
-			values_now.in = values.in;
-			auto const n{curve.arcs.size()};
-			auto const keep_from{last ? std::size_t{0} : std::size_t{1}};
-			auto const keep_to{last ? n - 1 : n};
-			for (auto i{keep_from}; i < keep_to; ++i)
-			{
-				values_now.radii.push_back(values.radii[i]);
-				auto length{curve.arcs[i]};
-				// the arc dropped goes into the one next to it
-				if ((last && i + 1 == keep_to) || (false == last && i == keep_from))
-					length += curve.arcs[last ? n - 1 : 0];
-				values_now.arcs.push_back(i + 1 == keep_to && open ? std::nullopt : std::optional<double>{parameter_of(std::max(1.0, length))});
-			}
-			if (false == open)
-				values_now.out = values.out.value_or(values.in.value_or(parameter_of(40.0)));
 			auto with{shape};
 			with.curves[C] = fewer;
-			guesses.push_back({with, replaced(shape, Fit.parameters, C, fewer, values_now)});
+			guesses.emplace_back(with, replaced(shape, Fit.parameters, C, fewer, without_arc(values, line.curves[C].arcs, last, open)));
 		}
 		return guesses;
 	}
@@ -1445,11 +2095,11 @@ struct tracer::impl
 		for (auto const next : curvatures)
 		{
 			auto values_now{values};
-			values_now.radii.push_back(radius_parameter(next));
-			values_now.arcs.push_back(std::nullopt);
+			values_now.radii.emplace_back(radius_parameter(next));
+			values_now.arcs.emplace_back(std::nullopt);
 			auto with{shape};
 			with.curves.back() = form;
-			guesses.push_back({with, replaced(shape, State.fit.parameters, c, form, values_now)});
+			guesses.emplace_back(with, replaced(shape, State.fit.parameters, c, form, values_now));
 		}
 		return guesses;
 	}
@@ -1492,7 +2142,7 @@ struct tracer::impl
 		parameters.push_back(radius_parameter(1.0 / radius));
 		parameters.push_back(parameter_of(std::max(1.0, radius * std::abs(deflection) - in)));
 		parameters.push_back(parameter_of(in));
-		guesses.push_back({with, parameters});
+		guesses.emplace_back(with, parameters);
 		return guesses;
 	}
 
@@ -1504,7 +2154,7 @@ struct tracer::impl
 		auto const add = [&](std::vector<model> const &More) { result.insert(result.end(), More.begin(), More.end()); };
 		// from the diverging track of a switch held at the start, a straight right at it too
 		if (State.from.held && State.from.fixed && false == State.from.slides && shape.curves.size() == 1 && shape.curves.front().held)
-			result.push_back(model{});
+			result.emplace_back();
 		if (shape.curves.empty() || false == shape.curves.back().open)
 		{
 			// the last a straight: a curve begins on it, or the line begins within one, or the curve closed goes on still
@@ -1535,7 +2185,9 @@ struct tracer::impl
 		for (std::size_t i = 0; i < count; ++i)
 			mean += points[i];
 		mean /= static_cast<double>(count);
-		double xx{0.0}, xy{0.0}, yy{0.0};
+		double xx{0.0};
+		double xy{0.0};
+		double yy{0.0};
 		for (std::size_t i = 0; i < count; ++i)
 		{
 			auto const d{points[i] - mean};
@@ -1552,6 +2204,32 @@ struct tracer::impl
 	}
 
 	// --- one click ---
+
+	// the shape of before keeping to the point clicked within twice its noise, the others within the noise too: no other shape of more
+	// parameters could bring the sum of the squares down enough to be taken
+	bool holds(state const &State, candidate const &Fit) const
+	{
+		if (false == Fit.valid || Fit.worst > kWithin)
+			return false;
+		auto const line{make(State.from, Fit.fit.shape, Fit.fit.parameters, options)};
+		auto const at{project(chain_of(line.start, line.segments), points.back())};
+		return at.found && std::abs(at.offset) <= 2.0 * sigmas.back();
+	}
+
+	// the shapes for the point clicked last fitted one after another, no more of them where the one of before holds or the budget is spent
+	std::vector<candidate> tried(state const &Before, state const &State, std::vector<std::size_t> const &Indices, budget &Budget) const
+	{
+		std::vector<candidate> result;
+		for (auto const &guess : guesses(Before))
+		{
+			// the straight of the start fitted afresh: its least squares
+			auto const straight{guess.shape.free && guess.shape.curves.empty()};
+			result.push_back(fitted(State, straight ? first_straight() : guess, Budget, Indices));
+			if (Budget.spent || (result.size() == 1 && Before.worst <= kWithin && holds(State, result.front())))
+				break;
+		}
+		return result;
+	}
 
 	state click(state const &Before, budget &Budget) const
 	{
@@ -1572,33 +2250,11 @@ struct tracer::impl
 			return next;
 		}
 		auto const indices{fitted_points(next)};
-		std::vector<candidate> tried;
-		auto const all{guesses(Before)};
-		for (std::size_t g = 0; g < all.size(); ++g)
-		{
-			auto const &guess{all[g]};
-			// the straight of the start fitted afresh: its least squares
-			if (guess.shape.free && guess.shape.curves.empty())
-				tried.push_back(fitted(next, first_straight(), Budget, indices));
-			else
-				tried.push_back(fitted(next, guess, Budget, indices));
-			if (Budget.spent)
-				break;
-			// the shape of before keeping to the point clicked within twice its noise, the others within the noise too: no other
-			// shape of more parameters could bring the sum of the squares down enough to be taken
-			if (g == 0 && tried.front().valid && tried.front().worst <= kWithin && Before.worst <= kWithin)
-			{
-				auto const line{make(next.from, tried.front().fit.shape, tried.front().fit.parameters, options)};
-				auto const at{project(chain_of(line.start, line.segments), points.back())};
-				if (at.found && std::abs(at.offset) <= 2.0 * sigmas.back())
-					break;
-			}
-		}
-		auto const best{choose(tried)};
+		auto const best{choose(tried(Before, next, indices, Budget))};
 		// none, the budget spent, or none keeping to the points within the noise where the line did before: the line stays, the point told
 		// two points running which don't fit: the line goes on with the best of them, rather than staying behind for good
-		auto const stuck{count >= 2 && Before.misfit.size() >= count - 1 && Before.misfit[count - 2] != 0};
-		if (Budget.spent || false == best.has_value() || (best->worst > kWithin && Before.worst <= kWithin && false == stuck))
+		if (auto const stuck{count >= 2 && Before.misfit.size() >= count - 1 && Before.misfit[count - 2] != 0};
+		    Budget.spent || false == best.has_value() || (best->worst > kWithin && Before.worst <= kWithin && false == stuck))
 		{
 			next.misfit.back() = 1;
 			build(next);
@@ -1613,6 +2269,39 @@ struct tracer::impl
 		return next;
 	}
 
+	// the curve C of an arc less or more where it keeps clearly closer to the points, else none
+	std::optional<candidate> closer(state const &State, candidate const &Fit, std::size_t const C, bool const Fewer, std::vector<std::size_t> const &Indices, budget &Budget) const
+	{
+		std::vector<candidate> more;
+		for (auto const &guess : Fewer ? fewer_radii(State, Fit.fit, C, true) : more_radii(State, Fit.fit, C))
+			more.push_back(fitted(State, guess, Budget, Indices));
+		auto best{choose(more)};
+		if (best.has_value() && (best->score() >= Fit.score() || (best->worst > kWithin && Fit.worst <= kWithin)))
+			best.reset();
+		return best;
+	}
+
+	// the open end as it is, the radii of its curves up to C chosen among 1, 2 and 3
+	candidate refined(state const &State, std::size_t const C, std::vector<std::size_t> const &Indices, budget &Budget) const
+	{
+		auto result{fitted(State, State.fit, Budget, Indices)};
+		if (false == result.valid)
+			return result;
+		for (std::size_t c = 0; c <= C; ++c)
+		{
+			for (auto const fewer : {true, false})
+			{
+				auto better{closer(State, result, c, fewer, Indices, Budget)};
+				while (better.has_value())
+				{
+					result = *better;
+					better = closer(State, result, c, fewer, Indices, Budget);
+				}
+			}
+		}
+		return result;
+	}
+
 	// the curves of the open end with two points on the straight after them frozen, the straight turning about the end of the last one;
 	// the radii of the last one frozen chosen among 1, 2 and 3 first
 	void freeze(state &State, budget &Budget) const
@@ -1620,115 +2309,25 @@ struct tracer::impl
 		auto end{lay_end(State, State.fit)};
 		if (false == end.line.valid)
 			return;
-		auto indices{fitted_points(State)};
-		// the last closed curve with two points on the straight after it: abreast of the lead of the next curve or of the last straight
-		auto const frozen_to = [&](laid_end const &End, form const &Shape) -> std::optional<std::size_t> {
-			std::optional<std::size_t> upto;
-			for (std::size_t c = 0; c < Shape.curves.size(); ++c)
-			{
-				if (Shape.curves[c].open)
-					break;
-				auto const from{End.line.spans[c].second};
-				auto const to{c + 1 < Shape.curves.size() ? End.line.spans[c + 1].first + (End.line.curves[c + 1].lead > 0.0 ? 1 : 0) : End.laid.pieces.size()};
-				std::size_t on{0};
-				for (std::size_t k = 0; k < indices.size(); ++k)
-					if (indices[k] >= State.tail && End.measured.pieces[k] >= from && End.measured.pieces[k] < to && std::abs(End.measured.offsets[k]) <= kWithin * sigmas[indices[k]])
-						++on;
-				if (on >= 2)
-					upto = c;
-			}
-			// three curves in the open end: the first one frozen whatever comes after it
-			if (false == upto.has_value() && Shape.curves.size() >= 3 && false == Shape.curves.front().open)
-				upto = 0;
-			return upto;
-		};
-		auto upto{frozen_to(end, State.fit.shape)};
+		auto const indices{fitted_points(State)};
+		auto upto{frozen_upto(State, end, indices, sigmas)};
 		if (false == upto.has_value())
 			return;
-		// the radii of the curves frozen: a radius more where it keeps clearly closer to the points
-		auto improved{fitted(State, State.fit, Budget, indices)};
-		for (std::size_t c = 0; c <= *upto && improved.valid && false == Budget.spent; ++c)
-			for (auto const fewer : {true, false})
-				for (;;)
-				{
-					std::vector<candidate> more;
-					for (auto const &guess : fewer ? fewer_radii(State, improved.fit, c, true) : more_radii(State, improved.fit, c))
-						more.push_back(fitted(State, guess, Budget, indices));
-					auto const better{choose(more)};
-					if (false == better.has_value() || better->score() >= improved.score() || (better->worst > kWithin && improved.worst <= kWithin))
-						break;
-					improved = *better;
-				}
-		if (improved.valid && false == Budget.spent)
+		if (auto const improved{refined(State, *upto, indices, Budget)}; improved.valid && false == Budget.spent)
 		{
 			State.fit = improved.fit;
 			State.worst = improved.worst;
 			end = lay_end(State, State.fit);
-			upto = frozen_to(end, State.fit.shape);
+			upto = frozen_upto(State, end, indices, sigmas);
 			if (false == upto.has_value())
 				return;
 		}
-		auto const c{*upto};
-		auto const &shape{State.fit.shape};
-		auto const &line{end.line};
-		// the slide of the curve frozen before goes into its arc for good
-		if (State.from.slides && State.slide_segment < State.frozen.size())
-		{
-			auto &curve{State.frozen_curves.back()};
-			State.frozen[State.slide_segment].length = line.segments.front().length;
-			if (false == curve.curve.arcs.empty())
-				curve.curve.arcs.back() = line.segments.front().length;
-			if (State.from.out.length > 0.0 && line.segments.size() > 1 && State.slide_segment + 1 < State.frozen.size())
-				curve.curve.out = State.frozen[State.slide_segment + 1].length = line.segments[1].length;
-			curve.settled.reset();
-		}
+		keep_slide(State, end.line);
 		// the start of the line is kept from now on
 		if (false == State.from.slides)
-			State.start = line.start;
-		auto const base{State.frozen.size()};
-		auto const first{line.first_tail};
-		for (std::size_t s = first; s < line.spans[c].second; ++s)
-			State.frozen.push_back(line.segments[s]);
-		for (std::size_t k = 0; k <= c; ++k)
-		{
-			frozen_curve curve;
-			curve.curve = line.curves[k];
-			curve.first = base + (line.spans[k].first - first);
-			curve.last = base + (line.spans[k].second - first);
-			State.frozen_curves.push_back(curve);
-		}
-		// the new anchor: the pose before the last arc of the curve frozen, the arc and its transition out
-		auto const &last{line.curves[c]};
-		auto const arc_index{line.spans[c].second - (last.out > 0.0 ? 2 : 1)};
-		State.slide_segment = base + (arc_index - first);
-		State.from.slides = true;
-		State.from.before = end.laid.pieces[arc_index].start;
-		State.from.arc = line.segments[arc_index];
-		State.from.out = last.out > 0.0 ? line.segments[arc_index + 1] : segment{};
-		State.from.held = false;
-		// the points the slide moves: those abreast of the arc and of its transition out; the open end from the first one after them
-		std::vector<std::size_t> sliding;
-		auto tail{points.size()};
-		for (std::size_t k = 0; k < indices.size(); ++k)
-		{
-			auto const piece{end.measured.pieces[k]};
-			if (piece == arc_index || (last.out > 0.0 && piece == arc_index + 1))
-				sliding.push_back(indices[k]);
-			if (piece >= line.spans[c].second && indices[k] >= State.tail)
-				tail = std::min(tail, indices[k]);
-		}
-		State.sliding = sliding;
-		State.tail = tail;
-		form rest;
-		rest.slide = true;
-		rest.slide_out = last.out > 0.0;
-		rest.curves.assign(shape.curves.begin() + static_cast<std::ptrdiff_t>(c + 1), shape.curves.end());
-		std::vector<double> x{0.0};
-		if (rest.slide_out)
-			x.push_back(parameter_of(last.out));
-		if (c + 1 < shape.curves.size())
-			x.insert(x.end(), State.fit.parameters.begin() + static_cast<std::ptrdiff_t>(offset_of(shape, c + 1)), State.fit.parameters.end());
-		State.fit = {rest, x};
+			State.start = end.line.start;
+		freeze_curves(State, end, *upto);
+		begin_after(State, end, *upto, indices, points.size());
 	}
 
 	// --- the line as the design lays it ---
@@ -1752,191 +2351,27 @@ struct tracer::impl
 			return out;
 		}
 		auto const end{lay_end(State, State.fit)};
-		if (false == end.line.valid)
+		auto whole{end.line.valid ? whole_of(State, end.line) : whole_line{}};
+		if (whole.laid.pieces.empty())
 		{
 			out.error = "fit";
 			return out;
 		}
-		// the whole line: the frozen segments from the start, the slide applied to the arc of the last frozen curve, the open end
-		std::vector<segment> segments{State.frozen};
-		std::vector<curve_made> curves;
-		std::vector<std::pair<std::size_t, std::size_t>> spans;
-		for (auto const &curve : State.frozen_curves)
+		// the line ends at the end held, or abreast of the last point it was fitted to
+		end_abreast(whole, End.has_value() ? End->position : last_fitted(State, whole.start.position));
+		std::vector<told_curve> curves;
+		for (std::size_t c = 0; c < whole.curves.size(); ++c)
 		{
-			curves.push_back(curve.curve);
-			spans.emplace_back(curve.first, curve.last);
-		}
-		auto const &line{end.line};
-		if (State.from.slides && State.slide_segment < segments.size())
-		{
-			segments[State.slide_segment].length = line.segments.front().length;
-			auto &arcs{curves.back().arcs};
-			if (false == arcs.empty())
-				arcs.back() = line.segments.front().length;
-			if (State.from.out.length > 0.0 && line.segments.size() > 1 && State.slide_segment + 1 < segments.size())
-				curves.back().out = segments[State.slide_segment + 1].length = line.segments[1].length;
-		}
-		auto const base{segments.size()};
-		for (std::size_t s = line.first_tail; s < line.segments.size(); ++s)
-			segments.push_back(line.segments[s]);
-		for (std::size_t c = 0; c < line.curves.size(); ++c)
-		{
-			curves.push_back(line.curves[c]);
-			spans.emplace_back(base + line.spans[c].first - line.first_tail, base + line.spans[c].second - line.first_tail);
-		}
-		auto const start{State.frozen.empty() && false == State.from.slides ? line.start : State.start};
-		auto whole{chain_of(start, segments)};
-		if (whole.pieces.empty())
-		{
-			out.error = "fit";
-			return out;
-		}
-		// the line ends at the end held, or abreast of the last point it was fitted to, within its last piece carried on
-		auto last_point{points.size()};
-		while (last_point > 0 && State.misfit.size() >= last_point && State.misfit[last_point - 1] != 0)
-			--last_point;
-		auto const target{End.has_value() ? End->position : last_point > 0 ? points[last_point - 1] : start.position};
-		auto const tip{onto(whole, whole.pieces.size() - 1, target)};
-		segments.back().length = std::max(0.0, tip.found ? tip.distance : 0.0);
-		if (false == curves.empty() && curves.back().shape.open && spans.back().second == segments.size())
-			curves.back().arcs.back() = segments.back().length;
-		whole = chain_of(start, segments);
-		auto const &tail{whole.pieces.back()};
-		alignment::design design;
-		design.speed = options.speed;
-		design.norms = options.norms;
-		design.shape = options.shape;
-		design.start = {start.position.x, 0.0, start.position.y};
-		design.start_direction = unit(start.heading);
-		auto const finish{End.has_value() ? End->position : tail.end.position};
-		design.end = {finish.x, 0.0, finish.y};
-		design.end_direction = End.has_value() ? glm::normalize(End->heading) : unit(tail.end.heading);
-		// the vertices: where the straights either side of each curve cross
-		std::vector<curve> told;
-		std::vector<std::size_t> made_of; // the curve of the fit each one is
-		std::vector<std::pair<glm::dvec2, glm::dvec2>> ways;
-		for (std::size_t c = 0; c < curves.size(); ++c)
-		{
-			auto const &made{curves[c]};
-			auto const [first, past]{spans[c]};
-			if (first >= whole.pieces.size() || past == 0 || past > whole.pieces.size())
-				continue;
-			auto const begins{first + (made.lead > 0.0 ? 1 : 0)};
-			if (begins >= past)
-				continue;
-			auto const entry{whole.pieces[begins].start};
-			auto const exit{whole.pieces[past - 1].end};
-			auto const in{unit(entry.heading)};
-			auto const outgoing{unit(exit.heading)};
-			auto const determinant{cross(in, outgoing)};
-			// a curve turning hardly at all is laid as a straight
-			if (std::abs(determinant) < 1e-7 && glm::dot(in, outgoing) > 0.0)
-				continue;
-			auto const along{cross(exit.position - entry.position, outgoing) / determinant};
-			alignment::vertex vertex;
-			vertex.position = entry.position + in * along;
-			vertex.radius = 1.0 / std::abs(made.curvatures.front());
-			vertex.transition_in = made.in;
-			vertex.transition_out = made.shape.open ? 0.0 : made.out;
-			if (made.curvatures.size() > 1)
+			if (auto one{told(whole, c)}; one.has_value())
 			{
-				vertex.compound = true;
-				vertex.share = std::abs(made.curvatures.front()) * made.arcs.front();
-				for (std::size_t i = 1; i < made.curvatures.size(); ++i)
-				{
-					alignment::compound_arc arc;
-					arc.radius = 1.0 / std::abs(made.curvatures[i]);
-					arc.transition = made.between[i - 1];
-					arc.share = std::abs(made.curvatures[i]) * made.arcs[i];
-					vertex.arcs.push_back(arc);
-				}
+				one->one.frozen = c < State.frozen_curves.size();
+				curves.push_back(*one);
 			}
-			curve one;
-			one.vertex = vertex;
-			for (auto const k : made.curvatures)
-				one.radii.push_back(1.0 / std::abs(k));
-			one.open = made.shape.open && past == segments.size();
-			one.inside = begins == 0 && (made.shape.inside || made.shape.held);
-			one.frozen = c < State.frozen_curves.size();
-			one.nearly_straight = one.sharpest() >= kNearlyStraight;
-			told.push_back(one);
-			made_of.push_back(c);
-			ways.emplace_back(in, outgoing);
 		}
-		for (auto const &one : told)
-			design.vertices.push_back(one.vertex);
-		// a line beginning within an arc, at a curved end held or anywhere, goes on with its curve from there; one ending within one goes on
-		// into it
-		if (false == told.empty() && told.front().inside)
-		{
-			auto const &first{curves[made_of.front()]};
-			design.start_curved = true;
-			design.start_radius = std::abs(first.from) > 1e-12 ? 1.0 / std::abs(first.from) : told.front().radii.front();
-			design.start_turn = first.shape.side;
-			design.start_held = first.shape.fixed;
-			if (held.has_value() && std::abs(held->curvature) > 1e-12)
-				design.start_cant = std::max(0.0, held->cant);
-		}
-		else if (held.has_value() && std::abs(held->curvature) > 1e-12)
-		{
-			// a straight right from a curved end: the curvature jumps there, as at the end of a switch
-			design.start_radius = 1.0 / std::abs(held->curvature);
-			design.start_turn = held->curvature > 0.0 ? 1 : -1;
-			design.start_held = held->fixed;
-		}
-		if (false == told.empty() && told.back().open)
-		{
-			design.end_curved = true;
-			design.end_radius = told.back().radii.back();
-			design.end_turn = curves[made_of.back()].shape.side;
-		}
-		// the curves laid with the transitions of the norms may need a little more room than the fit took: the straights at the ends of the
-		// line carried on, not one before a free end held
-		design.end_reserve = End.has_value() ? 0.0 : 1000.0;
-		design.start_reserve = held.has_value() || design.start_curved ? 0.0 : 1000.0;
-		if (false == told.empty() && told.back().open && told.size() == 1 && design.start_curved)
-			design.end_reserve = 1.0;
-		if (design.vertices.size() >= 2)
-		{
-			design.vertices.front().offset = glm::dot(design.vertices.front().position - start.position, unit(start.heading));
-			design.vertices.back().offset = glm::dot(finish - design.vertices.back().position, glm::normalize(design.end_direction));
-		}
-		// the norms: the transitions of the norms where the fit keeps close to them, the cants, the speed of each curve; those of the
-		// curves frozen once
-		for (std::size_t k = 0; k < told.size(); ++k)
-		{
-			auto const c{made_of[k]};
-			// the curve frozen last settled anew while its end slides
-			auto const sliding{State.fit.shape.slide && c + 1 == State.frozen_curves.size()};
-			auto *frozen{c < State.frozen_curves.size() && false == sliding ? &State.frozen_curves[c] : nullptr};
-			settled_curve settled;
-			if (frozen != nullptr && frozen->settled.has_value())
-				settled = *frozen->settled;
-			else
-			{
-				settled = settle(design, k, told[k], ways[k].first, ways[k].second);
-				if (frozen != nullptr)
-					frozen->settled = settled;
-			}
-			auto &vertex{design.vertices[k]};
-			vertex.transition_in = settled.in;
-			vertex.transition_out = settled.out;
-			for (std::size_t i = 0; i < vertex.arcs.size() && i < settled.between.size(); ++i)
-				vertex.arcs[i].transition = settled.between[i];
-			vertex.cant = settled.cant;
-			vertex.speed = settled.speed;
-			auto &one{told[k]};
-			one.vertex = vertex;
-			one.speed = settled.speed > 0.0 ? settled.speed : options.speed;
-			one.restricted = settled.speed > 0.0;
-			one.refused = settled.refused;
-			if (k + 1 == told.size() && design.end_curved)
-				design.end_cant = vertex.compound ? alignment::compound_cants(vertex).back() : vertex.cant;
-			if (k == 0 && design.start_curved && false == held.has_value())
-				design.start_cant = vertex.compound ? alignment::compound_cants(vertex).front() : vertex.cant;
-		}
+		auto const design{settled(State, design_of(whole, curves, options, held, End), curves)};
+		for (auto const &each : curves)
+			out.curves.push_back(each.one);
 		out.design = design;
-		out.curves = told;
 		out.laid = alignment::compute(design);
 		if (false == out.laid.valid)
 		{
@@ -1954,136 +2389,49 @@ struct tracer::impl
 			out.error = out.laid.errors.empty() ? std::string{"fit"} : out.laid.errors.front();
 			return out;
 		}
-		// where each curve lies along the line
-		for (std::size_t k = 0; k < out.curves.size(); ++k)
-		{
-			auto &one{out.curves[k]};
-			one.from = out.laid.length;
-			one.to = 0.0;
-			for (auto const &e : out.laid.elements)
-				if (e.vertex == static_cast<int>(k) && e.kind != alignment::element_kind::straight && e.length > 1e-6)
-				{
-					one.from = std::min(one.from, e.chainage);
-					one.to = std::max(one.to, e.chainage + e.length);
-				}
-		}
 		out.valid = true;
-		// the points measured against the line laid
-		auto const projections{alignment::project(out.laid, points)};
-		double sum{0.0};
-		for (std::size_t i = 0; i < points.size(); ++i)
-		{
-			auto const offset{i < projections.size() ? projections[i].offset : 0.0};
-			out.offsets.push_back(offset);
-			sum += offset * offset;
-			out.worst = std::max(out.worst, std::abs(offset));
-			auto straight{true};
-			if (i < projections.size())
-				for (auto const &one : out.curves)
-					if (projections[i].chainage > one.from && projections[i].chainage < one.to)
-						straight = false;
-			out.on_straight.push_back(straight ? 1 : 0);
-		}
-		out.rms = points.empty() ? 0.0 : std::sqrt(sum / static_cast<double>(points.size()));
+		place_curves(out.curves, out.laid);
+		measure_points(out, points);
 		for (auto const &one : out.curves)
-			if (one.refused)
-			{
-				out.refused = true;
-				char text[160];
-				std::snprintf(text, sizeof(text), "R %.0f m < %.0f m", one.sharpest(), options.radius_least);
-				out.error = text;
-			}
+		{
+			if (false == one.refused)
+				continue;
+			out.refused = true;
+			out.error = std::format("R {:.0f} m < {:.0f} m", one.sharpest(), options.radius_least);
+		}
 		return out;
 	}
 
-	// the transitions, the cant and the speed of the curve K of the design as the norms ask for at the speed it's laid for: the highest at
-	// which its radius and its transitions meet them, the line's where they do
-	settled_curve settle(alignment::design const &Design, std::size_t const K, curve const &One, glm::dvec2 const &In, glm::dvec2 const &Out) const
+	// the last point the line was fitted to, the start of the line where it was to none
+	glm::dvec2 last_fitted(state const &State, glm::dvec2 const &Start) const
 	{
-		auto const &norms{options.norms};
-		settled_curve result;
-		auto vertex{Design.vertices[K]};
-		auto const sharpest{One.sharpest()};
-		auto const starts_curved{K == 0 && Design.start_curved};
-		auto const ends_curved{K + 1 == Design.vertices.size() && Design.end_curved};
-		// the transitions of the norms at the speed the radius allows, where the fit has them about so long
-		auto const allowed{allowed_speed(options.speed, sharpest, norms)};
-		auto const snapped = [&](double const Fitted, double const Norm) { return Fitted <= 0.0 ? 0.0 : std::abs(Fitted - Norm) <= kTransitionSnap ? Norm : std::round(Fitted); };
-		auto const sharpest_cant{alignment::recommend(allowed, sharpest, norms).cant};
-		auto const end_cant = [&](double const Radius) { return sharpest_cant * sharpest / std::max(1.0, Radius); };
-		if (false == starts_curved)
-			vertex.transition_in = snapped(vertex.transition_in, alignment::transition_length(allowed, One.radii.front(), end_cant(One.radii.front()), norms));
-		else
-			vertex.transition_in = vertex.transition_in > 0.0 ? std::ceil(vertex.transition_in / 5.0 - 1e-9) * 5.0 : 0.0;
-		if (false == ends_curved)
-			vertex.transition_out = snapped(vertex.transition_out, alignment::transition_length(allowed, One.radii.back(), end_cant(One.radii.back()), norms));
-		for (auto &arc : vertex.arcs)
-			arc.transition = std::ceil(arc.transition / 5.0 - 1e-9) * 5.0;
-		result.in = vertex.transition_in;
-		result.out = vertex.transition_out;
-		for (auto const &arc : vertex.arcs)
-			result.between.push_back(arc.transition);
-		result.refused = options.radius_least > 0.0 && sharpest < options.radius_least - 1e-6;
-		// the transitions the cant is ramped along: in and out, one of them where the curve begins or ends within its arc
-		auto ramp{std::min(starts_curved ? vertex.transition_out : vertex.transition_in, ends_curved ? vertex.transition_in : vertex.transition_out)};
-		if (starts_curved && ends_curved)
-			ramp = 0.0;
-		else if (ramp <= 0.0)
-			ramp = std::max(starts_curved ? 0.0 : vertex.transition_in, ends_curved ? 0.0 : vertex.transition_out);
-		// the cant a held curve goes on with
-		auto const keeps_cant{starts_curved && held.has_value() && std::abs(held->curvature) > 1e-12 && std::abs(One.radii.front() - 1.0 / std::abs(held->curvature)) <= 0.05 / std::abs(held->curvature)};
-		// a curve the fit begins or ends right off a straight, with no transition: the norms ask for one at any speed, 5 m at the slowest, so
-		// no speed meets them and slowing the curve down would only lay it at the slowest; it gets the one of the norms at the speed tried, the
-		// points telling how far the track is from it. a transition the points show, however short, is kept and the curve slowed down for it
-		auto const none_in{false == starts_curved && vertex.transition_in <= 0.0};
-		auto const none_out{false == ends_curved && vertex.transition_out <= 0.0};
-		auto speed{options.speed};
-		for (;;)
+		auto last{points.size()};
+		while (last > 0 && State.misfit.size() >= last && State.misfit[last - 1] != 0)
+			--last;
+		return last > 0 ? points[last - 1] : Start;
+	}
+
+	// the design by the norms: the transitions of the norms where the fit keeps close to them, the cants, the speed of each curve; those of
+	// the curves frozen once
+	alignment::design settled(state &State, alignment::design Design, std::vector<told_curve> &Told) const
+	{
+		for (std::size_t k = 0; k < Told.size(); ++k)
 		{
-			auto const at{allowed_speed(speed, sharpest, norms)};
-			auto laid{vertex};
-			auto const norm_cant_at{alignment::recommend(at, sharpest, norms).cant};
-			if (keeps_cant)
-				laid.cant = std::max(0.0, held->cant);
-			else if ((starts_curved && ends_curved) || (ramp <= 0.0 && (none_in || none_out)))
-				laid.cant = norm_cant_at; // ramped along the transitions of the norms
-			else
-				laid.cant = ramped_cant(norm_cant_at, ramp, at, norms);
-			if (none_in)
-				laid.transition_in = alignment::transition_length(at, One.radii.front(), laid.cant * sharpest / std::max(1.0, One.radii.front()), norms);
-			if (none_out)
-				laid.transition_out = alignment::transition_length(at, One.radii.back(), laid.cant * sharpest / std::max(1.0, One.radii.back()), norms);
-			laid.speed = speed < options.speed - 1e-6 ? speed : 0.0;
-			auto trial{alone(Design, laid, In, Out, starts_curved, ends_curved)};
-			if (ends_curved)
-				trial.end_cant = laid.cant;
-			if (starts_curved && false == held.has_value())
-				trial.start_cant = laid.cant;
-			auto meets{false};
-			if (starts_curved && ends_curved)
-			{
-				// the line within the arc from end to end: its transitions lie beyond it, the radius and the cant tell
-				auto const recommended{alignment::recommend(speed, sharpest, norms)};
-				meets = sharpest >= recommended.radius_min - 1e-6 && alignment::unbalanced_acceleration(speed, sharpest, laid.cant, norms) <= norms.unbalanced + 1e-6 && laid.cant <= norms.cant_max + 1e-6;
-			}
-			else
-			{
-				auto const computed{alignment::compute(trial)};
-				meets = computed.valid && false == computed.curves.empty() && alignment::meets_norms(computed.curves.front(), trial);
-			}
-			if (meets || speed <= options.speed_least + 1e-6)
-			{
-				result.in = laid.transition_in;
-				result.out = laid.transition_out;
-				result.cant = laid.cant;
-				result.speed = laid.speed;
-				break;
-			}
-			// the next speed down, a whole step
-			auto const step{std::max(1.0, options.speed_step)};
-			speed = std::max(options.speed_least, std::min(std::ceil(speed / step - 1e-9) * step - step, speed - 1e-6));
+			auto const c{Told[k].made_of};
+			// the curve frozen last settled anew while its end slides
+			auto const sliding{State.fit.shape.slide && c + 1 == State.frozen_curves.size()};
+			auto *kept{c < State.frozen_curves.size() && false == sliding ? &State.frozen_curves[c].settled : nullptr};
+			auto const settled{kept != nullptr && kept->has_value() ? **kept : curve_settling{Design, k, Told[k], options, held}.settled()};
+			if (kept != nullptr)
+				*kept = settled;
+			auto &vertex{Design.vertices[k]};
+			lay_by(settled, options.speed, vertex, Told[k].one);
+			if (k + 1 == Told.size() && Design.end_curved)
+				Design.end_cant = vertex.compound ? alignment::compound_cants(vertex).back() : vertex.cant;
+			if (k == 0 && Design.start_curved && false == held.has_value())
+				Design.start_cant = vertex.compound ? alignment::compound_cants(vertex).front() : vertex.cant;
 		}
-		return result;
+		return Design;
 	}
 
 	// the line ending at the end held
@@ -2135,32 +2483,17 @@ struct tracer::impl
 	}
 };
 
-tracer::tracer() : m_impl{new impl{settings{}, std::nullopt}}
+void tracer::impl_release::operator()(impl *Impl) const noexcept
+{
+	std::default_delete<impl>{}(Impl);
+}
+
+tracer::tracer() : tracer{settings{}}
 {
 }
 
-tracer::tracer(settings const &Settings, std::optional<hold> const &Start) : m_impl{new impl{Settings, Start}}
+tracer::tracer(settings const &Settings, std::optional<hold> const &Start) : m_impl{std::make_unique<impl>(Settings, Start).release()}
 {
-}
-
-tracer::tracer(tracer const &Other) : m_impl{new impl{*Other.m_impl}}
-{
-}
-
-tracer &tracer::operator=(tracer const &Other)
-{
-	if (this != &Other)
-	{
-		auto *copy{new impl{*Other.m_impl}};
-		delete m_impl;
-		m_impl = copy;
-	}
-	return *this;
-}
-
-tracer::~tracer()
-{
-	delete m_impl;
 }
 
 void tracer::add(glm::dvec2 const &Point, double const Sigma)
@@ -2244,8 +2577,7 @@ spacing spacing_to(std::vector<glm::dvec2> const &Points, std::vector<double> co
 			if (length < 1e-9)
 				continue;
 			auto const t{along / length};
-			auto const s{glm::dot(Points[i] - Neighbour[k], t)};
-			if (s < -1e-6 || s > length + 1e-6)
+			if (auto const s{glm::dot(Points[i] - Neighbour[k], t)}; s < -1e-6 || s > length + 1e-6)
 				continue;
 			auto const across{cross(t, Points[i] - Neighbour[k])};
 			if (std::abs(across) < best)
