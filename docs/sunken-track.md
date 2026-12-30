@@ -146,7 +146,7 @@ grooves and over the panels.
 | A road of an older scenery (`track road`, triangles) | Not cut, on purpose | Stays as it is. The author splits the track there and sets the piece to `0`, or lays the road anew in the editor |
 | Paving along the rails: a street, a yard, a depot, a loading place | Nothing; made of models or triangles laid to the rails by hand | `sunken 1` with a texture of setts, concrete or asphalt: a paved track with grooves, with no model at all |
 | Any other model lying over the rails: planks, a floor, a deck | Not cut | Not cut by itself. If it is needed, a mark the author puts on that one model (Q15) |
-| Another track, a switch | The rails are cut at each other | Left out at first, as the switches (Q6): the two beds would lie in one place |
+| Another track | The rails are cut at each other | Left out at first: the two beds would lie in one place |
 
 **Paving along the rails** is the largest gain here, as it comes with the grooves for nothing. Its limits: the pattern of the texture runs along
 the track, and the edge has to be fitted to the paving beside it.
@@ -195,7 +195,7 @@ ballast stays the author's choice.
   has to reach about the tops of the sleepers (Q4).
 - **Sleepers.** They show only where they are models (`sleepermodel`, `sleepers3d`). On a track with sleepers painted on the texture the
   picture just comes up with the ground, and a plain soil texture shows no sleepers at all (Q3).
-- **Switches** have moving blades which need room, so they are left out at first, as are turntables.
+- **Switches** have moving blades which need room (section 8). Turntables are left out.
 - **Unevenness, cant, buckling.** The bed is drawn by the same code, so it should follow them; to be checked.
 - **Lying snow.** How it looks on a raised bed has to be checked.
 - **Roads over the rails.** See section 4. The ground has to be made after the roads and the panels are known, or again once they are.
@@ -205,8 +205,12 @@ ballast stays the author's choice.
 
 - A scenery without `sunken` is drawn as before, so there is no switch in `eu07.ini`.
 - A release without this feature logs `Bad track: unknown property` and draws the ordinary ballast.
-- In the binary form of the sceneries the attribute goes at the end of the list of the attributes of a track. A build without it
-  can't read a track record which uses it. What that does to the rest of the file has to be checked before this goes in.
+- **The binary form of the sceneries** (`docs/world-format-eu07.md`) needs care, as it is typed. An attribute the build doesn't know is left out of the record of
+  the track as it is written, and kept only as a comment. A record with a keyword the reader doesn't know is refused, **and the whole
+  package with it**. So `sunken` isn't added to the 33 keywords of the attributes. It comes in as optional fields of a new layout of the track
+  record, `Since(2)`, all four values at once so the layout is raised only once. A track without them is written in the old layout,
+  byte for byte as before, and older builds read it. A package with a sunk track is refused by an older build as newer than it reads, with
+  the reason in the log.
 - The finer mesh costs vertices. With cells of 0.4 m by 0.25 m and the low ballast above, it is about 110 vertices for a metre of track, or
   11 thousand for 100 m; up to about 170 for a metre with the grooves. This is a calculation, not a measurement. The pieces a train
   uncovers cost draw calls on top, which has to be measured. Only sunk tracks pay it. If a large station shows a
@@ -225,8 +229,7 @@ Each has the answer proposed now.
   *Proposed: yes, as a second step.*
 - **Q5. Ready shapes.** A fixed list in the editor, or cross-sections in files, as the rail profiles are
   (`models/tory/railprofile_*.txt`)? Files let authors add shapes of their own, but they are a new format to keep. *Proposed: the list first.*
-- **Q6. Switches.** Is a sunk switch needed soon? In sidings the track beside a switch is often as neglected as the rest.
-  *Proposed: not in the first version.*
+- **Q6. Switches.** Is one depth for a whole switch enough, with the ballast as today at the blades (section 8)? *Proposed: yes.*
 - **Q7. The edge.** Is an uneven but sharp edge with the ground enough, or does it have to fade? *Proposed: judge it on screenshots of A.*
 - **Q8. Variations.** Are separate values for the middle and the sides, and the patches, worth having, or is one depth enough? It has to be
   settled before the first version, as it decides how the attribute is written. *Proposed: all four values in the format, the last three
@@ -245,14 +248,62 @@ Each has the answer proposed now.
 - **Q15. Other models.** Is cutting a model along the rails, on a mark put by the author, needed at all? *Proposed: not now; first see what
   the paving leaves undone.*
 
-## 8. Steps
+- **Q16. Yards made of triangles.** Should the editor help to change them into a paved track: take the texture from the triangles under the
+  cursor, and cut out the part the track covers? *Proposed: yes, with the paving. Until then they stay as they are.*
+
+## 8. The first version
+
+As little as makes a neglected siding look right, **switches included**, as a siding always has one:
+
+![A sunk switch from above, and the panel of the editor](sunken-track-mvp.svg)
+
+**In it**
+
+- One depth for a track, `sunken <between>`, drawn up to `0.75`: the ground stays at least 55 mm under the top of the rail. The flanges have room, so
+  no grooves are needed, and the ground can't come out through a road or panels lying at the heads of the rails, nor through
+  the triangles of a yard laid there. A higher value is read and kept, and drawn as `0.75`.
+- Plain tracks and switches. A switch has a value of its own and doesn't take it from the tracks joined to it, so a sunk siding doesn't sink a
+  switch of the main line.
+- In a switch the ballast stays as it is today, no higher than the feet of the rails, from 0.5 m before the tips of the blades to their heel,
+  for the blades and their rods to move. From there the ground comes up to the value set within 1 m. This is also what is seen on real ones: whoever still throws
+  a switch keeps its blades clear.
+- The uneven surface, and the ramps of #1213 at the joints.
+- The binary form, with all four values in the record from the start.
+
+**In the editor**
+
+- A slider "Sunk into the ground" and the list "Ready shapes" in "Shape of the trackbed", for one track or for many at once, switches among
+  them. The list has only what this version draws: full, low, fouled, the sleepers show, the sleepers covered, the heads stick out.
+- Undo, copying of the properties, the track presets and the splitting of a track take the value along.
+- Saved both as text and in the binary form. The package tool shows the value among the fields of the track.
+
+**Not in it:** separate values for the sides, patches, grooves, paving, covered tracks, the ground beside the track. Their values are in the
+format already, or need nothing new in it.
+
+**Done when**
+
+| Check | How |
+| --- | --- |
+| It looks right | Screenshots of a siding with a switch at 0, 0.25, 0.5 and 0.75, Vulkan and OpenGL, summer and snow |
+| The blades have room | The switch thrown both ways: no ground over the blades, by a unit test and on a screenshot |
+| Nothing old changes | The track records of the sceneries in the SVN come out byte for byte the same; the mesh of a track without `sunken` too |
+| It isn't lost | Text to the binary form and back, the editor's save and load, undo, a split: the value stays |
+| An older build says why | A package with a sunk track opened in the build before: refused as newer, not as broken |
+| It is cheap enough | Frame times on a ride through a station with all of its sidings sunk, before and after |
+
+**The riskiest part is the switch.** Its ballast is made of two strips, one along each path, which overlap and are kept from flickering by
+lowering one edge by 25 mm. A finer, uneven mesh has to keep them apart in another way. It is worth a trial before anything else, and if it doesn't
+work out, the first version goes without the unevenness in switches.
+
+**The order for the data:** first a release which reads `sunken`, then the sceneries which use it.
+
+## 9. Steps
 
 1. This document agreed on.
-2. The attribute with all of its values, the shape up to the heads and the unit tests. Check: screenshots of the rows of the two tables
-   in section 4 up to `0.75`, with both renderers; frame times on a station with all the tracks sunk.
-3. The sliders and the ready shapes in the editor. Check: a scenery saved without them is unchanged byte for byte.
+2. The first version (section 8).
+3. The sides and the patches.
 4. The grooves, the paving with them, and the ground kept under the roads with `crossing`. Check: screenshots with a vehicle standing on
    the track, its flanges in the groove; the check for holes of the crossings (`crossingholes`) passes with a sunk track under the road.
 5. Covered tracks and their uncovering. Check: a train goes over a part of a track, the simulation is saved and loaded, and the same part
-   is uncovered; frame times as in step 2.
+   is uncovered; frame times as in section 8.
 6. The ground beside the track (Q4) and the edge (Q7), if the answers call for them.
