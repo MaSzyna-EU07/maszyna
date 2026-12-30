@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <iterator>
 #include <numbers>
 #include <fstream>
+#include <span>
 #include <sstream>
 #include <string_view>
 
@@ -1413,7 +1414,7 @@ public:
     double b() const { return m_b; }
     double bottom() const { return m_s; }
     double height() const { return m_height; }
-    std::vector<tensioner_weight const *> const &weights() const { return m_stack; }
+    std::span<tensioner_weight const *const> weights() const { return m_stack; }
 
 private:
     // lever Name with its holes Names: of the messenger wire, of the contact wires and of the axis
@@ -1508,7 +1509,7 @@ public:
             m_card.result.warnings.emplace_back( "the pulleys overlap: the network pulled the moving one to the structure" );
         }
     }
-    void place_series_pulleys() {
+    void place_series_pulleys() const {
         auto const travel { moving_travel() };
         // the rope passes: small moving d, small fixed 2d, large moving 3d, large fixed 4d
         m_card.result.turn_moving_a = travel / m_smallradius;
@@ -1532,7 +1533,7 @@ public:
     // by d the rope passes in order: moving A d, fixed A 2d, moving B 3d, fixed B 4d (so much go the weights); all
     // the sheaves turn the same way: with the pulley going away from the support the rope goes back towards its attachment,
     // which in the plane X-Z is a rotation about +Y (Z towards X)
-    void place_parallel_pulleys() {
+    void place_parallel_pulleys() const {
         auto const travel { moving_travel() };
         auto const turn = [ & ]( double const Times ) { return Times * travel / m_radius; };
         auto const twin { m_pulley->grooves >= 2 && false == m_pulley->sheave.empty() };
@@ -1547,14 +1548,14 @@ public:
             spun( "sheave_moving", m_pulley->sheave, m_movingaxle, m_card.result.turn_moving_b );
         }
     }
-    void place_safety() {
+    void place_safety() const {
         if( m_card.series && false == m_card.device.series.arm_fixed.empty() ) { place_series_safety(); }
         if( false == m_card.series && false == m_card.device.safety.arm_fixed.empty() ) { place_parallel_safety(); }
     }
     // half of the distance of the grooves A and B of a sheave
     double groove() const { return m_pulley->grooves >= 2 ? 0.25 * m_pulley->width : 0.0; }
     // rope: its end at the fixed pulley (at the bottom), strands between the grooves A and B, the free end from the fixed pulley down
-    void lay_rope() {
+    void lay_rope() const {
         if( m_card.series ) {
             // attachment on the fixed holder, obliquely under the small moving one, around it upwards, over the top to the small fixed one, around it downwards,
             // at the bottom to the large moving one, around it upwards, over the top to the large fixed one and down from its left side
@@ -1588,7 +1589,7 @@ public:
 
 private:
     // pulley or sheave turned about its axis by Angle
-    void spun( std::string const &Role, std::string const &Part, vec const &Axle, double const Angle ) {
+    void spun( std::string const &Role, std::string const &Part, vec const &Axle, double const Angle ) const {
         auto placement { placed( Role, Part, Axle ) };
         auto const c { std::cos( Angle ) };
         auto const s { std::sin( Angle ) };
@@ -1605,7 +1606,7 @@ private:
     // arms 4600 down from the axes of the pulleys, turned - up
     double safety_side() const { return m_card.input.safety_up ? 1.0 : -1.0; }
     // safety device of pulleys in series: arms from the axes of the small pulleys inclined so that their ends are the length of the bar apart
-    void place_series_safety() {
+    void place_series_safety() const {
         if( auto const offset { 0.5 * ( ( m_movingaxle.x - m_fixedsmall.x ) - m_card.device.series.bar_length ) }; std::abs( offset ) < m_card.device.series.arm ) {
             auto const drop { std::sqrt( m_card.device.series.arm * m_card.device.series.arm - offset * offset ) };
             for( auto const side : { -1.0, 1.0 } ) {
@@ -1623,7 +1624,7 @@ private:
         else { m_card.result.warnings.emplace_back( "the pulleys are further apart than the safety arms reach" ); }
     }
     // safety device: arms from the axes of both pulleys to a common lower screw, a pair on both sides of the pulleys
-    void place_parallel_safety() {
+    void place_parallel_safety() const {
         if( auto const half { 0.5 * ( m_movingaxle.x - m_fixedaxle.x ) }; half < m_card.device.safety.arm ) {
             auto const drop { std::sqrt( m_card.device.safety.arm * m_card.device.safety.arm - half * half ) };
             for( auto const side : { -1.0, 1.0 } ) {
@@ -1636,7 +1637,7 @@ private:
         }
         else { m_card.result.warnings.emplace_back( "the pulleys are further apart than the safety arms reach" ); }
     }
-    void rope_arc( vec const &Center, double const Y, double const Radius, double const From, double const To ) {
+    void rope_arc( vec const &Center, double const Y, double const Radius, double const From, double const To ) const {
         // angle in the plane X-Z from +X towards +Z; points at most every 5 degrees (a smooth tube of the rope), without the first one
         auto const steps { std::max( 1, static_cast<int>( std::ceil( std::abs( To - From ) / ( kPi / 36.0 ) - 1e-9 ) ) ) };
         for( int k = 1; k <= steps; ++k ) {
@@ -1691,7 +1692,7 @@ public:
         if( m_card.input.messenger_only ) { tilt_lever(); }
         m_card.result.lever_tilt = std::atan2( -m_pull.z, m_pull.x );
     }
-    void place_holder() {
+    void place_holder() const {
         auto const from { m_card.result.parts.size() };
         place_chain( m_card.device.chains.holder, "holder", m_pulleys.moving_axle(), m_pull, m_card.result );
         // pulleys in series: the holder 4440-5 back to front relative to the holder of the fixed pulley (Jan, 2026-10-25) - a rotation by 180
@@ -1705,7 +1706,7 @@ public:
     // model of a lever (Jan): zero in the hole of the axis II, the holes on the wires moved in -X of the model, i.e. towards the wires;
     // so -X of the model goes towards the wires (rotation by 180 degrees about the vertical), a reversed one additionally turned by 180 about Y;
     // tilted together with the axes across/upward
-    void place_levers() {
+    void place_levers() const {
         if( false == m_card.only ) {
             auto placement { placed( "lever", m_lever.lever->name, holepoint( { 0.0, 0.0 } ) ) };
             // reversed (the hole of the messenger wire lower than the hole of the contact wires): a rotation by 180 degrees about the axis of the holder, not about the vertical - -X of the model
@@ -1859,7 +1860,7 @@ private:
         }
     }
     // beginnings of the contact wires beyond the equalizer (of a single contact wire - the end of the chain)
-    std::vector<vec> equalized_contacts( vec end, vec const &way ) {
+    std::vector<vec> equalized_contacts( vec end, vec const &way ) const {
         if( m_card.input.contacts < 2 || m_card.device.fittings.equalizer.name.empty() ) { return { end }; }
         std::vector<vec> ends;
         m_card.result.parts.push_back( placed_along( "equalizer", m_card.device.fittings.equalizer.name, end, way ) );
@@ -1960,7 +1961,7 @@ private:
         m_ringz = m_card.device.guide.ring_at < 0.0 ? z : m_balance.bottom() + std::min( m_card.device.guide.ring_at, z - m_balance.bottom() );
     }
     // guide only on holders of the support (without them there is nothing to screw it to) - without the ring then too
-    void place_guide() {
+    void place_guide() const {
         m_card.result.parts.push_back( turned( "ring", m_card.device.guide.ring, vec { m_columnx, m_columny, m_ringz } ) );
         auto const guide { vec { m_columnx, m_columny, m_card.device.guide.bottom } + m_toward * ( m_card.device.guide.ring.empty() ? 0.0 : m_card.device.guide.ring_arm ) };
         m_card.result.parts.push_back( turned( "guide", m_card.device.guide.part, guide ) );
@@ -1985,7 +1986,7 @@ private:
             point[ 0 ] = p.x; point[ 1 ] = p.y; point[ 2 ] = p.z;
         }
     }
-    void place_old_guide() {
+    void place_old_guide() const {
         // fixed rings at the given heights, the stack goes through them
         auto const lowest { *std::ranges::min_element( m_card.device.old_guide.rings ) };
         int ringindex { 0 };
@@ -2039,7 +2040,7 @@ private:
         set_rotation( placement, m_toward * -1.0, vec { -m_toward.y, m_toward.x, 0.0 } * -1.0, vec { 0.0, 0.0, 1.0 } );
         return placement;
     }
-    void place_frames() {
+    void place_frames() const {
         for( auto const z : { m_card.result.guide_mount[ 2 ], m_card.result.guide_end[ 2 ] } ) {
             auto placement { placed_along( z == m_card.result.guide_mount[ 2 ] ? "frame_low" : "frame_high", m_card.device.frame.part, vec { m_card.brackets->hole_out, 0.0, z }, kOutward ) };
             // the lower frame turned by 180 degrees about its long axis (Jan, 2026-10-25), as the lower holder
@@ -2049,7 +2050,7 @@ private:
             m_card.result.parts.push_back( placement );
         }
     }
-    void place_guide_brackets( vec const &at ) {
+    void place_guide_brackets( vec const &at ) const {
         // the lower one reversed by 180 degrees (card 33-0455): its hole over the zero
         auto const y { m_onframe ? 0.0 : at.y };
         vec const low { 0.0, y, m_card.result.guide_mount[ 2 ] - m_card.brackets->hole_drop };
@@ -2060,7 +2061,7 @@ private:
         m_card.back( "bracket_guide_high.back", m_card.brackets->top_back, high, false );
     }
     // rods of the old guide around the axis of the stack in the axes of the ring (x' = -toward, as turned()), the bracket of the ring with its hole at the point mount
-    void place_old_rods( vec const &centre, std::string const &tag ) {
+    void place_old_rods( vec const &centre, std::string const &tag ) const {
         vec const lx { m_toward * -1.0 };
         vec const ly { vec { -m_toward.y, m_toward.x, 0.0 } * -1.0 };
         for( int k = 0; k < m_card.device.old_guide.rods; ++k ) {

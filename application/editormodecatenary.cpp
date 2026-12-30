@@ -12052,10 +12052,10 @@ bool catenary_editor::catenary_anchor_contact_device(catenary::anchor &Data, cat
 	// both as the whole one they come from, each with a guide and brackets of its own (Jan 2026-12-22); the halves of a split one
 	// (0482-m / -c) are for one pole
 	auto card{messenger->device.substr(0, messenger->device.find('-'))};
-	if (devices == nullptr || devices->device(card + "-m") == nullptr || devices->device(card)->split)
+	if (devices == nullptr || devices->device(card + "-m") == nullptr || devices->device(card)->split.joined)
 		card = "0461";
 	Data.device = fixed ? "0404" : card + "-c";
-	if (device == nullptr || device->only != "messenger")
+	if (device == nullptr || device->split.only != "messenger")
 	{
 		auto changedmessenger{*messenger};
 		changedmessenger.device = fixed ? "0405" : card + "-m";
@@ -13263,12 +13263,12 @@ void catenary_editor::catenary_anchor_messenger_whole(catenary::chain const &Cha
 		return;
 	auto const *devices{catenary_scene_tensioners()};
 	auto const *device{devices != nullptr ? devices->device(messenger->device) : nullptr};
-	if (device == nullptr || device->only != "messenger")
+	if (device == nullptr || device->split.only != "messenger")
 		return;
 	auto whole{*messenger};
 	auto const card{messenger->device.substr(0, messenger->device.find('-'))};
 	auto const *back{devices->device(card)};
-	auto const known{back != nullptr && false == back->split};
+	auto const known{back != nullptr && false == back->split.joined};
 	whole.device = known ? card : "0461";
 	if (device->fixed)
 		whole.device = "0403";
