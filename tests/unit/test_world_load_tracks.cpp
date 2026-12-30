@@ -32,7 +32,7 @@ std::string const point_model{"model Przytorowe/ETCS_balisa none offset 0 -0.17 
 std::string valuesOf(Record const &record) {
 	world_source_binary::FieldWriter fields;
 	world_source_record::Write(fields, record);
-	auto const bytes{fields.Bytes()};
+	auto const &bytes{fields.Bytes()};
 	world_source_binary::FieldReader reader{bytes};
 	static_cast<void>(reader.U32());
 	static_cast<void>(reader.U32());
@@ -108,7 +108,7 @@ void sameLine(powerline::LineDefinition const &read, powerline::LineDefinition c
 } // namespace
 
 TEST_CASE("a track read from its record is the track the game reads of its statement, with every attribute") {
-	std::vector<std::string> const statements{
+	std::vector const statements{
 	    "node -1 0 Track_1 track normal 100 1.435 0.25 20 25 0 flat vis Rail_Screw.dds 4 TpB-New.dds 0.2 0.5 1.1 " + path + " endtrack",
 	    "node 1500.5 0.1 t2 track normal 100.3 1.435 0.15 20 25 0 Mountains unvis " + curve + " velocity 80.5 endtrack",
 	    "node -1 0 sw1 track switch 0 1.435 0.25 15 2 0 flat vis rail 4 ballast 0.2 0.5 1.1 " + path + ' ' + curve +

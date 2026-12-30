@@ -492,7 +492,7 @@ TEST_CASE("a sweep is read by the loader's own reading, which its check shares")
 
 TEST_CASE("a point of the train protection becomes a record with every property in its order") {
 	using world_source_tracks::TrackPointType;
-	std::vector<std::string> const statements{
+	std::vector const statements{
 	    "node -1 0 etcs_40 trackpoint -74361.2 0.38 -1799.15 track tor_kz229 facing against system etcs kind signal signal kz_r data release 20 data overlap 100 " +
 	        point_model + " endtrackpoint",
 	    "node -1 0 etcs_44 trackpoint -75968.93801652893 0.38 -1604.293223140496 track 2tor_kz053 facing along system etcs kind signal signal 2807 data condition "

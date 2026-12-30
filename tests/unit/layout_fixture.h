@@ -32,7 +32,8 @@ inline layout::vertex curve(glm::dvec2 const &Point, double const Radius) {
 	result.point = Point;
 	result.radius = Radius;
 	result.cant = preferred.cant;
-	result.transition_in = result.transition_out = preferred.transition;
+	result.transition_in = preferred.transition;
+	result.transition_out = preferred.transition;
 	return result;
 }
 

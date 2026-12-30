@@ -16,6 +16,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <vector>
 
@@ -33,7 +34,7 @@ std::string track(std::string const &name, glm::dvec3 const &from, glm::dvec3 co
 }
 
 // a scenery of the binary format alone: its one map in a package, its scenario stored
-void makeScenery(test::scratch_folder const &folder, std::string const &name, std::string const &marks, std::string const &map, std::string const &scenario, std::map<std::string, budget_category::Category, std::less<>> const &categories = {}, std::string const &model = {}) {
+void makeScenery(test::scratch_folder const &folder, std::string const &name, std::string const &marks, std::string const &map, std::string const &scenario, std::map<std::string, budget_category::Category, std::less<>> const &categories = {}, std::string_view const model = {}) {
 	world_source_checks::Register();
 	world_source_record::MakeRecords(true);
 	world_source::package package;
@@ -41,7 +42,7 @@ void makeScenery(test::scratch_folder const &folder, std::string const &name, st
 	package.stands_for = std::format("include {}/map.scm end", name);
 	package.files = {package.file};
 	package.stamps.emplace_back();
-	package.runs.push_back({0, "rotate 0 0 0\n" + map, false, package.file});
+	package.runs.emplace_back(0, "rotate 0 0 0\n" + map, false, package.file);
 	package.categories = categories;
 	package.model = model;
 	package.binary = true;
@@ -64,11 +65,11 @@ Scenery read(test::scratch_folder const &folder, std::string const &name) {
 	return scenery;
 }
 
-std::map<std::string, std::string> filesOf(test::scratch_folder const &folder, std::string const &part) {
-	std::map<std::string, std::string> files;
+std::map<std::string, std::string, std::less<>> filesOf(test::scratch_folder const &folder, std::string_view const part) {
+	std::map<std::string, std::string, std::less<>> files;
 	for (auto const &entry : std::filesystem::recursive_directory_iterator{folder.root()}) {
 		if (std::string bytes; entry.is_regular_file() && entry.path().generic_string().find(part) != std::string::npos && world_source::ReadBytes(entry.path().generic_string(), bytes))
-			files.emplace(entry.path().generic_string(), std::move(bytes));
+			files.try_emplace(entry.path().generic_string(), std::move(bytes));
 	}
 	return files;
 }
@@ -94,7 +95,7 @@ Joined make(test::scratch_folder const &folder, Scenery const &base, Scenery con
 	return joined;
 }
 
-bool holds(std::string const &text, std::string const &part) { return text.find(part) != std::string::npos; }
+bool holds(std::string_view const text, std::string_view const part) { return text.find(part) != std::string_view::npos; }
 
 bool lineEndsAt(Scenery const &scenery, glm::dvec3 const &place) {
 	return std::ranges::any_of(scenery.Lines(), [&place](scenery_merge::TrackLine const &line) { return glm::distance(line.points.front(), place) < 0.01 || glm::distance(line.points.back(), place) < 0.01; });
@@ -108,8 +109,10 @@ TEST_CASE("two sceneries on one grid are joined by the places of their zeros, th
 	test::scratch_folder const folder{"merge_grid"};
 	folder.write("sem.inc", "origin (p2) (p3) (p4)\nrotate 0 (p5) 0\nnode 1000 0 (p1)_sem model 0 0 0 0 pkp/sem.t3d none endmodel\nendorigin\nrotate 0 0 0\nevent (p1)_s1 lights 0 (p1)_sem 1 endevent\n");
 	auto const map{[](std::string const &own) {
-		return track("t1", {0, 1, 0}, {0, 1, 100}, "event1 wjazd event2 lineinfo:PL-1#Sem isolated odc") + "include sem.inc sem_a 3 1 50 180 end\n" + "event wjazd multiple 0 none sem_a_s1 odc:busy endevent\nevent odc:busy updatevalues 0 kom * 1 * endevent\n" + "event lineinfo:PL-1#Sem updatevalues 0 kom * 1 * endevent\n" + std::format("event lineinfo:PL-1#{} updatevalues 0 kom * 1 * endevent\n", own) + "node -1 0 kom memcell 1 2 3 x 0 0 none endmemcell\n"
-		    + std::format("node 500 0 {} model 20 0 30 0 dom.t3d none endmodel\n", own);
+		return std::format("{0}include sem.inc sem_a 3 1 50 180 end\nevent wjazd multiple 0 none sem_a_s1 odc:busy endevent\nevent odc:busy updatevalues 0 kom * 1 * endevent\n"
+		                   "event lineinfo:PL-1#Sem updatevalues 0 kom * 1 * endevent\nevent lineinfo:PL-1#{1} updatevalues 0 kom * 1 * endevent\n"
+		                   "node -1 0 kom memcell 1 2 3 x 0 0 none endmemcell\nnode 500 0 {1} model 20 0 30 0 dom.t3d none endmodel\n",
+		                   track("t1", {0, 1, 0}, {0, 1, 100}, "event1 wjazd event2 lineinfo:PL-1#Sem isolated odc"), own);
 	}};
 	makeScenery(folder, "a", "//$g PUWG1992 500 500\n//$n Pierwsza\n", map("dom_a"), std::string{"time 10:00 0 0 endtime\n"} + scenarioTail);
 	makeScenery(folder, "b", "//$g PUWG1992 490 520\n//$n Druga\n", map("dom_b"), std::string{"time 20:00 0 0 endtime\nevent wlasny updatevalues 0 kom * 2 * endevent\n"} + scenarioTail);
@@ -195,9 +198,9 @@ TEST_CASE("the tracks both sceneries have stay in one of them, and what is on it
 	std::string second;
 	// the first one runs from 0 to 1000 m, the second from 800 to 2000 m, 1 m to the side; each with a building by every track
 	for (int part = 0; part < 10; ++part)
-		first += track(std::format("a{}", part), {0, 0, part * 100}, {0, 0, part * 100 + 100}) + std::format("node 500 0 da{} model 20 0 {} 0 dom.t3d none endmodel\n", part, part * 100 + 50);
+		first += std::format("{0}node 500 0 da{1} model 20 0 {2} 0 dom.t3d none endmodel\n", track(std::format("a{}", part), {0, 0, part * 100}, {0, 0, part * 100 + 100}), part, part * 100 + 50);
 	for (int part = 8; part < 20; ++part)
-		second += track(std::format("b{}", part), {1, 0, part * 100}, {1, 0, part * 100 + 100}, part == 8 ? "event1 zgubione" : "") + std::format("node 500 0 db{} model 21 0 {} 0 dom.t3d none endmodel\n", part, part * 100 + 50);
+		second += std::format("{0}node 500 0 db{1} model 21 0 {2} 0 dom.t3d none endmodel\n", track(std::format("b{}", part), {1, 0, part * 100}, {1, 0, part * 100 + 100}, part == 8 ? "event1 zgubione" : ""), part, part * 100 + 50);
 	// a signal of the first by its last track, whose distant signal stands on the land of the second
 	folder.write("sem.inc", "node 1000 0 (p1) model (p2) 0 (p3) 0 sem.t3d none endmodel\nevent (p1)_s1 multiple 0 none (p4)_os1 endevent\n");
 	folder.write("tarcza.inc", "node 1000 0 (p1) model (p2) 0 (p3) 0 to.t3d none endmodel\nevent (p1)_os1 lights 0 (p1) 1 endevent\n");
@@ -226,8 +229,8 @@ TEST_CASE("the tracks both sceneries have stay in one of them, and what is on it
 
 	SUBCASE("with the land not divided everything of both stays") {
 		std::filesystem::remove_all(folder.root() / "source/joined");
-		for (auto const &entry : filesOf(folder, "joined"))
-			std::filesystem::remove(entry.first);
+		for (auto const &[file, bytes] : filesOf(folder, "joined"))
+			std::filesystem::remove(file);
 		Options options;
 		options.divide = false;
 		auto const whole{make(folder, base, added, options, report)};

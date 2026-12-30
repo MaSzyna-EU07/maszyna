@@ -240,7 +240,8 @@ TEST_CASE("layout turnout kinds: double switches, slips, crossings and symmetric
 	layout::vertex corner;
 	corner.point = {700.0, 0.0};
 	corner.radius = 1200.0;
-	corner.transition_in = corner.transition_out = 70.0;
+	corner.transition_in = 70.0;
+	corner.transition_out = 70.0;
 	curved.vertices = {corner};
 	curved.category = line_class();
 	curved.category.track = norms::track_kind::side;
