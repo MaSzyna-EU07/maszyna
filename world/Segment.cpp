@@ -402,6 +402,13 @@ TSegment::find_nearest_point( glm::dvec3 const &Point ) const {
     }
 }
 
+double
+TSegment::DistanceToNearestPoint( glm::dvec3 const &Point, double const Direction ) const {
+
+    auto const nearest { find_nearest_point( Point ) };
+    return ( Direction > 0 ? nearest : 1.0 - nearest ) * fLength;
+}
+
 const double fDirectionOffset = 0.1; // length of the vector for finding the direction
 
 glm::dvec3 TSegment::GetDirection(double const fDistance) const

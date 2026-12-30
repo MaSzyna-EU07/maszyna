@@ -121,17 +121,6 @@ bool TController::TableSwitchThrownUnder( TTrack const *Track ) const
     return true;
 }
 
-// finds point of specified track nearest to specified event. returns: distance to that point from the specified end of the track
-// GE#665: move this to file with all generic routines, too easy to forget it's here and it may come useful
-double
-ProjectEventOnTrack( basic_event const *Event, TTrack const *Track, double const Direction ) {
-
-    auto const segment = Track->CurrentSegment();
-    auto const nearestpoint = segment->find_nearest_point( Event->input_location() );
-    return Direction > 0 ? nearestpoint * segment->GetLength() : // measure from point1
-	                       (1.0 - nearestpoint) * segment->GetLength(); // measure from point2
-};
-
 double GetDistanceToEvent(TTrack const *track, basic_event const *event, double scan_dir, double start_dist, int iter, bool back);
 
 namespace
@@ -461,7 +450,7 @@ void TController::traceRouteEvent( RouteTraceState &state, basic_event *routeEve
     // for the events beside the track goes in steps of about a metre, and misplaces the ones on lanes shorter than a few metres
     auto const eventdistance{
         typeid( *routeEvent ) == typeid( road_order ) ?
-            state.currentDistance + ProjectEventOnTrack( routeEvent, state.track, state.lastDirection ) :
+            state.currentDistance + state.track->CurrentSegment()->DistanceToNearestPoint( routeEvent->input_location(), state.lastDirection ) :
             GetDistanceToEvent( state.track, routeEvent, state.lastDirection, state.currentDistance ) };
     auto const isstop { newspeedpoint.Set(routeEvent, eventdistance, fLength, OrderCurrentGet(), occupied->Vel < EU07_AI_NOMOVEMENT) };
     auto const isexempt { exempt_from_order( newspeedpoint ) };
