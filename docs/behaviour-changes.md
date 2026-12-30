@@ -12,6 +12,10 @@ existing data.
 
 ## Logs and files
 
+- **The export of the scenery from the editor tells of a file it can't write** (#1578). With a full disk or a read-only
+  file the log said the export was done, and the previous one could be lost. The export now stops at that file, names it
+  in the editor and in `errors.txt`, and leaves it as it was. Notices: scenery authors who export from the editor. Needs:
+  nothing.
 - **More mistakes of a scenery are told in `errors.txt`** (#1349). A terrain file which isn't a `.txtf`, `.btf` or
   `.sbt` one, an unknown colour of the markings or kind of the median of a junction and an unknown anchor of a sweep
   passed in silence. They are read as before: the file is left out, the sweep takes its origin. Notices: scenery
