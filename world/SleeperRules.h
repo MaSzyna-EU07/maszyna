@@ -29,6 +29,8 @@ double constexpr beam_overhang { 0.471 };
 double constexpr beam_overhang_min { 0.25 };
 // how far the feet of the rails a timber carries may stand off one plane
 double constexpr coplanar_tolerance { 0.01 };
+// a timber under several tracks whose feet stand off its plane by less than this lies as the track it's led along
+double constexpr level_least { 0.001 };
 // the gap left between the ends of two beams on one line
 double constexpr end_gap { 0.05 };
 // half the width of a beam, to keep the sleepers of a track crossing another at a wide angle clear of the timbers of the other
@@ -83,6 +85,12 @@ double constexpr clip_least { 0.4 };
 double constexpr slide_least { 0.25 };
 // a fastening of two rails narrowed no more than this, the rails lying a little off its seats then
 double constexpr check_least { 0.8 };
+// a rail this far off the seat of a fastening, or a fastening scaled this much, has its clips reach into the rails; with no clips of their
+// own in the model to put in their place, only one scaled more
+double constexpr seat_slack { 0.012 };
+double constexpr clip_scaled { 0.1 };
+// how far from the middle of its rail a clip reaches, to tell where one is missing in a model without clips of their own
+double constexpr clip_reach { 0.115 };
 // how far before the tip of the blade the slide chairs of its stock rail begin
 double constexpr chair_lead { 0.3 };
 // how far from the stock rail toward its blade the slide plate of a chair is measured

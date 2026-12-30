@@ -66,7 +66,7 @@ void spread( anchor const &From, anchor const &To, std::vector<double> &Stations
 void find_crossings( sampled_path const &Path, glm::dvec3 const &Point, glm::dvec2 const &Along, glm::dvec2 const &Across, double const Reach, std::vector<sampled_path> const &Around, std::vector<crossing> &Crossings );
 // the paths whose rails the line of the beam through the point of the path takes, marked among the paths of its cluster crossing
 // the line: those whose plain sleepers would meet the sleepers of the path or of any the line takes already, at a narrow enough
-// angle to the line, and in one plane with the path unless they run too close to be parted
+// angle to the line, and in one plane with the path unless they run too close to any the line takes to be parted
 // the timber takes the rails of a path whose plain sleepers would meet those of a path it takes already; where Tight, only of one so
 // close that their sleepers couldn't be laid apart even cut short
 void carry( sampled_path const &Path, glm::dvec2 const &Forward, glm::dvec2 const &Along, std::vector<crossing> &Crossings, bool const Tight, bool const Count = true );

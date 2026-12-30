@@ -29,7 +29,8 @@ class TSubModel;
 // parts is drawn whole, stretched. The sleepers of plain tracks are a whole model of their own, set with sleepers3dplain, drawn
 // at their own length. A track can have models of its own: of its sleepers with sleepermodel, of its timbers with timbermodel.
 // A model of timbers put together from parts can have the fastenings of the rails among its submodels too: plate, chair and
-// check, put on the timbers where the rails lie on them, and the rails sit on the plate.
+// check, put on the timbers where the rails lie on them, and the rails sit on the plate. With clip the rails of a frog, too close for the
+// plates with their clips, lie on a plain plate and are held on the sides with the room for it.
 namespace track_sleepers {
 
 // the parts of the model a beam is put together from, by the names of the submodels, as the indices of what's kept of each
@@ -43,9 +44,11 @@ int constexpr part_check { 5 }; // the fastening of a rail with another one clos
                                 // origin under the rail, the other one on its +x side
 int constexpr part_slide { 6 }; // the slide plate of the chair, apart from it on its -x side, from the edge of the foot of the stock rail
                                 // on, shortened toward it where another rail lies close
-int constexpr part_count { 7 };
+int constexpr part_clip { 7 }; // a clip by itself with its bolt, its origin under the middle of the foot of the rail it holds, on its +x side: put
+                               // on a plain plate where a plate with its clips doesn't fit among the rails close beside
+int constexpr part_count { 8 };
 // the names of the submodels of the parts
-inline constexpr std::array<char const *, part_count> part_names { "begin", "main", "end", "plate", "chair", "check", "slide" };
+inline constexpr std::array<char const *, part_count> part_names { "begin", "main", "end", "plate", "chair", "check", "slide", "clip" };
 // the parts a timber is put together from, the fastenings after them
 int constexpr timber_parts { part_end + 1 };
 

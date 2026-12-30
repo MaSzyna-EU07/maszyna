@@ -1,0 +1,18 @@
+# A scissors crossover of turnouts 1:9 of R 300 m between tracks 5 m apart, as at Czernica in the scenery Tomaszewo: the frogs of the
+# turnouts and of the crossing in the middle lie so close that a wing rail ends beside the check rail of the next frog. The wing rail
+# ends there; it isn't laid on in place of the check rail, 1.4 m off its own rail
+#> append origin 6451.4 -0.2 25180.2
+#> append node 1000 0 sc_zwr1 track switch 34.0 1.435 0.24 15.0 20 2 Flat vis 1435mm/rail-screw-new 4 1435mm/rail-screw-new 0.2 2.75 2.5 -4490.4 0.2 -25182.7 0.1 0.0 0.0 0.0 0.0 0.0 0.0 -4456.4 0.2 -25182.7 -0.1 0 -4490.4 0.2 -25182.7 0 11.3364 0.0 0.0 -11.2637 0.0 -1.28125 -4456.47 0.2 -25180.8 0 -300.0 endtrack
+#> append node 1000 0 sc_zwr2 track switch 34.0 1.435 0.24 15.0 20 2 Flat vis 1435mm/rail-screw-new 4 1435mm/rail-screw-new 0.2 2.75 2.5 -4490.4 0.2 -25177.7 0.1 0.0 0.0 0.0 0.0 0.0 0.0 -4456.4 0.2 -25177.7 -0.1 0 -4490.4 0.2 -25177.7 0 11.3364 0.0 0.0 -11.2637 0.0 1.28125 -4456.47 0.2 -25179.6 0 300.0 endtrack
+#> append node 1000 0 sc_zwr3 track switch 34.0 1.435 0.24 15.0 20 2 Flat vis 1435mm/rail-screw-new 4 1435mm/rail-screw-new 0.2 2.75 2.5 -4412.4 0.2 -25182.7 0.1 0.0 0.0 0.0 0.0 0.0 0.0 -4446.4 0.2 -25182.7 -0.1 0 -4412.4 0.2 -25182.7 0 -11.3364 0.0 0.0 11.2637 0.0 -1.28125 -4446.32 0.2 -25180.8 0 300.0 endtrack
+#> append node 1000 0 sc_zwr4 track switch 34.0 1.435 0.24 15.0 20 2 Flat vis 1435mm/rail-screw-new 4 1435mm/rail-screw-new 0.2 2.75 2.5 -4412.4 0.2 -25177.7 0.1 0.0 0.0 0.0 0.0 0.0 0.0 -4446.4 0.2 -25177.7 -0.1 0 -4412.4 0.2 -25177.7 0 -11.3364 0.0 0.0 11.2637 0.0 1.28125 -4446.32 0.2 -25179.6 0 -300.0 endtrack
+#> append node 1000 0 sc_006 track normal 10.0 1.435 0.25 0.0 20 0 Flat vis 1435mm/rail-screw-new 6 1435mm/tpd-stone2-oil 0.2 0.5 1.1 -4456.4 0.2 -25177.7 0.0 3.3335 0.0 0.0 -3.3335 0.0 0.0 -4446.4 0.2 -25177.7 0.0 0 endtrack
+#> append node 1000 0 sc_007 track normal 10.2107 1.435 0.25 0.0 20 0 Flat vis 1435mm/rail-screw-new 6 1435mm/tpd-stone2-oil 0.2 0.5 1.1 -4456.47 0.2 -25179.6 0.0 3.38184 0.0 -0.384766 -3.38184 0.0 0.384766 -4446.32 0.2 -25180.8 0.0 0 endtrack
+#> append node 1000 0 sc_008 track normal 10.2107 1.435 0.25 0.0 20 0 Flat vis 1435mm/rail-screw-new 6 1435mm/tpd-stone2-oil 0.2 0.5 1.1 -4446.32 0.2 -25179.6 0.0 -3.38184 0.0 -0.384766 3.38184 0.0 0.384766 -4456.47 0.2 -25180.8 0.0 0 endtrack
+#> append node 1000 0 sc_009 track normal 10.0 1.435 0.25 0.0 20 0 Flat vis 1435mm/rail-screw-new 6 1435mm/tpd-stone2-oil 0.2 0.5 1.1 -4446.4 0.2 -25182.7 0.0 -3.3335 0.0 0.0 3.3335 0.0 0.0 -4456.4 0.2 -25182.7 0.0 0 endtrack
+#> append endorigin
+wait 5
+camera 2000 9 -6 2000 0 0
+wait 20
+expect wings 0.35
+quit

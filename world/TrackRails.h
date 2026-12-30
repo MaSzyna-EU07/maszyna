@@ -38,6 +38,8 @@ double wing_reach( double const Slope );
 double check_length( double const Slope );
 // how far from the tip the nose of a movable frog bends over to the wing rail
 double movable_nose_length( double const Slope );
+// how far past the crossing point the wing rail beside a movable nose reaches
+double movable_wing_reach( double const Slope );
 // the rails of the track are cut where they cross other rails: plain tracks and switches; none with frogs no in eu07.ini
 bool cut_rails( TTrack const &Track );
 // the blades of the switch are shaped from the tip to the heel: with the rails cut, or alone at a switch with the key frogs, but for the
@@ -78,8 +80,6 @@ TSegment const &path_segment( TTrack const &Track, int const Path );
 int path_count( TTrack const &Track );
 TTrack *path_neighbour( TTrack const &Track, int const Path, int const End );
 double knuckle_bend( double const Into );
-bool replaced_check( std::vector<check_rail> const &Checks, double const Wingend, double const Direction, double &Far );
-bool replaced_by_wing( check_rail const &Check, knots::line const &Wingends );
 gauge_line const &rail_line( TTrack const &Track, int const Path, int const Side, bool const Blades );
 check_rail_set const &rail_checks( TTrack const &Track );
 glm::dvec3 rail_point( TTrack const &Track, int const Path, int const Side, double const Distance, double const Lateral );
