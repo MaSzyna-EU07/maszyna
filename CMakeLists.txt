@@ -310,6 +310,7 @@ set(SOURCES
 "vehicle/dynamic/offtrack.cpp"
 "vehicle/dynamic/sounds.cpp"
 "vehicle/dynamic/update.cpp"
+"vehicle/dynamic/vehiclecontacts.cpp"
 "vehicle/dynamic/vehicletable.cpp"
 "vehicle/dynamic/visual.cpp"
 "vehicle/continuousload.cpp"

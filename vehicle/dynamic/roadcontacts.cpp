@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Timer.h"
 #include "vehicle/dynamic/internal.h"
 #include "vehicle/dynamic/roadzones.h"
+#include "vehicle/dynamic/vehiclecontacts.h"
 #include "vehicle/crossingyield.h"
 #include "vehicle/roadcontact.h"
 #include "utilities/utilities.h"
@@ -39,7 +40,7 @@ namespace
 {
 
 // a vehicle the road contacts take: enabled, on the rails or on a road, and not derailed. a wreck sliding off its lane, as any
-// vehicle off the track, meets the others in update_off_track_contacts()
+// vehicle off the track, meets the others in vehicle_contacts::update_off_track()
 bool onItsTrack(TDynamicObject const &vehicle)
 {
 	return vehicle.bEnabled && (vehicle.physics->CategoryFlag & 3) != 0 && false == vehicle.physics->OffTrack.active() && false == vehicle.physics->DamageFlag.HasAll(VehicleDamage::derailed);
@@ -174,7 +175,7 @@ void damageRailVehicle(physics::Vehicle &physics, roadcontact::Share const &shar
 }
 
 // the share of the hit the vehicle takes: along its track, or as a wreck off its lane. returns: whether it has to leave its lane,
-// which the vehicle table begins
+// which vehicle_contacts::takeRoadShare() begins
 bool takeHit(TDynamicObject &vehicle, roadcontact::Share const &share, std::string_view const why)
 {
 	auto &physics{*vehicle.physics};
@@ -199,7 +200,7 @@ bool takeHit(TDynamicObject &vehicle, roadcontact::Share const &share, std::stri
 
 } // namespace
 
-void vehicle_table::makeRoadZones()
+void vehicle_contacts::makeRoadZones()
 {
 	if (roadZones == nullptr)
 	{
@@ -214,7 +215,7 @@ void vehicle_table::makeRoadZones()
 	}
 }
 
-void vehicle_table::updateRoadContacts(double const deltaTime)
+void vehicle_contacts::updateRoad(vehicle_list const &vehicles, double const deltaTime)
 {
 	// physics.collisions new: the contacts act; monitor: the log tells of them, the vehicles go through each other as before
 	auto const acting{Global.collisions == GlobalSimulation::collision_model::physical && Global.collisionsRoad};
@@ -228,11 +229,11 @@ void vehicle_table::updateRoadContacts(double const deltaTime)
 		return;
 	}
 	// the moving vehicles with an axle in a crossing zone, with those on the other tracks of the zone: most have none
-	roadZones->MakeRoom(m_items.size());
-	parallel_checks::InOrder(roadPairs, m_items.size(), vehicle_dynamic::CheckThreads(m_items.size()), Workers(), [this](std::size_t const first, std::size_t const last, auto &pairs) {
+	roadZones->MakeRoom(vehicles.size());
+	parallel_checks::InOrder(roadPairs, vehicles.size(), vehicle_dynamic::CheckThreads(vehicles.size()), Workers(), [this, &vehicles](std::size_t const first, std::size_t const last, auto &pairs) {
 		for (auto index{first}; index < last; ++index)
 		{
-			if (auto *vehicle{m_items[index]}; onItsTrack(*vehicle) && std::abs(vehicle->physics->V()) > 0.01)
+			if (auto *vehicle{vehicles[index]}; onItsTrack(*vehicle) && std::abs(vehicle->physics->V()) > 0.01)
 			{
 				gatherRoadPairs(vehicle, pairs);
 			}
@@ -253,7 +254,7 @@ void vehicle_table::updateRoadContacts(double const deltaTime)
 	std::ranges::sort(roadPairs, {}, [](auto const &pair) { return std::pair{pair.first->m_tableindex, pair.second->m_tableindex}; });
 	auto const repeated{std::ranges::unique(roadPairs)};
 	roadPairs.erase(repeated.begin(), repeated.end());
-	for (auto &[vehicles, meeting] : roadMeetings)
+	for (auto &[pair, meeting] : roadMeetings)
 	{
 		meeting.seen = false;
 	}
@@ -272,7 +273,7 @@ void vehicle_table::updateRoadContacts(double const deltaTime)
 	});
 }
 
-void vehicle_table::gatherRoadPairs(TDynamicObject *vehicle, std::vector<std::pair<TDynamicObject *, TDynamicObject *>> &pairs) const
+void vehicle_contacts::gatherRoadPairs(TDynamicObject *vehicle, std::vector<std::pair<TDynamicObject *, TDynamicObject *>> &pairs) const
 {
 	// the track it is listed on and those of its axles
 	RoadZones::Tracks const tracks{vehicle->MyTrack, vehicle->Axle0.GetTrack(), vehicle->Axle1.GetTrack()};
@@ -282,7 +283,7 @@ void vehicle_table::gatherRoadPairs(TDynamicObject *vehicle, std::vector<std::pa
 	}
 }
 
-void vehicle_table::roadContact(TDynamicObject &first, TDynamicObject &second, bool const acting)
+void vehicle_contacts::roadContact(TDynamicObject &first, TDynamicObject &second, bool const acting)
 {
 	// two vehicles on the rails meet by their buffers and at the switches, not here
 	if (false == onItsTrack(first) || false == onItsTrack(second) || (false == roadVehicle(first) && false == roadVehicle(second)) || inLine(first, second))
@@ -349,7 +350,7 @@ derail_motion::footprint vehicle_dynamic::RoadPrintOf(TDynamicObject const &car)
 	return roadPrintOf(car, pose);
 }
 
-void vehicle_table::takeRoadShare(TDynamicObject &vehicle, roadcontact::Share const &share, std::string_view const why)
+void vehicle_contacts::takeRoadShare(TDynamicObject &vehicle, roadcontact::Share const &share, std::string_view const why)
 {
 	if (takeHit(vehicle, share, why))
 	{
@@ -359,7 +360,7 @@ void vehicle_table::takeRoadShare(TDynamicObject &vehicle, roadcontact::Share co
 	}
 }
 
-void vehicle_table::roadWreckContact(TDynamicObject &loose, derail_motion::footprint const &loosePrint, TDynamicObject &car, derail_motion::footprint const &carPrint, derail_motion::contact const &hit)
+void vehicle_contacts::roadWreckContact(TDynamicObject &loose, derail_motion::footprint const &loosePrint, TDynamicObject &car, derail_motion::footprint const &carPrint, derail_motion::contact const &hit)
 {
 	auto &motion{loose.physics->OffTrack};
 	roadcontact::Body looseBody;
@@ -392,12 +393,12 @@ void vehicle_table::roadWreckContact(TDynamicObject &loose, derail_motion::footp
 	}
 }
 
-RoadZones const *vehicle_table::CrossingZones() const
+RoadZones const *vehicle_contacts::CrossingZones() const
 {
 	return roadZones != nullptr && roadZones->TrackCount() > 0 ? roadZones.get() : nullptr;
 }
 
-bool vehicle_table::CrossingClosed(LevelCrossing const &crossing) const
+bool vehicle_contacts::CrossingClosed(LevelCrossing const &crossing) const
 {
 	// no more tracks along the rails to each side than this, for the tracks of a few metres of some sceneries
 	constexpr int mostTracks{200};
@@ -439,7 +440,7 @@ bool vehicle_table::CrossingClosed(LevelCrossing const &crossing) const
 	return closed;
 }
 
-std::vector<vehicle_table::CrossingFinding> vehicle_table::CrossingFindings() const
+std::vector<vehicle_contacts::CrossingFinding> vehicle_contacts::CrossingFindings() const
 {
 	std::vector<CrossingFinding> findings;
 	if (roadZones == nullptr)
@@ -457,7 +458,7 @@ std::vector<vehicle_table::CrossingFinding> vehicle_table::CrossingFindings() co
 	return findings;
 }
 
-bool vehicle_table::RestoreCrossingFinding(CrossingFinding const &finding)
+bool vehicle_contacts::RestoreCrossingFinding(CrossingFinding const &finding)
 {
 	if (Global.collisions != GlobalSimulation::collision_model::physical || false == Global.collisionsRoad)
 	{
