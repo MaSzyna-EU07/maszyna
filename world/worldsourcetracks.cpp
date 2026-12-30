@@ -1303,7 +1303,7 @@ std::string roadPointCanonical(Record const &record, std::size_t const place, st
 template <std::size_t Count> constexpr std::array<std::string_view, Count> propertyWords(std::array<node_entries::Property, Count> const &properties) {
 	std::array<std::string_view, Count> words{};
 	for (std::size_t property = 0; property < Count; ++property)
-		words[property] = properties[property].word;
+		words[property] = properties[property].key;
 	return words;
 }
 
