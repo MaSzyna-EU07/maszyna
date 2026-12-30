@@ -1592,6 +1592,11 @@ std::vector<std::string> deserialize_shuffled_set(cParser &Input, char const *Br
 		// simple case, single token
 		return {token};
 	}
+	cParser::random_set_scope const set{Input};
+	if (false == set.taken())
+	{
+		return {token};
+	}
 	// if instead of a single token we've encountered '[' this marks a beginning of a random set
 	// we retrieve all entries, then put them in a random order
 	std::vector<std::string> tokens;

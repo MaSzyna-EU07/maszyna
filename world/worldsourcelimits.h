@@ -37,5 +37,7 @@ inline constexpr int most_include_depth{64};
 inline constexpr std::size_t most_includes{10'000'000};
 // the include directives read inside one another, as they are where an include misses its end: no scenery has two (30.12.2026)
 inline constexpr int most_open_directives{64};
+// the random sets ("[ a b ]") read inside one another, as they are where a set misses its "]": three at the most (30.12.2026)
+inline constexpr int most_open_sets{64};
 
 } // namespace world_source_limits
