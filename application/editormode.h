@@ -4140,7 +4140,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool render_path_event(TTrack *track, int const list, std::size_t const i, bool const Bare, bool const editable_events, editor_track::state const &before);
 	struct turnout_view;
 	static void draw_turnout_plan(turnout_view const &view, std::string const &about);
-	void render_standing_drive(TTrack &Switch, switch_drive const &drive);
+	void render_standing_drive(TTrack const &Switch, switch_drive const &drive);
 	void render_turnout_drive(TTrack &Switch);
 	// the drives and the timbers of the switch, the double switch, the slip or the crossing the track is part of, all in one place
 	void render_switch_equipment(TTrack &Track);
