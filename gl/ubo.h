@@ -844,7 +844,8 @@ namespace gl
         // the vehicle the camera is in, whose air is clear of that haze (gfx::SnowWakeField::ClearBoxOf()): the world around the
         // camera of the fog volume to the box of the vehicle, -1 .. 1 inside. all zero when the camera is in none
         glm::mat4 snow_wake_clear;
-        // x: 1 with the spectral atmosphere (gfx.atmosphere.spectral): the air between the camera and the land, the light of a thick fog
+        // x: 1 with the spectral atmosphere (gfx.atmosphere.spectral): the air between the camera and the land, the light of a thick fog.
+        // y: 1 when the surface of the drifts of the snow is drawn (gfx::weather_state::snow_surface())
         glm::vec4 sky_model;
         std::array<cloud_layer_ubs, MAX_CLOUD_LAYERS> cloud_layers;
         // filled on the gpu (fog_horizon.comp) while the atmosphere is used, by the cpu otherwise
