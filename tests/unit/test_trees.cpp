@@ -975,7 +975,7 @@ TEST_CASE("treegenx: the sky occlusion takes a level of a tree which isn't its n
 	auto const asked{trees::level_distance(trees::occlusion_level)};
 	CHECK(asked > trees::pool_distances[static_cast<std::size_t>(trees::occlusion_level) - 1]);
 	CHECK(asked < trees::pool_distances[static_cast<std::size_t>(trees::occlusion_level)]);
-	// the model of a variant as it's written: the submodels the occlusion takes (sky_occlusion::gather_submodel(): those drawn at
+	// the model of a variant as it's written: the submodels the occlusion takes (sky_occlusion_gatherer::gather_submodel(): those drawn at
 	// the distance) are those of that level, none of the nearest, and far fewer triangles than it
 	test::scratch_folder const folder{"treegenx_occlusion"};
 	auto const path{folder.path("dab_szypulkowy_h14_o_v1.t3d")};
