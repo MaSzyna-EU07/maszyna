@@ -13,24 +13,9 @@ A neglected siding, a forest or a narrow-gauge line:
 
 ![Cross-sections of a track on ballast and of a sunk one](sunken-track.svg)
 
-### On photos
+### On real lines
 
-<table>
-<tr>
-<td width="50%" valign="top"><a href="https://commons.wikimedia.org/wiki/File:Track_out_of_Wunkar_%28Yinkanie_line,_South_Australia%29_Dec_1973_%287-1072-f541-15%29.jpg"><img src="https://thumb.wikimedia.org/wikipedia/commons/thumb/e/ef/Track_out_of_Wunkar_%28Yinkanie_line%2C_South_Australia%29_Dec_1973_%287-1072-f541-15%29.jpg/500px-Track_out_of_Wunkar_%28Yinkanie_line%2C_South_Australia%29_Dec_1973_%287-1072-f541-15%29.jpg" width="380" alt="Track out of Wunkar (Yinkanie line, South Australia) Dec 1973 (7-1072-f541-15).jpg"></a><br><b>Sleepers covered.</b> The track lies on the earth itself with no ballast. Bare soil between the rails, plants outside. The rails are kinked at the joints.<br><sub>Photo: Arnold Lockyer, <a href="https://creativecommons.org/licenses/by-sa/4.0">CC BY-SA 4.0</a></sub></td>
-<td width="50%" valign="top"><a href="https://commons.wikimedia.org/wiki/File:Wroc%C5%82aw,_Bocznica_kolejowa_do_stacji_elektroenergetycznej_R-19_-_fotopolska.eu_%28277397%29.jpg"><img src="https://thumb.wikimedia.org/wikipedia/commons/thumb/8/87/Wroc%C5%82aw%2C_Bocznica_kolejowa_do_stacji_elektroenergetycznej_R-19_-_fotopolska.eu_%28277397%29.jpg/500px-Wroc%C5%82aw%2C_Bocznica_kolejowa_do_stacji_elektroenergetycznej_R-19_-_fotopolska.eu_%28277397%29.jpg" width="380" alt="Wrocław, Bocznica kolejowa do stacji elektroenergetycznej R-19 - fotopolska.eu (277397).jpg"></a><br><b>Each side by itself.</b> A siding in Wrocław: one rail sticks out, the other is gone under the grass.<br><sub>Photo: Neo[EZN], <a href="https://creativecommons.org/licenses/by-sa/3.0">CC BY-SA 3.0</a></sub></td>
-</tr>
-<tr>
-<td width="50%" valign="top"><a href="https://commons.wikimedia.org/wiki/File:Abandoned_Railway_Track_Buried_in_Grass_in_Cirawamekar,_Cipatat.jpg"><img src="https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a4/Abandoned_Railway_Track_Buried_in_Grass_in_Cirawamekar%2C_Cipatat.jpg/500px-Abandoned_Railway_Track_Buried_in_Grass_in_Cirawamekar%2C_Cipatat.jpg" width="380" alt="Abandoned Railway Track Buried in Grass in Cirawamekar, Cipatat.jpg"></a><br><b>Covered in patches.</b> The rail comes out for a metre or two and goes under again, with a trodden path beside it.<br><sub>Photo: NFarras, <a href="https://creativecommons.org/licenses/by-sa/4.0">CC BY-SA 4.0</a></sub></td>
-<td width="50%" valign="top"><a href="https://commons.wikimedia.org/wiki/File:Old_rails_-_geograph.org.uk_-_1569645.jpg"><img src="https://thumb.wikimedia.org/wikipedia/commons/thumb/0/0a/Old_rails_-_geograph.org.uk_-_1569645.jpg/500px-Old_rails_-_geograph.org.uk_-_1569645.jpg" width="380" alt="Old rails - geograph.org.uk - 1569645.jpg"></a><br><b>The heads alone.</b> The surface is level with the top of the rails, with a groove along each.<br><sub>Photo: Richard Webb, <a href="https://creativecommons.org/licenses/by-sa/2.0">CC BY-SA 2.0</a></sub></td>
-</tr>
-<tr>
-<td width="50%" valign="top"><a href="https://commons.wikimedia.org/wiki/File:Rails_in_the_street_-_geograph.org.uk_-_1457394.jpg"><img src="https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f7/Rails_in_the_street_-_geograph.org.uk_-_1457394.jpg/500px-Rails_in_the_street_-_geograph.org.uk_-_1457394.jpg" width="380" alt="Rails in the street - geograph.org.uk - 1457394.jpg"></a><br><b>The same in setts,</b> old sidings of a dock. The surface has sunk unevenly and holds water.<br><sub>Photo: Richard Webb, <a href="https://creativecommons.org/licenses/by-sa/2.0">CC BY-SA 2.0</a></sub></td>
-<td width="50%" valign="top"><a href="https://commons.wikimedia.org/wiki/File:Avonmouth_railway_station_MMB_16.jpg"><img src="https://thumb.wikimedia.org/wikipedia/commons/thumb/e/ee/Avonmouth_railway_station_MMB_16.jpg/500px-Avonmouth_railway_station_MMB_16.jpg" width="380" alt="Avonmouth railway station MMB 16.jpg"></a><br><b>A line still in use.</b> Soil and timber up to the rails, plants in a row along the foot of the rail, the used rail shiny and the other rusty.<br><sub>Photo: mattbuck, <a href="https://creativecommons.org/licenses/by-sa/3.0">CC BY-SA 3.0</a></sub></td>
-</tr>
-</table>
-
-What they show, and what it takes:
+What is seen there, and what it takes:
 
 | Seen | What it takes |
 | --- | --- |
@@ -122,7 +107,7 @@ The variations differ by where the ground has come up:
 | Filled between the rails | 0.4;0;0 | People walk or carts drive along the track; the shoulders are still ballast |
 | Worn hollow | 0.1;0.4;0.4 | The middle trodden or washed out, the ground higher outside |
 | Higher on one side | 0.25;0.25;0.45 | A path along the track, or soil washed down from a slope |
-| One rail gone | 0.8;1.2;0.4 | As in Wrocław above: soil and grass creeping in from one side |
+| One rail gone | 0.8;1.2;0.4 | Soil and grass creeping in from one side |
 | In patches | 0.3;0.3;0.3;0.5 | The sleepers come out and go under again |
 | Covered in patches | 0.9;0.9;0.9;0.6 | The rails themselves vanish and come back |
 
