@@ -287,8 +287,7 @@ void MqttControls::Update(double const Deltatime)
 	}
 	// the vehicle the player has left took its power off by itself
 	auto const *controlled{simulation::Train != nullptr ? simulation::Train->Controlled() : nullptr};
-	auto const isLeft{controlled == nullptr || controlled != powerOff->vehicle};
-	if (isLeft || controlled->MainCtrlPowerPos() <= 0)
+	if (auto const isLeft{controlled == nullptr || controlled != powerOff->vehicle}; isLeft || controlled->MainCtrlPowerPos() <= 0)
 	{
 		powerOff->watch -= Deltatime;
 		if (isLeft || powerOff->watch <= 0.0)
