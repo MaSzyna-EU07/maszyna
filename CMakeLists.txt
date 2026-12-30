@@ -625,6 +625,7 @@ set(SOURCES
 "application/editormodeselftestsleepers.cpp"
 "application/editormodeselftestsweep.cpp"
 "application/editormodeselftesttrack.cpp"
+"application/editormodeselftestmeasure.cpp"
 "application/editormodeselftestswitch.cpp"
 "application/editormodeselftestjoin.cpp"
 "application/editormodeselftestsignal.cpp"

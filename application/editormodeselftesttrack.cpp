@@ -39,6 +39,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorSwitchStore.hpp"
 #include "scene/sceneterrain.h"
 #include "editor/editorSpeed.hpp"
+#include "application/editormodeselftestmeasure.h"
 
 #include <chrono>
 #include <cstdint>
@@ -65,38 +66,16 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string_view const 
 			return selftest_result::handled;
 		}
 		auto const &definition{sweep->definition()};
-		double const sign{definition.lateral >= 0.0 ? 1.0 : -1.0};
-		struct bin
-		{
-			double edge{std::numeric_limits<double>::max()};
-			std::vector<std::pair<double, double>> points; // lateral, height over the axis
-		};
-		std::map<int, bin> bins;
-		for (auto const &shape : sweep->create_shapes())
-			for (auto const &vertex : shape.data().vertices)
-			{
-				double lateral;
-				auto const station{sweep->project(vertex.position, lateral)};
-				if (lateral * sign <= 0.0)
-					continue;
-				auto const axis{sweep->frame_at(station)};
-				auto &entry{bins[static_cast<int>(std::floor(station / step))]};
-				entry.edge = std::min(entry.edge, std::abs(lateral));
-				entry.points.emplace_back(std::abs(lateral), vertex.position.y - axis.position.y);
-			}
-		WriteLog(format("SELFTEST probe %s: %zu stretches with the model, %.1f - %.1f m of %.1f m", sweep->name().c_str(), bins.size(), sweep->start(), sweep->end(), sweep->length()));
-		for (auto const &[index, entry] : bins)
+		auto const stretches{editor_selftest::sweepStretches(*sweep, step)};
+		WriteLog(format("SELFTEST probe %s: %zu stretches with the model, %.1f - %.1f m of %.1f m", sweep->name().c_str(), stretches.size(), sweep->start(), sweep->end(), sweep->length()));
+		for (auto const &[index, entry] : stretches)
 		{
 			auto const station{(index + 0.5) * step};
 			if (station < sweep->start() || station > sweep->end())
 				continue;
-			double top{-1000.0};
-			for (auto const &[lateral, height] : entry.points)
-				if (lateral < entry.edge + 0.15)
-					top = std::max(top, height);
 			auto const at{sweep->frame_at(station)};
 			auto const head{0.18 + sweep_node::rail_head(at.roll, definition.lateral)};
-			WriteLog(format("SELFTEST probe %s at %.0f m: edge %.3f m from the axis, its top %.3f m over the rail head (cant %.1f deg, gauge widening %.3f m, cant part %.3f m)", sweep->name().c_str(), station, entry.edge, top - head, at.roll,
+			WriteLog(format("SELFTEST probe %s at %.0f m: edge %.3f m from the axis, its top %.3f m over the rail head (cant %.1f deg, gauge widening %.3f m, cant part %.3f m)", sweep->name().c_str(), station, entry.edge, entry.top() - head, at.roll,
 			                at.widening[definition.lateral >= 0.0 ? 1 : 0], std::max(0.0, at.cant[definition.lateral >= 0.0 ? 1 : 0])));
 		}
 		return selftest_result::handled;
@@ -112,21 +91,7 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string_view const 
 			WriteLog("SELFTEST profile: no such sweep");
 			return selftest_result::handled;
 		}
-		auto const &definition{sweep->definition()};
-		std::map<int, std::pair<double, double>> columns;
-		for (auto const &shape : sweep->create_shapes())
-			for (auto const &vertex : shape.data().vertices)
-			{
-				double lateral;
-				auto const at{sweep->project(vertex.position, lateral)};
-				if (std::abs(at - station) > 1.0)
-					continue;
-				auto const axis{sweep->frame_at(at)};
-				auto const height{vertex.position.y - axis.position.y - 0.18 - sweep_node::rail_head(axis.roll, definition.lateral)};
-				auto &[lowest, highest]{columns.try_emplace(static_cast<int>(std::floor(lateral / 0.1)), std::numeric_limits<double>::max(), -std::numeric_limits<double>::max()).first->second};
-				lowest = std::min(lowest, height);
-				highest = std::max(highest, height);
-			}
+		auto const columns{editor_selftest::sweepColumns(*sweep, station)};
 		std::string text;
 		for (auto const &[index, column] : columns)
 			text += format(" [%.1f %.2f..%.2f]", index * 0.1, column.first, column.second);
@@ -194,14 +159,8 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string_view const 
 		auto *track{simulation::Paths.find(name)};
 		if (glm::dvec3 point{0.0}; name == "at" && words >> point.x >> point.z)
 		{
-			auto distance{1e9};
-			for (auto *candidate : simulation::Paths.sequence())
-				if (candidate != nullptr && false == candidate->m_editorremoved && candidate->eType == tt_Normal && false == candidate->m_paths.empty())
-					if (auto const d{geometry::plan_distance(editor_track::point_at(*candidate, editor_track::nearest_parameter(*candidate, point)), point)}; d < distance)
-					{
-						distance = d;
-						track = candidate;
-					}
+			if (auto *nearest{editor_selftest::nearestPlainTrack(point)}; nearest != nullptr)
+				track = nearest;
 			if (track != nullptr)
 				name = track->name();
 		}
@@ -214,13 +173,7 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string_view const 
 			// the tracks it's of, the ends of each, to find where its transitions lie
 			editor_track::chain chain;
 			if (std::string error; curve.from != nullptr && curve.to != nullptr && editor_track::find_chain(curve.from, curve.to, chain, error))
-				for (auto const *part : chain.tracks)
-				{
-					auto const &path{part->m_paths.front()};
-					auto const &a{path.points[segment_data::point::start]};
-					auto const &b{path.points[segment_data::point::end]};
-					WriteLog(format("SELFTEST analyse track %s: %.2f %.2f -> %.2f %.2f, R %.1f", part->name().c_str(), a.x, a.z, b.x, b.z, static_cast<double>(path.radius)));
-				}
+				editor_selftest::logCurveTracks(chain);
 		}
 		else
 			WriteLog("SELFTEST analyse " + name + ": no curve");
@@ -231,19 +184,7 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string_view const 
 		glm::dvec3 point{0.0};
 		int single{1};
 		words >> point.x >> point.z >> single;
-		TTrack *nearest{nullptr};
-		double distance{1e9};
-		for (auto *track : simulation::Paths.sequence())
-		{
-			if (track == nullptr || track->m_editorremoved || track->eType != tt_Normal || track->m_paths.empty())
-				continue;
-			auto const d{geometry::plan_distance(editor_track::point_at(*track, editor_track::nearest_parameter(*track, point)), point)};
-			if (d < distance)
-			{
-				distance = d;
-				nearest = track;
-			}
-		}
+		auto *nearest{editor_selftest::nearestPlainTrack(point)};
 		m_track_tab = track_tab::route;
 		m_route.single = (single != 0);
 		auto const loaded{nearest != nullptr && route_load(*nearest)};
@@ -745,21 +686,7 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string_view const 
 			WriteLog("SELFTEST deletetrack");
 			return selftest_result::handled;
 		}
-		TTrack *chosen{nullptr};
-		if (command == "deletetrack")
-			chosen = simulation::Paths.find(name);
-		else
-			for (auto *track : simulation::Paths.sequence())
-			{
-				if (track == nullptr || track->m_editorremoved || track->eType != tt_Normal || track->m_paths.empty())
-					continue;
-				auto const found{alignment_store::on_track(*track)};
-				if (found.has_value() && alignment_store::describe(alignment_store::records()[found->record].result.elements[found->element]).kind == name)
-				{
-					chosen = track;
-					break;
-				}
-			}
+		auto *chosen{command == "deletetrack" ? simulation::Paths.find(name) : editor_selftest::trackOverKind(name)};
 		if (chosen == nullptr || chosen->m_editorremoved)
 		{
 			WriteLog("SELFTEST " + std::string{command} + ": no path " + name);
@@ -767,9 +694,9 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string_view const 
 		}
 		m_node = chosen;
 		ui()->set_node(m_node);
-		auto const deleted{chosen->name()};
+		auto const done{std::format("SELFTEST {}: {} deleted", command, chosen->name())};
 		delete_selected_track();
-		WriteLog("SELFTEST " + std::string{command} + ": " + deleted + " deleted");
+		WriteLog(done);
 		return selftest_result::handled;
 	}
 	if (command == "btfcheck")
@@ -809,16 +736,7 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string_view const 
 			++groups[infra::name(binding.group)];
 			if (binding.group != infra::category::other)
 				continue;
-			std::string file;
-			if (binding.type == infra::kind::include)
-				file = *scene::Layers.instance(binding.include).file;
-			else if (binding.type == infra::kind::model)
-			{
-				auto const *model{static_cast<TAnimModel const *>(binding.node)};
-				file = model->Model() != nullptr ? model->Model()->NameGet() : std::string{"?"};
-			}
-			else
-				file = infra::name(binding.type);
+			auto const file{editor_selftest::boundFile(binding, "?")};
 			auto &[uses, example]{unknown[std::string{infra::name(binding.type)} + " " + file]};
 			++uses;
 			example = format("%.1f m", candidate.offset);
@@ -841,41 +759,9 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string_view const 
 		// against the path, as tab separated values for the descriptions of the templates
 		if (false == usage.empty())
 		{
-			struct use
-			{
-				std::string kind;
-				std::string group;
-				std::vector<double> offsets;
-				std::vector<double> heights;
-				std::vector<double> turns;
-			};
-			std::map<std::string, use, std::less<>> uses;
+			std::map<std::string, editor_selftest::TemplateUse, std::less<>> uses;
 			for (auto const &candidate : m_infra.candidates)
-			{
-				auto const &binding{candidate.binding};
-				if (binding.anchors.empty() || (binding.type != infra::kind::include && binding.type != infra::kind::model))
-					continue;
-				std::string file;
-				if (binding.type == infra::kind::include)
-					file = *scene::Layers.instance(binding.include).file;
-				else
-				{
-					auto const *model{static_cast<TAnimModel const *>(binding.node)};
-					file = model->Model() != nullptr ? model->Model()->NameGet() : std::string{};
-				}
-				if (file.empty())
-					continue;
-				auto &entry{uses[file]};
-				entry.kind = infra::name(binding.type);
-				entry.group = infra::name(binding.group);
-				entry.offsets.push_back(binding.anchors.front().offset);
-				entry.heights.push_back(binding.anchors.front().height);
-				if (binding.turns)
-				{
-					auto turn{std::fmod(glm::degrees(binding.yaw), 360.0)};
-					entry.turns.push_back(turn < 0.0 ? turn + 360.0 : turn);
-				}
-			}
+				editor_selftest::addUse(uses, candidate.binding);
 			std::ofstream out{usage};
 			out << "file\tkind\tgroup\tcount\toffsets\theights\tturns\n";
 			auto const list = [](std::vector<double> const &Values) {
@@ -896,49 +782,7 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string_view const 
 		glm::dvec3 point{0.0};
 		double radius{100.0};
 		words >> point.x >> point.z >> radius;
-		struct end
-		{
-			TTrack *track;
-			std::size_t path;
-			bool last;
-			glm::dvec3 position;
-			double roll; // along the direction leaving the joint
-		};
-		std::vector<end> ends;
-		for (auto *track : simulation::Paths.sequence())
-		{
-			if (track == nullptr || track->m_editorremoved)
-				continue;
-			for (std::size_t i = 0; i < track->m_paths.size(); ++i)
-			{
-				auto const &path{track->m_paths[i]};
-				for (auto const last : {false, true})
-				{
-					auto const &at{path.points[last ? segment_data::point::end : segment_data::point::start]};
-					if (geometry::plan_distance(at, point) > radius)
-						continue;
-					// the roll of the path told along it; leaving the joint from its end the direction is the other way
-					auto const roll{static_cast<double>(path.rolls[last ? 1 : 0])};
-					ends.emplace_back(track, i, last, at, last ? -roll : roll);
-				}
-			}
-		}
-		std::size_t joints{0};
-		std::size_t wrong{0};
-		for (std::size_t a = 0; a < ends.size(); ++a)
-			for (std::size_t b = a + 1; b < ends.size(); ++b)
-			{
-				if (ends[a].track == ends[b].track || glm::distance(ends[a].position, ends[b].position) > 0.02)
-					continue;
-				++joints;
-				// leaving the joint both ways, one path's cant is the other's turned round
-				auto const mismatch{std::abs(ends[a].roll + ends[b].roll)};
-				if (mismatch > 0.05)
-				{
-					++wrong;
-					WriteLog(format("SELFTEST rollcheck %s/%zu %s and %s/%zu %s at %.2f %.2f %.2f: cant %.3f vs %.3f deg", ends[a].track->name().c_str(), ends[a].path, ends[a].last ? "end" : "start", ends[b].track->name().c_str(), ends[b].path, ends[b].last ? "end" : "start", ends[a].position.x, ends[a].position.y, ends[a].position.z, ends[a].roll, -ends[b].roll));
-				}
-			}
+		auto const [joints, wrong]{editor_selftest::checkRolls(editor_selftest::pathEndsNear(point, radius))};
 		WriteLog(format("SELFTEST rollcheck: %zu joints, %zu with the cant not matching", joints, wrong));
 		return selftest_result::handled;
 	}
@@ -950,21 +794,8 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string_view const 
 		words >> point.x >> point.z >> radius;
 		for (auto const &end : editor_track::free_ends(nullptr, 1, point, radius, {}))
 		{
-			double nearest{std::numeric_limits<double>::max()};
-			double rise{0.0};
-			for (auto const *track : simulation::Paths.sequence())
-			{
-				if (track == nullptr || track == end.track || track->m_editorremoved)
-					continue;
-				for (auto const &path : track->m_paths)
-					for (auto const which : {segment_data::point::start, segment_data::point::end})
-						if (auto const distance{glm::distance(path.points[which], end.position)}; distance < nearest)
-						{
-							nearest = distance;
-							rise = path.points[which].y - end.position.y;
-						}
-			}
-			WriteLog(format("SELFTEST freeend %s at %.3f %.3f %.3f, nearest other end %.3f m away, %+.3f m higher", end.track->name().c_str(), end.position.x, end.position.y, end.position.z, nearest, rise));
+			auto const nearest{editor_selftest::nearestOtherEnd(end.track, end.position)};
+			WriteLog(format("SELFTEST freeend %s at %.3f %.3f %.3f, nearest other end %.3f m away, %+.3f m higher", end.track->name().c_str(), end.position.x, end.position.y, end.position.z, nearest.distance, nearest.rise));
 		}
 		return selftest_result::handled;
 	}
@@ -973,22 +804,9 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string_view const 
 		glm::dvec3 point{0.0};
 		double radius{100.0};
 		words >> point.x >> point.z >> radius;
-		for (auto *track : simulation::Paths.sequence())
-		{
-			if (track == nullptr || track->m_editorremoved || track->m_paths.empty())
-				continue;
-			for (std::size_t i = 0; i < track->m_paths.size(); ++i)
-			{
-				auto const &path{track->m_paths[i]};
-				auto const &a{path.points[segment_data::point::start]};
-				auto const &b{path.points[segment_data::point::end]};
-				if (geometry::plan_distance(a, point) > radius && geometry::plan_distance(b, point) > radius)
-					continue;
-				auto const &c1{path.points[segment_data::point::control1]};
-				auto const &c2{path.points[segment_data::point::control2]};
-				WriteLog(format("SELFTEST path %s/%zu %s: %.3f %.3f -> %.3f %.3f, c1 %.3f %.3f, c2 %.3f %.3f, %.3f m, y %.3f -> %.3f, cant %.2f -> %.2f deg", track->name().c_str(), i, track->eType == tt_Switch ? "switch" : "normal", a.x, a.z, b.x, b.z, c1.x, c1.z, c2.x, c2.z, geometry::bezier{path}.plan_length(), a.y, b.y, path.rolls[0], path.rolls[1]));
-			}
-		}
+		for (auto const *track : simulation::Paths.sequence())
+			if (track != nullptr && false == track->m_editorremoved)
+				editor_selftest::logPathsNear(*track, point, radius);
 		return selftest_result::handled;
 	}
 	if (command == "splitkind" || command == "nudgekind")
@@ -996,21 +814,7 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string_view const 
 		std::string kind;
 		glm::dvec3 offset{0.0};
 		words >> kind >> offset.x >> offset.z;
-		auto const &records{alignment_store::records()};
-		TTrack *chosen{kind == "selected" ? selected_track() : nullptr};
-		for (auto *track : simulation::Paths.sequence())
-		{
-			if (kind == "selected")
-				break;
-			if (track == nullptr || track->m_editorremoved || track->eType != tt_Normal || track->m_paths.empty())
-				continue;
-			auto const found{alignment_store::on_track(*track)};
-			if (found.has_value() && alignment_store::describe(records[found->record].result.elements[found->element]).kind == kind)
-			{
-				chosen = track;
-				break;
-			}
-		}
+		auto *chosen{kind == "selected" ? selected_track() : editor_selftest::trackOverKind(kind)};
 		if (chosen == nullptr)
 		{
 			WriteLog("SELFTEST " + std::string{command} + ": no path over " + kind);
@@ -1026,28 +830,10 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string_view const 
 		}
 		else
 		{
-			std::vector<std::pair<TTrack *, editor_track::state>> states{{chosen, editor_track::capture(*chosen)}};
-			std::vector moved{chosen};
-			auto const &path{chosen->m_paths.front()};
-			for (auto const &end : {path.points[segment_data::point::start], path.points[segment_data::point::end]})
-				for (auto *neighbour : {chosen->trPrev, chosen->trNext})
-				{
-					if (neighbour == nullptr || neighbour->m_paths.empty() || std::ranges::find(moved, neighbour) != moved.end())
-						continue;
-					auto const &other{neighbour->m_paths.front()};
-					for (auto const which : {editor_track::point_kind::start, editor_track::point_kind::end})
-						if (glm::distance(other.points[which == editor_track::point_kind::start ? segment_data::point::start : segment_data::point::end], end) < 0.01)
-						{
-							states.emplace_back(neighbour, editor_track::capture(*neighbour));
-							editor_track::move_point(*neighbour, {0, which}, end + offset);
-							moved.push_back(neighbour);
-							break;
-						}
-				}
-			editor_track::translate(*chosen, offset);
-			editor_track::commit(moved);
-			push_track_snapshot(std::move(states), {});
-			WriteLog(std::format("SELFTEST nudgekind: {} moved with {} joined ends", chosen->name(), moved.size() - 1));
+			auto moved{editor_selftest::moveWithNeighbours(*chosen, offset)};
+			editor_track::commit(moved.tracks);
+			push_track_snapshot(std::move(moved.before), {});
+			WriteLog(std::format("SELFTEST nudgekind: {} moved with {} joined ends", chosen->name(), moved.tracks.size() - 1));
 		}
 		return selftest_result::handled;
 	}
@@ -1055,19 +841,7 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string_view const 
 	{
 		glm::dvec3 point{0.0};
 		words >> point.x >> point.z;
-		TTrack *nearest{nullptr};
-		double distance{1e9};
-		for (auto *track : simulation::Paths.sequence())
-		{
-			if (track == nullptr || track->m_editorremoved || track->eType != tt_Normal || track->m_paths.empty())
-				continue;
-			auto const d{geometry::plan_distance(editor_track::point_at(*track, editor_track::nearest_parameter(*track, point)), point)};
-			if (d < distance)
-			{
-				distance = d;
-				nearest = track;
-			}
-		}
+		auto *nearest{editor_selftest::nearestPlainTrack(point)};
 		auto const kept{nearest != nullptr && digitize_drawn({nearest}, false)};
 		WriteLog(format("SELFTEST digitize %s: %d", nearest != nullptr ? nearest->name().c_str() : "-", kept ? 1 : 0));
 		return selftest_result::handled;

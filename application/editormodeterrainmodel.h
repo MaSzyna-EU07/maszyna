@@ -205,7 +205,7 @@ class TerrainModelTool final : public editor_tool
 		// the model from the sheets downloaded by hand (.asc) in a folder, where they lie; kept per scenery
 		std::string sheetscenery; // the scenery the settings below were read for
 		bool sheets{false};
-		char sheetfolder[512]{};
+		std::array<char, 512> sheetfolder{};
 		float correction{0.0f}; // m added to the heights of the sheets
 		bool grow{true}; // while a track is laid, the terrain is made around the cursor where there's none
 		// the answer Without terrain for the scenery open: nothing of the model is made around the camera by itself, whatever the
@@ -256,7 +256,7 @@ class TerrainModelTool final : public editor_tool
 		bool offer_loading{false}; // and the terrain of the offer is being loaded
 		bool moving{false}; // the place being picked again
 		bool chosen{false}; // a place was clicked on the map or typed in this panel, not just the old one shown
-		char place[96]{}; // typed: degrees or PUWG 1992
+		std::array<char, 96> place{}; // typed: degrees or PUWG 1992
 		int shown{-1}; // the frame the terrain panel showed how far the work got
 	};
 	enum class ChunkResult
