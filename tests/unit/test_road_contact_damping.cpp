@@ -37,18 +37,19 @@ struct contact_result {
 
 // both running at Speed [km/h], the front of the first one Overlap [m] past the rear of the second one
 contact_result run_together(definition const &Behind, definition const &Ahead, double const Speed, double const Overlap) {
+	using enum VehicleEnd;
 	auto const couplerphysics{Global.coupler_physics};
 	Global.coupler_physics = false;
 	vehicle behind{Behind, Speed, "behind"};
 	vehicle ahead{Ahead, Speed, "ahead"};
-	test::pair pair{behind, VehicleEnd::front, ahead, VehicleEnd::rear, -Overlap};
+	test::pair pair{behind, front, ahead, rear, -Overlap};
 	contact_result result{Speed, Speed, 0.0, 0.0};
 	for (int step{0}; step < 200; ++step) {
 		pair.step();
 		result.fastest = std::max({result.fastest, behind.speed(), ahead.speed()});
 		result.slowest = std::min({result.slowest, behind.speed(), ahead.speed()});
-		auto const force{behind.physics().Couplers[VehicleEnd::front].CForce};
-		auto const otherforce{ahead.physics().Couplers[VehicleEnd::rear].CForce};
+		auto const force{behind.physics().Couplers[front].CForce};
+		auto const otherforce{ahead.physics().Couplers[rear].CForce};
 		result.unbalanced = std::max(result.unbalanced, std::abs(force + otherforce));
 		result.pushed = std::max(result.pushed, std::abs(force));
 	}
