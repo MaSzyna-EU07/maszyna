@@ -2,7 +2,7 @@
 
 The game's data has ready models of the poles of 15 kV lines: `models/elektryczne/slupy_sn/` (25 `.e3d` files) with the
 files `scenery/elektryczne/slupy_sn/*.inc` and the textures `textures/elektryczne/slupy_sn/`. The power line tool of the
-editor (Ctrl+Shift+F7, page SN) doesn't know them: it puts up a spun pole E of the catalogue `data/powerline_catalog.txt`
+editor (F8, page SN) doesn't know them: it puts up a spun pole E of the catalogue `data/powerline_catalog.txt`
 with one crossarm, `SN-flat`, whose dimensions are estimated.
 
 This document says what the models hold, what the editor would need to use them, and what would have to be put right in
