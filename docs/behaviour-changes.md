@@ -1720,6 +1720,13 @@ existing data.
   pixel was turned down with `Bad texture: failed to load texture`, and the material went without it. It's read now, its
   grey in all three colours, opaque, as a truecolour file of the same picture. Notices: authors of height maps, roughness
   and masks saved as greyscale; the game data (pctga) has no such file as of December 2026. Needs: nothing.
+- **The one-sided double switches (Rpj) of the catalogue have their second switch on the diverging track of the first, as Id-4 has
+  them.** The second switch started on the main track, 5 m behind the first one, which no such switch does. Now both diverging tracks
+  run together to the second blades, as in fig. 6 of Id-4, with the main dimensions of its tables 8-2 and 8-3 within 2 mm and the frogs
+  within 4 cm: the 49E1 one is a common arc of R 190 m, then one track on along the arc and one straight on before its own. A template
+  of the user can be made so too (`second diverging`); one written before keeps its second switch on the main track. The symmetric
+  double switches (Rps) are no longer offered: Id-4 shows the scheme and has no type of it, these two were made up. Notices: who puts
+  these switches in the editor; the ones already laid stay as they are, and a project with them opens as before. Needs: nothing.
 - **`.ktx` textures and png, jpg and bmp files which hold another format no longer load** (#1143). Of `.ktx` files only
   the ETC2 ones with alpha were ever read; the file is now passed over, so the texture comes from the next of its formats
   (`.png` and the like) or is missing. A file named `.png`, `.jpg` or `.bmp` must hold one of these three: a Photoshop file

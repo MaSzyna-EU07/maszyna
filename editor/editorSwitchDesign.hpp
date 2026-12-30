@@ -47,11 +47,16 @@ struct design
 	double lead2{-1.0}; // of the second switch, negative: the same as the first
 	double entry2{-1.0};
 	double tip2{-1.0};
+	// of a one-sided double switch with its second switch on the diverging track of the first (Rpj of Id-4, fig. 6): parts are the outer one
+	// of its two diverging tracks, parts2 the inner one, both from the start of the switch after the same lead, running together up to the
+	// stagger, where the second switch parts them
+	bool branched{false};
 	double a{0.0}; // as the catalogue gives them, 0: from the geometry
 	double b{0.0};
 	std::string note; // shown after the name on the list
 	bool own{false}; // made in the template editor, kept in the file of the user
 	bool movable{false}; // the frog with a movable nose
+	bool retired{false}; // no longer offered, known for the switches laid of it
 	// what the catalogue tells of the type besides its geometry (editor-tracks-domain.md §7); 0 or empty where it doesn't
 	std::string blades; // "tangent": the diverging track leaves the main one tangentially; "secant": the blades cut into the stock rails
 	double cut{0.0}; // m, the cut tip of the blade from the start of the curve, as the sheets of the rail give it
@@ -130,6 +135,7 @@ struct shape
 	double b{0.0};
 	double offset{0.0}; // of the end of the diverging track from the main one
 	double stagger{0.0};
+	bool branched{false}; // the second switch starts on the diverging track of the first, its main track the inner one of the two diverging ones
 	double tip{0.0}; // of the blade, along the main track
 	double tip2{0.0};
 };
@@ -172,9 +178,9 @@ bool fit_clicks(design &Design, std::vector<glm::dvec2> const &Clicks, tangent_f
 std::vector<design> read_designs(std::string_view Text, std::vector<std::string> *Errors = nullptr);
 // the text of the catalogue built into the executable, editor/data/turnouts.txt
 std::string_view catalogue_text();
-// all the types of the catalogue, read once: the switches, then the slips and the crossings
+// all the types of the catalogue, read once: the switches, then the slips and the crossings, the retired ones too
 std::vector<design> const &catalogue_entries();
-// the switches of the catalogue (Rz, Rls, Rpd, Rpj, Rps), as the designer and the switch tool list them
+// the switches of the catalogue (Rz, Rls, Rpd, Rpj), as the designer and the switch tool list them
 std::vector<design> catalogue();
 // the slips and the diamond crossings of the catalogue
 std::vector<design> slips();

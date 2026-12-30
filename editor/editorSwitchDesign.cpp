@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <numeric>
 #include <optional>
 #include <sstream>
 
@@ -455,6 +456,93 @@ void buildTwofold(design const &Design, bool const Mirrored, path const &First, 
 	Result.paths = {straight_path(0.0, Design.stagger - link), First.whole, straight_path(Design.stagger, Result.length), second.whole, straight_path(Design.stagger - link, Design.stagger)};
 }
 
+// the parts between From and To along them
+std::vector<part> stretch_of(std::vector<part> const &Parts, double const From, double const To)
+{
+	std::vector<part> result;
+	auto at{0.0};
+	for (auto const &each : Parts)
+	{
+		auto const low{std::max(From - at, 0.0)};
+		auto const high{std::min(To - at, each.length)};
+		at += each.length;
+		if (high - low < 1e-6)
+			continue;
+		auto const radius_at = [&each](double const Along) {
+			if (each.radius1 == each.radius2)
+				return each.radius1;
+			auto const curvature{std::lerp(curvature_of(each.radius1), curvature_of(each.radius2), Along / each.length)};
+			return curvature != 0.0 ? 1.0 / curvature : 0.0;
+		};
+		result.emplace_back(high - low, radius_at(low), radius_at(high));
+	}
+	return result;
+}
+
+// the path laid on from the end of the one before it, heading as it ends
+segment_data laid_on(segment_data Path, path const &Before)
+{
+	auto const from{Before.whole.points[segment_data::point::end]};
+	auto const along{heading_of(Before.angle)};
+	auto const turned = [&along](glm::dvec3 const &Vector) { return glm::dvec3{Vector.x * along.y + Vector.z * along.x, Vector.y, Vector.z * along.y - Vector.x * along.x}; };
+	Path.transform([&from, &turned](glm::dvec3 const &Point) { return from + turned(Point); }, turned);
+	return Path;
+}
+
+// a one-sided double switch with its second switch on the diverging track of the first: the first one with the stretch the two diverging
+// tracks run together, a short plain track, the second one with the inner of them as its main track
+shape buildBranched(design const &Design, double const Tip, std::string &Error)
+{
+	shape result;
+	auto const length_of = [](std::vector<part> const &Parts) { return std::accumulate(Parts.begin(), Parts.end(), 0.0, [](double const Sum, part const &Each) { return Sum + Each.length; }); };
+	auto const outer{length_of(Design.parts)};
+	auto const inner{length_of(Design.parts2)};
+	// along the parts, which go on from the lead
+	auto const at{Design.stagger - Design.lead};
+	if (Design.main <= 0.0 || at < 1.0 || at > std::min(outer, inner) - 1.0)
+	{
+		Error = "A second switch on the diverging track needs the length of the main track, and to start at least 1 m along the curve of the diverging tracks and 1 m before their ends";
+		return result;
+	}
+	auto const from_start = [&Design](std::vector<part> const &Parts, double const To, double const Mark) { return diverging(stretch_of(Parts, 0.0, To), Design.lead, Design.entry, Mark); };
+	auto const common{from_start(Design.parts, at, 0.0)};
+	if (auto const other{from_start(Design.parts2, at, 0.0)};
+	    glm::distance(common.whole.points[segment_data::point::end], other.whole.points[segment_data::point::end]) > 1e-3 || std::abs(common.angle - other.angle) > 1e-5)
+	{
+		Error = "The two diverging tracks don't run together up to the second switch";
+		return result;
+	}
+	auto const link{std::min(kLink, at * 0.5)};
+	auto const first{from_start(Design.parts, at - link, Tip)};
+	auto const joint{diverging(stretch_of(Design.parts, at - link, at), 0.0, 0.0, 0.0)};
+	// the blades part the outer track from the inner one
+	auto const beyond{stretch_of(Design.parts, at, outer)};
+	auto const tip2{blade_tip(beyond, 0.0, 0.0, std::max(Design.tip2, 0.0), false)};
+	auto const main2{diverging(stretch_of(Design.parts2, at, inner), 0.0, 0.0, 0.0)};
+	auto const branch{diverging(beyond, 0.0, 0.0, tip2)};
+	auto const ends{from_start(Design.parts2, inner, 0.0)};
+	if (auto const angle{common.angle + branch.angle}; ends.angle <= 1e-4 || angle <= ends.angle || angle >= kPi / 4.0)
+	{
+		Error = "The outer diverging track has to turn away further than the inner one, by less than 45 degrees";
+		return result;
+	}
+	auto const end{ends.whole.points[segment_data::point::end]};
+	result.length = Design.main;
+	result.ratio = 1.0 / std::tan(ends.angle);
+	result.radius = std::min(ends.radius, common.radius);
+	if (branch.radius > 0.0)
+		result.radius = std::min(result.radius, branch.radius);
+	result.offset = end.x;
+	result.a = Design.a > 0.0 ? Design.a : tangent_point({end.x, end.z}, ends.angle);
+	result.b = Design.b > 0.0 ? Design.b : result.length - result.a;
+	result.stagger = Design.stagger;
+	result.branched = true;
+	result.tip = Tip;
+	result.tip2 = Design.stagger + tip2;
+	result.paths = {straight_path(0.0, result.length), first.whole, laid_on(main2.whole, common), laid_on(branch.whole, common), laid_on(joint.whole, first)};
+	return result;
+}
+
 } // namespace
 
 shape build(design const &Design, std::string &Error)
@@ -474,6 +562,8 @@ shape build(design const &Design, std::string &Error)
 	if (false == Error.empty())
 		return result;
 	auto const tip{blade_tip(Design.parts, Design.lead, Design.entry, Design.tip, symmetric)};
+	if (Design.branched && Design.type == "Rpj")
+		return buildBranched(Design, tip, Error);
 	auto const first{diverging(Design.parts, Design.lead, Design.entry, tip)};
 	if (first.angle <= 1e-4 || first.angle >= kPi / 4.0)
 	{
@@ -1164,9 +1254,9 @@ class entry_values
 
 	static bool known(std::string_view const Key)
 	{
-		static constexpr std::array<std::string_view, 35> keys{"type", "rail", "radius", "ratio", "a", "b", "diverging", "blades", "cut", "fit", "stagger", "radius2",
+		static constexpr std::array<std::string_view, 37> keys{"type", "rail", "radius", "ratio", "a", "b", "diverging", "blades", "cut", "fit", "stagger", "radius2",
 		                                                       "ratio2", "a2", "b2", "diverging2", "blades2", "cut2", "middle", "note", "frog", "locks", "drive", "speed",
-		                                                       "spacing", "main", "lead", "entry", "tip", "lead2", "entry2", "tip2", "heel", "throw", "movable"};
+		                                                       "spacing", "main", "lead", "entry", "tip", "lead2", "entry2", "tip2", "heel", "throw", "movable", "second", "retired"};
 		return std::ranges::find(keys, Key) != keys.end();
 	}
 	static bool read_parts(std::vector<std::string> const &Words, std::size_t &At, std::vector<part> &Parts)
@@ -1239,7 +1329,7 @@ design explicit_of(entry_values const &Values, std::string &Error)
 	};
 	std::array const numbers{numbered{"main", &entry.main},   numbered{"stagger", &entry.stagger}, numbered{"a", &entry.a},          numbered{"b", &entry.b},
 	                         numbered{"lead", &entry.lead},   numbered{"entry", &entry.entry},     numbered{"tip", &entry.tip},      numbered{"heel", &entry.heel},
-	                         numbered{"throw", &entry.bladethrow}};
+	                         numbered{"throw", &entry.bladethrow}, numbered{"radius", &entry.radius}, numbered{"ratio", &entry.ratio}};
 	for (auto const &[key, value] : numbers)
 		if (false == Values.number(key, *value))
 			Error = std::format("{} isn't a number", key);
@@ -1247,6 +1337,11 @@ design explicit_of(entry_values const &Values, std::string &Error)
 	for (auto const &[key, value] : {numbered{"lead2", &entry.lead2}, numbered{"entry2", &entry.entry2}, numbered{"tip2", &entry.tip2}})
 		if (Values.has(key) && false == Values.number(key, *value))
 			Error = std::format("{} isn't a number", key);
+	// where the second switch of a one-sided double one starts: on the main track of the first unless said otherwise
+	auto const second{Values.text("second", "main")};
+	entry.branched = second == "diverging";
+	if (second != "main" && (false == entry.branched || entry.type != "Rpj"))
+		Error = "the second switch starts on the main track, or on the diverging one of an Rpj";
 	return entry;
 }
 
@@ -1333,6 +1428,7 @@ std::optional<design> design_of(entry_values const &Values, std::string &Error)
 	if (Values.has("note"))
 		made.note = Values.text("note");
 	made.movable = Values.text("frog") == "movable" || Values.text("movable") == "1";
+	made.retired = Values.text("retired") == "yes";
 	made.blades = Values.text("blades");
 	double locks{0.0};
 	if (false == Values.number("cut", made.cut) || false == Values.number("speed", made.speed) || false == Values.number("spacing", made.spacing) || false == Values.number("locks", locks))
@@ -1488,7 +1584,7 @@ std::vector<design> catalogue()
 {
 	std::vector<design> result;
 	for (auto const &entry : catalogue_entries())
-		if (false == slip_switch(entry.type))
+		if (false == slip_switch(entry.type) && false == entry.retired)
 			result.push_back(entry);
 	return result;
 }
@@ -1526,6 +1622,8 @@ std::string own_line(design const &Design)
 	// only where it's so: the builds before this one leave out a template with a key they don't know
 	if (Design.movable)
 		line += " frog movable";
+	if (Design.branched)
+		line += " second diverging";
 	std::ostringstream parts;
 	parts << " parts";
 	write_parts(parts, Design.parts);
@@ -1545,7 +1643,7 @@ bool save_own(std::vector<design> const &Designs, std::string &Error)
 		std::filesystem::create_directories(path.parent_path(), error);
 	std::ostringstream file;
 	file << "# switch templates made in the track editor of MaSzyna, in the format of the catalogue of the editor (editor/data/turnouts.txt)\n";
-	file << "# switch <name> type <Rz|Rpd|Rpj> rail <rail> main <m> stagger <m> a <m> b <m> lead <m> entry <deg> tip <m> [lead2 <m> entry2 <deg> tip2 <m>] [heel <m> throw <m>] [frog movable] parts <count> (<length> <R at the start> <R at the end>)... parts2 <count> ...\n";
+	file << "# switch <name> type <Rz|Rpd|Rpj> rail <rail> main <m> stagger <m> a <m> b <m> lead <m> entry <deg> tip <m> [lead2 <m> entry2 <deg> tip2 <m>] [heel <m> throw <m>] [frog movable] [second diverging] parts <count> (<length> <R at the start> <R at the end>)... parts2 <count> ...\n";
 	file << "# R 0 is a straight, the same R at both ends an arc, different ones a transition curve; 0 for main, a, b: from the geometry\n";
 	for (auto const &entry : Designs)
 		file << own_line(entry) << '\n';

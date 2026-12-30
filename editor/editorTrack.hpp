@@ -459,10 +459,11 @@ class editor_track
 		bool double_slip{false};
 		std::string type{"Rz"};
 		std::string rail{"-"};
-		// the second switch of a double one, starting on the main track of the first at the stagger
+		// the second switch of a double one, starting on the main track of the first at the stagger, or branched on its diverging track
 		std::array<segment_data, 2> second;
-		segment_data link; // plain track from the main track of the first switch to the start of the second one
+		segment_data link; // plain track from the first switch to the start of the second one
 		double stagger{0.0};
+		bool branched{false};
 		bool own{false};
 		bool movable{false}; // the frog with a movable nose
 		double heel{0.0}; // where the moving blades end, 0: as long as the flangeway behind them needs
