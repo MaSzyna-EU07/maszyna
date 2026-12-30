@@ -341,6 +341,28 @@ int sky_occlusion_layout::slot_of(glm::ivec2 const &Tile) const
 	return wrap(Tile.y, tiles) * tiles + wrap(Tile.x, tiles);
 }
 
+void sky_occlusion_worker::texel_maps::reset(std::size_t const Texels, float const Mask)
+{
+	rawtop.assign(Texels, NONE_TOP);
+	rawceiling.assign(Texels, NONE_CEILING);
+	top.assign(Texels, NONE_TOP);
+	ceiling.assign(Texels, NONE_CEILING);
+	cap.assign(Texels, NONE_CAP);
+	refs.assign(Texels, track_ref{});
+	refdistance.assign(Texels, std::numeric_limits<float>::max());
+	mask.assign(Texels, Mask);
+}
+
+void sky_occlusion_worker::texel_maps::empty(std::size_t const First, int const Count, float const Mask)
+{
+	std::fill_n(rawtop.begin() + First, Count, NONE_TOP);
+	std::fill_n(rawceiling.begin() + First, Count, NONE_CEILING);
+	std::fill_n(top.begin() + First, Count, NONE_TOP);
+	std::fill_n(ceiling.begin() + First, Count, NONE_CEILING);
+	std::fill_n(cap.begin() + First, Count, NONE_CAP);
+	std::fill_n(mask.begin() + First, Count, Mask);
+}
+
 sky_occlusion_worker::~sky_occlusion_worker()
 {
 	end_thread();
@@ -352,14 +374,7 @@ void sky_occlusion_worker::start(sky_occlusion_layout const &Layout, options con
 	m_side = Layout.side();
 	m_options = Options;
 	auto const texels{static_cast<std::size_t>(m_side) * m_side};
-	m_rawtop.assign(texels, NONE_TOP);
-	m_rawceiling.assign(texels, NONE_CEILING);
-	m_top.assign(texels, NONE_TOP);
-	m_ceiling.assign(texels, NONE_CEILING);
-	m_cap.assign(texels, NONE_CAP);
-	m_refs.assign(texels, track_ref{});
-	m_refdistance.assign(texels, std::numeric_limits<float>::max());
-	m_mask.assign(texels, m_options.tunnels ? 0.f : 1.f);
+	m_maps.reset(texels, m_options.tunnels ? 0.f : 1.f);
 	auto const count{static_cast<std::size_t>(Layout.tiles) * Layout.tiles};
 	m_tiles.assign(count, glm::ivec2{std::numeric_limits<int>::min()});
 	m_generations.assign(count, 0);
@@ -375,11 +390,7 @@ void sky_occlusion_worker::start(sky_occlusion_layout const &Layout, options con
 void sky_occlusion_worker::stop()
 {
 	end_thread();
-	m_rawtop.clear();
-	m_rawceiling.clear();
-	m_top.clear();
-	m_ceiling.clear();
-	m_mask.clear();
+	m_maps = {};
 	m_jobs.clear();
 	m_results.clear();
 }
@@ -488,13 +499,7 @@ void sky_occlusion_worker::empty_left_tiles()
 		auto const z0{static_cast<int>(index / m_layout.tiles) * px};
 		for (int z = 0; z < px; ++z)
 		{
-			auto const row{static_cast<std::size_t>(z0 + z) * m_side + x0};
-			std::fill_n(m_rawtop.begin() + row, px, NONE_TOP);
-			std::fill_n(m_rawceiling.begin() + row, px, NONE_CEILING);
-			std::fill_n(m_top.begin() + row, px, NONE_TOP);
-			std::fill_n(m_ceiling.begin() + row, px, NONE_CEILING);
-			std::fill_n(m_cap.begin() + row, px, NONE_CAP);
-			std::fill_n(m_mask.begin() + row, px, m_options.tunnels ? 0.f : 1.f);
+			m_maps.empty(static_cast<std::size_t>(z0 + z) * m_side + x0, px, m_options.tunnels ? 0.f : 1.f);
 		}
 	}
 }
@@ -606,10 +611,10 @@ void sky_occlusion_worker::clear_raster(raster_job const &Job)
 	for (int z = 0; z < px; ++z)
 	{
 		auto const row{static_cast<std::size_t>(z0 + z) * m_side + x0};
-		std::fill_n(m_rawtop.begin() + row, px, NONE_TOP);
-		std::fill_n(m_rawceiling.begin() + row, px, NONE_CEILING);
+		std::fill_n(m_maps.rawtop.begin() + row, px, NONE_TOP);
+		std::fill_n(m_maps.rawceiling.begin() + row, px, NONE_CEILING);
 		for (int x = 0; x < px; ++x)
-			m_mask[row + x] = tunnel_weight(Job, {(static_cast<float>(x) + 0.5f) * texel, (static_cast<float>(z) + 0.5f) * texel});
+			m_maps.mask[row + x] = tunnel_weight(Job, {(static_cast<float>(x) + 0.5f) * texel, (static_cast<float>(z) + 0.5f) * texel});
 	}
 }
 
@@ -644,11 +649,11 @@ void sky_occlusion_worker::rasterize_triangle(int const Slot, triangle const &Tr
 			if ((w0 < tolerance) || (w1 < tolerance) || (w2 < tolerance))
 				continue;
 			auto const height{w0 * Triangle.a.y + w1 * Triangle.b.y + w2 * Triangle.c.y};
-			auto &top{m_rawtop[row + x]};
+			auto &top{m_maps.rawtop[row + x]};
 			top = std::max(top, height);
 			if (Triangle.down)
 			{
-				auto &ceiling{m_rawceiling[row + x]};
+				auto &ceiling{m_maps.rawceiling[row + x]};
 				ceiling = std::min(ceiling, height);
 			}
 		}
@@ -679,13 +684,13 @@ void sky_occlusion_worker::stamp_track(int const Slot, glm::vec4 const &Point, t
 			auto const distance{glm::length(middle - glm::vec2{Point.x, Point.y})};
 			if (distance > reach)
 				continue;
-			auto &cap{m_cap[row + x]};
+			auto &cap{m_maps.cap[row + x]};
 			cap = std::min(cap, level + std::max(0.f, distance - flat) * slope);
 			// between the rails and just outside them: the place on the track whose snow lies there
-			if ((Ref != nullptr) && (Ref->track != nullptr) && (distance <= flat) && (distance < m_refdistance[row + x]))
+			if ((Ref != nullptr) && (Ref->track != nullptr) && (distance <= flat) && (distance < m_maps.refdistance[row + x]))
 			{
-				m_refdistance[row + x] = distance;
-				m_refs[row + x] = *Ref;
+				m_maps.refdistance[row + x] = distance;
+				m_maps.refs[row + x] = *Ref;
 			}
 		}
 	}
@@ -699,9 +704,9 @@ void sky_occlusion_worker::stamp_tracks(raster_job const &Job)
 	for (int z = 0; z < px; ++z)
 	{
 		auto const row{static_cast<std::size_t>(z0 + z) * m_side + x0};
-		std::fill_n(m_cap.begin() + row, px, NONE_CAP);
-		std::fill_n(m_refs.begin() + row, px, track_ref{});
-		std::fill_n(m_refdistance.begin() + row, px, std::numeric_limits<float>::max());
+		std::fill_n(m_maps.cap.begin() + row, px, NONE_CAP);
+		std::fill_n(m_maps.refs.begin() + row, px, track_ref{});
+		std::fill_n(m_maps.refdistance.begin() + row, px, std::numeric_limits<float>::max());
 	}
 	for (std::size_t p = 0; p < Job.tracks.size(); ++p)
 	{
@@ -722,7 +727,7 @@ void sky_occlusion_worker::filter(int const Slot)
 	}
 	auto const px{m_layout.tile_texels};
 	height_window raw{px, 2};
-	fill_window(raw, m_layout, tile, held, m_rawtop, m_rawceiling);
+	fill_window(raw, m_layout, tile, held, m_maps.rawtop, m_maps.rawceiling);
 	// erosion then dilation of the top (the least of the largest), dilation then erosion of the ceiling
 	height_window narrowed{px, 2};
 	for (int z = -1; z < px + 1; ++z)
@@ -745,9 +750,9 @@ void sky_occlusion_worker::filter(int const Slot)
 			auto const lowest{least_around(narrowed.ceiling, index, narrowed.span)};
 			auto const map{static_cast<std::size_t>(z0 + z) * m_side + (x0 + x)};
 			// the opening keeps what it keeps of the raster as it was (never higher), the ceiling under the top
-			auto const opened{std::min(highest, m_rawtop[map])};
-			m_top[map] = opened;
-			m_ceiling[map] = (has_top(opened) && has_ceiling(lowest)) ? std::min(std::max(lowest, m_rawceiling[map]), opened) : NONE_CEILING;
+			auto const opened{std::min(highest, m_maps.rawtop[map])};
+			m_maps.top[map] = opened;
+			m_maps.ceiling[map] = (has_top(opened) && has_ceiling(lowest)) ? std::min(std::max(lowest, m_maps.rawceiling[map]), opened) : NONE_CEILING;
 		}
 	}
 }
@@ -767,7 +772,7 @@ void sky_occlusion_worker::occlude(int const Slot, tile_result &Result)
 	auto const px{m_layout.tile_texels};
 	// the heights around the tile, nothing where the tiles aren't known
 	height_window window{px, static_cast<int>(std::ceil(std::max(m_layout.reach, m_layout.sun_reach) / m_layout.texel())) + 1};
-	fill_window(window, m_layout, tile, held, m_top, m_ceiling);
+	fill_window(window, m_layout, tile, held, m_maps.top, m_maps.ceiling);
 	light_search const search{m_layout, window, keylight, m_options.sun};
 
 	Result.heights.resize(static_cast<std::size_t>(px) * px * 4);
@@ -786,7 +791,7 @@ void sky_occlusion_worker::occlude(int const Slot, tile_result &Result)
 			auto heights{NEUTRAL_HEIGHTS};
 			auto value{NEUTRAL_OCCLUSION};
 			// away from the tunnels (Global.gfx_skyvisibility_tunnels) the texel is in the open, fading into it at the edge of the mask
-			auto const weight{m_mask[source]};
+			auto const weight{m_maps.mask[source]};
 			if (has_top(t0) && (weight > 0.f))
 			{
 				search.texel(x, z, heights, value);
@@ -804,9 +809,9 @@ void sky_occlusion_worker::occlude(int const Slot, tile_result &Result)
 				// the surface for the snow everywhere, the mask of the tunnels left out
 				Result.surface[target * 4 + 0] = t0;
 				Result.surface[target * 4 + 1] = window.ceiling[window.at(x, z)];
-				Result.surface[target * 4 + 2] = m_cap[source];
+				Result.surface[target * 4 + 2] = m_maps.cap[source];
 				Result.surface[target * 4 + 3] = NO_TRACK_SNOW;
-				Result.trackrefs[target] = m_refs[source];
+				Result.trackrefs[target] = m_maps.refs[source];
 			}
 		}
 	}

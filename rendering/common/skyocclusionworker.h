@@ -135,6 +135,29 @@ class sky_occlusion_worker
 	statistics worked() const;
 
   private:
+	// what the thread keeps of every texel of the maps, for itself
+	struct texel_maps
+	{
+		// Texels of them with nothing over them, Mask in the mask
+		void reset(std::size_t const Texels, float const Mask);
+		// the same for Count of them from First on
+		void empty(std::size_t const First, int const Count, float const Mask);
+
+		// the top and the ceiling as rasterized, and opened
+		std::vector<float> rawtop;
+		std::vector<float> rawceiling;
+		std::vector<float> top;
+		std::vector<float> ceiling;
+		// the height the snow is kept below by the tracks and the roads (NONE_CAP: nothing)
+		std::vector<float> cap;
+		// the track under a texel between the rails, the nearest point of it, and how far that point is (for the nearest)
+		std::vector<track_ref> refs;
+		std::vector<float> refdistance;
+		// how much of the occlusion a texel keeps, 0..1, by its distance from the tracks with the tunnel flag (1 everywhere without
+		// options::tunnels)
+		std::vector<float> mask;
+	};
+
 	void end_thread();
 	void work();
 	// the parts of work(), called with the lock held, which they let go of while they work: the maps of the tiles which left emptied,
@@ -150,7 +173,7 @@ class sky_occlusion_worker
 	void clear_raster(raster_job const &Job);
 	void rasterize_triangle(int const Slot, triangle const &Triangle);
 	float tunnel_weight(raster_job const &Job, glm::vec2 const &Middle) const;
-	// the heights the snow is kept below by the tracks and the roads of a job, into m_cap
+	// the heights the snow is kept below by the tracks and the roads of a job, into texel_maps::cap
 	void stamp_tracks(raster_job const &Job);
 	// one point of them: Point as in raster_job::tracks, Ref the place on the track whose snow lies there, null for none
 	void stamp_track(int const Slot, glm::vec4 const &Point, track_ref const *Ref);
@@ -176,19 +199,7 @@ class sky_occlusion_worker
 	glm::vec3 m_keylight{0.f, 1.f, 0.f};
 	statistics m_worked;
 
-	// of the thread alone: the top and the ceiling as rasterized, and opened
-	std::vector<float> m_rawtop;
-	std::vector<float> m_rawceiling;
-	std::vector<float> m_top;
-	std::vector<float> m_ceiling;
-	// the height the snow is kept below by the tracks and the roads (NONE_CAP: nothing)
-	std::vector<float> m_cap;
-	// the track under a texel between the rails, the nearest point of it, and how far that point is (for the nearest)
-	std::vector<track_ref> m_refs;
-	std::vector<float> m_refdistance;
-	// how much of the occlusion a texel keeps, 0..1, by its distance from the tracks with the tunnel flag (1 everywhere without
-	// options::tunnels)
-	std::vector<float> m_mask;
+	texel_maps m_maps; // of the thread alone
 
 	std::jthread m_thread;
 };
