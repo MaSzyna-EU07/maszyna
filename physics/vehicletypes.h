@@ -634,7 +634,7 @@ struct TTrackParam
 	int DamageFlag = 0;
 	/// <summary>Maximum allowed velocity on this segment (used by AI driver).</summary>
 	double Velmax; /*dla uzytku maszynisty w ai_driver*/
-	/// <summary>Snow lying on the track where the vehicle meets it [m over the ground] (TTrack::snow_at()), and its density [kg/m3].</summary>
+	/// <summary>Snow lying on the track which the axles of the vehicle run into [m over the ground] (TDynamicObject::meet_snow()), and its density [kg/m3].</summary>
 	double snow = 0.0;
 	double snow_density = 0.0;
 	/// <summary>Name of the track, for the log; nullptr where there is none.</summary>

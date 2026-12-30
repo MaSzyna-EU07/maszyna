@@ -802,6 +802,130 @@ TEST_CASE("genset: it burns fuel by its output") {
 	CHECK(cab.Genset.is_active);
 }
 
+// one whose heating takes of the genset
+definition heating_genset() {
+	return dragon_genset().set("Power", "GensetHeating", "Yes");
+}
+
+TEST_CASE("genset: the heating takes its power before the traction") {
+	double const heating{100.0};
+	vehicle dragon6{heating_genset().set("Param", "HeatingP", heating), 0.0, "test", 1};
+	auto &cab{dragon6.physics()};
+	REQUIRE(start_on_genset(dragon6));
+	run(dragon6, 10.0);
+	CHECK(cab.Genset.auxiliary_load == 0.0);
+	auto const idling{cab.Genset.output};
+	cab.HeatingSwitch(true);
+	run(dragon6, 20.0);
+	REQUIRE(cab.trainHeating.IsOn());
+	CHECK(cab.Genset.auxiliary_load == doctest::Approx(heating).epsilon(0.001));
+	CHECK(cab.Genset.output == doctest::Approx(idling + heating).epsilon(0.01));
+	// with the 60 kW of the drive itself it takes 160 kW of the 202 kW it gives at idle: it doesn't have to speed up
+	CHECK(cab.Genset.revolutions == doctest::Approx(cab.Genset.revolutions_idle).epsilon(0.001));
+	notch_up(cab);
+	auto peak{0.0};
+	for (auto step_count = 0L; step_count < 60000 && cab.Vel < 50.0; ++step_count) {
+		step(dragon6, step_count);
+		peak = std::max(peak, wheel_power(cab));
+		REQUIRE(cab.Genset.output <= cab.Genset.available_power());
+	}
+	CAPTURE(peak);
+	REQUIRE(cab.Vel >= 50.0);
+	CHECK(peak <= (520.0 - heating) * 0.85 * 1.02);
+	CHECK(peak >= (520.0 - heating) * 0.85 * 0.95);
+	// switched off, the traction has it all again
+	cab.HeatingSwitch(false);
+	run(dragon6, 5.0);
+	CHECK(cab.Genset.auxiliary_load == 0.0);
+	CHECK(cab.GensetTractionPowerLimit() == doctest::Approx(cab.Genset.available_power() * 0.85));
+}
+
+TEST_CASE("genset: it speeds up for more than it gives idling") {
+	double const heating{350.0};
+	vehicle dragon6{heating_genset().set("Param", "HeatingP", heating), 0.0, "test", 1};
+	auto &cab{dragon6.physics()};
+	REQUIRE(start_on_genset(dragon6));
+	cab.HeatingSwitch(true);
+	run(dragon6, 30.0);
+	CHECK(cab.Genset.available_power() == doctest::Approx(heating).epsilon(0.01));
+	CHECK(cab.Genset.output == doctest::Approx(heating).epsilon(0.01));
+	CHECK(cab.lineBreaker.IsClosed());
+}
+
+TEST_CASE("genset: the heating of the coaches on the high voltage line loads it, on the catenary it doesn't") {
+	double const heating{50.0};
+	consist train;
+	auto &locomotive{train.add(heating_genset().set("BuffCoupl", "AllowedFlag", 47), 1).physics()};
+	// two of them: the high voltage line leaves the current of its last car out, on the catenary as well
+	auto const hotcoach{definition::fiz("bdhpumn_v3/bdhpumn").set("Param", "HeatingP", heating)};
+	auto const couplings{Coupling::coupler | Coupling::brakeHose | Coupling::highVoltage};
+	auto &coach{train.add(hotcoach, 0, couplings).physics()};
+	auto &lastcoach{train.add(hotcoach, 0, couplings).physics()};
+	wake(locomotive);
+	REQUIRE(locomotive.TractionModeSwitch(traction_mode::genset));
+	locomotive.GensetSwitch(true);
+	coach.HeatingSwitch(true);
+	lastcoach.HeatingSwitch(true);
+	train.run(15.0, no_wire);
+	REQUIRE(locomotive.Genset.is_active);
+	REQUIRE(coach.trainHeating.IsOn());
+	REQUIRE(lastcoach.trainHeating.IsOn());
+	CHECK(locomotive.Genset.auxiliary_load >= heating * 0.99);
+	CHECK(locomotive.Genset.auxiliary_load <= 2.0 * heating * 1.01);
+	CHECK(locomotive.Genset.output == doctest::Approx(locomotive.Genset.auxiliary_load).epsilon(0.01));
+	// with the line at a higher voltage, fed by another vehicle, neither
+	REQUIRE(locomotive.GensetAuxiliaryPower() > 0.0);
+	auto *line{coach.Couplers[VehicleEnd::front].power(Coupling::highVoltage)};
+	line->is_live = true;
+	line->voltage = locomotive.Genset.voltage + 100.0;
+	CHECK(locomotive.GensetAuxiliaryPower() == 0.0);
+	// back on the catenary position the genset feeds nothing
+	REQUIRE(locomotive.TractionModeSwitch(traction_mode::catenary));
+	train.run(1.0, no_wire);
+	CHECK(locomotive.Genset.auxiliary_load == 0.0);
+	CHECK(locomotive.Genset.output == 0.0);
+}
+
+TEST_CASE("genset: a heating with its own generator takes nothing of it") {
+	double const heating{100.0};
+	vehicle dragon6{heating_genset().set("Param", "HeatingP", heating), 0.0, "test", 1};
+	auto &cab{dragon6.physics()};
+	REQUIRE(start_on_genset(dragon6));
+	cab.HeatingSwitch(true);
+	run(dragon6, 5.0);
+	REQUIRE(cab.GensetAuxiliaryPower() == doctest::Approx(heating).epsilon(0.001));
+	cab.HeatingPowerSource.SourceType = TPowerSource::Generator;
+	CHECK(cab.GensetAuxiliaryPower() == 0.0);
+	// one fed straight from the pantographs takes from the wire; without the wire what is counted are the coaches
+	cab.HeatingPowerSource.SourceType = TPowerSource::CurrentCollector;
+	CHECK(cab.GensetAuxiliaryPower() == doctest::Approx(heating).epsilon(0.001));
+	cab.pantographCircuit.SetSupplyVoltage(3000.0);
+	CHECK(cab.GensetAuxiliaryPower() == 0.0);
+}
+
+TEST_CASE("genset: without GensetHeating a train is heated for free, as before") {
+	double const heating{200.0};
+	consist train;
+	auto &locomotive{train.add(dragon_genset().set("BuffCoupl", "AllowedFlag", 47).set("Param", "HeatingP", heating), 1).physics()};
+	auto const hotcoach{definition::fiz("bdhpumn_v3/bdhpumn").set("Param", "HeatingP", 50.0)};
+	auto const couplings{Coupling::coupler | Coupling::brakeHose | Coupling::highVoltage};
+	auto &coach{train.add(hotcoach, 0, couplings).physics()};
+	train.add(hotcoach, 0, couplings);
+	wake(locomotive);
+	REQUIRE(locomotive.TractionModeSwitch(traction_mode::genset));
+	locomotive.GensetSwitch(true);
+	coach.HeatingSwitch(true);
+	locomotive.HeatingSwitch(true);
+	train.run(20.0, no_wire);
+	REQUIRE(locomotive.Genset.is_active);
+	REQUIRE(coach.trainHeating.IsOn());
+	CHECK(locomotive.TotalCurrent > 0.0);
+	CHECK(locomotive.Genset.auxiliary_load == 0.0);
+	CHECK(locomotive.Genset.output == 0.0);
+	CHECK(locomotive.Genset.revolutions == doctest::Approx(locomotive.Genset.revolutions_idle).epsilon(0.001));
+	CHECK(locomotive.GensetTractionPowerLimit() == locomotive.Genset.available_power() * locomotive.Genset.traction_share);
+}
+
 TEST_CASE("genset: out of fuel it stops and the line breaker opens") {
 	vehicle dragon6{dragon_genset().set("Power", "GensetFuelCapacity", 50), 0.0, "test", 1};
 	auto &cab{dragon6.physics()};

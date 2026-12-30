@@ -110,6 +110,7 @@ http://mozilla.org/MPL/2.0/.
 #include <utility>
 #include <vector>
 
+class SceneryMergeWindow; // application/editormodemerge.h
 class TAnimModel;
 // a tool of a field of work of the editor, a button in the toolbar and over the 3d view
 struct editor_tool_button;
@@ -1013,6 +1014,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::vector<std::string> m_openscenery_list;
 	std::string m_openscenery_choice;
 	void ask_open_scenery();
+	// "Merge sceneries..." of the File menu
+	std::unique_ptr<SceneryMergeWindow> m_merge;
 	void render_open_scenery_popup();
 	// File / Open scenery shows of the scenery chosen its description and the changelog of its versions, read only, with going back
 	// to a version and the deletion asked about. File / Save version saves and makes a version: a time stamp and a text of what

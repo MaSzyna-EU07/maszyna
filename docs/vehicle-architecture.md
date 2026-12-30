@@ -291,6 +291,7 @@ flowchart LR
 | `brakes` | `Braking` (the distributor `TBrake`, the driver's valves `TDriverHandle`) | `components/braking.h`, `brakes.h` |
 | `diesel`, `torqueConverter`, `retarder` | `DieselEngine`, `TorqueConverter`, `Retarder` | `components/dieselengine.h` |
 | `inductionMotor` | `InductionMotor` | `components/inductionmotor.h` |
+| `tractionCut` | `TractionCut` | `components/tractioncut.h` |
 | `Drive()` | `TractionDrive const &` (`DriveOf(EngineType)`) | `components/drive.h` |
 | `wipers` | `Wipers` (`WiperSupply` in, `WiperMotion` out for the sounds) | `components/wipers.h` |
 | `SecuritySystem` | `TSecuritySystem` | `vehicle.h`, `components/securitysystem.cpp` |
@@ -345,7 +346,7 @@ flowchart TB
     end
 
     subgraph small["vehicle/*.h, *.cpp: modules testable without the scene"]
-        sai["for the AI: brakesetting, brakecharge, brakereleaser,<br/>brakingcurve, uphillstart, aipower, aiwire,<br/>signalpassing, timetableservice, handover, universalpositions,<br/>driverorders, fieldshunting"]
+        sai["for the AI: brakesetting, brakecharge, brakereleaser,<br/>brakingcurve, uphillstart, aipower, aiwire,<br/>gensettakeover, signalpassing, timetableservice, handover,<br/>universalpositions, driverorders, fieldshunting"]
         scab["for the cab: horn, linebreaker, holdcoillever,<br/>enginestart, mainctrlact, compartmentlightsswitch,<br/>gaugescale, gaugewrap, gaugepositions,<br/>gaugeduplicates, universaldrag, drivingaid"]
         sdyn["for the vehicle in the scene: derailmotion, doorwings,<br/>mirrors, lightsprogrammer, pulleemode, smoke,<br/>odometer, driverfigure, cameraviews"]
         sother["crew, crewchange, blackbox,<br/>Camera, Gauge, Button, AirCoupler"]

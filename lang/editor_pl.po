@@ -38188,6 +38188,165 @@ msgstr " · odbojnice na %.0f m"
 msgid "from the photo %.0f m · back on the track it followed"
 msgstr "ze zdjęcia %.0f m · z powrotem na torze, którym szedł"
 
+msgid "Merge sceneries..."
+msgstr "Scal scenerie..."
+
+msgid "Merge sceneries"
+msgstr "Scalanie scenerii"
+
+msgid "{} is a text scenery. Only sceneries of the binary format can be merged."
+msgstr "{} to sceneria tekstowa. Scalać można tylko scenerie w formacie binarnym."
+
+msgid "Scenery to add"
+msgstr "Dołączana sceneria"
+
+msgid "There is no other scenery of the binary format."
+msgstr "Nie ma innej scenerii w formacie binarnym."
+
+msgid "Now click the end of a track of the other scenery"
+msgstr "Teraz kliknij koniec toru drugiej scenerii"
+
+msgid "Drag the orange scenery until the tracks meet, or click the end of a track in each"
+msgstr "Przeciągnij pomarańczową scenerię, aż tory się zejdą, albo kliknij po jednym końcu toru w każdej"
+
+msgid "Drag the orange scenery by its tracks, turn it by the handle. Near ends of tracks join by themselves (Alt: they don't)"
+msgstr "Przeciągaj pomarańczową scenerię za tory, obracaj uchwytem. Bliskie końce torów łączą się same (Alt: nie łączą się)"
+
+msgid "Tracks which meet"
+msgstr "Tory, które się schodzą"
+
+msgid "Height of the nearest tracks"
+msgstr "Wysokość najbliższych torów"
+
+msgid "The added scenery is raised or lowered so that its tracks nearest to the other one are as high as those"
+msgstr "Dołączana sceneria jest podnoszona albo opuszczana tak, żeby jej tory najbliższe drugiej scenerii były na tej samej wysokości co tamte"
+
+msgid "Gap: {:.2f} m"
+msgstr "Odstęp: {:.2f} m"
+
+msgid "Height difference: {:.2f} m"
+msgstr "Różnica wysokości: {:.2f} m"
+
+msgid "Bend: {:.1f} deg"
+msgstr "Załamanie: {:.1f}°"
+
+msgid "Gradient: {:.1f} to {:.1f} per mille"
+msgstr "Pochylenie: {:.1f} na {:.1f} ‰"
+
+msgid "Placed by hand"
+msgstr "Ułożone ręcznie"
+
+msgid "Undo the move"
+msgstr "Cofnij ruch"
+
+msgid "Back to the map"
+msgstr "Wróć do położenia z mapy"
+
+msgid "These sceneries aren't on one map."
+msgstr "Te scenerie nie leżą na jednej mapie."
+
+msgid "Joined at the ends of the tracks"
+msgstr "Połączone końcami torów"
+
+msgid "Placed by their coordinates on the map"
+msgstr "Ułożone według współrzędnych na mapie"
+
+msgid "Placed by the tracks both have ({:.1f} m from the coordinates)"
+msgstr "Ułożone według wspólnych torów ({:.1f} m od współrzędnych)"
+
+msgid "Move by numbers"
+msgstr "Przesuń liczbowo"
+
+msgid "east (m)"
+msgstr "na wschód (m)"
+
+msgid "north (m)"
+msgstr "na północ (m)"
+
+msgid "height (m)"
+msgstr "wysokość (m)"
+
+msgid "turn (deg)"
+msgstr "obrót (°)"
+
+msgid "Reading the scenery..."
+msgstr "Wczytywanie scenerii..."
+
+msgid "Choose the scenery to add from the list."
+msgstr "Wybierz z listy scenerię do dołączenia."
+
+msgid "One terrain where they overlap"
+msgstr "Jeden teren tam, gdzie się nakładają"
+
+msgid "Where both have the same tracks, terrain and objects, only one of the two is left. Off, everything of both stays"
+msgstr "Gdzie obie mają te same tory, teren i obiekty, zostają tylko z jednej z nich. Po wyłączeniu zostaje wszystko z obu"
+
+msgid "The shared tracks from:"
+msgstr "Wspólne tory z:"
+
+msgid "Join the ends of the tracks"
+msgstr "Połącz końce torów"
+
+msgid "The trains of both"
+msgstr "Pociągi z obu scenerii"
+
+msgid "Working out the merge..."
+msgstr "Sprawdzanie scalenia..."
+
+msgid "Tracks joined"
+msgstr "Połączone tory"
+
+msgid "Ends left apart"
+msgstr "Niepołączone końce"
+
+msgid "Shared tracks, left once"
+msgstr "Wspólne tory, zostają raz"
+
+msgid "Tracks shortened to the seam"
+msgstr "Tory skrócone do styku"
+
+msgid "Objects doubled, left once"
+msgstr "Zdublowane obiekty, zostają raz"
+
+msgid "Triangles of the terrain, left once"
+msgstr "Zdublowane trójkąty terenu, zostają raz"
+
+msgid "Events of what was left once"
+msgstr "Eventy zdublowanych obiektów"
+
+msgid "Trains on the tracks left out"
+msgstr "Pociągi na usuniętych torach"
+
+msgid "{} names both sceneries use got \"{}\" ahead in the added one"
+msgstr "{} nazw używanych w obu sceneriach dostało w dołączanej przedrostek \"{}\""
+
+msgid "{} is ready."
+msgstr "{} jest gotowa."
+
+msgid "The two sceneries it was made of are as they were."
+msgstr "Obie scenerie, z których powstała, pozostały bez zmian."
+
+msgid "{} has changes that aren't saved: they won't be in the new scenery."
+msgstr "{} ma niezapisane zmiany: nie wejdą do nowej scenerii."
+
+msgid "Name of the new scenery"
+msgstr "Nazwa nowej scenerii"
+
+msgid "Open the new scenery"
+msgstr "Otwórz nową scenerię"
+
+msgid "{} statements of \"{}\" can't be looked into and are taken over as they are: check them after the merge"
+msgstr "{} wpisów scenerii \"{}\" nie da się odczytać i przechodzą bez zmian: sprawdź je po scaleniu"
+
+msgid "the tracks of \"{}\" go into the new scenery without their model: there they are edited one by one, not by their lines"
+msgstr "tory scenerii \"{}\" przechodzą do nowej scenerii bez swojego modelu: edytuje się je tam pojedynczo, a nie liniami"
+
+msgid "there is a scenery of this name already"
+msgstr "jest już sceneria o tej nazwie, wpisz inną"
+
+msgid "the name of the scenery takes small letters, digits, - and _ alone"
+msgstr "nazwa scenerii może mieć tylko małe litery bez polskich znaków, cyfry, - i _"
+
 # external data (GeoTools)
 
 msgid " (%.0f%% of the area)"

@@ -975,7 +975,7 @@ void circuit_builder::map_sections() {
     std::vector<std::size_t> parts( m_network.nodes() );
     std::iota( parts.begin(), parts.end(), std::size_t { 0 } );
     std::vector<char> bus( m_network.nodes(), 0 );
-    for( auto const &busbar : m_buses ) { bus[ busbar.second ] = 1; }
+    for( auto const &[ feeder, node ] : m_buses ) { bus[ node ] = 1; }
     for( auto const &branch : m_network.branches() ) {
         if( bus[ branch.a ] == 0 && bus[ branch.b ] == 0 ) { parts[ find_root( parts, branch.a ) ] = find_root( parts, branch.b ); }
     }

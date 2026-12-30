@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/brakingcurve.h"
 #include "vehicle/fieldshunting.h"
 #include "vehicle/handover.h"
+#include "vehicle/multipletraction.h"
 #include "vehicle/lightenginebrake.h"
 #include "vehicle/signalpassing.h"
 #include "vehicle/timetableservice.h"
@@ -703,6 +704,10 @@ bool TController::IncSpeed()
 		}
         break;
     case TEngineType::ElectricInductionMotor:
+        if( multiple_traction::drives_wait_for_zero( *mvControlling ) ) {
+            ZeroSpeed();
+            break;
+        }
         if( !IsAnyMotorOverloadRelayOpen && (Ready || drivingFlags.press || occupied->ShuntMode) ) {
 			OK = IncSpeedEIM();
 			if (mvControlling->SpeedCtrl() && mvControlling->lineBreaker.IsClosed())

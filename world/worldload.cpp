@@ -874,8 +874,8 @@ float FloatOf(double const Value) {
 	if (static_cast<double>(nearest) == Value || false == std::isfinite(Value))
 		return nearest;
 	// the double is right between two floats only where the float of the other side of it and the nearest one are equally far
-	auto const other{std::nextafter(nearest, Value > static_cast<double>(nearest) ? std::numeric_limits<float>::infinity() : -std::numeric_limits<float>::infinity())};
-	if ((static_cast<double>(nearest) + static_cast<double>(other)) / 2. != Value)
+	if (auto const other{std::nextafter(nearest, Value > static_cast<double>(nearest) ? std::numeric_limits<float>::infinity() : -std::numeric_limits<float>::infinity())};
+	    (static_cast<double>(nearest) + static_cast<double>(other)) / 2. != Value)
 		return nearest;
 	// the word the double is written as (world_source_record::Word()), read as the parser reads a float
 	auto const word{world_source_record::Word(Value)};
