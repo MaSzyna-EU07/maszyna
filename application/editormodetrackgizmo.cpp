@@ -196,9 +196,9 @@ void editor_mode::track_gizmo_spill(TTrack &Track, std::size_t const Pieces)
 		for (auto piece = first; piece != first + Pieces; ++piece)
 			if (piece != keep)
 				rest.push_back(*piece);
-		auto const kept{*keep};
-		Track.m_paths.erase(first, first + Pieces);
-		Track.m_paths.insert(Track.m_paths.begin() + drag.path, kept);
+		if (keep != first)
+			*first = *keep;
+		Track.m_paths.erase(first + 1, first + Pieces);
 		if (drag.point.valid())
 			m_track_point = drag.point;
 	}
@@ -380,7 +380,7 @@ void editor_mode::track_gizmo_take_switch_joints(TTrack const &Track, bool const
 	}
 }
 
-editor_mode::track_gizmo_drag::switch_joint editor_mode::track_gizmo_link(TTrack const &Track, editor_track::point_ref const &Own, std::pair<TTrack *, editor_track::point_ref> const &Connection, std::function<bool(TTrack const *)> const &Movable)
+editor_mode::track_gizmo_drag::switch_joint editor_mode::track_gizmo_link(TTrack const &Track, editor_track::point_ref const &Own, std::pair<TTrack *, editor_track::point_ref> const &Connection, function_ref<bool(TTrack const *)> const Movable)
 {
 	track_gizmo_drag::switch_joint link{Connection.first, Own, Connection.second, editor_track::point_position(Track, Own), editor_track::outward(Track, Own), editor_track::joint_roll(Track, Own)};
 	std::vector members{Connection.first};

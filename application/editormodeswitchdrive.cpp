@@ -490,7 +490,7 @@ void editor_mode::draw_stray_drives()
 	}
 }
 
-void editor_mode::apply_switch_drive_choice(TTrack &Switch)
+void editor_mode::apply_switch_drive_choice(TTrack const &Switch)
 {
 	if (m_switch.drive >= 0)
 	{
