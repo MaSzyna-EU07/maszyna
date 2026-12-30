@@ -314,8 +314,7 @@ void device_messenger_equalizer( device_context &Context ) {
 }
 
 void device_only( device_context &Context ) {
-    auto const &words { Context.words };
-    if( words[ 1 ] == "messenger" || words[ 1 ] == "contact" ) { Context.device.split.only = words[ 1 ]; }
+    if( auto const &words { Context.words }; words[ 1 ] == "messenger" || words[ 1 ] == "contact" ) { Context.device.split.only = words[ 1 ]; }
     else { Context.reader.report( "only: messenger or contact" ); }
 }
 
@@ -1220,788 +1219,224 @@ bool solve_split( tensioner_catalog const &Catalog, tensioner_device const &Devi
     return true;
 }
 
-// weight device: pulleys, lever (or two in series), chains to the wires, the rope and the stack of weights with the guide
-class weight_anchor {
-public:
-    weight_anchor( tensioner_catalog const &Catalog, tensioner_device const &Device, tensioner_type const &Type, tensioner_input const &Input, tensioner_result &Result )
-        : m_catalog( Catalog ), m_device( Device ), m_type( Type ), m_input( Input ), m_result( Result ),
-          m_only( false == Device.split.only.empty() ), m_onlymessenger( Device.split.only == "messenger" ),
-          m_cascade( false == m_only && false == Type.second_axis_hole.empty() ), m_series( false == Device.series.pulley.empty() ),
-          m_structure( Input.structure_angle ) {}
+constexpr vec kOutward { 1.0, 0.0, 0.0 };   // towards the wires
+constexpr vec kDown { 0.0, 0.0, -1.0 };
 
-    bool solve() {
-        if( false == find_parts() || false == find_second_lever() ) { return false; }
-        m_result.cascade = m_cascade;
-        read_table();
-        if( false == stack_weights() ) { return false; }
-        share_tension();
-        if( m_mass > 0.0 && m_result.tension < m_result.nominal_tension && ( m_input.messenger_stiffness > 0.0 || m_input.contact_stiffness > 0.0 ) ) { shorten(); }
-        rest_weights();
-        m_result.b = m_b;
-        m_result.s = m_s;
-        m_result.height = m_height;
-        place_mount();
-        // pulleys in series: b is the axis of the large moving one (the outermost), the holder of the lever begins at the small moving one
-        m_smallpulley = m_series ? m_catalog.pulley( m_device.series.pulley ) : nullptr;
-        if( m_series && m_smallpulley == nullptr ) { return fail( "no pulley " + m_device.series.pulley ); }
-        if( m_input.slack ) { hang_straight(); }
-        place_axles();
-        if( m_series ) { place_series_pulleys(); }
-        else { place_parallel_pulleys(); }
-        aim_levers();
-        place_holder();
-        place_safety();
-        place_levers();
-        place_messengers();
-        if( false == m_only || false == m_onlymessenger ) { place_contacts(); }
-        lay_rope();
-        choose_guide();
-        auto const stackfrom { m_result.parts.size() };
-        place_stack();
-        if( m_onbrackets ) { place_guide(); }
-        if( m_oldguide ) { place_old_guide(); }
-        if( m_instructure ) { m_structure.turn( m_result, stackfrom ); }
-        return true;
-    }
+// weight device: its data and what of them holds for the whole of it, with the result which its parts fill
+struct anchor_card {
+    anchor_card( tensioner_catalog const &Catalog, tensioner_device const &Device, tensioner_type const &Type, tensioner_input const &Input, tensioner_result &Result )
+        : catalog( Catalog ), device( Device ), type( Type ), input( Input ), result( Result ),
+          only( false == Device.split.only.empty() ), onlymessenger( Device.split.only == "messenger" ),
+          cascade( false == only && false == Type.second_axis_hole.empty() ), series( false == Device.series.pulley.empty() ),
+          structure( Input.structure_angle ), brackets( Input.pole.empty() ? nullptr : Device.brackets_for( Input.pole ) ) {}
 
-private:
-    using hole = std::pair<double, double>;
-
-    bool fail( std::string const &Text ) {
-        m_result.warnings.push_back( Text );
+    bool fail( std::string const &Text ) const {
+        result.warnings.push_back( Text );
         return false;
     }
-    static hole const *hole_of( tensioner_lever const &Lever, std::string const &Name ) {
-        auto const found { Lever.holes.find( Name ) };
-        return found == Lever.holes.end() ? nullptr : &found->second;
+    void front( std::string const &Role, std::string const &Part, vec const &At, bool const Upside ) const { place_front( Role, Part, At, Upside, result ); }
+    void back( std::string const &Role, std::string const &Part, vec const &At, bool const Upside ) const {
+        if( brackets != nullptr ) { place_back( Role, Part, At, Upside, *brackets, input, result ); }
     }
-    // table, pulley and lever with its holes
-    bool find_parts() {
-        m_table = m_catalog.table( m_device.table );
-        if( m_table == nullptr ) { return fail( "no table " + m_device.table ); }
-        m_pulley = m_catalog.pulley( m_device.pulley );
-        if( m_pulley == nullptr ) { return fail( "no pulley " + m_device.pulley ); }
+    void rope_point( vec const &P ) const { result.rope.push_back( { P.x, P.y, P.z } ); }
+
+    tensioner_catalog const &catalog;
+    tensioner_device const &device;
+    tensioner_type const &type;
+    tensioner_input const &input;
+    tensioner_result &result;
+    bool const only;                    // device of the messenger wire alone or of the contact wires alone
+    bool const onlymessenger;
+    bool const cascade;                 // two levers in series
+    bool const series;                  // pulleys in series
+    structure_frame const structure;
+    tensioner_brackets const *const brackets;   // holders on the support, when the mast has them
+};
+
+using lever_hole = std::pair<double, double>;
+
+// lever with the holes the type of the catenary takes
+struct lever_holes {
+    // division of the tension by the lever: moments about its axis; the part of the tension at the hole of the messenger wire
+    double share() const {
+        auto const arm_m { std::abs( messenger->first - axis->first ) };
+        auto const arm_c { std::abs( contact->first - axis->first ) };
+        return arm_m + arm_c > 1e-9 ? arm_c / ( arm_m + arm_c ) : 0.5;
+    }
+    tensioner_lever const *lever { nullptr };
+    lever_hole const *messenger { nullptr };
+    lever_hole const *contact { nullptr };
+    lever_hole const *axis { nullptr };
+};
+
+// parts of the tension: of the messenger wire at the first and at the second lever, and of the whole catenary - the first messenger wire, the second one, the contact wires,
+// both messenger wires
+struct tension_shares {
+    double lever { 0.0 };
+    double second_lever { 0.0 };
+    double first { 0.0 };
+    double second { 0.0 };
+    double wires { 0.0 };
+    double rope { 0.0 };
+};
+
+// balance of a weight device: the stack against the tension of the wires, the position of the moving pulley and of the bottom of the weights
+class anchor_balance {
+public:
+    explicit anchor_balance( anchor_card const &Card ) : m_card( Card ) {}
+
+    bool find_table() {
+        m_table = m_card.catalog.table( m_card.device.table );
+        return m_table != nullptr || m_card.fail( "no table " + m_card.device.table );
+    }
+    // levers with their holes
+    bool find_levers() {
         // device of the messenger wire alone or of the contact wires alone (split anchoring): without a lever, all the "holes" on the axis at the end of the holder
-        if( m_only ) {
-            static hole const nowhere { 0.0, 0.0 };
-            m_messengerhole = &nowhere;
-            m_contacthole = &nowhere;
-            m_axishole = &nowhere;
+        if( m_card.only ) {
+            static lever_hole const nowhere { 0.0, 0.0 };
+            m_lever = { nullptr, &nowhere, &nowhere, &nowhere };
             return true;
         }
-        m_lever = m_catalog.lever( m_device.levers.first );
-        if( m_lever == nullptr ) { return fail( "no lever " + m_device.levers.first ); }
-        m_messengerhole = hole_of( *m_lever, m_type.messenger_hole );
-        m_contacthole = hole_of( *m_lever, m_type.contact_hole );
-        m_axishole = hole_of( *m_lever, m_type.axis_hole );
-        if( m_messengerhole == nullptr || m_contacthole == nullptr || m_axishole == nullptr ) {
-            return fail( "lever " + m_lever->name + " has no hole " + m_type.messenger_hole + "/" + m_type.contact_hole + "/" + m_type.axis_hole );
-        }
-        return true;
-    }
-    // second lever (levers in series): lever2 of the device or the same part as the first one
-    bool find_second_lever() {
-        if( false == m_cascade ) { return true; }
-        m_secondlever = m_catalog.lever( m_device.levers.second.empty() ? m_device.levers.first : m_device.levers.second );
-        if( m_secondlever == nullptr ) { return fail( "no lever " + m_device.levers.second ); }
-        m_secondmessenger = hole_of( *m_secondlever, m_type.second_messenger_hole );
-        m_secondcontact = hole_of( *m_secondlever, m_type.second_contact_hole );
-        m_secondaxis = hole_of( *m_secondlever, m_type.second_axis_hole );
-        if( m_secondmessenger == nullptr || m_secondcontact == nullptr || m_secondaxis == nullptr ) {
-            return fail( "lever " + m_secondlever->name + " has no hole " + m_type.second_messenger_hole + "/" + m_type.second_contact_hole + "/" + m_type.second_axis_hole );
-        }
-        if( m_device.chains.cascade.empty() || m_device.chains.messenger2.empty() ) { return fail( "device " + m_device.name + " has no cascade/messenger2 chain for the second lever" ); }
+        auto const &levers { m_card.device.levers };
+        auto const &type { m_card.type };
+        if( false == find_lever( levers.first, { type.messenger_hole, type.contact_hole, type.axis_hole }, m_lever ) ) { return false; }
+        if( false == m_card.cascade ) { return true; }
+        // second lever (levers in series): lever2 of the device or the same part as the first one
+        if( false == find_lever( levers.second.empty() ? levers.first : levers.second, { type.second_messenger_hole, type.second_contact_hole, type.second_axis_hole }, m_secondlever ) ) { return false; }
+        if( m_card.device.chains.cascade.empty() || m_card.device.chains.messenger2.empty() ) { return m_card.fail( "device " + m_card.device.name + " has no cascade/messenger2 chain for the second lever" ); }
         return true;
     }
     // position from the table, a permanent elongation of the catenary moves the pulley towards the support (the weights 4 times more)
     void read_table() {
-        m_rodname = m_type.rod.empty() ? m_device.rod : m_type.rod;
-        auto const found { m_catalog.part_lengths().find( m_rodname ) };
-        m_rodlength = found != m_catalog.part_lengths().end() ? found->second : m_table->rod;
-        if( false == m_table->lookup( m_input.temperature, m_input.distance, m_b, m_s ) ) {
-            m_result.warnings.push_back( "temperature or distance outside table " + m_table->name + ", taken from its edge" );
+        m_rodname = m_card.type.rod.empty() ? m_card.device.rod : m_card.type.rod;
+        auto const found { m_card.catalog.part_lengths().find( m_rodname ) };
+        m_rodlength = found != m_card.catalog.part_lengths().end() ? found->second : m_table->rod;
+        if( false == m_table->lookup( m_card.input.temperature, m_card.input.distance, m_b, m_s ) ) {
+            m_card.result.warnings.push_back( "temperature or distance outside table " + m_table->name + ", taken from its edge" );
         }
-        m_b -= m_input.elongation;
-        m_s -= 4.0 * m_input.elongation;
+        m_b -= m_card.input.elongation;
+        m_s -= 4.0 * m_card.input.elongation;
         // rod of another length than in the table: the bottom of the weights lower by the difference (note 3 on the card 0011-1), the top of the rod on the same rope
         m_s -= m_rodlength - m_table->rod;
         // device higher or lower on the support than in the table: the same rope, the weights moved by the same amount
-        m_height = ( m_input.height > 0.0 ? m_input.height : m_table->height ) + m_input.shift;
+        m_height = ( m_card.input.height > 0.0 ? m_card.input.height : m_table->height ) + m_card.input.shift;
         m_s += m_height - m_table->height;
     }
     // stack of weights from the bottom, the missing ones from the top
     bool stack_weights() {
-        for( auto const &[ name, count ] : m_type.stack ) {
-            auto const *weight { m_catalog.weight( name ) };
-            if( weight == nullptr ) { return fail( "no weight " + name ); }
+        for( auto const &[ name, count ] : m_card.type.stack ) {
+            auto const *weight { m_card.catalog.weight( name ) };
+            if( weight == nullptr ) { return m_card.fail( "no weight " + name ); }
             for( int k = 0; k < count; ++k ) { m_stack.push_back( weight ); }
         }
         double fullmass { 0.0 };
         for( auto const *weight : m_stack ) { fullmass += weight->mass; }
-        for( int k = 0; k < m_input.missing && false == m_stack.empty(); ++k ) { m_stack.pop_back(); }
+        for( int k = 0; k < m_card.input.missing && false == m_stack.empty(); ++k ) { m_stack.pop_back(); }
         for( auto const *weight : m_stack ) { m_mass += weight->mass; m_stackheight += weight->height; }
-        m_result.weights = static_cast<int>( m_stack.size() );
-        m_result.stack_height = m_stackheight;
-        m_result.tension = 4.0 * m_mass * m_input.gravity;
-        m_result.nominal_tension = 4.0 * fullmass * m_input.gravity;
+        m_card.result.weights = static_cast<int>( m_stack.size() );
+        m_card.result.stack_height = m_stackheight;
+        m_card.result.tension = 4.0 * m_mass * m_card.input.gravity;
+        m_card.result.nominal_tension = 4.0 * fullmass * m_card.input.gravity;
         return true;
     }
-    // division of the tension by the lever: moments about its axis; the part of the tension at the hole of the messenger wire
-    static double share( hole const &Messenger, hole const &Contact, hole const &Axis ) {
-        auto const arm_m { std::abs( Messenger.first - Axis.first ) };
-        auto const arm_c { std::abs( Contact.first - Axis.first ) };
-        return arm_m + arm_c > 1e-9 ? arm_c / ( arm_m + arm_c ) : 0.5;
-    }
     void share_tension() {
-        if( m_only ) { m_messengershare = m_onlymessenger ? 1.0 : 0.0; }
-        else { m_messengershare = share( *m_messengerhole, *m_contacthole, *m_axishole ); }
-        m_secondshare = m_cascade ? share( *m_secondmessenger, *m_secondcontact, *m_secondaxis ) : 0.0;
+        if( m_card.only ) { m_shares.lever = m_card.onlymessenger ? 1.0 : 0.0; }
+        else { m_shares.lever = m_lever.share(); }
+        m_shares.second_lever = m_card.cascade ? m_secondlever.share() : 0.0;
         // parts of the tension of the whole catenary: the first messenger wire, the second one (in series), the contact wires. The shifts of the ends of the wires go to the axis
         // of the first lever with the same weights (rigid lever: axis = part·shift of the messenger wire + rest·shift of the other side)
-        m_first = m_messengershare;
-        m_second = m_cascade ? ( 1.0 - m_messengershare ) * m_secondshare : 0.0;
-        m_wires = 1.0 - m_first - m_second;
-        m_ropeshare = m_first + m_second;
+        m_shares.first = m_shares.lever;
+        m_shares.second = m_card.cascade ? ( 1.0 - m_shares.lever ) * m_shares.second_lever : 0.0;
+        m_shares.wires = 1.0 - m_shares.first - m_shares.second;
+        m_shares.rope = m_shares.first + m_shares.second;
     }
-
     // tension lower than in the table: the catenary shorter by the elastic elongation of the difference of the tensions and by the excess of length of the sag.
     // The droppers hold the contact wires under the messenger wire, so the additional sag is common and is carried by the tension of the messenger and the contact wires together:
     // the messenger wire sags by f0·(Hm0 + Hc)/(Hm + Hc), the contact wires (straight with the full tension) by f0·(Hm0 − Hm)/(Hm + Hc), where
     // f0 = w·a²/(8·Hm0); the excess of length of the sag in a span 8·f²/(3·a), the number of spans distance/a. Two messenger wires in series: each has half
     // of the stiffness and its own part of the tension
     void shorten() {
-        auto const length { std::max( 0.0, m_input.distance ) };
-        auto const drop { m_result.nominal_tension - m_result.tension };
-        auto const messenger0 { m_result.nominal_tension * m_ropeshare };
-        auto const messenger { m_result.tension * m_ropeshare };
-        auto const contact { m_result.tension * m_wires };
+        if( m_mass <= 0.0 || m_card.result.tension >= m_card.result.nominal_tension || ( m_card.input.messenger_stiffness <= 0.0 && m_card.input.contact_stiffness <= 0.0 ) ) { return; }
+        auto const length { std::max( 0.0, m_card.input.distance ) };
+        auto const drop { m_card.result.nominal_tension - m_card.result.tension };
+        auto const messenger0 { m_card.result.nominal_tension * m_shares.rope };
+        auto const messenger { m_card.result.tension * m_shares.rope };
+        auto const contact { m_card.result.tension * m_shares.wires };
         double sagmessengershift { 0.0 };
         double sagcontactshift { 0.0 };
-        if( m_input.load > 0.0 && m_input.span > 0.0 && messenger0 > 0.0 && messenger + contact > 0.0 ) {
-            auto const sag0 { m_input.load * m_input.span * m_input.span / ( 8.0 * messenger0 ) };
+        if( m_card.input.load > 0.0 && m_card.input.span > 0.0 && messenger0 > 0.0 && messenger + contact > 0.0 ) {
+            auto const sag0 { m_card.input.load * m_card.input.span * m_card.input.span / ( 8.0 * messenger0 ) };
             auto const sagmessenger { sag0 * ( messenger0 + contact ) / ( messenger + contact ) };
             auto const sagcontact { sag0 * ( messenger0 - messenger ) / ( messenger + contact ) };
-            auto const spans { length / m_input.span };
-            sagmessengershift = spans * 8.0 / ( 3.0 * m_input.span ) * ( sagmessenger * sagmessenger - sag0 * sag0 );
-            sagcontactshift = spans * 8.0 / ( 3.0 * m_input.span ) * sagcontact * sagcontact;
+            auto const spans { length / m_card.input.span };
+            sagmessengershift = spans * 8.0 / ( 3.0 * m_card.input.span ) * ( sagmessenger * sagmessenger - sag0 * sag0 );
+            sagcontactshift = spans * 8.0 / ( 3.0 * m_card.input.span ) * sagcontact * sagcontact;
         }
         // shift of the end of one group of wires with the part Part of the tension and the stiffness Stiffness
         auto const shift = [ & ]( double const Part, double const Stiffness, double const Sag ) {
             return Part * ( ( Stiffness > 0.0 ? Part * drop * length / Stiffness : 0.0 ) + Sag );
         };
-        if( m_cascade ) {
-            m_result.shortening = shift( m_first, 0.5 * m_input.messenger_stiffness, sagmessengershift ) + shift( m_second, 0.5 * m_input.messenger_stiffness, sagmessengershift );
+        if( m_card.cascade ) {
+            m_card.result.shortening = shift( m_shares.first, 0.5 * m_card.input.messenger_stiffness, sagmessengershift ) + shift( m_shares.second, 0.5 * m_card.input.messenger_stiffness, sagmessengershift );
         }
         else {
-            m_result.shortening = shift( m_first, m_input.messenger_stiffness, sagmessengershift );
+            m_card.result.shortening = shift( m_shares.first, m_card.input.messenger_stiffness, sagmessengershift );
         }
-        m_result.shortening += shift( m_wires, m_input.contact_stiffness, sagcontactshift );
-        m_b += m_result.shortening;
-        m_s += 4.0 * m_result.shortening;
+        m_card.result.shortening += shift( m_shares.wires, m_card.input.contact_stiffness, sagcontactshift );
+        m_b += m_card.result.shortening;
+        m_s += 4.0 * m_card.result.shortening;
     }
-
     // the weights don't go lower than the ground, and with a tubular guide on holders - than the ring at the lower end of the guide (Jan, 2026-11-25:
     // the stack rests on the lowest position on the guide, not on the ground): the rope doesn't let the pulley nearer to the support, the catenary loses its tension
     void rest_weights() {
-        auto const onguide { false == m_input.old_guide && false == m_input.pole.empty() && m_device.brackets_for( m_input.pole ) != nullptr
-                             && false == m_device.guide.part.empty() && false == m_device.guide.ring.empty() };
-        auto const ringoffset { m_device.guide.ring_at < 0.0 ? m_stackheight : std::min( m_device.guide.ring_at, m_stackheight ) };
-        auto const lowest { onguide ? std::max( m_input.ground, m_device.guide.bottom - ringoffset ) : m_input.ground };
-        m_result.lowest = lowest;
+        auto const onguide { false == m_card.input.old_guide && false == m_card.input.pole.empty() && m_card.device.brackets_for( m_card.input.pole ) != nullptr
+                             && false == m_card.device.guide.part.empty() && false == m_card.device.guide.ring.empty() };
+        auto const ringoffset { m_card.device.guide.ring_at < 0.0 ? m_stackheight : std::min( m_card.device.guide.ring_at, m_stackheight ) };
+        auto const lowest { onguide ? std::max( m_card.input.ground, m_card.device.guide.bottom - ringoffset ) : m_card.input.ground };
+        m_card.result.lowest = lowest;
         if( m_s < lowest ) {
             m_b += ( lowest - m_s ) / 4.0;
             m_s = lowest;
-            m_result.grounded = true;
-            m_result.tension = 0.0;
-            if( onguide && lowest > m_input.ground ) { m_result.warnings.emplace_back( "the weights rest on the bottom of the guide: the network has no tension from the device" ); }
-            else { m_result.warnings.emplace_back( "the weights rest on the ground: the network has no tension from the device" ); }
+            m_card.result.grounded = true;
+            m_card.result.tension = 0.0;
+            if( onguide && lowest > m_card.input.ground ) { m_card.result.warnings.emplace_back( "the weights rest on the bottom of the guide: the network has no tension from the device" ); }
+            else { m_card.result.warnings.emplace_back( "the weights rest on the ground: the network has no tension from the device" ); }
         }
     }
 
-    // fixed pulley on the holders from the face of the support, the moving pulley at b
-    // holders on the support: 4450 begins in the holes of the holders, hole_out before the face
-    void place_mount() {
-        m_brackets = m_input.pole.empty() ? nullptr : m_device.brackets_for( m_input.pole );
-        auto const pivotx { m_brackets != nullptr ? m_brackets->hole_out : 0.0 };
-        auto const bracketsfrom { m_result.parts.size() };
-        if( m_brackets != nullptr ) {
-            // two holders around 4450: the upper one behind mount_top, the lower one reversed behind mount_bottom
-            vec const top { 0.0, 0.0, m_height - m_device.pivot.rise + m_device.pivot.top + m_brackets->hole_drop };
-            vec const bottom { 0.0, 0.0, m_height - m_device.pivot.rise - m_device.pivot.bottom - m_brackets->hole_drop };
-            front( "bracket_top", m_brackets->top_front, top, false );
-            back( "bracket_top.back", m_brackets->top_back, top, false );
-            front( "bracket_bottom", m_brackets->top_front, bottom, true );
-            back( "bracket_bottom.back", m_brackets->top_back, bottom, true );
-        }
-        m_structure.turn( m_result, bracketsfrom );
-        // joint 4450 in the holes of the holders (at the support), the device goes on from it towards the wires
-        // a holder with the hole of the pulley over its zero (5040) begins lower, the pulley stays at the height of the table
-        auto const pivot { m_structure.at( vec { pivotx, 0.0, m_height - m_device.pivot.rise } ) };
-        m_result.hinges.push_back( tensioner_hinge { "*", { pivot.x, pivot.y, pivot.z } } );
-        m_fixedaxle = place_chain( m_device.chains.mount, "mount", pivot, m_out, m_result ) + vec { 0.0, 0.0, m_device.pivot.rise };
-    }
-    void front( std::string const &Role, std::string const &Part, vec const &At, bool const Upside ) { place_front( Role, Part, At, Upside, m_result ); }
-    void back( std::string const &Role, std::string const &Part, vec const &At, bool const Upside ) {
-        if( m_brackets != nullptr ) { place_back( Role, Part, At, Upside, *m_brackets, m_input, m_result ); }
-    }
-    // without the tension of the wires: the arms of the safety device are straight (almost - the formula below computes them at an angle, 0 with the full length)
-    void hang_straight() {
-        auto constexpr kStraight { 0.9999 };
-        if( m_series && false == m_device.series.arm_fixed.empty() ) {
-            m_b = m_fixedaxle.x + m_device.series.spacing + m_device.series.bar_length + 2.0 * m_device.series.arm * kStraight + m_device.series.spacing;
-        }
-        else if( false == m_series && false == m_device.safety.arm_fixed.empty() ) {
-            m_b = m_fixedaxle.x + 2.0 * m_device.safety.arm * kStraight;
-        }
-        m_result.b = m_b;
-    }
-    void place_axles() {
-        m_movingaxle = vec { m_series ? m_b - m_device.series.spacing : m_b, 0.0, m_height };
-        m_movingbig = vec { m_b, 0.0, m_height };
-        m_fixedsmall = m_fixedaxle + m_out * m_device.series.spacing;
-        m_radius = 0.5 * m_pulley->diameter + 0.5 * m_device.rope.diameter;
-        m_smallradius = m_series ? 0.5 * m_smallpulley->diameter + 0.5 * m_device.rope.diameter : m_radius;
-        if( m_series ? m_movingaxle.x - m_fixedsmall.x < 2.0 * m_smallradius : m_movingaxle.x - m_fixedaxle.x < 2.0 * m_radius ) {
-            m_result.warnings.emplace_back( "the pulleys overlap: the network pulled the moving one to the structure" );
-        }
-    }
-    // pulley or sheave turned about its axis by Angle
-    void spun( std::string const &Role, std::string const &Part, vec const &Axle, double const Angle ) {
-        auto placement { placed( Role, Part, Axle ) };
-        auto const c { std::cos( Angle ) };
-        auto const s { std::sin( Angle ) };
-        set_rotation( placement, vec { c, 0.0, -s }, vec { 0.0, 1.0, 0.0 }, vec { s, 0.0, c } );
-        m_result.parts.push_back( placement );
-    }
-    // shift of the moving pulley from the position at +10 °C
-    double moving_travel() const {
-        double b0 { m_b };
-        double s0 { 0.0 };
-        m_table->lookup( 10.0, m_input.distance, b0, s0 );
-        return m_b - b0;
-    }
-    void place_series_pulleys() {
-        auto const travel { moving_travel() };
-        // the rope passes: small moving d, small fixed 2d, large moving 3d, large fixed 4d
-        m_result.turn_moving_a = travel / m_smallradius;
-        m_result.turn_fixed_a = 2.0 * travel / m_smallradius;
-        m_result.turn_moving_b = 3.0 * travel / m_radius;
-        m_result.turn_fixed_b = 4.0 * travel / m_radius;
-        spun( "pulley_fixed", m_pulley->name, m_fixedaxle, m_result.turn_fixed_b );
-        spun( "pulley_fixed_small", m_smallpulley->name, m_fixedsmall, m_result.turn_fixed_a );
-        spun( "pulley_moving", m_smallpulley->name, m_movingaxle, m_result.turn_moving_a );
-        spun( "pulley_moving_big", m_pulley->name, m_movingbig, m_result.turn_moving_b );
-        // fixed holder: from the axis of the large pulley; "~holder" - reversed (user 2026-12-13, 4440 in 0471: the zero of the model at the attachment of the rope,
-        // hole_2 on the axis of the large pulley, hole_1 at the small one)
-        if( false == m_device.series.holder.empty() ) {
-            auto const reversed { m_device.series.holder.front() == '~' };
-            auto const name { reversed ? m_device.series.holder.substr( 1 ) : m_device.series.holder };
-            m_result.parts.push_back( reversed ? placed_along( "holder_fixed", name, m_fixedaxle + m_out * m_device.series.dead_end, m_out * -1.0 )
-                                             : placed_along( "holder_fixed", name, m_fixedaxle, m_out ) );
-        }
-    }
-    // the sheaves turn by the rope which passed from the position at +10 °C (without its elongation). When the moving pulley moves
-    // by d the rope passes in order: moving A d, fixed A 2d, moving B 3d, fixed B 4d (so much go the weights); all
-    // the sheaves turn the same way: with the pulley going away from the support the rope goes back towards its attachment,
-    // which in the plane X-Z is a rotation about +Y (Z towards X)
-    void place_parallel_pulleys() {
-        auto const travel { moving_travel() };
-        auto const turn = [ & ]( double const Times ) { return Times * travel / m_radius; };
-        auto const twin { m_pulley->grooves >= 2 && false == m_pulley->sheave.empty() };
-        m_result.turn_moving_a = turn( 1.0 );
-        m_result.turn_fixed_a = turn( 2.0 );
-        m_result.turn_moving_b = turn( m_pulley->grooves >= 2 ? 3.0 : 1.0 );
-        m_result.turn_fixed_b = turn( m_pulley->grooves >= 2 ? 4.0 : 2.0 );
-        spun( "pulley_fixed", m_pulley->name, m_fixedaxle, m_result.turn_fixed_a );
-        spun( "pulley_moving", m_pulley->name, m_movingaxle, m_result.turn_moving_a );
-        if( twin ) {
-            spun( "sheave_fixed", m_pulley->sheave, m_fixedaxle, m_result.turn_fixed_b );
-            spun( "sheave_moving", m_pulley->sheave, m_movingaxle, m_result.turn_moving_b );
-        }
-    }
+    tensioner_table const &table() const { return *m_table; }
+    lever_holes const &lever() const { return m_lever; }
+    lever_holes const &second_lever() const { return m_secondlever; }
+    tension_shares const &shares() const { return m_shares; }
+    std::string const &rod() const { return m_rodname; }
+    double rod_length() const { return m_rodlength; }
+    double b() const { return m_b; }
+    double bottom() const { return m_s; }
+    double height() const { return m_height; }
+    std::vector<tensioner_weight const *> const &weights() const { return m_stack; }
 
-    // direction of a chain to the last suspension or horizontal; Short: the target too near or behind the support
-    vec aim( vec const &From, double const *Target, bool &Short ) const {
-        Short = false;
-        if( false == m_input.aimed ) { return m_out; }
-        vec const to { Target[ 0 ] - From.x, Target[ 1 ] - From.y, Target[ 2 ] - From.z };
-        if( to.x < 1.0 ) { Short = true; return m_out; }
-        return unit( to );
-    }
-    // the same for a chain being put, with a single warning about a wrong target
-    vec aimed( vec const &From, double const *Target ) {
-        bool tooshort;
-        auto const way { aim( From, Target, tooshort ) };
-        if( tooshort && false == m_warned ) {
-            m_result.warnings.emplace_back( "the last suspension is behind or too close to the anchor, the wires are pulled level" );
-            m_warned = true;
+private:
+    // lever Name with its holes Names: of the messenger wire, of the contact wires and of the axis
+    bool find_lever( std::string const &Name, std::array<std::string, 3> const &Names, lever_holes &Holes ) const {
+        Holes.lever = m_card.catalog.lever( Name );
+        if( Holes.lever == nullptr ) { return m_card.fail( "no lever " + Name ); }
+        auto const hole_of = [ &holes = Holes.lever->holes ]( std::string const &Hole ) {
+            auto const found { holes.find( Hole ) };
+            return found == holes.end() ? nullptr : &found->second;
+        };
+        Holes.messenger = hole_of( Names[ 0 ] );
+        Holes.contact = hole_of( Names[ 1 ] );
+        Holes.axis = hole_of( Names[ 2 ] );
+        if( Holes.messenger == nullptr || Holes.contact == nullptr || Holes.axis == nullptr ) {
+            return m_card.fail( "lever " + Holes.lever->name + " has no hole " + Names[ 0 ] + "/" + Names[ 1 ] + "/" + Names[ 2 ] );
         }
-        return way;
-    }
-    void lever_frame() {
-        m_axispoint = m_movingaxle + m_pull * m_holderlength;
-        m_across = m_pull;
-        m_upward = vec { -m_pull.z, 0.0, m_pull.x };
-    }
-    vec holepoint( hole const &Hole ) const {
-        // a reversed lever is turned by 180 degrees about the axis of the holder (across): the holes change top and bottom, and the shift
-        // of the holes towards the wires remains towards the wires
-        return m_axispoint + m_across * ( Hole.second - m_axishole->second ) + m_upward * ( m_sign * ( Hole.first - m_axishole->first ) );
-    }
-    vec secondhole( hole const &Hole ) const {
-        vec const up { -m_secondpull.z, 0.0, m_secondpull.x };
-        return m_secondaxispoint + m_secondpull * ( Hole.second - m_secondaxis->second ) + up * ( m_secondsign * ( Hole.first - m_secondaxis->first ) );
-    }
-    void second_frame() { if( m_cascade ) { m_secondaxispoint = holepoint( *m_contacthole ) + m_secondpull * m_cascadelength; } }
-    // resultant in the plane X-Z; the lever doesn't tilt further than to 45 degrees (a strange target - it stays nearer to the vertical)
-    static bool flat_pull( vec const &Resultant, vec &Pull ) {
-        vec const flat { Resultant.x, 0.0, Resultant.z };
-        if( length( flat ) < 1e-9 || flat.x < std::abs( flat.z ) ) { return false; }
-        Pull = unit( flat );
         return true;
     }
-    // lever: the hole of its axis at the end of the holder from the moving pulley; reversed when the hole of the messenger wire is lower than the hole of the contact wires.
-    // The lever on its pin stands perpendicular to the resultant of the forces of both chains, and the holder 4440 goes along this
-    // resultant (tilted only in the plane X-Z of the device; the chains still aim in 3D). The holes depend on the
-    // tilt, and the tilt on the directions from the holes, hence a few approximations (the target is far - it converges at once)
-    void aim_levers() {
-        auto const flipped { m_messengerhole->first < m_contacthole->first };
-        m_sign = flipped ? -1.0 : 1.0;
-        m_result.messenger_tensions[ 0 ] = m_result.tension * m_first;
-        m_result.messenger_tensions[ 1 ] = m_result.tension * m_second;
-        m_result.messenger_tension = m_result.tension * m_ropeshare;
-        m_result.contact_tension = m_result.tension - m_result.messenger_tension;
-        for( auto const &link : m_device.chains.holder ) { m_holderlength += link.length; }
-        lever_frame();
-        // second lever (in series): its axis at the end of the chain "cascade" from the hole of the contact wires of the first one, along the resultant of the second one
-        m_secondsign = m_cascade && m_secondmessenger->first < m_secondcontact->first ? -1.0 : 1.0;
-        for( auto const &link : m_device.chains.cascade ) { m_cascadelength += link.length; }
-        second_frame();
-        if( m_input.aimed ) {
-            for( int pass = 0; pass < 6; ++pass ) {
-                auto const previous { m_pull };
-                if( false == pull_levers() || ( length( m_pull - previous ) < 1e-6 && pass > 0 ) ) { break; }
-            }
-        }
-        if( m_input.messenger_only ) { tilt_lever(); }
-        m_result.lever_tilt = std::atan2( -m_pull.z, m_pull.x );
-    }
-    // one approximation of the tilt of the lever; false when the resultant doesn't give it
-    bool pull_levers() {
-        bool shortm;
-        bool shortc;
-        auto const wm { aim( holepoint( *m_messengerhole ), m_input.messenger_target.data(), shortm ) };
-        vec wc;
-        if( m_cascade ) {
-            // the second lever pulls the first one along its resultant
-            auto const wm2 { aim( secondhole( *m_secondmessenger ), m_input.messenger_target.data(), shortm ) };
-            auto const wc2 { aim( secondhole( *m_secondcontact ), m_input.contact_target.data(), shortc ) };
-            flat_pull( wm2 * m_secondshare + wc2 * ( 1.0 - m_secondshare ), m_secondpull );
-            wc = m_secondpull;
-        }
-        else { wc = aim( holepoint( *m_contacthole ), m_input.contact_target.data(), shortc ); }
-        if( false == flat_pull( wm * m_messengershare + wc * ( 1.0 - m_messengershare ), m_pull ) ) { return false; }
-        lever_frame();
-        second_frame();
-        return true;
-    }
-    // without contact wires nothing pulls the lower hole: the lever turns about the axis of the holder, the hole of the messenger wire towards the wires
-    void tilt_lever() {
-        auto const m { m_sign * ( m_messengerhole->first - m_axishole->first ) };
-        auto const turn { m >= 0.0 ? 1.0 : -1.0 };
-        auto const c { std::cos( std::numbers::pi / 4.0 ) };
-        auto const s { std::sin( std::numbers::pi / 4.0 ) };
-        auto const up { m_upward * c + m_across * ( s * turn ) };
-        auto const side { m_across * c - m_upward * ( s * turn ) };
-        m_upward = up;
-        m_across = side;
-    }
-    void place_holder() {
-        auto const from { m_result.parts.size() };
-        place_chain( m_device.chains.holder, "holder", m_movingaxle, m_pull, m_result );
-        // pulleys in series: the holder 4440-5 back to front relative to the holder of the fixed pulley (Jan, 2026-10-25) - a rotation by 180
-        // degrees about its long axis
-        if( m_series ) {
-            for( auto k { from }; k < m_result.parts.size(); ++k ) {
-                turn_half( m_result.parts[ k ] );
-            }
-        }
-    }
-    // arms 4600 down from the axes of the pulleys, turned - up
-    double safety_side() const { return m_input.safety_up ? 1.0 : -1.0; }
-    void place_safety() {
-        if( m_series && false == m_device.series.arm_fixed.empty() ) { place_series_safety(); }
-        if( false == m_series && false == m_device.safety.arm_fixed.empty() ) { place_parallel_safety(); }
-    }
-    // safety device of pulleys in series: arms from the axes of the small pulleys inclined so that their ends are the length of the bar apart
-    void place_series_safety() {
-        auto const offset { 0.5 * ( ( m_movingaxle.x - m_fixedsmall.x ) - m_device.series.bar_length ) };
-        if( std::abs( offset ) < m_device.series.arm ) {
-            auto const drop { std::sqrt( m_device.series.arm * m_device.series.arm - offset * offset ) };
-            for( auto const side : { -1.0, 1.0 } ) {
-                vec const aside { 0.0, side * m_device.safety.offset, 0.0 };
-                auto const a { m_fixedsmall + aside };
-                auto const b { m_movingaxle + aside };
-                vec const lowa { a.x + offset, a.y, m_height + safety_side() * drop };
-                vec const lowb { b.x - offset, b.y, m_height + safety_side() * drop };
-                auto const role { std::string( side < 0.0 ? "safety_a" : "safety_b" ) };
-                m_result.parts.push_back( placed_along( role + ".fixed", m_device.series.arm_fixed, a, lowa - a ) );
-                m_result.parts.push_back( placed_along( role + ".moving", m_device.series.arm_moving, b, lowb - b ) );
-                if( false == m_device.series.bar.empty() ) { m_result.parts.push_back( placed_along( role + ".bar", m_device.series.bar, lowa, lowb - lowa ) ); }
-            }
-        }
-        else { m_result.warnings.emplace_back( "the pulleys are further apart than the safety arms reach" ); }
-    }
-    // safety device: arms from the axes of both pulleys to a common lower screw, a pair on both sides of the pulleys
-    void place_parallel_safety() {
-        auto const half { 0.5 * ( m_movingaxle.x - m_fixedaxle.x ) };
-        if( half < m_device.safety.arm ) {
-            auto const drop { std::sqrt( m_device.safety.arm * m_device.safety.arm - half * half ) };
-            for( auto const side : { -1.0, 1.0 } ) {
-                vec const offset { 0.0, side * m_device.safety.offset, 0.0 };
-                vec const bolt { m_fixedaxle.x + half, offset.y, m_height + safety_side() * drop };
-                auto const role { std::string( side < 0.0 ? "safety_a" : "safety_b" ) };
-                m_result.parts.push_back( placed_along( role + ".fixed", m_device.safety.arm_fixed, m_fixedaxle + offset, bolt - ( m_fixedaxle + offset ) ) );
-                m_result.parts.push_back( placed_along( role + ".moving", m_device.safety.arm_moving, m_movingaxle + offset, bolt - ( m_movingaxle + offset ) ) );
-            }
-        }
-        else { m_result.warnings.emplace_back( "the pulleys are further apart than the safety arms reach" ); }
-    }
 
-    // model of a lever (Jan): zero in the hole of the axis II, the holes on the wires moved in -X of the model, i.e. towards the wires;
-    // so -X of the model goes towards the wires (rotation by 180 degrees about the vertical), a reversed one additionally turned by 180 about Y;
-    // tilted together with the axes across/upward
-    void place_levers() {
-        if( false == m_only ) {
-            auto placement { placed( "lever", m_lever->name, holepoint( { 0.0, 0.0 } ) ) };
-            // reversed (the hole of the messenger wire lower than the hole of the contact wires): a rotation by 180 degrees about the axis of the holder, not about the vertical - -X of the model
-            // still towards the wires (Jan, 2026-10-31: in YpC120-2C, YpC95-2C, YwsC120-2C it was back to front)
-            set_rotation( placement, m_across * -1.0, vec { 0.0, -m_sign, 0.0 }, m_upward * m_sign );
-            m_result.parts.push_back( placement );
-        }
-        if( m_cascade ) {
-            place_chain( m_device.chains.cascade, "cascade", holepoint( *m_contacthole ), m_secondpull, m_result );
-            auto placement { placed( "lever2", m_secondlever->name, secondhole( { 0.0, 0.0 } ) ) };
-            set_rotation( placement, m_secondpull * -1.0, vec { 0.0, -m_secondsign, 0.0 }, vec { -m_secondpull.z, 0.0, m_secondpull.x } * m_secondsign );
-            m_result.parts.push_back( placement );
-        }
-    }
-
-    // end clamp of the messenger wire: of the type of the catenary or of the device
-    std::string const &messenger_clamp() const { return m_type.messenger_clamp.empty() ? m_device.fittings.messenger_clamp.name : m_type.messenger_clamp; }
-    // chains to the wires: towards the last suspension (when given), otherwise horizontal
-    // messenger wire from the hole of the lever to its end clamp; Role: messenger or messenger2
-    void rope_chain( vec const &Start, std::vector<tensioner_link> const &Links, std::string const &Role, double *End, double const *Target ) {
-        auto const way { aimed( Start, Target ) };
-        auto end { place_chain( Links, Role, Start, way, m_result ) };
-        if( auto const &clamp { messenger_clamp() }; false == clamp.empty() ) {
-            m_result.parts.push_back( placed_along( Role + "_clamp", clamp, end, way ) );
-            end = end + way * messenger_clamp_length( m_device, m_type );
-        }
-        copy_point( end, End );
-    }
-    void place_messengers() {
-        // the second (lower) messenger wire aims lower than the first one by their distance
-        std::array<double, 3> const lowertarget { m_input.messenger_target[ 0 ], m_input.messenger_target[ 1 ], m_input.messenger_target[ 2 ] - m_input.messenger_stack };
-        // roller insulators only in an ordinary assembly (in series the insulator is in the chain to the second lever)
-        if( m_only && m_onlymessenger && m_input.messengers >= 2 && false == m_device.fittings.messenger_equalizer.name.empty() ) { place_twin_messengers( lowertarget.data() ); }
-        else if( false == m_only || m_onlymessenger ) {
-            rope_chain( holepoint( *m_messengerhole ), m_input.old_messenger && false == m_cascade && false == m_device.chains.messenger_old.empty() ? m_device.chains.messenger_old : m_device.chains.messenger, "messenger", m_result.messenger_end.data(), m_input.messenger_target.data() );
-        }
-        if( m_cascade ) { rope_chain( secondhole( *m_secondmessenger ), m_device.chains.messenger2, "messenger2", m_result.messenger2_end.data(), lowertarget.data() ); }
-    }
-    // two messenger wires from a single device (catenary 32: lever with equal arms 6403, 35: equalizer 4410): one above the other
-    void place_twin_messengers( double const *lowertarget ) {
-        auto const start { holepoint( *m_messengerhole ) };
-        auto const way { aimed( start, m_input.messenger_target.data() ) };
-        auto end { place_chain( m_device.chains.messenger, "messenger", start, way, m_result ) };
-        vec const up { -way.x * way.z, -way.y * way.z, way.x * way.x + way.y * way.y };
-        auto const across { unit( up ) };
-        auto placement { placed_along( "messenger_equalizer", m_device.fittings.messenger_equalizer.name, end, way ) };
-        if( false == m_device.fittings.messenger_equalizer_z ) { set_rotation( placement, way * -1.0, across, cross( way * -1.0, across ) ); }
-        m_result.parts.push_back( placement );
-        end = end + way * m_device.fittings.messenger_equalizer.length;
-        auto const &clamp { messenger_clamp() };
-        for( int k = 0; k < 2; ++k ) {
-            auto const tag { std::format( "messenger_each.{}", k + 1 ) };
-            // each messenger wire aims at the last suspension separately (the spacing of the lever 6403 converges in the span)
-            auto const from { end + across * ( ( k - 0.5 ) * m_device.fittings.messenger_spread ) };
-            auto const own { aimed( from, k == 1 ? m_input.messenger_target.data() : lowertarget ) };
-            auto at { place_chain( m_device.chains.messenger_each, tag, from, own, m_result ) };
-            if( false == clamp.empty() ) {
-                m_result.parts.push_back( placed_along( std::format( "messenger_clamp.{}", k + 1 ), clamp, at, own ) );
-                at = at + own * messenger_clamp_length( m_device, m_type );
-            }
-            copy_point( at, k == 1 ? m_result.messenger_end.data() : m_result.messenger2_end.data() );
-        }
-    }
-    void place_contacts() {
-        auto const contactfrom { m_result.parts.size() };
-        auto const start { m_cascade ? secondhole( *m_secondcontact ) : holepoint( *m_contacthole ) };
-        auto const way { aimed( start, m_input.contact_target.data() ) };
-        auto const &links { m_input.old_contact && false == m_cascade && false == m_device.chains.contact_old.empty() ? m_device.chains.contact_old : m_device.chains.contact };
-        auto end { place_chain( links, "contact", start, way, m_result ) };
-        auto const &clamp { m_input.old_fittings && false == m_device.fittings.contact_clamp_old.name.empty() ? m_device.fittings.contact_clamp_old : m_device.fittings.contact_clamp };
-        for( std::size_t k = 0; auto at : equalized_contacts( end, way ) ) {
-            ++k;
-            if( false == clamp.name.empty() ) {
-                m_result.parts.push_back( placed_along( std::format( "contact_clamp.{}", k ), clamp.name, at, way ) );
-                at = at + way * clamp.length;
-            }
-            m_result.contact_ends.push_back( { at.x, at.y, at.z } );
-        }
-        // messenger wire alone (Jan, 2026-12-06): without the insulator, the equalizer and the clamps of the contact wires (their ends are still computed)
-        if( m_input.messenger_only ) { m_result.parts.erase( m_result.parts.begin() + static_cast<std::ptrdiff_t>( contactfrom ), m_result.parts.end() ); }
-    }
-    // beginnings of the contact wires beyond the equalizer (of a single contact wire - the end of the chain)
-    std::vector<vec> equalized_contacts( vec end, vec const &way ) {
-        if( m_input.contacts < 2 || m_device.fittings.equalizer.name.empty() ) { return { end }; }
-        std::vector<vec> ends;
-        m_result.parts.push_back( placed_along( "equalizer", m_device.fittings.equalizer.name, end, way ) );
-        end = end + way * m_device.fittings.equalizer.length;
-        // spacing of the contact wires horizontal, across the direction of the chain
-        auto const across { unit( vec { -way.y, way.x, 0.0 } ) };
-        for( int k = 0; k < m_input.contacts; ++k ) {
-            auto const offset { ( k - 0.5 * ( m_input.contacts - 1 ) ) * m_device.fittings.equalizer_spread };
-            ends.push_back( end + across * offset );
-        }
-        return ends;
-    }
-
-    void rope_point( vec const &P ) { m_result.rope.push_back( { P.x, P.y, P.z } ); }
-    void rope_arc( vec const &Center, double const Y, double const Radius, double const From, double const To ) {
-        // angle in the plane X-Z from +X towards +Z; points at most every 5 degrees (a smooth tube of the rope), without the first one
-        auto const steps { std::max( 1, static_cast<int>( std::ceil( std::abs( To - From ) / ( kPi / 36.0 ) - 1e-9 ) ) ) };
-        for( int k = 1; k <= steps; ++k ) {
-            auto const angle { From + ( To - From ) * k / steps };
-            rope_point( vec { Center.x + Radius * std::cos( angle ), Y, Center.z + Radius * std::sin( angle ) } );
-        }
-    }
-    // half of the distance of the grooves A and B of a sheave
-    double groove() const { return m_pulley->grooves >= 2 ? 0.25 * m_pulley->width : 0.0; }
-    // rope: its end at the fixed pulley (at the bottom), strands between the grooves A and B, the free end from the fixed pulley down
-    void lay_rope() {
-        if( m_series ) {
-            // attachment on the fixed holder, obliquely under the small moving one, around it upwards, over the top to the small fixed one, around it downwards,
-            // at the bottom to the large moving one, around it upwards, over the top to the large fixed one and down from its left side
-            rope_point( vec { m_fixedaxle.x + m_device.series.dead_end, 0.0, m_height } );
-            rope_point( vec { m_movingaxle.x, 0.0, m_height - m_smallradius } );
-            rope_arc( m_movingaxle, 0.0, m_smallradius, -0.5 * kPi, 0.5 * kPi );
-            rope_point( vec { m_fixedsmall.x, 0.0, m_height + m_smallradius } );
-            rope_arc( m_fixedsmall, 0.0, m_smallradius, 0.5 * kPi, 1.5 * kPi );
-            rope_point( vec { m_movingbig.x, 0.0, m_height - m_radius } );
-            rope_arc( m_movingbig, 0.0, m_radius, -0.5 * kPi, 0.5 * kPi );
-            rope_point( vec { m_fixedaxle.x, 0.0, m_height + m_radius } );
-            rope_arc( m_fixedaxle, 0.0, m_radius, 0.5 * kPi, kPi );
-            return;
-        }
-        double const ya { -groove() };
-        double const yb { groove() };
-        rope_point( vec { m_fixedaxle.x, 0.0, m_height - m_radius } );
-        rope_point( vec { m_movingaxle.x, ya, m_height - m_radius } );
-        rope_arc( m_movingaxle, ya, m_radius, -0.5 * kPi, 0.5 * kPi );
-        rope_point( vec { m_fixedaxle.x, ya, m_height + m_radius } );
-        rope_arc( m_fixedaxle, ya, m_radius, 0.5 * kPi, 1.5 * kPi );
-        rope_point( vec { m_movingaxle.x, yb, m_height - m_radius } );
-        rope_arc( m_movingaxle, yb, m_radius, -0.5 * kPi, 0.5 * kPi );
-        rope_point( vec { m_fixedaxle.x, yb, m_height + m_radius } );
-        rope_arc( m_fixedaxle, yb, m_radius, 0.5 * kPi, kPi );
-    }
-
-    // axis of the stack: under the fixed pulley; with a guide on holders it is set by the ring sliding along the axis of the guide (mount 5070 in hole_1
-    // of the holder, Jan, 2026-10-24) - the rope leaves the pulley slightly obliquely
-    void choose_guide() {
-        auto const turn { m_device.guide.ring_turn * kPi / 180.0 };
-        m_toward = vec { -std::cos( turn ), std::sin( turn ), 0.0 };
-        // old guide 0454 (rings 5060 on brackets 4550, rods 5050): on request, when the device has its data and the mast the brackets
-        m_ringbrackets = m_input.old_guide && false == m_device.old_guide.ring.empty() && false == m_device.old_guide.rings.empty() && false == m_input.pole.empty()
-            ? m_device.ring_brackets_for( m_input.pole ) : nullptr;
-        if( m_input.old_guide && m_ringbrackets == nullptr ) {
-            if( m_device.old_guide.ring.empty() ) { m_result.warnings.emplace_back( "the device has no old guide (0454); the tube guide is used" ); }
-            else { m_result.warnings.emplace_back( "the structure has no brackets for the old guide (0454); the tube guide is used" ); }
-        }
-        m_oldguide = m_ringbrackets != nullptr && m_device.frame.part.empty();
-        m_onbrackets = false == m_oldguide && m_brackets != nullptr && false == m_device.guide.part.empty() && false == m_device.guide.ring.empty();
-        m_onframe = m_onbrackets && false == m_device.frame.part.empty();
-        // stack computed in the axes of the support (rotation at the end): with the tubular guide and with the old one
-        m_instructure = m_onbrackets || m_oldguide;
-        // on the frame 5090: the guide in the hole of the frame, the stack under the rope (Y 0) by the arm of the ring from the guide, at the support or further;
-        // the ring turned towards the guide (Jan, 2026-10-24)
-        if( m_onframe ) {
-            auto const offset { std::max( 0.0, m_device.guide.ring_arm * m_device.guide.ring_arm - m_device.frame.y * m_device.frame.y ) };
-            vec const guide { m_brackets->hole_out + m_device.frame.length, m_device.frame.y, 0.0 };
-            vec const stack { guide.x + m_device.frame.side * std::sqrt( offset ), 0.0, 0.0 };
-            m_toward = unit( vec { guide.x - stack.x, guide.y - stack.y, 0.0 } );
-        }
-        place_column();
-    }
-    // axis of the stack of weights.
-    // with a guide the stack is computed in the axes of the support (rotation at the end), without one - under the pulley, in the axes of the device
-    void place_column() {
-        if( m_oldguide ) {
-            // old guide: the axis of the stack on the axis of the rings, whose mountings sit in the holes of the brackets (hole_out before the face)
-            m_columnx = m_ringbrackets->hole_out - m_toward.x * m_device.old_guide.ring_mount;
-            m_columny = -m_toward.y * m_device.old_guide.ring_mount;
-        }
-        else if( m_onbrackets ) {
-            vec const guideaxis { m_onframe ? vec { m_brackets->hole_out + m_device.frame.length, m_device.frame.y, 0.0 } : vec { m_brackets->hole_out, 0.0, 0.0 } - m_toward * m_device.guide.mount };
-            m_columnx = guideaxis.x - m_toward.x * m_device.guide.ring_arm;
-            m_columny = guideaxis.y - m_toward.y * m_device.guide.ring_arm;
-        }
-        else {
-            m_columnx = m_fixedaxle.x - m_radius;
-            m_columny = groove();
-        }
-    }
-    // rod with the weights under the rope, links between the rope and the rod
-    void place_stack() {
-        double hangerlength { 0.0 };
-        for( auto const &link : m_device.chains.hanger ) { hangerlength += link.length; }
-        vec const ropeend { m_columnx, m_columny, m_s + m_rodlength + hangerlength };
-        if( ropeend.z > m_height - 0.05 ) { m_result.warnings.emplace_back( "the weights would hang above the pulley: rod or hangers too long for the table" ); }
-        rope_point( m_instructure ? m_structure.at( ropeend ) : ropeend );
-        place_chain( m_device.chains.hanger, "hanger", ropeend, m_down, m_result );
-        m_result.parts.push_back( placed( "rod", m_rodname, vec { m_columnx, m_columny, m_s } ) );
-        auto z { m_s };
-        int index { 0 };
-        int turns { 0 }; // weights already lying on the rod (each next one turned by "turn" of its kind)
-        for( auto const *weight : m_stack ) {
-            ++index;
-            auto const model { weight_model( *weight, index == static_cast<int>( m_stack.size() ) ) };
-            auto placement { placed( std::format( "weight.{}", index ), model, vec { m_columnx, m_columny, z } ) };
-            auto const angle { weight->turn * ( turns++ ) * kPi / 180.0 };
-            set_rotation( placement, vec { std::cos( angle ), std::sin( angle ), 0.0 }, vec { -std::sin( angle ), std::cos( angle ), 0.0 }, vec { 0.0, 0.0, 1.0 } );
-            m_result.parts.push_back( placement );
-            z += weight->height;
-        }
-        if( z > m_s + m_rodlength ) { m_result.warnings.emplace_back( "the stack is higher than the rod" ); }
-        m_ringz = m_device.guide.ring_at < 0.0 ? z : m_s + std::min( m_device.guide.ring_at, z - m_s );
-    }
-    // model of a weight in its colour (of the highest one - in a separate one, when given)
-    std::string weight_model( tensioner_weight const &Weight, bool const Top ) const {
-        if( Weight.model.empty() ) { return Weight.name; }
-        auto number { tensioner_color( Top && false == m_input.top_color.empty() ? m_input.top_color : m_input.color ) };
-        if( number == 0 ) { number = 2; }
-        number += Weight.offset;
-        return std::format( "{}-{}{}", Weight.model, number < 10 ? "0" : "", number );
-    }
-    // guide ring on the stack, the guide on the axis of its slide, towards the support
-    // rotation about the axis of the stack: -X of the model (towards the guide) goes in the direction toward
-    tensioner_placement turned( std::string const &Role, std::string const &Part, vec const &At ) const {
-        auto placement { placed( Role, Part, At ) };
-        set_rotation( placement, m_toward * -1.0, vec { -m_toward.y, m_toward.x, 0.0 } * -1.0, vec { 0.0, 0.0, 1.0 } );
-        return placement;
-    }
-    // guide only on holders of the support (without them there is nothing to screw it to) - without the ring then too
-    void place_guide() {
-        m_result.parts.push_back( turned( "ring", m_device.guide.ring, vec { m_columnx, m_columny, m_ringz } ) );
-        auto const guide { vec { m_columnx, m_columny, m_device.guide.bottom } + m_toward * ( m_device.guide.ring.empty() ? 0.0 : m_device.guide.ring_arm ) };
-        m_result.parts.push_back( turned( "guide", m_device.guide.part, guide ) );
-        m_result.has_guide = true;
-        auto const at { guide + m_toward * m_device.guide.mount };
-        std::array<double, 3> const mount { at.x, at.y, at.z };
-        m_result.guide_mount = mount;
-        m_result.guide_end = mount;
-        m_result.guide_end[ 2 ] += m_device.guide.length;
-        if( mount[ 0 ] < 0.0 ) { m_result.warnings.emplace_back( "the guide mounts are behind the face of the structure" ); }
-        // holders of the guide (card 33-0455): the lower one item 2 at its bottom, the upper one item 1 at its end; the holes at mount / end
-        // on the frames 5090: the frames in the holes of the holders (the middle of the mast), one of the two devices puts them and their holders (owner)
-        if( m_onframe && m_device.frame.owner ) { place_frames(); }
-        if( false == m_onframe || m_device.frame.owner ) { place_guide_brackets( at ); }
-        if( false == m_device.guide.ring.empty() && ( m_ringz < m_device.guide.bottom || m_ringz > m_device.guide.bottom + m_device.guide.length ) ) {
-            m_result.warnings.emplace_back( "the guide ring is off the guide" );
-        }
-        // mountings of the guide in the axes of the device
-        for( auto *guidepoint : { &m_result.guide_mount, &m_result.guide_end } ) {
-            auto &point { *guidepoint };
-            auto const p { m_structure.at( vec { point[ 0 ], point[ 1 ], point[ 2 ] } ) };
-            point[ 0 ] = p.x; point[ 1 ] = p.y; point[ 2 ] = p.z;
-        }
-    }
-    void place_frames() {
-        for( auto const z : { m_result.guide_mount[ 2 ], m_result.guide_end[ 2 ] } ) {
-            auto placement { placed_along( z == m_result.guide_mount[ 2 ] ? "frame_low" : "frame_high", m_device.frame.part, vec { m_brackets->hole_out, 0.0, z }, m_out ) };
-            // the lower frame turned by 180 degrees about its long axis (Jan, 2026-10-25), as the lower holder
-            if( z == m_result.guide_mount[ 2 ] ) {
-                turn_half( placement );
-            }
-            m_result.parts.push_back( placement );
-        }
-    }
-    void place_guide_brackets( vec const &at ) {
-        // the lower one reversed by 180 degrees (card 33-0455): its hole over the zero
-        auto const y { m_onframe ? 0.0 : at.y };
-        vec const low { 0.0, y, m_result.guide_mount[ 2 ] - m_brackets->hole_drop };
-        vec const high { 0.0, y, m_result.guide_end[ 2 ] + m_brackets->hole_drop };
-        front( "bracket_guide_low", m_brackets->bottom_front, low, true );
-        back( "bracket_guide_low.back", m_brackets->bottom_back, low, true );
-        front( "bracket_guide_high", m_brackets->top_front, high, false );
-        back( "bracket_guide_high.back", m_brackets->top_back, high, false );
-    }
-    void place_old_guide() {
-        // fixed rings at the given heights, the stack goes through them
-        auto const lowest { *std::ranges::min_element( m_device.old_guide.rings ) };
-        int ringindex { 0 };
-        for( auto const zr : m_device.old_guide.rings ) {
-            ++ringindex;
-            auto const tag { std::to_string( ringindex ) };
-            vec const centre { m_columnx, m_columny, zr };
-            m_result.parts.push_back( turned( "old_ring." + tag, m_device.old_guide.ring, centre ) );
-            if( false == m_device.old_guide.rod.empty() ) { place_old_rods( centre, tag ); }
-            // bracket: the lowest ring on the lower one (item 3), the others on the upper one (item 2); the hole under the zero of the bracket
-            auto const islow { zr == lowest && m_device.old_guide.rings.size() > 1 };
-            vec const at { 0.0, m_columny + m_toward.y * m_device.old_guide.ring_mount, zr + m_ringbrackets->hole_drop };
-            front( "old_ring_bracket." + tag, islow ? m_ringbrackets->low_front : m_ringbrackets->high_front, at, false );
-            back( "old_ring_bracket." + tag + ".back", islow ? m_ringbrackets->low_back : m_ringbrackets->high_back, at, false );
-        }
-        // a stack of Ø400 doesn't go through a ring of Ø350 (card 23-5060)
-        for( auto const *weight : m_stack ) {
-            if( weight->name.rfind( "6322", 0 ) == 0 ) { m_result.warnings.emplace_back( "the Ø400 weights don't fit through the old guide rings" ); break; }
-        }
-    }
-    // rods of the old guide around the axis of the stack in the axes of the ring (x' = -toward, as turned()), the bracket of the ring with its hole at the point mount
-    void place_old_rods( vec const &centre, std::string const &tag ) {
-        vec const lx { m_toward * -1.0 };
-        vec const ly { vec { -m_toward.y, m_toward.x, 0.0 } * -1.0 };
-        for( int k = 0; k < m_device.old_guide.rods; ++k ) {
-            auto const angle { ( m_device.old_guide.rod_turn + 360.0 * k / std::max( 1, m_device.old_guide.rods ) ) * kPi / 180.0 };
-            auto const c { std::cos( angle ) };
-            auto const si { std::sin( angle ) };
-            vec const ax { lx * c + ly * si };
-            vec const ay { lx * -si + ly * c };
-            auto const at { centre + ax * m_device.old_guide.rod_at[ 0 ] + ay * m_device.old_guide.rod_at[ 1 ] + vec { 0.0, 0.0, m_device.old_guide.rod_at[ 2 ] } };
-            auto placement { placed( std::format( "old_rod.{}.{}", tag, k + 1 ), m_device.old_guide.rod, at ) };
-            set_rotation( placement, ax, ay, vec { 0.0, 0.0, 1.0 } );
-            m_result.parts.push_back( placement );
-        }
-    }
-
-    tensioner_catalog const &m_catalog;
-    tensioner_device const &m_device;
-    tensioner_type const &m_type;
-    tensioner_input const &m_input;
-    tensioner_result &m_result;
-    bool const m_only;                  // device of the messenger wire alone or of the contact wires alone
-    bool const m_onlymessenger;
-    bool const m_cascade;               // two levers in series
-    bool const m_series;                // pulleys in series
-    structure_frame const m_structure;
-    vec const m_out { 1.0, 0.0, 0.0 };
-    vec const m_down { 0.0, 0.0, -1.0 };
-    // parts of the catalogue
+    anchor_card const &m_card;
     tensioner_table const *m_table { nullptr };
-    tensioner_pulley const *m_pulley { nullptr };
-    tensioner_pulley const *m_smallpulley { nullptr };
-    tensioner_lever const *m_lever { nullptr };
-    tensioner_lever const *m_secondlever { nullptr };
-    hole const *m_messengerhole { nullptr };
-    hole const *m_contacthole { nullptr };
-    hole const *m_axishole { nullptr };
-    hole const *m_secondmessenger { nullptr };
-    hole const *m_secondcontact { nullptr };
-    hole const *m_secondaxis { nullptr };
-    tensioner_brackets const *m_brackets { nullptr };
-    tensioner_ring_brackets const *m_ringbrackets { nullptr };
+    lever_holes m_lever;
+    lever_holes m_secondlever;
     std::string m_rodname;
     double m_rodlength { 0.0 };
     // position of the moving pulley, of the bottom of the weights and the axis of the pulleys
@@ -2012,20 +1447,437 @@ private:
     std::vector<tensioner_weight const *> m_stack;
     double m_mass { 0.0 };
     double m_stackheight { 0.0 };
-    double m_messengershare { 0.0 };
-    double m_secondshare { 0.0 };
-    double m_first { 0.0 };
-    double m_second { 0.0 };
-    double m_wires { 0.0 };
-    double m_ropeshare { 0.0 };
-    // axes of the pulleys
+    tension_shares m_shares;
+};
+
+// pulleys of a weight device with their holders on the support, the safety device between them and the rope over them
+class anchor_pulleys {
+public:
+    anchor_pulleys( anchor_card const &Card, anchor_balance const &Balance ) : m_card( Card ), m_balance( Balance ) {}
+
+    bool find_pulley() {
+        m_pulley = m_card.catalog.pulley( m_card.device.pulley );
+        return m_pulley != nullptr || m_card.fail( "no pulley " + m_card.device.pulley );
+    }
+    // pulleys in series: b is the axis of the large moving one (the outermost), the holder of the lever begins at the small moving one
+    bool find_small_pulley() {
+        m_smallpulley = m_card.series ? m_card.catalog.pulley( m_card.device.series.pulley ) : nullptr;
+        return false == m_card.series || m_smallpulley != nullptr || m_card.fail( "no pulley " + m_card.device.series.pulley );
+    }
+    // fixed pulley on the holders from the face of the support, the moving pulley at b
+    // holders on the support: 4450 begins in the holes of the holders, hole_out before the face
+    void place_mount() {
+        m_b = m_balance.b();
+        m_height = m_balance.height();
+        auto const pivotx { m_card.brackets != nullptr ? m_card.brackets->hole_out : 0.0 };
+        auto const bracketsfrom { m_card.result.parts.size() };
+        if( m_card.brackets != nullptr ) {
+            // two holders around 4450: the upper one behind mount_top, the lower one reversed behind mount_bottom
+            vec const top { 0.0, 0.0, m_height - m_card.device.pivot.rise + m_card.device.pivot.top + m_card.brackets->hole_drop };
+            vec const bottom { 0.0, 0.0, m_height - m_card.device.pivot.rise - m_card.device.pivot.bottom - m_card.brackets->hole_drop };
+            m_card.front( "bracket_top", m_card.brackets->top_front, top, false );
+            m_card.back( "bracket_top.back", m_card.brackets->top_back, top, false );
+            m_card.front( "bracket_bottom", m_card.brackets->top_front, bottom, true );
+            m_card.back( "bracket_bottom.back", m_card.brackets->top_back, bottom, true );
+        }
+        m_card.structure.turn( m_card.result, bracketsfrom );
+        // joint 4450 in the holes of the holders (at the support), the device goes on from it towards the wires
+        // a holder with the hole of the pulley over its zero (5040) begins lower, the pulley stays at the height of the table
+        auto const pivot { m_card.structure.at( vec { pivotx, 0.0, m_height - m_card.device.pivot.rise } ) };
+        m_card.result.hinges.push_back( tensioner_hinge { "*", { pivot.x, pivot.y, pivot.z } } );
+        m_fixedaxle = place_chain( m_card.device.chains.mount, "mount", pivot, kOutward, m_card.result ) + vec { 0.0, 0.0, m_card.device.pivot.rise };
+    }
+    // without the tension of the wires: the arms of the safety device are straight (almost - the formula below computes them at an angle, 0 with the full length)
+    void hang_straight() {
+        auto constexpr kStraight { 0.9999 };
+        if( m_card.series && false == m_card.device.series.arm_fixed.empty() ) {
+            m_b = m_fixedaxle.x + m_card.device.series.spacing + m_card.device.series.bar_length + 2.0 * m_card.device.series.arm * kStraight + m_card.device.series.spacing;
+        }
+        else if( false == m_card.series && false == m_card.device.safety.arm_fixed.empty() ) {
+            m_b = m_fixedaxle.x + 2.0 * m_card.device.safety.arm * kStraight;
+        }
+        m_card.result.b = m_b;
+    }
+    void place_axles() {
+        m_movingaxle = vec { m_card.series ? m_b - m_card.device.series.spacing : m_b, 0.0, m_height };
+        m_movingbig = vec { m_b, 0.0, m_height };
+        m_fixedsmall = m_fixedaxle + kOutward * m_card.device.series.spacing;
+        m_radius = 0.5 * m_pulley->diameter + 0.5 * m_card.device.rope.diameter;
+        m_smallradius = m_card.series ? 0.5 * m_smallpulley->diameter + 0.5 * m_card.device.rope.diameter : m_radius;
+        if( m_card.series ? m_movingaxle.x - m_fixedsmall.x < 2.0 * m_smallradius : m_movingaxle.x - m_fixedaxle.x < 2.0 * m_radius ) {
+            m_card.result.warnings.emplace_back( "the pulleys overlap: the network pulled the moving one to the structure" );
+        }
+    }
+    void place_series_pulleys() {
+        auto const travel { moving_travel() };
+        // the rope passes: small moving d, small fixed 2d, large moving 3d, large fixed 4d
+        m_card.result.turn_moving_a = travel / m_smallradius;
+        m_card.result.turn_fixed_a = 2.0 * travel / m_smallradius;
+        m_card.result.turn_moving_b = 3.0 * travel / m_radius;
+        m_card.result.turn_fixed_b = 4.0 * travel / m_radius;
+        spun( "pulley_fixed", m_pulley->name, m_fixedaxle, m_card.result.turn_fixed_b );
+        spun( "pulley_fixed_small", m_smallpulley->name, m_fixedsmall, m_card.result.turn_fixed_a );
+        spun( "pulley_moving", m_smallpulley->name, m_movingaxle, m_card.result.turn_moving_a );
+        spun( "pulley_moving_big", m_pulley->name, m_movingbig, m_card.result.turn_moving_b );
+        // fixed holder: from the axis of the large pulley; "~holder" - reversed (user 2026-12-13, 4440 in 0471: the zero of the model at the attachment of the rope,
+        // hole_2 on the axis of the large pulley, hole_1 at the small one)
+        if( false == m_card.device.series.holder.empty() ) {
+            auto const reversed { m_card.device.series.holder.front() == '~' };
+            auto const name { reversed ? m_card.device.series.holder.substr( 1 ) : m_card.device.series.holder };
+            m_card.result.parts.push_back( reversed ? placed_along( "holder_fixed", name, m_fixedaxle + kOutward * m_card.device.series.dead_end, kOutward * -1.0 )
+                                             : placed_along( "holder_fixed", name, m_fixedaxle, kOutward ) );
+        }
+    }
+    // the sheaves turn by the rope which passed from the position at +10 °C (without its elongation). When the moving pulley moves
+    // by d the rope passes in order: moving A d, fixed A 2d, moving B 3d, fixed B 4d (so much go the weights); all
+    // the sheaves turn the same way: with the pulley going away from the support the rope goes back towards its attachment,
+    // which in the plane X-Z is a rotation about +Y (Z towards X)
+    void place_parallel_pulleys() {
+        auto const travel { moving_travel() };
+        auto const turn = [ & ]( double const Times ) { return Times * travel / m_radius; };
+        auto const twin { m_pulley->grooves >= 2 && false == m_pulley->sheave.empty() };
+        m_card.result.turn_moving_a = turn( 1.0 );
+        m_card.result.turn_fixed_a = turn( 2.0 );
+        m_card.result.turn_moving_b = turn( m_pulley->grooves >= 2 ? 3.0 : 1.0 );
+        m_card.result.turn_fixed_b = turn( m_pulley->grooves >= 2 ? 4.0 : 2.0 );
+        spun( "pulley_fixed", m_pulley->name, m_fixedaxle, m_card.result.turn_fixed_a );
+        spun( "pulley_moving", m_pulley->name, m_movingaxle, m_card.result.turn_moving_a );
+        if( twin ) {
+            spun( "sheave_fixed", m_pulley->sheave, m_fixedaxle, m_card.result.turn_fixed_b );
+            spun( "sheave_moving", m_pulley->sheave, m_movingaxle, m_card.result.turn_moving_b );
+        }
+    }
+    void place_safety() {
+        if( m_card.series && false == m_card.device.series.arm_fixed.empty() ) { place_series_safety(); }
+        if( false == m_card.series && false == m_card.device.safety.arm_fixed.empty() ) { place_parallel_safety(); }
+    }
+    // half of the distance of the grooves A and B of a sheave
+    double groove() const { return m_pulley->grooves >= 2 ? 0.25 * m_pulley->width : 0.0; }
+    // rope: its end at the fixed pulley (at the bottom), strands between the grooves A and B, the free end from the fixed pulley down
+    void lay_rope() {
+        if( m_card.series ) {
+            // attachment on the fixed holder, obliquely under the small moving one, around it upwards, over the top to the small fixed one, around it downwards,
+            // at the bottom to the large moving one, around it upwards, over the top to the large fixed one and down from its left side
+            m_card.rope_point( vec { m_fixedaxle.x + m_card.device.series.dead_end, 0.0, m_height } );
+            m_card.rope_point( vec { m_movingaxle.x, 0.0, m_height - m_smallradius } );
+            rope_arc( m_movingaxle, 0.0, m_smallradius, -0.5 * kPi, 0.5 * kPi );
+            m_card.rope_point( vec { m_fixedsmall.x, 0.0, m_height + m_smallradius } );
+            rope_arc( m_fixedsmall, 0.0, m_smallradius, 0.5 * kPi, 1.5 * kPi );
+            m_card.rope_point( vec { m_movingbig.x, 0.0, m_height - m_radius } );
+            rope_arc( m_movingbig, 0.0, m_radius, -0.5 * kPi, 0.5 * kPi );
+            m_card.rope_point( vec { m_fixedaxle.x, 0.0, m_height + m_radius } );
+            rope_arc( m_fixedaxle, 0.0, m_radius, 0.5 * kPi, kPi );
+            return;
+        }
+        double const ya { -groove() };
+        double const yb { groove() };
+        m_card.rope_point( vec { m_fixedaxle.x, 0.0, m_height - m_radius } );
+        m_card.rope_point( vec { m_movingaxle.x, ya, m_height - m_radius } );
+        rope_arc( m_movingaxle, ya, m_radius, -0.5 * kPi, 0.5 * kPi );
+        m_card.rope_point( vec { m_fixedaxle.x, ya, m_height + m_radius } );
+        rope_arc( m_fixedaxle, ya, m_radius, 0.5 * kPi, 1.5 * kPi );
+        m_card.rope_point( vec { m_movingaxle.x, yb, m_height - m_radius } );
+        rope_arc( m_movingaxle, yb, m_radius, -0.5 * kPi, 0.5 * kPi );
+        m_card.rope_point( vec { m_fixedaxle.x, yb, m_height + m_radius } );
+        rope_arc( m_fixedaxle, yb, m_radius, 0.5 * kPi, kPi );
+    }
+
+    vec const &fixed_axle() const { return m_fixedaxle; }
+    vec const &moving_axle() const { return m_movingaxle; }
+    double radius() const { return m_radius; }
+
+private:
+    // pulley or sheave turned about its axis by Angle
+    void spun( std::string const &Role, std::string const &Part, vec const &Axle, double const Angle ) {
+        auto placement { placed( Role, Part, Axle ) };
+        auto const c { std::cos( Angle ) };
+        auto const s { std::sin( Angle ) };
+        set_rotation( placement, vec { c, 0.0, -s }, vec { 0.0, 1.0, 0.0 }, vec { s, 0.0, c } );
+        m_card.result.parts.push_back( placement );
+    }
+    // shift of the moving pulley from the position at +10 °C
+    double moving_travel() const {
+        double b0 { m_b };
+        double s0 { 0.0 };
+        m_balance.table().lookup( 10.0, m_card.input.distance, b0, s0 );
+        return m_b - b0;
+    }
+    // arms 4600 down from the axes of the pulleys, turned - up
+    double safety_side() const { return m_card.input.safety_up ? 1.0 : -1.0; }
+    // safety device of pulleys in series: arms from the axes of the small pulleys inclined so that their ends are the length of the bar apart
+    void place_series_safety() {
+        if( auto const offset { 0.5 * ( ( m_movingaxle.x - m_fixedsmall.x ) - m_card.device.series.bar_length ) }; std::abs( offset ) < m_card.device.series.arm ) {
+            auto const drop { std::sqrt( m_card.device.series.arm * m_card.device.series.arm - offset * offset ) };
+            for( auto const side : { -1.0, 1.0 } ) {
+                vec const aside { 0.0, side * m_card.device.safety.offset, 0.0 };
+                auto const a { m_fixedsmall + aside };
+                auto const b { m_movingaxle + aside };
+                vec const lowa { a.x + offset, a.y, m_height + safety_side() * drop };
+                vec const lowb { b.x - offset, b.y, m_height + safety_side() * drop };
+                auto const role { std::string( side < 0.0 ? "safety_a" : "safety_b" ) };
+                m_card.result.parts.push_back( placed_along( role + ".fixed", m_card.device.series.arm_fixed, a, lowa - a ) );
+                m_card.result.parts.push_back( placed_along( role + ".moving", m_card.device.series.arm_moving, b, lowb - b ) );
+                if( false == m_card.device.series.bar.empty() ) { m_card.result.parts.push_back( placed_along( role + ".bar", m_card.device.series.bar, lowa, lowb - lowa ) ); }
+            }
+        }
+        else { m_card.result.warnings.emplace_back( "the pulleys are further apart than the safety arms reach" ); }
+    }
+    // safety device: arms from the axes of both pulleys to a common lower screw, a pair on both sides of the pulleys
+    void place_parallel_safety() {
+        if( auto const half { 0.5 * ( m_movingaxle.x - m_fixedaxle.x ) }; half < m_card.device.safety.arm ) {
+            auto const drop { std::sqrt( m_card.device.safety.arm * m_card.device.safety.arm - half * half ) };
+            for( auto const side : { -1.0, 1.0 } ) {
+                vec const offset { 0.0, side * m_card.device.safety.offset, 0.0 };
+                vec const bolt { m_fixedaxle.x + half, offset.y, m_height + safety_side() * drop };
+                auto const role { std::string( side < 0.0 ? "safety_a" : "safety_b" ) };
+                m_card.result.parts.push_back( placed_along( role + ".fixed", m_card.device.safety.arm_fixed, m_fixedaxle + offset, bolt - ( m_fixedaxle + offset ) ) );
+                m_card.result.parts.push_back( placed_along( role + ".moving", m_card.device.safety.arm_moving, m_movingaxle + offset, bolt - ( m_movingaxle + offset ) ) );
+            }
+        }
+        else { m_card.result.warnings.emplace_back( "the pulleys are further apart than the safety arms reach" ); }
+    }
+    void rope_arc( vec const &Center, double const Y, double const Radius, double const From, double const To ) {
+        // angle in the plane X-Z from +X towards +Z; points at most every 5 degrees (a smooth tube of the rope), without the first one
+        auto const steps { std::max( 1, static_cast<int>( std::ceil( std::abs( To - From ) / ( kPi / 36.0 ) - 1e-9 ) ) ) };
+        for( int k = 1; k <= steps; ++k ) {
+            auto const angle { From + ( To - From ) * k / steps };
+            m_card.rope_point( vec { Center.x + Radius * std::cos( angle ), Y, Center.z + Radius * std::sin( angle ) } );
+        }
+    }
+
+    anchor_card const &m_card;
+    anchor_balance const &m_balance;
+    tensioner_pulley const *m_pulley { nullptr };
+    tensioner_pulley const *m_smallpulley { nullptr };
+    // position of the moving pulley and the axis of the pulleys
+    double m_b { 0.0 };
+    double m_height { 0.0 };
     vec m_fixedaxle;
     vec m_fixedsmall;
     vec m_movingaxle;
     vec m_movingbig;
     double m_radius { 0.0 };
     double m_smallradius { 0.0 };
-    // levers
+};
+
+// lever of a weight device (or two in series) on its holder and the chains from it to the wires
+class anchor_levers {
+public:
+    anchor_levers( anchor_card const &Card, anchor_balance const &Balance, anchor_pulleys const &Pulleys )
+        : m_card( Card ), m_pulleys( Pulleys ), m_lever( Balance.lever() ), m_secondlever( Balance.second_lever() ), m_shares( Balance.shares() ) {}
+
+    // lever: the hole of its axis at the end of the holder from the moving pulley; reversed when the hole of the messenger wire is lower than the hole of the contact wires.
+    // The lever on its pin stands perpendicular to the resultant of the forces of both chains, and the holder 4440 goes along this
+    // resultant (tilted only in the plane X-Z of the device; the chains still aim in 3D). The holes depend on the
+    // tilt, and the tilt on the directions from the holes, hence a few approximations (the target is far - it converges at once)
+    void aim_levers() {
+        auto const flipped { m_lever.messenger->first < m_lever.contact->first };
+        m_sign = flipped ? -1.0 : 1.0;
+        m_card.result.messenger_tensions[ 0 ] = m_card.result.tension * m_shares.first;
+        m_card.result.messenger_tensions[ 1 ] = m_card.result.tension * m_shares.second;
+        m_card.result.messenger_tension = m_card.result.tension * m_shares.rope;
+        m_card.result.contact_tension = m_card.result.tension - m_card.result.messenger_tension;
+        for( auto const &link : m_card.device.chains.holder ) { m_holderlength += link.length; }
+        lever_frame();
+        // second lever (in series): its axis at the end of the chain "cascade" from the hole of the contact wires of the first one, along the resultant of the second one
+        m_secondsign = m_card.cascade && m_secondlever.messenger->first < m_secondlever.contact->first ? -1.0 : 1.0;
+        for( auto const &link : m_card.device.chains.cascade ) { m_cascadelength += link.length; }
+        second_frame();
+        if( m_card.input.aimed ) {
+            for( int pass = 0; pass < 6; ++pass ) {
+                if( auto const previous { m_pull }; false == pull_levers() || ( length( m_pull - previous ) < 1e-6 && pass > 0 ) ) { break; }
+            }
+        }
+        if( m_card.input.messenger_only ) { tilt_lever(); }
+        m_card.result.lever_tilt = std::atan2( -m_pull.z, m_pull.x );
+    }
+    void place_holder() {
+        auto const from { m_card.result.parts.size() };
+        place_chain( m_card.device.chains.holder, "holder", m_pulleys.moving_axle(), m_pull, m_card.result );
+        // pulleys in series: the holder 4440-5 back to front relative to the holder of the fixed pulley (Jan, 2026-10-25) - a rotation by 180
+        // degrees about its long axis
+        if( m_card.series ) {
+            for( auto k { from }; k < m_card.result.parts.size(); ++k ) {
+                turn_half( m_card.result.parts[ k ] );
+            }
+        }
+    }
+    // model of a lever (Jan): zero in the hole of the axis II, the holes on the wires moved in -X of the model, i.e. towards the wires;
+    // so -X of the model goes towards the wires (rotation by 180 degrees about the vertical), a reversed one additionally turned by 180 about Y;
+    // tilted together with the axes across/upward
+    void place_levers() {
+        if( false == m_card.only ) {
+            auto placement { placed( "lever", m_lever.lever->name, holepoint( { 0.0, 0.0 } ) ) };
+            // reversed (the hole of the messenger wire lower than the hole of the contact wires): a rotation by 180 degrees about the axis of the holder, not about the vertical - -X of the model
+            // still towards the wires (Jan, 2026-10-31: in YpC120-2C, YpC95-2C, YwsC120-2C it was back to front)
+            set_rotation( placement, m_across * -1.0, vec { 0.0, -m_sign, 0.0 }, m_upward * m_sign );
+            m_card.result.parts.push_back( placement );
+        }
+        if( m_card.cascade ) {
+            place_chain( m_card.device.chains.cascade, "cascade", holepoint( *m_lever.contact ), m_secondpull, m_card.result );
+            auto placement { placed( "lever2", m_secondlever.lever->name, secondhole( { 0.0, 0.0 } ) ) };
+            set_rotation( placement, m_secondpull * -1.0, vec { 0.0, -m_secondsign, 0.0 }, vec { -m_secondpull.z, 0.0, m_secondpull.x } * m_secondsign );
+            m_card.result.parts.push_back( placement );
+        }
+    }
+    void place_messengers() {
+        // the second (lower) messenger wire aims lower than the first one by their distance
+        std::array<double, 3> const lowertarget { m_card.input.messenger_target[ 0 ], m_card.input.messenger_target[ 1 ], m_card.input.messenger_target[ 2 ] - m_card.input.messenger_stack };
+        // roller insulators only in an ordinary assembly (in series the insulator is in the chain to the second lever)
+        if( m_card.only && m_card.onlymessenger && m_card.input.messengers >= 2 && false == m_card.device.fittings.messenger_equalizer.name.empty() ) { place_twin_messengers( lowertarget.data() ); }
+        else if( false == m_card.only || m_card.onlymessenger ) {
+            rope_chain( holepoint( *m_lever.messenger ), m_card.input.old_messenger && false == m_card.cascade && false == m_card.device.chains.messenger_old.empty() ? m_card.device.chains.messenger_old : m_card.device.chains.messenger, "messenger", m_card.result.messenger_end.data(), m_card.input.messenger_target.data() );
+        }
+        if( m_card.cascade ) { rope_chain( secondhole( *m_secondlever.messenger ), m_card.device.chains.messenger2, "messenger2", m_card.result.messenger2_end.data(), lowertarget.data() ); }
+    }
+    void place_contacts() {
+        auto const contactfrom { m_card.result.parts.size() };
+        auto const start { m_card.cascade ? secondhole( *m_secondlever.contact ) : holepoint( *m_lever.contact ) };
+        auto const way { aimed( start, m_card.input.contact_target.data() ) };
+        auto const &links { m_card.input.old_contact && false == m_card.cascade && false == m_card.device.chains.contact_old.empty() ? m_card.device.chains.contact_old : m_card.device.chains.contact };
+        auto end { place_chain( links, "contact", start, way, m_card.result ) };
+        auto const &clamp { m_card.input.old_fittings && false == m_card.device.fittings.contact_clamp_old.name.empty() ? m_card.device.fittings.contact_clamp_old : m_card.device.fittings.contact_clamp };
+        for( std::size_t k = 0; auto at : equalized_contacts( end, way ) ) {
+            ++k;
+            if( false == clamp.name.empty() ) {
+                m_card.result.parts.push_back( placed_along( std::format( "contact_clamp.{}", k ), clamp.name, at, way ) );
+                at = at + way * clamp.length;
+            }
+            m_card.result.contact_ends.push_back( { at.x, at.y, at.z } );
+        }
+        // messenger wire alone (Jan, 2026-12-06): without the insulator, the equalizer and the clamps of the contact wires (their ends are still computed)
+        if( m_card.input.messenger_only ) { m_card.result.parts.erase( m_card.result.parts.begin() + static_cast<std::ptrdiff_t>( contactfrom ), m_card.result.parts.end() ); }
+    }
+
+private:
+    // direction of a chain to the last suspension or horizontal; Short: the target too near or behind the support
+    vec aim( vec const &From, double const *Target, bool &Short ) const {
+        Short = false;
+        if( false == m_card.input.aimed ) { return kOutward; }
+        vec const to { Target[ 0 ] - From.x, Target[ 1 ] - From.y, Target[ 2 ] - From.z };
+        if( to.x < 1.0 ) { Short = true; return kOutward; }
+        return unit( to );
+    }
+    // the same for a chain being put, with a single warning about a wrong target
+    vec aimed( vec const &From, double const *Target ) {
+        bool tooshort;
+        auto const way { aim( From, Target, tooshort ) };
+        if( tooshort && false == m_warned ) {
+            m_card.result.warnings.emplace_back( "the last suspension is behind or too close to the anchor, the wires are pulled level" );
+            m_warned = true;
+        }
+        return way;
+    }
+    void lever_frame() {
+        m_axispoint = m_pulleys.moving_axle() + m_pull * m_holderlength;
+        m_across = m_pull;
+        m_upward = vec { -m_pull.z, 0.0, m_pull.x };
+    }
+    vec holepoint( lever_hole const &Hole ) const {
+        // a reversed lever is turned by 180 degrees about the axis of the holder (across): the holes change top and bottom, and the shift
+        // of the holes towards the wires remains towards the wires
+        return m_axispoint + m_across * ( Hole.second - m_lever.axis->second ) + m_upward * ( m_sign * ( Hole.first - m_lever.axis->first ) );
+    }
+    vec secondhole( lever_hole const &Hole ) const {
+        vec const up { -m_secondpull.z, 0.0, m_secondpull.x };
+        return m_secondaxispoint + m_secondpull * ( Hole.second - m_secondlever.axis->second ) + up * ( m_secondsign * ( Hole.first - m_secondlever.axis->first ) );
+    }
+    void second_frame() { if( m_card.cascade ) { m_secondaxispoint = holepoint( *m_lever.contact ) + m_secondpull * m_cascadelength; } }
+    // resultant in the plane X-Z; the lever doesn't tilt further than to 45 degrees (a strange target - it stays nearer to the vertical)
+    static bool flat_pull( vec const &Resultant, vec &Pull ) {
+        vec const flat { Resultant.x, 0.0, Resultant.z };
+        if( length( flat ) < 1e-9 || flat.x < std::abs( flat.z ) ) { return false; }
+        Pull = unit( flat );
+        return true;
+    }
+    // one approximation of the tilt of the lever; false when the resultant doesn't give it
+    bool pull_levers() {
+        bool shortm;
+        bool shortc;
+        auto const wm { aim( holepoint( *m_lever.messenger ), m_card.input.messenger_target.data(), shortm ) };
+        vec wc;
+        if( m_card.cascade ) {
+            // the second lever pulls the first one along its resultant
+            auto const wm2 { aim( secondhole( *m_secondlever.messenger ), m_card.input.messenger_target.data(), shortm ) };
+            auto const wc2 { aim( secondhole( *m_secondlever.contact ), m_card.input.contact_target.data(), shortc ) };
+            flat_pull( wm2 * m_shares.second_lever + wc2 * ( 1.0 - m_shares.second_lever ), m_secondpull );
+            wc = m_secondpull;
+        }
+        else { wc = aim( holepoint( *m_lever.contact ), m_card.input.contact_target.data(), shortc ); }
+        if( false == flat_pull( wm * m_shares.lever + wc * ( 1.0 - m_shares.lever ), m_pull ) ) { return false; }
+        lever_frame();
+        second_frame();
+        return true;
+    }
+    // without contact wires nothing pulls the lower hole: the lever turns about the axis of the holder, the hole of the messenger wire towards the wires
+    void tilt_lever() {
+        auto const m { m_sign * ( m_lever.messenger->first - m_lever.axis->first ) };
+        auto const turn { m >= 0.0 ? 1.0 : -1.0 };
+        auto const c { std::cos( std::numbers::pi / 4.0 ) };
+        auto const s { std::sin( std::numbers::pi / 4.0 ) };
+        auto const up { m_upward * c + m_across * ( s * turn ) };
+        auto const side { m_across * c - m_upward * ( s * turn ) };
+        m_upward = up;
+        m_across = side;
+    }
+    // end clamp of the messenger wire: of the type of the catenary or of the device
+    std::string const &messenger_clamp() const { return m_card.type.messenger_clamp.empty() ? m_card.device.fittings.messenger_clamp.name : m_card.type.messenger_clamp; }
+    // chains to the wires: towards the last suspension (when given), otherwise horizontal
+    // messenger wire from the hole of the lever to its end clamp; Role: messenger or messenger2
+    void rope_chain( vec const &Start, std::vector<tensioner_link> const &Links, std::string const &Role, double *End, double const *Target ) {
+        auto const way { aimed( Start, Target ) };
+        auto end { place_chain( Links, Role, Start, way, m_card.result ) };
+        if( auto const &clamp { messenger_clamp() }; false == clamp.empty() ) {
+            m_card.result.parts.push_back( placed_along( Role + "_clamp", clamp, end, way ) );
+            end = end + way * messenger_clamp_length( m_card.device, m_card.type );
+        }
+        copy_point( end, End );
+    }
+    // two messenger wires from a single device (catenary 32: lever with equal arms 6403, 35: equalizer 4410): one above the other
+    void place_twin_messengers( double const *lowertarget ) {
+        auto const start { holepoint( *m_lever.messenger ) };
+        auto const way { aimed( start, m_card.input.messenger_target.data() ) };
+        auto end { place_chain( m_card.device.chains.messenger, "messenger", start, way, m_card.result ) };
+        vec const up { -way.x * way.z, -way.y * way.z, way.x * way.x + way.y * way.y };
+        auto const across { unit( up ) };
+        auto placement { placed_along( "messenger_equalizer", m_card.device.fittings.messenger_equalizer.name, end, way ) };
+        if( false == m_card.device.fittings.messenger_equalizer_z ) { set_rotation( placement, way * -1.0, across, cross( way * -1.0, across ) ); }
+        m_card.result.parts.push_back( placement );
+        end = end + way * m_card.device.fittings.messenger_equalizer.length;
+        auto const &clamp { messenger_clamp() };
+        for( int k = 0; k < 2; ++k ) {
+            auto const tag { std::format( "messenger_each.{}", k + 1 ) };
+            // each messenger wire aims at the last suspension separately (the spacing of the lever 6403 converges in the span)
+            auto const from { end + across * ( ( k - 0.5 ) * m_card.device.fittings.messenger_spread ) };
+            auto const own { aimed( from, k == 1 ? m_card.input.messenger_target.data() : lowertarget ) };
+            auto at { place_chain( m_card.device.chains.messenger_each, tag, from, own, m_card.result ) };
+            if( false == clamp.empty() ) {
+                m_card.result.parts.push_back( placed_along( std::format( "messenger_clamp.{}", k + 1 ), clamp, at, own ) );
+                at = at + own * messenger_clamp_length( m_card.device, m_card.type );
+            }
+            copy_point( at, k == 1 ? m_card.result.messenger_end.data() : m_card.result.messenger2_end.data() );
+        }
+    }
+    // beginnings of the contact wires beyond the equalizer (of a single contact wire - the end of the chain)
+    std::vector<vec> equalized_contacts( vec end, vec const &way ) {
+        if( m_card.input.contacts < 2 || m_card.device.fittings.equalizer.name.empty() ) { return { end }; }
+        std::vector<vec> ends;
+        m_card.result.parts.push_back( placed_along( "equalizer", m_card.device.fittings.equalizer.name, end, way ) );
+        end = end + way * m_card.device.fittings.equalizer.length;
+        // spacing of the contact wires horizontal, across the direction of the chain
+        auto const across { unit( vec { -way.y, way.x, 0.0 } ) };
+        for( int k = 0; k < m_card.input.contacts; ++k ) {
+            auto const offset { ( k - 0.5 * ( m_card.input.contacts - 1 ) ) * m_card.device.fittings.equalizer_spread };
+            ends.push_back( end + across * offset );
+        }
+        return ends;
+    }
+
+    anchor_card const &m_card;
+    anchor_pulleys const &m_pulleys;
+    lever_holes const &m_lever;
+    lever_holes const &m_secondlever;
+    tension_shares const &m_shares;
     double m_sign { 1.0 };
     double m_secondsign { 1.0 };
     double m_holderlength { 0.0 };
@@ -2038,7 +1890,196 @@ private:
     vec m_secondpull { 1.0, 0.0, 0.0 };
     vec m_secondaxispoint;
     bool m_warned { false };
-    // guide and axis of the stack
+};
+
+// stack of weights of a weight device on its rod, with the guide it slides on
+class anchor_stack {
+public:
+    anchor_stack( anchor_card const &Card, anchor_balance const &Balance, anchor_pulleys const &Pulleys ) : m_card( Card ), m_balance( Balance ), m_pulleys( Pulleys ) {}
+
+    // the end of the rope, the rod with the weights and the guide; computed in the axes of the support, when it has a guide on it
+    void place() {
+        choose_guide();
+        auto const stackfrom { m_card.result.parts.size() };
+        place_stack();
+        if( m_onbrackets ) { place_guide(); }
+        if( m_oldguide ) { place_old_guide(); }
+        if( m_instructure ) { m_card.structure.turn( m_card.result, stackfrom ); }
+    }
+
+private:
+    // axis of the stack: under the fixed pulley; with a guide on holders it is set by the ring sliding along the axis of the guide (mount 5070 in hole_1
+    // of the holder, Jan, 2026-10-24) - the rope leaves the pulley slightly obliquely
+    void choose_guide() {
+        auto const turn { m_card.device.guide.ring_turn * kPi / 180.0 };
+        m_toward = vec { -std::cos( turn ), std::sin( turn ), 0.0 };
+        // old guide 0454 (rings 5060 on brackets 4550, rods 5050): on request, when the device has its data and the mast the brackets
+        m_ringbrackets = m_card.input.old_guide && false == m_card.device.old_guide.ring.empty() && false == m_card.device.old_guide.rings.empty() && false == m_card.input.pole.empty()
+            ? m_card.device.ring_brackets_for( m_card.input.pole ) : nullptr;
+        if( m_card.input.old_guide && m_ringbrackets == nullptr ) {
+            if( m_card.device.old_guide.ring.empty() ) { m_card.result.warnings.emplace_back( "the device has no old guide (0454); the tube guide is used" ); }
+            else { m_card.result.warnings.emplace_back( "the structure has no brackets for the old guide (0454); the tube guide is used" ); }
+        }
+        m_oldguide = m_ringbrackets != nullptr && m_card.device.frame.part.empty();
+        m_onbrackets = false == m_oldguide && m_card.brackets != nullptr && false == m_card.device.guide.part.empty() && false == m_card.device.guide.ring.empty();
+        m_onframe = m_onbrackets && false == m_card.device.frame.part.empty();
+        // stack computed in the axes of the support (rotation at the end): with the tubular guide and with the old one
+        m_instructure = m_onbrackets || m_oldguide;
+        // on the frame 5090: the guide in the hole of the frame, the stack under the rope (Y 0) by the arm of the ring from the guide, at the support or further;
+        // the ring turned towards the guide (Jan, 2026-10-24)
+        if( m_onframe ) {
+            auto const offset { std::max( 0.0, m_card.device.guide.ring_arm * m_card.device.guide.ring_arm - m_card.device.frame.y * m_card.device.frame.y ) };
+            vec const guide { m_card.brackets->hole_out + m_card.device.frame.length, m_card.device.frame.y, 0.0 };
+            vec const stack { guide.x + m_card.device.frame.side * std::sqrt( offset ), 0.0, 0.0 };
+            m_toward = unit( vec { guide.x - stack.x, guide.y - stack.y, 0.0 } );
+        }
+        place_column();
+    }
+    // rod with the weights under the rope, links between the rope and the rod
+    void place_stack() {
+        double hangerlength { 0.0 };
+        for( auto const &link : m_card.device.chains.hanger ) { hangerlength += link.length; }
+        vec const ropeend { m_columnx, m_columny, m_balance.bottom() + m_balance.rod_length() + hangerlength };
+        if( ropeend.z > m_balance.height() - 0.05 ) { m_card.result.warnings.emplace_back( "the weights would hang above the pulley: rod or hangers too long for the table" ); }
+        m_card.rope_point( m_instructure ? m_card.structure.at( ropeend ) : ropeend );
+        place_chain( m_card.device.chains.hanger, "hanger", ropeend, kDown, m_card.result );
+        m_card.result.parts.push_back( placed( "rod", m_balance.rod(), vec { m_columnx, m_columny, m_balance.bottom() } ) );
+        auto z { m_balance.bottom() };
+        int index { 0 };
+        int turns { 0 }; // weights already lying on the rod (each next one turned by "turn" of its kind)
+        for( auto const *weight : m_balance.weights() ) {
+            ++index;
+            auto const model { weight_model( *weight, index == static_cast<int>( m_balance.weights().size() ) ) };
+            auto placement { placed( std::format( "weight.{}", index ), model, vec { m_columnx, m_columny, z } ) };
+            auto const angle { weight->turn * ( turns++ ) * kPi / 180.0 };
+            set_rotation( placement, vec { std::cos( angle ), std::sin( angle ), 0.0 }, vec { -std::sin( angle ), std::cos( angle ), 0.0 }, vec { 0.0, 0.0, 1.0 } );
+            m_card.result.parts.push_back( placement );
+            z += weight->height;
+        }
+        if( z > m_balance.bottom() + m_balance.rod_length() ) { m_card.result.warnings.emplace_back( "the stack is higher than the rod" ); }
+        m_ringz = m_card.device.guide.ring_at < 0.0 ? z : m_balance.bottom() + std::min( m_card.device.guide.ring_at, z - m_balance.bottom() );
+    }
+    // guide only on holders of the support (without them there is nothing to screw it to) - without the ring then too
+    void place_guide() {
+        m_card.result.parts.push_back( turned( "ring", m_card.device.guide.ring, vec { m_columnx, m_columny, m_ringz } ) );
+        auto const guide { vec { m_columnx, m_columny, m_card.device.guide.bottom } + m_toward * ( m_card.device.guide.ring.empty() ? 0.0 : m_card.device.guide.ring_arm ) };
+        m_card.result.parts.push_back( turned( "guide", m_card.device.guide.part, guide ) );
+        m_card.result.has_guide = true;
+        auto const at { guide + m_toward * m_card.device.guide.mount };
+        std::array<double, 3> const mount { at.x, at.y, at.z };
+        m_card.result.guide_mount = mount;
+        m_card.result.guide_end = mount;
+        m_card.result.guide_end[ 2 ] += m_card.device.guide.length;
+        if( mount[ 0 ] < 0.0 ) { m_card.result.warnings.emplace_back( "the guide mounts are behind the face of the structure" ); }
+        // holders of the guide (card 33-0455): the lower one item 2 at its bottom, the upper one item 1 at its end; the holes at mount / end
+        // on the frames 5090: the frames in the holes of the holders (the middle of the mast), one of the two devices puts them and their holders (owner)
+        if( m_onframe && m_card.device.frame.owner ) { place_frames(); }
+        if( false == m_onframe || m_card.device.frame.owner ) { place_guide_brackets( at ); }
+        if( false == m_card.device.guide.ring.empty() && ( m_ringz < m_card.device.guide.bottom || m_ringz > m_card.device.guide.bottom + m_card.device.guide.length ) ) {
+            m_card.result.warnings.emplace_back( "the guide ring is off the guide" );
+        }
+        // mountings of the guide in the axes of the device
+        for( auto *guidepoint : { &m_card.result.guide_mount, &m_card.result.guide_end } ) {
+            auto &point { *guidepoint };
+            auto const p { m_card.structure.at( vec { point[ 0 ], point[ 1 ], point[ 2 ] } ) };
+            point[ 0 ] = p.x; point[ 1 ] = p.y; point[ 2 ] = p.z;
+        }
+    }
+    void place_old_guide() {
+        // fixed rings at the given heights, the stack goes through them
+        auto const lowest { *std::ranges::min_element( m_card.device.old_guide.rings ) };
+        int ringindex { 0 };
+        for( auto const zr : m_card.device.old_guide.rings ) {
+            ++ringindex;
+            auto const tag { std::to_string( ringindex ) };
+            vec const centre { m_columnx, m_columny, zr };
+            m_card.result.parts.push_back( turned( "old_ring." + tag, m_card.device.old_guide.ring, centre ) );
+            if( false == m_card.device.old_guide.rod.empty() ) { place_old_rods( centre, tag ); }
+            // bracket: the lowest ring on the lower one (item 3), the others on the upper one (item 2); the hole under the zero of the bracket
+            auto const islow { zr == lowest && m_card.device.old_guide.rings.size() > 1 };
+            vec const at { 0.0, m_columny + m_toward.y * m_card.device.old_guide.ring_mount, zr + m_ringbrackets->hole_drop };
+            m_card.front( "old_ring_bracket." + tag, islow ? m_ringbrackets->low_front : m_ringbrackets->high_front, at, false );
+            m_card.back( "old_ring_bracket." + tag + ".back", islow ? m_ringbrackets->low_back : m_ringbrackets->high_back, at, false );
+        }
+        // a stack of Ø400 doesn't go through a ring of Ø350 (card 23-5060)
+        for( auto const *weight : m_balance.weights() ) {
+            if( weight->name.rfind( "6322", 0 ) == 0 ) { m_card.result.warnings.emplace_back( "the Ø400 weights don't fit through the old guide rings" ); break; }
+        }
+    }
+    // axis of the stack of weights.
+    // with a guide the stack is computed in the axes of the support (rotation at the end), without one - under the pulley, in the axes of the device
+    void place_column() {
+        if( m_oldguide ) {
+            // old guide: the axis of the stack on the axis of the rings, whose mountings sit in the holes of the brackets (hole_out before the face)
+            m_columnx = m_ringbrackets->hole_out - m_toward.x * m_card.device.old_guide.ring_mount;
+            m_columny = -m_toward.y * m_card.device.old_guide.ring_mount;
+        }
+        else if( m_onbrackets ) {
+            vec const guideaxis { m_onframe ? vec { m_card.brackets->hole_out + m_card.device.frame.length, m_card.device.frame.y, 0.0 } : vec { m_card.brackets->hole_out, 0.0, 0.0 } - m_toward * m_card.device.guide.mount };
+            m_columnx = guideaxis.x - m_toward.x * m_card.device.guide.ring_arm;
+            m_columny = guideaxis.y - m_toward.y * m_card.device.guide.ring_arm;
+        }
+        else {
+            m_columnx = m_pulleys.fixed_axle().x - m_pulleys.radius();
+            m_columny = m_pulleys.groove();
+        }
+    }
+    // model of a weight in its colour (of the highest one - in a separate one, when given)
+    std::string weight_model( tensioner_weight const &Weight, bool const Top ) const {
+        if( Weight.model.empty() ) { return Weight.name; }
+        auto number { tensioner_color( Top && false == m_card.input.top_color.empty() ? m_card.input.top_color : m_card.input.color ) };
+        if( number == 0 ) { number = 2; }
+        number += Weight.offset;
+        return std::format( "{}-{}{}", Weight.model, number < 10 ? "0" : "", number );
+    }
+    // guide ring on the stack, the guide on the axis of its slide, towards the support
+    // rotation about the axis of the stack: -X of the model (towards the guide) goes in the direction toward
+    tensioner_placement turned( std::string const &Role, std::string const &Part, vec const &At ) const {
+        auto placement { placed( Role, Part, At ) };
+        set_rotation( placement, m_toward * -1.0, vec { -m_toward.y, m_toward.x, 0.0 } * -1.0, vec { 0.0, 0.0, 1.0 } );
+        return placement;
+    }
+    void place_frames() {
+        for( auto const z : { m_card.result.guide_mount[ 2 ], m_card.result.guide_end[ 2 ] } ) {
+            auto placement { placed_along( z == m_card.result.guide_mount[ 2 ] ? "frame_low" : "frame_high", m_card.device.frame.part, vec { m_card.brackets->hole_out, 0.0, z }, kOutward ) };
+            // the lower frame turned by 180 degrees about its long axis (Jan, 2026-10-25), as the lower holder
+            if( z == m_card.result.guide_mount[ 2 ] ) {
+                turn_half( placement );
+            }
+            m_card.result.parts.push_back( placement );
+        }
+    }
+    void place_guide_brackets( vec const &at ) {
+        // the lower one reversed by 180 degrees (card 33-0455): its hole over the zero
+        auto const y { m_onframe ? 0.0 : at.y };
+        vec const low { 0.0, y, m_card.result.guide_mount[ 2 ] - m_card.brackets->hole_drop };
+        vec const high { 0.0, y, m_card.result.guide_end[ 2 ] + m_card.brackets->hole_drop };
+        m_card.front( "bracket_guide_low", m_card.brackets->bottom_front, low, true );
+        m_card.back( "bracket_guide_low.back", m_card.brackets->bottom_back, low, true );
+        m_card.front( "bracket_guide_high", m_card.brackets->top_front, high, false );
+        m_card.back( "bracket_guide_high.back", m_card.brackets->top_back, high, false );
+    }
+    // rods of the old guide around the axis of the stack in the axes of the ring (x' = -toward, as turned()), the bracket of the ring with its hole at the point mount
+    void place_old_rods( vec const &centre, std::string const &tag ) {
+        vec const lx { m_toward * -1.0 };
+        vec const ly { vec { -m_toward.y, m_toward.x, 0.0 } * -1.0 };
+        for( int k = 0; k < m_card.device.old_guide.rods; ++k ) {
+            auto const angle { ( m_card.device.old_guide.rod_turn + 360.0 * k / std::max( 1, m_card.device.old_guide.rods ) ) * kPi / 180.0 };
+            auto const c { std::cos( angle ) };
+            auto const si { std::sin( angle ) };
+            vec const ax { lx * c + ly * si };
+            vec const ay { lx * -si + ly * c };
+            auto const at { centre + ax * m_card.device.old_guide.rod_at[ 0 ] + ay * m_card.device.old_guide.rod_at[ 1 ] + vec { 0.0, 0.0, m_card.device.old_guide.rod_at[ 2 ] } };
+            auto placement { placed( std::format( "old_rod.{}.{}", tag, k + 1 ), m_card.device.old_guide.rod, at ) };
+            set_rotation( placement, ax, ay, vec { 0.0, 0.0, 1.0 } );
+            m_card.result.parts.push_back( placement );
+        }
+    }
+
+    anchor_card const &m_card;
+    anchor_balance const &m_balance;
+    anchor_pulleys const &m_pulleys;
+    tensioner_ring_brackets const *m_ringbrackets { nullptr };
     vec m_toward;                       // from the axis of the stack to the guide
     bool m_oldguide { false };
     bool m_onbrackets { false };
@@ -2047,6 +2088,55 @@ private:
     double m_columnx { 0.0 };
     double m_columny { 0.0 };
     double m_ringz { 0.0 };
+};
+
+// weight device: pulleys, lever (or two in series), chains to the wires, the rope and the stack of weights with the guide
+class weight_anchor {
+public:
+    weight_anchor( tensioner_catalog const &Catalog, tensioner_device const &Device, tensioner_type const &Type, tensioner_input const &Input, tensioner_result &Result )
+        : m_card( Catalog, Device, Type, Input, Result ) {}
+
+    bool solve() {
+        if( false == m_balance.find_table() || false == m_pulleys.find_pulley() || false == m_balance.find_levers() ) { return false; }
+        if( false == balance() ) { return false; }
+        m_pulleys.place_mount();
+        if( false == m_pulleys.find_small_pulley() ) { return false; }
+        if( m_card.input.slack ) { m_pulleys.hang_straight(); }
+        m_pulleys.place_axles();
+        if( m_card.series ) { m_pulleys.place_series_pulleys(); }
+        else { m_pulleys.place_parallel_pulleys(); }
+        m_levers.aim_levers();
+        m_levers.place_holder();
+        m_pulleys.place_safety();
+        m_levers.place_levers();
+        m_levers.place_messengers();
+        if( false == m_card.only || false == m_card.onlymessenger ) { m_levers.place_contacts(); }
+        m_pulleys.lay_rope();
+        m_stack.place();
+        return true;
+    }
+
+private:
+    // the position of the pulley and of the weights with the tension the stack gives
+    bool balance() {
+        auto &result { m_card.result };
+        result.cascade = m_card.cascade;
+        m_balance.read_table();
+        if( false == m_balance.stack_weights() ) { return false; }
+        m_balance.share_tension();
+        m_balance.shorten();
+        m_balance.rest_weights();
+        result.b = m_balance.b();
+        result.s = m_balance.bottom();
+        result.height = m_balance.height();
+        return true;
+    }
+
+    anchor_card const m_card;
+    anchor_balance m_balance { m_card };
+    anchor_pulleys m_pulleys { m_card, m_balance };
+    anchor_levers m_levers { m_card, m_balance, m_pulleys };
+    anchor_stack m_stack { m_card, m_balance, m_pulleys };
 };
 
 } // namespace
