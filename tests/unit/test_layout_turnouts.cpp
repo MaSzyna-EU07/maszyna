@@ -7,11 +7,11 @@
 
 #include "stdafx.h"
 #include "doctest.h"
+#include "draws.h"
 #include "layout_fixture.h"
 
 #include <algorithm>
 #include <map>
-#include <random>
 #include <set>
 #include <vector>
 
@@ -572,9 +572,9 @@ std::vector<std::string> const kTypes{"Rz 60E1-190-1:9", "Rz 60E1-300-1:9", "Rz 
 // out, splits, joins, deletions), undoing and redoing; after each the invariants, a refusal changing nothing, an undo giving the state
 // before. Policy: of the norms; with no_new_block the network starts from one breaking them and no BLOCK finding is added
 void random_turnout_edits(unsigned const Seed, int const Count, layout::edit_policy const Policy = layout::edit_policy::refuse_block) {
-	std::mt19937 random{Seed}; // NOSONAR: seeded for repeatable tests, nothing secret is drawn
-	auto const uniform = [&](double const Low, double const High) { return std::uniform_real_distribution<double>{Low, High}(random); };
-	auto const pick = [&](std::size_t const Size) { return std::uniform_int_distribution<std::size_t>{0, Size - 1}(random); };
+	portable_draws draws{Seed};
+	auto const uniform = [&draws](double const Low, double const High) { return draws.uniform(Low, High); };
+	auto const pick = [&draws](std::size_t const Size) { return draws.pick(Size); };
 	layout::model model;
 	std::vector<layout::network> history;
 	REQUIRE(model.execute(three_curves()).done);
@@ -767,8 +767,8 @@ TEST_CASE("layout turnouts P: 250 random edits with turnouts, seed 977: the legs
 	random_turnout_edits(977u, 250);
 }
 
-TEST_CASE("layout turnouts P: 250 random edits of an old track breaking the norms, seed 4242: no BLOCK added, a refusal changes nothing") {
-	random_turnout_edits(4242u, 250, layout::edit_policy::no_new_block);
+TEST_CASE("layout turnouts P: 250 random edits of an old track breaking the norms, seed 10: no BLOCK added, a refusal changes nothing") {
+	random_turnout_edits(10u, 250, layout::edit_policy::no_new_block);
 }
 
 TEST_CASE("layout turnouts: over a break of the grade line the diverging track goes at the heights of the main one") {
