@@ -16,15 +16,18 @@ on:
   push:
     branches:
       - master
+      # for its compiler cache, which the pull requests start from
+      - staging
   pull_request:
     types: [ opened, reopened, synchronize ]
 
 permissions: {}
 
 # A newer push to a pull request cancels the run for its older commit; a push to master
-# gets a group of its own (its commit), so the runs on master are never cancelled.
+# gets a group of its own (its commit), so the runs on master are never cancelled. The pushes to staging share one:
+# the newest compiler cache is all they are for.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.sha }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.ref == 'refs/heads/staging' && 'staging' || github.sha }}
   cancel-in-progress: true
 
 jobs:
@@ -75,6 +78,13 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read
+      # to find and download the compiler cache of staging's runs
+      actions: read
+    env:
+      CCACHE_MAXSIZE: 1G
+      CCACHE_BASEDIR: ${{ github.workspace }}
+      # see the Build workflow: without it ccache doesn't cache the compilations with a precompiled header
+      CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -92,7 +102,7 @@ jobs:
         uses: ./.github/actions/apt-install
         with:
           packages: >-
-            build-essential pkg-config
+            build-essential pkg-config ccache
             libgl1-mesa-dev libglew-dev libglfw3-dev
             libpng-dev libopenal-dev libluajit-5.1-dev
             libserialport-dev libsndfile1-dev
@@ -119,21 +129,65 @@ jobs:
             ref/glm/glm/gtx/string_cast.inl
           grep -n "std::string format(const char\* message" ref/glm/glm/gtx/string_cast.inl
 
-      # unoptimised, so every line keeps its own code and the counts are those of the source
+      # The compiler cache (ccache) of the newest run of staging that kept one. It is an artifact rather than an entry of
+      # the Actions cache: the caches of Build binaries fill the 10 GB the repository has there, and one more would push
+      # them out. A cache is only as trustworthy as the run it is from, so only the pushes to staging are looked at.
+      # Without one the build starts from nothing
+      - name: Restore the compiler cache
+        id: ccache
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          export CCACHE_DIR="$RUNNER_TEMP/ccache"
+          echo "CCACHE_DIR=$CCACHE_DIR" >> "$GITHUB_ENV"
+          name="ccache-coverage-gcc$(g++ -dumpfullversion)"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          ids="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow coverage.yml --branch staging --event push \
+            --status success --limit 5 --json databaseId --jq '.[].databaseId')" || ids=""
+          for id in $ids; do
+            rm -rf "$CCACHE_DIR"
+            if timeout 300 gh run download "$id" --repo "$GITHUB_REPOSITORY" --name "$name" --dir "$CCACHE_DIR"; then
+              echo "The compiler cache of staging's run $id: $(du -sh "$CCACHE_DIR" | cut -f1)"
+              exit 0
+            fi
+          done
+          rm -rf "$CCACHE_DIR"
+          echo "::notice::No compiler cache of staging ($name), the build starts without one"
+
+      # unoptimised, so every line keeps its own code and the counts are those of the source. No debug information
+      # (GENERATE_PDB, and the -g of a Debug build): gcov doesn't read it, and it makes the compilation slower and the
+      # compiler cache larger
       - name: Configure (CMake)
         run: |
           cmake -S . -B build \
-            -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_BUILD_TYPE=Debug -DGENERATE_PDB=OFF \
+            -DCMAKE_C_FLAGS_DEBUG="" -DCMAKE_CXX_FLAGS_DEBUG="" \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DWITH_ZMQ=OFF -DWITH_OPENXR=OFF -DUSE_LTO=OFF \
             -DCMAKE_CXX_FLAGS="--coverage -O0 -Wno-attributes -fno-inline-functions-called-once" \
             -DPython3_EXECUTABLE="$(which python3)"
 
       # the tests alone: the game itself isn't linked, so they aren't run by its build
       - name: Build the unit tests
-        run: cmake --build build --target eu07_unit_tests -j"$(nproc)"
+        run: |
+          ccache --zero-stats
+          cmake --build build --target eu07_unit_tests -j"$(nproc)"
+          ccache --show-stats
 
+      - name: Keep the compiler cache for the pull requests
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/staging' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ steps.ccache.outputs.name }}
+          path: ${{ env.CCACHE_DIR }}
+          retention-days: 3
+          # ccache compressed the files already
+          compression-level: 0
+
+      # in several processes at once, as the build of the game runs them. Each adds its counts to the .gcda files as it
+      # ends, under a lock of libgcov, so nothing is lost
       - name: Run the unit tests
-        run: ./build/tests/unit/eu07_unit_tests
+        run: cmake -DTESTS="$PWD/build/tests/unit/eu07_unit_tests" -P tests/unit/run_tests.cmake
 
       # the game's own sources only: no submodules, no vendored code, not the tests themselves
       - name: Coverage report
