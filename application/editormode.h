@@ -2040,7 +2040,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		{
 			std::string name;
 			std::array<std::string, 4> files;
-			std::array<double, 4> heights{};
+			std::array<editor_track::drive_model, 4> models{};
 			bool preferred{false};
 		};
 		std::vector<drive_family> drives;

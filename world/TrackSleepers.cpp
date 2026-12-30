@@ -72,6 +72,17 @@ bool lays( TTrack const &Track ) {
     return GfxRenderer != nullptr && GfxRenderer->Draws_Timbers() && bedded( Track ) && timber_model( Track ) != nullptr;
 }
 
+std::optional<double> timber_top( TTrack const &Track ) {
+
+    auto const *model { lays( Track ) ? timber_model( Track ) : nullptr };
+    if( model == nullptr ) {
+        return std::nullopt;
+    }
+    // the heads of the rails lie so high over the points
+    auto constexpr railhead { 0.18 };
+    return railhead - Track.rail_height() - ( model->seat - model->bed );
+}
+
 double bed_lowering( TTrack const &Track ) {
 
     if( false == lays( Track ) ) {
