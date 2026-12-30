@@ -231,10 +231,20 @@ TDynamicObject * TDynamicObject::PrevAny() const {
     return physics->Neighbours[ iDirection ^ 1 ].vehicle;
 }
 TDynamicObject * TDynamicObject::Prev(CouplingSet const couplings) const {
-	return physics->Couplers[iDirection ^ 1].CouplingFlag.HasAny(couplings) ? physics->Neighbours[iDirection ^ 1].vehicle : nullptr;// gdy sprzęg wirtualny, to jakby nic nie było
+	auto const &neighbour{physics->Neighbours[iDirection ^ 1]};
+	if (neighbour.vehicle == nullptr || false == physics->Couplers[iDirection ^ 1].CouplingFlag.HasAny(couplings))
+	{
+		return nullptr; // gdy sprzęg wirtualny, to jakby nic nie było
+	}
+	return consist_walk::LeadsBack(neighbour.vehicle->iDirection ^ 1, neighbour.vehicle_end) ? nullptr : neighbour.vehicle;
 }
 TDynamicObject * TDynamicObject::Next(CouplingSet const couplings) const {
-	return physics->Couplers[iDirection].CouplingFlag.HasAny(couplings) ? physics->Neighbours[iDirection].vehicle : nullptr;// gdy sprzęg wirtualny, to jakby nic nie było
+	auto const &neighbour{physics->Neighbours[iDirection]};
+	if (neighbour.vehicle == nullptr || false == physics->Couplers[iDirection].CouplingFlag.HasAny(couplings))
+	{
+		return nullptr; // gdy sprzęg wirtualny, to jakby nic nie było
+	}
+	return consist_walk::LeadsBack(neighbour.vehicle->iDirection, neighbour.vehicle_end) ? nullptr : neighbour.vehicle;
 }
 
 // checks whether there's unbroken connection of specified type to specified vehicle
@@ -269,10 +279,10 @@ TDynamicObject::is_connected( TDynamicObject const *Vehicle, CouplingSet const c
 
 // ustalenie następnego (1) albo poprzedniego (0) w składzie bez względu na prawidłowość iDirection
 TDynamicObject *
-TDynamicObject::Neighbour(int &dir) {
+TDynamicObject::Neighbour(int &dir, CouplingSet const couplings) {
 
     auto *neighbour { (
-        physics->Couplers[ dir ].CouplingFlag != Coupling::none ?
+        physics->Couplers[ dir ].CouplingFlag.HasAny( couplings ) ?
             physics->Neighbours[ dir ].vehicle :
             nullptr ) };
     // nowa wartość

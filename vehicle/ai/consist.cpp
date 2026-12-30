@@ -381,9 +381,11 @@ bool TController::CheckVehicles(DriverOrders user)
                 pantmask = pantmask << 1; // przesunięcie bitów, max. 32 pojazdy z pantografami w składzie
             }
 
+            auto towardsrear { d }; // the end of this vehicle the next one is coupled at
             d = p->DirectionSet(d ? 1 : -1); // zwraca położenie następnego (1=zgodny,0=odwrócony - względem czoła składu)
             p->ctOwner = this; // dominator oznacza swoje terytorium
-            p = p->Next(); // pojazd podłączony od tyłu (licząc od czoła)
+            // pojazd podłączony od tyłu (licząc od czoła); by the coupler, the next one gets its place in the order only now
+            p = p->Neighbour( towardsrear );
         }
         // with the order established the virtual train manager can do their work
         p = frontvehicle;

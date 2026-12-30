@@ -2513,15 +2513,9 @@ vehicle_table::erase_disabled() {
     }
     // ...now propagate removal flag through affected consists...
     for( auto *vehicle : disabledvehicles ) {
-        TDynamicObject *coupledvehicle { vehicle };
-        while( ( coupledvehicle = coupledvehicle->Next() ) != nullptr ) {
-            coupledvehicle->bEnabled = false;
-        }
-        // (try to) run propagation in both directions, it's simpler than branching based on direction etc
-        coupledvehicle = vehicle;
-        while( ( coupledvehicle = coupledvehicle->Prev() ) != nullptr ) {
-            coupledvehicle->bEnabled = false;
-        }
+        // all that's coupled on either side, also where the vehicles don't have a common order yet
+        vehicle->for_each( CouplingSet::All(), []( TDynamicObject *coupledvehicle ) {
+            coupledvehicle->bEnabled = false; } );
     }
     // ...then actually remove all disabled vehicles...
     auto vehicleiter = std::begin( m_items );

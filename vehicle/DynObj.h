@@ -37,6 +37,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/doorwings.h"
 #include "vehicle/pantographclip.h"
 #include "vehicle/snowahead.h"
+#include "vehicle/consistwalk.h"
 #include "scripting/scriptscreenrules.h"
 
 #include <array>
@@ -850,7 +851,9 @@ private:
     // checks whether there's unbroken connection of specified type to specified vehicle
     bool is_connected( TDynamicObject const *Vehicle, CouplingSet const couplings = Coupling::coupler ) const;
 	TDynamicObject * PrevAny() const;
-	TDynamicObject * Prev(CouplingSet couplings = CouplingSet::All()) const; // the vehicle coupled with any of the couplings given
+	// the vehicle before this one, or after it, in the order of the consist, coupled with any of the couplings given. none where
+	// that one has this one on the same side: vehicles just coupled don't have a common order till TController::CheckVehicles()
+	TDynamicObject * Prev(CouplingSet couplings = CouplingSet::All()) const;
 	TDynamicObject * Next(CouplingSet couplings = CouplingSet::All()) const;
     void ResetdMoveLen();
     double GetdMoveLen() const;
@@ -1447,7 +1450,9 @@ public:
         return iDirection + iDirection - 1; };
     int DettachStatus(int dir);
     int Dettach(int dir);
-    TDynamicObject * Neighbour(int &dir);
+    // the vehicle coupled at the end dir with any of the couplings given, whatever the order of the consist; dir becomes the end
+    // of that one to go on out of
+    TDynamicObject * Neighbour(int &dir, CouplingSet couplings = CouplingSet::All());
     // updates potential collision sources
     void update_neighbours();
     // physics.bufferstops: finds the buffer stops ahead of the ends of the vehicle, past the neighbours there, and tells
@@ -1883,35 +1888,23 @@ template <typename Predicate_>
 auto
 TDynamicObject::find_vehicle( CouplingSet const couplings, Predicate_ const Predicate ) -> TDynamicObject * {
 
-    if( Predicate( this ) ) {
-        return this; }
-    // try first to look towards the rear
-    auto *vehicle { this };
-    while( ( vehicle = vehicle->Next( couplings ) ) != nullptr ) {
-        if( Predicate( vehicle ) ) {
-            return vehicle; } }
-    // if we didn't yet find a suitable vehicle try in the other direction
-    vehicle = this;
-    while( ( vehicle = vehicle->Prev( couplings ) ) != nullptr ) {
-        if( Predicate( vehicle ) ) {
-            return vehicle; } }
-    // if we still don't have a match give up
-    return nullptr;
+    // first towards the rear, then in the other direction. by the couplers, as it's also asked of vehicles just coupled, which
+    // don't have a common order yet
+    return consist_walk::Find(
+        this, iDirection,
+        [ couplings ]( TDynamicObject *vehicle, int &end ) {
+            return vehicle->Neighbour( end, couplings ); },
+        Predicate );
 }
 
 template <typename UnaryFunction_>
 void
 TDynamicObject::for_each( CouplingSet const couplings, UnaryFunction_ const Function ) {
 
-    Function( this );
-    // walk first towards the rear
-    auto *vehicle { this };
-    while( ( vehicle = vehicle->Next( couplings ) ) != nullptr ) {
-        Function( vehicle ); }
-    // then towards the front
-    vehicle = this;
-    while( ( vehicle = vehicle->Prev( couplings ) ) != nullptr ) {
-        Function( vehicle ); }
+    // in the order of find_vehicle(), stopping at none
+    find_vehicle( couplings, [ &Function ]( TDynamicObject *vehicle ) {
+        Function( vehicle );
+        return false; } );
 }
 
 //---------------------------------------------------------------------------
