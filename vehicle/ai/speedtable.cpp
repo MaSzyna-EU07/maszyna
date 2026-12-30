@@ -1000,8 +1000,7 @@ is_order_of_lights( TSpeedPos const &point ) {
 bool
 TController::exempt_from_order( TSpeedPos &Point ) const {
     if( false == Point.flags.HasAll( SpeedPointFlag::enabled | SpeedPointFlag::event ) ) { return false; }
-    auto const *order { road_order_of( Point ) };
-    if( order == nullptr || false == order->exempts( pVehicle ) ) { return false; }
+    if( auto const *order { road_order_of( Point ) }; order == nullptr || false == order->exempts( pVehicle ) ) { return false; }
     Point.fVelNext = -1.0;
     return true;
 }

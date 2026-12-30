@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editormodespeed.h"
 #include "application/editorprojection.h"
 #include "application/editormodeshared.h"
+#include "application/uistyle.h"
 #include "editor/editorFormat.hpp"
 #include "editor/editorGeometry.hpp"
 
@@ -446,12 +447,17 @@ void speed_tool::render_chosen()
 void speed_tool::render_options()
 {
 	auto &state{m_speed};
-	ImGui::PushTextWrapPos(0.0f);
-	ImGui::TextDisabled("%s", STR_C("Checks that the speed on the tracks isn't above what their geometry allows"));
-	ImGui::PopTextWrapPos();
-	segmented("speedscope", state.scope,
-	          {{0, STR_C("Line through the selected path"), "Checks the selected track and the line it is on, up to 5 km each way, with the switches at its ends"},
-	           {1, STR_C("Whole scenery"), "Checks every track of the scenery"}});
+	auto const *track{m_selection.selected_track()};
+	if (track != nullptr && rail(*track))
+		segmented("speedscope", state.scope,
+		          {{0, STR_C("Line through the selected path"), "Checks the selected track and the line it is on, up to 5 km each way, with the switches at its ends"},
+		           {1, STR_C("Whole scenery"), "Checks every track of the scenery"}});
+	else
+	{
+		// nothing to run the line through: the whole scenery is what there is to check
+		state.scope = 1;
+		ImGui::TextDisabled("%s", STR_C("The whole scenery; for its line alone, select a track"));
+	}
 	render_check();
 	render_thresholds();
 	if (false == state.status.empty())
@@ -459,7 +465,7 @@ void speed_tool::render_options()
 	if (state.results.empty())
 		return;
 	if (state.history != m_history.history_revision())
-		ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", STR_C("The scenery changed since the check"));
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.75f, 0.3f, 1.0f)), "%s", STR_C("The scenery changed since the check"));
 	auto const listed{render_filter()};
 	auto const namewidth{std::max(120.0f, ImGui::GetContentRegionAvail().x * 0.3f)};
 	columns_header(namewidth);

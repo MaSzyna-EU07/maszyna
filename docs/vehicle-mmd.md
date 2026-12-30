@@ -301,6 +301,9 @@ wheel_clatter: 100 -6.0 stuk1 -3.5 stuk2 3.5 stuk1 6.0 stuk2 end
 There are no braces around the axles: a `{` there would be read as an axle at 0. The sound of one axle can be a block, for example
 `-0.43 { soundmain: [ a.wav b.wav ] }`.
 
+The snow drawn on the tracks (`gfx.snow`, `physics.snow`) is cleared up to the wheels by these positions too, where those of a bogie
+are around its pivot (the middle between its first and its last axle within 0.3 m of half of `Bd`); otherwise by `Ad` of the `.fiz`.
+
 ### Doors, mirrors and announcements
 
 They sound at the places in `locations:`.

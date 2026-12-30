@@ -89,7 +89,7 @@ TEST_CASE("autosave: a free file first, then the oldest of the three")
 		snapshot::give_up_claim(file);
 		return file;
 	};
-	auto const write = [&folder](std::string const &Name, int const Minutesago) {
+	auto const write = [&folder](std::filesystem::path const &Name, int const Minutesago) {
 		auto const file{folder.write(Name, "snapshot 5")};
 		std::filesystem::last_write_time(file, std::filesystem::file_time_type::clock::now() - std::chrono::minutes{Minutesago});
 	};

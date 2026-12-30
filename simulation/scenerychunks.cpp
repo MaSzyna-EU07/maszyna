@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "scene/scenerychunks.h"
 #include "simulation/simulation.h"
+#include "simulation/simulationsnapshotworld.h"
 #include "simulation/simulationstateserializer.h"
 #include "model/AnimModel.h"
 #include "model/Model3d.h"
@@ -303,6 +304,17 @@ void delete_retired( chunk_state &Chunks ) {
             return true;
         }
         return false; } );
+}
+
+// deletes the instances, which the renderer lets go of first
+void delete_instances( std::vector<TAnimModel *> const &Made ) {
+
+    for( auto *instance : Made ) {
+        std::unique_ptr<TAnimModel> const owned { instance };
+        if( GfxRenderer ) {
+            GfxRenderer->Forget_Node( instance );
+        }
+    }
 }
 
 void update_tiles( chunk_state &Chunks, std::size_t const Budget ) {
@@ -717,13 +729,23 @@ void leave_out_surroundings( std::vector<std::size_t> const &Places ) {
     }
 }
 
-void add_shows( std::vector<std::unique_ptr<world_load::ReadRegion>> Regions ) {
+namespace {
 
+// whether any statement of the run only shows
+bool any_shows( world_load::ReadRegion::Run const &Run ) {
+
+    return std::ranges::any_of( Run.statements, []( std::unique_ptr<world_load::Statement> const &Statement ) { return Statement->Shows(); } );
+}
+
+} // namespace
+
+void add_shows( std::vector<std::unique_ptr<world_load::ReadRegion>> &&Regions ) {
+
+    // taken over, so that they are let go of here
+    auto const regions { std::move( Regions ) };
     auto &stream { state().stream };
-    for( auto const &region : Regions ) {
-        auto const shows { std::ranges::any_of( region->runs, []( world_load::ReadRegion::Run const &Run ) {
-            return std::ranges::any_of( Run.statements, []( std::unique_ptr<world_load::Statement> const &Statement ) { return Statement->Shows(); } ); } ) };
-        if( false == shows ) { continue; }
+    for( auto const &region : regions ) {
+        if( false == std::ranges::any_of( region->runs, &any_shows ) ) { continue; }
         auto const tile { world_geometry::tile_id::from_raw( region->region ) };
         auto const ofplane { tile.valid() && tile.planar() && tile.level() == world_geometry::logic_region_level };
         auto &unit { stream.tiles.emplace_back() };
@@ -750,7 +772,7 @@ void finish_surroundings( state_serializer &Serializer ) {
             vehicle = found->GetPosition();
         }
     }
-    stream.camera = scene::stream_start( vehicle, Global.FreeCameraInit[ 0 ], world_geometry::session_scenery_placement() );
+    stream.camera = scene::stream_start( vehicle, snapshot::start_camera().position, world_geometry::session_scenery_placement() );
     make_ring( chunks, *stream.camera );
     stream.startreads = stream.reads;
     auto const logic { static_cast<std::size_t>( std::ranges::count_if( stream.tiles, []( stream_tile const &Tile ) { return Tile.logic; } ) ) };
@@ -762,7 +784,7 @@ void finish_surroundings( state_serializer &Serializer ) {
         "World tiles: {} of the {} files of the tiles of the surroundings read and made before the first frame, {} model instances in them; {} statements made once and kept, with {} model instances; in {} ms, around {:.0f} {:.0f} of the plane ({})",
         stream.startreads, stream.tiles.size() - logic, stream.madecount, stream.keptstatements, stream.keptcount,
         std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - start ).count(),
-        stream.camera->x, stream.camera->z, vehicle.has_value() ? Global.local_start_vehicle : std::string { "the first camera" } ) );
+        stream.camera->x, stream.camera->z, vehicle.has_value() ? Global.local_start_vehicle : std::string { "the free camera" } ) );
 }
 
 void update_chunks() {
@@ -799,12 +821,7 @@ void clear_chunks() {
 
     auto &chunks { state() };
     for( auto const &[ tile, instances ] : chunks.made ) {
-        for( auto *instance : instances ) {
-            if( GfxRenderer ) {
-                GfxRenderer->Forget_Node( instance );
-            }
-            delete instance;
-        }
+        delete_instances( instances );
     }
     for( auto const &[ instance, frames ] : chunks.retired ) {
         delete instance;
@@ -816,18 +833,8 @@ void clear_chunks() {
     auto &stream { chunks.stream };
     stream.reader.stop();
     for( auto const &tile : stream.tiles ) {
-        for( auto *instance : tile.made ) {
-            if( GfxRenderer ) {
-                GfxRenderer->Forget_Node( instance );
-            }
-            delete instance;
-        }
-        for( auto *instance : tile.kept ) {
-            if( GfxRenderer ) {
-                GfxRenderer->Forget_Node( instance );
-            }
-            delete instance;
-        }
+        delete_instances( tile.made );
+        delete_instances( tile.kept );
         // the named ones are deleted with the table of the instances
     }
     stream.tiles.clear();

@@ -26,7 +26,7 @@ what they found.
   of them in one process. The reports of the ranges are in `tests/unit/run_tests/` of the build.
 - **On demand**: with `-DEU07_TESTS_IN_BUILD=OFF` a build of the game neither builds nor runs the tests.
   The target `eu07_check` (`cmake --build <build dir> --config RelWithDebInfo --target eu07_check`) builds
-  and runs all three test programs then, in the same build folder. A failing test fails that target and
+  and runs all four test programs then, in the same build folder. A failing test fails that target and
   leaves the game where it is.
 - **From the IDE**: run or debug the `eu07_unit_tests` target. CLion recognises doctest and lists the
   test cases, so a single one can be run or debugged from the gutter.

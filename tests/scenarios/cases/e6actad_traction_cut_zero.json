@@ -1,0 +1,37 @@
+{
+  "description": "An E6ACTad whose traction is cut off over 25 km/h and comes back under 22 only after a controller at zero (TractionCutZero). The AI driver, allowed more, takes the controller to zero there and gets the traction back. Makes its own E6ACTad for the run (vehicle_variants c2).",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_timetable.scn",
+  "vehicle_variants": [
+    {
+      "name": "c2",
+      "from": "pkp/e6act_v2/e6actad",
+      "fiz_from": "pkp/e6act_v2/e6acta.fiz.inc",
+      "replace": [
+        [
+          "abed=1 eped=10",
+          "abed=1 eped=10 TractionCutSpeed=25 TractionCutReset=22 TractionCutZero=Yes"
+        ]
+      ]
+    }
+  ],
+  "vars": {
+    "consist": "node -1 0 {{vehicle}} dynamic pkp\\e6act_v2 e6actad-017 {{variant_c2}} 0 headdriver 0 0 enddynamic"
+  },
+  "duration": 300,
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "starts",
+      "min_speed": 24,
+      "within": 150
+    },
+    {
+      "type": "traction",
+      "from_distance": 300,
+      "to_distance": 1200,
+      "reaches": 20
+    }
+  ]
+}

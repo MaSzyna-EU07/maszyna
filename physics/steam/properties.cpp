@@ -64,11 +64,10 @@ constexpr double gas_constant{461.526}; // J/(kg K)
 constexpr double megapascal{1.0e6};
 
 constexpr std::size_t pressure_nodes{400};
-constexpr std::size_t superheat_nodes{67};
+constexpr std::size_t superheat_nodes{116}; // up to 575 K, where the steam of the highest pressure gets to the end of region 2
 constexpr double pressure_min{0.2e5};
 constexpr double pressure_max{25.0e5};
 constexpr double superheat_step{5.0};
-constexpr double superheat_max{superheat_step * (superheat_nodes - 1)};
 constexpr double temperature_max{1073.0}; // of region 2
 
 // x to the power of a whole exponent
@@ -301,9 +300,11 @@ node pressure_node(double const Pressure)
 	return {index, position - static_cast<double>(index)};
 }
 
+// hotter steam than the last node goes on along the line through the last two: held at the end, its energy and volume
+// would stop changing with the temperature, and none could be found for them
 node superheat_node(double const Superheat)
 {
-	auto const position{std::clamp(Superheat, 0.0, superheat_max) / superheat_step};
+	auto const position{std::max(Superheat, 0.0) / superheat_step};
 	auto const index{std::min(static_cast<std::size_t>(position), superheat_nodes - 2)};
 	return {index, position - static_cast<double>(index)};
 }
@@ -397,7 +398,7 @@ fluid superheated_from_energy_and_volume(double const Energy, double const Volum
 		auto const pressurestep{(here.volume * d - b * here.energy) / determinant};
 		auto const superheatstep{(a * here.energy - here.volume * c) / determinant};
 		pressure = std::clamp(pressure * std::exp(-std::clamp(pressurestep, -0.5, 0.5)), pressure_min, pressure_max);
-		superheat = std::clamp(superheat - superheatstep, 0.0, superheat_max);
+		superheat = std::max(superheat - superheatstep, 0.0);
 	}
 	return {pressure, saturation_temperature(pressure) + superheat, 1.0, Energy + pressure * Volume};
 }

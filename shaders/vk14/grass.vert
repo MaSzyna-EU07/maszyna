@@ -25,7 +25,8 @@
 layout(set = MATERIAL_SET, binding = MATERIAL_TEXTURE_FIRST + 0) uniform sampler2D grass_heights; // heights of the grid points, R32F
 layout(set = MATERIAL_SET, binding = MATERIAL_TEXTURE_FIRST + 1) uniform sampler2D grass_density; // densities of the kinds, RGBA8
 layout(set = MATERIAL_SET, binding = MATERIAL_TEXTURE_FIRST + 2) uniform sampler2D grass_holes; // holes cut in the ground, R8
-// the table of the chunk, RGBA32F, 4 x 9: a column for each kind; the rows: colour at the root and at the tip (linear rgb),
+// the table of the chunk, RGBA32F, 4 x 9: a column for each kind; the rows: colour at the root and at the tip (linear rgb; a of the root: how
+// far the kind is dormant, gfx.grass.winter),
 // height, its variation, width, lean; the colour dried out (linear rgb) and how much it follows the seasons; in the fifth row
 // the share of the blades of each kind against the densest one of the chunk (x), the chunk (y: side, metres, cells of its
 // grid along a side, grass samples along a side less one, 1 for the blades lit as blades: gfx.grass.light) and the bound of its distances (z: grass_bound); then the plant: colour of its head (linear rgb) and its archetype;

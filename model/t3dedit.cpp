@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <functional>
 #include <locale>
 #include <map>
 #include <span>
@@ -986,7 +987,7 @@ class FileWalk
 
 	std::span<File const> files;
 	std::vector<Loaded> &loaded;
-	std::map<std::string, std::size_t> last; // the last one loaded of each name
+	std::map<std::string, std::size_t, std::less<>> last; // the last one loaded of each name
 };
 
 } // namespace

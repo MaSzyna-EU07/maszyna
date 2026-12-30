@@ -100,7 +100,7 @@ constexpr std::array<entry, static_cast<std::size_t>(command::count)> table{{
     {command::context_card, STRN("Context card on right click"), STRN("A short click of the right mouse button in the view opens a card of the one selected element beside it: its most used properties to change, and its commands. Held, the button turns the camera as before. Off, the right button works as it did without the card."), icon::context_card, cs(keys::home), everywhere, group::view},
     // map
     {command::orthophoto_first, STRN("Download what the camera sees first"), STRN("The tiles of the orthophoto the camera looks at are downloaded before all the others waiting."), icon::download_first, cs(keys::grave_accent), everywhere, group::map},
-    {command::orthophoto_settings, STRN("Orthophoto settings..."), STRN("Opens the window of the settings of the orthophoto, and closes it."), icon::orthophoto_settings, csf(8), everywhere, group::map},
+    {command::orthophoto_settings, STRN("External data..."), STRN("Opens External data in GeoTools: where the scenery lies, the download area, the aerial photos and the terrain model."), icon::orthophoto_settings, csf(8), everywhere, group::map},
     {command::drop_instances, STRN("Put all instances of the selected model on the ground"), STRN("Every model in the scenery made from the same file as the selected one is moved straight down or up to the ground under it. Useful after the terrain has changed under many copies of one model."), icon::drop_instances, cs(keys::slash), models, group::map},
     // windows
     {command::tutorial, STRN("Tutorial"), STRN("Short lessons, each with a picture of the keys and the mouse, from the camera and the first track to a whole line, the terrain and saving. The lessons done are ticked off."), icon::tutorial, csf(1), everywhere, group::help},
@@ -167,6 +167,9 @@ constexpr std::array<entry, static_cast<std::size_t>(command::count)> table{{
     {command::power_wire, STRN("Conductor"), STRN("The poles clicked one after another with LMB get the conductor chosen in the tool options hung between them; Enter or Esc ends the line."), icon::power_wire, cs('P'), power, group::power_tools},
     {command::catenary_hang, STRN("Hang the wires to another pole"), STRN("The span from the selected pole is hung to the poles clicked after it; pressed again, it stops."), icon::wires, cs('H'), catenary, group::catenary_tools},
     {command::catenary_next_remark, STRN("Next remark"), STRN("The camera flies to the pole of the next remark of the checks of the catenary, in turn."), icon::place, cs('N'), catenary, group::catenary_tools},
+    // of the menus and the toolbar alone
+    {command::tracks_norms, STRN("Norms check"), STRN("The geometry of the tracks checked against the norms of the line: which straights, curves, ramps and grades don't meet them, and by how much. Nothing is changed by it."), icon::norms, {}, tracks, group::tracks_tools},
+    {command::project_setup, STRN("Norms..."), STRN("The norms, the speed of the line, the traffic, the kind of the track, the gauge and the rail the track tools go by. Kept with the scenery."), icon::project_setup, {}, everywhere, group::map},
 }};
 
 // the table is in the order of the commands, so a command is found by its number

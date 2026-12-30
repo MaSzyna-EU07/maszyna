@@ -77,7 +77,7 @@ struct SupplySystem
 		values.minVoltage = minVoltage;
 		values.maxVoltage = maxVoltage;
 		values.tripVoltage = tripVoltage;
-		if (maxPower)
+		if (maxPower.has_value())
 		{
 			values.traction.maxPower = *maxPower;
 			values.traction.systemMaxPower = *maxPower;

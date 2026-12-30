@@ -78,6 +78,11 @@ class opengl46_weather
 	{
 		m_state.snow_wake(Origin, Params, Clear);
 	}
+	// the surface of the drifts is drawn (gfx::weather_state::snow_surface())
+	void snow_surface(bool const Drawn)
+	{
+		m_state.snow_surface(Drawn);
+	}
 	// fog density of a regular draw (model_ubs.fog_density): 1 / the fog range
 	float fog_density() const
 	{

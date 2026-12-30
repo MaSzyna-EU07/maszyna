@@ -338,6 +338,7 @@ struct physics::Vehicle::snapshot_members
 		Visit("mededfadingage", V.brakes.blending.edFadingAge);
 		// how long power has been asked for, which lets the holding brake of a unit go after its delay
 		Visit("stopbrakereleasetimer", V.brakes.holding.releaseTimer);
+		Visit("stopbraketractionlimit", V.brakes.holding.tractionLimit);
 	}
 
 	// positions of the controllers
@@ -609,6 +610,21 @@ struct physics::Vehicle::snapshot_members
 			Entry.set("overloadrelayhigh", (V.motorOverloadRelayHighThreshold ? 1 : 0) | (V.IsMotorOverloadRelayHighThresholdOn() ? 2 : 0));
 		if (V.IminHi > V.IminLo)
 			Entry.set("startcurrenthigh", V.imin == V.IminHi);
+	}
+	// the traction of an induction motor drive cut off over a speed, and its shunting mode: only for a vehicle which has them
+	static void capture_traction_cut(snap::record &Entry, Vehicle const &V)
+	{
+		if (V.tractionCut.config.speed > 0.0)
+			Entry.set("tractioncut", V.tractionCut.IsTripped());
+		if (V.tractionCut.HasShuntMode())
+			Entry.set("shuntdrive", V.ShuntDriveOn());
+	}
+	static void apply_traction_cut(Vehicle &V, snap::record const &Entry)
+	{
+		if (bool tripped{false}; V.tractionCut.config.speed > 0.0 && Entry.get("tractioncut", tripped))
+			V.tractionCut.Restore(tripped);
+		if (bool shunting{false}; V.tractionCut.HasShuntMode() && Entry.get("shuntdrive", shunting))
+			V.motorOverloadRelayHighThreshold = shunting;
 	}
 	static void apply_overload_relay(Vehicle &V, snap::record const &Entry)
 	{
@@ -1506,6 +1522,7 @@ void physics::Vehicle::SnapshotSave(simulation::snapshot::record &Entry) const
 	members::relays(*this, parts, save);
 	members::capture_overload_relay(Entry, *this);
 	members::capture_options(Entry, *this, parts);
+	members::capture_traction_cut(Entry, *this);
 	members::capture_devices(Entry, *this, parts);
 	members::capture_doors(Entry, *this);
 	members::capture_heat(Entry, *this);
@@ -1537,6 +1554,7 @@ void physics::Vehicle::SnapshotLoad(simulation::snapshot::record const &Entry)
 	members::relays(*this, parts, load);
 	members::apply_overload_relay(*this, Entry);
 	members::apply_options(*this, parts, Entry);
+	members::apply_traction_cut(*this, Entry);
 	members::apply_devices(*this, parts, Entry);
 	members::apply_doors(*this, Entry);
 	members::apply_heat(*this, Entry);

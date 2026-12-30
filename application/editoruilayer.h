@@ -66,6 +66,8 @@ class editor_ui : public ui_layer
 	{
 		return m_nodebankpanel;
 	}
+	// a template was clicked in the node bank since the last call; the insert tool then inserts it, not a random one of its set
+	bool bank_picked();
 	// rotation settings widgets, for tools drawn by the editor mode
 	void render_rotation_controls();
 	// draws the area fill settings in its node bank tab (the fill state lives in the editor mode)
@@ -75,6 +77,10 @@ class editor_ui : public ui_layer
 	}
 	// the open track window takes the mouse over, whichever toolset tab is chosen
 	// the title of the tool options of the tracks; empty: "Tracks"
+	// whether the tool in use has anything for the gizmo to move
+	void set_gizmo_offered(bool const Offered) { m_gizmooffered = Offered; }
+	// the name over the selection where it isn't the one node picked; empty: the name of that node
+	void set_selection_title(std::string Title) { m_selectiontitle = std::move(Title); }
 	void set_track_title(std::string Title) { m_tracktitle = std::move(Title); }
 	void set_track(bool const Track)
 	{
@@ -151,6 +157,8 @@ class editor_ui : public ui_layer
 		m_exportscnavailable = std::move(Available);
 		m_exportscn = std::move(Export);
 	}
+	// "Merge sceneries..." of the File menu
+	void SetMergeSceneries(std::function<void()> Merge) { m_mergesceneries = std::move(Merge); }
 	void set_new_scenery(std::function<void()> New) { m_newscenery = std::move(New); }
 	void set_open_scenery(std::function<void()> Open) { m_openscenery = std::move(Open); }
 	// told of each change of a model made in the inspector, see itemproperties_panel::onChange
@@ -332,10 +340,23 @@ class editor_ui : public ui_layer
 	bool window_command_enabled(editor_commands::command const Id) const;
 	// shows outcome of an operation in the layers window
 	void set_status(std::string_view const Status, bool const Error = false);
+	// the same in the colour of a warning: allowed, with a condition told
+	void set_warning(std::string_view const Status);
 	// a warning after an operation done: added to its status, shown by the cursor for a while
 	void set_notice(std::string const &Notice);
 	// the refusal or warning by the cursor taken away before its time, when what it tells of was taken back
 	void drop_refusal() { m_refusal.clear(); }
+	// a refusal told by the cursor only, the tool that refused telling it in its own panel: not in the status line as well
+	void set_refusal(std::string_view const Refusal);
+	// what the cursor tells while it's shown, and the status line; for the expectations of the self-test
+	std::string refusal_shown() const;
+	std::string const &status_line() const { return m_layerspanel.status; }
+	// what the mode draws with the status, a lasting state with a button of its own, while Shown says there is one
+	void set_status_extra(std::function<bool()> Shown, std::function<void()> Renderer)
+	{
+		m_statusextrashown = std::move(Shown);
+		m_statusextra = std::move(Renderer);
+	}
 
   private:
 	// methods
@@ -403,6 +424,7 @@ class editor_ui : public ui_layer
 	std::function<void()> m_save;
 	std::function<void()> m_export;
 	std::function<void()> m_drive;
+	std::function<void()> m_mergesceneries;
 	std::function<bool()> m_exportscnavailable;
 	std::function<void()> m_exportscn;
 	std::function<void()> m_newscenery;
@@ -423,6 +445,8 @@ class editor_ui : public ui_layer
 	double m_refusaltime{-100.0};
 	bool m_refusalnotice{false}; // a warning rather than a refusal
 	double m_statustime{-100.0};
+	std::function<bool()> m_statusextrashown;
+	std::function<void()> m_statusextra;
 	int m_savequeued{0}; // the frame of a save asked for from a field being typed in
 	bool m_escapetaken{false}; // the Esc of this frame closed an open list or menu
 	bool m_tooloptionsopen{true};
@@ -431,6 +455,8 @@ class editor_ui : public ui_layer
 	std::function<void(scene::basic_node *, bool)> m_sceneselect;
 	std::function<void()> m_tracktools;
 	std::string m_tracktitle;
+	std::string m_selectiontitle;
+	bool m_gizmooffered{true};
 	std::function<void()> m_trackselection;
 	int m_toolmode{-1}; // edit mode or field of work the tool options were drawn for the last time
 	workspace m_workspace{workspace::none};
@@ -460,6 +486,8 @@ class editor_ui : public ui_layer
 	static editor_islands::rect const &island_rect(island const Which);
 	void lay_islands() const;
 	void render_islands_status() const;
+	// the caption of the status, its bottom at the height given; returns the height its top is at
+	float render_islands_caption(ImVec2 const &padding, float const bottom) const;
 	// the entry of the model sets of the windows menu, with its description
 	static void island_heading(char const *Kind, char const *Name, bool *Open = nullptr);
 	void render_islands_dockspace(unsigned int const Dockspace);

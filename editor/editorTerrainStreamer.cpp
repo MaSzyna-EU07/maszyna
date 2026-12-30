@@ -1748,6 +1748,32 @@ bool terrain_streamer::spacing(int Cx, int Cz, float Spacing, int Paint)
 	return true;
 }
 
+void terrain_streamer::origin(chunk_key const &Key, std::string_view const Origin)
+{
+	if (auto const found{m_chunks.find(Key)}; found != m_chunks.end())
+	{
+		auto &data{found->second->edit(false, false)};
+		data.origin = Origin;
+		data.by_hand = false;
+	}
+}
+
+void terrain_streamer::note_origin(heightmap::chunk_data &Data, glm::dvec2 const &Min, glm::dvec2 const &Max) const
+{
+	if (m_origin.empty())
+	{
+		Data.by_hand = true;
+		return;
+	}
+	// a chunk beside only has the edge it shares changed, and is of what it was
+	auto const low{Data.corner()};
+	auto const high{low + glm::dvec2{heightmap::chunk_size}};
+	if (low.x < Min.x || low.y < Min.y || high.x > Max.x || high.y > Max.y)
+		return;
+	Data.origin = m_origin;
+	Data.by_hand = false;
+}
+
 bool terrain_streamer::reshape(glm::dvec2 const &Min, glm::dvec2 const &Max, function_ref<bool(double X, double Z, float &Height)> const Shaper)
 {
 	bool changed{false};
@@ -1781,6 +1807,7 @@ bool terrain_streamer::reshape_ground(editor_terrain &Chunk, glm::dvec2 const &M
 	remember(Chunk);
 	auto &data{Chunk.edit(true, false)};
 	(data.base.empty() ? data.heights : data.base) = std::move(heights);
+	note_origin(data, Min, Max);
 	if (false == data.base.empty())
 		apply_modifiers(Chunk, Min, Max);
 	return true;
@@ -1825,6 +1852,7 @@ bool terrain_streamer::reshape_seen(editor_terrain &Chunk, glm::dvec2 const &Min
 	remember(Chunk);
 	auto &data{Chunk.edit(true, false)};
 	data.base = std::move(base);
+	note_origin(data, Min, Max);
 	if (touched)
 		data.adjust = std::move(adjust);
 	data.heights = std::move(heights);
@@ -2683,7 +2711,9 @@ bool terrain_streamer::bake_modifier(std::string const &Name)
 		if (false == shaped)
 			continue;
 		remember(*chunk);
-		chunk->edit(true, false).base = std::move(base);
+		auto &data{chunk->edit(true, false)};
+		data.base = std::move(base);
+		data.by_hand = true;
 	}
 	m_manifest.modifiers.erase(std::ranges::find_if(m_manifest.modifiers, [&](heightmap::modifier const &Item) { return Item.name == Name; }));
 	m_manifestchanged = true;

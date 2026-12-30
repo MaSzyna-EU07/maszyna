@@ -48,6 +48,7 @@ std::uint32_t constexpr tag_heights{fourcc('H', 'G', 'H', 'T')};
 std::uint32_t constexpr tag_base{fourcc('H', 'B', 'A', 'S')};
 std::uint32_t constexpr tag_paint{fourcc('S', 'P', 'L', 'T')};
 std::uint32_t constexpr tag_adjust{fourcc('H', 'A', 'D', 'J')};
+std::uint32_t constexpr tag_origin{fourcc('O', 'R', 'G', 'N')};
 std::uint32_t constexpr tag_holes{fourcc('H', 'O', 'L', 'E')};
 std::uint32_t constexpr tag_grass{fourcc('G', 'R', 'A', 'S')};
 
@@ -1691,6 +1692,7 @@ template <typename Slice_> struct ChunkSlices
 	Slice_ const *paint{nullptr};
 	Slice_ const *holes{nullptr};
 	Slice_ const *grass{nullptr};
+	Slice_ const *origin{nullptr};
 
 	void take(Slice_ const &Slice)
 	{
@@ -1706,6 +1708,8 @@ template <typename Slice_> struct ChunkSlices
 			holes = &Slice;
 		else if (Slice.tag == tag_grass)
 			grass = &Slice;
+		else if (Slice.tag == tag_origin)
+			origin = &Slice;
 		// slices of unknown kinds are left for newer versions of the simulator
 	}
 };
@@ -1770,6 +1774,16 @@ template <typename Slice_> bool readGrassDensity(std::ifstream &File, Slice_ con
 	return samples != 0 && input.left() == count && input.fill(std::as_writable_bytes(std::span{Chunk.grass_density}));
 }
 
+// of no use to the terrain itself: a damaged one is as good as none
+template <typename Slice_> void readOrigin(std::ifstream &File, Slice_ const &Slice, chunk_data &Chunk)
+{
+	std::vector<std::uint8_t> data;
+	if (false == load_slice(File, Slice, data) || data.empty())
+		return;
+	Chunk.by_hand = data.front() != 0;
+	Chunk.origin.assign(data.begin() + 1, data.end());
+}
+
 // the slices of the chunk after its header read into it; returns: what is wrong with them, null when nothing is
 template <typename Slice_> char const *readSlices(std::ifstream &File, ChunkSlices<Slice_> const &Slices, chunk_data &Chunk)
 {
@@ -1786,6 +1800,8 @@ template <typename Slice_> char const *readSlices(std::ifstream &File, ChunkSlic
 		return "damaged holes";
 	if (Slices.grass != nullptr && false == readGrassDensity(File, *Slices.grass, Chunk))
 		return "damaged grass";
+	if (Slices.origin != nullptr)
+		readOrigin(File, *Slices.origin, Chunk);
 	return nullptr;
 }
 
@@ -1910,6 +1926,12 @@ struct SliceWriter
 				put<std::uint16_t>(data, kind);
 			data.insert(data.end(), Chunk.grass_density.begin(), Chunk.grass_density.end());
 			add(Table, tag_grass, data);
+		}
+		if (Chunk.by_hand || false == Chunk.origin.empty())
+		{
+			data.assign(1, Chunk.by_hand ? 1 : 0);
+			data.insert(data.end(), Chunk.origin.begin(), Chunk.origin.end());
+			add(Table, tag_origin, data);
 		}
 	}
 };

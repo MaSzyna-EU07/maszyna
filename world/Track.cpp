@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "world/Track.h"
 #include "world/crossways.h"
+#include "world/trackrunoff.h"
 #include <algorithm>
 #include <iterator>
 #include "world/worldgeometry.h"
@@ -339,6 +340,7 @@ TTrack * TTrack::NullCreate(int dir)
 	glm::dvec3 p2; // będziem tworzyć trajektorię lotu
     if (iCategoryFlag & 1)
     { // tylko dla kolei
+        trk->iCategoryFlag = track_run_off::flags_past( *this ); // the last one in a row takes the vehicle away
         trk->iDamageFlag = 128; // wykolejenie
         trk->fVelocity = 0.0; // koniec jazdy
         trk->Init(); // utworzenie segmentu
@@ -1668,6 +1670,7 @@ void TTrack::create_geometry( gfx::geometrybank_handle const &Bank ) {
     }
     share_joints();
     m_sleepers3d.active = track_sleepers::lays( *this );
+    m_sleepers3d.lowered = track_sleepers::bed_lowering( *this );
     if( joint_phase( 0.0 ) >= 0.0 ) {
         m_drawnrun = m_railrun;
     }
@@ -3347,19 +3350,36 @@ double constexpr SNOW_PASSAGE_GAP { 30.0 };
 // how much higher than on the open ground the snow gets on a track the wind fills up (sunk in the snow around, in a cutting)
 double constexpr SNOW_TRACK_DRIFT { 1.5 };
 
+// the snow lying on a track cleared when so much had been Brought, m: what came since, no more than lies around it
+double snow_since( double const Brought ) {
+
+    auto const &snow { simulation::Environment.weather().snow() };
+    auto const around { static_cast<double>( snow.depth() ) * ( 1.0 + SNOW_TRACK_DRIFT * static_cast<double>( snow.drift() ) ) };
+    return std::clamp( snow.brought() - Brought, 0.0, around );
+}
+
 } // namespace
 
 double TTrack::snow_at( double const Distance, double const Slack ) const {
 
     if( false == Global.physics_snow ) { return 0.0; }
-    auto const &snow { simulation::Environment.weather().snow() };
     auto const cleared {
         ( m_snow.from <= m_snow.to )
      && ( Distance >= m_snow.from - Slack )
      && ( Distance <= m_snow.to + Slack ) };
-    auto const since { snow.brought() - ( cleared ? m_snow.now : m_snow.before ) };
-    auto const around { static_cast<double>( snow.depth() ) * ( 1.0 + SNOW_TRACK_DRIFT * static_cast<double>( snow.drift() ) ) };
-    return std::clamp( since, 0.0, around );
+    return snow_since( cleared ? m_snow.now : m_snow.before );
+}
+
+double TTrack::snow_drawn( double const Distance ) const {
+
+    return Global.physics_snow ? snow_since( m_snowdrawn.BroughtAt( Distance ) ) : 0.0;
+}
+
+void TTrack::snow_driven( double const First, double const Last ) {
+
+    if( m_snowdrawn.Clear( std::min( First, Last ), std::max( First, Last ), simulation::Environment.weather().snow().brought() ) ) {
+        m_snowdrive = ++m_snowdrives;
+    }
 }
 
 void TTrack::snow_cleared( double const Distance ) {
@@ -3911,11 +3931,11 @@ TTrack::create_track_bed_profile( gfx::vertex_array &Output, TTrack const *Previ
         }
     }
     // asked anew: the profile is also taken by a track joined to this one, before this one is laid itself
-    if( false == ( m_sleeper_enabled && false == m_sleeper_model_name.empty() ) && track_sleepers::lays( *this ) ) {
+    if( auto const lowering { track_sleepers::bed_lowering( *this ) }; lowering != 0.0 ) {
         // the ballast lowered under the sleepers laid on it, so they stick out of it; the ballast under the sleepers of
-        // the model of the track itself is moved by its own trackbed shift, as without the 3D sleepers
+        // the model of the track itself is moved by its own trackbed shift, and only as deep as the timbers need over it
         for( auto &point : Output ) {
-            point.position.y -= static_cast<float>( track_sleepers::bed_drop );
+            point.position.y -= static_cast<float>( lowering );
         }
     }
 }
@@ -4952,6 +4972,20 @@ std::optional<glm::mat4> sleeper_transform( TSegment const &Segment, double cons
 // Per-instance orientation is built from an explicit tangent-based basis (right, up, forward)
 // rather than RPY-decomposed angles, so curves and switches stay aligned with the path
 // regardless of where they live in the parameter space.
+void TTrack::settle_sleepers()
+{
+    if( false == m_sleeper_enabled || m_sleeper_model_name.empty() || ( Geometry1.empty() && Geometry2.empty() ) ) { return; }
+
+    auto const lays { track_sleepers::lays( *this ) };
+    if( lays == m_sleepers3d.active ) { return; }
+
+    m_sleepers3d.active = lays;
+    m_sleepers3d.dirty = true;
+    if( false == lays && m_sleeper_local_transforms.empty() ) {
+        build_sleeper_transforms();
+    }
+}
+
 void TTrack::build_sleeper_transforms()
 {
     m_sleeper_local_transforms.clear();

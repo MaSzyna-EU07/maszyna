@@ -2687,7 +2687,8 @@ private:
         auto const &S { upperline->second };
         auto const &T { lowerline->second };
         auto const eye { hook ? 0.0 : toppart->eye };
-        // the clamps meet where S.o - S.n*e2 + S.d*s equals T.o + T.n*e1 + (0, Gap) + T.d*t
+        // the clamps meet where the line of the upper tube, taken down by the eye of its clamp, crosses that of the lower one, taken up by its own eye
+        // and by the gap: at s along the upper tube and at t along the lower one
         auto const R { T.origin + T.normal * footpart->eye + vec2 { 0.0, Gap } - S.origin + S.normal * eye };
         auto const determinant { T.direction.y * S.direction.z - S.direction.y * T.direction.z };
         if( std::abs( determinant ) < 1e-6 ) { Reason = "the " + lowerrole + " and the " + upperrole + " are parallel"; return false; }
@@ -2988,11 +2989,6 @@ struct pole_task {
 };
 bool solve_on_pole_once( pole_task const &Task, cantilever_point const &Messenger, std::map<std::string, std::string, std::less<>> const &Overrides,
     std::map<std::string, cantilever_point, std::less<>> const &Points, cantilever_result &Result );
-}
-
-bool solve_cantilever_on_pole( cantilever_catalog const &Catalog, cantilever_scheme const &Scheme, cantilever_pole const &Pole,
-    double const Distance, double const RailHead, cantilever_point const &Messenger, std::map<std::string, std::string, std::less<>> const &Overrides, cantilever_result &Result ) {
-    return solve_cantilever_on_pole( Catalog, Scheme, Pole, Distance, RailHead, Messenger, Overrides, cantilever_umbrella(), Result );
 }
 
 void spread_mounts( cantilever_pole const &Pole, cantilever_result const &First, cantilever_result const &Second,

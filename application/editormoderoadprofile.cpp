@@ -1383,7 +1383,7 @@ void RoadTool::render_windows()
 	}
 	if (view.road == nullptr || view.node_runs.size() < 2)
 	{
-		ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.82f, 0.24f, 1.0f));
+		ImGui::PushStyleColor(ImGuiCol_Text, ui_style::Ink(ImVec4(1.0f, 0.82f, 0.24f, 1.0f)));
 		ImGui::TextWrapped("%s", STR_C("Select a road (Roads, Select, LMB on a piece) and its profile shows here"));
 		ImGui::PopStyleColor();
 		ImGui::End();
@@ -1450,7 +1450,7 @@ void RoadTool::render_windows()
 		profile_tooltip(draw, view, frame, mouse, hovered_node);
 
 	// the hints, yellow as everywhere
-	ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.82f, 0.24f, 1.0f));
+	ImGui::PushStyleColor(ImGuiCol_Text, ui_style::Ink(ImVec4(1.0f, 0.82f, 0.24f, 1.0f)));
 	ImGui::TextWrapped("%s", STR_C("LMB on a node: select it   Shift+LMB: add or take out   drag a node up or down: its height (Ctrl: finer)   drag over the graph: select a stretch   the selected nodes show in the view too"));
 	ImGui::PopStyleColor();
 	ImGui::TextDisabled(STR_C("%.0f m long, nodes: %zu, heights %.1f - %.1f m; the road grey, the ground brown"), length, view.node_runs.size(), low, high);

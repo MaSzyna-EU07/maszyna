@@ -163,16 +163,22 @@ std::vector<std::string> logged(bool const Start) {
 std::string withSentinels(std::string Text) {
 	for (std::uint32_t number = 1; number < 10; ++number) {
 		auto const name{std::format("(p{})", number)};
-		for (auto place{Text.find(name)}; place != std::string::npos; place = Text.find(name, place))
+		auto place{Text.find(name)};
+		while (place != std::string::npos) {
 			Text.replace(place, name.size(), world_source_record::SentinelWord(number));
+			place = Text.find(name, place);
+		}
 	}
 	return Text;
 }
 std::string withParameters(std::string Text, std::vector<std::string> const &Parameters) {
 	for (std::size_t number = 1; number <= Parameters.size(); ++number) {
 		auto const name{std::format("(p{})", number)};
-		for (auto place{Text.find(name)}; place != std::string::npos; place = Text.find(name, place + Parameters[number - 1].size()))
+		auto place{Text.find(name)};
+		while (place != std::string::npos) {
 			Text.replace(place, name.size(), Parameters[number - 1]);
+			place = Text.find(name, place + Parameters[number - 1].size());
+		}
 	}
 	return Text;
 }

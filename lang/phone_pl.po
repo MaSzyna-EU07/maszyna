@@ -84,6 +84,9 @@ msgstr "min"
 msgid "Connection lost"
 msgstr "Utracono połączenie"
 
+msgid "Radio sound"
+msgstr "Dźwięk radia"
+
 msgid "Keep screen on"
 msgstr "Nie wygaszaj"
 

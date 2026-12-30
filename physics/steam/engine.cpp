@@ -106,12 +106,12 @@ engine::engine(parameters const &Parameters)
 {
 	m_mid_gear = mid_gear(m_gears[0]);
 	auto const &ambient{m_parameters.ambient};
-	chest.volume = m_parameters.superheater.steam_volume + 2.0 * m_parameters.regulator.steam_chest_volume;
-	chest.fill(ambient.pressure, 400.0);
-	exhaust.volume = m_parameters.draught.exhaust_volume;
-	exhaust.fill(ambient.pressure, 380.0);
+	m_chest.volume = m_parameters.superheater.steam_volume + 2.0 * m_parameters.regulator.steam_chest_volume;
+	m_chest.fill(ambient.pressure, 400.0);
+	m_exhaust.volume = m_parameters.draught.exhaust_volume;
+	m_exhaust.fill(ambient.pressure, 380.0);
 	set_volumes();
-	for (auto &chamber : chambers)
+	for (auto &chamber : m_chambers)
 	{
 		chamber.fill(ambient.pressure, 380.0);
 	}
@@ -119,11 +119,11 @@ engine::engine(parameters const &Parameters)
 
 void engine::warm_up(double const Walls, double const ChestPressure, double const ChestTemperature)
 {
-	wall_temperature.fill(Walls);
-	block_temperature.fill(Walls);
+	m_wall_temperature.fill(Walls);
+	m_block_temperature.fill(Walls);
 	if (ChestPressure > 0.0)
 	{
-		chest.fill(ChestPressure, ChestTemperature);
+		m_chest.fill(ChestPressure, ChestTemperature);
 	}
 }
 
@@ -131,9 +131,9 @@ void engine::set_volumes()
 {
 	for (std::size_t side{0}; side < 2; ++side)
 	{
-		auto const piston{m_gears[side].piston(crank - static_cast<double>(side) * m_crank_offset)};
-		chambers[2 * side].volume = m_clearance + m_front_area * piston;
-		chambers[2 * side + 1].volume = m_clearance + m_back_area * (m_parameters.cylinders.stroke - piston);
+		auto const piston{m_gears[side].piston(m_crank - static_cast<double>(side) * m_crank_offset)};
+		m_chambers[2 * side].volume = m_clearance + m_front_area * piston;
+		m_chambers[2 * side + 1].volume = m_clearance + m_back_area * (m_parameters.cylinders.stroke - piston);
 	}
 }
 
@@ -171,9 +171,9 @@ void engine::admit(stepping const &Stepping, engine_input const &Input, rates &R
 	constexpr double steam_viscosity{2.0e-5};
 	constexpr double steam_conductivity{0.045};
 	auto const &superheater{m_parameters.superheater};
-	auto const flow{Input.boiler_pressure > chest.steam.pressure ? orifice_flow({Stepping.regulator_area, regulator_discharge}, {Input.boiler_pressure, Input.steam_volume}, chest.steam.pressure) :
-	                                                               0.0};
-	auto heat{still_convection * m_superheater_surface * (Input.superheater_temperature - chest.steam.temperature)};
+	auto const flow{Input.boiler_pressure > m_chest.steam.pressure ? orifice_flow({Stepping.regulator_area, regulator_discharge}, {Input.boiler_pressure, Input.steam_volume}, m_chest.steam.pressure) :
+	                                                                 0.0};
+	auto heat{still_convection * m_superheater_surface * (Input.superheater_temperature - m_chest.steam.temperature)};
 	if (flow > 1.0e-6)
 	{
 		auto const elements{static_cast<double>(superheater.elements)};
@@ -185,9 +185,9 @@ void engine::admit(stepping const &Stepping, engine_input const &Input, rates &R
 	Rates.chest_mass += flow;
 	Rates.chest_energy += flow * Input.steam_enthalpy + heat;
 	// drifting, the pistons pump the steam chests out and the snifting valve lets the atmosphere in
-	if (auto const ambient{m_parameters.ambient.pressure}; chest.steam.pressure < ambient - snifting_valve_opening)
+	if (auto const ambient{m_parameters.ambient.pressure}; m_chest.steam.pressure < ambient - snifting_valve_opening)
 	{
-		auto const drawn{orifice_flow({snifting_valve_area, atmosphere_discharge}, {ambient, ambient_steam_volume}, chest.steam.pressure)};
+		auto const drawn{orifice_flow({snifting_valve_area, atmosphere_discharge}, {ambient, ambient_steam_volume}, m_chest.steam.pressure)};
 		Rates.chest_mass += drawn;
 		Rates.chest_energy += drawn * ambient_steam_enthalpy;
 	}
@@ -200,18 +200,18 @@ void engine::admit(stepping const &Stepping, engine_input const &Input, rates &R
 void engine::chamber_flows(stepping const &Stepping, cylinder_state const &Cylinder, std::size_t const End, rates &Rates, tally &Tally) const
 {
 	auto const index{2 * Cylinder.cylinder + End};
-	auto const &chamber{chambers[index]};
+	auto const &chamber{m_chambers[index]};
 	auto const &gear{m_parameters.valve_gear};
 	auto const admissionopening{End == 0 ? Cylinder.ports.front_admission : Cylinder.ports.back_admission};
 	auto const exhaustopening{End == 0 ? Cylinder.ports.front_exhaust : Cylinder.ports.back_exhaust};
 	// either way: steam compressed over the chest pressure goes back into the chest
-	auto const admitted{flow_between({gear.port_discharge * gear.port_length * admissionopening}, chest, chamber, Stepping.step)};
+	auto const admitted{flow_between({gear.port_discharge * gear.port_length * admissionopening}, m_chest, chamber, Stepping.step)};
 	Rates.mass[index] += admitted.flow;
 	Rates.energy[index] += admitted.flow * admitted.enthalpy;
 	Rates.chest_mass -= admitted.flow;
 	Rates.chest_energy -= admitted.flow * admitted.enthalpy;
 	Tally.cylinders += admitted.flow * Stepping.step;
-	auto const released{flow_between({gear.port_discharge * gear.port_length * exhaustopening}, chamber, exhaust, Stepping.step)};
+	auto const released{flow_between({gear.port_discharge * gear.port_length * exhaustopening}, chamber, m_exhaust, Stepping.step)};
 	Rates.mass[index] -= released.flow;
 	Rates.energy[index] -= released.flow * released.enthalpy;
 	Rates.exhaust_mass += released.flow;
@@ -236,12 +236,12 @@ void engine::wall_exchange(stepping const &Stepping, cylinder_state const &Cylin
 	constexpr double covers_and_passages{0.25}; // m²
 	constexpr double block_loss{8.0 * 2.5 / 2.0}; // W/K, of half a cylinder casting to the air
 	auto const index{2 * Cylinder.cylinder + End};
-	auto const &chamber{chambers[index]};
+	auto const &chamber{m_chambers[index]};
 	auto const &cylinders{m_parameters.cylinders};
 	auto const barrel{End == 0 ? Cylinder.piston : cylinders.stroke - Cylinder.piston};
 	auto const surface{2.0 * quarter_pi * cylinders.bore * cylinders.bore + covers_and_passages + std::numbers::pi * cylinders.bore * barrel};
-	auto &wall{wall_temperature[index]};
-	auto &block{block_temperature[Cylinder.cylinder]};
+	auto &wall{m_wall_temperature[index]};
+	auto &block{m_block_temperature[Cylinder.cylinder]};
 	// steam condenses on a wall colder than itself; otherwise the convection after Eichelberg
 	auto const condensing{wall < saturation_temperature(chamber.steam.pressure) - 0.5};
 	auto const transfercoefficient{condensing ? condensation :
@@ -273,8 +273,8 @@ engine::torques engine::cylinder(stepping const &Stepping, cylinder_state const 
 	auto const front{2 * Cylinder.cylinder};
 	auto const back{front + 1};
 	// past the piston rings, and through the pressure equaliser with the regulator shut
-	auto const leakarea{ring_leak_area + (chest.steam.pressure < equaliser_pressure ? equaliser_area : 0.0)};
-	auto const leak{flow_between({leakarea, leak_discharge}, chambers[front], chambers[back], Stepping.step)};
+	auto const leakarea{ring_leak_area + (m_chest.steam.pressure < equaliser_pressure ? equaliser_area : 0.0)};
+	auto const leak{flow_between({leakarea, leak_discharge}, m_chambers[front], m_chambers[back], Stepping.step)};
 	Rates.mass[front] -= leak.flow;
 	Rates.energy[front] -= leak.flow * leak.enthalpy;
 	Rates.mass[back] += leak.flow;
@@ -282,8 +282,8 @@ engine::torques engine::cylinder(stepping const &Stepping, cylinder_state const 
 	// the piston's way is counted from the front dead centre, so the steam of the front end pushes it along it
 	auto const &cylinders{m_parameters.cylinders};
 	auto const ambient{m_parameters.ambient.pressure};
-	auto const frontpressure{chambers[front].steam.pressure};
-	auto const backpressure{chambers[back].steam.pressure};
+	auto const frontpressure{m_chambers[front].steam.pressure};
+	auto const backpressure{m_chambers[back].steam.pressure};
 	auto const steamforce{(frontpressure - ambient) * m_front_area - (backpressure - ambient) * m_back_area};
 	Tally.work += steamforce * Cylinder.piston_rate * Stepping.omega * Stepping.step;
 	// the inertia of the reciprocating masses, by the first two harmonics of the piston's acceleration
@@ -301,13 +301,13 @@ engine::torques engine::cylinder(stepping const &Stepping, cylinder_state const 
 // the exhaust steam out of the blast pipe into the smokebox
 void engine::blast(stepping const &Stepping, double const SmokeboxPressure, rates &Rates, tally &Tally) const
 {
-	auto const &steam{exhaust.steam};
-	auto const free{orifice_flow({m_parameters.draught.nozzle_area, nozzle_discharge}, {steam.pressure, exhaust.specific_volume, steam.dryness}, SmokeboxPressure)};
+	auto const &steam{m_exhaust.steam};
+	auto const free{orifice_flow({m_parameters.draught.nozzle_area, nozzle_discharge}, {steam.pressure, m_exhaust.specific_volume, steam.dryness}, SmokeboxPressure)};
 	auto const exponent{isentropic_exponent(steam.dryness)};
 	auto const critical{std::pow(2.0 / (exponent + 1.0), exponent / (exponent - 1.0))};
 	auto const ratio{steam.pressure > SmokeboxPressure ? std::max(SmokeboxPressure / steam.pressure, critical) : 1.0};
-	auto const velocity{std::sqrt(std::max(2.0 * exponent / (exponent - 1.0) * steam.pressure * exhaust.specific_volume * (1.0 - std::pow(ratio, (exponent - 1.0) / exponent)), 0.0))};
-	auto const flow{std::min(free, outflow_share * exhaust.mass / Stepping.step)};
+	auto const velocity{std::sqrt(std::max(2.0 * exponent / (exponent - 1.0) * steam.pressure * m_exhaust.specific_volume * (1.0 - std::pow(ratio, (exponent - 1.0) / exponent)), 0.0))};
+	auto const flow{std::min(free, outflow_share * m_exhaust.mass / Stepping.step)};
 	Rates.exhaust_mass -= flow;
 	Rates.exhaust_energy -= flow * steam.enthalpy;
 	Tally.nozzle += flow * Stepping.step;
@@ -319,21 +319,21 @@ void engine::blast(stepping const &Stepping, double const SmokeboxPressure, rate
 void engine::integrate(stepping const &Stepping, rates const &Rates)
 {
 	constexpr double least_mass{1.0e-6};
-	chest.mass += Rates.chest_mass * Stepping.step;
-	chest.energy += Rates.chest_energy * Stepping.step;
-	exhaust.mass += Rates.exhaust_mass * Stepping.step;
-	exhaust.energy += Rates.exhaust_energy * Stepping.step;
-	crank += Stepping.omega * Stepping.step;
+	m_chest.mass += Rates.chest_mass * Stepping.step;
+	m_chest.energy += Rates.chest_energy * Stepping.step;
+	m_exhaust.mass += Rates.exhaust_mass * Stepping.step;
+	m_exhaust.energy += Rates.exhaust_energy * Stepping.step;
+	m_crank += Stepping.omega * Stepping.step;
 	set_volumes();
-	for (std::size_t index{0}; index < chambers.size(); ++index)
+	for (std::size_t index{0}; index < m_chambers.size(); ++index)
 	{
-		auto &chamber{chambers[index]};
+		auto &chamber{m_chambers[index]};
 		chamber.mass = std::max(chamber.mass + Rates.mass[index] * Stepping.step, least_mass);
 		chamber.energy += Rates.energy[index] * Stepping.step;
 		chamber.update();
 	}
-	chest.update();
-	exhaust.update();
+	m_chest.update();
+	m_exhaust.update();
 }
 
 void engine::substep(stepping const &Stepping, engine_input const &Input, tally &Tally)
@@ -343,7 +343,7 @@ void engine::substep(stepping const &Stepping, engine_input const &Input, tally 
 	torques sum;
 	for (std::size_t side{0}; side < 2; ++side)
 	{
-		auto const sidecrank{crank - static_cast<double>(side) * m_crank_offset};
+		auto const sidecrank{m_crank - static_cast<double>(side) * m_crank_offset};
 		auto const position{m_gears[side].follow(sidecrank, Stepping.weighshaft)};
 		if (side == 0)
 		{
@@ -392,7 +392,7 @@ engine_output engine::step(double const Deltatime, double const Omega, engine_in
 	{
 		substep(plan, Input, sums);
 	}
-	crank = std::fmod(std::fmod(crank, turn) + turn, turn);
+	m_crank = std::fmod(std::fmod(m_crank, turn) + turn, turn);
 	return report(sums, time, weighshaft);
 }
 
@@ -411,17 +411,18 @@ engine_output engine::report(tally const &Sums, double const Time, double const 
 	output.cocks_flow = Sums.cocks / Time;
 	output.superheater_heat = Sums.superheater_heat / Time;
 	output.wall_heat = Sums.wall_heat / Time;
-	output.chest_pressure = chest.steam.pressure;
-	output.chest_temperature = chest.steam.temperature;
-	output.exhaust.pressure = exhaust.steam.pressure;
-	output.exhaust.temperature = exhaust.steam.temperature;
-	output.exhaust.dryness = exhaust.steam.dryness;
-	output.exhaust.volume = exhaust.specific_volume;
-	for (std::size_t index{0}; index < chambers.size(); ++index)
+	output.chest_pressure = m_chest.steam.pressure;
+	output.chest_temperature = m_chest.steam.temperature;
+	output.exhaust.pressure = m_exhaust.steam.pressure;
+	output.exhaust.temperature = m_exhaust.steam.temperature;
+	output.exhaust.dryness = m_exhaust.steam.dryness;
+	output.exhaust.volume = m_exhaust.specific_volume;
+	for (std::size_t index{0}; index < m_chambers.size(); ++index)
 	{
-		output.chamber_pressures[index] = chambers[index].steam.pressure;
+		output.chamber_pressures[index] = m_chambers[index].steam.pressure;
 	}
-	output.crank = crank;
+	output.wall_temperatures = m_wall_temperature;
+	output.crank = m_crank;
 	output.weighshaft = Weighshaft;
 	output.die_block = m_die_block;
 	return output;

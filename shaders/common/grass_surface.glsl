@@ -28,7 +28,8 @@ layout(location = 0) out vec4 out_color;
 void main()
 {
 	vec3 fragnormal = normalize(f_normal);
-	// buried by the surface of the drifts, where the snow lies; the blades over it keep their colour
+	// buried by the surface of the drifts or cut by the depth of the snow (snow_over() of grass_plant.glsl); the blades over it keep
+	// their colour
 	snow_receiver = false;
 	glossiness = phong_glossiness(6.0);
 	metalic = 0.0;

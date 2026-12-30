@@ -31,6 +31,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/TrackBuckle.h"
 #include "world/TrackUneven.h"
 #include "world/trackpassages.h"
+#include "world/drawnsnow.h"
 #include "model/material.h"
 #include "scene/scenenode.h"
 #include "utilities/Names.h"
@@ -440,6 +441,9 @@ public:
 
 	void create_geometry( gfx::geometrybank_handle const &Bank ); // wypełnianie VBO
 	void rebuild_geometry( gfx::geometrybank_handle const &Bank );
+    // whether the sleepers of the model of the track are laid with the timbers of a switch beside it, told anew after a track about it
+    // changed; only for a track with its geometry made, the others tell it as it's made
+    void settle_sleepers();
 	void create_map_geometry(std::vector<gfx::basic_vertex> &Bank, const gfx::geometrybank_handle Extra);
 	void get_map_active_paths(map_colored_paths &handles) const;
     void get_map_paths_for_state(map_colored_paths &handles, int state) const;
@@ -484,6 +488,21 @@ public:
     double snow_at( double const Distance, double const Slack = 1.0 ) const;
     // a vehicle goes over the place at Distance: it pushes the snow lying there away
     void snow_cleared( double const Distance );
+    // the same snow as it is drawn: gone where the wheels went, which stand before and behind the axles of the physics (the pivots of
+    // the bogies), until more comes
+    double snow_drawn( double const Distance ) const;
+    // wheels went over the track from First to Last
+    void snow_driven( double const First, double const Last );
+    DrawnSnow const &drawn_snow() const {
+        return m_snowdrawn; }
+    void drawn_snow( DrawnSnow const &Snow ) {
+        m_snowdrawn = Snow; }
+    // whether wheels cleared something of the snow drawn on the track since snow_drives() was Drives
+    bool snow_driven_since( std::uint32_t const Drives ) const {
+        return m_snowdrive > Drives; }
+    // goes up each time wheels cleared something of the snow drawn on any of the tracks
+    static std::uint32_t snow_drives() {
+        return m_snowdrives; }
     // the wheels of a vehicle go over the place at Distance: they take off a part of what lies on the heads of the rails
     // (physics/weatherphysics.h)
     void wheels_passed( double const Distance );
@@ -493,7 +512,8 @@ public:
     track_snow const &snow_passages() const {
         return m_snow; }
     void snow_passages( track_snow const &Snow ) {
-        m_snow = Snow; }
+        m_snow = Snow;
+        m_snowdrawn.Restore( Snow ); }
     track_wheels const &wheel_passages() const {
         return m_wheels; }
     void wheel_passages( track_wheels const &Wheels ) {
@@ -580,6 +600,11 @@ public:
     // the uneven tracks whose values go by the switches among the given: all the switches joined to those, and the tracks they meet
     static std::vector<TTrack *> switch_followers( std::vector<TTrack *> const &Tracks );
     bool DoubleSlip() const;
+    // the switch or double slip the track is part of, for the clatter of the wheels: one of its tracks standing for all of them;
+    // nullptr for a plain track on its own. Its rail joints are where it meets other tracks, none within a double slip
+    TTrack const *ClatterGroup();
+    // where along the path the wheels run over a gap in the rails: the frog of a switch, the frogs and crossings of a double slip
+    std::vector<double> const &ClatterGaps( int const path );
     static void fetch_default_profiles();
 	std::string tooltip() const override;
 
@@ -588,6 +613,9 @@ private:
     using profiles_array = std::vector<gfx::vertex_array>;
     using profiles_map = std::unordered_map<std::string, int, transparent_string_hash, std::equal_to<>>;
     track_snow m_snow;
+    DrawnSnow m_snowdrawn;
+    std::uint32_t m_snowdrive { 0 }; // snow_drives() as wheels last cleared something of it
+    inline static std::uint32_t m_snowdrives { 0 };
     track_wheels m_wheels;
 // methods
     // radius() subclass details, calculates node's bounding radius
@@ -679,6 +707,14 @@ private:
         int stamp { -1 };
     };
     switch_stray m_switchstray;
+    // ClatterGroup and ClatterGaps, worked out once per layout
+    struct ClatterLayout {
+        TTrack const *group { nullptr };
+        std::array<std::vector<double>, 2> gaps;
+        int stamp { -1 };
+    };
+    ClatterLayout clatter;
+    void settleClatter();
     track_buckle::shape m_buckle;
     std::array<std::shared_ptr<bufferstop::installation>, 2> m_bufferstops;
     // the buckling by the temperature: the passes of the trains over the track, and the pass which will buckle it as its head leaves

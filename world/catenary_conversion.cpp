@@ -1482,11 +1482,13 @@ std::unordered_map<Key, std::array<bool, 3>, KeyHash> Converter::looksAlong(std:
 		}
 		if (known.empty())
 			continue;
-		for (std::size_t k = 0; k < chain.joints.size(); ++k)
+		std::ptrdiff_t place{0};
+		for (auto const &joint : chain.joints)
 		{
-			auto const distance{[at = static_cast<std::ptrdiff_t>(k)](auto const &Item) { return std::abs(Item.first - at); }};
+			auto const distance{[at = place](auto const &Item) { return std::abs(Item.first - at); }};
 			auto const *info{std::ranges::min_element(known, std::less<>{}, distance)->second};
-			result.try_emplace(chain.joints[k], std::array{info->tube, info->single, info->steel});
+			result.try_emplace(joint, std::array{info->tube, info->single, info->steel});
+			++place;
 		}
 	}
 	return result;
@@ -1590,12 +1592,14 @@ std::vector<std::vector<Bare>> Converter::groupRows(std::vector<Bare> Rows)
 	{
 		std::vector<Bare> group{std::move(Rows.back())};
 		Rows.pop_back();
-		for (std::size_t member = 0; member < group.size(); ++member)
+		std::size_t member{0};
+		while (member < group.size()) // grows as it goes
 		{
 			auto const joins{[&group, member](Bare const &Row) { return beside(Row, group[member]); }};
 			auto const [first, last]{std::ranges::stable_partition(Rows, std::not_fn(joins))};
 			std::move(first, last, std::back_inserter(group));
 			Rows.erase(first, last);
+			++member;
 		}
 		groups.push_back(std::move(group));
 	}
@@ -1898,11 +1902,11 @@ std::vector<Path> Converter::runs(Path const &Chain)
 // "160" have them); the old ones of tee sections C120-2C
 std::string Converter::networkOf(Path const &Chain) const
 {
-	auto const withOneContact{std::ranges::count_if(Chain.spans, [this](std::size_t const Index) {
+	auto const oneContact{[this](std::size_t const Index) {
 		auto const &hangers{s.spans[Index].hangers};
 		return hangers.size() > 2 && number(hangers[2]) == 2.0; // the wires with the messenger one
-	})};
-	if (static_cast<std::size_t>(withOneContact) * 2 > Chain.spans.size())
+	}};
+	if (auto const withOneContact{std::ranges::count_if(Chain.spans, oneContact)}; static_cast<std::size_t>(withOneContact) * 2 > Chain.spans.size())
 		return std::string{kOneContact};
 	std::size_t tubes{0};
 	std::size_t held{0};

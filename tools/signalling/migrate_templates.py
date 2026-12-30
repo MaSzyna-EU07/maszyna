@@ -27,6 +27,7 @@ ANNOUNCED = {'s1': 1, 's2': 2, 's3': 2, 's4': 2, 's5': 2, 'sbls2': 2, 's6': 3, '
 LEFT_TRACK = re.compile(r'\(p1\)_?w24')
 # the parameter which tells whether a main signal is an entry or an exit one: no template and no placement of the game data has it
 PLACE = 9
+PLACE_ROW = '//$e   - {id: %d, role: text, label: Place, default: none}\n' % PLACE
 # what a signal has made for it besides the events of its aspects
 MADE = ('(p1)_sem_info', '(p1)_sem_distinfo', '(p1)_wyg_sz', '(p1)_w24', '(p1)_w24off')
 
@@ -264,7 +265,20 @@ class Template:
             raise Refused('no endorigin')
         note = '//(p%d): entry - semafor wjazdowy albo drogowskazowy, exit - wyjazdowy\n' % PLACE if self.head[0] == 'main' else ''
         text = text[:end.end()].rstrip('\n') + '\n\n' + note + statement + '\n' + comments_gone(text[end.end():])
+        if self.head[0] == 'main':
+            text = described(text)
         return text, kept
+
+
+def described(text):
+    """The parameter of the place added to the description, which the editor fills in; it lists only a template with every parameter
+    up to the last one described, so those left out before it are described as unused"""
+    rows = list(re.finditer(r'(?m)^//\$e   - \{id: (\d+),[^\n]*\n', text))
+    if not rows:
+        return text
+    known = {int(row[1]) for row in rows}
+    unused = ''.join('//$e   - {id: %d, role: free, label: Unused, default: none}\n' % at for at in range(max(known) + 1, PLACE))
+    return text[:rows[-1].end()] + unused + PLACE_ROW + text[rows[-1].end():]
 
 
 def comments_gone(text):

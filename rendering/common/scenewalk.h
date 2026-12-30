@@ -276,6 +276,8 @@ class scene_walk
 	void flushPathBatch(material_handle &Batchmaterial);
 	bool beginPathBatch(material_handle &Batchmaterial, material_handle const Material);
 	bool farTrack(TTrack const &track) const;
+	void markBuriedRails( TTrack const &track, bool const rails, material_handle &Batchmaterial );
+	bool railsBuried( TTrack const &track ) const;
 	void renderPathFirst(TTrack *track, material_handle &Batchmaterial);
 	void renderPathSecond(TTrack *track, material_handle &Batchmaterial);
 	void renderPathThird(TTrack const *track, material_handle &Batchmaterial);

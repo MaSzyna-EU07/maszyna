@@ -13,7 +13,9 @@ http://mozilla.org/MPL/2.0/.
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -46,10 +48,17 @@ struct PhoneTouch
 	float y{0.f};
 };
 
+// thrown by the server which can't have any port, with the reason of every one
+class NoFreePort : public std::runtime_error
+{
+  public:
+	using std::runtime_error::runtime_error;
+};
+
 // the timetable and the screens of the cab shown to phones and tablets of the local network: a small http server on a thread
 // of its own. it answers GET of the page (/, /rozklad and /ekran), of the timetable (/api/timetable.json, for other programs),
-// of the image of a screen (/screen/<number>.jpg) and of the stream of changes (/events, with ?screen=<number> for the images
-// of one screen too), and POST of a touch (/touch).
+// of the image of a screen (/screen/<number>.jpg), of a sound of the radio (/sound/<number>.wav) and of the stream of changes (/events, with ?screen=<number> for the images
+// of one screen too, and &radio=1 from a device which plays the radio), and POST of a touch (/touch).
 // given a token, every request has to carry it as t=<token>. a peer outside the local network is dropped. no file of the
 // machine is reachable. the game gives it texts to serve and takes the touches; the thread of the server never reads the game
 class PhoneServer
@@ -57,6 +66,8 @@ class PhoneServer
   public:
 	// makes the bytes of a jpeg file; run on the thread of the server
 	using Picture = std::function<std::string()>;
+	// makes the bytes of a wav file; run on the thread of the server
+	using Sound = std::function<std::string()>;
 	// screens a device can watch, numbered from 0
 	static int constexpr mostScreens{64};
 	// devices which watch one screen, or the timetable, at once
@@ -88,12 +99,17 @@ class PhoneServer
 	void PublishFrame(int screen, Picture picture);
 	// what a device refused for lack of room is told, as a json string of one line
 	void PublishFullNote(std::string json);
+	// what the radio of the cab plays now, as json of one line, sent with its age to every device when called, and to one which comes
+	// later. sounds: those the json names, by their numbers, served as /sound/<number>.wav; one already given isn't made again
+	void PublishRadio(std::string json, std::map<int, Sound> sounds);
 	// false while the image given last for this screen still waits to be made: a newer one would only pile up
 	bool Ready(int screen) const;
 	// which screens some device watches now, a bit for each number
 	std::uint64_t Watched() const;
 	// how many machines watch the stream of changes now
 	std::size_t Devices() const;
+	// how many devices play the radio of the cab now
+	std::size_t Listening() const;
 	// the touches since the last call. only a device which has the key and watches the screen can make one, and each only once.
 	// none without a key. to be called all the time: left alone for PhoneTimes::touch, the server refuses touches and lets go of
 	// those it has

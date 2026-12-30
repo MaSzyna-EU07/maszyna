@@ -1174,6 +1174,8 @@ void vulkan14_renderer::update_scene_records()
 	if (simulation::is_ready && (false == Global.gfx_skiprendering))
 	{
 		updateSnow();
+		// not without its program, once it was tried
+		m_weatherstate.snow_surface(scene.snowCells.Drifts().Drawn() && ((scene.snowProgram != nullptr) || (false == scene.snowTried)));
 	}
 	// the sleeper records of tracks out of sight for a while, and the records of the models drawn on their own
 	Expire_Indirect_Records();

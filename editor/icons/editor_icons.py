@@ -1227,6 +1227,20 @@ def context_card(d):
     poly(d, [(4, 30), (4, 58), (11, 51), (16, 62), (21, 60), (16, 49), (26, 49)])
 
 
+def norms(d):
+    # a curve of the track and a set square: its geometry measured against the norms
+    arc(d, 60, 60, 46, 180, 270)
+    poly(d, [(8, 34), (8, 58), (32, 58)], outline=True, width=W - 6)
+
+
+def project_setup(d):
+    # a sheet with its values set: lines with a slider on each
+    rect(d, 10, 4, 54, 60, outline=True, width=W - 6, radius=3)
+    for y, x in ((18, 26), (32, 38), (46, 22)):
+        line(d, [(18, y), (46, y)], W - 10)
+        circle(d, x, y, 5)
+
+
 COMMAND_ICONS = [help, log, quit, leave_editor, minimap, export_dump, debug_mode, save, undo, redo, copy, paste,
                  delete_selection, group, ungroup, fly_to, drop_to_ground, docks, ride, download_first, screenshot,
                  new_scenery, open_scenery, tutorial, settings, history, weather, layers, scene, node_bank, model_sets,
@@ -1235,7 +1249,9 @@ COMMAND_ICONS = [help, log, quit, leave_editor, minimap, export_dump, debug_mode
                  find_track, tape_measure, throw_switch, split, take_properties, paste_properties, ride_way, no_gizmo,
                  chain_continue, cantilever_swap, span_step, road_profile, road_split,
                  track_presets, terrain_paint, terrain_level, terrain_water, terrain_fill, terrain_fields, terrain_restore, wireframe,
-                 work_power, power_low, power_medium, power_high, power_pole, power_wire, save_version, repository, context_card, work_geotools, map_layers, map_insert, field_photos, green_strips]
+                 work_power, power_low, power_medium, power_high, power_pole, power_wire, save_version, repository, context_card,
+                 norms, project_setup,
+                 work_geotools, map_layers, map_insert, field_photos, green_strips]
 ICONS += COMMAND_ICONS
 
 

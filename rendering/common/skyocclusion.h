@@ -201,7 +201,7 @@ class sky_occlusion
 		glm::vec3 c;
 		bool down;
 	};
-	// a place on a track (TTrack::snow_at())
+	// a place on a track (TTrack::snow_drawn())
 	struct track_ref
 	{
 		TTrack const *track{nullptr};
@@ -392,10 +392,13 @@ class sky_occlusion
 	std::vector<float> m_neutralsurface;
 	// the surface for the snow of every slot as uploaded, and the places on the tracks under its texels: the snow lying on the
 	// tracks is written into the fourth float of the texels between the rails (-1: none, the snow kept down as before) as it
-	// comes and as the trains clear it, every second (update_track_snow())
+	// comes, every second, and as the trains clear it, at once (update_track_snow())
 	std::vector<float> m_surfaces;
 	std::vector<track_ref> m_trackrefs;
-	double m_tracksnowtime{0.0};
+	std::vector<std::vector<std::uint32_t>> m_tracktexels; // of every slot those with a place on a track
+	double m_tracksnowtime{0.0}; // of the last reading of all of them
+	double m_tracksnowdriven{0.0}; // of the last reading, be it of the tracks cleared alone
+	std::uint32_t m_tracksnowdrives{0}; // TTrack::snow_drives() then
 	void update_track_snow();
 	bool track_snow_shown() const;
 	std::size_t m_checkslot{0}; // the slot whose signature is checked next

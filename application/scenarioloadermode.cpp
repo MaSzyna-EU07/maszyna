@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationtime.h"
 #include "simulation/simulationenvironment.h"
 #include "simulation/simulationsnapshotscenario.h"
+#include "simulation/simulationsnapshotworld.h"
 #include "simulation/simulationtest.h"
 #include "simulation/simulationtestrules.h"
 #include "simulation/memoryreport.h"
@@ -48,16 +49,16 @@ namespace {
 // the run ended, when it couldn't be removed
 bool removeFoundBinaryTerrain()
 {
-	auto const file{FileOnDisk(scene::region_file_name(Global.SceneryFile))};
+	std::filesystem::path const file{FileOnDisk(scene::region_file_name(Global.SceneryFile))};
 	std::error_code error;
 	auto const removed{std::filesystem::remove(file, error)};
 	if (error)
 	{
-		simulation::test().finish(simulation::test_result::error, std::format("the binary terrain file {} couldn't be removed: {}", file, error.message()));
+		simulation::test().finish(simulation::test_result::error, std::format("the binary terrain file {} couldn't be removed: {}", file.string(), error.message()));
 		return false;
 	}
 	if (removed)
-		WriteLog(std::format("Binary terrain file removed, the run writes its own (--build-caches without --keep-binary-terrain): \"{}\"", file));
+		WriteLog(std::format("Binary terrain file removed, the run writes its own (--build-caches without --keep-binary-terrain): \"{}\"", file.string()));
 	return true;
 }
 
@@ -275,7 +276,7 @@ bool scenarioloader_mode::geometry_ready() {
 	auto &streamer { gfx::geometry_streamer::instance() };
 	// where the simulation starts: the vehicle of the player, or the free camera
 	auto const *vehicle { Global.local_start_vehicle != "ghostview" ? simulation::Vehicles.find( Global.local_start_vehicle ) : nullptr };
-	auto const start { vehicle != nullptr ? vehicle->GetPosition() : glm::dvec3 { Global.FreeCameraInit[ 0 ] } };
+	auto const start { vehicle != nullptr ? vehicle->GetPosition() : simulation::snapshot::start_camera().position };
 	auto const first { false == m_geometryasked };
 	if( first ) {
 		loadingScreen().set_stage( preparedPart, 1.f );

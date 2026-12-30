@@ -378,6 +378,43 @@ TEST_CASE("sky occlusion: the surface for the snow") {
 	test::check_golden_text("skyocclusion/snow", text, tolerance);
 }
 
+TEST_CASE("sky occlusion: the snow on a track the wheels clear is read at once, the others every second") {
+	sky_scene scene;
+	test::setting const snow{Global.gfx_snow, 1};
+	test::setting const lying{Global.physics_snow, true};
+	test::setting const time{test::simulation_time(), 100.0};
+	scene.maps->draw_snow(true);
+	scene.build();
+	auto &track{scene.path({-20.3, 0.9, -40.0}, {-4.6, 0.7, 45.0})};
+	auto &beside{scene.path({12.0, 0.9, -40.0}, {12.0, 0.7, 45.0})};
+	test::snow_on_tracks() = 0.12;
+	scene.frames();
+	test::simulation_time() += 2.0;
+	scene.frame();
+	auto const covered{scene.maps->text()};
+	test::snow_on_tracks() = 0.0;
+	test::simulation_time() += 0.1;
+	scene.frame();
+	CHECK(scene.maps->text() == covered);
+	track.snow_driven(0.0, 10.0);
+	test::simulation_time() += 0.1;
+	scene.frame();
+	auto const cleared{scene.maps->text()};
+	CHECK(cleared != covered);
+	// no sooner than a twentieth of a second after the last time
+	beside.snow_driven(0.0, 10.0);
+	test::simulation_time() += 0.01;
+	scene.frame();
+	CHECK(scene.maps->text() == cleared);
+	test::simulation_time() += 0.1;
+	scene.frame();
+	auto const both{scene.maps->text()};
+	CHECK(both != cleared);
+	test::simulation_time() += 1.0;
+	scene.frame();
+	CHECK(scene.maps->text() == both);
+}
+
 TEST_CASE("sky occlusion: the scenery changes") {
 	std::string text;
 	sky_scene scene;

@@ -36,6 +36,13 @@ http://mozilla.org/MPL/2.0/.
 namespace
 {
 
+// thrown in place of an image which couldn't be made
+class NotDrawn : public std::runtime_error
+{
+  public:
+	using std::runtime_error::runtime_error;
+};
+
 // sharp enough for the small print of a screen, at a tenth of the raw size
 int constexpr quality{85};
 
@@ -75,7 +82,7 @@ void addMonitors(std::vector<screen_snapshot::Monitor> &monitors, TTrain::Shared
 	if (parts.empty())
 		parts.emplace_back();
 	for (std::size_t i = 0; i < parts.size(); ++i)
-		monitors.emplace_back(parts.size() > 1 ? std::format("{} {}", screen.name, i + 1) : screen.name, screen.python, screen.script, screen.touches, parts[i], screen.model, screen.material);
+		monitors.emplace_back(parts.size() > 1 ? std::format("{} {}", screen.name, i + 1) : screen.name, screen.python, screen.script, screen.touches, parts[i], screen.model, screen.material, screen.radio);
 }
 
 // a submodel of the cab where it is now
@@ -229,7 +236,7 @@ std::function<std::string()> Take(Monitor const &monitor, std::uint64_t &serial)
 	return [drawn = std::move(image), post = std::move(steps), part = monitor.part] {
 		auto done{drawn};
 		if (false == script_screens::apply_post(done, post))
-			throw std::runtime_error{"the post-processing of the image of a screen failed"};
+			throw NotDrawn{"the post-processing of the image of a screen failed"};
 		return jpegOf(screen_islands::Crop({done.width, done.height, std::move(done.pixels)}, part));
 	};
 }

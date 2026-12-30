@@ -1,0 +1,14 @@
+// td_timetable.scn (the timetable train on track 1 of Stacja1, route out at 10:34) with the switch of the motor overload relay
+// threshold, which sets the shunting mode of an induction motor drive with ShuntVmax, left on as by a player: event0 of the
+// start track (the track_events of the case) gives the standing vehicle, once, PutValues MaxCurrentSwitch 1
+trainset td/rozklad tdo_n1734 0.0 0.1
+{{consist}}
+endtrainset
+
+// the way out of track 1, see td_timetable.scn
+node -1 0 autotest_route eventlauncher 0 0 0 -1 none 1034 keyctrl04 end
+
+node -1 0 autotest_shunt_done memcell 0 0 0 done 0 0 none endmemcell
+event autotest_shunt multiple 0 autotest_shunt_done autotest_shunt_on autotest_shunt_mark condition memcompare * 0 * endevent
+event autotest_shunt_on PutValues 0 none 0 0 0 MaxCurrentSwitch 1 0 endevent
+event autotest_shunt_mark UpdateValues 0 autotest_shunt_done * 1 * endevent

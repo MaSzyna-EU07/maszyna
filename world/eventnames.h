@@ -54,6 +54,16 @@ queue_past( Event_ &Event ) {
     if( follower == nullptr ) {
         return Event.m_next;
     }
+    if( follower->m_inqueue > 0 ) {
+        // another call of the name has queued it already (event_to_queue()). it leaves its place, as it would link the queue into a ring
+        auto *previous { &Event };
+        while( previous->m_next != nullptr && previous->m_next != follower ) {
+            previous = previous->m_next;
+        }
+        if( previous->m_next == follower ) {
+            previous->m_next = follower->m_next;
+        }
+    }
     follower->m_next = Event.m_next;
     follower->m_launchtime = Event.m_launchtime; // the time has to be the same, as it isn't updated
     follower->m_activator = Event.m_activator; // the vehicle which launched it

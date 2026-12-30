@@ -576,6 +576,13 @@ sound_source::sync_variant( sound_source &Variant ) const {
     Variant.m_name = m_name;
     Variant.m_properties.gain = m_properties.gain;
     Variant.m_properties.pitch = m_properties.pitch;
+    // heard inside the vehicle, where the variant plays, the same as the definition would be
+    Variant.rolloffInside = rolloffInside;
+    Variant.rolloffTrimInside = rolloffTrimInside;
+    if( Variant.m_properties.rolloff == rolloffInside ) {
+        // already heard inside: the trim changed since reaches the variant too, as RolloffInside() does for the definition
+        Variant.m_properties.rolloffTrim = rolloffTrimInside;
+    }
     if( false == TestFlag( Variant.m_explicit, explicit_offset ) ) {
         Variant.m_offset = m_offset;
     }
@@ -1235,6 +1242,24 @@ sound_source::has_end() const {
     return sound(sound_id::end).buffer != null_handle;
 }
 
+void
+sound_source::RolloffInside( float const rolloff, float const trim ) {
+
+    rolloffInside = rolloff;
+    rolloffTrimInside = trim;
+    if( m_properties.rolloff == rolloff ) {
+        // already heard inside: the trim reaches the sounds playing on their next sync
+        m_properties.rolloffTrim = trim;
+    }
+}
+
+float
+sound_source::ReferenceDistance() {
+
+    update_soundproofing();
+    return std::max( m_range, 0.f ) * ( 1.f / 16.f ) * m_properties.soundproofing;
+}
+
 // returns location of the sound source in simulation region space
 glm::dvec3
 sound_source::location() const {
@@ -1277,6 +1302,21 @@ sound_source::range() const {
 }
 
 // sets the main sound of the emitter to specified buffer, such as one made by the code
+std::vector<std::string>
+sound_source::PlayedFiles() const {
+
+    auto const &played { m_variantchosen || m_variants.empty() ? *this : m_variants.front() };
+    if( played.sound( sound_id::main ).buffer == null_handle ) { return {}; }
+
+    std::vector<std::string> files;
+    for( auto const part : { sound_id::begin, sound_id::main } ) {
+        if( auto const buffer { played.sound( part ).buffer }; buffer != null_handle ) {
+            files.emplace_back( audio::renderer.buffer( buffer ).name );
+        }
+    }
+    return files;
+}
+
 void
 sound_source::main_buffer( audio::buffer_handle const Buffer ) {
 
@@ -1354,6 +1394,10 @@ sound_source::update_soundproofing() {
     }
     // the walls muffle the sound, the trim below only lowers its volume
     m_properties.soundproofing_hf = m_properties.soundproofing;
+    // inside the vehicle carrying it the sound comes through its body and off the walls, and fades less with the distance
+    auto const inside { rolloffInside >= 0.f && m_owner != nullptr && m_owner == listenervehicle && false == FreeFlyModeFlag };
+    m_properties.rolloff = ( inside ? rolloffInside : EU07_SOUND_ROLLOFF );
+    m_properties.rolloffTrim = ( inside ? rolloffTrimInside : 1.f );
     // for ambient sounds reduce their volume to account for their placement right on top of the listener
     if( m_range < -1 ) {
         m_properties.soundproofing *= 0.4f;

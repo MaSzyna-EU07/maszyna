@@ -111,7 +111,7 @@ body.screen.solo #picture { position:fixed; inset:0; width:100%; height:100vh; h
 <div id="status" hidden><div id="gem"></div><div><div id="next"></div><div id="due"></div></div></div>
 <nav id="pages"><button id="tabTimetable"></button><button id="tabScreen"></button></nav>
 <div id="screens" hidden></div>
-<nav><button id="live"></button><button id="paper"></button><button id="night" class="on"></button><button id="follow" class="on"></button><button id="full"></button><button id="awake"></button></nav>
+<nav><button id="live"></button><button id="paper"></button><button id="night" class="on"></button><button id="follow" class="on"></button><button id="full"></button><button id="awake"></button><button id="radio" hidden></button></nav>
 <p id="hint" hidden></p>
 </header>
 <main id="main"></main>
@@ -307,6 +307,123 @@ function touch(x, y, left, top) {
 
 )page"};
 
+constexpr std::string_view pageRadio{R"page(
+// the radio of the cab: messages and the signal of the radio-stop. played here from the touch of the button on, while the display
+// of a radiotelephone is shown; the server is told so with the address of the stream, and the simulator is silent meanwhile
+let radio = { screens: [], play: [] }, radioWanted = false, sounding = false, audio = null;
+const voices = new Map(), clips = new Map();
+
+const canSound = () => radioWanted && audio !== null && audio.state === "running" && page === "screen" && radio.screens.includes(screen);
+
+function showRadioButton() {
+  byId("radio").hidden = page !== "screen" || !radio.screens.includes(screen);
+  byId("radio").classList.toggle("on", canSound());
+}
+
+// asks for the stream anew when what it was told of the radio doesn't hold any more
+function radioChanged() {
+  showRadioButton();
+  if (canSound() !== sounding) connect();
+}
+
+function hush() {
+  for (const voice of voices.values()) silence(voice);
+  voices.clear();
+}
+
+function silence(voice) {
+  voice.silent = true;
+  voice.sources.forEach(source => source.stop());
+}
+
+function recording(number) {
+  if (!clips.has(number)) {
+    if (clips.size >= 16) clips.clear();
+    const made = fetch("/sound/" + number + ".wav?t=" + token).then(response => response.ok ? response.arrayBuffer() : null).then(received => {
+      const bytes = received && unseal(new Uint8Array(received));
+      if (!bytes) throw new Error("no sound");
+      return audio.decodeAudioData(bytes.slice().buffer);
+    });
+    made.catch(() => clips.delete(number));
+    clips.set(number, made);
+  }
+  return clips.get(number);
+}
+
+// the simulator drops a sound when it has ended there, a moment before it ends here. one dropped much earlier was cut: the radio was
+// switched off or to another channel
+function endedByItself(voice) {
+  return !voice.loop && (voice.dropped - voice.began) / 1000 >= voice.length * 0.97 - 0.7;
+}
+
+function speak(item, began) {
+  const voice = { loop: item.loop, began, sources: [], silent: false, dropped: 0, length: 0, gain: audio.createGain() };
+  voice.gain.gain.value = item.volume;
+  voice.gain.connect(audio.destination);
+  voices.set(item.id, voice);
+  Promise.all(item.sounds.map(recording)).then(parts => {
+    voice.length = parts.reduce((sum, part) => sum + part.duration, 0);
+    if (voice.silent || (voice.dropped && !endedByItself(voice))) return;
+    // one just begun is heard from its first word, a little late; one joined on the way from where it is
+    let skip = (performance.now() - began) / 1000, when = audio.currentTime + 0.05;
+    if (skip < 2) skip = 0;
+    parts.forEach((part, index) => {
+      const round = item.loop && index === parts.length - 1;
+      if (skip >= part.duration && !round) { skip -= part.duration; return; }
+      const source = audio.createBufferSource(), from = skip % part.duration;
+      source.buffer = part;
+      source.loop = round;
+      source.connect(voice.gain);
+      source.start(when, from);
+      voice.sources.push(source);
+      when += part.duration - from;
+      skip = 0;
+    });
+  }).catch(() => {
+    // what can't be played here is left to the simulator
+    if (voice.silent || voice.dropped) return;
+    radioWanted = false;
+    radioChanged();
+  });
+}
+
+function showRadio(received) {
+  const came = performance.now() - received.age;
+  radio = { screens: received.radio.screens || [], play: received.radio.play || [] };
+  // every vehicle counts its sounds from 1
+  radio.play.forEach(item => { item.id += ":" + item.sounds; });
+  showRadioButton();
+  // the new stream brings it again
+  if (canSound() !== sounding) { connect(); return; }
+  if (!sounding) return;
+  for (const [id, voice] of voices) {
+    if (radio.play.some(item => item.id === id)) continue;
+    voice.dropped = performance.now();
+    if (voice.sources.length && !endedByItself(voice)) silence(voice);
+    voices.delete(id);
+  }
+  for (const item of radio.play) {
+    if (voices.has(item.id)) voices.get(item.id).gain.gain.value = item.volume;
+    else speak(item, came - item.played * 1000);
+  }
+}
+
+// a browser lets a page sound only from a touch on
+byId("radio").onclick = () => {
+  radioWanted = !canSound();
+  if (radioWanted && !audio) {
+    // so that the switch of an iPhone which silences the ringing doesn't silence the radio, where the browser has it
+    if (navigator.audioSession) navigator.audioSession.type = "playback";
+    audio = new (window.AudioContext || window.webkitAudioContext)();
+    audio.onstatechange = radioChanged;
+  }
+  if (radioWanted) audio.resume().then(radioChanged, () => {});
+  radioChanged();
+};
+// a call or another application takes the sound away; it comes back with the next touch
+document.addEventListener("click", () => { if (radioWanted && audio && audio.state !== "running") audio.resume().catch(() => {}); });
+)page"};
+
 constexpr std::string_view pageLink{R"page(
 // one image is loaded at a time: over a slow network a newer one would cancel it, and none would ever show
 let loading = false, newest = null;
@@ -375,6 +492,8 @@ function render() {
   byId("screens").hidden = !screenPage;
   byId("full").textContent = labels.fullscreen;
   byId("awake").textContent = labels.awake;
+  byId("radio").textContent = labels.radio;
+  showRadioButton();
   showNote();
   byId("live").hidden = byId("paper").hidden = screenPage;
   byId("train").textContent = [data.category, data.train === "none" ? "" : data.train].join(" ").trim() || labels.title;
@@ -610,7 +729,10 @@ function connect() {
   if (stream) stream.close();
   full = "";
   seat = "";
-  stream = new EventSource("/events?t=" + token + "&me=" + me + (page === "screen" ? "&screen=" + screen : ""));
+  sounding = canSound();
+  if (!sounding) hush();
+  stream = new EventSource("/events?t=" + token + "&me=" + me + (page === "screen" ? "&screen=" + screen : "") + (sounding ? "&radio=1" : ""));
+  stream.addEventListener("radio", event => { const received = read(event); if (received) showRadio(received); });
   // three devices already watch this one: said instead of a lost connection, and asked again after a while
   stream.addEventListener("full", event => { full = read(event) || ""; showNote(); });
   stream.addEventListener("seat", event => { seat = read(event) || ""; });
@@ -637,6 +759,8 @@ function connect() {
   const opened = stream;
   stream.onerror = () => {
     lost = true;
+    // the simulator plays the radio again
+    hush();
     showNote();
     if (opened.readyState === EventSource.CLOSED) setTimeout(() => { if (stream === opened) reconnect(); }, 2000);
   };
@@ -668,7 +792,7 @@ connect();
 </html>
 )page"};
 
-static_assert(pageHead.size() <= longestLiteral && pageScript.size() <= longestLiteral && pageLink.size() <= longestLiteral);
+static_assert(pageHead.size() <= longestLiteral && pageScript.size() <= longestLiteral && pageRadio.size() <= longestLiteral && pageLink.size() <= longestLiteral);
 
 } // namespace
 
@@ -691,6 +815,7 @@ std::string PhonePage(std::string_view const scanAgain)
 	}
 	page += "</script>\n<script>const scanAgain = " + text + ";</script>\n";
 	page += pageScript;
+	page += pageRadio;
 	page += pageLink;
 	return page;
 }

@@ -171,6 +171,11 @@ existing data.
 - **The two displays of the Vectron are two screens on a phone** (#1507), the diagnostic one and the ETCS one, each a choice of
   its own. They lie so close to each other on one texture that they were taken for one display. The screens of the other vehicles
   are divided as before. Notices: whoever uses the "Phone / tablet" window in the Vectron. Needs: nothing.
+- **The radio of the cab on a phone** (feat/phone-radio-sound). At the display of a radiotelephone in the "Phone / tablet" view a
+  button "Radio sound" moves the messages of the radio and the signal of the radio-stop to the phone; the computer doesn't play
+  them as long as a phone does, and plays them again when it stops or goes away. Without a touch of the button everything
+  sounds as before. See `docs/phone-timetable.md`. Notices: whoever uses the button. Needs: the new `lang/phone_pl.po` in the
+  `lang` folder of the game for the Polish text of the button, English without it.
 - **The window of the transcripts opens on the right side of the screen.** (#1461) Before, it opened in the same place as the scenario and
   the driving aid, over them, and the texts showed one through another. Notices: players who start with a new layout of the
   windows; the one kept in `imgui.ini` stays as it is. Needs: nothing.
@@ -467,6 +472,31 @@ existing data.
 - **Taking over the cab of an AI driver on the move no longer ends the game** (#1393). The other vehicles of the train kept
   the driver deleted at the takeover, and the game closed at the next event of a track. They belong to the driver of the
   player now. Notices: players who walk to a cab the AI drives, as from the rear vehicle of an EN57. Needs: nothing.
+- **The AI goes on with the genset of a dual-mode vehicle where the wire gives no voltage** (feat/gama-physics), but only
+  one with `GensetTakeover=Yes` (`AI:`) beside its `GensetPower`. Standing for 10 s with the pantographs up and no voltage,
+  or where they have to stay down, with fuel in the genset, no fault, and no engine in multiple that needs the wire (one without a
+  genset which can run, nor a high voltage line from this one), it opens the line breaker, turns the traction selector to the genset, starts it,
+  lowers the pantographs and drives on with the power it gives. At a stop under a wire it raises them, and with voltage
+  there goes back to the catenary and stops the genset; a wire without voltage is tried for 20 s, once at each stop. Both
+  times are assumptions. It takes the genset only standing: a train losing the wire on the move coasts to a stop first. A
+  genset selected by the scenery or a player stays selected, but the AI counts it as power now: it prepares and starts such
+  a vehicle away from the wire, takes half of `GensetVoltage` for the least voltage in place of `MinV`, and doesn't report
+  that it waits for the wire while the genset runs or starts, unless such an engine in multiple does. On a section run without power (`overhead` 0 or above) it keeps
+  the power on while on the genset, which takes nothing from the wire; where they have to be down, the pantographs are. A stop there is no place to try the wire. A player who takes over
+  such a train isn't told to lower the pantographs. One selected but not started it starts after the same 10 s, and
+  from one which can't run it goes back to a wire with voltage. With `GensetHeating=Yes`, where the heating takes more than half of the power of the genset
+  (six coaches of 40 kW on one of 370 kW, the last one not counted), what is left hardly moves the train, so the AI switches
+  the heating off, the coaches' too, says so in the log, and switches it on again back on the catenary, also
+  where a player goes back there. The traction of another motor car on the line isn't counted as heating. The half is an
+  assumption too. The AI doesn't lower its speed to `GensetVmax`, the train just gets no traction over it. The log says of
+  each change. Notices: trains of vehicles with the key, none in the game yet. All the others, those with `GensetPower` alone
+  too, are driven as before. Needs: the key.
+- **The AI switches the shunting mode of an induction motor drive off** (feat/gama-physics), on every engine in multiple. Left on by a player
+  (`ShuntVmax`, the switch `maxcurrent_sw:`), it would hold a train of the AI at the speed of shunting. Notices: vehicles
+  with `ShuntVmax`, none in the game yet. Needs: nothing.
+- **The AI takes the controller to zero for the traction to come back** (feat/gama-physics), once a vehicle with
+  `TractionCutZero=Yes`, any of those in multiple, has slowed down to `TractionCutReset`; kept on power, it would run without traction for good. It
+  doesn't keep its speed under `TractionCutSpeed`. Notices: vehicles with the key, none in the game yet. Needs: nothing.
 
 ## Cab controls
 
@@ -656,6 +686,21 @@ existing data.
 
 ## Physics and scenery
 
+- **With `physics.snow` the snow on the track holds a train back all the way through it** (#1553), and with
+  `physics.weather.adhesion` takes the grip of its leading vehicle all the way too. The axles looked for the snow at the
+  very place they had just cleared, so they met it only in the first frame on a track and now and then. Up to the heads of
+  the rails the snow holds back little; 20 cm over them, at 72 km/h, some 40 kN when it is new (150 kg/m3) and 70 kN when it has
+  settled (280 kg/m3). With `physics.weather.brakes` the snow the leading vehicle throws up ices its brakes all the way as
+  well, so they grip less. None lies in a tunnel. A train which stood for over 30 s and goes back over a track it hadn't
+  left meets the snow there again. Notices: players with `physics.snow yes`, by heavier trains, longer starts and wheelslip
+  in deep snow, and longer braking. Needs: `physics.snow yes` (off by default), for the grip and the brakes
+  `physics.weather yes` too.
+- **The full braking position of the Elf asks for all of the ED and EP braking at once** (#1540, eu07/maszyna#738), with
+  the brake pipe left charged. The brakes worked so already, but the demand behind them went up with time as in the
+  ordinary braking position: the driver's aid showed it, and back in the holding position the braking fell to what the
+  demand had reached. Now 100% stays there until the releasing position lets it go. The ordinary braking still goes up
+  with time. Notices: players in the Elfs, who get the full braking until they release it even after a short touch of that
+  position. The AI doesn't use it. Needs: nothing.
 - **The switch of the current of the automatic start works again in a coupled locomotive or EN57 unit** (#1347) which
   got that command from the other one with the same setting on: it was set back at once. Notices: players in coupled
   vehicles after a change of cabs. Needs: nothing.
@@ -783,6 +828,11 @@ existing data.
 - **The first image after a snapshot is loaded without a vehicle of the player is lit right**: it was drawn before the light
   of the day was worked out, black and white, for a moment. Notices: players who load snapshots to watch the scenery.
   Needs: nothing.
+- **A game saved without a vehicle of the player goes on where the free camera was.** Its place and direction are kept, and what is around
+  it is loaded before the first image. Before, the camera was at the first camera of the scenery, or at the point 0, 0, 0 of one
+  without cameras. With the player in a vehicle, seen from outside too, the game goes on in the cab as ever. Older saved games load as
+  before, and older versions of the game load the new ones without the camera. Notices: players who save while watching the scenery, or
+  after their vehicle was removed. Needs: nothing.
 - **A saved game goes on with the AI driving the player's train when the AI drove it** (#1404; [Shift]+[Q]). Before, the player always
   took the train over on loading, and it ran on with nobody at the controls; [Q] takes it over as ever. A game saved with the player
   driving loads with the player driving, and with the player in another cab of the train the AI drives, the AI keeps the train and
@@ -927,6 +977,11 @@ existing data.
   is let go of while a Lua script of the scenery runs. The log gets the lines
   `Logic regions: N let go of (world.regions), ...` and `Logic regions: N kept (world.regions), as ...`. On the
   synthetic Poland the physicslog stays the same bit for bit, and memory stays bounded however far the train goes.
+- **`world.regions yes`: the regions around the camera load too** (off by default). Before, only those around the vehicles did, so
+  a free camera flown some 8 km away from the train came to ground with no tracks, wires, signals or models on it, from the second
+  load of a scenery on. The regions within one of the camera's now load as well, also while the game is paused, and stay as long as
+  the camera is there (`world.regions.release`). Not in a network session nor in the test mode. Notices: whoever flies the camera
+  around large sceneries. Needs: nothing.
 - **`world.regions yes`** (off by default) now gives the vehicles and the events engines of their own for `Random()`,
   seeded from the run's seed and the frame and keyed by their names, as a test run without the assets already did; a
   vehicle or a trainset loading draws from one keyed by the name of its vehicle. Before, a consist standing with no
@@ -1286,6 +1341,16 @@ existing data.
   place on the planet, or `world.planet.ecef` and the body, is now a part of their key; those of the plane are untouched).
   `world.planet.ecef` places the scenery as it did.
   Needs: nothing.
+- **The heating loads the genset of a dual-mode vehicle with `GensetHeating=Yes`** (`Power:`, feat/gama-physics). With the
+  traction selector on the genset the power of the heating, its own and that of the coaches on the high voltage line, and what a powered
+  car fed through that line takes, is given first: the traction has `GensetPmaxRatio` of what is left. The genset burns
+  fuel for it, sounds and smokes by it, and speeds up from idle when it doesn't give enough there. Without the key it is
+  counted nowhere, as before, so a train is heated for free. The compressor, the fans and the converter load it no more than before (through
+  `GensetPmaxRatio`), as the simulator knows no power of theirs, nor does a heating with a generator of its own or a line
+  fed by another vehicle at a higher voltage; the last car of the high voltage line isn't counted, as
+  it isn't on the catenary; more taken than the genset gives is cut in its output, not
+  shown as a falling voltage. Notices: vehicles with the key, none in the game yet; all the others, those
+  with `GensetPower` alone too, run as before. Needs: the key.
 - **A lines node without `endline`, or a material of a triangles node without `endmaterial`, ends where the text
   ends** (feat/world-source-geometry-records). Before, the loader read on past the end of the file forever and the
   game hung while loading; the triangles node already stopped there. Notices: authors of a broken file, whose load now
@@ -1339,6 +1404,12 @@ existing data.
   2 km/h over that speed, and nothing is asked of it under `Vh0`. With `SplitEDPneumaticBrake=Yes` in `Cntrl.` the key
   is ignored, with a line in the log: the ED brake follows its own lever there. Notices: nobody without the key.
   Needs: the keys in the .fiz of the vehicles.
+- **The motors of a unit stay off until its holding brake lets go** (eu07/maszyna#576). With `SBDReleaseDelay` in `Cntrl.`
+  the motors took the first 1% of the demand at once, against the brake, and the inverters were heard as soon as the
+  lever moved. Now they have no current until the delay is over, and then come in from nothing, up to 40% of their force
+  in a second. The demand in the cab shows as before, and under way nothing changes. A brake with `HoldingRelease`
+  waits for the motors, so they aren't held back there. Notices: players starting off in the Elf, the only one
+  with the key so far. Needs: nothing; `SBDReleaseDelay=2.0` in the Elf files has the brake let go when it does in the real EN76.
 - **The holding brake of a unit can come in at a speed of its own, and wait for the motors to hold the grade**
   (feat/36wea-physics). `HoldingSpeed` in `Cntrl.` is the speed it comes in under, 0.5 km/h without it; it's off over
   twice of that. With `HoldingRelease` it lets go only once the motors give that many times the force the grade pulls
@@ -1393,6 +1464,14 @@ existing data.
   axle is a little quieter; no sound up to 50 km/h. See `docs/rail-singing.md`. Notices: everyone, on every scenery, from
   50 km/h. Needs: nothing; the sound is made in code. `sound.railsinging no` turns it off and the simulator sounds as before
   it; the keys `sound.railsinging.volume`, `.range`, `.full`, `.decay` and `.nearboost` are read and do nothing.
+- **The wheels clatter axle by axle, at the joints and gaps of switches and double slips** (#575), on by default. Each
+  axle counts the rails of the track under itself, so the axles behind the centre no longer clatter all at once where the
+  rail length changes, as at every switch. On a switch or a double slip the clatter falls on its joints with the other
+  tracks and on the gaps of its frogs and crossings, besides the joints `gfx.railjoints` gives it; a double slip laid as
+  four parts `X_a` … `X_d` is taken as one, with the short tracks leading to it, and has no clatter where they meet
+  its parts, unless the track there is one without clatter. Inside a vehicle its far axles are heard louder against the near ones, and all of them together as loud
+  as before. Notices: everyone, on every scenery, at switches and in the cab. Needs: nothing. `sound.switchclatter no`
+  brings back the old clatter on the track and `sound.clatterinside no` the old loudness inside.
 - **A caption goes away at its own end when sounds overlap** (#1191, eu07/maszyna#606). A caption which came later and ended
   sooner stayed on the screen until the earlier one ended. Notices: players with the captions on. Needs: nothing.
 
@@ -1407,15 +1486,40 @@ existing data.
   each was a single pixel. Notices: players on OpenGL, by larger points of the far lights. Needs: nothing.
 - **The rear headlights follow the gradient** (#1353). On a gradient the lights of the rear cab shone above the track or
   into the ground. Notices: players at night on steep lines. Needs: nothing.
+- **No snow is drawn on the vehicles** (#1558). With `gfx.snow` it lay on the roofs of the wagons, the locomotives and the cars,
+  and in a wind stuck to their walls in white streaks, which looked bad. Both renderers leave it out, on their loads too; the
+  snow on the glasses of the cab stays, and so does the wet (`gfx.wetsurfaces`). A vehicle put in the scenery as a model of its
+  own still takes the snow. Notices: players with `gfx.snow`. Needs: nothing.
 - **Tracks buried in the snow stay buried** (#1353). With `gfx.snow` and `physics.snow` the rails showed for up to a
   second about once a minute. Notices: players in deep snow. Needs: nothing.
+- **The snow on the tracks lies right up to the wheels** (#1564). With `gfx.snow` and `physics.snow` it was drawn gone up
+  to a metre past the pivots of the bogies: short of the first wheels of a vehicle with long bogies, and past those of one
+  with two axles; behind a moving one it went up to a second later, and it came back under vehicles standing for over 30 s once
+  one of them moved. Now it goes by the wheels themselves, by the half a metre or the metre of the maps it is drawn from
+  (`gfx.skyvisibility`), read twenty times a second where wheels clear it (at a lower frame rate less often) and worked out over a few frames, so
+  behind a fast train it goes a few metres late. It stays gone until more falls, and a snapshot keeps it; the snow which holds
+  the trains back is as it was. The wheels are where the `wheel_clatter:` of the `.mmd` has them if that agrees with the `Bd` of
+  the `.fiz`, otherwise by its `Ad`. On a switch both ways are cleared at once, as before. Notices: players in the snow. Needs: nothing.
 - **OpenGL: with a second window on another monitor (`extraviewport`) the smoke, the rain and the snow are worked out on
   the processor** (#1353), as those of the graphics card broke the picture of the main window. Notices: players with a
   second window, by simpler smoke, rain and snow. Needs: nothing.
+- **Rails buried in the snow are white as far as they are seen** (#1559). With `gfx.snow` and `physics.snow` the rails of a
+  track under more than 17 cm of snow stood out as dark lines past the drawn drifts (some 130 m from the camera, 65 m at the
+  low level of `gfx.skyvisibility`), and everywhere without them. A track the trains cleared shows its rails as before; of a
+  long one a train is on, the part in view decides, and with both parts in view the rails stay dark. Under a roof or a
+  bridge whose track isn't a tunnel they are white too past the drifts. The snow lies over the rust and the tints of the
+  materials as well (`weathering`), which darkened it. Not in the editor. Notices: players in deep snow. Needs: nothing.
 - **A submodel `SmokeSource_...` written with capitals gives its smoke** (#1353). Notices: authors and players of models
   which had none for that. Needs: nothing.
 - **A large texture of an odd width isn't skewed when it is reduced** (#1353) to the size limit. Notices: whoever has
   such a texture. Needs: nothing.
+- **The blades of the grass are buried by the snow at every distance** (#1561). With `gfx.snow` it stood out
+  green of the white ground where the surface of the drifts isn't drawn: everywhere with `gfx.snow surfaces` or without
+  `gfx.skyvisibility`, under thin snow, and past the edge of the drifts (some 130 m from the camera, 65 m at the low level of
+  `gfx.skyvisibility`), which showed on the crops and with the grass drawn farther than by default. The same goes for the
+  blades of the older sceneries (`gfx.grass.classic`, `gfx.grass.ground`), but not for the flat tufts of the scenery itself,
+  which stand where the blades end. Notices: players on sceneries with
+  grass in the snow, by shorter blades. Needs: nothing.
 - **The guys of the catenary poles stay in the ground** (#1365) when the temperature turns the cantilevers. Notices:
   everyone near a tensioned chain on a hot or a cold day. Needs: nothing.
 - **The images of the cab screens leave the graphics card once their cab is gone** (#1399, eu07/maszyna#711), after about ten
@@ -1634,6 +1738,19 @@ existing data.
   leaves it out of new switches, which the releases before this one draw without a frog.
   Notices: everyone, all switches and crossings of tracks look different; where a scenery has a model of its own of a frog,
   the two overlap. Needs: nothing.
+- **Shared timbers go on past the end of a switch** (#678). A plain track with sleeper models of its own, up to 20 m past a switch or a
+  crossing with a model of timbers (`timbermodel`), takes these timbers where its sleepers would meet the ones of the track beside
+  it; before, only a track with the model of timbers set on it did, and the sleepers of the others ran into each other. The ballast
+  under such timbers lies at least 6 cm under the foot of the rail, also in the switch itself; before, on a track with sleeper models
+  of its own it covered them unless its shift was set by hand. Notices: sceneries with `timbermodel` on their switches. Needs: nothing.
+- **The grass is brown and muddy green in winter, with some lush blades in it** (#1563). From the late autumn till the early
+  spring (it comes in over October and November and goes in the last third of March) four blades in five are brown or, where they dried out
+  less, a muddy green, and every fifth is a lush green; before, all of them turned the dry colour of their kind. Dry
+  grass has no green of its own. The less a kind follows the seasons, the weaker it is. The ground beyond the blades (`gfx.grass.far`) has the
+  colour of both. The grass of the terrain, the tufts of `gfx.grass.classic` near the camera and the blades on the ground of the
+  older sceneries (`gfx.grass.ground`, which has none while the winter textures are shown) have it. The crops, the young winter
+  cereals among them, and the kinds which follow the seasons by less than half don't. Notices: players.
+  Needs: nothing; `gfx.grass.winter no` brings the old colours back.
 
 ## Editor
 
@@ -1740,6 +1857,23 @@ existing data.
   once more there. The photos are only read, and nothing goes into the scenery files. Needs: a scenery with its origin in PUWG 1992, photos in JPEG with the place
   (GPS) in them: those without it are left out, and the window names them. A direction told
   from the magnetic north is turned by an approximate declination for Poland, good to about a degree.
+- **The rework of the track editor** (#678). New in the scenery editor: tracks laid through points in bends or in a curve, a station
+  traced from the photo, a report of the norms, the assumptions of a project (norms, speed, rail), and, with "Editing on the model"
+  turned on in the settings (off by default), lines edited as a whole. The model of the lines is kept in the binary file of the
+  world source its tracks are in; a scenery of text has none. A file with a model, the panels of level crossings (`@cbp/`) and an own
+  switch template with `frog movable` can't be read by the builds before this; they are written only where these are used.
+- **A road the editor lays over a level crossing is cut along the rails** (#678). Such a piece has the new word `crossing` in its
+  `node ... road`: only a piece with it has its surface cut at the rails and under the crossing panels, and its lanes led over the
+  heads of the rails. The roads of the sceneries made before have no such word and stay as they were, looks and lanes. The builds
+  before this log an unknown property of the road and draw it whole. Notices: nobody until a crossing is laid. Needs: nothing.
+- **New optional words in the comments the editor keeps its data in** (#678): `aligned` at the end of `//$o` (the photo was set
+  onto the scenery by hand) and the line `//$j setup ...` (the norms, speed and rail of the project) in a scenery of the wizard.
+  Older builds pass over them.
+- **The editor shows the frogs made from the rails always** (#678), also with `frogs no` in the `eu07.ini` of the user, and the
+  movable nose of a switch can be set. The game goes by `frogs`. Notices: those who edit with `frogs no`: switches and tracks
+  crossing on the level are drawn with their rails cut. Needs: nothing.
+- **A new scenery of the wizard is in the binary format** (#678): `scenery/source/files/<name>.scn.eu07` with its index, no `.scn`.
+  Notices: whoever looked for the text file, which File / "Export to .scn" gives. Needs: nothing; older builds don't open it.
 - **The editor: the orthophoto is on ~ again, the power lines are on F8, F10 and F11 are free, and the window has its own
   buttons.** ~ turns the orthophoto on and off (Ctrl+Shift+~, downloading first, is unchanged), the field of work of the power
   lines is F8 where it was Ctrl+Shift+F7, and the keys of "Quit" (F10) and "Leave the editor" (F11) are gone: the two
@@ -1917,6 +2051,8 @@ All optional; without the key everything is as before. The data files are in the
 | `.mmd` `internaldata:` `destinationsigntype: electronic\|printed` | The kind of the destination sign. An `electronic` one is blank without power and on a carriage left without an engine; a `printed` one shows its destination all the time, also when it is lit from behind and the light is off. Without the key a sign is electronic if its submodel gives light. Any other word is reported in `errors.txt`. | Vehicles with a printed sign lit from behind. | #1490 |
 | `<name>.lesson.json` beside `<name>.scn` | A lesson of driving in the cab, see Cab controls. What a step and the end can have is in `application/drivinglesson.h`, the names in the file in `drivinglesson.cpp`. | Missions which are to teach. | #1456 |
 | eu07.ini `sound.*` | The OpenAL Soft options, each defaulting to what the simulator did before. | Optional. | #404 |
+| `.fiz` Power `GensetHeating=Yes`, AI `GensetTakeover=Yes` | Vehicles with `GensetPower` only, each key for itself: the heating and the high voltage line load the genset (see Physics and scenery); the AI takes the genset by itself where the wire gives no voltage, and goes back (see AI). | Gama 111Ed (`docs/gama111ed_v1/gama111ed.fiz`). | feat/gama-physics |
+| `.fiz` Engine `TractionCutSpeed`, `TractionCutReset` (km/h), `TractionCutZero=Yes`; `ShuntVmax` (km/h), `ShuntForceRatio` (0..1, default 1); Power `GensetVmax` (km/h) | Induction motor drives (`EngineType=ElectricInductionMotor`) only: over these speeds there is no traction, while the electrodynamic brake works as before. The three thresholds don't depend on each other. `TractionCutSpeed` always holds; the traction comes back under `TractionCutReset` (without it, under `TractionCutSpeed`), with `TractionCutZero=Yes` only once no power was asked for under that speed with the line breaker closed, braking or not. `ShuntVmax` gives the drive a shunting mode, set by the switch of the motor overload relay threshold (`maxcurrent_sw:`) along the train, with the share `ShuntForceRatio` of the force. `GensetVmax` holds with the traction selector on the genset (`GensetPower`). The force falls and comes back at the rate of the drive. | Gama 111Ed (`GensetVmax=40`, `docs/gama111ed-physics.md`). Meant for the BR 189 and the Dragon too, whose numbers come with their own files. | feat/gama-physics |
 | `.fiz` `MainGenerator:`, `TractionMotor:`, `MotorGroups:`, `FieldRegulator:`, `FieldRheostat:` ... `END-FRH`, `LoadSchedule:` ... `END-LSCH`, `FieldWeakening:`, `EmergencyContactor:` | The main circuit of a diesel-electric of its own parts, see Physics and scenery. `FieldWeakening:` `ReturnCurrent` (default 0.85 of `DropCurrent`) is the current under which a stage taken out by the current may come in again. | `dynamic/pkp/st43_v1/st43-272.fiz`, `st43-r004.fiz` take `docs/st43_v1/st43.fiz`; the `.mmd` take its `hvcurrent1:`. | #768 |
 | `.fiz` Brake `RapidOnSpeed`, `RapidOffSpeed` (km/h) | The rapid step of an `LSt` valve (only `BrakeValve=LSt`) comes in over the first speed and stays until the speed falls under the second; without them, at 55 km/h either way as before. | The ST43 (60 and 50). | #768 |
 | `.fiz` `Alternator:`, `AlternatorLimit:` ... `END-ALT`, FieldRegulator `Plates`, `SpeedBand`, `CurrentLimit`, `BoostProtection`, FieldWeakening `OnVoltage`, `OffVoltage`, `StageDelay`, `OffDelay` | The main circuit of a diesel-electric on an alternator with a rectifier, see Physics and scenery and `docs/sp32-physics.md`. | `dynamic/pkp/sp32_v1` takes `docs/sp32_v1/sp32.fiz`. | #780 |

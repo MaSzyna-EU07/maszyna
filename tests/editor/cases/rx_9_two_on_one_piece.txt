@@ -1,0 +1,22 @@
+# a straight road of 300 m laid in one go over two tracks 150 m apart: both crossings are cut out of the one piece, the road between
+# them, before and past them left once. The road lay a second time over each crossing, whole, with its lanes doubled. The empty ground
+# north-east of the fixture
+wait 5
+layclicks 0 600 800 2000 800 2200
+wait 2
+layclicks 0 600 950 2000 950 2200
+wait 2
+expect roadpieces 0
+roadlay 725 2100 1025 2100 0.0 1 3.5
+wait 10
+expect roadgaps 799.22 2100 1
+expect roadgaps 800.78 2100 1
+expect roadgaps 949.22 2100 1
+expect roadgaps 950.78 2100 1
+expect roadgaps 875 2100 0
+# the whole road and nothing of it twice
+expect roadlength 300 0.05
+undo
+wait 5
+expect roadpieces 0
+quit

@@ -201,6 +201,15 @@ std::string definitionText(basic_node const &Node)
 // the definition of the node with its points given from the offset
 std::string textAt(TTrack &Path, glm::dvec3 const &Offset)
 {
+	// a track made of what the editor keeps elsewhere has a text of its own
+	if (Layers.path_writer)
+	{
+		if (auto own{Layers.path_writer(Path, Offset)})
+		{
+			own->erase(own->find_last_not_of(" \t\r\n") + 1);
+			return std::move(*own);
+		}
+	}
 	auto const paths{Path.m_paths};
 	for (auto &path : Path.m_paths)
 	{
@@ -1704,8 +1713,12 @@ class node_layers::save_state::FileWriter
 			{
 				continue;
 			}
-			if (layers.Stored(output))
+			// a layer made in the editor goes into the binary format too, where the scenery is in it
+			auto const &file{layers.layer(output)};
+			if (layers.Stored(output) || (file.created && layers.m_store != nullptr && false == layers.m_store->Beside(file.name).empty()))
 			{
+				if (false == layers.Stored(output))
+					layers.m_store->AddFile(file.name);
 				storewritten.emplace_back(output);
 				storetexts.emplace_back(layers.layer(output).name, state.texts[output].text);
 				storebefore.emplace_back(layers.layer(output).name, lookup != state.content.end() ? lookup->second : std::string{});
@@ -1802,7 +1815,21 @@ class node_layers::save_state::FileWriter
 	// the packages, written before the files are replaced: they can't be held open by another program
 	bool writeStore()
 	{
-		if (storetexts.empty())
+		if (layers.m_store == nullptr)
+		{
+			return true;
+		}
+		if (layers.before_store)
+		{
+			if (auto failure{layers.before_store(savedPlaces())}; false == failure.empty())
+			{
+				removeTemporaries();
+				state.error = std::move(failure);
+				return false;
+			}
+		}
+		modelstored = layers.m_store->ModelWaits();
+		if (storetexts.empty() && false == modelstored)
 		{
 			return true;
 		}
@@ -1813,7 +1840,25 @@ class node_layers::save_state::FileWriter
 			state.error = failure;
 			return false;
 		}
+		result.stored = layers.m_store->Replaced();
 		return true;
+	}
+	// the nodes written anew and the layers they go into
+	std::map<basic_node const *, layer_handle> savedPlaces() const
+	{
+		std::set<basic_node const *> const saved{state.saved.begin(), state.saved.end()};
+		std::map<basic_node const *, layer_handle> places;
+		for (auto const output : state.outputs)
+		{
+			for (auto const &place : state.texts[output].nodes)
+			{
+				if (saved.contains(place.node))
+				{
+					places.emplace(place.node, output);
+				}
+			}
+		}
+		return places;
 	}
 	bool replaceFiles()
 	{
@@ -1842,10 +1887,11 @@ class node_layers::save_state::FileWriter
 	// have to stay in step with each other, and with what we know about them
 	void takeBack(std::vector<layer_handle> const &Replaced)
 	{
-		if (false == storebefore.empty())
+		if (modelstored || false == storebefore.empty())
 		{
 			restorePackages(*layers.m_store);
 			result.packages.clear();
+			result.stored.clear();
 		}
 		for (auto const restored : Replaced)
 		{
@@ -1893,6 +1939,7 @@ class node_layers::save_state::FileWriter
 	// the files the store holds go into it instead, after the temporary files of the others are written
 	std::vector<layer_handle> storewritten;
 	std::vector<std::pair<std::string, std::string>> storetexts;
+	bool modelstored{false}; // the store was given the model of the tracks to write
 	std::vector<std::pair<std::string, std::string>> storebefore;
 };
 
