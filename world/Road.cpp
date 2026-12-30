@@ -3392,8 +3392,8 @@ std::pair<double, double> piece_markings::lane_line_stretch(std::size_t const Bo
 	}
 	// what the direction needs to be as wide as for the line, on a road as wide as its lanes say
 	auto needed{0.5 * m_road.lanes[outer].width};
-	auto const inner{outer < against ? std::pair{outer + 1, against} : std::pair{against, outer}};
-	for (auto lane{inner.first}; lane < inner.second; ++lane)
+	auto const [firstinner, pastinner]{outer < against ? std::pair{outer + 1, against} : std::pair{against, outer}};
+	for (auto lane{firstinner}; lane < pastinner; ++lane)
 	{
 		needed += m_road.lanes[lane].width;
 	}
@@ -5963,7 +5963,8 @@ void junction_node::update(double const Deltatime)
 	}
 
 	// who's first in line on each lane leading in, and who's on the ways through
-	if (auto const traffic{lights ? watch_gates(m_gates, m_aspects, night ? nullptr : &m_program, elapsed) : watch_gates(m_gates)}; false == traffic)
+	auto const *program{night ? nullptr : &m_program};
+	if (auto const traffic{lights ? watch_gates(m_gates, m_aspects, program, elapsed) : watch_gates(m_gates)}; false == traffic)
 	{
 		if (false == m_quiet)
 		{
