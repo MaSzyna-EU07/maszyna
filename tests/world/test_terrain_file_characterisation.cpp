@@ -522,7 +522,7 @@ TEST_CASE("terrain file: the triangles read of the file")
 	Series cut;
 	for (auto const size : sizes_of(content))
 	{
-		keep(binaryfile, content.substr(0, size));
+		keep(binaryfile, std::string_view{content}.substr(0, size));
 		cut.add(size, triangles_read(false));
 	}
 	text += "cut short\n" + cut.text();
@@ -592,7 +592,7 @@ TEST_CASE("terrain file: a damaged file going into the sections")
 	Series cut;
 	for (auto const size : sizes_of(content))
 	{
-		keep(binaryfile, content.substr(0, size));
+		keep(binaryfile, std::string_view{content}.substr(0, size));
 		cut.add(size, loaded(false));
 	}
 	text += "cut short\n" + cut.text();

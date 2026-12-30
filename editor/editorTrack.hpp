@@ -10,6 +10,7 @@ http:
 #pragma once
 
 #include <array>
+#include <span>
 #include <functional>
 #include <optional>
 #include <string>
@@ -37,7 +38,7 @@ class editor_track
 		int path{-1};
 		point_kind kind{point_kind::start};
 		bool valid() const { return path >= 0; }
-		bool operator==(point_ref const &Other) const { return path == Other.path && kind == Other.kind; }
+		bool operator==(point_ref const &Other) const = default;
 	};
 
 	struct state
@@ -55,7 +56,7 @@ class editor_track
 		material_handle material1{0};
 		material_handle material2{0};
 		material_handle material3{0};
-		std::array<std::string, 2> unloadedMaterials;
+		std::array<std::string, 3> materialNames;
 		bool frogs{false};
 		bool movablenose{false};
 		double bladeheel{0.0};
@@ -273,7 +274,7 @@ class editor_track
 	// nearest end of a path of the category which nothing else joins; Self may be null
 	static snap_target find_free_end(TTrack const *Self, int const Category, glm::dvec3 const &Position, double const Radius, std::vector<TTrack const *> const &Exclude);
 	// all of them within the radius, nearest first
-	static std::vector<snap_target> free_ends(TTrack const *Self, int const Category, glm::dvec3 const &Position, double const Radius, std::vector<TTrack const *> const &Exclude);
+	static std::vector<snap_target> free_ends(TTrack const *Self, int const Category, glm::dvec3 const &Position, double const Radius, std::span<TTrack const *const> const Exclude);
 	static void snap_point(TTrack &Track, point_ref const &Point, snap_target const &Target, bool const Aligntangent);
 
 	struct chain
@@ -302,7 +303,7 @@ class editor_track
 		std::vector<passage> switches;
 	};
 	// with Switches the chain may run through the switches along their main tracks; its ends are regular paths
-	static bool find_chain(TTrack *From, TTrack *To, chain &Chain, std::string &Error, bool const Switches = false);
+	static bool find_chain(TTrack *From, TTrack const *To, chain &Chain, std::string &Error, bool const Switches = false);
 	// the regular parts of a chain between its switches, empty ones skipped
 	static std::vector<chain> chain_parts(chain const &Chain);
 	// moves the track as a whole, From going to To, turned by Angle in the plan
@@ -393,17 +394,17 @@ class editor_track
 		std::vector<route_span> spans;
 		double length{0.0};
 	};
-	static bool find_route(TTrack *From, TTrack *To, route &Route, std::string &Error);
+	static bool find_route(TTrack *From, TTrack const *To, route &Route, std::string &Error);
 	// the route from one to the other as long as given, within a metre, passing the middle given: not the one of the fewest paths,
 	// which a route laid along the main tracks of a station needn't be
-	static bool find_route_along(TTrack *From, TTrack *To, double const Length, glm::dvec3 const &Middle, route &Route);
+	static bool find_route_along(TTrack *From, TTrack const *To, double const Length, glm::dvec3 const &Middle, route &Route);
 	// continues both ways from the path, through switches along their path 0; Path: the path of the track to start along, -1 for its
 	// main one
 	static route run_route(TTrack &Track, double const Maximum, int const Path = -1);
 	static route route_of(chain const &Chain);
 	// the speed most of the sampled route is laid for, by the length: a few tracks set faster or slower don't set the curves of
-	// all of it. 100 where none is set
-	static double route_speed(route const &Route);
+	// all of it. Default where none is set
+	static double route_speed(route const &Route, double const Default = 100.0);
 	struct route_sample
 	{
 		double chainage{0.0};
@@ -474,33 +475,12 @@ class editor_track
 		// the full label gives
 		std::string title() const;
 	};
-	// the diverging curve of a slip turning by Angle: arcs of Radius at both ends, each Ends long, and the arc of Middle,
-	// Between long, between them; a straight when Middle is 0. With blades cutting into the stock rails the curve starts and ends
-	// with a straight Lead long along them, the arcs of Radius meeting it at Entry
-	struct slip_curve
+	// the diverging curve of a slip, of the catalogue (switch_design), which the domain model lays its slips with too
+	using slip_curve = switch_design::slip_curve;
+	static slip_curve slip_of(double const Radius, double const Middle, double const Angle, double const Pass, double const Lead = 0.0, double const Entry = 0.0)
 	{
-		double radius{0.0};
-		double ends{0.0};
-		double middle{0.0};
-		double between{0.0};
-		double angle{0.0};
-		double tip{0.0}; // of the blades from each end of the curve, 0: where the blades get as thin as they may
-		double lead{0.0};
-		double entry{0.0}; // radians
-		double length() const { return 2.0 * (lead + ends) + between; }
-		// the point and the heading at Along of the curve starting at the origin along x and turning towards y; the heading at the ends
-		// of the leads is the one of the arcs
-		glm::dvec2 point(double const Along) const;
-		double heading(double const Along) const;
-		// from the start of the curve to the crossing of its tangents
-		double tangent() const;
-		// from the middle of the curve to the crossing of its tangents
-		double offset() const;
-		slip_curve scaled(double const Factor) const { return {radius * Factor, ends * Factor, middle * Factor, between * Factor, angle, Factor == 1.0 ? tip : 0.0, lead * Factor, entry}; }
-	};
-	// one arc of Radius, or with Middle the slip curves of a double slip with the blades outside of the diamond, their near rails
-	// touching in its middle: Pass from the crossing, half of the gauge and the width of the head; a straight there when Middle < 0
-	static slip_curve slip_of(double const Radius, double const Middle, double const Angle, double const Pass, double const Lead = 0.0, double const Entry = 0.0);
+		return switch_design::slip_of(Radius, Middle, Angle, Pass, Lead, Entry);
+	}
 	static std::vector<switch_template> standard_switch_templates();
 	// the rail of the switch templates fitting the track, by the rail profile it's laid with; empty where the profile doesn't tell
 	static std::string rail_of(TTrack const *Track);
@@ -509,6 +489,9 @@ class editor_track
 	// the switch of the scenery as a template of its own shape; none when its tracks don't start at one point
 	static std::optional<switch_template> template_of_switch(TTrack *Track);
 	static TTrack *load_path(std::string const &Text, TTrack const &Template, std::string const &Name = {});
+	// a path of the entry as the scenery has it from its type on ("normal ... endtrack"), in the layer receiving the items created in the
+	// editor, under the name unless another path has it already; committed by the caller
+	static TTrack *load_entry(std::string const &Text, std::string const &Name) { return load_text(Text, nullptr, Name); }
 	static TTrack *create_path(TTrack const &Style, segment_data const &Path, std::string const &Name = {});
 	// parameters of a path laid where there's no other path to copy them from
 	struct path_style
@@ -517,6 +500,7 @@ class editor_track
 		std::string rail{"rail_screw_used1"};
 		std::string ballast{"1435mm/tpbps-new2"};
 		std::string rail_profile;
+		double gauge{1.435}; // m
 	};
 	// the path goes to the layer receiving the items created in the editor
 	static TTrack *create_path(path_style const &Style, segment_data const &Path);
@@ -574,6 +558,7 @@ class editor_track
 	static bool complete_chain(chain &Chain, std::string &Error);
 	static void disconnect(TTrack &Track);
 	static void join(TTrack &Track);
+	static void joinSwitch(TTrack &Switch);
 	static void connect(TTrack &Track, bool const Prevside, TTrack *Other, int const Endpointid);
 	static void update_transition(TTrack &Track);
 	static void bind_switch_path(TTrack &Switch, int const Path);

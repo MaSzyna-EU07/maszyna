@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editormodespeed.h"
 #include "application/editorprojection.h"
 #include "application/editormodeshared.h"
+#include "application/uistyle.h"
 #include "editor/editorFormat.hpp"
 #include "editor/editorGeometry.hpp"
 
@@ -24,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <format>
 #include <array>
 
 namespace
@@ -67,7 +69,7 @@ void speed_tool::queue_track(TTrack *Track)
 void speed_tool::queue_switches(editor_track::chain const &line)
 {
 	auto const &state{m_speed};
-	for (auto *end : {line.tracks.front(), line.tracks.back()})
+	for (auto const *end : {line.tracks.front(), line.tracks.back()})
 		for (auto *neighbour : editor_track::neighbours(*end))
 			if (neighbour->eType == tt_Switch && rail(*neighbour) && std::ranges::none_of(state.queue, [&neighbour](auto const &Entry) { return Entry.first == neighbour; }))
 				queue_track(neighbour);
@@ -125,16 +127,20 @@ void speed_tool::update()
 	auto const deadline{std::chrono::steady_clock::now() + std::chrono::milliseconds(15)};
 	while (state.next < state.queue.size() && std::chrono::steady_clock::now() < deadline)
 	{
-		auto const &entry{state.queue[state.next++]};
-		if (entry.first->m_editorremoved)
+		auto const &[track, path]{state.queue[state.next++]};
+		if (track->m_editorremoved)
 			continue;
-		state.results.push_back(speed_check::check(*entry.first, entry.second, state.options));
+		state.results.push_back(speed_check::check(*track, path, state.options));
 	}
 	if (state.next < state.queue.size())
 		return;
 	// the worst first: the violations, then the warnings, each by the largest excess of the speed set over the safe one
 	auto const excess = [&](speed_check::verdict const &Verdict) { return Verdict.set > 0.0 ? Verdict.set - Verdict.safe : state.options.top - Verdict.safe; };
-	auto const rank = [&](speed_check::verdict const &Verdict) { return Verdict.violated(state.options) ? 0 : Verdict.warned(state.options) ? 1 : 2; };
+	auto const rank = [&state](speed_check::verdict const &Verdict) {
+		if (Verdict.violated(state.options))
+			return 0;
+		return Verdict.warned(state.options) ? 1 : 2;
+	};
 	std::ranges::stable_sort(state.results, [&](auto const &A, auto const &B) {
 		auto const a{rank(A)};
 		if (auto const b{rank(B)}; a != b)
@@ -180,7 +186,7 @@ void speed_tool::speed_apply(std::vector<int> const &Indices, bool const Branche
 	struct change
 	{
 		TTrack *track;
-		double limits[2]; // km/h for the path, and the diverging track of a switch, -1: none
+		std::array<double, 2> limits; // km/h for the path, and the diverging track of a switch, -1: none
 	};
 	std::vector<std::pair<TTrack *, editor_track::state>> states;
 	std::vector<change> changes;
@@ -383,7 +389,7 @@ void speed_tool::render_result(int const index)
 		name += verdict.path == 0 ? STR_C(" (main)") : STR_C(" (branch)");
 	if (bad)
 		ImGui::PushStyleColor(ImGuiCol_Text, colour);
-	if (ImGui::Selectable((name + "##speed" + std::to_string(index)).c_str(), state.selected == index, ImGuiSelectableFlags_SpanAllColumns))
+	if (ImGui::Selectable(std::format("{}##speed{}", name, index).c_str(), state.selected == index, ImGuiSelectableFlags_SpanAllColumns))
 		speed_focus(index);
 	if (ImGui::IsItemHovered())
 	{
@@ -441,12 +447,17 @@ void speed_tool::render_chosen()
 void speed_tool::render_options()
 {
 	auto &state{m_speed};
-	ImGui::PushTextWrapPos(0.0f);
-	ImGui::TextDisabled("%s", STR_C("Checks that the speed on the tracks isn't above what their geometry allows"));
-	ImGui::PopTextWrapPos();
-	segmented("speedscope", state.scope,
-	          {{0, STR_C("Line through the selected path"), "Checks the selected track and the line it is on, up to 5 km each way, with the switches at its ends"},
-	           {1, STR_C("Whole scenery"), "Checks every track of the scenery"}});
+	auto const *track{m_selection.selected_track()};
+	if (track != nullptr && rail(*track))
+		segmented("speedscope", state.scope,
+		          {{0, STR_C("Line through the selected path"), "Checks the selected track and the line it is on, up to 5 km each way, with the switches at its ends"},
+		           {1, STR_C("Whole scenery"), "Checks every track of the scenery"}});
+	else
+	{
+		// nothing to run the line through: the whole scenery is what there is to check
+		state.scope = 1;
+		ImGui::TextDisabled("%s", STR_C("The whole scenery; for its line alone, select a track"));
+	}
 	render_check();
 	render_thresholds();
 	if (false == state.status.empty())
@@ -454,7 +465,7 @@ void speed_tool::render_options()
 	if (state.results.empty())
 		return;
 	if (state.history != m_history.history_revision())
-		ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", STR_C("The scenery changed since the check"));
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.75f, 0.3f, 1.0f)), "%s", STR_C("The scenery changed since the check"));
 	auto const listed{render_filter()};
 	auto const namewidth{std::max(120.0f, ImGui::GetContentRegionAvail().x * 0.3f)};
 	columns_header(namewidth);
@@ -482,7 +493,9 @@ void speed_tool::draw_overlay() const
 		ImVec2 screen;
 		if (false == projection.project(verdict.position, screen))
 			continue;
-		auto const colour{i == state.selected ? IM_COL32(255, 255, 80, 255) : violated ? IM_COL32(255, 70, 60, 230) : IM_COL32(255, 180, 60, 200)};
+		auto colour{violated ? IM_COL32(255, 70, 60, 230) : IM_COL32(255, 180, 60, 200)};
+		if (i == state.selected)
+			colour = IM_COL32(255, 255, 80, 255);
 		drawlist->AddCircle(screen, 12.0f, colour, 16, 2.5f);
 		auto const text{format("%s > %.0f", speed_text(verdict.set).c_str(), verdict.safe)};
 		drawlist->AddText(ImVec2(screen.x + 14.0f, screen.y - 7.0f), colour, text.c_str());

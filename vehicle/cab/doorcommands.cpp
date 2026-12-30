@@ -22,7 +22,6 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/compartmentlightsswitch.h"
 #include "vehicle/odometer.h"
 #include "vehicle/mainctrlact.h"
-#include "utilities/Globals.h"
 #include "simulation/simulation.h"
 #include "simulation/blackboxrecorder.h"
 #include "world/Event.h"
@@ -145,7 +144,6 @@ void TTrain::OnCommand_doorlocktoggle(TTrain *Train, command_data const &Command
 		if (false == Train->occupied->Doors.lock_enabled)
 		{
 			// turn on
-			// TODO: door lock command to send through consist
 			Train->occupied->LockDoors(true);
 			// visual feedback
 			Train->ggDoorSignallingButton.UpdateValue(1.0, Train->dsbSwitch);
@@ -153,7 +151,6 @@ void TTrain::OnCommand_doorlocktoggle(TTrain *Train, command_data const &Command
 		else
 		{
 			// turn off
-			// TODO: door lock command to send through consist
 			Train->occupied->LockDoors(false);
 			// visual feedback
 			Train->ggDoorSignallingButton.UpdateValue(0.0, Train->dsbSwitch);
@@ -506,7 +503,7 @@ void TTrain::OnCommand_dooropenall(TTrain *Train, command_data const &Command)
 
 	if (Train->ggDoorAllOnButton.SubModel == nullptr)
 	{
-		// TODO: expand definition of cab controls so we can know if the control is present without testing for presence of 3d switch
+		// GE#625: expand definition of cab controls so we can know if the control is present without testing for presence of 3d switch
 		if (Command.action == GLFW_PRESS)
 		{
 			WriteLog("Open All Doors switch is missing, or wasn't defined");
@@ -540,7 +537,7 @@ void TTrain::OnCommand_doorcloseall(TTrain *Train, command_data const &Command)
 
 	if (Train->ggDoorAllOffButton.SubModel == nullptr)
 	{
-		// TODO: expand definition of cab controls so we can know if the control is present without testing for presence of 3d switch
+		// GE#625: expand definition of cab controls so we can know if the control is present without testing for presence of 3d switch
 		if (Command.action == GLFW_PRESS)
 		{
 			WriteLog("Close All Doors switch is missing, or wasn't defined");
@@ -587,7 +584,7 @@ void TTrain::OnCommand_doorcloseall(TTrain *Train, command_data const &Command)
 
 void TTrain::OnCommand_doorsteptoggle(TTrain *Train, command_data const &Command)
 {
-	// TODO: move logic/visualization code to the gauge, on_command() should return hint whether it should invoke a reaction
+	// GE#626: move logic/visualization code to the gauge, on_command() should return hint whether it should invoke a reaction
 	if (Command.action == GLFW_PRESS)
 	{
 		// effect

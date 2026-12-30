@@ -1,0 +1,34 @@
+# A layer made in a scenery of the binary format goes into the binary format too, with the track laid in it and the model of the
+# track; no text is written beside the scenery. Read back after opening again, changed and saved once more. The empty ground east
+# of k0..k3 (x 800..1100)
+#> binary
+wait 5
+modelediting 1
+layer create autotest_editor_bl_1_new_layer_tory.scm
+wait 2
+layclicks 0 600 800 -300 800 100 1100 400
+wait 5
+expect modellines 1
+save
+wait 5
+expect modelkept lines 1
+expect file autotest_editor_bl_1_new_layer_tory.scm absent
+expect file autotest_editor_bl_1_new_layer.scn absent
+expect file source/files/autotest_editor_bl_1_new_layer_tory.scm.eu07 present
+quit
+#> reopen
+wait 5
+modelediting 1
+modelwait
+layer list
+expect modellines 1
+expect managed @1.0 1
+expect hand 1 0
+layer active autotest_editor_bl_1_new_layer_tory.scm
+layclicks 0 600 1300 -300 1300 100 1600 400
+wait 5
+save
+wait 5
+expect modelkept lines 2
+expect file autotest_editor_bl_1_new_layer_tory.scm absent
+quit

@@ -1,0 +1,26 @@
+{
+  "description": "The road of golf_td_turn_at_crossroads (eu07/maszyna#637) with the crossroads closed, velocity 0: the car stops before them, 180 m on. The speed for the turn used to replace the limit of the crossroads, and the car went on over them at 30 km/h.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_road_turn.scn",
+  "vars": {
+    "car": "road\\golf none golf",
+    "limit": "0"
+  },
+  "test_config": [
+    "test.fail_if_stop_overran no"
+  ],
+  "duration": 80,
+  "timeout": 600,
+  "expect": "timeout",
+  "checks": [
+    {
+      "type": "stops",
+      "moving_speed": 20,
+      "stop_speed": 0.5,
+      "hold": 10,
+      "min_distance": 150,
+      "max_distance": 181
+    }
+  ]
+}

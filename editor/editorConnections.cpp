@@ -137,32 +137,40 @@ struct crossing_over
 	double radius{0.0};
 };
 
+// a straight joined by cross_over(), and the switch to lie on it
+struct crossing_end
+{
+	line const &track;
+	int index; // of the straight, for placed::line
+	editor_track::switch_template const &shape;
+	bool second; // the switch is the second one of the request
+};
+
 // the first switch on From diverging towards To and the switch on To facing it, joined by a straight insert when their angles
 // agree, by an aligning curve between straight inserts when they don't, the switch on To then starting as near Target as it can
-crossing_over cross_over(line const &From, int const Fromindex, double const Along, int const Forward, editor_track::switch_template const &Fromshape, bool const Fromsecond, line const &To, int const Toindex,
-                         editor_track::switch_template const &Toshape, bool const Tosecond, double const Target, request const &Request)
+crossing_over cross_over(crossing_end const &From, double const Along, int const Forward, crossing_end const &To, double const Target, request const &Request)
 {
 	crossing_over result;
-	if (false == fits(From, Along, Forward, Fromshape.length))
+	if (false == fits(From.track, Along, Forward, From.shape.length))
 	{
 		result.error = STR_C("A switch of the connection runs off the end of its straight");
 		return result;
 	}
-	glm::dvec2 const direction{From.direction * static_cast<double>(Forward)};
-	auto const origin{From.point(Along)};
-	auto const nearest{To.point(To.along(origin))};
+	glm::dvec2 const direction{From.track.direction * static_cast<double>(Forward)};
+	auto const origin{From.track.point(Along)};
+	auto const nearest{To.track.point(To.track.along(origin))};
 	auto const side{cross(direction, plan_of(nearest) - plan_of(origin)) > 0.0 ? 1 : -1};
-	result.one = put(From, Fromindex, Along, Forward, side, Fromshape, Fromsecond);
+	result.one = put(From.track, From.index, Along, Forward, side, From.shape, From.second);
 	if (result.one.paths.size() < 2)
 	{
 		result.error = STR_C("The switch template has no diverging track");
 		return result;
 	}
 	auto const diverging{branch_of(result.one.paths)};
-	auto faced{face(diverging.end, diverging.heading, To, Toindex, Toshape)};
+	auto faced{face(diverging.end, diverging.heading, To.track, To.index, To.shape)};
 	if (faced.valid)
 	{
-		faced.partner.second = Tosecond;
+		faced.partner.second = To.second;
 		result.two = faced.partner;
 		result.straight = true;
 		if (faced.length >= 0.01)
@@ -180,8 +188,8 @@ crossing_over cross_over(line const &From, int const Fromindex, double const Alo
 	}
 	auto const forward{faced.partner.forward};
 	auto const otherside{faced.partner.side};
-	auto const radius{Request.radius > 0.0 ? Request.radius : sharper(Fromshape, Toshape)};
-	auto const trial{branch_of(put(To, Toindex, 0.0, forward, otherside, Toshape, Tosecond).paths)};
+	auto const radius{Request.radius > 0.0 ? Request.radius : sharper(From.shape, To.shape)};
+	auto const trial{branch_of(put(To.track, To.index, 0.0, forward, otherside, To.shape, To.second).paths)};
 	auto const into{-trial.heading};
 	auto const turn{signed_angle(diverging.heading, into)};
 	auto const determinant{cross(diverging.heading, into)};
@@ -194,10 +202,10 @@ crossing_over cross_over(line const &From, int const Fromindex, double const Alo
 	auto const offset{plan_of(trial.end) - plan_of(diverging.end)};
 	auto const reach{cross(offset, into) / determinant};
 	auto const after{cross(diverging.heading, offset) / determinant};
-	auto const reachrate{cross(To.direction, into) / determinant};
-	auto const afterrate{cross(diverging.heading, To.direction) / determinant};
-	auto low{forward > 0 ? 0.0 : Toshape.length};
-	auto high{forward > 0 ? To.length - Toshape.length : To.length};
+	auto const reachrate{cross(To.track.direction, into) / determinant};
+	auto const afterrate{cross(diverging.heading, To.track.direction) / determinant};
+	auto low{forward > 0 ? 0.0 : To.shape.length};
+	auto high{forward > 0 ? To.track.length - To.shape.length : To.track.length};
 	auto const bound = [&](double const Value, double const Rate, double const Need) {
 		if (std::abs(Rate) < 1e-12)
 		{
@@ -221,7 +229,7 @@ crossing_over cross_over(line const &From, int const Fromindex, double const Alo
 		result.error = format(STR_C("The aligning curve R %.0f m with %.0f m straights doesn't fit between the switches"), radius, Request.insert);
 		return result;
 	}
-	result.two = put(To, Toindex, std::clamp(Target, low, std::max(low, high)), forward, otherside, Toshape, Tosecond);
+	result.two = put(To.track, To.index, std::clamp(Target, low, std::max(low, high)), forward, otherside, To.shape, To.second);
 	auto const arrived{branch_of(result.two.paths)};
 	auto const link{editor_track::link_branch({diverging.end, diverging.heading, diverging.grade, 0.0}, radius, {arrived.end, -arrived.heading, -arrived.grade, 0.0}, 1e-4, Request.insert, false)};
 	if (false == link.valid || link.pieces.empty() || link.trim != 0.0 || link.reverse)
@@ -597,12 +605,12 @@ void plan_double_crossover(request const &Request, crossing_over const &One, glm
 	if (false == Request.together)
 	{
 		auto const along{One.two.along + towards * std::max(0.0, Request.gap)};
-		two = cross_over(to, 1, along, towards, Request.second, true, from, 0, Request.first, false, from.along(to.point(along)) + Request.forward * span, Request);
+		two = cross_over({to, 1, Request.second, true}, along, towards, {from, 0, Request.first, false}, from.along(to.point(along)) + Request.forward * span, Request);
 	}
 	else
 	{
 		auto const along{Request.along - Request.forward * std::max(0.0, Request.gap)};
-		two = cross_over(from, 0, along, -Request.forward, Request.first, false, to, 1, Request.second, true, to.along(from.point(along)) - towards * span, Request);
+		two = cross_over({from, 0, Request.first, false}, along, -Request.forward, {to, 1, Request.second, true}, to.along(from.point(along)) - towards * span, Request);
 	}
 	if (false == two.valid)
 	{
@@ -632,7 +640,7 @@ void plan_scissors(request const &Request, crossing_over const &One, glm::dvec2 
 	auto const p1{branch_of(One.one.paths).end};
 	auto const p2{branch_of(One.two.paths).end};
 	auto const middle{(p1 + p2) * 0.5};
-	auto const two{cross_over(from, 0, 2.0 * from.along(middle) - Request.along, -Request.forward, Request.first, false, to, 1, Request.second, true, 0.0, Request)};
+	auto const two{cross_over({from, 0, Request.first, false}, 2.0 * from.along(middle) - Request.along, -Request.forward, {to, 1, Request.second, true}, 0.0, Request)};
 	if (false == two.valid || false == two.straight)
 	{
 		Out.error = two.valid ? std::string{STR_C("A scissors crossover needs parallel tracks and switches of the same angle")} : two.error;
@@ -687,7 +695,7 @@ result plan_crossing(request const &Request, glm::dvec2 const &Travel, glm::dvec
 	auto const &from{Request.from};
 	auto const &to{Request.to.front()};
 	out.spacing = std::abs(to.lateral(Origin));
-	auto const one{cross_over(from, 0, Request.along, Request.forward, Request.first, false, to, 1, Request.second, true, Request.target, Request)};
+	auto const one{cross_over({from, 0, Request.first, false}, Request.along, Request.forward, {to, 1, Request.second, true}, Request.target, Request)};
 	if (false == one.valid)
 	{
 		out.error = one.error;

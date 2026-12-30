@@ -38,7 +38,7 @@ http://mozilla.org/MPL/2.0/.
 #include <unordered_set>
 #include <utility>
 #include <vector>
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/Timer.h"
 #include "utilities/workerpool.h"
 #include "utilities/Logs.h"
@@ -54,6 +54,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/uitranscripts.h"
 #include "input/messaging.h"
 #include "application/application.h"
+#include "vehicle/destinationsign.h"
 #include "vehicle/dynamic/internal.h"
 
 
@@ -74,8 +75,7 @@ bool TDynamicObject::destination_data::deserialize_mapping( cParser &Input ) {
         script = Input.getToken<std::string>();
     }
     else if( key == "update:" ) {
-        auto const value { Input.getToken<std::string>() };
-        // TODO: implement
+        Input.getToken<std::string>(); // no such setting, its value is passed over
     }
     else if( key == "instance:" ) {
         instancing = Input.getToken<std::string>();
@@ -91,14 +91,9 @@ bool TDynamicObject::destination_data::deserialize_mapping( cParser &Input ) {
 }
 
 /*
-Ra:
-  Powinny być dwie funkcje wykonujące aktualizację fizyki. Jedna wykonująca
-krok obliczeń, powtarzana odpowiednią liczbę razy, a druga wykonująca zbiorczą
-aktualzację mniej istotnych elementów.
-  Ponadto należało by ustalić odległość składów od kamery i jeśli przekracza
-ona np. 10km, to traktować składy jako uproszczone, np. bez wnikania w siły
-na sprzęgach, opóźnienie działania hamulca itp. Oczywiście musi mieć to pewną
-histerezę czasową, aby te tryby pracy nie przełączały się zbyt szybko.
+An idea: consists farther from the camera than e.g. 10 km could be simplified, e.g. without the forces
+in the couplers, the delay of the brakes etc. It would need some hysteresis in time, so that these modes
+don't change too often.
 */
 
 void TDynamicObject::update_destinations() {
@@ -109,14 +104,12 @@ void TDynamicObject::update_destinations() {
 
     DestinationSign.sign->fLight = DestinationSign.has_light && lowvoltagepower ? 2.0 : -1.0;
 
-    // jak są 4 tekstury wymienne, to nie zmieniać rozkładem
+    // with 4 replaceable textures the timetable doesn't change them
     if( std::abs( m_materialdata.multi_textures ) >= 4 ) { return; }
-    // TODO: dedicated setting to discern electronic signs, instead of fallback on light presence
-    m_materialdata.replacable_skins[ 4 ] = DestinationSign.destination != null_handle && (false == DestinationSign.has_light // physical destination signs remain up until manually changed
-	                                                                                    || (lowvoltagepower // lcd signs are off without power
-	                                                                                        && ctOwner != nullptr)) ? // lcd signs are off for carriages without engine, potentially left on a siding
-	                                         DestinationSign.destination :
-	                                         DestinationSign.destination_off;
+    m_materialdata.replacable_skins[ 4 ] = (
+        ( DestinationSign.destination != null_handle ) && destination_sign::shows_destination( DestinationSign.is_electronic(), lowvoltagepower, ctOwner != nullptr ) ?
+            DestinationSign.destination :
+            DestinationSign.destination_off );
 
     update_script_destination();
 }
@@ -135,22 +128,21 @@ void TDynamicObject::update_script_destination() {
 
 void TDynamicObject::DestinationClear() {
 
-    if( false == DestinationSign.has_light ) { return; } // physical destination signs remain up until manually changed
+    if( false == DestinationSign.is_electronic() ) { return; } // physical destination signs remain up until manually changed
     // update_destinations() shows the blank sign in place of the missing destination
     DestinationSign.destination = null_handle;
     DestinationSign.script_sign.reset();
 }
 
 void TDynamicObject::DestinationSet(std::string const &to, std::string const &numer) {
-    // ustawienie stacji docelowej oraz wymiennej tekstury 4, jeśli istnieje plik
-    // w zasadzie, to każdy wagon mógłby mieć inną stację docelową
-    // zwłaszcza w towarowych, pod kątem zautomatyzowania maewrów albo pracy górki
-    // ale to jeszcze potrwa, zanim będzie możliwe, na razie można wpisać stację z
-    // rozkładu
+    // sets the destination and the replaceable texture 4, if the file exists
+    // in fact each coach could have another destination, freight wagons above all, for automated
+    // shunting or the work of a hump, but that will take a while; for now the station of the
+    // timetable can be given
 
     asDestination = to;
 
-    if( std::abs( m_materialdata.multi_textures ) >= 4 ) { return; } // jak są 4 tekstury wymienne, to nie zmieniać rozkładem
+    if( std::abs( m_materialdata.multi_textures ) >= 4 ) { return; } // with 4 replaceable textures the timetable doesn't change them
     if( DestinationSign.sign == nullptr )                { return; } // no sign submodel, no problem
     // a sign drawn for the previous destination
     DestinationSign.script_sign.reset();
@@ -199,7 +191,7 @@ std::string TDynamicObject::destination_request( std::string const &Script, std:
         // basic instancing string
         // NOTE: underscore doesn't have any magic meaning for the time being, it's just less likely to conflict with regular dictionary keys
         + "&_id1=" + trainname() };
-    // TBD, TODO: replace instancing with support for variables in extra parameters string?
+    // the value which tells the vehicles of a train apart; the extra parameters are the same for all of them
     if( false == Instancing.empty() ) {
         signrequest += "&_id2=" + instance();
     }
@@ -300,7 +292,7 @@ material_handle TDynamicObject::DestinationFind( std::string Destination ) const
     }
     else {
         // regular texture
-        Destination = Bezogonkow( Destination ); // do szukania pliku obcinamy ogonki
+        Destination = Bezogonkow( Destination ); // the Polish letters are replaced in the name of the file to look for
         // now see if we can find any version of the texture
         std::vector<std::string> const destinations {
             Destination + '@' + physics->TypeName,

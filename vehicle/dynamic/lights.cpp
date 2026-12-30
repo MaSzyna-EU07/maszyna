@@ -38,7 +38,6 @@ http://mozilla.org/MPL/2.0/.
 #include <unordered_set>
 #include <utility>
 #include <vector>
-#include "utilities/Globals.h"
 #include "utilities/Timer.h"
 #include "utilities/workerpool.h"
 #include "utilities/Logs.h"
@@ -83,36 +82,36 @@ void TDynamicObject::SetLights() {
 };
 
 void TDynamicObject::RaLightsSet(int head, int rear)
-{ // zapalenie świateł z przodu i z
-    // tyłu, zależne od kierunku
-    // pojazdu
+{ // turns on the lights at the front and at the rear,
+    // depending on the direction
+    // of the vehicle
     if (!physics)
-        return; // może tego nie być na początku
+        return; // may be missing at the beginning
     if (rear == ( light::redmarker_left | light::redmarker_right | light::rearendsignals ) )
-    { // jeśli koniec pociągu, to trzeba ustalić, czy
-        // jest tam czynna lokomotywa
-        // EN57 może nie mieć końcówek od środka członu
-        if (physics->Power > 1.0 // jeśli ma moc napędową
-         && !physics->DirActive) // jeśli nie ma ustawionego kierunku
-        { // jeśli ma zarówno światła jak i końcówki, ustalić, czy jest w stanie aktywnym
-            // np. lokomotywa na zimno będzie mieć końcówki a nie światła
-            rear = light::rearendsignals; // tablice blaszane
-            // trzeba to uzależnić od "załączenia baterii" w pojeździe
+    { // at the end of a train it has to be settled whether
+        // there is an active locomotive there
+        // EN57 may have no end signs on the inner side of a car
+        if (physics->Power > 1.0 // if it has driving power
+         && !physics->DirActive) // if no direction is set
+        { // with both the lights and the end signs, settle whether it is active
+            // e.g. a cold locomotive will have the end signs and not the lights
+            rear = light::rearendsignals; // metal plates
+            // this should depend on the battery of the vehicle being on
         }
-        if( rear == ( light::redmarker_left | light::redmarker_right | light::rearendsignals ) ) { // jeśli nadal obydwie możliwości
+        if( rear == ( light::redmarker_left | light::redmarker_right | light::rearendsignals ) ) { // if both are still possible
             if( iInventory[
                 iDirection ?
                     VehicleEnd::rear :
                     VehicleEnd::front ] & ( light::redmarker_left | light::redmarker_right ) ) {
-                // czy ma jakieś światła czerowone od danej strony
-                rear = light::redmarker_left | light::redmarker_right; // dwa światła czerwone
+                // does it have any red lights on the given side
+                rear = light::redmarker_left | light::redmarker_right; // two red lights
             }
             else {
-                rear = light::rearendsignals; // tablice blaszane
+                rear = light::rearendsignals; // metal plates
             }
         }
     }
-    // w zależności od kierunku pojazdu w składzie
+    // depending on the direction of the vehicle in the consist
     if( head >= 0 ) {
         auto const vehicleend { iDirection > 0 ? VehicleEnd::front : VehicleEnd::rear };
         physics->SetLitLights( vehicleend, head & iInventory[vehicleend] );
@@ -133,33 +132,19 @@ void TDynamicObject::SetLightDimmings()
 
 		auto const dps{physics->currentDimPosition()};
 
-		// domyślnie
+		// by default
 		HighBeamLights = false;
 		DimHeadlights = false;
 
-		// obsługa OFF: the headlights at the end of the active cab, as RaLightsSet() picks them: A at the front, B at the
-		// rear, none without an active cab
-		if (dps.isOff)
-		{
-			HighBeamLights = false;
-			DimHeadlights = false;
-			if (auto const cabend{CabEnd(physics->CabActive)}; cabend.has_value())
-			{
-				(*cabend == VehicleEnd::front ? HeadlightsAoff : HeadlightsBoff) = true;
-			}
-		}
-		else
-		{
-			if (auto const cabend{CabEnd(physics->CabActive)}; cabend.has_value())
-			{
-				(*cabend == VehicleEnd::front ? HeadlightsAoff : HeadlightsBoff) = false;
-			}
-		}
+		// obsługa OFF: the headlights at the end of the active cab, as RaLightsSet() picks them: A at the front, B at the rear
+		auto const off{lights_programmer::ends_off({HeadlightsAoff, HeadlightsBoff}, dps.isOff, CabEnd(physics->CabActive))};
+		HeadlightsAoff = off[VehicleEnd::front];
+		HeadlightsBoff = off[VehicleEnd::rear];
 
-		// obsługa przyciemnionych
+		// dimmed lights
 		DimHeadlights = dps.isDimmed;
 
-		// obsługa długich
+		// high beam
 		if (dps.isHighBeam)
 		{
 			HighBeamLights = true;
@@ -285,10 +270,10 @@ int TDynamicObject::LightsSwitchedOn( VehicleEnd const End ) const {
 }
 
 double TDynamicObject::HeadlightsMultiplier() const {
-    if( DimHeadlights && !HighBeamLights ) { return physics->dimMultiplier; } // tylko przyciemnione
-    if( !DimHeadlights && !HighBeamLights ) { return physics->normMultiplier; } // normalne
-    if( DimHeadlights && HighBeamLights ) { return physics->highDimMultiplier; } // przyciemnione dlugie
-    return physics->highMultiplier; // dlugie zwykle
+    if( DimHeadlights && !HighBeamLights ) { return physics->dimMultiplier; } // dimmed only
+    if( !DimHeadlights && !HighBeamLights ) { return physics->normMultiplier; } // normal
+    if( DimHeadlights && HighBeamLights ) { return physics->highDimMultiplier; } // dimmed high beam
+    return physics->highMultiplier; // ordinary high beam
 }
 
 glm::vec3 TDynamicObject::HeadlightsColor() const {

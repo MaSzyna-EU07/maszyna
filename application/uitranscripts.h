@@ -2,6 +2,7 @@
 #pragma once
 
 #include <deque>
+#include <limits>
 #include <string>
 
 namespace ui {
@@ -9,8 +10,8 @@ namespace ui {
 // klasa obsługująca linijkę napisu do dźwięku
 struct TTranscript {
 
-    float fShow; // czas pokazania
-    float fHide; // czas ukrycia/usunięcia
+    double fShow; // czas pokazania [s], as Timer::GetTime() counts it
+    double fHide; // czas ukrycia/usunięcia [s]
     std::string asText; // tekst gotowy do wyświetlenia (usunięte znaczniki czasu)
     bool bItalic; // czy kursywa (dźwięk nieistotny dla prowadzącego)
 };
@@ -27,15 +28,18 @@ public:
     void Add( std::string const &txt, bool background = false );
     // usuwanie niepotrzebnych (ok. 10 razy na sekundę)
     void Update();
-// members
-    std::deque<TTranscript> aLines;
+    std::deque<TTranscript> const &Lines() const { return aLines; }
 
 private:
+// methods
+    void UpdateRefreshTime();
 // members
-    float fRefreshTime { 360 }; // wartośc zaporowa
+    std::deque<TTranscript> aLines;
+    double fRefreshTime { std::numeric_limits<double>::max() }; // wartość zaporowa
 
 };
 
-extern TTranscripts Transcripts;
+// the captions on the screen
+TTranscripts &Transcripts();
 
 } // namespace ui

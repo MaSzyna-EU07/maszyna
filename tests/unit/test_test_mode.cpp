@@ -46,8 +46,9 @@ std::optional<simulation::test_verdict> run(simulation::test_progress &Progress,
 
 TEST_CASE("test mode: the exit codes keep clear of the ones of a killed or aborted process")
 {
-	std::array const results{test_result::pass, test_result::fail, test_result::signal_passed_at_danger, test_result::timeout, test_result::standstill, test_result::error,
-	                         test_result::derailment, test_result::run_again};
+	using enum simulation::test_result;
+	std::array const results{pass, fail, signal_passed_at_danger, timeout, standstill, error,
+	                         derailment, run_again};
 	for (auto const result : results)
 	{
 		auto const code{static_cast<int>(result)};
@@ -58,15 +59,15 @@ TEST_CASE("test mode: the exit codes keep clear of the ones of a killed or abort
 		CHECK(simulation::to_string(result) != "unknown");
 	}
 	// the codes are public: scripts and CI read them
-	CHECK(static_cast<int>(test_result::pass) == 0);
-	CHECK(static_cast<int>(test_result::fail) == 10);
-	CHECK(static_cast<int>(test_result::signal_passed_at_danger) == 11);
-	CHECK(static_cast<int>(test_result::timeout) == 12);
-	CHECK(static_cast<int>(test_result::standstill) == 13);
-	CHECK(static_cast<int>(test_result::error) == 14);
-	CHECK(static_cast<int>(test_result::derailment) == 15);
-	CHECK(static_cast<int>(test_result::run_again) == 16);
-	CHECK(simulation::to_string(test_result::derailment) == "derailment");
+	CHECK(static_cast<int>(pass) == 0);
+	CHECK(static_cast<int>(fail) == 10);
+	CHECK(static_cast<int>(signal_passed_at_danger) == 11);
+	CHECK(static_cast<int>(timeout) == 12);
+	CHECK(static_cast<int>(standstill) == 13);
+	CHECK(static_cast<int>(error) == 14);
+	CHECK(static_cast<int>(derailment) == 15);
+	CHECK(static_cast<int>(run_again) == 16);
+	CHECK(simulation::to_string(derailment) == "derailment");
 }
 
 TEST_CASE("test mode: seconds on the command line are a number, not negative")

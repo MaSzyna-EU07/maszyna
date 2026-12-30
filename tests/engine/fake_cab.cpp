@@ -30,6 +30,7 @@ struct Made
 {
 	double trainLength{0.0};
 	test::CabState *cab{nullptr};
+	command_data const *command{nullptr};
 };
 
 Made &made()
@@ -46,14 +47,24 @@ TTrain::state_t &test::trainState()
 	return state;
 }
 
+std::uint16_t &test::trainId()
+{
+	static std::uint16_t id{0};
+	return id;
+}
+
+std::string &test::controlUnderCursor()
+{
+	static std::string label;
+	return label;
+}
+
 // the tracks ---------------------------------------------------------------------------------------------------------------
 
 TTrack::TTrack(scene::node_data const &Nodedata) : basic_node(Nodedata) {}
 TTrack::~TTrack() = default;
 std::string TTrack::tooltip() const { return name(); }
 float TTrack::radius_() const { return 0.f; }
-void TTrack::serialize_(std::ostream &) const { /* not kept in a binary file here */ }
-void TTrack::deserialize_(std::istream &) { /* not kept in a binary file here */ }
 void TTrack::export_as_text_(std::ostream &) const { /* never written here */ }
 TTrackFollower::~TTrackFollower() = default;
 
@@ -88,9 +99,30 @@ void TTrain::DynamicSet(TDynamicObject *d)
 	occupied = controlled;
 }
 bool control_mapper::contains(std::string const &) const { return false; }
-// of all the cab does in a frame only its sounds are left
+std::string control_mapper::find(TSubModel const *) const { return test::controlUnderCursor(); }
+// no universal control and no wiper of the cab here is dragged with the mouse
+universal_drag::direction TTrain::universal_drag_direction(int const) const { return universal_drag::direction::none; }
+float TTrain::universal_position(int const) const { return 0.f; }
+uint16_t TTrain::id() { return test::trainId(); }
+universal_drag::direction TTrain::WiperHandleDragDirection(int const) const { return universal_drag::direction::none; }
+float TTrain::WiperHandlePosition(int const) const { return 0.f; }
+universal_drag::direction TTrain::WiperReducerDragDirection(int const) const { return universal_drag::direction::none; }
+float TTrain::WiperReducerSetting(int const) const { return 0.f; }
+// of all the cab does in a frame only its sounds are left, or the one command it's given
 bool TTrain::Update(double const Deltatime)
 {
+	if (auto const *command{made().command}; command != nullptr)
+	{
+		if (command->command == user_command::linebreakeropen)
+		{
+			OnCommand_linebreakeropen(this, *command);
+		}
+		else if (command->command == user_command::linebreakerclose)
+		{
+			OnCommand_linebreakerclose(this, *command);
+		}
+		return true;
+	}
 	auto &state{*made().cab};
 	fTachoCount = state.tachoCount;
 	fTachoVelocity = state.tachoVelocity;
@@ -138,6 +170,16 @@ void test::Cab::drivenTrain(double const Length)
 	m_driver = std::make_unique<TController>(true, &m_vehicle, false, true);
 	m_vehicle.Mechanik = m_driver.get();
 	m_vehicle.ctOwner = m_driver.get();
+}
+
+void test::Cab::command(user_command const Command, int const Action)
+{
+	command_data command{};
+	command.command = Command;
+	command.action = Action;
+	made().command = &command;
+	m_train->Update(0.0);
+	made().command = nullptr;
 }
 
 void test::Cab::updateSounds(double const Deltatime)

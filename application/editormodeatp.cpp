@@ -14,12 +14,13 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editormodeatpetcs.h"
 #include "application/editormodeshared.h"
 #include "application/editorprojection.h"
+#include "application/uistyle.h"
 #include "editor/editorFormat.hpp"
 #include "editor/editorTrack.hpp"
 
 #include "scene/scenelayers.h"
 #include "simulation/simulation.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
 #include "vehicle/etcstrackside.h"
@@ -460,10 +461,14 @@ bool olderResonator(TTrack &Track)
 	return false;
 }
 
-bool shpPointOn(TTrack const &Track)
+// a point of the SHP on the track, which the trains running to the signal read within the reach before it
+bool shpPointBefore(TTrack &Track, standing_signal const &Signal, double const Reach)
 {
 	auto const *points{simulation::TrackPoints.On(&Track)};
-	return points != nullptr && std::ranges::any_of(*points, [](TrackPoint const *Point) { return Point->Definition().system == physics::AtpSystem::shp; });
+	return points != nullptr && std::ranges::any_of(*points, [&Track, &Signal, Reach](TrackPoint const *Point) {
+		       return Point->Definition().system == physics::AtpSystem::shp &&
+		              std::ranges::any_of(waysOf(Point->Definition().facing), [&](int const Way) { return distanceTo({&Track, -1, Point->Offset(), Way}, Signal, Reach).has_value(); });
+	       });
 }
 
 char const *facingLabel(TrackPointFacing const Facing)
@@ -732,6 +737,7 @@ void AtpTool::update()
 
 void AtpTool::forget(scene::basic_node const *Node)
 {
+	std::erase_if(checked, [Node](auto const &Entry) { return Entry.first == Node; });
 	if (Node != nullptr && Node == selected)
 		select(nullptr);
 }
@@ -743,7 +749,6 @@ void AtpTool::select(TrackPoint *Point)
 	{
 		etcsVariant.clear();
 		pick.reset();
-		checkedAll = false;
 	}
 	selected = Point;
 	if (Point == nullptr)
@@ -769,6 +774,9 @@ void AtpTool::AfterHistory()
 	if (selected != nullptr && selected->m_editorremoved)
 		selected = nullptr;
 	select(selected);
+	// the points came back, went or changed: the problems listed are those of now
+	if (checkedAll)
+		checkAll();
 }
 
 void AtpTool::refuse(std::string Text)
@@ -928,6 +936,29 @@ void AtpTool::Release()
 	moveSelected(*dropped.track, dropped.offset);
 }
 
+void AtpTool::bindMoved(TTrack const &Track, double const Offset)
+{
+	if (false == bindNew && draft.signal.empty())
+		return;
+	std::string_view kind;
+	if (draft.system == physics::AtpSystem::etcs)
+	{
+		// a group which gives no authority isn't given one by a signal it comes to stand before
+		auto const content{ReadEtcsBalise(draft)};
+		if (draft.kind == kEtcsMarkerKind || (draft.signal.empty() && false == content.authority && false == content.crossingDisc))
+			return;
+		// the group of a crossing warning disc belongs to the disc ahead, whatever kinds of the signals are chosen
+		if (content.crossingDisc)
+			kind = "crossing";
+	}
+	auto bound{draft};
+	bind(bound, Track, Offset, kind);
+	// a signal the editor doesn't know was given by its name: it stays, unless there's one ahead to take its place
+	if (bound.signal.empty() && false == draft.signal.empty() && signalNamed(draft.signal) == nullptr)
+		return;
+	setSignal(bound.signal);
+}
+
 void AtpTool::moveSelected(TTrack const &Track, double const Offset)
 {
 	if (selected == nullptr)
@@ -939,8 +970,7 @@ void AtpTool::moveSelected(TTrack const &Track, double const Offset)
 	draft.position = pointAt(Track, Offset);
 	draft.track = Track.name() != "none" ? Track.name() : std::string{};
 	draft.facing = facingKept(draft.facing, before, wayAt(Track, Offset));
-	if (bindNew || false == draft.signal.empty())
-		bind(draft, Track, Offset);
+	bindMoved(Track, Offset);
 	fitToCant(draft, Track, Offset);
 	commit();
 	if (refused)
@@ -1000,6 +1030,7 @@ void AtpTool::commit()
 	apply(*selected, draft);
 	history.push_trackpoint_snapshot(std::move(changes));
 	select(selected);
+	checkChanged(*selected);
 	refused = false;
 	status.clear();
 }
@@ -1243,7 +1274,7 @@ AtpTool::Placing AtpTool::placeAtSignal(standing_signal const &signal, TrackPoin
 	{
 		return Placing::blocked;
 	}
-	if (shp && std::ranges::any_of(passed, [](TTrack *Track) { return olderResonator(*Track) || shpPointOn(*Track); }))
+	if (shp && std::ranges::any_of(passed, [this, &signal](TTrack *Track) { return olderResonator(*Track) || shpPointBefore(*Track, signal, approach + kShiftReach); }))
 	{
 		return Placing::older;
 	}
@@ -1289,9 +1320,10 @@ TrackPoint *AtpTool::create(TrackPointDefinition const &Definition)
 	data.range_max = -1.0;
 	data.layer = scene::Layers.active(); // null_handle unless the scenery was opened for editing
 	data.name = pointName(Definition.system);
-	auto *point{new TrackPoint(data)};
-	point->Define(Definition);
-	point->mark_dirty();
+	auto made{std::make_unique<TrackPoint>(data)};
+	made->Define(Definition);
+	made->mark_dirty();
+	auto *point{made.release()};
 	simulation::TrackPoints.insert(point);
 	scene::Layers.count(point->layer(), scene::layer_item::track);
 	point->Bind();
@@ -1375,8 +1407,6 @@ void AtpTool::draw_overlay() const
 
 void AtpTool::render_options()
 {
-	ImGui::TextWrapped("%s", STR_C("The points of the train protection (ATP) on the tracks. LMB on a rail track puts an SHP point there, the track resonator which sets off the cab signal; LMB on a point selects it, dragged it goes to another place on the tracks. "
-	                               "A scenery saved with them can't be opened by a simulator older than this one"));
 	if (selected != nullptr)
 		refreshSignals(false);
 	renderNew();
@@ -1386,7 +1416,7 @@ void AtpTool::render_options()
 	if (false == status.empty())
 	{
 		if (refused)
-			ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", status.c_str());
+			ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.45f, 0.35f, 1.0f)), "%s", status.c_str());
 		else
 			ImGui::TextWrapped("%s", status.c_str());
 	}
@@ -1545,12 +1575,7 @@ void AtpTool::renderSignals()
 		item_tooltip("How far before a signal its balise group goes, along the tracks: a few metres, so the train reads the signal it passes");
 	}
 	std::array<char const *, 4> const labels{STR_C("Main signals"), STR_C("Block signals"), STR_C("Warning discs"), STR_C("Crossing discs")};
-	for (std::size_t i = 0; i < labels.size(); ++i)
-	{
-		if (i > 0)
-			ImGui::SameLine();
-		ImGui::Checkbox(labels[i], &kinds[i]);
-	}
+	toggle_chips("atpkinds", {{labels[0], &kinds[0]}, {labels[1], &kinds[1]}, {labels[2], &kinds[2]}, {labels[3], &kinds[3]}});
 	if (newSystem == physics::AtpSystem::shp)
 	{
 		if (ImGui::Button(STR_C("Place SHP points at the signals")))
@@ -1581,7 +1606,7 @@ void AtpTool::renderBinding()
 	}
 	else if (auto const *signal{signalNamed(draft.signal)}; signal == nullptr)
 	{
-		ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", format(STR_C("It belongs to the signal %s, which isn't found"), draft.signal.c_str()).c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.45f, 0.35f, 1.0f)), "%s", format(STR_C("It belongs to the signal %s, which isn't found"), draft.signal.c_str()).c_str());
 	}
 	else
 	{
@@ -1601,8 +1626,9 @@ void AtpTool::renderBinding()
 	}
 	if (ImGui::Button(STR_C("Bind to the signal ahead")))
 	{
+		auto const disc{draft.system == physics::AtpSystem::etcs && ReadEtcsBalise(draft).crossingDisc};
 		auto bound{draft};
-		bind(bound, *selected->Track(), selected->Offset());
+		bind(bound, *selected->Track(), selected->Offset(), disc ? std::string_view{"crossing"} : std::string_view{});
 		setSignal(bound.signal);
 		// with no signal templates described the editor knows no signals, though the trains still read them by the events
 		if (draft.signal.empty())
@@ -1631,7 +1657,7 @@ void AtpTool::renderSelected()
 	auto const *track{selected->Track()};
 	ImGui::Text("%s (%s)", selected->name().c_str(), physics::AtpSystemName(draft.system).data());
 	if (track == nullptr)
-		ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", STR_C("It lies on no track"));
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.45f, 0.35f, 1.0f)), "%s", STR_C("It lies on no track"));
 	else
 		ImGui::TextUnformatted(format(STR_C("On the track %s, %.1f m from its start"), track->name().empty() ? STR_C("(no name)") : track->name().c_str(), selected->Offset()).c_str());
 	renderProblems();
@@ -1757,7 +1783,7 @@ bool AtpTool::nameField(char const *Label, std::string &Value, bool const Events
 	ImGui::SameLine();
 	ImGui::TextUnformatted(Label);
 	if (auto const present{Value.empty() || (Events ? simulation::Events.FindEvent(Value) != nullptr : simulation::Memory.find(Value) != nullptr)}; false == present)
-		ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", format(STR_C("%s isn't in the scenery"), Value.c_str()).c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.45f, 0.35f, 1.0f)), "%s", format(STR_C("%s isn't in the scenery"), Value.c_str()).c_str());
 	if (ImGui::BeginPopup("pick"))
 	{
 		ImGui::SetNextItemWidth(220.0f);
@@ -1897,9 +1923,9 @@ bool AtpTool::renderVariants()
 	}
 	renderNewVariantPopup();
 	if (pick.has_value() && pick->list == EtcsPick::List::routeVia)
-		ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.3f, 1.0f), "%s", STR_C("Click the track of the route on the scene"));
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.7f, 0.3f, 1.0f)), "%s", STR_C("Click the track of the route on the scene"));
 	if (auto const byCell{std::ranges::any_of(variants, [](std::string const &Variant) { return EtcsRouteVariantTrack(Variant).empty(); })}; byCell && draft.memcell.empty())
-		ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.3f, 1.0f), "%s", STR_C("Without a memory cell the group sends only what it always sends"));
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.7f, 0.3f, 1.0f)), "%s", STR_C("Without a memory cell the group sends only what it always sends"));
 	return changed;
 }
 

@@ -11,7 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/opengl46/opengl46ao.h"
 
 #include "model/Texture.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
 
@@ -34,6 +34,7 @@ void opengl46_ao::init()
 	};
 	try
 	{
+		depthProgram = make_compute("gtao_depth.comp");
 		m_main_program = make_compute("gtao_main.comp");
 		m_denoise_program = make_compute("gtao_denoise.comp");
 		gl::shader vertex("quad.vert");
@@ -44,6 +45,7 @@ void opengl46_ao::init()
 	{
 		// off before the viewports are made, which then have no targets for it
 		ErrorLog(std::format("ambient occlusion not available: {}", e.what()));
+		depthProgram.reset();
 		m_main_program.reset();
 		m_denoise_program.reset();
 		m_apply_program.reset();
@@ -53,7 +55,7 @@ void opengl46_ao::init()
 	m_vao = std::make_unique<gl::vao>();
 }
 
-void opengl46_ao::compute(opengl_texture &Depth, opengl_texture &Raw, opengl_texture const &Smooth, glm::mat4 const &Projection)
+void opengl46_ao::compute(opengl_texture &Depth, opengl_texture &Halfdepth, opengl_texture &Raw, opengl_texture const &Smooth, glm::mat4 const &Projection)
 {
 	if (m_denoise_program == nullptr)
 		return;
@@ -64,19 +66,25 @@ void opengl46_ao::compute(opengl_texture &Depth, opengl_texture &Raw, opengl_tex
 	auto const groups_x{static_cast<GLuint>((Raw.get_width() + GROUP_SIZE - 1) / GROUP_SIZE)};
 	auto const groups_y{static_cast<GLuint>((Raw.get_height() + GROUP_SIZE - 1) / GROUP_SIZE)};
 
-	// horizon search
+	// the depth
 	Depth.bind(0);
-	glProgramUniformMatrix4fv(*m_main_program, 0, 1, GL_FALSE, glm::value_ptr(inverseprojection));
-	glProgramUniform2f(*m_main_program, 1, Global.gfx_postfx_ao_radius, Projection[0][0] * 0.5f * static_cast<float>(Raw.get_width()));
-	glProgramUniform4f(*m_main_program, 2, Projection[0][3], Projection[1][3], Projection[2][3], Projection[3][3]);
-	glProgramUniform2i(*m_main_program, 3, Global.gfx_postfx_ao_slices, Global.gfx_postfx_ao_steps);
+	glBindImageTexture(0, Halfdepth.id, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R32F);
+	depthProgram->dispatch(groups_x, groups_y);
+	glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT);
+
+	// horizon search
+	Halfdepth.bind(2);
+	glProgramUniformMatrix4fv(m_main_program->Handle(), 0, 1, GL_FALSE, glm::value_ptr(inverseprojection));
+	glProgramUniform2f(m_main_program->Handle(), 1, Global.gfx_postfx_ao_radius, Projection[0][0] * 0.5f * static_cast<float>(Raw.get_width()));
+	glProgramUniform4f(m_main_program->Handle(), 2, Projection[0][3], Projection[1][3], Projection[2][3], Projection[3][3]);
+	glProgramUniform2i(m_main_program->Handle(), 3, Global.gfx_postfx_ao_slices, Global.gfx_postfx_ao_steps);
 	glBindImageTexture(0, Raw.id, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R8);
 	m_main_program->dispatch(groups_x, groups_y);
 	glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT);
 
 	// smoothing
 	Raw.bind(1);
-	glProgramUniformMatrix4fv(*m_denoise_program, 0, 1, GL_FALSE, glm::value_ptr(inverseprojection));
+	glProgramUniformMatrix4fv(m_denoise_program->Handle(), 0, 1, GL_FALSE, glm::value_ptr(inverseprojection));
 	glBindImageTexture(0, Smooth.id, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R8);
 	m_denoise_program->dispatch(groups_x, groups_y);
 	glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT);
@@ -94,8 +102,8 @@ void opengl46_ao::apply(int const Mode, opengl_texture &Depth, opengl_texture &O
 	m_vao->bind();
 	Depth.bind(0);
 	Occlusion.bind(1);
-	glProgramUniformMatrix4fv(*m_apply_program, 0, 1, GL_FALSE, glm::value_ptr(glm::inverse(Projection)));
-	glProgramUniform4f(*m_apply_program, 1, (Mode == 1 ? 1.f : 0.f), Global.gfx_postfx_ao_strength, Global.gfx_postfx_ao_bounce, 0.f);
+	glProgramUniformMatrix4fv(m_apply_program->Handle(), 0, 1, GL_FALSE, glm::value_ptr(glm::inverse(Projection)));
+	glProgramUniform4f(m_apply_program->Handle(), 1, (Mode == 1 ? 1.f : 0.f), Global.gfx_postfx_ao_strength, Global.gfx_postfx_ao_bounce, 0.f);
 
 	// result = image * occlusion; the blending state is put back as it was
 	auto const blending{glIsEnabled(GL_BLEND) == GL_TRUE};
@@ -139,21 +147,3 @@ std::string opengl46_ao::info_times()
 	return text;
 }
 
-void opengl46_ao::draw_debug_ui(bool const Available) const
-{
-	if (!Available)
-	{
-		ImGui::TextUnformatted("ambient occlusion: off at the start, set gfx.postfx.ao in eu07.ini");
-		return;
-	}
-	std::array const modes{"off", "older ssao", "ground truth (gtao)"};
-	ImGui::Combo("ambient occlusion (gfx.postfx.ao)", &Global.gfx_postfx_ao, modes.data(), static_cast<int>(modes.size()));
-	if (Global.gfx_postfx_ao != 2)
-		return;
-	ImGui::SliderFloat("ao radius (m)", &Global.gfx_postfx_ao_radius, 0.1f, 10.f, "%.2f", ImGuiSliderFlags_Logarithmic);
-	ImGui::SliderFloat("ao strength", &Global.gfx_postfx_ao_strength, 0.f, 4.f);
-	ImGui::SliderFloat("ao bounce albedo", &Global.gfx_postfx_ao_bounce, 0.f, 1.f);
-	ImGui::SliderInt("ao slices", &Global.gfx_postfx_ao_slices, 1, 8);
-	ImGui::SliderInt("ao steps per side", &Global.gfx_postfx_ao_steps, 1, 16);
-	ImGui::Checkbox("ao in the ambient light, not over the image (gfx.postfx.ao.lighting)", &Global.gfx_postfx_ao_lighting);
-}

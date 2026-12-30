@@ -18,7 +18,6 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "simulation/simulationtime.h"
 #include "scene/scenelayers.h"
-#include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "world/Track.h"
 #include "world/TrackRails.h"
@@ -343,7 +342,7 @@ std::array<sleepers_command, 8> const sleepers_commands{{
 
 } // namespace
 
-editor_mode::selftest_result editor_mode::selftest_sleepers(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_sleepers(std::string_view const command, std::istringstream &words)
 {
 	using enum editor_selftest_result;
 	if (command == "fastentour")

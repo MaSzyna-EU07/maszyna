@@ -290,15 +290,16 @@ of far sections whole is a later step.
 
 ## How it meets the rest
 
-- **`world.regions`.** Independent: the logic loads by the vehicles, the image by the camera. The ground of the logic is read from the
-  block whatever is drawn (`StoredGround()`), as now, and its cache per section stays (small; an LRU is a later step).
+- **`world.regions`.** Independent: the image loads by the camera, the logic by the vehicles and, outside a network session and the test
+  mode, by the regions around the camera as well, on its own and 8192 m at a time. The ground of the logic is read from the block
+  whatever is drawn (`StoredGround()`), as now, and its cache per section stays (small; an LRU is a later step).
 - **The far terrain (`gfx.terrain.far`)** draws beyond the sections drawn, and in place of a section within the draw range whose shapes
   or geometry are still on their way (S3, S4), in the colour pass of the main view on the plane; elsewhere such a section is a hole till
   they come. The start loads its ring before the first frame (`geometry_streamer::finish()` on the loading screen) and the ring keeps
   ahead of the camera.
 - **Shadows and reflections** draw the same banks as the colour pass. Any walk that draws a bank keeps it, and their ranges are smaller
   than the draw range, so they hold no more than the colour pass does.
-- **The sky occlusion** (`rendering/common/skyocclusion.cpp`) reads the vertices of the shapes. It makes the shapes of a section at
+- **The sky occlusion** (`rendering/common/skyocclusiongatherer.cpp`) reads the vertices of the shapes. It makes the shapes of a section at
   once if they aren't yet (`basic_section::MakeShapesNow()`), and a streamed bank read so loads its data at once
   (`geometry_bank::load_now()`), as for the models.
 - **The editor** doesn't use `world.terrain`, so it doesn't stream: it edits the shapes, which it holds in RAM.

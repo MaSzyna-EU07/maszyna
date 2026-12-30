@@ -19,14 +19,11 @@ GLsizeiptr align_up(GLsizeiptr const Value, GLsizeiptr const Alignment)
 }
 } // namespace
 
-gl::frame_stream::frame_stream(GLsizeiptr Size, GLsizeiptr Alignment, bool Mapped, void const *Header, GLsizeiptr Headersize)
+gl::frame_stream::frame_stream(GLsizeiptr Size, GLsizeiptr Alignment, bool Mapped, std::span<std::byte const> Header)
     : m_alignment(std::max<GLsizeiptr>(Alignment, 1)), m_mapped(Mapped)
 {
-	if (Header != nullptr && Headersize > 0)
-	{
-		auto const *bytes{static_cast<std::uint8_t const *>(Header)};
-		m_header.assign(bytes, bytes + Headersize);
-	}
+	m_header.resize(Header.size());
+	std::ranges::copy(Header, std::as_writable_bytes(std::span{m_header}).begin());
 	m_start = align_up(static_cast<GLsizeiptr>(m_header.size()), m_alignment);
 	m_fill = m_start;
 	Size = std::max(Size, m_start + m_alignment);
@@ -137,13 +134,14 @@ void gl::frame_stream::next_frame()
 	m_fill = m_start;
 }
 
-GLintptr gl::frame_stream::push(void const *Data, GLsizeiptr Size)
+GLintptr gl::frame_stream::push_bytes(std::span<std::byte const> Data)
 {
-	auto const offset{reserve(Size)};
+	auto const size{static_cast<GLsizeiptr>(Data.size())};
+	auto const offset{reserve(size)};
 	if (auto const &current{m_slots[m_slot]}; current.data != nullptr)
-		std::memcpy(current.data + offset, Data, static_cast<std::size_t>(Size));
+		std::memcpy(current.data + offset, Data.data(), Data.size());
 	else
-		glNamedBufferSubData(current.buffer, offset, Size, Data);
+		glNamedBufferSubData(current.buffer, offset, size, Data.data());
 	return offset;
 }
 
@@ -190,21 +188,22 @@ gl::stream_ubo::stream_ubo(GLsizeiptr Blocksize, GLuint Index, bool Streamed) : 
 	m_last.resize(static_cast<std::size_t>(Blocksize));
 }
 
-void gl::stream_ubo::update(void const *Data, GLsizeiptr Size)
+void gl::stream_ubo::update_bytes(std::span<std::byte const> Data)
 {
+	auto const size{static_cast<GLsizeiptr>(Data.size())};
 	++m_updates;
 	if (m_plain)
 	{
-		m_plain->update(static_cast<uint8_t const *>(Data), 0, Size);
+		m_plain->update(Data, 0);
 		return;
 	}
-	m_boundoffset = m_stream->push(Data, Size);
+	m_boundoffset = m_stream->push(Data.data(), size);
 	m_boundbuffer = m_stream->buffer();
-	m_lastsize = std::min(Size, m_blocksize);
-	if (Data != m_last.data())
-		std::memcpy(m_last.data(), Data, static_cast<std::size_t>(m_lastsize));
+	m_lastsize = std::min(size, m_blocksize);
+	// the block of the frame before is sent from its copy (next_frame())
+	if (auto const last{std::as_bytes(std::span{m_last})}; Data.data() != last.data())
+		std::memcpy(m_last.data(), Data.data(), static_cast<std::size_t>(m_lastsize));
 	// the plural form leaves the general GL_UNIFORM_BUFFER binding alone, which the binding tracker of gl::buffer relies on
-	GLsizeiptr const size{Size};
 	glBindBuffersRange(GL_UNIFORM_BUFFER, m_index, 1, &m_boundbuffer, &m_boundoffset, &size);
 }
 

@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -50,20 +51,49 @@ namespace gfx
 //   it was drawn with, in world space: one a few frames old is still right for what doesn't move. read by headlight_beam_shadow()
 //   in light_common.glsl, for the headlights with the map in their headlight_weights.w (1 + the layer) and the projection to it in
 //   gl::scene_ubs::headlight_shadow
-class local_shadows
+
+// what the shadow maps of the cab, of the lamps and of the headlights share
+class shadow_maps
 {
   public:
 	// near plane of the maps, metres. surfaces closer to the lamp (its own fitting) cast no shadow
 	static constexpr float shadow_near{0.15f};
+
+	shadow_maps() = default;
+	virtual ~shadow_maps() = default;
+	shadow_maps(const shadow_maps &) = delete;
+	shadow_maps &operator=(const shadow_maps &) = delete;
+
+  protected:
+	// size, refresh interval (frames), filter radius (texels, 0: the 2x2 filter of the hardware) of a level, the number of
+	// scenery parts of lamp maps drawn per frame, and the size and refresh intervals (frames, while the vehicle moves and while
+	// it doesn't) of the maps of headlights
+	struct level_setup
+	{
+		int size;
+		unsigned int interval;
+		float radius;
+		int sceneryperframe;
+		int headlightsize;
+		unsigned int headlightmoving;
+		unsigned int headlightstill;
+	};
+	static level_setup setup(int const Level);
+
+	// the level the maps were made for: cab_shadows::update_cab() sets it, the maps of the lamps and of the headlights go by it too
+	int maps_level() const { return m_level; }
+	void set_maps_level(int const Level) { m_level = Level; }
+
+  private:
+	int m_level{-1};
+};
+
+// the lights of the cab
+class cab_shadows : public virtual shadow_maps
+{
+  public:
 	// lights of the cab with shadow maps, at most
 	static constexpr int cab_slots_max{16};
-
-	local_shadows() = default;
-	virtual ~local_shadows() = default;
-	local_shadows(const local_shadows &) = delete;
-	local_shadows &operator=(const local_shadows &) = delete;
-
-	// the lights of the cab
 
 	// a light of the cab with a slot (a cube of the array of the cab)
 	struct cab_slot
@@ -101,8 +131,45 @@ class local_shadows
 	// radius of the filter in texels
 	glm::vec4 weights(std::size_t const Slot) const;
 
-	// lamps of scenery models
+  protected:
+	// what the backend does with the maps: makes them, Count cubes (false: they can't be made), and lets them go; the drawing to the
+	// cube of a light (with the near plane of the slot)
+	virtual bool gpu_allocate(int const Count, int const Size) = 0;
+	virtual void gpu_release() = 0;
+	virtual void gpu_begin_cab(std::size_t const Slot) = 0;
+	virtual void gpu_end_cab() = 0;
 
+	// what the backends read: the size of a face of the maps, the slot begin() set up the drawing to
+	int cab_size() const { return m_size; }
+	std::size_t cab_drawing() const { return m_cabdrawing; }
+
+	// lines for the statistics of the debug panel, and the controls for the debug window
+	std::string cab_info() const;
+	void draw_cab_ui() const;
+
+  private:
+	void allocate(int const Count, int const Size);
+	void release();
+
+	// lights of the cab: a cube per slot
+	int m_size{0}; // of a face of the maps, 0 when there are none
+	std::vector<cab_slot> m_cabslots;
+	std::vector<std::size_t> m_cabwanted; // slots of the lights picked in this frame
+	std::vector<std::size_t> m_cabdraws; // and of those whose maps are drawn in it
+	std::size_t m_cabdrawing{0}; // slot begin() set up the drawing to
+	TDynamicObject const *m_cabvehicle{nullptr}; // the vehicle and the cab model the maps of the slots are of
+	TModel3d const *m_cabmodel{nullptr};
+	std::uint32_t m_drawcalls{0}; // of the drawings of the cab maps in the last frame with any
+	std::uint32_t m_framedrawcalls{0};
+	std::uint32_t m_updatecount{0}; // drawings of the cab maps so far
+	double m_cputime{0.0}; // milliseconds, smoothed
+	std::chrono::steady_clock::time_point m_cpustart;
+};
+
+// the lamps of scenery models, with the flashlight of the player
+class lamp_shadows : public virtual shadow_maps
+{
+  public:
 	// a lamp with a slot
 	struct lamp_slot
 	{
@@ -129,11 +196,11 @@ class local_shadows
 	// slots of the lamps picked in this frame
 	std::vector<std::size_t> const &lamps() const
 	{
-		return m_wanted;
+		return m_lamps.wanted;
 	}
 	lamp_slot const &slot(std::size_t const Slot) const
 	{
-		return m_slots[Slot];
+		return m_lamps.slots[Slot];
 	}
 	// whether the scenery part of the map of the slot is to be drawn in this frame. a few per frame at most, by the level; the
 	// map of the flashlight of the player whenever it needs it, beside those
@@ -143,7 +210,7 @@ class local_shadows
 	// the slot has no vehicles by it: the shading reads the scenery part
 	void no_vehicles(std::size_t const Slot)
 	{
-		m_slots[Slot].vehicles = false;
+		m_lamps.slots[Slot].vehicles = false;
 	}
 	// sets up the drawing to the scenery part (cleared) or to the working copy (a copy of the scenery part) of the map of the slot.
 	// the geometry is to be drawn with the programs of the cube maps and a modelview to world axes centred on the lamp, with the
@@ -162,13 +229,64 @@ class local_shadows
 	// the lamp of a slot, within its reach; valid until the next call
 	std::vector<TDynamicObject *> const &lamp_vehicles(glm::dvec3 const &Camera);
 	std::vector<TDynamicObject *> const &slot_vehicles(lamp_slot const &Slot);
-	std::vector<TDynamicObject *> const &slot_vehicles() const
+	std::span<TDynamicObject *const> slot_vehicles() const
 	{
-		return m_slotvehicles;
+		return m_lamps.slotvehicles;
 	}
 
-	// headlights of vehicles
+  protected:
+	// what the backend does with the maps: makes them, 2 x Count cubes (the scenery parts, then the working copies; false: they
+	// can't be made), and lets them go; the drawing to a cube (Vehicles: the working copy, from a copy of the scenery part
+	// Scenerycube; the scenery part cleared otherwise); the gpu times of the drawings of a frame
+	virtual bool gpu_allocate_lamps(int const Count, int const Size) = 0;
+	virtual void gpu_release_lamps() = 0;
+	virtual void gpu_begin_lamp(int const Scenerycube, int const Workingcube, bool const Vehicles) = 0;
+	virtual void gpu_end_lamp() = 0;
+	virtual void gpu_lamps_timer(bool const Begin) = 0;
 
+	// what the backends read: the size of a face of the maps, the near plane of the map begin_lamp() set up the drawing to
+	int lamps_size() const { return m_lamps.size; }
+	float lamp_nearplane() const { return m_lamps.nearplane; }
+
+	void add_lamp_drawcalls(std::uint32_t const Drawcalls) { m_lamps.drawcalls += Drawcalls; }
+	// lines for the statistics of the debug panel, and the controls for the debug window
+	std::string lamps_info() const;
+	void draw_lamps_ui() const;
+
+  private:
+	void allocate_lamps(int const Count, int const Size);
+	void release_lamps();
+
+	struct lamp_maps
+	{
+		// scenery lamps: the scenery parts of the slots first, then their working copies
+		int size{0};
+		std::vector<lamp_slot> slots;
+		float nearplane{shadow_near}; // near plane of the map of a lamp begin_lamp() set up the drawing to
+		std::vector<std::size_t> wanted;
+		int sceneryleft{0}; // scenery parts which may still be drawn in this frame
+		bool timing{false};
+		std::chrono::steady_clock::time_point cpustart;
+		std::vector<TDynamicObject *> vehicles;
+		std::vector<TDynamicObject *> slotvehicles;
+		std::uint32_t scenerydrawn{0}; // scenery parts drawn so far
+		std::uint32_t vehiclesdrawn{0}; // working copies drawn so far
+		std::uint32_t drawcalls{0}; // in the drawings of the lamp maps in the last frame with any
+		std::uint32_t framedrawcalls{0};
+		double cputime{0.0}; // milliseconds per frame, smoothed
+	};
+	lamp_maps m_lamps;
+	// the flashlight of the player (Global.flashlight) has a slot of its own, the last one, beside the
+	// Global.gfx_lights_shadows_lamps slots of the lamps: from when it is first switched on
+	bool m_flashlightslot{false};
+	// gives the flashlight its slot for the frame; its map is drawn anew when it was switched on or moved
+	void place_flashlight(gfx::local_lights::light const &Light, unsigned int const Framestamp);
+};
+
+// the headlights of vehicles
+class headlight_shadows : public virtual shadow_maps
+{
+  public:
 	// a set of headlights (one end of a vehicle) with a slot
 	struct headlight_slot
 	{
@@ -194,11 +312,11 @@ class local_shadows
 	// slots of the headlights picked in this frame
 	std::vector<std::size_t> const &headlights() const
 	{
-		return m_headlightswanted;
+		return m_headlights.wanted;
 	}
 	headlight_slot const &headlight(std::size_t const Slot) const
 	{
-		return m_headlightslots[Slot];
+		return m_headlights.slots[Slot];
 	}
 	// whether the map of the slot is to be drawn in this frame: one never drawn, then every few frames by the level, more often
 	// while the headlights Moved (with the vehicle)
@@ -211,16 +329,60 @@ class local_shadows
 	// the timing of the drawing of the maps of the headlights in this frame
 	void headlights_timer_begin();
 	void headlights_timer_end();
-	// the draws of the maps of lamps and of headlights the walkers of the vulkan renderer made in the frame (M2), counted once they're done
-	void add_drawcalls(std::uint32_t const Lamps, std::uint32_t const Headlights)
-	{
-		m_lampsdrawcalls += Lamps;
-		m_headlightsdrawcalls += Headlights;
-	}
 	// the slot of the headlights with their map ready in this frame, -1 if there is none
 	int headlight_map(TDynamicObject const *Owner, int const Index) const;
 	// the headlight_shadow_params of the map of the slot, see gl::scene_ubs
 	glm::vec4 headlight_params(std::size_t const Slot) const;
+
+  protected:
+	// what the backend does with the maps: makes them, Count layers (false: they can't be made), and lets them go; the drawing to
+	// a layer; the gpu times of the drawings of a frame
+	virtual bool gpu_allocate_headlights(int const Count, int const Size) = 0;
+	virtual void gpu_release_headlights() = 0;
+	virtual void gpu_begin_headlight(std::size_t const Slot) = 0;
+	virtual void gpu_end_headlight() = 0;
+	virtual void gpu_headlights_timer(bool const Begin) = 0;
+
+	// what the backends read: the size of a map
+	int headlights_size() const { return m_headlights.size; }
+
+	void add_headlight_drawcalls(std::uint32_t const Drawcalls) { m_headlights.drawcalls += Drawcalls; }
+	// lines for the statistics of the debug panel, and the controls for the debug window
+	std::string headlights_info() const;
+	void draw_headlights_ui() const;
+
+  private:
+	void allocate_headlights(int const Count, int const Size);
+	void release_headlights();
+
+	struct headlight_maps
+	{
+		// headlights: a layer per slot
+		int size{0};
+		std::vector<headlight_slot> slots;
+		std::vector<std::size_t> wanted;
+		bool timing{false};
+		std::chrono::steady_clock::time_point cpustart;
+		std::vector<std::pair<float, light_array::light_record const *>> candidates;
+		std::vector<light_array::light_record const *> picked;
+		std::uint32_t drawn{0}; // maps of headlights drawn so far
+		std::uint32_t drawcalls{0}; // in the drawings of the maps of headlights in the last frame with any
+		std::uint32_t framedrawcalls{0};
+		double cputime{0.0}; // milliseconds per frame, smoothed
+	};
+	headlight_maps m_headlights;
+};
+
+// the shadow maps of all three, as the renderers keep them
+class local_shadows : public cab_shadows, public lamp_shadows, public headlight_shadows
+{
+  public:
+	// the draws of the maps of lamps and of headlights the walkers of the vulkan renderer made in the frame (M2), counted once they're done
+	void add_drawcalls(std::uint32_t const Lamps, std::uint32_t const Headlights)
+	{
+		add_lamp_drawcalls(Lamps);
+		add_headlight_drawcalls(Headlights);
+	}
 
 	// the occupied vehicle whose cab casts the shadows of the lamps and headlights, nullptr when it's not drawn
 	static TDynamicObject *shadow_cab();
@@ -229,97 +391,6 @@ class local_shadows
 	std::string info() const;
 	// controls for the debug window
 	void draw_debug_ui() const;
-
-  protected:
-	// size, refresh interval (frames), filter radius (texels, 0: the 2x2 filter of the hardware) of a level, the number of
-	// scenery parts of lamp maps drawn per frame, and the size and refresh intervals (frames, while the vehicle moves and while
-	// it doesn't) of the maps of headlights
-	struct level_setup
-	{
-		int size;
-		unsigned int interval;
-		float radius;
-		int sceneryperframe;
-		int headlightsize;
-		unsigned int headlightmoving;
-		unsigned int headlightstill;
-	};
-	static level_setup setup(int const Level);
-
-	// what the backend does with the maps: makes them (false: they can't be made) and lets them go; the lights of the cab: Count
-	// cubes, the lamps: 2 x Count cubes (the scenery parts, then the working copies), the headlights: Count layers
-	virtual bool gpu_allocate(int const Count, int const Size) = 0;
-	virtual void gpu_release() = 0;
-	virtual bool gpu_allocate_lamps(int const Count, int const Size) = 0;
-	virtual void gpu_release_lamps() = 0;
-	virtual bool gpu_allocate_headlights(int const Count, int const Size) = 0;
-	virtual void gpu_release_headlights() = 0;
-	// the drawing to the cube of a light of the cab (with the near plane of the slot), to a cube of the lamps (Vehicles: the working
-	// copy, from a copy of the scenery part Scenerycube; the scenery part cleared otherwise) and to a layer of the headlights
-	virtual void gpu_begin_cab(std::size_t const Slot) = 0;
-	virtual void gpu_end_cab() = 0;
-	virtual void gpu_begin_lamp(int const Scenerycube, int const Workingcube, bool const Vehicles) = 0;
-	virtual void gpu_end_lamp() = 0;
-	virtual void gpu_begin_headlight(std::size_t const Slot) = 0;
-	virtual void gpu_end_headlight() = 0;
-	// the gpu times of the drawings of a frame
-	virtual void gpu_lamps_timer(bool const Begin) = 0;
-	virtual void gpu_headlights_timer(bool const Begin) = 0;
-
-	void allocate(int const Count, int const Size);
-	void release();
-	void allocate_lamps(int const Count, int const Size);
-	void release_lamps();
-	void allocate_headlights(int const Count, int const Size);
-	void release_headlights();
-
-	int m_level{-1}; // level the maps were made for
-	// lights of the cab: a cube per slot
-	int m_size{0}; // of a face of the maps, 0 when there are none
-	std::vector<cab_slot> m_cabslots;
-	std::vector<std::size_t> m_cabwanted; // slots of the lights picked in this frame
-	std::vector<std::size_t> m_cabdraws; // and of those whose maps are drawn in it
-	std::size_t m_cabdrawing{0}; // slot begin() set up the drawing to
-	TDynamicObject const *m_cabvehicle{nullptr}; // the vehicle and the cab model the maps of the slots are of
-	TModel3d const *m_cabmodel{nullptr};
-	// scenery lamps: the scenery parts of the slots first, then their working copies
-	int m_lampssize{0};
-	std::vector<lamp_slot> m_slots;
-	float m_lampnear{shadow_near}; // near plane of the map of a lamp begin_lamp() set up the drawing to
-	std::vector<std::size_t> m_wanted;
-	unsigned int m_frame{0}; // framestamp of the last update_lamps()
-	int m_sceneryleft{0}; // scenery parts which may still be drawn in this frame
-	// the flashlight of the player (Global.flashlight) has a slot of its own, the last one, beside the
-	// Global.gfx_lights_shadows_lamps slots of the lamps: from when it is first switched on
-	bool m_flashlightslot{false};
-	// gives the flashlight its slot for the frame; its map is drawn anew when it was switched on or moved
-	void place_flashlight(gfx::local_lights::light const &Light, unsigned int const Framestamp);
-	bool m_lampstiming{false};
-	std::vector<TDynamicObject *> m_lampvehicles;
-	std::vector<TDynamicObject *> m_slotvehicles;
-	// headlights: a layer per slot
-	int m_headlightssize{0};
-	std::vector<headlight_slot> m_headlightslots;
-	std::vector<std::size_t> m_headlightswanted;
-	bool m_headlightstiming{false};
-	std::chrono::steady_clock::time_point m_headlightscpustart;
-	std::vector<std::pair<float, light_array::light_record const *>> m_headlightcandidates;
-	std::vector<light_array::light_record const *> m_headlightpicked;
-	// statistics
-	std::uint32_t m_drawcalls{0}; // of the drawings of the cab maps in the last frame with any
-	std::uint32_t m_framedrawcalls{0};
-	std::uint32_t m_updatecount{0}; // drawings of the cab maps so far
-	double m_cputime{0.0}; // milliseconds, smoothed
-	std::chrono::steady_clock::time_point m_cpustart;
-	std::uint32_t m_lampsscenery{0}; // scenery parts drawn so far
-	std::uint32_t m_lampsvehicles{0}; // working copies drawn so far
-	std::uint32_t m_lampsdrawcalls{0}; // in the drawings of the lamp maps in the last frame with any
-	std::uint32_t m_lampsframedrawcalls{0};
-	double m_lampscputime{0.0}; // milliseconds per frame, smoothed
-	std::uint32_t m_headlightsdrawn{0}; // maps of headlights drawn so far
-	std::uint32_t m_headlightsdrawcalls{0}; // in the drawings of the maps of headlights in the last frame with any
-	std::uint32_t m_headlightsframedrawcalls{0};
-	double m_headlightscputime{0.0}; // milliseconds per frame, smoothed
 };
 
 } // namespace gfx

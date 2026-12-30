@@ -121,7 +121,7 @@ vec3 particle_light(vec3 position, vec3 world, float forward)
 	{
 		float sunlit = cloud_shadow(mat3(world_frame) * world) * skyoccl.y * (1.0 - particle_sun_shadow(position));
 		if (sunlit > 0.0)
-			light += lights[0].color * (0.5 * PARTICLE_SUN_SCALE * lights[0].intensity * sunlit * particle_phase(dot(normalize(lights[0].dir), tocamera), forward));
+			light += sun_light.color * (0.5 * PARTICLE_SUN_SCALE * sun_light.intensity * sunlit * particle_phase(dot(normalize(sun_light.dir), tocamera), forward));
 	}
 	vec3 lamps = vec3(0.0);
 	if (lights_clustered != 0U)

@@ -13,13 +13,17 @@ http://mozilla.org/MPL/2.0/.
 #include <istream>
 #include <chrono>
 #include <limits>
+#include <memory>
 #include <mutex>
 #include <optional>
+#include <utility>
+#include <vector>
 #include "utilities/winheaders.h"
 #include "utilities/memorystats.h"
 #include <string>
 #include <functional>
 #include "model/ResourceManager.h"
+#include "model/resourceindex.h"
 #include "gl/ubo.h"
 #include "interfaces/ITexture.h"
 
@@ -41,7 +45,7 @@ http://mozilla.org/MPL/2.0/.
 
 struct texture_request; // texture data read by a worker thread, with gfx.textures.streaming
 
-// a texture as its file gives it, whichever api draws it: read and decoded (dds, ktx2, tga, png, bmp, jpg, ktx, tex), with the
+// a texture as its file gives it, whichever api draws it: read and decoded (dds, ktx2, tga, png, bmp, jpg, tex), with the
 // mipmaps the file has, kept within maxtexturesize; with gfx.textures.streaming the data of a dds or ktx2 file is read (and the
 // levels of a ktx2 file packed with zstd unpacked) by worker threads. the
 // data is laid out as opengl takes it (the bottom row first) and its formats are the values of opengl (GL_RGBA,
@@ -100,10 +104,42 @@ struct texture_source : public ITexture {
     virtual void
         unload_object() {
             release(); }
+    std::shared_ptr<void>
+        keep() override {
+            auto held { keeper.lock() };
+            if( held == nullptr ) {
+                held = std::make_shared<char>();
+                keeper = held;
+            }
+            // the generated ones have no file to be read from again
+            drawninto = ( ( type != "make:" ) && ( type != "internalsrc:" ) );
+            return held; }
+    // not to be released as unused: static, or kept by someone (keep())
+    bool
+        kept() const {
+            return ( is_static || ( false == keeper.expired() ) ); }
+    // whether a release lets go of an object which can be made again from the file of the texture
+    bool
+        releasable() const {
+            return ( ( true == resident() )
+                  && ( get_id() != 0 ) // failed to load
+                  && ( false == kept() )
+                  && ( false == is_rendertarget )
+                  && ( type != "make:" )
+                  && ( type != "internalsrc:" ) ); }
+    // whether the data is to be read from the file again after the release now made, instead of kept: the texture is streamed, or was
+    // drawn into, and the size and the format it has now aren't those of the data read from the file
+    bool
+        read_again();
     // another thread of the renderer works on the texture (makes its object from the data, which it reads too): what it holds isn't for
     // the other threads to read until it's done
     virtual bool
         busy() const {
+            return false; }
+    // the renderer takes the texels of a tga file compressed (bc1, bc3) with their mipmaps, made by the worker thread which reads
+    // them
+    virtual bool
+        CompressesTga() const {
             return false; }
 
 // members
@@ -119,11 +155,12 @@ struct texture_source : public ITexture {
     int maxsize { 0 };
     int max_size() const;
 
-public:
 // methods
     void make_request();
+    // reads the file by the loader of its type. returns: false for a type no loader reads
+    bool load_file();
+    void warn_of_size() const;
     void load_DDS();
-    void load_KTX();
     void load_KTX2();
     void load_TEX();
     void load_STBI();
@@ -132,8 +169,9 @@ public:
     void downsize( GLuint const Format );
     void flip_vertical();
 
-    // takes over the data read by a worker thread, waiting for it if needed
-    void complete_data();
+    // takes over the data read by a worker thread, waiting for it if needed. Compress: a tga file may be compressed (CompressesTga())
+    // when no worker read it yet, which takes longer than reading it: not for the thread of the renderer
+    void complete_data( bool const Compress = false );
     // has a worker thread read the data of the texture, if it's waiting for that (gfx.textures.streaming). Origin: the camera,
     // for data read ahead of it
     void prefetch( glm::dvec3 const *Origin = nullptr );
@@ -144,6 +182,8 @@ public:
     std::shared_ptr<texture_request> request; // data being read by a worker thread
     bool reload_on_use = false; // the data was dropped along with the gl texture of a far texture, it's read again when the texture is needed
     bool is_static = false; // is excluded from garbage collection
+    std::weak_ptr<void> keeper; // held by those who keep the texture made (keep())
+    bool drawninto = false; // was kept for an image drawn into it since it was read from its file
     bool is_rendertarget = false; // is used as postfx rendertarget, without loaded data
     bool is_texstub = false; // for make_from_memory internal_src: functionality
     // only what the file says of the texture is read (its size, format and alpha), not its data: the null renderer makes no texture.
@@ -154,11 +194,11 @@ public:
     // thread which read it checked that; unknown otherwise
     std::optional<bool> data_alphakept;
     resource_state data_state{ resource_state::none }; // current state of texture data
-    unsigned int data_width{ 0 },
-        data_height{ 0 },
-        data_mapcount{ 0 };
-    GLint data_format{ 0 },
-        data_components{ 0 };
+    unsigned int data_width{ 0 };
+    unsigned int data_height{ 0 };
+    unsigned int data_mapcount{ 0 };
+    GLint data_format{ 0 };
+    GLint data_components{ 0 };
     GLint data_type = GL_UNSIGNED_BYTE;
     // the compressed formats the files give, with the bytes of their blocks of 4x4 texels
     static std::unordered_map<GLint, int> precompressed_formats;
@@ -175,6 +215,29 @@ struct texture_thread_upload {
     GLsync fence { nullptr }; // set after the upload in the uploading context; none where the driver has no sync objects
     size_t width { 0 };
     size_t height { 0 };
+};
+
+// the textures a script screen no longer shows, or never did, for its next images. with a new texture for each image, deleted by
+// another context than the one which made it, a crash dump (Intel 27.20.100.9079) held 618 blocks of the size of a timetable
+// screen, 4 GB in all
+class texture_thread_spares {
+public:
+    void Add( texture_thread_upload const &Texture ) { m_textures.push_back( Texture ); }
+    // the oldest texture, once a newer one was put away after it: a window drawing in a context of its own may show the last one
+    // put away for a frame yet
+    std::optional<texture_thread_upload> Take() {
+        if( m_textures.size() < 2 ) {
+            return std::nullopt;
+        }
+        auto const oldest { m_textures.front() };
+        m_textures.erase( m_textures.begin() );
+        return oldest;
+    }
+    // all of them, for the caller to delete
+    std::vector<texture_thread_upload> TakeAll() { return std::exchange( m_textures, {} ); }
+
+private:
+    std::vector<texture_thread_upload> m_textures; // the oldest first
 };
 
 // a texture of the opengl renderer
@@ -233,10 +296,20 @@ struct opengl_texture : public texture_source {
 
     std::mutex m_threaduploadmutex;
     std::optional<texture_thread_upload> m_threadupload; // guarded by m_threaduploadmutex
+    texture_thread_spares m_threadspares; // guarded by m_threaduploadmutex
+    bool m_idfromthread { false }; // the id was made by upload_from_thread(). used by the drawing thread only
 
-public:
 // methods
+    // deletes the textures of upload_from_thread() which aren't shown
+    void delete_thread_textures();
     void set_filtering() const;
+    void set_wrapping() const;
+    // the gl object bound, without an image, for the renderer to draw to
+    void make_rendertarget();
+    // the data uploaded to the gl object bound
+    void upload_data();
+    // the format opengl keeps the data in, from the one it's given in and the one the material wants
+    GLint upload_format();
 
 // members
     int samples = 1;
@@ -258,7 +331,12 @@ protected:
 class texture_bank {
 
 public:
-    explicit texture_bank( std::function<texture_source *()> Make );
+    // makes an empty texture of the renderer, which the bank owns
+    using texture_maker = std::function<std::unique_ptr<texture_source>()>;
+
+    explicit texture_bank( texture_maker Make );
+    texture_bank( texture_bank const & ) = delete;
+    texture_bank &operator=( texture_bank const & ) = delete;
     virtual ~texture_bank();
 
     // creates texture object out of data stored in specified file
@@ -282,10 +360,16 @@ public:
     // releases gl textures of vehicles not needed nor drawn for a while
     void
         release_unneeded();
+    // releases the textures unused the longest, of Bytes together, those used within the last Idle left alone. to be called about once
+    // a second whether there's something to release (0: nothing) or not: the times of the uses are told apart by these calls.
+    // returns: the count and the bytes of what went
+    memory_count
+        release_longest_unused( std::uint64_t const Bytes, std::chrono::steady_clock::duration const Idle );
     // takes a texture the scene has never drawn out of both the gfx card and the memory, e.g. the image of a picker scrolled
-    // past, or one read and not made yet; it's read again when it's used. textures the scene draws are left to the resource sweep
+    // past, or one read and not made yet; it's read again when it's used. textures the scene draws are left to the resource sweep,
+    // unless Drawn is set
     void
-        unload( texture_handle const Texture );
+        unload( texture_handle const Texture, bool const Drawn = false );
     // debug performance string
     std::string
         info() const;
@@ -318,22 +402,15 @@ protected:
 private:
 // types:
     using texturetimepoint_pair = std::pair<
-        texture_source *,
+        std::unique_ptr<texture_source>,
         resource_timestamp >;
 
     using texturetimepointpair_sequence = std::vector< texturetimepoint_pair >;
 
-    // transparent hasher, so the names can be looked up with any string type without a temporary std::string
-    struct name_hash {
-        using is_transparent = void;
-        std::size_t operator()( std::string_view const Text ) const noexcept { return std::hash<std::string_view>{}( Text ); }
-    };
-    using index_map = std::unordered_map<std::string, std::size_t, name_hash, std::equal_to<>>;
-
 // methods:
-    // checks whether specified texture is in the texture bank. returns texture id, or npos.
+    // checks whether specified texture is in the texture bank, made with these traits. returns texture id, or npos.
     texture_handle
-        find_in_databank( std::string const &Texturename ) const;
+        find_in_databank( std::string const &Texturename, std::string_view const Traits ) const;
 
   public:
     // checks whether specified file exists. returns name of the located file, or empty string.
@@ -345,12 +422,13 @@ private:
         delete_textures();
 
 // members:
-    std::function<texture_source *()> m_make;
+    texture_maker m_make;
     texture_handle const npos { 0 }; // should be -1, but the rest of the code uses -1 for something else
     texturetimepointpair_sequence m_textures;
-    index_map m_texturemappings;
+    resource_index m_texturemappings;
     std::vector<resource_timestamp> m_neededtimes; // last time a vehicle near enough needed the texture, blank for textures not used by vehicles
     resource_timestamp m_releasescantime; // time of the current release scan
+    resource_timestamp m_usetime; // of the last call of release_longest_unused(), not later than the times given to the textures used since
     garbage_collector<texturetimepointpair_sequence> m_garbagecollector { m_textures, 600, 60, "texture" };
 };
 
@@ -379,18 +457,19 @@ protected:
         released() override;
 };
 
-// reduces provided data image to half of original size, using basic 2x2 average
+// reduces provided data image to half of original size, using basic 2x2 average. Width and Height: the even part of the image which is
+// reduced; Rowlength: the texels of a whole row of the data, one more than Width for an image of an odd width
 template <typename Colortype_>
 void
-downsample( std::size_t const Width, std::size_t const Height, unsigned char *Imagedata ) {
+downsample( std::size_t const Width, std::size_t const Height, std::size_t const Rowlength, unsigned char *Imagedata ) {
 
     auto *destination = reinterpret_cast<Colortype_*>( Imagedata );
     auto *sampler = reinterpret_cast<Colortype_*>( Imagedata );
 
     Colortype_ accumulator;
     Colortype_ color;
-    for( std::size_t row = 0; row < Height; row += 2, sampler += Width ) { // column movement advances us down another row
-        for( std::size_t column = 0; column < Width; column += 2, sampler += 2 ) {
+    for( std::size_t row = 0; row < Height; row += 2 ) {
+        for( std::size_t column = 0; column < Width; column += 2 ) {
             // summing the four texels before the division won't work with byte data, so each one is divided by 4 first;
             // this drops colour resolution to 6 bits, a per-component sum would keep the full 8 bits
             accumulator = *sampler;
@@ -399,15 +478,17 @@ downsample( std::size_t const Width, std::size_t const Height, unsigned char *Im
             accumulator = *(sampler + 1);
             accumulator /= 4;
             color += accumulator;
-            accumulator = *(sampler + Width);
+            accumulator = *(sampler + Rowlength);
             accumulator /= 4;
             color += accumulator;
-            accumulator = *(sampler + Width + 1);
+            accumulator = *(sampler + Rowlength + 1);
             accumulator /= 4;
             color += accumulator;
 
             *destination++ = color;
+            sampler += 2;
         }
+        sampler += 2 * Rowlength - Width; // the rest of this row and the whole next one, averaged already
     }
 }
 

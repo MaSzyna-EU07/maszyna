@@ -12,8 +12,8 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
-#include <cstring>
 #include <format>
 #include <limits>
 #include <numbers>
@@ -23,7 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/renderer.h"
 #include "scene/heightmapterrain.h"
 #include "scene/scene.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 
 namespace
 {
@@ -37,15 +37,13 @@ constexpr double FLAT{0.9};
 
 std::uint64_t hash_mix(std::uint64_t Hash, std::uint64_t const Value)
 {
-	Hash ^= Value + 0x9e3779b97f4a7c15ull + (Hash << 6) + (Hash >> 2);
+	Hash ^= Value + 0x9e3779b97f4a7c15ULL + (Hash << 6) + (Hash >> 2);
 	return Hash;
 }
 
 std::uint64_t hash_mix_double(std::uint64_t const Hash, double const Value)
 {
-	std::uint64_t bits;
-	std::memcpy(&bits, &Value, sizeof(bits));
-	return hash_mix(Hash, bits);
+	return hash_mix(Hash, std::bit_cast<std::uint64_t>(Value));
 }
 
 std::uint64_t signature_of(std::vector<water_map::triangle> const &Water)
@@ -90,14 +88,12 @@ void add_triangle(std::array<glm::dvec3, 3> const &Points, glm::dvec2 const &Low
 	auto const minx{std::min({a.x, b.x, c.x})};
 	auto const maxx{std::max({a.x, b.x, c.x})};
 	auto const minz{std::min({a.z, b.z, c.z})};
-	auto const maxz{std::max({a.z, b.z, c.z})};
-	if (false == ((maxx >= Low.x) && (minx <= High.x) && (maxz >= Low.y) && (minz <= High.y)))
+	if (auto const maxz{std::max({a.z, b.z, c.z})}; false == ((maxx >= Low.x) && (minx <= High.x) && (maxz >= Low.y) && (minz <= High.y)))
 		return;
 	auto const normal{glm::cross(b - a, c - a)};
-	auto const length{glm::length(normal)};
-	if ((length > 0.0) && (std::abs(normal.y) < FLAT * length))
+	if (auto const length{glm::length(normal)}; (length > 0.0) && (std::abs(normal.y) < FLAT * length))
 		return;
-	Water.push_back(water_map::triangle{glm::dvec2{a.x, a.z}, glm::dvec2{b.x, b.z}, glm::dvec2{c.x, c.z}, static_cast<float>((a.y + b.y + c.y) / 3.0)});
+	Water.emplace_back(glm::dvec2{a.x, a.z}, glm::dvec2{b.x, b.z}, glm::dvec2{c.x, c.z}, static_cast<float>((a.y + b.y + c.y) / 3.0));
 }
 
 } // namespace
@@ -214,7 +210,7 @@ void water_surroundings::gather_terrain(glm::dvec2 const &Low, glm::dvec2 const 
 		}
 		auto const point = [&body](std::uint32_t const Index) {
 			auto const &place{body.outline[Index]};
-			return glm::dvec3{place.x, body.level, place.y};
+			return glm::dvec3{place.x, body.level_at(Index), place.y};
 		};
 		auto const &indices{known.indices};
 		for (std::size_t i = 0; i + 2 < indices.size(); i += 3)

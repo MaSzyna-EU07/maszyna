@@ -17,6 +17,7 @@
 #include <array>
 #include <cstddef>
 #include <format>
+#include <limits>
 #include <optional>
 
 event_manager simulation::Events; // NOSONAR(cpp:S5421) the engine's extern global, declared in the headers; it can't be const
@@ -79,6 +80,11 @@ basic_event *test::someEvent()
 // the models of the game ---------------------------------------------------------------------------------------------------
 
 TModel3d::~TModel3d() = default;
+bool TModel3d::LoadFromText(std::string const &, std::string const &) // NOSONAR(cpp:S6009) signature from model/Model3d.h
+{
+	return false;
+}
+
 bool TModel3d::LoadFromFile(std::string const &FileName, bool) // NOSONAR(cpp:S6009) signature from model/Model3d.h
 {
 	m_filename = FileName;
@@ -141,7 +147,10 @@ std::string treegenx::variant_of(std::string_view const Name)
 	return Name.starts_with("tree") ? std::format("treegenx/{}", Name) : std::string{};
 }
 
-scene::basic_node::basic_node(scene::node_data const &Nodedata) : node_type{Nodedata.type}, m_name{Nodedata.name} {}
+// the ranges as the game's node takes them (scene/scenenode.cpp): a model with none is seen from everywhere
+scene::basic_node::basic_node(scene::node_data const &Nodedata)
+    : node_type{Nodedata.type}, m_rangesquaredmin{Nodedata.range_min * Nodedata.range_min},
+      m_rangesquaredmax{Nodedata.range_max >= 0.0 ? Nodedata.range_max * Nodedata.range_max : std::numeric_limits<double>::max()}, m_name{Nodedata.name} {}
 float scene::basic_node::radius_() const { return 0.f; }
 
 event_manager::~event_manager() = default;

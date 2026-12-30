@@ -24,19 +24,9 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/parser.h"
 #include "utilities/utilities.h"
 
-namespace
+// the keys of a series motor: of TractionMotor:, and of DEMotor: (physics/components/dieselgenerator.h)
+void physics::fiz::ReadSeriesMotor(SeriesMotor::Config &config, std::string const &line)
 {
-
-using physics::GroupedCircuit;
-using physics::SeriesMotorGroups;
-using physics::fiz::ReadNotNegative;
-using physics::fiz::ReadPositive;
-using physics::fiz::ReadShare;
-
-// TractionMotor: a traction motor by its own curve (physics/components/seriesmotor.h)
-void readTractionMotor(GroupedCircuit &circuit, std::string const &line)
-{
-	auto &config{circuit.motor.config};
 	ReadNotNegative(config.froelichSlope, "FroelichSlope", line);
 	ReadNotNegative(config.froelichBend, "FroelichBend", line);
 	ReadNotNegative(config.fluxResidual, "FluxResidual", line);
@@ -58,6 +48,21 @@ void readTractionMotor(GroupedCircuit &circuit, std::string const &line)
 	ReadPositive(config.inductance, "Inductance", line);
 	ReadPositive(config.temperatureRise, "TempRise", line);
 	ReadPositive(config.thermalTime, "ThermalTime", line);
+}
+
+namespace
+{
+
+using physics::GroupedCircuit;
+using physics::SeriesMotorGroups;
+using physics::fiz::ReadNotNegative;
+using physics::fiz::ReadPositive;
+using physics::fiz::ReadShare;
+
+// TractionMotor: a traction motor by its own curve (physics/components/seriesmotor.h)
+void readTractionMotor(GroupedCircuit &circuit, std::string const &line)
+{
+	physics::fiz::ReadSeriesMotor(circuit.motor.config, line);
 }
 
 // MotorGroups: the traction motors in groups on the generator (seriesmotorgroups.h)

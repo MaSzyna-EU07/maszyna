@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorFormat.hpp"
 #include "editor/editorGeometry.hpp"
 #include "editor/editorAlignmentStore.hpp"
+#include "editor/editorRecords.hpp"
 
 #include "world/Track.h"
 #include "simulation/simulation.h"
@@ -20,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <format>
 #include <cmath>
+#include <iterator>
 #include <cstdlib>
 #include <set>
 #include <sstream>
@@ -35,23 +37,15 @@ using geometry::plan_of;
 std::string const kMark{"//$r"};
 double const kTolerance{0.02};
 
-std::vector<record> g_records;
-std::vector<record> g_base; // as they were before the changes not yet in the undo history
-bool g_changed{false};
-bool g_loaded{false};
-
-// format of the lines, coordinates in the space of the file:
-//   <switch|slip|crossing|double> <name> <type> <rail> <R> <n of 1:n> <hand L|R|-> <a> <b> <R of the main track, + right, - left, 0 straight>
-//     parts <count> <names>... shape <main end along, across> <diverging end along, across> start <x y z> dir <x z>
-//     km <km|-> number <label|-> source <designed|measured> [middle <R in the middle of the slip curves of a double slip>]
-std::string word(std::string const &Text)
+struct store
 {
-	if (Text.empty())
-		return "-";
-	auto result{Text};
-	std::ranges::replace(result, ' ', '_');
-	return result;
-}
+	std::vector<record> records;
+	std::vector<record> base; // as they were before the changes not yet in the undo history
+	bool changed{false};
+	bool loaded{false};
+} g_store;
+
+// the lines and their format: editor_records::read_switches() and switch_lines()
 
 glm::dvec2 direction_of(TTrack const &Track)
 {
@@ -103,156 +97,40 @@ void mark(scene::layer_handle const Layer)
 {
 	if (false == scene::Layers.valid(Layer))
 		return;
-	auto const &context{scene::Layers.layer(Layer).context_insert()};
-	std::vector<std::string> lines;
-	for (auto const &entry : g_records)
-	{
-		if (entry.layer != Layer)
-			continue;
-		if (lines.empty())
-			lines.emplace_back("# switches placed in the track editor, the simulation skips these lines");
-		auto const start{context.to_local(entry.start)};
-		auto const ahead{context.to_local(entry.start + glm::dvec3{entry.direction.x, 0.0, entry.direction.y})};
-		auto direction{plan_of(ahead - start)};
-		direction = glm::length(direction) > 1e-12 ? glm::normalize(direction) : entry.direction;
-		auto text{format("%s %s %s %s %.3f %.3f %c %.3f %.3f %.3f parts %zu", entry.kind.c_str(), word(entry.name).c_str(), word(entry.type).c_str(), word(entry.rail).c_str(), entry.radius, entry.ratio, entry.hand, entry.a, entry.b, entry.main_radius,
-		                 entry.parts.size())};
-		for (auto const &part : entry.parts)
-			text += ' ' + word(part);
-		if (entry.shaped)
-			text += format(" shape %.4f %.4f %.4f %.4f", entry.shape.x, entry.shape.y, entry.shape.z, entry.shape.w);
-		text += format(" start %.4f %.4f %.4f dir %.9f %.9f km ", start.x, start.y, start.z, direction.x, direction.y);
-		text += entry.km.has_value() ? format("%.3f", *entry.km / 1000.0) : std::string{"-"};
-		text += " number " + word(entry.number) + " source " + word(entry.source);
-		if (entry.middle > 0.0)
-			text += format(" middle %.3f", entry.middle);
-		if (entry.lift != 0.0 || entry.lift_end != 0.0)
-		{
-			auto const from{context.to_local(entry.lift_from)};
-			auto const to{context.to_local(entry.lift_to)};
-			text += format(" lift %.4f %.4f %.4f %.4f %.4f %.4f %.4f ramp %.3f", entry.lift, from.x, from.y, from.z, to.x, to.y, to.z, entry.ramp);
-			if (entry.lift_end != entry.lift)
-				text += format(" liftend %.4f", entry.lift_end);
-		}
-		lines.push_back(text);
-	}
-	scene::Layers.mark(Layer, kMark, std::move(lines));
-}
-
-// the switch of a line up to the names of its parts; false when the line isn't one of a switch
-bool readDesign(std::istringstream &Line, record &Entry)
-{
-	std::string keyword;
-	std::string hand;
-	std::size_t count{0};
-	Line >> Entry.kind;
-	if (Entry.kind != "switch" && Entry.kind != "slip" && Entry.kind != "crossing" && Entry.kind != "double" && Entry.kind != "connection")
-		return false;
-	Line >> Entry.name >> Entry.type >> Entry.rail >> Entry.radius >> Entry.ratio >> hand >> Entry.a >> Entry.b >> Entry.main_radius >> keyword >> count;
-	if (Line.fail() || keyword != "parts" || count == 0 || count > 64)
-		return false;
-	Entry.hand = hand.empty() ? '-' : hand.front();
-	Entry.parts.resize(count);
-	for (auto &part : Entry.parts)
-		Line >> part;
-	return true;
-}
-
-// what may follow the source of the record: the middle of a double slip, the outer track lifted
-void readExtras(std::istringstream &Line, scene::layer_context const &Context, record &Entry)
-{
-	std::string keyword;
-	while (Line >> keyword)
-	{
-		if (keyword == "middle")
-			Line >> Entry.middle;
-		else if (keyword == "lift")
-		{
-			glm::dvec3 from{0.0};
-			glm::dvec3 to{0.0};
-			Line >> Entry.lift >> from.x >> from.y >> from.z >> to.x >> to.y >> to.z >> keyword >> Entry.ramp;
-			Entry.lift_end = Entry.lift;
-			Entry.lift_from = Context.to_world(from);
-			Entry.lift_to = Context.to_world(to);
-		}
-		else if (keyword == "liftend")
-			Line >> Entry.lift_end;
-	}
-}
-
-std::optional<double> readKm(std::string const &Km)
-{
-	if (Km == "-")
-		return std::nullopt;
-	char *end{nullptr};
-	if (auto const value{std::strtod(Km.c_str(), &end)}; end != Km.c_str() && *end == '\0' && std::isfinite(value))
-		return value * 1000.0;
-	return std::nullopt;
-}
-
-std::optional<record> readRecord(std::string const &Text, scene::layer_handle const Layer, scene::layer_context const &Context)
-{
-	std::istringstream line{Text};
-	record entry;
-	entry.layer = Layer;
-	if (false == readDesign(line, entry))
-		return std::nullopt;
-	std::string keyword;
-	std::string km;
-	glm::dvec3 start{0.0};
-	glm::dvec3 ahead{0.0};
-	glm::dvec2 direction{0.0, 1.0};
-	line >> keyword;
-	if (keyword == "shape")
-	{
-		line >> entry.shape.x >> entry.shape.y >> entry.shape.z >> entry.shape.w >> keyword;
-		entry.shaped = true;
-	}
-	line >> start.x >> start.y >> start.z >> keyword >> direction.x >> direction.y >> keyword >> km >> keyword >> entry.number >> keyword >> entry.source;
-	if (line.fail())
-		return std::nullopt;
-	readExtras(line, Context, entry);
-	entry.start = Context.to_world(start);
-	ahead = Context.to_world(start + glm::dvec3{direction.x, 0.0, direction.y});
-	entry.direction = plan_of(ahead - entry.start);
-	entry.direction = glm::length(entry.direction) > 1e-12 ? glm::normalize(entry.direction) : glm::dvec2{0.0, 1.0};
-	entry.km = readKm(km);
-	return entry;
+	std::vector<record> records;
+	std::ranges::copy_if(g_store.records, std::back_inserter(records), [Layer](record const &Entry) { return Entry.layer == Layer; });
+	scene::Layers.mark(Layer, kMark, editor_records::switch_lines(records, scene::Layers.layer(Layer).context_insert()));
 }
 
 } // namespace
 
 void reset()
 {
-	g_records.clear();
-	g_base.clear();
-	g_changed = false;
-	g_loaded = false;
+	g_store.records.clear();
+	g_store.base.clear();
+	g_store.changed = false;
+	g_store.loaded = false;
 }
 
 void load()
 {
-	if (g_loaded || scene::Layers.empty())
+	if (g_store.loaded || scene::Layers.empty())
 		return;
-	g_loaded = true;
-	g_records.clear();
+	g_store.loaded = true;
+	g_store.records.clear();
 	for (auto const layer : scene::Layers.marked_layers(kMark))
-	{
-		auto const &context{scene::Layers.layer(layer).context_insert()};
-		for (auto const &text : scene::Layers.marked(layer, kMark))
-			if (auto entry{readRecord(text, layer, context)})
-				g_records.push_back(std::move(*entry));
-	}
-	g_base = g_records;
-	g_changed = false;
-	if (false == g_records.empty())
-		WriteLog(std::format("Editor: {} switch record(s) read from the scenery", g_records.size()), logtype::generic);
+		for (auto &entry : editor_records::read_switches(scene::Layers.marked(layer, kMark), scene::Layers.layer(layer).context_insert(), layer))
+			g_store.records.push_back(std::move(entry));
+	g_store.base = g_store.records;
+	g_store.changed = false;
+	if (false == g_store.records.empty())
+		WriteLog(std::format("Editor: {} switch record(s) read from the scenery", g_store.records.size()), logtype::generic);
 }
 
 std::vector<record> const &records()
 {
 	load();
-	return g_records;
+	return g_store.records;
 }
 
 bool has(std::string const &Name)
@@ -267,7 +145,7 @@ std::optional<record> named(TTrack const &Track)
 	auto const &name{Track.name()};
 	if (name.empty())
 		return std::nullopt;
-	for (auto const &entry : g_records)
+	for (auto const &entry : g_store.records)
 		if (entry.kind != "connection" && std::ranges::find(entry.parts, name) != entry.parts.end())
 			return entry;
 	return std::nullopt;
@@ -280,7 +158,7 @@ std::vector<record> connections(TTrack const &Track)
 	auto const &name{Track.name()};
 	if (name.empty())
 		return result;
-	for (auto const &entry : g_records)
+	for (auto const &entry : g_store.records)
 		if (entry.kind == "connection" && std::ranges::find(entry.parts, name) != entry.parts.end())
 			result.push_back(entry);
 	return result;
@@ -301,7 +179,7 @@ std::vector<std::string> follow()
 	load();
 	std::vector<std::string> moved;
 	std::set<scene::layer_handle> layers;
-	for (auto &entry : g_records)
+	for (auto &entry : g_store.records)
 	{
 		auto const *first{usable(entry.parts.front())};
 		if (first == nullptr || false == entry.shaped || false == in_shape(entry, *first) || in_place(entry, *first))
@@ -314,7 +192,7 @@ std::vector<std::string> follow()
 	}
 	for (auto const layer : layers)
 		mark(layer);
-	g_changed = g_changed || false == moved.empty();
+	g_store.changed = g_store.changed || false == moved.empty();
 	return moved;
 }
 
@@ -335,32 +213,32 @@ void put(record Entry, scene::layer_handle const Layer)
 		Entry.shape = measure(*first);
 		Entry.shaped = true;
 	}
-	if (auto const existing{std::ranges::find_if(g_records, [&](record const &Other) { return Other.name == Entry.name && Other.kind == Entry.kind; })}; existing != g_records.end())
+	if (auto const existing{std::ranges::find_if(g_store.records, [&](record const &Other) { return Other.name == Entry.name && Other.kind == Entry.kind; })}; existing != g_store.records.end())
 	{
 		Entry.layer = existing->layer;
 		if (Entry.number == "-")
 			Entry.number = existing->number;
 		*existing = std::move(Entry);
-		g_changed = true;
+		g_store.changed = true;
 		mark(existing->layer);
 		return;
 	}
 	Entry.layer = Layer;
-	g_records.push_back(std::move(Entry));
-	g_changed = true;
-	mark(g_records.back().layer);
+	g_store.records.push_back(std::move(Entry));
+	g_store.changed = true;
+	mark(g_store.records.back().layer);
 }
 
 void forget(std::string const &Name)
 {
 	load();
 	std::set<scene::layer_handle> layers;
-	for (auto const &entry : g_records)
+	for (auto const &entry : g_store.records)
 		if (entry.name == Name)
 			layers.insert(entry.layer);
-	auto const count{g_records.size()};
-	std::erase_if(g_records, [&](record const &Entry) { return Entry.name == Name; });
-	g_changed = g_changed || g_records.size() != count;
+	auto const count{g_store.records.size()};
+	std::erase_if(g_store.records, [&Name](record const &Entry) { return Entry.name == Name; });
+	g_store.changed = g_store.changed || g_store.records.size() != count;
 	for (auto const layer : layers)
 		mark(layer);
 }
@@ -376,7 +254,7 @@ void rename(std::map<std::string, std::string, std::less<>> const &Parts, std::m
 		return true;
 	};
 	std::set<scene::layer_handle> layers;
-	for (auto &entry : g_records)
+	for (auto &entry : g_store.records)
 	{
 		auto changed{renamed(entry.kind == "slip" || entry.kind == "crossing" ? Bases : Parts, entry.name)};
 		for (auto &part : entry.parts)
@@ -386,18 +264,18 @@ void rename(std::map<std::string, std::string, std::less<>> const &Parts, std::m
 	}
 	for (auto const layer : layers)
 		mark(layer);
-	g_changed = g_changed || false == layers.empty();
+	g_store.changed = g_store.changed || false == layers.empty();
 }
 
-void number(std::string const &Name, std::string const &Number)
+void number(std::string_view const Name, std::string_view const Number)
 {
 	load();
-	for (auto &entry : g_records)
+	for (auto &entry : g_store.records)
 		if (entry.kind != "connection" && entry.name == Name && entry.number != Number)
 		{
 			entry.number = Number;
 			mark(entry.layer);
-			g_changed = true;
+			g_store.changed = true;
 		}
 }
 
@@ -406,11 +284,11 @@ void tidy()
 	load();
 	follow();
 	std::set<scene::layer_handle> layers;
-	for (auto &entry : g_records)
+	for (auto &entry : g_store.records)
 	{
 		if (entry.kind != "switch" || usable(entry.parts.front()) != nullptr)
 			continue;
-		for (auto *track : simulation::Paths.sequence())
+		for (auto const *track : simulation::Paths.sequence())
 		{
 			if (track == nullptr || track->m_editorremoved || track->eType != tt_Switch || track->m_paths.empty() || track->name().empty() || false == in_place(entry, *track))
 				continue;
@@ -421,13 +299,13 @@ void tidy()
 		}
 	}
 	auto const gone = [](record const &Entry) { return std::ranges::any_of(Entry.parts, [](std::string const &Part) { return usable(Part) == nullptr; }); };
-	for (auto const &entry : g_records)
+	for (auto const &entry : g_store.records)
 		if (gone(entry))
 			layers.insert(entry.layer);
-	std::erase_if(g_records, gone);
+	std::erase_if(g_store.records, gone);
 	for (auto const layer : layers)
 		mark(layer);
-	g_changed = g_changed || false == layers.empty();
+	g_store.changed = g_store.changed || false == layers.empty();
 }
 
 std::string label(record const &Record)
@@ -450,27 +328,27 @@ std::string label(record const &Record)
 
 std::optional<std::vector<record>> take_changes()
 {
-	if (false == g_changed)
+	if (false == g_store.changed)
 		return std::nullopt;
-	auto before{std::move(g_base)};
-	g_base = g_records;
-	g_changed = false;
+	auto before{std::move(g_store.base)};
+	g_store.base = g_store.records;
+	g_store.changed = false;
 	return before;
 }
 
 void settle()
 {
-	g_base = g_records;
-	g_changed = false;
+	g_store.base = g_store.records;
+	g_store.changed = false;
 }
 
 void restore(std::vector<record> Records)
 {
 	std::set<scene::layer_handle> layers;
-	for (auto const *list : {&g_records, &Records})
+	for (auto const *list : {&g_store.records, &Records})
 		for (auto const &entry : *list)
 			layers.insert(entry.layer);
-	g_records = std::move(Records);
+	g_store.records = std::move(Records);
 	for (auto const layer : layers)
 		mark(layer);
 	settle();
@@ -501,8 +379,12 @@ void classify(record &Entry, TTrack const &Switch)
 	auto const &diverging{Switch.m_paths[1]};
 	Entry.hand = geometry::cross(Entry.direction, geometry::plan_of(diverging.points[segment_data::point::end] - Entry.start)) > 0.0 ? 'R' : 'L';
 	Entry.main_radius = main_radius_of(Switch);
-	if (Entry.type == "Rz" || Entry.type == "Rlj" || Entry.type == "Rld")
-		Entry.type = Entry.main_radius == 0.0 ? "Rz" : (Entry.main_radius > 0.0) == (Entry.hand == 'R') ? "Rlj" : "Rld";
+	if (Entry.type != "Rz" && Entry.type != "Rlj" && Entry.type != "Rld")
+		return;
+	if (Entry.main_radius == 0.0)
+		Entry.type = "Rz";
+	else
+		Entry.type = (Entry.main_radius > 0.0) == (Entry.hand == 'R') ? "Rlj" : "Rld";
 }
 
 } // namespace switch_store

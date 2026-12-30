@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include <map>
 #include <memory>
 #include <mutex>
+#include <limits>
 #include <optional>
 #include <set>
 #include <string>
@@ -63,7 +64,12 @@ public:
 	// no file of a map is held, nor the scenario
 	bool Empty() const { return m_layers.empty() && m_scenario.empty(); }
 
-	bool Holds(std::string const &name) const override { return m_layers.contains(name) || (false == m_scenario.empty() && name == m_scenario); }
+	bool Holds(std::string const &name) const override;
+	bool Fixed(std::string const &name) const override { return m_layers.contains(name) || (false == m_scenario.empty() && name == m_scenario); }
+	std::string Beside(std::string const &name) const override;
+	void AddFile(std::string const &name) override { m_added.insert(name); }
+	std::string WriteBeside(std::string const &name, std::string_view text) override;
+	std::vector<std::pair<std::string, std::optional<std::string>>> Replaced() const override;
 	std::shared_ptr<std::string const> Text(std::string const &name) const override;
 	// saved only where the package holds the file once, as the editor saves a file included at one place only. a package is written
 	// through world_source::write() of the regions changed, its package file kept until the new one is renamed over it; a write that
@@ -73,6 +79,13 @@ public:
 	// save of it in a session copies its stored scenario beside it (<stored scenario>.bak) first
 	std::string Write(std::vector<std::pair<std::string, std::string>> const &texts, std::vector<std::string> &written) override;
 	std::string TakeBack() override;
+	// the model of the tracks of the scenario: of the first of its packages that holds one, of its stored scenario, or of a layer kept as
+	// a stored file
+	std::string Model() const override;
+	// into the package of the file, its stored file, or the stored scenario where the file is the scenario; the place of the model there is already
+	// otherwise, or the first there is
+	void SetModel(std::string model, std::string_view file) override;
+	bool ModelWaits() const override { return m_modelWaiting.has_value(); }
 	std::string CheckScenario(std::string_view text) const override;
 
 	// a file the load read from its stored file or, a template, from its definition (cParser::ReadStoredFiles()), as the parser names
@@ -89,12 +102,38 @@ private:
 		std::string folder;
 		world_source::package package;
 	};
-	// a package before a write into it: the package, and the bytes of the files the write replaces (none: not there)
+	// a package before a write into it: the package, and the bytes of the files the write replaces (none: not there). whole: the folder
+	// of a package written whole into the newest version, whose every file the snapshot holds, a file it doesn't hold being one the
+	// write made
 	struct Snapshot {
 		std::size_t place{0};
 		world_source::package package;
 		std::vector<std::pair<std::filesystem::path, std::optional<std::string>>> files;
+		std::filesystem::path whole{};
 	};
+	// what Write() is to store: the packages by their place in m_packages, with the regions changed, the texts taken by the names of
+	// their files, and the text of the scenario held (none: it isn't among them)
+	struct Edits {
+		std::map<std::size_t, std::pair<world_source::package, std::set<std::pair<bool, std::uint64_t>>>> packages;
+		std::vector<std::pair<std::string, std::string const *>> saved;
+		std::string const *scenario{nullptr};
+		// the layers kept as stored files, those not there yet included
+		std::map<std::string, std::string const *, std::less<>> files;
+	};
+	// takes the texts of the files into the packages which hold them. returns the empty string on success, the reason of the failure
+	// otherwise
+	std::string takeTexts(std::vector<std::pair<std::string, std::string>> const &texts, Edits &edits) const;
+	// where the model goes: a package by its place in m_packages, or a file kept as a stored one by its name, the scenario held included
+	struct ModelPlace {
+		std::size_t package{std::numeric_limits<std::size_t>::max()};
+		std::string file{};
+	};
+	std::optional<ModelPlace> modelPlace() const;
+	// the file is a layer kept as a stored file, taken for one where it is one (not a template nor a terrain file, which are read alone)
+	bool keepsFile(std::string const &name) const;
+	// writes the stored file of a layer, its snapshot into snapshots first. returns the empty string on success, the reason of the
+	// failure otherwise
+	std::string writeFile(std::string const &name, std::string const &text, std::optional<std::string_view> model, std::vector<Snapshot> &snapshots);
 	// the place in m_packages of the package which holds the file, by its name relative to the folder of the sceneries; none
 	std::size_t holder(std::string_view name) const;
 	// writes the package at the place with its runs changed (the regions: changed), its snapshot into snapshots first. returns the empty
@@ -105,12 +144,14 @@ private:
 	std::string scenarioOnDisk() const;
 	// the stored files an index lists (earlier; none when they aren't all known), with those read in this session (NoteStored())
 	std::optional<std::vector<std::string>> storedFiles(std::optional<std::vector<std::string>> const &earlier) const;
-	// stores the scenario held (OpenScenario()) with the text, and makes its index anew, their snapshot into snapshots first. returns the
-	// empty string on success, the reason of the failure otherwise
-	std::string writeScenario(std::string const &text, std::vector<Snapshot> &snapshots);
+	// stores the scenario held (OpenScenario()) with the text, and makes its index anew, their snapshot into snapshots first; storedAs: the
+	// text the stored scenario reads as now. returns the empty string on success, the reason of the failure otherwise
+	std::string writeScenario(std::string const &text, std::optional<std::string_view> model, std::vector<Snapshot> &snapshots, std::string &storedAs);
 	// the files and the packages of the snapshots back as they were, the last first. returns the empty string on success, the files
 	// which couldn't be put back otherwise
 	std::string restore(std::vector<Snapshot> &snapshots);
+	// the same after a failure of a write: the failure, with the files which couldn't be put back
+	std::string undone(std::string const &failure, std::vector<Snapshot> &snapshots);
 
 	std::string m_sceneryFolder;
 	// the scenario held through its stored scenario (OpenScenario()), relative to the folder of the sceneries; empty if none
@@ -126,11 +167,29 @@ private:
 	// the texts before the last write, and what it replaced, for TakeBack()
 	std::map<std::string, std::shared_ptr<std::string const>, std::less<>> m_textsBefore;
 	std::vector<Snapshot> m_lastWrite;
+	// the text the stored scenario reads as after the last save of the editor, which a record writes in its own form (time 8:05 for
+	// 08:05): what scenarioOnDisk() compares the disk with. none before a save, when that is the text it was read as. and before the last
+	// write, for TakeBack()
+	std::optional<std::string> m_storedAs;
+	std::optional<std::string> m_storedAsBefore;
+	// the model of the stored scenario, before the last write too (TakeBack()); those of the packages are theirs
+	std::string m_scenarioModel;
+	std::string m_scenarioModelBefore;
+	// the model for the next write, and a file its tracks are in (SetModel())
+	std::optional<std::string> m_modelWaiting;
+	std::string m_modelFile;
 	// the packages whose package file was copied in this session, and whether the stored scenario was
 	std::set<std::size_t> m_backedUp;
 	bool m_scenarioBackedUp{false};
 	mutable std::mutex m_storedLock;
-	std::set<std::string, std::less<>> m_stored;
+	mutable std::set<std::string, std::less<>> m_stored;
+	// the layers made in the editor, not written yet when they were given (AddFile())
+	std::set<std::string, std::less<>> m_added;
+	// the layers kept as stored files (source/files/) and the model of the tracks each holds; those before the last write, with the
+	// stored files known then
+	mutable std::map<std::string, std::string, std::less<>> m_files;
+	std::map<std::string, std::string, std::less<>> m_filesBefore;
+	std::set<std::string, std::less<>> m_storedBefore;
 };
 
 // the stored files no scenario reads any more (docs/world-format-eu07.md, section 13, "The stored files"): those of the folder

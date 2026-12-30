@@ -16,14 +16,14 @@ class controller_fixture {
   public:
 	explicit controller_fixture(std::string const &Name) : m_folder{"plc_" + Name} {}
 
-	bool load(std::string_view const Program) { return controller.load(m_folder.write("program.plc", Program)); }
+	bool load(std::string_view const Program) { return m_controller.load(m_folder.write("program.plc", Program)); }
 	// the element of that name, made as a variable if neither the program nor the test used the name yet
-	int &in(std::string const &Name) { return controller.input(controller.find_or_insert(Name)); }
-	int out(std::string const &Name) { return controller.output(controller.find_or_insert(Name)); }
+	int &in(std::string const &Name) { return m_controller.input(m_controller.find_or_insert(Name)); }
+	int out(std::string const &Name) { return m_controller.output(m_controller.find_or_insert(Name)); }
 	// runs the program, a tenth of a second for every cycle: one step of the timers
 	void cycles(int const Count = 1) {
 		for (auto cycle{0}; cycle < Count; ++cycle) {
-			controller.update(0.1);
+			m_controller.update(0.1);
 		}
 	}
 	// a cycle with the element on, then one with it off
@@ -34,10 +34,10 @@ class controller_fixture {
 		cycles();
 	}
 	std::string missing_file() const { return m_folder.path("nothing.plc"); }
-
-	plc::basic_controller controller;
+	plc::basic_controller &controller() { return m_controller; }
 
   private:
+	plc::basic_controller m_controller;
 	test::scratch_folder m_folder;
 };
 
@@ -49,10 +49,10 @@ TEST_CASE("plc: a program is read from a file, an operation a line, and run with
 	controller_fixture plc{"load"};
 	REQUIRE(plc.load("ld start\nout lamp\n"));
 	plc.in("start") = 1;
-	CHECK(plc.controller.update(0.1) == 0);
+	CHECK(plc.controller().update(0.1) == 0);
 	CHECK(plc.out("lamp") == 1);
 	plc.in("start") = 0;
-	CHECK(plc.controller.update(0.1) == 0);
+	CHECK(plc.controller().update(0.1) == 0);
 	CHECK(plc.out("lamp") == 0);
 }
 
@@ -72,12 +72,12 @@ TEST_CASE("plc: the commands are read in any case, with tabs, comments and empty
 	plc.cycles();
 	CHECK(plc.out("lamp") == 1);
 	// and looked up as they are given: this one is another element
-	CHECK(plc.controller.find_or_insert("Start") != plc.controller.find_or_insert("start"));
+	CHECK(plc.controller().find_or_insert("Start") != plc.controller().find_or_insert("start"));
 }
 
 TEST_CASE("plc: a file which isn't there, or has no line to read, isn't loaded") {
 	controller_fixture plc{"missing"};
-	CHECK_FALSE(plc.controller.load(plc.missing_file()));
+	CHECK_FALSE(plc.controller().load(plc.missing_file()));
 	CHECK_FALSE(plc.load(""));
 	// a comment alone is no line
 	CHECK_FALSE(plc.load("// nothing but a comment\n"));
@@ -92,7 +92,7 @@ TEST_CASE("plc: a failed load leaves the controller without a program") {
 	plc.in("start") = 1;
 	plc.cycles();
 	REQUIRE(plc.out("lamp") == 1);
-	CHECK_FALSE(plc.controller.load(plc.missing_file()));
+	CHECK_FALSE(plc.controller().load(plc.missing_file()));
 	// nothing drives the lamp any more
 	plc.in("start") = 0;
 	plc.cycles();
@@ -115,12 +115,12 @@ TEST_CASE("plc: another program loaded keeps the elements of the one before, and
 	plc.in("a") = 1;
 	plc.cycles();
 	REQUIRE(plc.out("b") == 1);
-	CHECK(plc.controller.find_or_insert("a") == 1);
-	CHECK(plc.controller.find_or_insert("b") == 2);
+	CHECK(plc.controller().find_or_insert("a") == 1);
+	CHECK(plc.controller().find_or_insert("b") == 2);
 
 	REQUIRE(plc.load("ld b\nout d\n"));
-	CHECK(plc.controller.find_or_insert("b") == 2);
-	CHECK(plc.controller.find_or_insert("d") == 3);
+	CHECK(plc.controller().find_or_insert("b") == 2);
+	CHECK(plc.controller().find_or_insert("d") == 3);
 	plc.cycles();
 	CHECK(plc.out("d") == 1);
 	// nothing drives b any more, it stays as the first program left it
@@ -368,20 +368,20 @@ TEST_CASE("plc: the timers go on in steps of a tenth of a second, however long t
 		controller_fixture plc{"timer_short"};
 		REQUIRE(plc.load("ld start\nout t1 k100\nld t1\nout lamp\n"));
 		plc.in("start") = 1;
-		plc.controller.update(0.04);
+		plc.controller().update(0.04);
 		CHECK(plc.out("lamp") == 0);
-		plc.controller.update(0.04);
+		plc.controller().update(0.04);
 		CHECK(plc.out("lamp") == 0);
-		plc.controller.update(0.04);
+		plc.controller().update(0.04);
 		CHECK(plc.out("lamp") == 1);
 	}
 	SUBCASE("a long update is many steps") {
 		controller_fixture plc{"timer_long"};
 		REQUIRE(plc.load("ld start\nout t1 k900\nld t1\nout lamp\n"));
 		plc.in("start") = 1;
-		plc.controller.update(0.1);
+		plc.controller().update(0.1);
 		CHECK(plc.out("lamp") == 0);
-		plc.controller.update(1.0);
+		plc.controller().update(1.0);
 		CHECK(plc.out("lamp") == 1);
 	}
 }

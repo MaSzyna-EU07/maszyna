@@ -1,0 +1,27 @@
+{
+  "description": "The same with the first bus standing in the bay and the second one waiting on the lane when the snapshot is taken.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_bus_bay_short.scn",
+  "vars": {
+    "trainsets": [
+      "trainset none autotest_road1:f1 170 40",
+      "node -1 0 {{vehicle}} dynamic road\\berliet pr110_mpk_bezowy pr110 0 headdriver 0 0 enddynamic",
+      "endtrainset",
+      "trainset none autotest_road1:f1 140 40",
+      "node -1 0 second_{{vehicle}} dynamic road\\berliet pr110_mpk_bezowy pr110 0 headdriver 0 0 enddynamic",
+      "endtrainset"
+    ]
+  },
+  "timeout": 600,
+  "snapshot": {
+    "at": 40,
+    "until": 70
+  },
+  "checks": [
+    {
+      "type": "log_lacks",
+      "pattern": "isn't in the scenery"
+    }
+  ]
+}

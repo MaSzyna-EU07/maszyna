@@ -29,7 +29,12 @@ http://mozilla.org/MPL/2.0/.
 
 #include "world/powerline_catalog.h"
 
+#include <array>
+#include <optional>
+#include <span>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -57,8 +62,22 @@ struct LineDefinition
 // false and Error set when the entry is broken: the rest of it is skipped up to endpowerline
 bool ReadLine(cParser &Input, glm::dvec3 const &Offset, LineDefinition &Line, std::string &Error);
 
+// the rules of ReadLine(), which the loader of the records shares (world/worldloadtracks.h): the keys of a conductor after its code,
+// the conductor of its values by their keys in their order (the error, or empty), the colour of its three numbers, and what is wrong
+// with a line read whole (the error, or empty)
+inline constexpr std::array<std::string_view, 9> ConductorKeys{"diameter", "mass", "cores", "section", "modulus", "expansion", "stress", "temperature", "load"};
+std::string SetConductor(Conductor &Wire, std::span<std::pair<std::string, double> const> Values);
+void SetColour(LineDefinition &Line, glm::dvec3 const &Colour);
+std::string LineProblem(LineDefinition const &Line);
+
 // the content of an entry: the keyword, the conductor, the colour, the points (less Offset) and endpowerline
 std::string LineText(LineDefinition const &Line, glm::dvec3 const &Offset);
+
+// the line goes on to Next, its new end. Tied: the conductor is tied off at the end it had, where a new tension section starts;
+// otherwise it only hangs there and its section goes on
+void RunOn(LineDefinition &Line, LinePoint Next, bool Tied);
+// the level lengths (m) of the spans of the last tension section of the line
+std::vector<double> LastSection(LineDefinition const &Line);
 
 struct TubeVertex
 {
@@ -76,10 +95,19 @@ std::vector<double> SpanStresses(LineDefinition const &Line, double Temperature)
 // can't be solved
 std::vector<TubeVertex> SpanTube(Conductor const &Wire, glm::dvec3 const &Start, glm::dvec3 const &End, double Stress, int Sides, int Samples);
 
+// a span longer than 100 m (one of a high voltage line) is drawn with as many times more points as it's longer than that, up to
+// 1000 m (a line may be written with its poles kilometres apart). Plain: the points of a span up to 100 m
+int SpanSamples(double Length, int Plain);
+// m, and from as much farther from its middle, where the distance to it is counted from, as its ends are than those of 100 m
+double SpanReach(double Length);
+
+// where the segments A-B and C-D cross in plan (x and z), their ends included: how far along each, 0 to 1; running alongside isn't
+// crossing
+std::optional<glm::dvec2> CrossingInPlan(glm::dvec3 const &A, glm::dvec3 const &B, glm::dvec3 const &C, glm::dvec3 const &D);
 // whether the segments A-B and C-D cross in plan (x and z), their ends included; running alongside isn't crossing
 bool CrossInPlan(glm::dvec3 const &A, glm::dvec3 const &B, glm::dvec3 const &C, glm::dvec3 const &D);
 
-// a line of the low voltage (nN): of an insulated bundle (AsXSn); the bare conductors (AFL) are of the 15 kV lines
+// a line of the low voltage (nN): of an insulated bundle (AsXSn); the bare conductors (AFL) are of the lines of 15 kV and over
 bool IsLowVoltage(LineDefinition const &Line);
 
 // whether a span of the line crosses the segment From-To in plan

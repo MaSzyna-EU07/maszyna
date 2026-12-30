@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/vehicle.h"
 #include "vehicle/lightsprogrammer.h"
 #include "simulation/simulation.h"
+#include "scene/scene.h"
 #include "simulation/blackboxrecorder.h"
 #include "rendering/lightarray.h"
 #include "vehicle/Camera.h"
@@ -38,7 +39,7 @@ http://mozilla.org/MPL/2.0/.
 #include <unordered_set>
 #include <utility>
 #include <vector>
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/Timer.h"
 #include "utilities/workerpool.h"
 #include "utilities/Logs.h"
@@ -76,7 +77,8 @@ void add_triangle( glm::dvec3 const &A, glm::dvec3 const &B, glm::dvec3 const &C
      || std::max( { A.z, B.z, C.z } ) < Min.y || std::min( { A.z, B.z, C.z } ) > Max.y ) {
         return;
     }
-    Out.push_back( { A, B, C } );
+    derail_motion::mesh_ground::triangle const corners { A, B, C };
+    Out.push_back( corners );
 }
 
 // the triangles of a piece of the scenery's geometry within the rectangle (x, z), as the editor gathers the ground. the

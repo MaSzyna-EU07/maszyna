@@ -108,8 +108,10 @@ struct Transformations {
 
 	static Transformations Of(context const &Context) {
 		Transformations result;
-		if (Context.has_offset)
-			result.offsets.emplace_back(std::array<double, 3>{Context.offset_x, Context.offset_y, Context.offset_z});
+		if (Context.has_offset) {
+			std::array<double, 3> const offset{Context.offset_x, Context.offset_y, Context.offset_z};
+			result.offsets.push_back(offset);
+		}
 		result.offsetsBelow = Context.has_offset;
 		if (Context.has_scale)
 			result.scales.push_back({Context.scale_x, Context.scale_y, Context.scale_z});
@@ -177,7 +179,8 @@ private:
 
 	void origin(std::array<double, 3> const &Offset) {
 		auto const top{offsets.empty() ? std::array<double, 3>{0.0, 0.0, 0.0} : offsets.back()};
-		offsets.emplace_back(std::array<double, 3>{Offset[0] + top[0], Offset[1] + top[1], Offset[2] + top[2]});
+		std::array<double, 3> const moved{Offset[0] + top[0], Offset[1] + top[1], Offset[2] + top[2]};
+		offsets.push_back(moved);
 	}
 
 	void scale(std::array<float, 3> Factor) {
@@ -616,7 +619,7 @@ std::string CachePatch::write(std::vector<world_logic_cache::segment> const &Seg
 		stamps[indices[index]] = stamp;
 	}
 	outcome.source = world_logic_cache::source_hash(blocks.files, stamps, settings);
-	return world_logic_cache::write_split(request.cacheFile, segmentFolder, Segments, blocks.files, stamps, request.engine, settings, table);
+	return world_logic_cache::write_split(request.cacheFile, segmentFolder, Segments, world_logic_cache::stamped_files{blocks.files, stamps}, request.engine, settings, table);
 }
 
 } // namespace

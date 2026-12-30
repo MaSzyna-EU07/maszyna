@@ -1950,7 +1950,7 @@ void TLSt::UpdateStatusLSt(double const BCP, double const VVP, double const CVP)
 {
 	// sprawdzanie stanu
 	// NOTE: partial copypaste from checkstate() of base class
-	// TODO: clean inheritance for checkstate() and checkreleaser() and reuse these instead of manual copypaste
+	// GE#697: clean inheritance for checkstate() and checkreleaser() and reuse these instead of manual copypaste
 	if ((BrakeStatus & b_hld) == b_hld && BCP > 0.25)
 	{
 		if (VVP + 0.003 + BCP / BVM < CVP)
@@ -3169,6 +3169,15 @@ std::vector<double *> TMHZ_K5P::pressures()
 	return {&CP, &TP, &RedAdj, &UnbrakeOverPressure};
 }
 
+std::vector<double *> TMHZ_K5P::ReleaseState()
+{
+	if (ReleaseOvercharge > 0.0)
+	{
+		return {&ReleaseCharge, &ReleaseOverchargeDue};
+	}
+	return {};
+}
+
 std::vector<double *> TMHZ_6P::pressures()
 {
 	return {&CP, &TP, &RedAdj, &UnbrakeOverPressure};
@@ -3873,7 +3882,12 @@ double TMHZ_K5P::GetPF(double i_bcp, double PP, double HP, double dt, double ep)
 	LimCP = std::min(LimCP, HP); // pozycja + czasowy lub zasilanie
 	ActFlowSpeed = 4;
 
-	CP = CP + 9 * std::min(abs(LimCP - CP), 0.05) * PR(CP, LimCP) * dt; // zbiornik sterujacy
+	auto const releasing{i_bcp <= 0.5};
+	if (ReleaseFillRate > 0.0 && releasing && CP < LimCP)
+		CP = std::min(LimCP, CP + ReleaseFillRate * std::min(1.0, (LimCP - CP) / 0.05) * dt); // evenly, slower over the last 0.05 bar
+	else
+		CP = CP + 9 * std::min(abs(LimCP - CP), 0.05) * PR(CP, LimCP) * dt; // zbiornik sterujacy
+	ChargeAfterBraking(releasing, dt);
 
 	double uop = UnbrakeOverPressure; // unbrake over pressure in actual state
 	ManualOvrldActive = UniversalFlag & TUniversalBrake::ub_HighPressure; // button is pressed
@@ -3895,6 +3909,10 @@ double TMHZ_K5P::GetPF(double i_bcp, double PP, double HP, double dt, double ep)
 		}
 	}
 
+	// the overcharge of the release comes within that of the button or the wave, not over it
+	if (ReleaseCharge > 0.0)
+		dpPipe = std::max(dpPipe, std::min(HP, CP + RedAdj + ReleaseCharge));
+
 	if (dpPipe > PP)
 		dpMainValve = -PFVa(HP, PP, ActFlowSpeed / LBDelay, dpPipe, 0.4);
 	else
@@ -3902,7 +3920,7 @@ double TMHZ_K5P::GetPF(double i_bcp, double PP, double HP, double dt, double ep)
 
 	if (((EQ(i_bcp, -1) && AutoOvrld) || (i_bcp < 0.5 && UniversalFlag & TUniversalBrake::ub_Overload)) && TP < OverloadMaxPressure)
 	{
-		TP = TP + 0.03 * dt;
+		TP = TP + ChargeRate * dt;
 	}
 
 	if (EQ(i_bcp, 3))
@@ -3967,7 +3985,7 @@ double TMHZ_K5P::GetCP()
 /// <summary>Returns the regulator target (5 + TP + RedAdj).</summary>
 double TMHZ_K5P::GetRP()
 {
-	return 5.0 + TP + RedAdj;
+	return 5.0 + (ReleaseCharge > 0.0 ? std::max(TP, ReleaseCharge) : TP) + RedAdj;
 }
 
 /// <summary>
@@ -3990,6 +4008,44 @@ void TMHZ_K5P::SetParams(bool AO, bool MO, double OverP, double FSF, double OMP,
 	OverloadMaxPressure = OMP;
 	OverloadPressureDecrease = OPD;
 	FillingStrokeFactor = 1 + FSF;
+}
+
+/// <summary>Sets the overcharge let in after a braking and the rate of the release.</summary>
+/// <param name="Overcharge">The overcharge [bar], 0 for none.</param>
+/// <param name="FillRate">How fast the pressure set rises [bar/s], 0 for by the difference of the pressures.</param>
+/// <returns>True, this handle has them.</returns>
+bool TMHZ_K5P::SetRelease(double Overcharge, double FillRate)
+{
+	ReleaseOvercharge = Overcharge;
+	ReleaseFillRate = FillRate;
+	return true;
+}
+
+/// <summary>
+/// Lets the overcharge of a release in once the control pressure is back at the working one, as fast as the button
+/// does; it goes down from there as any other. A braking lets it out, so that it ends at the pressure it would without it.
+/// </summary>
+/// <param name="Releasing">True in the positions of the release.</param>
+/// <param name="dt">Time step [s].</param>
+void TMHZ_K5P::ChargeAfterBraking(bool Releasing, double dt)
+{
+	if (ReleaseOvercharge <= 0.0)
+		return;
+	if (CP < 4.9)
+	{
+		ReleaseOverchargeDue = 1.0;
+		ReleaseCharge = std::max(0.0, ReleaseCharge - ChargeRate * dt);
+	}
+	else if (Releasing && ReleaseOverchargeDue > 0.5)
+	{
+		ReleaseCharge = std::min(ReleaseCharge + ChargeRate * dt, ReleaseOvercharge);
+		if (ReleaseCharge >= ReleaseOvercharge)
+			ReleaseOverchargeDue = 0.0;
+	}
+	else
+	{
+		ReleaseCharge = std::max(0.0, ReleaseCharge - OverloadPressureDecrease * dt);
+	}
 }
 
 /// <summary>Returns true if pos is within ±0.5 of i_pos (detent test).</summary>

@@ -15,8 +15,11 @@ namespace {
 // text of many lines, of the size given, which packs as the text of a scenery does: neither all the same nor random
 std::string sceneryText(std::size_t const size) {
 	std::string text;
-	for (std::size_t line = 0; text.size() < size; ++line)
+	std::size_t line{0};
+	while (text.size() < size) {
 		text += std::format("node 900 0 Wire_{} model {} {} {} none 3 endmodel // {}\n", line, line % 997, (line * 7) % 13, line * 3, line % 5 == 0 ? "a comment" : "");
+		++line;
+	}
 	text.resize(size);
 	return text;
 }
@@ -95,6 +98,35 @@ TEST_CASE("the same fields pack to the same bytes, however they are split and ho
 	std::string fields;
 	REQUIRE(world_source_binary::Unpack(whole, world_source_binary::region_type, fields).empty());
 	CHECK(fields == text);
+}
+
+TEST_CASE("the model of the tracks goes after the fields of a package file or a stored scenario, which read as without it") {
+	using namespace world_source_binary;
+	std::string const text{sceneryText(5000)};
+	std::string const model{"the \0 model", 11};
+	std::string fields;
+	std::string found{"left from before"};
+	std::uint32_t inner{0};
+	for (auto const type : {package_type, scenario_type}) {
+		auto const bytes{PackWithModel(type, {text}, record_version, model)};
+		CHECK(HeaderVersion(bytes, type) == model_version);
+		REQUIRE(Unpack(bytes, type, fields, &inner, &found).empty());
+		CHECK(fields == text);
+		CHECK(inner == record_version);
+		CHECK(found == model);
+		REQUIRE(Unpack(bytes, type, fields).empty());
+		CHECK(fields == text);
+		// none: the bytes as they were before there was a model
+		auto const plain{PackWithModel(type, {text}, record_version, {})};
+		CHECK(plain == Pack(type, {text}, record_version));
+		REQUIRE(Unpack(plain, type, fields, &inner, &found).empty());
+		CHECK(found.empty());
+	}
+	// in no other kind of a file, with no newer fields inside, and none longer than the file
+	CHECK_FALSE(Unpack(PackWithModel(region_type, {text}, record_version, model), region_type, fields).empty());
+	CHECK_FALSE(Unpack(PackWithModel(package_type, {text}, version + 1, model), package_type, fields).empty());
+	CHECK_FALSE(Unpack(Pack(package_type, {"short"}, model_version), package_type, fields).empty());
+	CHECK_FALSE(Unpack(Pack(package_type, {std::string(12, '\xff')}, model_version), package_type, fields).empty());
 }
 
 TEST_CASE("a file of the binary form of another kind, of a newer version or broken isn't read") {

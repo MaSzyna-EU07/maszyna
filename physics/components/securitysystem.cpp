@@ -12,10 +12,10 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "physics/vehicle.h"
 #include "physics/oerlikonest.h"
-#include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
 #include "utilities/parser.h"
+#include "utilities/utilities.h"
 #include "simulation/simulation.h"
 #include "vehicle/fieldshunting.h"
 #include <algorithm>
@@ -156,16 +156,43 @@ void TSecuritySystem::update(double dt, double vel, bool pwr, int cab)
 	}
 	else
 	{
-		if (vigilance_enabled && velocity > AwareMinSpeed)
-			vigilance_timer += dt;
+		count_vigilance(dt);
 		reset_standing(dt);
 
-		if (pressed && (!is_sifa || velocity > AwareMinSpeed))
+		// a passive device is meant to be held: no alarm of it held too long
+		if (pressed && false == is_passive && (!is_sifa || velocity > AwareMinSpeed))
 			press_timer += dt;
 	}
 
 	if (vigilance_timer > AwareDelay || press_timer > MaxHoldTime || cabsignal_active)
 		alert_timer += dt;
+}
+
+void TSecuritySystem::count_vigilance(double const dt)
+{
+	if (false == is_passive)
+	{
+		if (vigilance_enabled && velocity > AwareMinSpeed)
+			vigilance_timer += dt;
+		return;
+	}
+	// a passive device counts let go, whatever the speed. with the direction controller in neutral its valve and its relay
+	// are fed past the button (the contacts K11-K12 of the SM42), so it resets, an alarm on included
+	if (neutral)
+	{
+		vigilance_timer = 0.0;
+		if (false == cabsignal_active)
+			alert_timer = 0.0;
+		return;
+	}
+	if (pressed)
+	{
+		// an alarm already on stays until it's acknowledged, pressing again
+		if (vigilance_timer <= AwareDelay)
+			vigilance_timer = 0.0;
+		return;
+	}
+	vigilance_timer += dt;
 }
 
 // standing or slow in neutral, the device resets itself every StandAwareDelay, before its alarm: no alarm comes
@@ -277,6 +304,11 @@ void TSecuritySystem::load(std::string const &line, double vmax)
 	std::string awaresystem = extract_value("AwareSystem", line);
 	if (awaresystem.find("Active") != std::string::npos)
 		vigilance_enabled = true;
+	if (awaresystem.find("Passive") != std::string::npos)
+	{
+		vigilance_enabled = true;
+		is_passive = true;
+	}
 	if (awaresystem.find("CabSignal") != std::string::npos)
 		cabsignal_enabled = true;
 	if (awaresystem.find("Sifa") != std::string::npos)
@@ -285,7 +317,7 @@ void TSecuritySystem::load(std::string const &line, double vmax)
 		separate_acknowledge = true;
 
 	extract_value(AwareDelay, "AwareDelay", line, "");
-	AwareMinSpeed = 0.1 * vmax; // domyślnie 10% Vmax
+	AwareMinSpeed = 0.1 * vmax; // 10% of Vmax by default
 	extract_value(AwareMinSpeed, "AwareMinSpeed", line, "");
 	extract_value(SoundSignalDelay, "SoundSignalDelay", line, "");
 	extract_value(EmergencyBrakeDelay, "EmergencyBrakeDelay", line, "");
@@ -305,20 +337,22 @@ void TSecuritySystem::load(std::string const &line, double vmax)
 
 // *****************************************************************************
 // Q: 20160710
-// zbicie czuwaka / SHP
+// reset of the vigilance system / SHP
 // *****************************************************************************
-// hunter-091012: rozbicie alarmow, dodanie testu czuwaka
-void physics::Vehicle::SecuritySystemReset(void) // zbijanie czuwaka/SHP
+// hunter-091012: alarms split, test of the vigilance system added
+void physics::Vehicle::SecuritySystemReset(void) // reset of the vigilance system/SHP
 {
 	// reset all, used by AI
 	SecuritySystem.acknowledge_press();
-	SecuritySystem.acknowledge_release();
+	// a passive device is held pressed: let go, it would brake
+	if (false == SecuritySystem.is_passive_device())
+		SecuritySystem.acknowledge_release();
 	SecuritySystem.cabsignal_reset();
 }
 
 // *************************************************************************************************
 // Q: 20160711
-// sprawdzanie stanu CA/SHP
+// check of the state of the vigilance system/SHP
 // *************************************************************************************************
 void physics::Vehicle::SecuritySystemCheck(double dt)
 {
@@ -338,7 +372,7 @@ void physics::Vehicle::SecuritySystemCheck(double dt)
 	followAtpOrders();
 
 	if (!lowVoltage.IsBatteryOn() || !radio || !radioFuse)
-	{ // wyłączenie baterii deaktywuje sprzęt
+	{ // turning the battery off deactivates the device
 		RadiostopSwitch(false);
 	}
 }
@@ -382,7 +416,7 @@ bool physics::Vehicle::AtpRead(AtpTelegram const &Telegram)
 
 // *************************************************************************************************
 // Q: 20160711
-// włączenie / wyłączenie hamowania awaryjnego
+// turns the emergency braking on / off
 // *************************************************************************************************
 bool physics::Vehicle::RadiostopSwitch(bool Switch)
 {
@@ -399,7 +433,7 @@ bool physics::Vehicle::RadiostopSwitch(bool Switch)
 		{
 			if (Switch == false && std::abs(travelSpeed) < 0.1)
 			{
-				// odblokowanie hamulca bezpieczenistwa tylko po zatrzymaniu
+				// the safety brake is released only after a stop
 				radioStopFlag = Switch;
 				EBS = true;
 			}
@@ -411,7 +445,7 @@ bool physics::Vehicle::RadiostopSwitch(bool Switch)
 	}
 	else
 	{
-		// nie ma hamulca bezpieczenstwa gdy nie ma hamulca zesp.
+		// no safety brake without the train brake
 		EBS = false;
 	}
 

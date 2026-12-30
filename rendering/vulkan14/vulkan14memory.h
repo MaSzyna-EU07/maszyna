@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include "rendering/vulkan14/vulkan14common.h"
+#include "rendering/common/memorypressure.h"
 #include "rendering/common/stringmap.h"
 
 #include <atomic>
@@ -95,6 +96,9 @@ class allocator
 	void budget(VkDeviceSize &Usage, VkDeviceSize &Budget) const;
 	// the same with what the allocator holds of the memory
 	MemoryHeaps Heaps() const;
+	// the largest heap which is local to the device, with the budget as it is now. the free space in the blocks of the allocator doesn't
+	// count as used: what is made next goes there. (without resizable bar the summed ones above hold the window of the host too)
+	gfx::DeviceMemory LargestHeap() const;
 	// the device local memory held by the buffers and the images by their uses, the largest first
 	std::vector<MemoryUse> Uses() const;
 	// counts an allocation of Bytes in memory of the type Memorytype to the use Group, where that memory is device local. any thread
@@ -112,6 +116,8 @@ class allocator
 	std::uint32_t m_heapcount{0};
 	std::vector<bool> m_deviceheaps;
 	std::vector<bool> deviceTypes; // the memory types which are device local
+	std::uint32_t largestHeap{0}; // of the device local ones
+	mutable std::atomic<std::uint32_t> budgetQueries{0};
 	// the tallies of the uses, in a deque where they stay in place as it grows (the buffers and the images point at them). counting
 	// doesn't change what the allocator does, so it's done by the const allocator the buffers and the images are made with
 	mutable std::mutex tallyMutex;
@@ -151,6 +157,11 @@ class buffer
 
 	// Shared: used by the queues of the families the allocator shares between (allocator::share_between())
 	bool create(allocator const &Allocator, VkDeviceSize Size, VkBufferUsageFlags Usage, memory_kind Kind, std::string const &Name = {}, bool Shared = false);
+	// what the driver answered the last create() with
+	VkResult Result() const
+	{
+		return result;
+	}
 	void destroy();
 
 	VkBuffer handle() const
@@ -188,6 +199,7 @@ class buffer
 	std::uint8_t *m_mapped{nullptr};
 	VkDeviceAddress m_address{0}; // taken by create() when the usage has VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT
 	MemoryCount counted;
+	VkResult result{VK_SUCCESS};
 };
 
 // the state of an image the barriers start from: its layout and the last stage and access which used it
@@ -228,6 +240,11 @@ class image
 	// a device local image with a view of all its levels and layers. Group: the use its memory counts to, where its name doesn't tell
 	// it (the textures, named after their files)
 	bool create(allocator const &Allocator, image_desc const &Desc, std::string const &Name = {}, std::string_view Group = {});
+	// what the driver answered the last create() with
+	VkResult Result() const
+	{
+		return result;
+	}
 	void destroy();
 
 	VkImage handle() const
@@ -263,6 +280,7 @@ class image
 	VkDeviceSize m_bytes{0};
 	image_desc m_desc;
 	MemoryCount counted;
+	VkResult result{VK_SUCCESS};
 };
 
 // a barrier of an image from its state to the given one, the state of the image updated. nothing when the image already is
@@ -313,6 +331,10 @@ class frame_ring
 	// Tail: bytes past the part of the last frame, so a descriptor of a fixed range can be given an offset anywhere in a part
 	bool create(allocator const &Allocator, VkDeviceSize SizePerFrame, std::uint32_t Frames, VkBufferUsageFlags Usage, std::string const &Name, VkDeviceSize Tail = 0, bool Shared = false);
 	void destroy();
+	// before begin_frame(): twice the size for each frame, up to a limit, when a frame since the last call had no room in its part. the
+	// buffer before goes once the gpu reached Value, the last one of the frames sent. true: the descriptors of the ring have to be
+	// written again (handle())
+	bool Grow(allocator const &Allocator, deletion_queue &Deletions, std::uint64_t Value);
 	// the part of the frame Frame is used from its start again
 	void begin_frame(std::uint32_t Frame);
 	// Size bytes aligned to Alignment; empty when the part of the frame is full. any thread (the walks of the passes, M2)
@@ -346,6 +368,18 @@ class frame_ring
 	VkDeviceSize m_sizeperframe{0};
 	VkDeviceSize m_base{0};
 	VkDeviceSize m_used{0};
+	// what the buffer is made with, for Grow()
+	struct Description
+	{
+		std::uint32_t frames{0};
+		VkBufferUsageFlags usage{0};
+		std::string name;
+		VkDeviceSize tail{0};
+		bool shared{false};
+	};
+	Description description;
+	bool overflowed{false}; // a slice didn't fit
+	VkDeviceSize sizeLimit{0}; // of the part of a frame
 };
 
 // a part of a frame ring taken by a thread for the many small slices it places there (the blocks of the draws, the matrices of the

@@ -63,12 +63,8 @@ def examine(path, relative):
     return {'raw': raw, 'text': text, 'encoding': encoding, 'header': header, 'described': False, 'length': length, 'angles': angles}, ''
 
 
-def main():
-    chosen = options(sys.argv, __doc__)
-    if chosen is None:
-        return 1
-    data, writing, target = chosen
-    folder = os.path.join(data, FOLDER)
+def examine_all(folder):
+    """(file, info) of the turntable templates under the folder, in their order, and (file, reason) of the ones left out"""
     done = []
     skipped = []
     for root, _, files in os.walk(folder):
@@ -82,6 +78,15 @@ def main():
             elif reason:
                 skipped.append((relative, reason))
     done.sort()
+    return done, skipped
+
+
+def main():
+    chosen = options(sys.argv, __doc__)
+    if chosen is None:
+        return 1
+    data, writing, target = chosen
+    done, skipped = examine_all(os.path.join(data, FOLDER))
     for file, info in done:
         if info['described']:
             print('%-40s already described' % file)

@@ -33,7 +33,7 @@ claude mcp add maszyna -e EU07_DIAGNOSTICS_PORT=7007 -- uv run /path/to/maszyna/
 | `screenshot` | the window as a JPEG scaled to the size of the window, so its pixels are the coordinates of `click` and `move` (on a Retina display the frame has twice as many pixels as the window) |
 | `click`, `move`, `scroll` | the mouse; `click` moves first and gives the simulator a few frames to pick what is under the cursor |
 | `key`, `type_text` | keys by their names in `eu07_input-keyboard.ini` (`a`–`z`, `0`–`9`, `f1`–`f12`, `num_0`–`num_9`, `num_+`, `page_up`, `left`, `=`, `-`, `\` and the rest), and `ctrl`, `shift`, `alt`, `esc`, `enter`, `backspace`, `del`, `space`, `tab`; text into the focused field |
-| `command` | a simulation command by its name in `eu07_input-keyboard.ini` (`mastercontrollerincrease` and the like), pressed and released, or held for `hold` seconds for those that act while held (the brakes); the free camera moves with keys held down (`key up press`), not with commands |
+| `command` | a simulation command by its name in `eu07_input-keyboard.ini` (`mastercontrollerincrease` and the like), pressed and released, or held for `hold` seconds, 10 at most, for those that act while held (the brakes), or kept down with `press` until `release`; the free camera moves with keys held down (`key up press`), not with commands |
 | `camera` | moves the free camera to a point of the world (x, y, z), as `state` gives the camera, keeping where it looks: the scenery's coordinates on the plane (y up), the body's with `world.planet` (near 6378137, 0, 0 at the zero of a scenery); in the driver mode only |
 | `state` | the sizes of the window and the frame, the cursor, whether the cab is in picking mode, the camera, the folders of the game and its screenshots |
 | `log` | the last lines of the log (`log.txt`, or the run's own file in `logs/` with `multiplelogs`), optionally only those containing a text |
@@ -57,9 +57,12 @@ the scenery alone.
 
 One command per line, one line of JSON back: `{"ok":true}`, `{"error":"..."}` or, for `state`, the state itself. The commands are
 those of the self-test scripts (`application/scriptedinput.cpp`: `mouse x y`, `button left|right|middle press|release`,
-`wheel n`, `press|release|tap key`, `type text`, `leave`, `softcursor 0|1`), plus `state`, `screenshot`, `camera x y z` and
+`wheel n`, `press|release|tap key`, `type text`, `leave`, `softcursor 0|1`), plus `state`, `timings`, `screenshot`, `camera x y z` and
 `command <name> [param1 [param2 [tap|press|release]]]` (the parameters are numbers). The server is in `application/diagnosticserver.cpp` and the commands in
 `application/diagnosticchannel.cpp`.
+
+`timings` gives the times of the parts of a frame (`times`) and the counts of the renderer (`stats`), the text of the debug panel. A
+`state` is answered once a frame, so the time between two answers is the time of a frame.
 
 The tests: `tests/unit/test_diagnostic_server.cpp`, and
 `uv run --with mcp==2.3.0 --with pillow python -m unittest discover -s tools/mcp`.

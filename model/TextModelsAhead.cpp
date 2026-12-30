@@ -86,6 +86,8 @@ struct ReadSettings {
 	bool classicTrees; // Global.treegenx_classic
 	bool textFirst; // Global.priorityLoadText3D
 	bool ng3d; // Global.modelformat_eu07m
+	bool vehiclesOnly; // a test run without the assets: it leaves out the models of the scenery with no name, most of them, and the
+	                   // few it loads are parsed by the load
 };
 
 // the text file of the model a token of the scenery names, as TModelsManager::GetModel() and TModel3d::LoadFromFile() find it; none
@@ -182,8 +184,10 @@ void read(std::string const &Scenery, ReadSettings const &Settings) {
 				// the model the sky section names isn't loaded (state_serializer::deserialize_sky(), environment/sky.cpp)
 				parser.getToken<std::string>();
 			}
-			else if( auto file { text_file_named( token, Settings ) }; false == file.empty() ) {
-				queue( std::move( file ), false );
+			else if( false == Settings.vehiclesOnly ) {
+				if( auto file { text_file_named( token, Settings ) }; false == file.empty() ) {
+					queue( std::move( file ), false );
+				}
 			}
 			previous = std::move( token );
 		}
@@ -236,7 +240,7 @@ void Start(std::string const &Scenery) {
 		state.reading = true;
 	}
 	ReadSettings settings { Global.asCurrentSceneryPath, Global.bLoadTraction, Global.treegenx_classic, Global.priorityLoadText3D,
-	                         Global.modelformat_eu07m };
+	                         Global.modelformat_eu07m, Global.test.skip_assets() };
 	state.threads.emplace_back( [ Scenery, Settings = std::move( settings ) ]() { read( Scenery, Settings ); } );
 	// the thread which loads the scenery has a processor of its own
 	auto const workers { std::max( std::thread::hardware_concurrency(), 2u ) - 1 };

@@ -12,10 +12,10 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "physics/vehicle.h"
 #include "physics/oerlikonest.h"
-#include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
 #include "utilities/parser.h"
+#include "utilities/utilities.h"
 #include "simulation/simulation.h"
 #include "vehicle/fieldshunting.h"
 #include <algorithm>
@@ -210,7 +210,6 @@ bool physics::Vehicle::DecMainCtrl(int CtrlSpeed)
 		return false;
 	}
 	bool OK = false;
-	// TBD, TODO: replace with mainctrlpowerpos() check?
 	if (mainCtrlPos > 0)
 	{
 		if (trainType != train_type::et22 || scndCtrlPos == 0) // Ra: ET22 blokuje nastawnik przy boczniku
@@ -329,9 +328,19 @@ int physics::Vehicle::EIMCtrlEmergencyPositions() const
 	return (EIMCtrlType == 2 && eimCtrlMainEmergency) ? 1 : 0;
 }
 
+int physics::Vehicle::UniCtrlEmergencyPositions() const
+{
+	return (EIMCtrlType == 3 && uniCtrlEmergency != UniversalEmergency::none) ? 1 : 0;
+}
+
+bool physics::Vehicle::IsMainCtrlEmergencyLoop() const
+{
+	return mainCtrlPos < UniCtrlEmergencyPositions() && uniCtrlEmergency == UniversalEmergency::blending;
+}
+
 bool physics::Vehicle::IsMainCtrlEmergencyPos() const
 {
-	return mainCtrlPos < EIMCtrlEmergencyPositions();
+	return mainCtrlPos < EIMCtrlEmergencyPositions() + UniCtrlEmergencyPositions();
 }
 
 int physics::Vehicle::MainCtrlPosForCoupled() const
@@ -366,7 +375,8 @@ bool physics::Vehicle::IncScndCtrl(int CtrlSpeed)
 		// TBD, TODO: diesel electric engine utilize scndctrlactualpos like the other types?
 		if (scndCtrlPos < scndCtrlPosNo && !CoupledCtrl && !IsScndCtrlLockedByMainCtrl() &&
 		    !(EngineType == TEngineType::DieselElectric &&
-		      (IsMainCtrlNoPowerPos() || fieldshunting::diesel_electric(autoRelayType, fieldShuntSwitch, autoRelayFlag) != fieldshunting::control::manual || ShuntMode || false == lineBreaker.IsClosed())))
+		      (IsMainCtrlNoPowerPos() || fieldshunting::diesel_electric(autoRelayType, fieldShuntSwitch, autoRelayFlag) != fieldshunting::control::manual || ShuntMode || false == lineBreaker.IsClosed() ||
+		       false == fieldShuntButtonCloses())))
 		{
 			scndCtrlPos = shuntRaised(scndCtrlPos, scndCtrlPosNo, CtrlSpeed);
 			OK = true;
@@ -455,6 +465,41 @@ bool physics::Vehicle::DecScndCtrl(int CtrlSpeed)
 	}
 
 	return OK;
+}
+
+// the driver's button of the shunting closes the contactors of its stage: always, without the button of ShuntButtonFirst;
+// with it, on its positions of the master controller, the current relay released, running on all the motors
+bool physics::Vehicle::fieldShuntButtonCloses() const
+{
+	if (false == fieldShuntButton.Enabled())
+	{
+		return true;
+	}
+	return scndCtrlPos == 0 && false == motorDisconnector.IsOn() && fieldShuntButton.Closes(mainCtrlPos, shuntRelay.IsBlocked());
+}
+
+physics::FieldShuntButton::Step physics::Vehicle::FieldShuntButtonStep(FieldShuntButton::Attempt const &Attempt) const
+{
+	using enum FieldShuntButton::Step;
+	if (false == fieldShuntButton.Enabled() || scndCtrlPos > 0 || scndCtrlPosNo <= 0 || ShuntMode || motorDisconnector.IsOn() || false == lineContactors.IsClosed() ||
+	    shuntRelay.IsBlocked() || MPTRelay[0].Iup <= 0.0)
+	{
+		return none;
+	}
+	// the speed he shunts from: higher once the relay has taken the field back
+	auto const shuntingSpeed{(Attempt.refused ? FieldShuntButton::speedAgain : 1.0) * MPTRelay[0].Iup};
+	if (mainCtrlPos > fieldShuntButton.config.lastPosition)
+	{
+		// back to the button only from the last position, once he can't notch further
+		return mainCtrlPos == MainCtrlPosNo && std::abs(Vel) >= shuntingSpeed ? notchBack : none;
+	}
+	if (mainCtrlPos < fieldShuntButton.config.firstPosition || std::abs(Vel) < (Attempt.begun ? FieldShuntButton::speedKept : 1.0) * shuntingSpeed)
+	{
+		return none;
+	}
+	// with the engine still at the revolutions of a higher position the generator gives more than the position's voltage,
+	// and the motors shunted then would take the current the relay picks up at
+	return 60.0 * enrot <= DElist[mainCtrlPos].RPM + DieselGenerator::raiseSpeedBand ? press : wait;
 }
 
 bool physics::Vehicle::IsScndCtrlLockedByMainCtrl() const
@@ -1067,13 +1112,14 @@ void physics::Vehicle::EIMICFromSteps(double dt)
 		eimic = 0;
 }
 
-// EIMCtrlType 2: the positions 0 to 4 move the value towards -1, 0 or 1, from the controller's delay on; the
-// emergency brake position below them, where the controller has one, brakes in full at once
+// EIMCtrlType 2: the position 0 brakes in full at once, and so does the emergency brake position below it, where the
+// controller has one; the positions 1 to 4 move the value towards -1, 0 or 1, from the controller's delay on. the full braking
+// stays in the positions 1 and 2 and goes down in 3 (eu07/maszyna#738)
 void physics::Vehicle::EIMICFromFourPositions(double dt)
 {
-	if (IsMainCtrlEmergencyPos())
+	if (mainCtrlPos <= EIMCtrlEmergencyPositions())
 	{
-		// hamowanie nagle: pelne hamowanie od razu, przewod glowny oproznia UpdatePipePressure()
+		// full braking at once. the brake pipe is vented by UpdatePipePressure(), in the emergency brake position only
 		eimic = -1.0;
 	}
 	else if (MainCtrlActualPos != mainCtrlPos || lineContactors.TimeSinceSwitch() > initialCtrlDelay)
@@ -1082,7 +1128,6 @@ void physics::Vehicle::EIMICFromFourPositions(double dt)
 		// the positions below are those of the controller without the emergency brake position
 		switch (mainCtrlPos - EIMCtrlEmergencyPositions())
 		{
-		case 0:
 		case 1:
 			eimic -= safe_clamp(1.0 + eimic, 0.0, delta); // odejmuj do -1
 			if (eimic > 0)
@@ -1120,7 +1165,12 @@ void physics::Vehicle::EIMICFromUniversalController(double dt, double const brak
 		UniversalControllerTrainBrake();
 	}
 
-	if (MainCtrlActualPos != mainCtrlPos || lineContactors.TimeSinceSwitch() > initialCtrlDelay)
+	if (IsMainCtrlEmergencyPos())
+	{
+		// the emergency brake position (UniCtrlEmergency) brakes in full at once, whatever the steps of its row
+		eimic = -1.0;
+	}
+	else if (MainCtrlActualPos != mainCtrlPos || lineContactors.TimeSinceSwitch() > initialCtrlDelay)
 	{
 		auto const &position{UniCtrlList[mainCtrlPos]};
 		double ramped{eimic};
@@ -1137,6 +1187,10 @@ void physics::Vehicle::EIMICFromUniversalController(double dt, double const brak
 	{
 		lineContactors.RestartSwitchTimer();
 		MainCtrlActualPos = mainCtrlPos;
+	}
+	if (IsMainCtrlEmergencyLoop())
+	{
+		return; // the demand is the emergency brake itself, whatever the pneumatic brake or the local one does
 	}
 	if (brakes.distributor->GetEDBCP() > 0.3 && eimic < 0 && !uniCtrlIntegratedLocalBrakeCtrl) // when braking with pneumatic brake
 		eimic = 0; // shut off retarder

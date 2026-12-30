@@ -15,7 +15,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "physics/vehicle.h"
 
-const double CouplerTune = 0.1; // skalowanie tlumiennosci
+const double CouplerTune = 0.1; // scale of the damping
 
 
 inline double square(double val) // SQR() zle liczylo w current() ...

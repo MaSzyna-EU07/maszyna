@@ -6,12 +6,16 @@
 #include "golden_text.h"
 #include "tracks.h"
 #include "vehicles.h"
+#include "vehicle/wheelsweep.h"
 #include "world/TrkFoll.h"
+#include "world/trackrunoff.h"
 
 #include <cmath>
 #include <cstdint>
 #include <format>
+#include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 // where an axle gets along the tracks, joints, switches and crossroads (world/TrkFoll.cpp), and what it asks of them on its way: the
@@ -490,6 +494,41 @@ TEST_CASE("axle: over the crossroads after the other axle of the vehicle and the
 	test::check_golden_text("track_follower_crossroads_shared", text);
 }
 
+TEST_CASE("axle: going back in the middle of the crossroads it gets on the road it came by")
+{
+	for (auto const roads : {3, 4})
+	{
+		test::reset_engine();
+		Crossing crossing{roads};
+		Car car{"car"};
+		car.runs(10.0);
+		auto &axle{car.object().Axle0};
+		auto const ways{roads == 4 ? 6 : 3};
+		for (auto end = 0; end < roads; ++end)
+		{
+			for (auto way = -ways; way <= ways; ++way)
+			{
+				CAPTURE(roads);
+				CAPTURE(end);
+				CAPTURE(way);
+				test::wish_way(car, way);
+				axle.Reset(); // Init() keeps how far along its track the axle was
+				crossing.approach(axle, car, end);
+				auto const place{axle.pPosition};
+				auto const direction{axle.GetDirection()};
+				CHECK(axle.Move(8.0, true));
+				CHECK(axle.GetTrack() == crossing.crossing);
+				CHECK(axle.Move(-8.0, true));
+				CHECK(axle.GetTrack() == crossing.roads[end]);
+				CHECK(axle.GetDirection() == direction);
+				CHECK(glm::distance(axle.pPosition, place) < 0.01);
+				car.object().MyTrack->Dynamics.clear();
+				test::take_journal();
+			}
+		}
+	}
+}
+
 TEST_CASE("axle: past the end of the tracks, onto a track which takes the vehicles away, and with no track at all")
 {
 	std::string text;
@@ -538,6 +577,72 @@ TEST_CASE("axle: past the end of the tracks, onto a track which takes the vehicl
 	test::check_golden_text("track_follower_ends", text);
 }
 
+TEST_CASE("axle: a vehicle running away past the end of the tracks is taken off the scenery, with no more tracks made for it")
+{
+	for (auto const direction : {1.0, -1.0})
+	{
+		CAPTURE(direction);
+		test::reset_engine();
+		Railway railway;
+		auto &only{railway.straight("only", {0.0, 0.0, 0.0}, {0.0, 0.0, 64.0})};
+		Car car{"car"};
+		car.runs(1e6);
+		put(car.object().Axle0, car, only, 32.0, direction);
+		put(car.object().Axle1, car, only, 32.0, direction);
+		only.Dynamics.pop_back(); // put there twice
+
+		// as far as a derailed train gets, and further than all the tracks made in a row
+		CHECK(car.object().Axle0.Move(5000.0, true));
+		CHECK(car.object().MyTrack == car.object().Axle0.GetTrack());
+		CHECK_FALSE(track_run_off::last(*car.object().Axle0.GetTrack()));
+		CHECK_FALSE(car.object().Axle0.Move(1e9, true));
+		CHECK(car.object().MyTrack == nullptr);
+		// the other axle doesn't hand the vehicle over, and goes no further than the last one either
+		CHECK_FALSE(car.object().Axle1.Move(1e9, false));
+		REQUIRE(car.object().Axle1.GetTrack() != nullptr);
+		CHECK(track_run_off::last(*car.object().Axle1.GetTrack()));
+
+		auto made{0};
+		auto const journal{test::take_journal()};
+		for (auto at{journal.find("track made at the end")}; at != std::string::npos; at = journal.find("track made at the end", at + 1))
+		{
+			++made;
+		}
+		CHECK(made == track_run_off::limit);
+	}
+}
+
+TEST_CASE("axle: a vehicle taken off the tracks counts its axle out of the sections once, and in again when it's put back")
+{
+	Railway railway;
+	auto &track{railway.straight("track", {0.0, 0.0, 0.0}, {0.0, 0.0, 100.0})};
+	railway.isolate(track, "section");
+	Car car{"car"};
+	auto &axle{car.object().Axle0};
+	auto const *section{track.Isolated.front()};
+	axle.Init(&track, &car.object(), 1.0);
+	CHECK(section->axles() == 1);
+	axle.CountOut();
+	CHECK(section->axles() == 0);
+	axle.CountOut();
+	CHECK(section->axles() == 0);
+	// a car of a road spawn point, and a vehicle a snapshot puts back
+	axle.Init(&track, &car.object(), 1.0);
+	CHECK(section->axles() == 1);
+	axle.CountOut();
+	CHECK(axle.Place(&track, 0, 10.0, 1.0, 0, 0));
+	CHECK(section->axles() == 1);
+	// already on the track and counted in
+	CHECK(axle.Place(&track, 0, 20.0, 1.0, 0, 0));
+	CHECK(section->axles() == 1);
+	// let go of with its region
+	axle.CountOut();
+	axle.Detach();
+	axle.CountOut();
+	CHECK(section->axles() == 0);
+	test::take_journal();
+}
+
 TEST_CASE("axle: long runs of two coupled vehicles through a yard, its switches thrown and the wishes of the drivers changed at random")
 {
 	std::string text;
@@ -546,4 +651,98 @@ TEST_CASE("axle: long runs of two coupled vehicles through a yard, its switches 
 		text += yard_run(static_cast<std::uint32_t>(seed), test::runs(24, 200));
 	}
 	test::check_golden_text("track_follower_yard", text);
+}
+
+namespace {
+
+// the least and the greatest place the wheels of a bogie went over on each track
+std::map<std::string, std::pair<double, double>, std::less<>> swept(TTrackFollower const &Axle, Car &Vehicle, double const Reach, double const Distance)
+{
+	std::vector<TTrackFollower::Passage> passages;
+	TTrackFollower probe;
+	probe.MakeProbe(&Vehicle.object(), &passages);
+	SweepWheels(Axle, probe, Reach, Distance);
+	std::map<std::string, std::pair<double, double>, std::less<>> stretches;
+	for (auto const &[track, from, to] : passages)
+	{
+		auto const [found, added]{stretches.try_emplace(track->name(), std::min(from, to), std::max(from, to))};
+		if (false == added)
+			found->second = {std::min({found->second.first, from, to}), std::max({found->second.second, from, to})};
+	}
+	return stretches;
+}
+
+void check_stretch(std::pair<double, double> const &Stretch, double const From, double const To)
+{
+	CHECK(Stretch.first == doctest::Approx(From));
+	CHECK(Stretch.second == doctest::Approx(To));
+}
+
+} // namespace
+
+TEST_CASE("wheels: the stretch a bogie went over, forwards and backwards, along the track and against it")
+{
+	test::reset_engine();
+	Line line{false, false};
+	Car car{"car"};
+	car.runs(10.0);
+	auto &axle{car.object().Axle0};
+	put(axle, car, *line.middle, 32.0, 1.0);
+	check_stretch(swept(axle, car, 1.5, 4.0).at("middle"), 26.5, 33.5);
+	check_stretch(swept(axle, car, 1.5, -4.0).at("middle"), 30.5, 37.5);
+	// a pair of wheels alone
+	check_stretch(swept(axle, car, 0.0, 4.0).at("middle"), 28.0, 32.0);
+	line.middle->Dynamics.clear();
+	// the other bogie, turned against the track: Init() leaves an axle as far along the track as it was
+	auto &turned{car.object().Axle1};
+	put(turned, car, *line.middle, 32.0, -1.0);
+	check_stretch(swept(turned, car, 1.5, 4.0).at("middle"), 30.5, 37.5);
+	line.middle->Dynamics.clear();
+}
+
+TEST_CASE("wheels: over a joint up to the ends of both tracks, whichever way the next one is laid")
+{
+	for (auto const turned : {false, true})
+	{
+		CAPTURE(turned);
+		test::reset_engine();
+		Line line{false, turned};
+		Car car{"car"};
+		car.runs(10.0);
+		auto &axle{car.object().Axle0};
+		// the pivot before the joint, the first wheels past it
+		put(axle, car, *line.middle, 63.0, 1.0);
+		auto stretches{swept(axle, car, 1.5, 3.0)};
+		check_stretch(stretches.at("middle"), 58.5, 64.0);
+		check_stretch(stretches.at("last"), turned ? 63.5 : 0.0, turned ? 64.0 : 0.5);
+		// the pivot 3 m past it after a long move: nothing left before the joint
+		axle.Move(4.0, false);
+		stretches = swept(axle, car, 1.5, 4.0);
+		check_stretch(stretches.at("middle"), 61.5, 64.0);
+		check_stretch(stretches.at("last"), turned ? 59.5 : 0.0, turned ? 64.0 : 4.5);
+		line.middle->Dynamics.clear();
+		line.last->Dynamics.clear();
+		test::take_journal();
+	}
+}
+
+TEST_CASE("wheels: through a switch the way it is set, which stays as it was")
+{
+	for (auto const set : {0, 1})
+	{
+		CAPTURE(set);
+		test::reset_engine();
+		Turnout const way;
+		Car car{"car"};
+		car.runs(10.0);
+		auto &axle{car.object().Axle0};
+		test::set_switch(*way.points, set);
+		put(axle, car, *way.approach, 63.0, 1.0);
+		auto const stretches{swept(axle, car, 1.5, 0.5)};
+		check_stretch(stretches.at("approach"), 61.0, 64.0);
+		check_stretch(stretches.at("points"), 0.0, 0.5);
+		CHECK(way.points->GetSwitchState() == set);
+		CHECK(test::take_journal().empty());
+		way.approach->Dynamics.clear();
+	}
 }

@@ -1,4 +1,4 @@
-// characterisation of the reading of a token from the text (cParser::readTokenFromStream): the token, the place it is reported at, the
+// characterisation of the reading of a token from the text (word_reader::read): the token, the place it is reported at, the
 // line the reading got to and the state of the parser after it, for the separators, the quotes and the comments in every order
 
 #include <array>

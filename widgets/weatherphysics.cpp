@@ -13,7 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "environment/weather.h"
 #include "simulation/simulation.h"
 #include "simulation/simulationenvironment.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsimulation.h"
 #include "utilities/translation.h"
 #include "world/Traction.h"
 #include "vehicle/DynObj.h"
@@ -38,7 +38,7 @@ void ui::weatherphysics_panel::render_contents()
 void ui::weatherphysics_panel::render_settings() const
 {
 	auto &settings{Global.physics_weather};
-	// the machines of a network session would go apart (global_settings::FinalizeConfig())
+	// the machines of a network session would go apart (GlobalSimulation::FinalizeConfig())
 	if (Global.network_session())
 	{
 		ImGui::TextWrapped("%s", STR_C("A network session: the weather in the physics is off, the same on every machine."));
@@ -72,7 +72,8 @@ void ui::weatherphysics_panel::render_rails() const
 	ImGui::SliderFloat(STR_C("Ice"), &rails.ice, 0.f, 1.f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
 	ImGui::SliderFloat(STR_C("Leaves"), &rails.leaves, 0.f, 1.f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
 	// the snow and the rails go by the same clock (world_weather::update_snow())
-	ImGui::SliderFloat(STR_C("Time faster"), &weather.snow().time_scale, 1.f, 600.f, "%.0fx", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
+	if (auto scale{weather.snow().time_scale()}; ImGui::SliderFloat(STR_C("Time faster"), &scale, 1.f, 600.f, "%.0fx", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp))
+		weather.snow().set_time_scale(scale);
 	auto const adhesion{weather_physics::adhesion_factor(Global.physics_weather, rails, 0.0, -1.0)};
 	ImGui::Text(STR_C("Adhesion of a rail no wheels went over: %.0f%% of the dry one"), adhesion * 100.0);
 	ImGui::Text(STR_C("The ai drivers and the roads go by: %.0f%%"), Global.FrictionWeatherFactor * 100.f);

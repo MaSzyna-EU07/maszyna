@@ -86,7 +86,7 @@ definition definition::fiz(std::string const &Path) {
 	return result;
 }
 
-definition definition::source(std::string const &Path) {
+definition definition::source(std::filesystem::path const &Path) {
 	auto const file{std::filesystem::path{EU07_UNIT_TESTS_DATA} / ".." / ".." / ".." / Path};
 	std::ifstream input{file, std::ios::binary};
 	if (false == input.is_open()) {
@@ -353,8 +353,8 @@ void pair::find_neighbours() {
 		neighbour.other_length = otherPhysics.Dim.L;
 		physics.Neighbours[Opposite(self.end)] = neighbour_data();
 	}
-	if (neighbours_found) {
-		neighbours_found();
+	if (m_neighbours_found) {
+		m_neighbours_found();
 	}
 }
 

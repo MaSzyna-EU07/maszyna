@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstdint>
 #include <future>
 #include <memory>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -38,8 +39,8 @@ bool in_poland(glm::dvec2 const &Point);
 
 } // namespace editor_geo
 
-// the map of Poland to pick a place on: the base map of OpenStreetMap from geoportal.gov.pl, the wheel zooms it, a drag moves
-// it, a click picks the place
+// the map of Poland to pick a place on: the base map of OpenStreetMap from geoportal.gov.pl, or zoomed in the aerial photos of
+// geoportal.gov.pl, the wheel zooms it, a drag moves it, a click picks the place
 class editor_map
 {
   public:
@@ -70,8 +71,26 @@ class editor_map
 		m_outline = std::move(Points);
 		m_outline_closed = Closed;
 	}
+	// the points of an open outline can be dragged, and taken out with Shift and a click; without it a drag moves the map from them too
+	void corners(bool const Moving) { m_corners = Moving; }
+	struct corner_change
+	{
+		std::size_t index{0};
+		glm::dvec2 to{0.0};
+		bool removed{false};
+	};
+	// what the last render did to a point: the outline is the caller's, to be given changed
+	std::optional<corner_change> const &changed() const { return m_corner_change; }
 	// a line written at the bottom of the map, a word of what a click does there; empty: none
 	void hint(std::string Text) { m_hint = std::move(Text); }
+	// the aerial photos of geoportal.gov.pl (the orthophoto the editor lays under the scenery, the same service) in place of the map
+	// where it's zoomed in enough to tell them apart; further out the map. Switched in the corner of the map
+	bool photos() const { return m_photos; }
+	// the image shown is of the photos, not of the map: whose it is, is told under it
+	bool photos_shown() const { return m_texture != 0 && m_image_photo; }
+	void photos(bool const Photos);
+	// m a pixel up to which the photos are shown, further out the map
+	static constexpr double photo_scale{40.0};
 
   private:
 	struct image
@@ -82,6 +101,7 @@ class editor_map
 		int height{0};
 		std::vector<std::uint8_t> pixels;
 		std::string error;
+		bool photo{false}; // of the aerial photos, not of the map
 	};
 
 	// the map as it lies on the screen in the frame drawn
@@ -94,6 +114,8 @@ class editor_map
 	glm::dvec2 worldAt(glm::vec2 const &Screen, glm::vec2 const &Middle) const;
 	ImVec2 screenAt(glm::dvec2 const &World, glm::vec2 const &Middle) const;
 	void navigate(MapView const &View, bool const Active);
+	// the point of the outline under the cursor
+	std::optional<std::size_t> cornerAt(MapView const &View) const;
 	void drawOutline(ImDrawList &Drawlist, MapView const &View) const;
 	std::string statusLine(MapView const &View) const;
 
@@ -126,5 +148,11 @@ class editor_map
 	glm::vec2 m_size{0.f}; // of the last render
 	std::vector<glm::dvec2> m_outline;
 	bool m_outline_closed{false};
+	bool m_corners{false};
+	bool m_shift{false};
+	std::optional<std::size_t> m_grabbed; // the point of the outline under the button pressed
+	std::optional<corner_change> m_corner_change;
 	std::string m_hint;
+	bool m_photos{true};
+	bool m_image_photo{false}; // the image shown is of the photos, told under it
 };

@@ -91,12 +91,12 @@ void editor_minimap::worker()
 		done.where = job.first;
 		done.generation = generation;
 		std::string error;
-		done.ok = editor_foreign::layer(client, job.second, area, pixels, done.rgba, cache, error, [this]() { return m_stop.load(); }, true);
+		done.ok = editor_foreign::layer(client, job.second, {area, pixels, done.rgba}, cache, error, [this]() { return m_stop.load(); }, true);
 		std::scoped_lock lock{m_mutex};
 		if (m_stop)
 			return;
-		if (false == done.ok)
-			m_error = error;
+		// a tile that came takes the message of an earlier failure away: the service answers again
+		m_error = done.ok ? std::string{} : error;
 		m_done.push_back(std::move(done));
 	}
 }
@@ -230,12 +230,12 @@ bool editor_minimap::controls(bool const Placed)
 		return false;
 	if (layers.empty())
 	{
-		ImGui::TextWrapped("%s", STR_C("No map layers: the map comes from the map lines of editor/foreign_sources.txt (OpenStreetMap, topographic maps). Put the file in the folder of the simulator and reload the sources in the orthophoto settings."));
+		ImGui::TextWrapped("%s", STR_C("No map layers: the map comes from the map lines of editor/foreign_sources.txt (OpenStreetMap, topographic maps). Put the file in the folder of the simulator and reload the sources in External data (GeoTools)."));
 		return false;
 	}
 	if (false == Placed)
 	{
-		ImGui::TextWrapped("%s", STR_C("The scenery has no place on the map: set its origin in PUWG 1992 in the orthophoto settings."));
+		ImGui::TextWrapped("%s", STR_C("The scenery has no place on the map: show where it lies in External data (GeoTools)."));
 		return false;
 	}
 	// the layer: the one picked, at first the Polish topographic maps of geoportal.gov.pl (topo_pl), else OpenStreetMap,
@@ -298,7 +298,7 @@ void editor_minimap::draw(ImDrawList &Drawlist, view const &View)
 		ask(wanted, (View.east - (View.low.x + View.high.x) * 0.5) / side, (View.north + (View.low.y + View.high.y) * 0.5) / side);
 }
 
-void editor_minimap::draw_tile(ImDrawList &Drawlist, key const &Where, std::function<ImVec2(double, double)> const &Screen, std::vector<key> &Wanted)
+void editor_minimap::draw_tile(ImDrawList &Drawlist, key const &Where, function_ref<ImVec2(double, double)> const Screen, std::vector<key> &Wanted)
 {
 	auto const [level, ix, iy]{Where};
 	auto const side{side_of(level)};

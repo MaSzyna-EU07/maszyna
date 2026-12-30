@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <array>
 #include <fstream>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -32,7 +33,7 @@ class ConsistBrakeBlending
 	{
 		// the vehicle whose controller an unpowered lead vehicle (a driving trailer) follows, nullptr when none
 		Vehicle const *owner{nullptr};
-		bool aiDriving{false}; // the AI drives: it brakes the locomotive brake of a TRAXX-like handle itself
+		bool aiDriving{false}; // the AI drives: it sets a TRAXX-like handle of the independent brake as a share of the braking
 	};
 
 	// the step of the blending, from the lead vehicle over its consist (the lead among them). returns the most
@@ -47,6 +48,9 @@ class ConsistBrakeBlending
 	double LastElectrodynamicDemand() const { return lastEdDemand; }
 	void RestoreLastElectrodynamicDemand(double const Demand) { lastEdDemand = Demand; }
 
+	// whether the motors give enough for the holding brake to let go without the train rolling back (HoldingRelease)
+	static bool HoldsGrade(Vehicle const &Lead);
+
   private:
 	struct Step;
 
@@ -57,12 +61,15 @@ class ConsistBrakeBlending
 	static void ComputeDemand(Step &State, Vehicle &Lead, double dt);
 	void OpenLog(Step const &State, Vehicle const &Lead);
 	void ComputeElectrodynamicDemand(Step &State, Vehicle &Lead, double dt) const;
+	// the ED brake handed over to the EP one before a stop, by time (EdFadeRate): the demand of the ED brake lowered, and what
+	// the EP brake counts on it for returned [N]
+	static double FadeElectrodynamic(Step &State, Vehicle &Lead, double dt);
 	void DistributeForces(Step &State, Vehicle const &Lead, std::vector<Vehicle *> const &Consist, double dt);
 	// the EP force over what a vehicle takes moved on to the vehicles still under it, until none is over
-	void SpreadOverLimits(Step &State, std::vector<Vehicle *> const &Consist);
+	void SpreadOverLimits(Step &State, std::span<Vehicle *const> Consist);
 	// the independent brake of a vehicle set for its share of the EP force
 	static void SetIndependentPosition(Vehicle &Unit, Step const &State, float Force, double dt);
-	void Record(Step const &State, Vehicle const &Lead, std::vector<Vehicle *> const &Consist, double dt);
+	void Record(Step const &State, Vehicle const &Lead, std::span<Vehicle *const> Consist, double dt);
 
 	double lastEdDemand{0.0}; // the demand of the ED brake of the step before [N]
 	std::array<double, 8> figures{};

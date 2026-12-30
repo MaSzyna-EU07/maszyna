@@ -45,8 +45,10 @@ struct prepare_constants
 	glm::mat4 view;
 	glm::vec4 options;
 	std::array<glm::vec4, 5> planes;
+	glm::vec4 wind;
 };
-static_assert(offsetof(prepare_constants, origin) == 16 && offsetof(prepare_constants, view) == 32 && offsetof(prepare_constants, options) == 96 && offsetof(prepare_constants, planes) == 112,
+static_assert(offsetof(prepare_constants, origin) == 16 && offsetof(prepare_constants, view) == 32 && offsetof(prepare_constants, options) == 96 && offsetof(prepare_constants, planes) == 112 &&
+                  offsetof(prepare_constants, wind) == 192,
               "the layout of the constants of particles_smoke_prepare.comp");
 
 // the block of particles_precipitation.comp (std140)
@@ -77,18 +79,17 @@ gpu_particles::~gpu_particles()
 	destroy();
 }
 
-void gpu_particles::init(VkDevice const Device, pipeline_library &Pipelines, shader_library &Shaders, VkDescriptorSetLayout const Passlayout, allocator &Memory, uploader &Uploads, deletion_queue &Deletions,
-                         frame_ring &Ring, VkDeviceSize const Alignment, std::uint32_t const Frames, host Host)
+void gpu_particles::init(compute_resources const &Resources, std::uint32_t const Frames, host Host)
 {
-	m_device = Device;
-	m_pipelines = &Pipelines;
-	m_shaders = &Shaders;
-	m_passlayout = Passlayout;
-	m_memory = &Memory;
-	m_uploads = &Uploads;
-	m_deletions = &Deletions;
-	m_ring = &Ring;
-	m_alignment = std::max<VkDeviceSize>(Alignment, 16);
+	m_device = Resources.device;
+	m_pipelines = &Resources.pipelines;
+	m_shaders = &Resources.shaders;
+	m_passlayout = Resources.passlayout;
+	m_memory = &Resources.memory;
+	m_uploads = &Resources.uploads;
+	m_deletions = &Resources.deletions;
+	m_ring = &Resources.ring;
+	m_alignment = std::max<VkDeviceSize>(Resources.alignment, 16);
 	m_frames = Frames;
 	m_host = std::move(Host);
 }
@@ -248,6 +249,7 @@ void gpu_particles::gpu_simulate(smoke_simulation const &Simulation, std::vector
 	constants.places = Simulation.places;
 	constants.step = Simulation.step;
 	constants.wind = Simulation.wind;
+	smokeWind = Simulation.wind;
 	constants.seed = Simulation.seed;
 	m_host.bind(m_smokesimulate);
 	m_smokesimulate.dispatch(commands,
@@ -286,6 +288,7 @@ void gpu_particles::gpu_render_smoke(smoke_draw const &Draw, std::size_t &Drawn)
 	constants.view = Draw.view;
 	constants.options = Draw.options;
 	std::ranges::copy(Draw.planes, constants.planes.begin());
+	constants.wind = smokeWind;
 	m_host.bind(m_smokeprepare);
 	m_smokeprepare.dispatch(commands,
 	                        {buffer_descriptor(m_particles->handle(), 0, VK_WHOLE_SIZE), buffer_descriptor(m_sources->handle(), 0, VK_WHOLE_SIZE), buffer_descriptor(m_owners->handle(), 0, VK_WHOLE_SIZE),

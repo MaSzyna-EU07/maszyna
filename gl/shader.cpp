@@ -1,6 +1,7 @@
 #include "stdafx.h"
 
 #include "shader.h"
+#include "utilities/globalgraphics.h"
 #include "glsl_common.h"
 #include "utilities/Logs.h"
 #include "utilities/crashdump_format.h"
@@ -40,7 +41,7 @@ GLenum shader_type(gfx::shader_stage const Stage)
 
 gfx::shader_source preprocess(std::string const &Name, std::string const &Defines, bool const Allowmissing)
 {
-    return gfx::preprocess_shader(gfx::shader_api::opengl46, Name, Defines, gl::glsl_common + gl::glsl_settings_defines(), Allowmissing);
+    return gfx::preprocess_shader(gfx::shader_api::opengl46, Name, Defines, gl::glsl_common() + gl::glsl_settings_defines(), Allowmissing);
 }
 
 // the files of the sources named by their numbers, for the messages of the compiler (#line <line> <number>)
@@ -78,6 +79,11 @@ std::string program_log(GLuint const Program)
 bool decide_shader_binaries()
 {
     using enum logtype;
+    using enum gfx::shader_api;
+    if (auto const missing{gfx::MissingCommonShadersNote(opengl46)}; false == missing.empty())
+        ErrorLog("shaders: " + missing, shader);
+    if (auto const unused{gfx::UnusedShadersNote(opengl46)}; false == unused.empty())
+        WriteLog("shaders: " + unused, shader);
     if (false == Global.gfx_shader_binaries)
     {
         WriteLog("shaders: compiled from the sources (gfx.shaders.binaries no)", shader);
@@ -93,12 +99,12 @@ bool decide_shader_binaries()
         std::string text;
         for (auto const &difference : differences)
             text += "\n  " + difference;
-        ErrorLog("shaders: the constants in " + gfx::shader_source_dir(gfx::shader_api::opengl46) + "common.glsl aren't those of the game, so the SPIR-V binaries of " +
-                     gfx::shader_binary_dir(gfx::shader_api::opengl46) + " can't be used; the shaders are compiled from the sources:" + text,
+        ErrorLog("shaders: the constants in " + gfx::shader_source_dir(opengl46) + "common.glsl aren't those of the game, so the SPIR-V binaries of " +
+                     gfx::shader_binary_dir(opengl46) + " can't be used; the shaders are compiled from the sources:" + text,
                  shader);
         return false;
     }
-    WriteLog("shaders: the SPIR-V binaries of " + gfx::shader_binary_dir(gfx::shader_api::opengl46) + " are loaded where there are up to date ones", shader);
+    WriteLog("shaders: the SPIR-V binaries of " + gfx::shader_binary_dir(opengl46) + " are loaded where there are up to date ones", shader);
     return true;
 }
 
@@ -111,11 +117,11 @@ bool gl::shader_binaries_enabled()
     return enabled;
 }
 
-gl::shader::shader(const std::string &filename, const std::string &defines) : name(filename), m_defines(defines)
+gl::shader::shader(const std::string &filename, const std::string &defines) : m_name(filename), m_defines(defines)
 {
     auto const source{preprocess(filename, defines, true)};
-    texture_conf = source.texture_conf;
-    param_conf = source.param_conf;
+    m_texture_conf = source.texture_conf;
+    m_param_conf = source.param_conf;
     m_type = shader_type(source.stage);
 
     if (shader_binaries_enabled() && load_binary(source))
@@ -126,8 +132,8 @@ gl::shader::shader(const std::string &filename, const std::string &defines) : na
     }
 
     if (false == source.has_source)
-        throw shader_exception("cannot read shader: " + gfx::shader_source_dir(gfx::shader_api::opengl46) + filename);
-    **this = compile_source(source);
+        throw shader_exception(gfx::MissingShaderMessage(gfx::shader_api::opengl46, filename));
+    *HandleAddress() = compile_source(source);
 }
 
 bool gl::shader::load_binary(gfx::shader_source const &Source)
@@ -135,7 +141,7 @@ bool gl::shader::load_binary(gfx::shader_source const &Source)
     std::string reason;
     auto const words{gfx::load_shader_binary(Source, reason)};
     if (false == reason.empty())
-        WriteLog("shader " + name + (Source.variant.empty() ? "" : " (" + Source.variant + ")") + ": " + reason + ", compiled from the source", logtype::shader);
+        WriteLog("shader " + m_name + (Source.variant.empty() ? "" : " (" + Source.variant + ")") + ": " + reason + ", compiled from the source", logtype::shader);
     if (words.empty())
         return false;
 
@@ -159,11 +165,11 @@ bool gl::shader::load_binary(gfx::shader_source const &Source)
     glGetShaderiv(id, GL_COMPILE_STATUS, &status);
     if (status == GL_FALSE)
     {
-        WriteLog("shader " + name + ": the SPIR-V binary can't be loaded (" + shader_log(id) + "), compiled from the source", logtype::shader);
+        WriteLog("shader " + m_name + ": the SPIR-V binary can't be loaded (" + shader_log(id) + "), compiled from the source", logtype::shader);
         glDeleteShader(id);
         return false;
     }
-    **this = id;
+    *HandleAddress() = id;
     m_binary = true;
     return true;
 }
@@ -183,8 +189,8 @@ GLuint gl::shader::compile_source(gfx::shader_source const &Source) const
     {
         auto const info{shader_log(id)};
         glDeleteShader(id);
-        ErrorLog("bad shader: " + name + ": " + info + "(source strings: " + files_of(Source) + ")", logtype::shader);
-        throw shader_exception("failed to compile " + name + ": " + info);
+        ErrorLog("bad shader: " + m_name + ": " + info + "(source strings: " + files_of(Source) + ")", logtype::shader);
+        throw shader_exception("failed to compile " + m_name + ": " + info);
     }
     return id;
 }
@@ -192,9 +198,9 @@ GLuint gl::shader::compile_source(gfx::shader_source const &Source) const
 GLuint gl::shader::source_object() const
 {
     if (false == m_binary)
-        return *this;
+        return Handle();
     if (*m_source_object == 0)
-        *m_source_object = compile_source(preprocess(name, m_defines, false));
+        *m_source_object = compile_source(preprocess(m_name, m_defines, false));
     return *m_source_object;
 }
 
@@ -202,7 +208,7 @@ gl::shader::~shader()
 {
     if (*m_source_object != 0)
         glDeleteShader(*m_source_object);
-    glDeleteShader(*this);
+    glDeleteShader(Handle());
 }
 
 void gl::program::init()
@@ -213,13 +219,13 @@ void gl::program::init()
     // them here. a program linked from SPIR-V doesn't know the names, nothing is found then
     for (auto const &[texturename, textureentry] : texture_conf)
     {
-        GLint loc = glGetUniformLocation(*this, texturename.c_str());
+        GLint loc = glGetUniformLocation(Handle(), texturename.c_str());
         if (loc >= 0)
             glUniform1i(loc, static_cast<GLint>(textureentry.id));
     }
 
     auto const unit = [this](char const *Name, std::size_t const Unit) {
-        GLint loc = glGetUniformLocation(*this, Name);
+        GLint loc = glGetUniformLocation(Handle(), Name);
         if (loc >= 0)
             glUniform1i(loc, static_cast<GLint>(Unit));
     };
@@ -230,18 +236,16 @@ void gl::program::init()
     // the 2d diffuse texture of the materials, which makes their draws fail (GL_INVALID_OPERATION)
     unit("envmap_ggx", gl::ENV_GGX_TEX);
 
-	GLuint index;
+	if (auto const index{glGetUniformBlockIndex(Handle(), "scene_ubo")}; index != GL_INVALID_INDEX)
+		glUniformBlockBinding(Handle(), index, gl::SCENE_UBO_BINDING);
 
-	if ((index = glGetUniformBlockIndex(*this, "scene_ubo")) != GL_INVALID_INDEX)
-		glUniformBlockBinding(*this, index, gl::SCENE_UBO_BINDING);
-
-	if ((index = glGetUniformBlockIndex(*this, "model_ubo")) != GL_INVALID_INDEX)
-		glUniformBlockBinding(*this, index, gl::MODEL_UBO_BINDING);
+	if (auto const index{glGetUniformBlockIndex(Handle(), "model_ubo")}; index != GL_INVALID_INDEX)
+		glUniformBlockBinding(Handle(), index, gl::MODEL_UBO_BINDING);
 }
 
 gl::program::program()
 {
-    **this = glCreateProgram();
+    *HandleAddress() = glCreateProgram();
 }
 
 gl::program::program(std::vector<std::reference_wrapper<const gl::shader>> const &shaders) : program()
@@ -253,12 +257,12 @@ gl::program::program(std::vector<std::reference_wrapper<const gl::shader>> const
 
 void gl::program::attach(const gl::shader &s)
 {
-    for (auto [texturename, textureentry] : s.texture_conf)
+    for (auto [texturename, textureentry] : s.texture_conf())
         texture_conf.try_emplace(texturename, std::move(textureentry));
-    for (auto [paramname, paramentry] : s.param_conf)
+    for (auto [paramname, paramentry] : s.param_conf())
         param_conf.try_emplace(paramname, std::move(paramentry));
     m_attached.push_back(&s);
-    m_sources.emplace_back(s.name, s.defines(), s.is_vertex());
+    m_sources.emplace_back(s.name(), s.defines(), s.is_vertex());
 }
 
 bool gl::program::ReadsCompactLayout() const
@@ -267,12 +271,12 @@ bool gl::program::ReadsCompactLayout() const
     // the tangent frame as a quaternion. the built-in inputs have no location (-1)
     constexpr std::array<GLint, 4> compactlocations{0, 2, 4, 5};
     GLint count{0};
-    glGetProgramInterfaceiv(*this, GL_PROGRAM_INPUT, GL_ACTIVE_RESOURCES, &count);
+    glGetProgramInterfaceiv(Handle(), GL_PROGRAM_INPUT, GL_ACTIVE_RESOURCES, &count);
     for (GLint index = 0; index < count; ++index)
     {
         GLenum const property{GL_LOCATION};
         GLint location{-1};
-        glGetProgramResourceiv(*this, GL_PROGRAM_INPUT, static_cast<GLuint>(index), 1, &property, 1, nullptr, &location);
+        glGetProgramResourceiv(Handle(), GL_PROGRAM_INPUT, static_cast<GLuint>(index), 1, &property, 1, nullptr, &location);
         if ((location >= 0) && (std::ranges::find(compactlocations, location) == compactlocations.end()))
             return false;
     }
@@ -326,7 +330,7 @@ gl::program *gl::program::CompactLayout(std::string &Reason)
 void gl::program::link()
 {
     // the driver compiles at the link: the program a crash in it happened on, for the crash report
-    crashdump::ActivityScope const linking{crashdump::Activity::shader, m_attached.empty() ? std::string{} : m_attached.front()->name};
+    crashdump::ActivityScope const linking{crashdump::Activity::shader, m_attached.empty() ? std::string{} : m_attached.front()->name()};
     // a program is linked either from SPIR-V binaries or from sources only: when one of the shaders has no binary, the others are
     // compiled from the source too
     auto const allbinary{std::ranges::all_of(m_attached, [](shader const *Shader) { return Shader->is_binary(); })};
@@ -334,11 +338,11 @@ void gl::program::link()
     if (allbinary && (false == m_attached.empty()))
     {
         for (auto const *s : m_attached)
-            glAttachShader(*this, *s);
-        glLinkProgram(*this);
-        glGetProgramiv(*this, GL_LINK_STATUS, &status);
+            glAttachShader(Handle(), s->Handle());
+        glLinkProgram(Handle());
+        glGetProgramiv(Handle(), GL_LINK_STATUS, &status);
         for (auto const *s : m_attached)
-            glDetachShader(*this, *s);
+            glDetachShader(Handle(), s->Handle());
         if (status == GL_TRUE)
         {
             m_binary = true;
@@ -347,8 +351,8 @@ void gl::program::link()
         {
             std::string names;
             for (auto const *s : m_attached)
-                names += (names.empty() ? "" : ", ") + s->name;
-            WriteLog("program of " + names + ": the SPIR-V binaries can't be linked (" + program_log(*this) + "), compiled from the sources", logtype::shader);
+                names += (names.empty() ? "" : ", ") + s->name();
+            WriteLog("program of " + names + ": the SPIR-V binaries can't be linked (" + program_log(Handle()) + "), compiled from the sources", logtype::shader);
         }
     }
     if (status == GL_FALSE)
@@ -357,23 +361,23 @@ void gl::program::link()
         for (auto const *s : m_attached)
             objects.push_back(s->source_object());
         for (auto const object : objects)
-            glAttachShader(*this, object);
-        glLinkProgram(*this);
-        glGetProgramiv(*this, GL_LINK_STATUS, &status);
+            glAttachShader(Handle(), object);
+        glLinkProgram(Handle());
+        glGetProgramiv(Handle(), GL_LINK_STATUS, &status);
         for (auto const object : objects)
-            glDetachShader(*this, object);
+            glDetachShader(Handle(), object);
         m_binary = false;
     }
     m_attached.clear();
     if (status == GL_FALSE)
-        throw shader_exception("failed to link program: " + program_log(*this));
+        throw shader_exception("failed to link program: " + program_log(Handle()));
 
     init();
 }
 
 gl::program::~program()
 {
-    glDeleteProgram(*this);
+    glDeleteProgram(Handle());
 }
 
 void gl::program::bind(GLuint i)

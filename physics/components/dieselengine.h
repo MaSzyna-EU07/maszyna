@@ -18,7 +18,7 @@ http://mozilla.org/MPL/2.0/.
 struct EngineHeat
 {
 	// input, state of relevant devices
-	bool cooling{false}; // TODO: user controlled device, implement
+	bool cooling{false}; // GE#627: user controlled device, implement
 	//    bool okienko { true }; // window in the engine compartment
 	// system configuration
 	bool auxiliary_water_circuit{false}; // cooling system has an extra water circuit
@@ -67,7 +67,7 @@ struct EngineHeat
 	float rpmwz2{0.0}; // desired auxiliary circuit fan revolutions
 	bool zaluzje2{false};
 	// output, temperatures
-	float Te{15.0}; // ambient temperature TODO: get it from environment data
+	float Te{15.0}; // ambient temperature
 	// NOTE: by default the engine is initialized in warm, startup-ready state
 	float Ts{50.0}; // engine temperature
 	float To{45.0}; // oil temperature

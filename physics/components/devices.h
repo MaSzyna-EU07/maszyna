@@ -20,7 +20,7 @@ http://mozilla.org/MPL/2.0/.
 namespace physics
 {
 
-// TODO: implement jumper_cable, the control cable exchanging signals with the adjacent vehicle (paired flags swap ends when front meets front or back meets back)
+// GE#611: implement jumper_cable, the control cable exchanging signals with the adjacent vehicle (paired flags swap ends when front meets front or back meets back)
 // basic approximation of a generic device
 // TBD: inheritance or composition?
 struct basic_device
@@ -30,7 +30,7 @@ struct basic_device
 	// ld inputs
 	bool is_enabled{false}; // device is allowed/requested to operate
 	bool is_disabled{false}; // device is requested to stop
-	// TODO: add remaining inputs; start conditions and potential breakers
+	// GE#611: add remaining inputs; start conditions and potential breakers
 	// ld outputs
 	bool is_active{false}; // device is working
 };
@@ -52,12 +52,14 @@ struct cooling_fan : public basic_device
 	// ld outputs
 	float revolutions{0.f}; // current fan rpm
 	float stop_timer{0.f}; // current time, when shut off condition is active
+	// whether it's heard to work: with a recording of the stop only till it's switched off, as that has the slowing down in it
+	bool is_heard(bool const HasStopRecording) const { return revolutions > 1.f && (is_active || false == HasStopRecording); }
 };
 
 // basic approximation of a fuel pump
 struct fuel_pump : public basic_device
 {
-	// TODO: fuel consumption, optional automatic engine start after activation
+	// GE#611: fuel consumption, optional automatic engine start after activation
 };
 
 // basic approximation of an oil pump
@@ -88,6 +90,7 @@ struct genset_device : public basic_device
 	double traction_share{1.0}; // GensetPmaxRatio, part of the power the traction may take
 	double fuel_rate{250.0}; // GensetNomFuelConsRate, fuel burnt for its electric output [g/kWh]
 	double fuel_capacity{0.0}; // GensetFuelCapacity, its tank [l]; 0 = no tank, it never runs dry
+	bool feeds_heating{false}; // GensetHeating, what the heating and the high voltage line take of it leaves the traction less
 	// state
 	double timer{0.0}; // of the start [s]
 	bool is_cranking{false};
@@ -102,12 +105,15 @@ struct genset_device : public basic_device
 	// ld outputs
 	double revolutions{0.0}; // [rev/s]
 	double voltage{0.0}; // [V]
-	double output{0.0}; // the electric power it gives the traction of its vehicle [kW]
+	double auxiliary_load{0.0}; // what is taken of it beside the traction of its vehicle [kW]
+	double output{0.0}; // the electric power it gives, the traction of its vehicle and the rest [kW]
 	double fuel_flow{0.0}; // [l/h]
 	double fuel_used{0.0}; // since the vehicle was loaded [l]
 	bool fitted() const { return power > 0.0; }
 	// the power the genset gives at its present revolutions [kW]
 	double available_power() const { return revolutions_max > 0.0 ? power * std::clamp(revolutions / revolutions_max, 0.0, 1.0) : 0.0; }
+	// the power left for the traction of its vehicle, the auxiliaries served first [kW]
+	double traction_power() const { return std::max(0.0, available_power() - auxiliary_load) * traction_share; }
 	bool has_tank() const { return fuel_capacity > 0.0; }
 	bool has_fuel() const { return false == has_tank() || fuel_level > 0.0; }
 	// a tenth of the tank or less left
@@ -129,7 +135,7 @@ struct genset_device : public basic_device
 struct water_pump : public basic_device
 {
 	// ld inputs
-	// TODO: move to breaker list in the basic device once implemented
+	// GE#611: move to breaker list in the basic device once implemented
 	bool breaker{false}; // device is allowed to operate
 };
 

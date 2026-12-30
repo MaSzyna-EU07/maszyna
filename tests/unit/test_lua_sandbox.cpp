@@ -449,8 +449,14 @@ TEST_CASE("lua sandbox: no userdata of the script's own, whose __gc would run wi
 namespace {
 
 // two objects of the simulation, of which a script holds handles
-int memcell_object{1};
-int track_object{2};
+int *memcell_object() {
+	static int object{1};
+	return &object;
+}
+int *track_object() {
+	static int object{2};
+	return &object;
+}
 
 // eu07.test_memcell(handle): the number of the memcell object, nil for none; eu07.test_track(handle) likewise
 int test_memcell(lua_State *L) {
@@ -483,16 +489,16 @@ class handle_state : public sandboxed_state {
 		lua_sandbox::open_handles(L);
 		lua_register(L, "test_memcell", test_memcell);
 		lua_register(L, "test_track", test_track);
-		lua_sandbox::push_handle(L, lua_sandbox::handle_kind::memcell, &memcell_object);
+		lua_sandbox::push_handle(L, lua_sandbox::handle_kind::memcell, memcell_object());
 		lua_setglobal(L, "memcell");
-		lua_sandbox::push_handle(L, lua_sandbox::handle_kind::memcell, &memcell_object);
+		lua_sandbox::push_handle(L, lua_sandbox::handle_kind::memcell, memcell_object());
 		lua_setglobal(L, "memcell2");
-		lua_sandbox::push_handle(L, lua_sandbox::handle_kind::track, &track_object);
+		lua_sandbox::push_handle(L, lua_sandbox::handle_kind::track, track_object());
 		lua_setglobal(L, "track");
 		// the address of the memcell as a handle of another kind: told apart all the same
-		lua_sandbox::push_handle(L, lua_sandbox::handle_kind::track, &memcell_object);
+		lua_sandbox::push_handle(L, lua_sandbox::handle_kind::track, memcell_object());
 		lua_setglobal(L, "memcell_as_track");
-		lua_pushlightuserdata(L, &memcell_object);
+		lua_pushlightuserdata(L, memcell_object());
 		lua_setglobal(L, "light");
 		lua_sandbox::push_handle(L, lua_sandbox::handle_kind::event, nullptr);
 		lua_setglobal(L, "none");
@@ -516,7 +522,7 @@ TEST_CASE("lua sandbox: a handle of the scenery api reaches the object of its ki
 	CHECK(lua.run("return rawequal(memcell, memcell_as_track)") == "false");
 	// the handle of a dropped handle is made again
 	REQUIRE_FALSE(luaL_dostring(lua.get(), "memcell = nil memcell2 = nil collectgarbage() collectgarbage()"));
-	lua_sandbox::push_handle(lua.get(), lua_sandbox::handle_kind::memcell, &memcell_object);
+	lua_sandbox::push_handle(lua.get(), lua_sandbox::handle_kind::memcell, memcell_object());
 	lua_setglobal(lua.get(), "memcell");
 	CHECK(lua.run("return test_memcell(memcell)") == "1");
 }

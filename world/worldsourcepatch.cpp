@@ -46,7 +46,7 @@ bool separator(char const character) {
 }
 
 // the tokens of the text, comments left out ("//" up to the end of its line). false for a text with a comment the parser reads
-// otherwise ("/*"), which isn't patched
+// otherwise (one of the block kind), which isn't patched
 bool words(std::string_view const text, std::vector<std::string_view> &result) {
 	std::size_t at{0};
 	while (at < text.size()) {
@@ -88,7 +88,7 @@ bool isKeyword(std::string_view const word, std::string_view const name) {
 }
 
 // the words of the text ahead of the place, comments left out, a line at a time back from it until there are at least as many as asked
-// for or the text begins. false where a comment of the parser's other kind (/*) is in the way
+// for or the text begins. false where a comment of the parser's other kind, a block, is in the way
 bool wordsAhead(std::string_view const text, std::size_t const place, std::size_t const count, std::vector<std::string_view> &result) {
 	// the byte order mark isn't a word, as the parser leaves it out of the first token
 	std::size_t const first{text.starts_with("\xEF\xBB\xBF") ? 3u : 0u};
@@ -178,8 +178,11 @@ public:
 	// how many times it's in the text, up to two
 	std::size_t Count(std::string_view const text) const {
 		std::size_t result{0};
-		for (auto at{In(text)}; at != std::string_view::npos && result < 2; at = In(text, at + 1))
+		auto at{In(text)};
+		while (at != std::string_view::npos && result < 2) {
 			++result;
+			at = In(text, at + 1);
+		}
 		return result;
 	}
 
@@ -647,6 +650,17 @@ std::string PatchPackage(world_source::package &package, std::vector<EditedFile>
 	return {};
 }
 
+namespace {
+
+// whether the package in the folder is of the scenario: it stands for a part of its text, whose line ends are "\n". one which isn't
+// whole, or of another version, is made anew anyway
+bool OfScenario(std::string const &folder, std::string_view const lfScenarioText) {
+	world_source::package package;
+	return world_source::read_header(folder, package) && false == package.stands_for.empty() && lfScenarioText.find(world_source::LfLineEnds(package.stands_for)) != std::string_view::npos;
+}
+
+} // namespace
+
 std::vector<std::string> ScenarioPackages(std::string const &sceneryFolder, std::string_view const scenarioText, std::string &Error) {
 	// the folders of the packages: those in the folder source/ which hold a package file, not looked into further
 	std::vector<std::string> folders;
@@ -654,14 +668,14 @@ std::vector<std::string> ScenarioPackages(std::string const &sceneryFolder, std:
 	std::filesystem::path const root{sceneryFolder + "source"};
 	// with their line ends as "\n", as the package holds the text of the scenario
 	auto const lfScenarioText{world_source::LfLineEnds(scenarioText)};
-	for (std::filesystem::recursive_directory_iterator entry{root, error}, end; false == static_cast<bool>(error) && entry != end; entry.increment(error)) {
-		if (false == entry->is_directory(error) || false == std::filesystem::is_regular_file(entry->path() / "package.eu07", error))
-			continue;
-		entry.disable_recursion_pending();
-		// a package of the scenario stands for a part of its text; one which isn't whole, or of another version, is made anew anyway
-		world_source::package package;
-		if (auto const folder{entry->path().generic_string()}; world_source::read_header(folder, package) && false == package.stands_for.empty() && lfScenarioText.find(world_source::LfLineEnds(package.stands_for)) != std::string::npos)
-			folders.push_back(folder);
+	std::filesystem::recursive_directory_iterator entry{root, error};
+	while (false == static_cast<bool>(error) && entry != std::filesystem::recursive_directory_iterator{}) {
+		if (entry->is_directory(error) && std::filesystem::is_regular_file(entry->path() / "package.eu07", error)) {
+			entry.disable_recursion_pending();
+			if (auto const folder{entry->path().generic_string()}; OfScenario(folder, lfScenarioText))
+				folders.push_back(folder);
+		}
+		entry.increment(error);
 	}
 	if (error && error != std::errc::no_such_file_or_directory)
 		Error = std::format("the folder \"{}\" can't be read: {}", root.generic_string(), error.message());

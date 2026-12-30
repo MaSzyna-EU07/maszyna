@@ -2,6 +2,7 @@
 #include "doctest.h"
 
 #include <cmath>
+#include <format>
 #include <memory>
 #include <numbers>
 #include <string>
@@ -29,7 +30,7 @@ glm::vec3 shader_axis( glm::vec3 const &Param ) {
 
 // a span of the old catenary read from the text of its entry, as the catenary files make theirs (catenary_span_create())
 std::unique_ptr<TTraction> span_from( glm::dvec3 const &Start, glm::dvec3 const &End ) {
-    auto const point = []( glm::dvec3 const &Point ) { return std::to_string( Point.x ) + " " + std::to_string( Point.y ) + " " + std::to_string( Point.z ) + " "; };
+    auto const point = []( glm::dvec3 const &Point ) { return std::format( "{:f} {:f} {:f} ", Point.x, Point.y, Point.z ); };
     auto const rope { glm::dvec3 { 0.0, 1.4, 0.0 } };
     auto const body { "none 3000 800 0.01 cu 1.0 0 " + point( Start ) + point( End ) + point( Start + rope ) + point( End + rope ) + "1.0 5.0 2 0.0 vis endtraction" };
     scene::node_data const data;

@@ -85,8 +85,7 @@ double cool(water_ice::surface &Surface, water_traits const &Traits, double cons
 {
 	auto const water{static_cast<double>(Surface.temperature)};
 	auto const air{static_cast<double>(Air)};
-	auto const next{air + (water - air) * std::exp(-Deltatime / Traits.cooling)};
-	if ((air >= 0.0) || (next >= 0.0))
+	if (auto const next{air + (water - air) * std::exp(-Deltatime / Traits.cooling)}; (air >= 0.0) || (next >= 0.0))
 	{
 		Surface.temperature = static_cast<float>(std::max(next, 0.0));
 		return 0.0;
@@ -237,9 +236,9 @@ water_ice::day normal_day(std::array<water_ice::day, 12> const &Months, int cons
 
 void water_ice::reset()
 {
-	auto const scale{time_scale};
+	auto const scale{m_timescale};
 	*this = water_ice{};
-	time_scale = scale;
+	m_timescale = scale;
 }
 
 void water_ice::set(float const Thickness, float const Snow)
@@ -261,7 +260,7 @@ void water_ice::update(double const Deltatime, snow_weather const &Weather, floa
 {
 	if (Deltatime <= 0.0)
 		return;
-	auto left{Deltatime * static_cast<double>(std::max(time_scale, 0.f))};
+	auto left{Deltatime * static_cast<double>(std::max(m_timescale, 0.f))};
 	while (left > 0.0)
 	{
 		auto const part{std::min(left, LONGEST_STEP)};

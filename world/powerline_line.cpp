@@ -38,6 +38,10 @@ double constexpr shortestSpan{0.1};
 
 std::string const endKeyword{"endpowerline"};
 
+// SpanSamples() (metres)
+double constexpr plainSpan{100.0};
+double constexpr longestDrawn{1000.0};
+
 // how far apart two points are on the level
 double levelLength(glm::dvec3 const &Start, glm::dvec3 const &End)
 {
@@ -51,10 +55,9 @@ bool readConductor(EntryReader &Reader, Conductor &Wire, std::string &Error)
 		Error = "the code of the conductor is missing";
 		return false;
 	}
-	static std::set<std::string, std::less<>> const keys{"diameter", "mass", "cores", "section", "modulus", "expansion", "stress", "temperature", "load"};
-	std::set<std::string, std::less<>> given;
+	std::vector<std::pair<std::string, double>> values;
 	auto token{Reader.Next()};
-	while (keys.contains(token))
+	while (std::ranges::find(ConductorKeys, token) != ConductorKeys.end())
 	{
 		double value{0.0};
 		if (false == Reader.Number(value))
@@ -62,53 +65,12 @@ bool readConductor(EntryReader &Reader, Conductor &Wire, std::string &Error)
 			Error = std::format("the value of \"{}\" of conductor {} isn't a number", token, Wire.info.code);
 			return false;
 		}
-		given.insert(token);
-		if (token == "diameter")
-		{
-			Wire.diameter = value * millimetre;
-		}
-		else if (token == "mass")
-		{
-			Wire.massPerMetre = value * perKilometre;
-		}
-		else if (token == "cores")
-		{
-			// a whole number, as in the catalogue: 2.5 cores aren't rounded into a conductor (0: told as incomplete below)
-			Wire.cores = value == std::floor(value) && value >= 1.0 && value <= std::numeric_limits<int>::max() ? static_cast<int>(value) : 0;
-		}
-		else if (token == "section")
-		{
-			Wire.area = value * squareMillimetre;
-		}
-		else if (token == "modulus")
-		{
-			Wire.modulus = value * megapascal;
-		}
-		else if (token == "expansion")
-		{
-			Wire.expansion = value;
-		}
-		else if (token == "stress")
-		{
-			Wire.stress = value * megapascal;
-		}
-		else if (token == "temperature")
-		{
-			Wire.temperature = value;
-		}
-		else
-		{
-			Wire.referenceLoad = value;
-		}
+		values.emplace_back(std::move(token), value);
 		token = Reader.Next();
 	}
 	Reader.Unread(std::move(token));
-	if (auto const complete{std::ranges::all_of(keys, [&given](std::string const &Key) { return Key == "load" || given.contains(Key); })}; false == complete || Wire.diameter <= 0.0 || Wire.massPerMetre <= 0.0 || Wire.cores <= 0 || Wire.area <= 0.0 || Wire.modulus <= 0.0 || Wire.stress <= 0.0 || Wire.referenceLoad < 1.0)
-	{
-		Error = std::format("conductor {} is incomplete: diameter, mass, cores, section, modulus, expansion, stress and temperature, all above 0, the cores a whole number", Wire.info.code);
-		return false;
-	}
-	return true;
+	Error = SetConductor(Wire, values);
+	return Error.empty();
 }
 
 bool readPoint(EntryReader &Reader, glm::dvec3 const &Offset, LineDefinition &Line, std::string &Error)
@@ -152,7 +114,7 @@ bool readColour(EntryReader &Reader, LineDefinition &Line, std::string &Error)
 		Error = "colour isn't three numbers";
 		return false;
 	}
-	Line.colour = glm::clamp(glm::ivec3{glm::round(colour)}, glm::ivec3{0}, glm::ivec3{255});
+	SetColour(Line, colour);
 	return true;
 }
 
@@ -212,17 +174,77 @@ bool ReadLine(cParser &Input, glm::dvec3 const &Offset, LineDefinition &Line, st
 		}
 		token = reader.Next();
 	}
+	Error = LineProblem(Line);
+	return Error.empty();
+}
+
+std::string SetConductor(Conductor &Wire, std::span<std::pair<std::string, double> const> const Values)
+{
+	std::set<std::string_view, std::less<>> given;
+	for (auto const &[key, value] : Values)
+	{
+		given.insert(key);
+		if (key == "diameter")
+		{
+			Wire.diameter = value * millimetre;
+		}
+		else if (key == "mass")
+		{
+			Wire.massPerMetre = value * perKilometre;
+		}
+		else if (key == "cores")
+		{
+			// a whole number, as in the catalogue: 2.5 cores aren't rounded into a conductor (0: told as incomplete below)
+			Wire.cores = value == std::floor(value) && value >= 1.0 && value <= std::numeric_limits<int>::max() ? static_cast<int>(value) : 0;
+		}
+		else if (key == "section")
+		{
+			Wire.area = value * squareMillimetre;
+		}
+		else if (key == "modulus")
+		{
+			Wire.modulus = value * megapascal;
+		}
+		else if (key == "expansion")
+		{
+			Wire.expansion = value;
+		}
+		else if (key == "stress")
+		{
+			Wire.stress = value * megapascal;
+		}
+		else if (key == "temperature")
+		{
+			Wire.temperature = value;
+		}
+		else
+		{
+			Wire.referenceLoad = value;
+		}
+	}
+	if (auto const complete{std::ranges::all_of(ConductorKeys, [&given](std::string_view const Key) { return Key == "load" || given.contains(Key); })}; false == complete || Wire.diameter <= 0.0 || Wire.massPerMetre <= 0.0 || Wire.cores <= 0 || Wire.area <= 0.0 || Wire.modulus <= 0.0 || Wire.stress <= 0.0 || Wire.referenceLoad < 1.0)
+	{
+		return std::format("conductor {} is incomplete: diameter, mass, cores, section, modulus, expansion, stress and temperature, all above 0, the cores a whole number", Wire.info.code);
+	}
+	return {};
+}
+
+void SetColour(LineDefinition &Line, glm::dvec3 const &Colour)
+{
+	Line.colour = glm::clamp(glm::ivec3{glm::round(Colour)}, glm::ivec3{0}, glm::ivec3{255});
+}
+
+std::string LineProblem(LineDefinition const &Line)
+{
 	if (Line.wire.info.code.empty())
 	{
-		Error = "the conductor is missing";
-		return false;
+		return "the conductor is missing";
 	}
 	if (Line.points.size() < 2)
 	{
-		Error = "a line takes two points or more";
-		return false;
+		return "a line takes two points or more";
 	}
-	return true;
+	return {};
 }
 
 std::string LineText(LineDefinition const &Line, glm::dvec3 const &Offset)
@@ -253,6 +275,30 @@ std::string LineText(LineDefinition const &Line, glm::dvec3 const &Offset)
 	return text;
 }
 
+void RunOn(LineDefinition &Line, LinePoint Next, bool const Tied)
+{
+	if (false == Line.points.empty())
+	{
+		Line.points.back().anchor = Tied;
+	}
+	Line.points.push_back(std::move(Next));
+}
+
+std::vector<double> LastSection(LineDefinition const &Line)
+{
+	auto const &points{Line.points};
+	std::vector<double> lengths;
+	for (std::size_t i = 1; i < points.size(); ++i)
+	{
+		if (points[i - 1].anchor)
+		{
+			lengths.clear();
+		}
+		lengths.push_back(levelLength(points[i - 1].position, points[i].position));
+	}
+	return lengths;
+}
+
 std::vector<double> SpanStresses(LineDefinition const &Line, double const Temperature)
 {
 	auto const &points{Line.points};
@@ -278,6 +324,16 @@ std::vector<double> SpanStresses(LineDefinition const &Line, double const Temper
 		first = i + 1;
 	}
 	return stresses;
+}
+
+int SpanSamples(double const Length, int const Plain)
+{
+	return static_cast<int>(std::ceil(Plain * std::clamp(Length, plainSpan, longestDrawn) / plainSpan));
+}
+
+double SpanReach(double const Length)
+{
+	return 0.5 * (std::max(plainSpan, Length) - plainSpan);
 }
 
 std::vector<TubeVertex> SpanTube(Conductor const &Wire, glm::dvec3 const &Start, glm::dvec3 const &End, double const Stress, int const Sides, int const Samples)
@@ -352,7 +408,7 @@ double crossOf(glm::dvec2 const &A, glm::dvec2 const &B)
 
 } // namespace
 
-bool CrossInPlan(glm::dvec3 const &A, glm::dvec3 const &B, glm::dvec3 const &C, glm::dvec3 const &D)
+std::optional<glm::dvec2> CrossingInPlan(glm::dvec3 const &A, glm::dvec3 const &B, glm::dvec3 const &C, glm::dvec3 const &D)
 {
 	glm::dvec2 const start{A.x, A.z};
 	glm::dvec2 const way{B.x - A.x, B.z - A.z};
@@ -361,11 +417,20 @@ bool CrossInPlan(glm::dvec3 const &A, glm::dvec3 const &B, glm::dvec3 const &C, 
 	auto const across{crossOf(way, otherWay)};
 	if (std::abs(across) < 1e-9)
 	{
-		return false;
+		return std::nullopt;
 	}
 	auto const along{crossOf(other - start, otherWay) / across};
 	auto const alongOther{crossOf(other - start, way) / across};
-	return along >= 0.0 && along <= 1.0 && alongOther >= 0.0 && alongOther <= 1.0;
+	if (along < 0.0 || along > 1.0 || alongOther < 0.0 || alongOther > 1.0)
+	{
+		return std::nullopt;
+	}
+	return glm::dvec2{along, alongOther};
+}
+
+bool CrossInPlan(glm::dvec3 const &A, glm::dvec3 const &B, glm::dvec3 const &C, glm::dvec3 const &D)
+{
+	return CrossingInPlan(A, B, C, D).has_value();
 }
 
 bool IsLowVoltage(LineDefinition const &Line)

@@ -7,6 +7,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <map>
 #include <optional>
@@ -34,7 +35,7 @@ SaveEdit edit(SaveEditKind const Kind, std::string Text, instance_handle const I
 }
 
 // the templates of the scenery, by their names
-cache_stamp::TemplateReader templates(std::map<std::string, std::string, std::less<>> const &Files) {
+std::function<std::optional<std::string>(std::string_view)> templates(std::map<std::string, std::string, std::less<>> const &Files) {
 	return [&Files](std::string_view const File) -> std::optional<std::string> {
 		if (auto const found{Files.find(File)}; found != Files.end())
 			return found->second;
@@ -198,11 +199,11 @@ TEST_CASE("cache stamp: the re-stamp writes the 8 bytes of the source hash and n
 TEST_CASE("cache stamp: a file not made with the logic cache replaced, or none, is left as it is") {
 	test::scratch_folder folder{"cache_stamp_foreign"};
 	auto const other{cacheBytes(oldSource + 1, world_cache::layer_kind::terrain_heights)};
-	auto const stale{folder.write("stale.heights.eu07", other)};
+	std::filesystem::path const stale{folder.write("stale.heights.eu07", other)};
 	auto const result{cache_stamp::Restamp(stale, engine, oldSource, newSource)};
 	CHECK(result.outcome == Outcome::foreign);
 	CHECK(result.reason == "it wasn't made with the logic cache replaced");
-	CHECK(read(stale) == other);
+	CHECK(read(stale.string()) == other);
 	auto const text{folder.write("text.shapes.eu07", std::string(100, 'x'))};
 	CHECK(cache_stamp::Restamp(text, engine, oldSource, newSource).outcome == Outcome::foreign);
 	CHECK(read(text) == std::string(100, 'x'));
@@ -232,11 +233,11 @@ TEST_CASE("cache stamp: the height layer and the cache of the shapes are re-stam
 TEST_CASE("cache stamp: a cache file of another build is left as it is, whatever its source hash") {
 	test::scratch_folder folder{"cache_stamp_engine"};
 	auto const before{cacheBytes(oldSource, world_cache::layer_kind::surroundings)};
-	auto const file{folder.write("td.shapes.eu07", before)};
+	std::filesystem::path const file{folder.write("td.shapes.eu07", before)};
 	auto const result{cache_stamp::Restamp(file, engine + 1, oldSource, newSource)};
 	CHECK(result.outcome == Outcome::foreign);
 	CHECK(result.reason == "it was made by another build");
-	CHECK(read(file) == before);
+	CHECK(read(file.string()) == before);
 }
 
 TEST_CASE("cache stamp: after the patch of the logic cache, the caches tied to it are current only when given its new source hash") {
@@ -378,7 +379,7 @@ TEST_CASE("cache stamp: after the patch of the logic cache, a height layer which
 TEST_CASE("cache stamp: a read-only file is replaced by a copy re-stamped where it can be, and is left as it was where it can't") {
 	test::scratch_folder folder{"cache_stamp_readonly"};
 	auto const before{cacheBytes(oldSource, world_cache::layer_kind::surroundings)};
-	auto const file{folder.write("td.shapes.eu07", before)};
+	std::filesystem::path const file{folder.write("td.shapes.eu07", before)};
 	using enum std::filesystem::perms;
 	std::filesystem::permissions(file, owner_read | group_read | others_read, std::filesystem::perm_options::replace);
 	auto const result{cache_stamp::Restamp(file, engine, oldSource, newSource)};
@@ -386,12 +387,12 @@ TEST_CASE("cache stamp: a read-only file is replaced by a copy re-stamped where 
 #ifdef _WIN32
 	CHECK(result.outcome == Outcome::failed);
 	CHECK(result.reason.ends_with("it's left as it was"));
-	CHECK(read(file) == before);
+	CHECK(read(file.string()) == before);
 #else
 	CHECK(result.outcome == Outcome::restamped);
-	CHECK(read(file) == stamped(before, newSource));
+	CHECK(read(file.string()) == stamped(before, newSource));
 #endif
-	CHECK_FALSE(std::filesystem::exists(file + ".tmp"));
+	CHECK_FALSE(std::filesystem::exists(folder.path("td.shapes.eu07.tmp")));
 }
 
 } // TEST_SUITE

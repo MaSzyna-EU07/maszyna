@@ -40,7 +40,6 @@ editormouse_input::position( double Horizontal, double Vertical ) {
         viewoffset.x,
         viewoffset.y,
         GLFW_PRESS,
-        // TODO: pass correct entity id once the missing systems are in place
 	    0 );
     m_cursorposition = cursorposition;
 }

@@ -66,7 +66,7 @@ class LowVoltageSupply
 		auto const toolow{config.nominalBatteryVoltage / batteryVoltage > 1.57};
 		if (batteryVoltage > config.nominalBatteryVoltage)
 		{
-			batteryVoltage = config.nominalBatteryVoltage; // wstrzymanie ładowania pow. 110V
+			batteryVoltage = config.nominalBatteryVoltage; // no charging above the nominal voltage
 		}
 		if (batteryVoltage < 0.01)
 		{
@@ -139,7 +139,7 @@ class TrainHeating
 
 	bool IsOn() const { return on; }
 	void SetOn(bool const State) { on = State; }
-	// the heating switch. TODO: wrap the heating in a basic device
+	// the heating switch. GE#611: wrap the heating in a basic device
 	bool IsAllowed() const { return allow; }
 	void Allow(bool const State) { allow = State; }
 

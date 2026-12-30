@@ -12,6 +12,7 @@
 #include "utilities/utilities.h"
 
 #include <array>
+#include <cmath>
 #include <format>
 #include <functional>
 #include <optional>
@@ -178,6 +179,35 @@ TEST_CASE("cab sounds: the driver's brake valve")
 		}
 	}
 	test::checkKept("cab_driver_valve", text);
+}
+
+TEST_CASE("cab sounds: the hiss of the driver's valve fades out, one with a sound for the end is ended by it")
+{
+	using enum TBrakeHandle;
+	SoundedCab sounded;
+	sounded.vehicle().brakes.config.driverValveType = FV4a;
+	auto const &train{sounded.cab.train()};
+	auto &faded{test::sound(train.rsHissE.value())};
+	auto &ended{test::sound(train.rsHissT.value())};
+	ended.ending = true;
+	sounded.cab.valve() = std::array<double, 5>{1.0, 1.0, 1.0, 1.0, 1.0};
+	sounded.frame("open");
+	REQUIRE(faded.playing);
+	REQUIRE(ended.playing);
+	CHECK(faded.gain == doctest::Approx(0.45));
+	sounded.cab.valve() = std::array<double, 5>{-9.0, -9.0, -9.0, -9.0, -9.0};
+	sounded.frame("shut");
+	CHECK_FALSE(ended.playing);
+	CHECK(faded.playing);
+	CHECK(faded.gain == doctest::Approx(0.45 * std::exp(-0.5)));
+	auto frames{1};
+	for (; faded.playing && frames < 100; ++frames)
+	{
+		auto const before{faded.gain};
+		sounded.frame("fading");
+		CHECK(faded.gain <= before);
+	}
+	CHECK(frames == 8); // of 0.05 s
 }
 
 TEST_CASE("cab sounds: at speed, in the cab and out of it")
@@ -368,6 +398,46 @@ void changeAlarms(SoundedCab &Sounded, Chance &Random)
 }
 
 } // namespace
+
+TEST_CASE("cab sounds: the signal of the radio-stop is silent here while a phone plays it")
+{
+	SoundedCab sounded;
+	auto &train{sounded.cab.train()};
+	auto &signal{test::sound(train.m_radiostop.value())};
+	sounded.power(true);
+	sounded.frame("quiet");
+	CHECK(train.RadioSounds().empty());
+	sounded.vehicle().SetRadioStopFlag(true);
+	sounded.frame("here");
+	CHECK(signal.playing);
+	auto const heard{train.RadioSounds()};
+	REQUIRE(heard.size() == 1);
+	CHECK(heard.front().files == std::vector<std::string>{"radiostop"});
+	CHECK(heard.front().loop);
+	train.PlayRadioElsewhere();
+	sounded.frame("on the phone");
+	CHECK_FALSE(signal.playing);
+	// the phone goes on with the same one
+	REQUIRE(train.RadioSounds().size() == 1);
+	CHECK(train.RadioSounds().front().id == heard.front().id);
+	// one which the phone can't have stays here
+	signal.combined = true;
+	sounded.frame("of chunks");
+	CHECK(signal.playing);
+	CHECK(train.RadioSounds().empty());
+	signal.combined = false;
+	// the phone is gone
+	train.radioElsewhereUntil = {};
+	sounded.frame("back");
+	CHECK(signal.playing);
+	sounded.vehicle().SetRadioStopFlag(false);
+	sounded.frame("over");
+	CHECK_FALSE(signal.playing);
+	CHECK(train.RadioSounds().empty());
+	sounded.vehicle().SetRadioStopFlag(true);
+	sounded.frame("another");
+	CHECK(train.RadioSounds().front().id != heard.front().id);
+}
 
 TEST_CASE("cab sounds: states at random")
 {

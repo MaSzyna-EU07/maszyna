@@ -8,13 +8,21 @@
 #include "world/worldsourceevents.h"
 #include "world/worldsourceprefab.h"
 #include "world/worldsourcerecord.h"
+#include "world_source_records.h"
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cstdint>
 #include <filesystem>
+#include <format>
+#include <fstream>
+#include <iterator>
 #include <optional>
+#include <regex>
 #include <set>
+#include <span>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -38,37 +46,8 @@ std::vector<std::string> words_of(std::string const &Statement) {
 	return result;
 }
 
-// the record of the statement, which has to be made; its statement read back gives the same record, and so do its fields
-world_source_record::Record made(world_source_record::Type const &Type, std::string const &Statement) {
-	world_source_checks::Register();
-	world_source_record::Record record;
-	auto const failure{world_source_record::Make(Type, Statement, "", record)};
-	INFO(Statement);
-	INFO(failure);
-	REQUIRE(failure.empty());
-	auto const checked{world_source_record::Check(record)};
-	INFO(checked);
-	CHECK(checked.empty());
-	auto const again{world_source_record::Statement(record)};
-	INFO(again);
-	world_source_record::Record remade;
-	REQUIRE(world_source_record::Make(Type, again, "", remade).empty());
-	CHECK(remade == record);
-	world_source_binary::FieldWriter fields;
-	world_source_record::Write(fields, record);
-	world_source_binary::FieldReader reader{fields.Bytes()};
-	world_source_record::Record read;
-	REQUIRE(world_source_record::Read(reader, read).empty());
-	CHECK(reader.Done());
-	CHECK(read == record);
-	return record;
-}
-
-std::string refused(world_source_record::Type const &Type, std::string const &Statement) {
-	world_source_checks::Register();
-	world_source_record::Record record;
-	return world_source_record::Make(Type, Statement, "", record);
-}
+using test::made;
+using test::refused;
 
 } // namespace
 
@@ -206,6 +185,53 @@ TEST_CASE("the fields of a record of a type or a layout this build doesn't know 
 	CHECK_FALSE(world_source_record::Read(reader, read).empty());
 }
 
+TEST_CASE("the members of a group its choice takes are those its statement has, and the needed ones make a statement the game reads") {
+	using world_source_record::MemberUse;
+	auto const conditionsOf{[](world_source_record::Record &record) -> std::pair<world_source_record::Field const &, world_source_record::Value &> {
+		auto const fields{world_source_record::FormOf(record)->fields};
+		auto const found{std::ranges::find(fields, "conditions", &world_source_record::Field::name)};
+		REQUIRE(found != fields.end());
+		return {*found, record.values[static_cast<std::size_t>(found - fields.begin())]};
+	}};
+	for (auto const *const condition : {"trackoccupied", "trackfree", "probability 0.5", "propability 0.5", "memcompare text 1 *", "memcompareex all == text * > 2"}) {
+		CAPTURE(condition);
+		auto record{made(EventType(), std::format("event e1 multiple 0 none e2 condition {} endevent", condition))};
+		auto const &[field, value]{conditionsOf(record)};
+		REQUIRE(value.groups.size() == 1);
+		auto const &group{value.groups.front()};
+		for (std::size_t member = 1; member < group.size(); ++member) {
+			CAPTURE(member);
+			auto const use{world_source_record::UseOf(field, group, member)};
+			if (group[member].present)
+				CHECK(use != MemberUse::unused);
+			else
+				CHECK(use != MemberUse::needed);
+		}
+	}
+	// another test chosen: its needed members are told, before a statement can be made
+	auto record{made(EventType(), "event e1 multiple 0 none e2 condition trackfree endevent")};
+	auto const &[field, value]{conditionsOf(record)};
+	auto &group{value.groups.front()};
+	group[0] = world_source_record::WholeValue(2);
+	CHECK(world_source_record::UseOf(field, group, 1) == MemberUse::needed);
+	CHECK(world_source_record::UseOf(field, group, 3) == MemberUse::unused);
+	group[1] = world_source_record::RealValue(0.25);
+	CHECK(world_source_record::Check(record).empty());
+	// any other group: as its fields say
+	CHECK(world_source_record::UseOf(field, {}, 1) == MemberUse::optional);
+}
+
+TEST_CASE("the fault of a field is told of the field alone, as the check of its record tells it") {
+	auto record{made(EventType(), "event e1 updatevalues 0 cell1 text 1 2 endevent")};
+	auto const fields{world_source_record::FormOf(record)->fields};
+	record.values[0].items.front() = std::string{};
+	auto const fault{world_source_record::CheckField(fields[0], record.values[0])};
+	CHECK_FALSE(fault.empty());
+	CHECK(fault == world_source_record::Check(record));
+	for (std::size_t index = 1; index < fields.size(); ++index)
+		CHECK(world_source_record::CheckField(fields[index], record.values[index]).empty());
+}
+
 TEST_CASE("a record's slots of a prefab give their parameters back in its statement") {
 	auto record{made(EventType(), "event e1 updatevalues 0 cell1 text 1 2 endevent")};
 	record.values[0].items.front() = world_source_record::TextTemplate{{std::string{"ev_"}, world_source_record::Parameter{1}}};
@@ -223,7 +249,7 @@ TEST_CASE("a run's events and memory cells become records only where the writes 
 	std::string const text{"// the logic\n"
 	                       "node -1 0 c1 memcell 0 0 0 t 1 2 none endmemcell\n"
 	                       "event e1 updatevalues 0 c1 a 1 2 endevent\n"
-	                       "camera 0 0 0 0 0 0 1 endcamera\n"
+	                       "/$n Odd\n"
 	                       "event e2 bogus 0 none endevent\n"};
 	world_source_checks::Register();
 	static_cast<void>(world_source_record::TakeCensus());
@@ -236,41 +262,28 @@ TEST_CASE("a run's events and memory cells become records only where the writes 
 	CHECK(census.records.at("event") == 1);
 	CHECK(census.records.at("memory cell") == 1);
 	CHECK(census.kept.size() == 1);
-	CHECK(census.untyped.at("camera") == 1);
+	// words the loader passes over, which no type of records will take
+	CHECK(census.untyped.at("a word no statement begins with") == 2);
 	// the text the parser reads: the records' statements with their leads, in the same words
 	CHECK(words_of(world_source_record::Text(pieces)) == words_of(text));
 }
 
 TEST_CASE("a region file of version 7 holds the same fields on any machine, reads back to the same words, and a newer one is refused") {
 	test::scratch_folder const folder{"world_source_record_fields"};
-	world_source::package package;
-	package.file = "map/a.scm";
-	package.stands_for = "include map/a.scm end";
-	package.runs.emplace_back(0, "// cells\nnode -1 0 c1 memcell 0 0 0 t 1 2 none endmemcell\n//$o a mark\nevent e1 updatevalues 0.5 c1 a 1 2 endevent\nnode 900 0 A1 model 1 2 3 none 3 endmodel\n", false, "map/a.scm");
-	package.binary = true;
-	world_source_checks::Register();
-	world_source_record::MakeRecords(true);
-	auto const written{world_source::write(folder.path("package"), package)};
-	world_source_record::MakeRecords(false);
-	static_cast<void>(world_source_record::TakeCensus());
-	REQUIRE(written.empty());
-	std::string packed;
-	REQUIRE(world_source::ReadBytes(folder.path("package/logic/package.eu07"), packed));
-	std::string fields;
-	std::uint32_t version{0};
-	REQUIRE(world_source_binary::Unpack(packed, world_source_binary::region_type, fields, &version).empty());
-	CHECK(version == world_source_binary::record_version);
+	std::string const run{"// cells\nnode -1 0 c1 memcell 0 0 0 t 1 2 none endmemcell\n//$o a mark\nevent e1 updatevalues 0.5 c1 a 1 2 endevent\nnode 900 0 A1 model 1 2 3 none 3 endmodel\n"};
+	auto region{test::written_region(folder, run)};
+	CHECK(region.version == world_source_binary::record_version);
 	// integers little-endian, floats by their bits, whatever the compiler and the system
-	CHECK(world_source_prefab::Hash(fields) == 0xCED8'39B7'545B'6433ull);
+	CHECK(world_source_prefab::Hash(region.fields) == 0xCED8'39B7'545B'6433ull);
 	std::string text;
 	REQUIRE(world_source::read(folder.path("package"), text).empty());
-	CHECK(words_of(text) == words_of(package.runs.front().text));
+	CHECK(words_of(text) == words_of(run));
 	CHECK(text.find("//$o a mark\n") != std::string::npos);
 
 	// a build of version 6 refuses it as a newer version than it reads, as this one refuses the next
-	auto newer{packed};
+	auto newer{region.packed};
 	newer[8] = static_cast<char>(world_source_binary::version + 1);
-	CHECK(world_source_binary::Unpack(newer, world_source_binary::region_type, fields).find("newer than this build reads (7)") != std::string::npos);
+	CHECK(world_source_binary::Unpack(newer, world_source_binary::region_type, region.fields).find(std::format("newer than this build reads ({})", world_source_binary::version)) != std::string::npos);
 }
 
 TEST_CASE("a package asked for in the newest version is of it whole, the regions an older version left too, and reads to the same words") {
@@ -351,7 +364,7 @@ TEST_CASE("a package without statements of the types of records is written as be
 	world_source::package package;
 	package.file = "map/a.scm";
 	package.stands_for = "include map/a.scm end";
-	package.runs.emplace_back(0, "camera 0 0 0 0 0 0 1 endcamera\n", false, "map/a.scm");
+	package.runs.emplace_back(0, "/$n Odd\n", false, "map/a.scm");
 	package.binary = true;
 	world_source_checks::Register();
 	world_source_record::MakeRecords(true);
@@ -359,13 +372,22 @@ TEST_CASE("a package without statements of the types of records is written as be
 	world_source_record::MakeRecords(false);
 	REQUIRE(world_source::write(folder.path("without"), package).empty());
 	static_cast<void>(world_source_record::TakeCensus());
-	for (auto const *name : {"package.eu07", "logic/package.eu07"}) {
-		std::string with;
-		std::string without;
-		REQUIRE(world_source::ReadBytes(folder.path(std::string{"with/"} + name), with));
-		REQUIRE(world_source::ReadBytes(folder.path(std::string{"without/"} + name), without));
-		CHECK(with == without);
-	}
+	std::string with;
+	std::string without;
+	REQUIRE(world_source::ReadBytes(folder.path("with/logic/package.eu07"), with));
+	REQUIRE(world_source::ReadBytes(folder.path("without/logic/package.eu07"), without));
+	CHECK(with == without);
+	// the package file holds the text it stands for as the record of its include directive (world/worldsourcescenario.h), and gives
+	// back the same text
+	REQUIRE(world_source::ReadBytes(folder.path("with/package.eu07"), with));
+	REQUIRE(world_source::ReadBytes(folder.path("without/package.eu07"), without));
+	world_source::PackageFile withFile;
+	world_source::PackageFile withoutFile;
+	REQUIRE(world_source::ReadPackageFile(with, withFile).empty());
+	REQUIRE(world_source::ReadPackageFile(without, withoutFile).empty());
+	CHECK(withFile.header.stands_for == withoutFile.header.stands_for);
+	CHECK(withFile.version == static_cast<int>(world_source_binary::record_version));
+	CHECK(withoutFile.version == static_cast<int>(world_source_binary::first_version));
 }
 
 TEST_CASE("a comment glued to the end word of an event or a memory cell stays after its record, with its line end") {
@@ -382,6 +404,23 @@ TEST_CASE("a comment glued to the end word of an event or a memory cell stays af
 	CHECK(again.find("endevent//glued\n") != std::string::npos);
 	CHECK(again.find("endmemcell/* glued */\n") != std::string::npos);
 	CHECK(words_of(again) == words_of(text));
+}
+
+TEST_CASE("a census put back keeps its notes, and the words left out and replaced") {
+	std::string const text{"event mac_wyjazdA_tor3_wruchu multiple 0.0 none mac_wyjazdA_tor3 condition porpbaility 0.9 randomdelay 15 endevent\n"};
+	world_source_checks::Register();
+	static_cast<void>(world_source_record::TakeCensus());
+	world_source_record::MakeRecords(true);
+	static_cast<void>(world_source_record::Pieces(text, "scenery/calkowo_v2/v2_eventy.scm"));
+	world_source_record::MakeRecords(false);
+	auto const taken{world_source_record::TakeCensus()};
+	REQUIRE(taken.notes.size() == 2);
+	// counted apart and put back, as the compile does around the stored scenario and the templates
+	world_source_record::AddToCensus(taken);
+	auto const back{world_source_record::TakeCensus()};
+	CHECK(back.notes == taken.notes);
+	CHECK(back.dropped == 2);
+	CHECK(back.replaced == taken.replaced);
 }
 
 TEST_CASE("the census names each word a record leaves out, and each statement kept as text, with its statement and its file") {
@@ -522,7 +561,7 @@ TEST_CASE("a list of events written with commas becomes a record which writes it
 	CHECK(world_source_record::Statement(event).starts_with("event "));
 }
 
-TEST_CASE("the scan passes over a cond of the old builds up to its endcond and goes on") {
+TEST_CASE("a cond of the old builds is a record up to its endcond, and the scan goes on after it") {
 	std::string const text{"cond !renamedevents endcond //a comment\ninclude a.ctr end\ncond 1 endcond\nevent e1 multiple 0 none a endevent\n"};
 	world_source_checks::Register();
 	static_cast<void>(world_source_record::TakeCensus());
@@ -530,8 +569,9 @@ TEST_CASE("the scan passes over a cond of the old builds up to its endcond and g
 	auto const pieces{world_source_record::Pieces(text)};
 	world_source_record::MakeRecords(false);
 	auto const census{world_source_record::TakeCensus()};
-	CHECK(std::ranges::count_if(pieces, [](world_source_record::Piece const &Piece) { return Piece.record.has_value(); }) == 1);
-	CHECK(census.untyped.contains("cond"));
+	// the two conds, the include and the event
+	CHECK(std::ranges::count_if(pieces, [](world_source_record::Piece const &Piece) { return Piece.record.has_value(); }) == 4);
+	CHECK_FALSE(census.untyped.contains("cond"));
 	CHECK(world_source_record::Text(pieces) == text);
 }
 
@@ -550,4 +590,144 @@ TEST_CASE("a word with quotes inside it and a comment outside them is no word a 
 	world_source_binary::FieldReader reader{fields.Bytes()};
 	world_source_record::Record read;
 	CHECK(world_source_record::Read(reader, read).find("can't hold a quote") != std::string::npos);
+}
+
+TEST_CASE("every word the loader begins a statement with is one the scan knows, as the table of the loader has them") {
+	// the table of state_serializer::deserialize_statement() and the words it reads apart, read from its source, as the simulation
+	// can't be built for a test
+	auto const source{std::filesystem::path{EU07_UNIT_TESTS_DATA} / ".." / ".." / ".." / "simulation" / "simulationstateserializer.cpp"};
+	std::ifstream stream{source, std::ios::binary};
+	REQUIRE(stream.good());
+	std::string const text{std::istreambuf_iterator<char>{stream}, std::istreambuf_iterator<char>{}};
+	std::set<std::string, std::less<>> words;
+	std::regex const key{R"re(\{\s*"([a-z_]+)",\s*&state_serializer::deserialize_)re"};
+	for (std::sregex_iterator found{text.begin(), text.end(), key}, end; found != end; ++found)
+		words.insert((*found)[1].str());
+	REQUIRE(words.size() > 25);
+	auto const begin{text.find("state_serializer::deserialize_statement(")};
+	REQUIRE(begin != std::string::npos);
+	auto const body{text.substr(begin, text.find("\n}", begin) - begin)};
+	std::regex const apart{R"re(Token == "([a-z_]+)")re"};
+	for (std::sregex_iterator found{body.begin(), body.end(), apart}, end; found != end; ++found)
+		words.insert((*found)[1].str());
+	CHECK(words.contains("heightmap_terrain"));
+	CHECK(words.contains("catenary"));
+	for (auto const &word : words) {
+		INFO(word);
+		CHECK(world_source_record::LoaderReads(word));
+	}
+	// the parser reads the include itself, and the scan a cond of the old builds
+	CHECK(world_source_record::LoaderReads("include"));
+	CHECK(world_source_record::LoaderReads("cond"));
+	CHECK_FALSE(world_source_record::LoaderReads("endevent"));
+}
+
+namespace {
+
+// whether the fields (of a group too) came in with a layout of the type no later than its own, those added later optional
+bool layoutsHold(std::span<world_source_record::Field const> const fields, std::uint32_t const version) {
+	return std::ranges::all_of(fields, [version](world_source_record::Field const &field) {
+		return field.since >= 1 && field.since <= version && (field.since == 1 || field.optional) && layoutsHold(field.Group(), version);
+	});
+}
+
+} // namespace
+
+TEST_CASE("a record of an older layout of its type is read without the fields added later") {
+	using namespace world_source_record;
+	// a type of two layouts: the second added a count, and a mark to the members of its group
+	static constexpr std::array members{MakeField("word", FieldKind::text, "a word"), Since(MakeField("mark", FieldKind::flag, "a mark"), 2)};
+	static constexpr std::array fields{MakeField("name", FieldKind::text, "a name"), Since(MakeField("count", FieldKind::integer, "a count"), 2),
+		                                   Listed(Grouping("pairs", members, "pairs"))};
+	world_source_binary::FieldWriter older;
+	older.U8(0);
+	older.Text("a");
+	older.U32(1);
+	older.U8(0);
+	older.Text("b");
+	auto const &olderBytes{older.Bytes()};
+	world_source_binary::FieldWriter newer;
+	newer.U8(0);
+	newer.Text("a");
+	newer.U8(1);
+	newer.U8(0);
+	newer.U64(5);
+	newer.U32(1);
+	newer.U8(0);
+	newer.Text("b");
+	newer.U8(1);
+	newer.U8(0);
+	newer.U8(1);
+	auto const &newerBytes{newer.Bytes()};
+
+	std::vector<Value> values;
+	REQUIRE(ReadValues(olderBytes, fields, 1, values));
+	REQUIRE(values.size() == 3);
+	CHECK(std::get<std::string>(values[0].items.at(0)) == "a");
+	CHECK_FALSE(values[1].present);
+	REQUIRE(values[2].groups.size() == 1);
+	CHECK(std::get<std::string>(values[2].groups[0][0].items.at(0)) == "b");
+	CHECK_FALSE(values[2].groups[0][1].present);
+
+	REQUIRE(ReadValues(newerBytes, fields, 2, values));
+	REQUIRE(values[1].present);
+	CHECK(std::get<std::int64_t>(values[1].items.at(0)) == 5);
+	REQUIRE(values[2].groups[0][1].present);
+	CHECK(std::get<std::int64_t>(values[2].groups[0][1].items.at(0)) == 1);
+
+	// the bytes of one layout aren't read as the other
+	CHECK_FALSE(ReadValues(olderBytes, fields, 2, values));
+	CHECK_FALSE(ReadValues(newerBytes, fields, 1, values));
+}
+
+TEST_CASE("the fields of every type came in with a layout no later than its own, those added later optional") {
+	for (auto const *type : world_source_record::Types()) {
+		INFO(type->name);
+		for (auto const &form : type->forms)
+			CHECK(layoutsHold(form.fields, type->version));
+	}
+}
+
+TEST_CASE("every kind of a node the loader reads has its end word known to the scan, and a type of records") {
+	// the kinds state_serializer::deserialize_node() reads, from the table of its readers in the source, and the kinds
+	// of the points of the roads (roadpoint_node::is_keyword())
+	auto const root{std::filesystem::path{EU07_UNIT_TESTS_DATA} / ".." / ".." / ".."};
+	auto const read{[](std::filesystem::path const &file) {
+		std::ifstream stream{file, std::ios::binary};
+		REQUIRE(stream.good());
+		return std::string{std::istreambuf_iterator<char>{stream}, std::istreambuf_iterator<char>{}};
+	}};
+	auto const text{read(root / "simulation" / "simulationstateserializer.cpp")};
+	auto const begin{text.find("state_serializer::deserialize_node( cParser")};
+	REQUIRE(begin != std::string::npos);
+	auto const body{text.substr(begin, text.find("\n}", begin) - begin)};
+	std::set<std::string, std::less<>> kinds;
+	std::regex const kind{R"re(\{ "([a-z_]+)", &state_serializer::read_)re"};
+	for (std::sregex_iterator found{body.begin(), body.end(), kind}, end; found != end; ++found)
+		kinds.insert((*found)[1].str());
+	auto const points{read(root / "world" / "RoadPoint.cpp")};
+	auto const keyword{points.find("roadpoint_node::is_keyword(")};
+	REQUIRE(keyword != std::string::npos);
+	auto const test{points.substr(keyword, points.find('}', keyword) - keyword)};
+	std::regex const point{R"re(Type == "([a-z_]+)")re"};
+	for (std::sregex_iterator found{test.begin(), test.end(), point}, end; found != end; ++found)
+		kinds.insert((*found)[1].str());
+	REQUIRE(kinds.size() > 25);
+	CHECK(kinds.contains("sweep"));
+	CHECK(kinds.contains("crosswalk"));
+	auto const typed{[](std::string_view const node) {
+		return std::ranges::any_of(world_source_record::Types(), [node](world_source_record::Type const *type) {
+			std::istringstream words{std::string{type->node}};
+			for (std::string word; words >> word;) {
+				if (word == node)
+					return true;
+			}
+			return false;
+		});
+	}};
+	for (auto const &node : kinds) {
+		INFO(node);
+		CHECK_FALSE(world_source_prefab::NodeEnd(node).empty());
+		CHECK(typed(node));
+	}
 }

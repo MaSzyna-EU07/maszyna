@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "editor/editorKilometrage.hpp"
+#include "editor/editorRecords.hpp"
 #include "editor/editorAlignmentStore.hpp"
 #include "editor/editorFormat.hpp"
 #include "editor/editorGeometry.hpp"
@@ -67,47 +68,16 @@ void drop_axes()
 
 using span = editor_track::route_span;
 
-std::string word(std::string const &Text)
-{
-	return Text.empty() ? std::string{"-"} : Text;
-}
-
-// format of the lines, coordinates in the space of the file:
-//   mark <line> <x y z> way <x z> km <km> [beyond <km>]
-//   via <line> <x y z>
+// the lines and their format: editor_records::read_kilometrage() and kilometrage_lines()
 void store(scene::layer_handle const Layer)
 {
 	if (false == scene::Layers.valid(Layer))
 		return;
-	auto const &context{scene::Layers.layer(Layer).context_insert()};
-	std::vector<std::string> lines;
-	auto const heading = [&]() {
-		if (lines.empty())
-			lines.emplace_back("# kilometrage of the lines set in the track editor, the simulation skips these lines");
-	};
-	for (auto const &entry : g_marks)
-	{
-		if (entry.layer != Layer)
-			continue;
-		heading();
-		auto const point{context.to_local(entry.point)};
-		auto const ahead{context.to_local(entry.point + glm::dvec3{entry.way.x, 0.0, entry.way.y})};
-		auto way{plan_of(ahead - point)};
-		way = glm::length(way) > 1e-12 ? glm::normalize(way) : entry.way;
-		auto text{format("mark %s %.4f %.4f %.4f way %.9f %.9f km %.3f", word(entry.line).c_str(), point.x, point.y, point.z, way.x, way.y, entry.km)};
-		if (entry.beyond.has_value())
-			text += format(" beyond %.3f", *entry.beyond);
-		lines.push_back(text);
-	}
-	for (auto const &entry : g_vias)
-	{
-		if (entry.layer != Layer)
-			continue;
-		heading();
-		auto const point{context.to_local(entry.point)};
-		lines.push_back(format("via %s %.4f %.4f %.4f", word(entry.line).c_str(), point.x, point.y, point.z));
-	}
-	scene::Layers.mark(Layer, kMark, std::move(lines));
+	std::vector<mark> marks;
+	std::ranges::copy_if(g_marks, std::back_inserter(marks), [Layer](mark const &Entry) { return Entry.layer == Layer; });
+	std::vector<via> vias;
+	std::ranges::copy_if(g_vias, std::back_inserter(vias), [Layer](via const &Entry) { return Entry.layer == Layer; });
+	scene::Layers.mark(Layer, kMark, editor_records::kilometrage_lines(marks, vias, scene::Layers.layer(Layer).context_insert()));
 }
 
 void changed(std::set<scene::layer_handle> const &Layers)
@@ -213,7 +183,7 @@ std::vector<span> ViaRun::led(std::size_t const At) const
 	auto const part = [this](std::size_t const From, std::size_t const To) { return cut(run, From, To); };
 	auto const head = [this](std::size_t const To) { return cut(route, 0, To); };
 	auto const tail = [this](std::size_t const From) { return cut(route, From, route.size()); };
-	if (low && high)
+	if (low.has_value() && high.has_value())
 	{
 		auto const from{on(*low)};
 		auto const to{on(*high)};
@@ -271,6 +241,48 @@ struct pairing
 	std::vector<double> across; // to the sample beside, along the normal of the sample
 };
 
+// the squares of the plan with the samples in them
+using SampleGrid = std::map<std::pair<long, long>, std::vector<std::size_t>>;
+
+std::pair<long, long> cellOf(glm::dvec3 const &Point)
+{
+	return std::make_pair(static_cast<long>(std::floor(Point.x / kCell)), static_cast<long>(std::floor(Point.z / kCell)));
+}
+
+// the sample of the track beside found for a sample of the line, -1 for none
+struct BesideSample
+{
+	int index{-1};
+	double across{0.0};
+	double along{std::numeric_limits<double>::max()};
+};
+
+// takes the one of the samples of a square which is the nearest along the line, if nearer than the one found so far
+void searchCell(std::vector<std::size_t> const &Cell, std::vector<editor_track::route_sample> const &Partner, editor_track::route_sample const &Sample, BesideSample &Best)
+{
+	glm::dvec2 const normal{-Sample.direction.y, Sample.direction.x};
+	for (auto const j : Cell)
+	{
+		auto const offset{plan_of(Partner[j].position) - plan_of(Sample.position)};
+		auto const across{glm::dot(offset, normal)};
+		auto const along{glm::dot(offset, Sample.direction)};
+		if (std::abs(across) < kBetweenLow || std::abs(across) > kBetweenHigh || std::abs(along) >= kStep * 1.5 || std::abs(glm::dot(Sample.direction, Partner[j].direction)) <= 0.97 || std::abs(along) >= Best.along)
+			continue;
+		Best = {static_cast<int>(j), across, std::abs(along)};
+	}
+}
+
+BesideSample sampleBeside(SampleGrid const &Grid, std::vector<editor_track::route_sample> const &Partner, editor_track::route_sample const &Sample)
+{
+	BesideSample best;
+	auto const [cx, cz]{cellOf(Sample.position)};
+	for (auto x = cx - 1; x <= cx + 1; ++x)
+		for (auto z = cz - 1; z <= cz + 1; ++z)
+			if (auto const found{Grid.find({x, z})}; found != Grid.end())
+				searchCell(found->second, Partner, Sample, best);
+	return best;
+}
+
 pairing pair_with(std::vector<editor_track::route_sample> const &Samples, TTrack &Beside, std::vector<std::size_t> const &Vias)
 {
 	pairing result;
@@ -280,34 +292,14 @@ pairing pair_with(std::vector<editor_track::route_sample> const &Samples, TTrack
 	through(result.route, Vias);
 	result.partner = editor_track::sample_route(result.route, kStep);
 	auto const &partner{result.partner};
-	auto const cell = [](glm::dvec3 const &Point) { return std::make_pair(static_cast<long>(std::floor(Point.x / kCell)), static_cast<long>(std::floor(Point.z / kCell))); };
-	std::map<std::pair<long, long>, std::vector<std::size_t>> grid;
+	SampleGrid grid;
 	for (std::size_t j = 0; j < partner.size(); ++j)
-		grid[cell(partner[j].position)].push_back(j);
+		grid[cellOf(partner[j].position)].push_back(j);
 	for (std::size_t i = 0; i < Samples.size(); ++i)
 	{
-		auto const &sample{Samples[i]};
-		glm::dvec2 const normal{-sample.direction.y, sample.direction.x};
-		auto const [cx, cz]{cell(sample.position)};
-		auto best{std::numeric_limits<double>::max()};
-		for (auto x = cx - 1; x <= cx + 1; ++x)
-			for (auto z = cz - 1; z <= cz + 1; ++z)
-			{
-				auto const found{grid.find({x, z})};
-				if (found == grid.end())
-					continue;
-				for (auto const j : found->second)
-				{
-					auto const offset{plan_of(partner[j].position) - plan_of(sample.position)};
-					auto const across{glm::dot(offset, normal)};
-					auto const along{glm::dot(offset, sample.direction)};
-					if (std::abs(across) < kBetweenLow || std::abs(across) > kBetweenHigh || std::abs(along) >= kStep * 1.5 || std::abs(glm::dot(sample.direction, partner[j].direction)) <= 0.97 || std::abs(along) >= best)
-						continue;
-					best = std::abs(along);
-					result.match[i] = static_cast<int>(j);
-					result.across[i] = across;
-				}
-			}
+		auto const beside{sampleBeside(grid, partner, Samples[i])};
+		result.match[i] = beside.index;
+		result.across[i] = beside.across;
 	}
 	return result;
 }
@@ -358,7 +350,10 @@ pairing pair_up(std::vector<editor_track::route_sample> const &Samples, editor_t
 		own.insert(entry.track);
 	std::unordered_set<TTrack const *> tried;
 	auto const step{static_cast<std::size_t>(500.0 / kStep)};
-	for (std::size_t k = 0; k * step < Samples.size() && tried.size() < 4; ++k)
+	for (std::size_t k = 0; k * step < Samples.size(); ++k)
+	{
+		if (tried.size() >= 4)
+			break;
 		for (auto const way : {1, -1})
 		{
 			if (k == 0 && way < 0)
@@ -369,6 +364,7 @@ pairing pair_up(std::vector<editor_track::route_sample> const &Samples, editor_t
 			if (auto result{pairAt(Samples[static_cast<std::size_t>(index)], Samples, own, tried, Vias)})
 				return std::move(*result);
 		}
+	}
 	pairing none;
 	none.match.assign(Samples.size(), -1);
 	none.across.assign(Samples.size(), 0.0);
@@ -750,68 +746,6 @@ void reset()
 	g_loaded = false;
 }
 
-namespace
-{
-
-// what goes on after the keyword of a line, in the space of the file
-std::optional<via> readVia(std::istringstream &Line, scene::layer_context const &Context)
-{
-	via entry;
-	glm::dvec3 point{0.0};
-	Line >> entry.line >> point.x >> point.y >> point.z;
-	if (Line.fail() || entry.line.empty())
-		return std::nullopt;
-	entry.point = Context.to_world(point);
-	return entry;
-}
-
-std::optional<mark> readMark(std::istringstream &Line, scene::layer_context const &Context)
-{
-	std::string keyword;
-	mark entry;
-	glm::dvec3 point{0.0};
-	glm::dvec2 way{0.0, 1.0};
-	Line >> entry.line >> point.x >> point.y >> point.z >> keyword >> way.x >> way.y >> keyword >> entry.km;
-	if (Line.fail() || entry.line.empty() || false == std::isfinite(entry.km))
-		return std::nullopt;
-	while (Line >> keyword)
-		if (keyword == "beyond")
-		{
-			double beyond{0.0};
-			if (Line >> beyond)
-				entry.beyond = beyond;
-		}
-	entry.point = Context.to_world(point);
-	entry.way = plan_of(Context.to_world(point + glm::dvec3{way.x, 0.0, way.y}) - entry.point);
-	entry.way = glm::length(entry.way) > 1e-12 ? glm::normalize(entry.way) : glm::dvec2{0.0, 1.0};
-	return entry;
-}
-
-void readLine(std::string const &Text, scene::layer_handle const Layer, scene::layer_context const &Context)
-{
-	std::istringstream line{Text};
-	std::string keyword;
-	line >> keyword;
-	if (keyword == "via")
-	{
-		if (auto entry{readVia(line, Context)})
-		{
-			entry->layer = Layer;
-			g_vias.push_back(std::move(*entry));
-		}
-	}
-	else if (keyword == "mark")
-	{
-		if (auto entry{readMark(line, Context)})
-		{
-			entry->layer = Layer;
-			g_marks.push_back(std::move(*entry));
-		}
-	}
-}
-
-} // namespace
-
 void load()
 {
 	if (g_loaded || scene::Layers.empty())
@@ -821,11 +755,7 @@ void load()
 	g_vias.clear();
 	drop_axes();
 	for (auto const layer : scene::Layers.marked_layers(kMark))
-	{
-		auto const &context{scene::Layers.layer(layer).context_insert()};
-		for (auto const &text : scene::Layers.marked(layer, kMark))
-			readLine(text, layer, context);
-	}
+		editor_records::read_kilometrage(scene::Layers.marked(layer, kMark), scene::Layers.layer(layer).context_insert(), layer, g_marks, g_vias);
 	g_base = current();
 	g_changed = false;
 	if (false == g_marks.empty())
@@ -852,7 +782,7 @@ state current()
 void put(mark Entry)
 {
 	load();
-	auto *track{track_near(Entry.point, kNear)};
+	auto const *track{track_near(Entry.point, kNear)};
 	Entry.layer = track != nullptr ? alignment_store::layer_of(*track) : scene::Layers.active();
 	if (false == scene::Layers.valid(Entry.layer))
 		Entry.layer = 1;
@@ -885,7 +815,7 @@ void put(via Entry)
 {
 	load();
 	int path{0};
-	auto *track{track_near(Entry.point, kNear, path)};
+	auto const *track{track_near(Entry.point, kNear, path)};
 	Entry.layer = track != nullptr ? alignment_store::layer_of(*track) : scene::Layers.active();
 	if (false == scene::Layers.valid(Entry.layer))
 		Entry.layer = 1;
@@ -981,7 +911,7 @@ double km_on(axis const &Axis, double const Chainage)
 		return lower(anchors.front()) - growth * (anchors.front().chainage - Chainage) / 1000.0;
 	if (Chainage >= anchors.back().chainage)
 		return higher(anchors.back()) + growth * (Chainage - anchors.back().chainage) / 1000.0;
-	auto const next{std::upper_bound(anchors.begin(), anchors.end(), Chainage, [](double const Value, axis::anchor const &Anchor) { return Value < Anchor.chainage; })};
+	auto const next{std::ranges::upper_bound(anchors, Chainage, {}, &axis::anchor::chainage)};
 	auto const &to{*next};
 	auto const &from{*std::prev(next)};
 	auto const span{to.chainage - from.chainage};

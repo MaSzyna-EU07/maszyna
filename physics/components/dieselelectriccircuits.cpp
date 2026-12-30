@@ -39,7 +39,7 @@ struct Model
 
 template <class Circuit> constexpr Model modelOf()
 {
-	return {&Circuit::Decides, &Circuit::SectionOf, &Circuit::EndsList, [] { return std::unique_ptr<DieselElectricMainCircuit>{std::make_unique<Circuit>()}; }};
+	return {&Circuit::Decides, [](std::string const &line) { return Circuit::SectionOf(line); }, &Circuit::EndsList, [] { return std::unique_ptr<DieselElectricMainCircuit>{std::make_unique<Circuit>()}; }};
 }
 
 constexpr std::array models{

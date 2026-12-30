@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/vehicle.h"
 #include "vehicle/lightsprogrammer.h"
 #include "simulation/simulation.h"
+#include "scene/scene.h"
 #include "simulation/blackboxrecorder.h"
 #include "rendering/lightarray.h"
 #include "vehicle/Camera.h"
@@ -37,7 +38,6 @@ http://mozilla.org/MPL/2.0/.
 #include <span>
 #include <iterator>
 #include <limits>
-#include <numbers>
 #include <numeric>
 #include <optional>
 #include <ranges>
@@ -64,10 +64,6 @@ http://mozilla.org/MPL/2.0/.
 #include "input/messaging.h"
 #include "application/application.h"
 #include "vehicle/dynamic/internal.h"
-#include "vehicle/dynamic/flankzones.h"
-#include "vehicle/dynamic/roadzones.h"
-#include "vehicle/flankcontact.h"
-#include "world/Fouling.h"
 
 std::size_t vehicle_dynamic::CheckThreads( std::size_t const vehicles ) {
 
@@ -205,7 +201,7 @@ kinematicTrainForces( std::span<TDynamicObject *const> const Train ) {
         // the force of the grade along the axis of the vehicle, as its physics has it (TTrackShape::dHtrack), turned to its way
         auto const way { physics.V() == 0.0 ? 0.0 : std::copysign( 1.0, physics.V() ) };
         // against the vertical at the vehicle: -front.y on the plane, as always; on a curved body the y of the world isn't up
-        gravity += physics.TotalMass() * ::g * world_geometry::track_gradient( world_geometry::current_body(), vehicle->VectorFront(), vehicle->GetPosition() ) * way;
+        gravity += physics.WeighedMass() * ::g * world_geometry::track_gradient( world_geometry::current_body(), vehicle->VectorFront(), vehicle->GetPosition() ) * way;
         braking += physics.BrakeForceR( 1.0, physics.Vel );
     }
     if( mass <= 0.0 ) {
@@ -232,6 +228,18 @@ bool
 leftAlone( std::vector<std::uint8_t> const &Coarse, std::size_t const Index ) {
 
     return ( Index < Coarse.size() ) && ( Coarse[ Index ] == kinematicIdle );
+}
+
+// one step of the physics of the vehicle: of its forces, or else of its movement
+void
+make_step( TDynamicObject &Vehicle, bool const Forces, double const Deltatime ) {
+
+    if( Forces ) {
+        Vehicle.UpdateForce( Deltatime );
+    }
+    else {
+        Vehicle.FastUpdate( Deltatime );
+    }
 }
 
 // whether the vehicle can be in a consist going kinematically: a rail vehicle on the track, nobody in it, out of the physical
@@ -367,16 +375,34 @@ kinematicBrakesSettled( std::vector<TDynamicObject *> const &Train ) {
         return std::abs( Vehicle->physics->brakes.cylinderPressureRate ) <= 0.05; } );
 }
 
-// whether the consist of the driver can go kinematically by its speed: running with its brakes released (KinematicBrakesReleased()),
-// or waiting long enough. Standing: how long it has waited by its forces [s], negative if it doesn't. Steady: waiting kinematically,
+// how long the consist has had no voltage at its raised pantographs [s]: any vehicle with it supplies the others.
+// 0 for a consist with none raised, see TDynamicObject::KinematicDeadTime()
+double
+kinematicDeadTime( std::span<TDynamicObject *const> const Train ) {
+
+    std::optional<double> shortest;
+    for( auto const *vehicle : Train ) {
+        if( auto const deadtime { vehicle->KinematicDeadTime() }; deadtime.has_value() ) {
+            shortest = std::min( *deadtime, shortest.value_or( *deadtime ) );
+        }
+    }
+    return shortest.value_or( 0.0 );
+}
+
+// whether the consist of the driver can go kinematically by its speed: running with power (KinematicPowered()) and its brakes
+// released (KinematicBrakesReleased()), or waiting long enough. Standing: how long it has waited by its forces [s], negative if it
+// doesn't. Deadtime: how long it has had no voltage [s] (kinematicDeadTime()). Steady: waiting kinematically,
 // its driver hasn't touched the brakes since (the kinematic step keeps them as they are); about to, its brakes are settled
 bool
-kinematicSpeed( TController const &Driver, physics::Vehicle const &Occupied, bool const Active, bool const Waiting, double const Standing, bool const Steady ) {
+kinematicSpeed( TController const &Driver, physics::Vehicle const &Occupied, bool const Active, bool const Waiting, double const Standing, bool const Steady, double const Deadtime ) {
 
     if( Active && Waiting ) {
         return Steady && kinematicWaiting( Driver, Occupied );
     }
     if( Occupied.Vel > ( Active ? 0.0 : kinematicEntrySpeed ) ) {
+        if( false == KinematicPowered( Driver.EngineActive(), Deadtime ) ) {
+            return false;
+        }
         if( ( false == Active ) && ( false == KinematicBrakesReleased( Driver.BrakesReleaseLevel(), Steady ) ) ) {
             return false;
         }
@@ -486,6 +512,15 @@ std::uint32_t vehicle_draw_key( TDynamicObject const &Vehicle ) {
 double step_time( std::vector<std::uint8_t> const &Coarse, std::size_t const Index, double const Deltatime, double const Totaltime ) {
 
     return ( ( Index < Coarse.size() ) && ( Coarse[ Index ] != 0 ) ) ? Totaltime : Deltatime;
+}
+
+// what keeps the steps of vehicle_table::update() in one thread, for the debug panel; empty when nothing does
+std::string single_thread_reason( bool const Network, std::size_t const Threads ) {
+
+    if( false == Global.performance_multithreading ) { return "performance.multithreading off"; }
+    if( Network ) { return "network session"; }
+    if( Threads <= 1 ) { return "too little work"; }
+    return {};
 }
 
 // the loops over all the vehicles of the table on the threads of worker_pool go by parts of VEHICLES_PER_PART vehicles, with a thread
@@ -723,7 +758,7 @@ vehicle_table::decideKinematicConsist( TDynamicObject &Head, TController const &
     auto const eligible {
         Enabled
         && ( late
-          || ( kinematicSpeed( Driver, *physics, state.active, state.waiting, decision.standingsince >= 0.0 ? now - decision.standingsince : -1.0, steady )
+          || ( kinematicSpeed( Driver, *physics, state.active, state.waiting, decision.standingsince >= 0.0 ? now - decision.standingsince : -1.0, steady, kinematicDeadTime( train ) )
             && false == std::ranges::any_of( Observers, inreach ) ) )
         && kinematicTrainFree( Head, train, standing, late, changed ) };
     decision.eligible = eligible;
@@ -880,6 +915,17 @@ vehicle_table::take_all_facts( std::vector<std::uint8_t> const &Coarse ) {
         } } );
 }
 
+namespace {
+
+// the vehicle exchanges its load or may begin to in the next step: it can load the model of it then, which only the main thread does
+bool
+exchangesLoad( TDynamicObject const &Vehicle ) {
+
+    return Vehicle.physics->may_change_load() || ( Vehicle.LoadExchangeTime() > 0.f );
+}
+
+} // namespace
+
 // the facts of the vehicle at Index in the table (vehicle_facts), once the places of all of them (m_tableindex) are set
 void
 vehicle_table::take_facts( std::size_t const Index ) {
@@ -889,7 +935,7 @@ vehicle_table::take_facts( std::size_t const Index ) {
     auto const *physics { vehicle->physics };
     auto &fact { m_facts[ Index ] };
     fact.active = physics->PhysicActivation() || vehicle->MechInside;
-    fact.loading = ( physics->LoadStatus() != 0 ) || ( vehicle->LoadExchangeTime() > 0.f );
+    fact.loading = exchangesLoad( *vehicle );
     fact.stopnotice = Global.physics_parallelchecks && vehicle->bEnabled && vehicle->HasTrackEndNotice();
     for( auto const side : VehicleEnds ) {
         auto const *neighbour { physics->Neighbours[ side ].vehicle };
@@ -929,6 +975,233 @@ vehicle_table::updateTrackEnds( std::vector<std::uint8_t> const &Coarse ) {
             m_items[ index ]->update_track_ends();
         }
     }
+    // an event run at once can have sent a command of the load to any vehicle, after the facts were taken
+    for( std::size_t index = 0; index < m_items.size(); ++index ) {
+        if( looks( index ) ) {
+            m_facts[ index ].loading = exchangesLoad( *m_items[ index ] );
+        }
+    }
+}
+
+// a rail vehicle standing still with the physics on: what keeps it on
+static void count_awake( Timer::subsystem_stopwatches::vehicle_counts::awake_reasons &Awake, physics::Vehicle const &Physics ) {
+    // the test of physics::Vehicle::ComputeTotalForce(), part by part
+    auto const moving = []( neighbour_data const &Neighbour ) {
+        return ( Neighbour.vehicle != nullptr )
+            && ( ( Neighbour.vehicle->physics->Vel > 0.0001 ) || Neighbour.vehicle->physics->accelerating() ); };
+    ++Awake.vehicles;
+    if( Physics.CabActive != 0 ) { ++Awake.cab; }
+    if( Physics.Vel > 0.0001 ) { ++Awake.speed; }
+    if( Physics.accelerating() ) { ++Awake.acceleration; }
+    if( Physics.LastSwitchingTime < 5 ) { ++Awake.switching; }
+    if( Physics.is_multiple_unit() ) { ++Awake.multipleunit; }
+    if( moving( Physics.Neighbours[ VehicleEnd::front ] ) || moving( Physics.Neighbours[ VehicleEnd::rear ] ) ) { ++Awake.neighbour; }
+}
+
+// an update of the table and its marks of the vehicles, by their places in the table
+struct vehicle_table::update_frame {
+    double deltatime;
+    double totaltime; // of all the steps
+    int iterations;
+    std::vector<std::uint8_t> &kinds; // rail or road, near the camera or farther
+    std::vector<std::uint8_t> &coarse; // not zero for the ones not going by each step
+    bool counted; // the counts and the times by kind are kept, for the debug panel
+
+    void
+        lap( std::size_t const Index, std::array<Timer::frame_stopwatch, 4> &Times, std::chrono::steady_clock::time_point &Mark ) const;
+};
+
+// a vehicle in the counts for the debug panel
+static void count_vehicle( TDynamicObject const &Vehicle, std::uint8_t const Kind ) {
+
+    auto &counts { Timer::subsystem.vehicles };
+    auto const road { ( Vehicle.physics->CategoryFlag & 2 ) != 0 };
+    ++counts.kind[ Kind ];
+    auto const *physics { Vehicle.physics };
+    ++counts.enabled;
+    if( road ) { ++counts.road; }
+    if( ( Vehicle.Mechanik != nullptr ) && Vehicle.Mechanik->AIControllFlag() ) { ++counts.ai; }
+    if( physics->PhysicActivation() || Vehicle.MechInside ) { ++counts.active; }
+    if( physics->Vel < 0.01 ) {
+        ++counts.standing[ Kind ];
+        if( ( false == road ) && physics->PhysicActivation() ) { count_awake( counts.awake, *physics ); }
+    }
+}
+
+// the kind of each vehicle and the ones going by one step, with the counts for the debug panel. a road vehicle goes so only with Roadlod
+void
+vehicle_table::mark_vehicles( update_frame const &Frame, bool const Roadlod ) {
+
+    auto &counts { Timer::subsystem.vehicles };
+    auto const camera { Global.pCamera.Pos };
+    for( std::size_t index = 0; index < m_items.size(); ++index ) {
+        if( m_kinematicactive[ index ] != 0 ) {
+            // physics.lod: a rail vehicle going kinematically in the last update, with nobody in it, isn't read: counted by the
+            // kind it had, not among the standing ones
+            if( Frame.counted ) {
+                ++counts.kind[ Frame.kinds[ index ] ];
+                ++counts.enabled;
+                ++counts.active;
+            }
+            continue;
+        }
+        auto const *vehicle { m_items[ index ] };
+        auto const road { ( vehicle->physics->CategoryFlag & 2 ) != 0 };
+        auto const distant { glm::length2( vehicle->GetPosition() - camera ) > Timer::subsystem_stopwatches::VEHICLE_NEAR * Timer::subsystem_stopwatches::VEHICLE_NEAR };
+        Frame.kinds[ index ] = static_cast<std::uint8_t>( ( road ? 2 : 0 ) + ( distant ? 1 : 0 ) );
+        Frame.coarse[ index ] = static_cast<std::uint8_t>( Roadlod && road && distant && ( false == vehicle->MechInside ) && ( Frame.iterations > 1 ) );
+        if( Frame.counted && vehicle->bEnabled ) {
+            count_vehicle( *vehicle, Frame.kinds[ index ] );
+        }
+    }
+}
+
+// the drivers of the consists going kinematically, in the counts for the debug panel
+void
+vehicle_table::count_kinematic_drivers() const {
+
+    for( auto const place : m_kinematicdrivers ) {
+        // the drivers of the consists not read above
+        auto const *controller { m_items[ place ]->Mechanik };
+        if( ( m_kinematicactive[ place ] != 0 ) && ( controller != nullptr ) && controller->AIControllFlag() ) { ++Timer::subsystem.vehicles.ai; }
+    }
+}
+
+// the time of a vehicle in a loop, from the end of the one before it, goes to its kind
+void
+vehicle_table::update_frame::lap( std::size_t const Index, std::array<Timer::frame_stopwatch, 4> &Times, std::chrono::steady_clock::time_point &Mark ) const {
+
+    if( false == counted ) { return; }
+    auto const now { std::chrono::steady_clock::now() };
+    if( Index < kinds.size() ) {
+        Times[ kinds[ Index ] ].add( std::chrono::duration<float, std::milli>( now - Mark ).count() );
+    }
+    Mark = now;
+}
+
+// the wires over the vehicles drawing their power from them
+void
+vehicle_table::update_tractions( std::vector<std::uint8_t> const &Coarse ) {
+
+    for( std::size_t index = 0; index < m_items.size(); ++index ) {
+        if( leftAlone( Coarse, index ) ) { continue; }
+        auto *vehicle { m_items[ index ] };
+        if( false == vehicle->bEnabled ) { continue; }
+        // Ra: zmienić warunek na sprawdzanie pantografów w jednej zmiennej: czy pantografy i czy podniesione
+        if( kinematic( Coarse, index ) ) {
+            // physics.lod: only the neighbours, which the tick of the consist looks at (update_neighbours_and_facts()), and whether
+            // the wires have a voltage
+            vehicle->WatchKinematicSupply();
+            continue;
+        }
+        if( vehicle->physics->EnginePowerSource.SourceType == TPowerSource::CurrentCollector ) {
+            update_traction( vehicle );
+        }
+    }
+}
+
+// the steps of the physics the vehicles make in the update, Steps of them for a vehicle not going by one step
+std::size_t
+vehicle_table::count_steps( std::vector<std::uint8_t> const &Coarse, int const Steps ) const {
+
+    std::size_t work { 0 };
+    for( std::size_t index = 0; index < m_items.size(); ++index ) {
+        if( kinematic( Coarse, index ) ) {
+            // physics.lod: no steps
+            continue;
+        }
+        if( m_facts[ index ].active ) {
+            work += ( Coarse[ index ] != 0 ? 1 : static_cast<std::size_t>( Steps ) );
+        }
+    }
+    return work;
+}
+
+// the steps of the physics one vehicle after another, in the thread of the update
+void
+vehicle_table::update_steps_in_order( update_frame const &Frame ) {
+
+    // a test run without the assets: each vehicle draws from an engine of its own for all its steps of the frame
+    std::vector<lazy_random_engine> engines( m_owndraws ? m_items.size() : 0 );
+    for( std::size_t index = 0; index < engines.size(); ++index ) {
+        engines[ index ].seed[ 0 ] = frame_draw_seed( m_drawframe, 1 );
+        engines[ index ].seed[ 1 ] = vehicle_draw_key( *m_items[ index ] );
+    }
+    auto *const mainengine { thread_lazy_random_engine() };
+    auto const draws = [ & ]( std::size_t const Index ) {
+        if( Index < engines.size() ) {
+            set_thread_lazy_random_engine( &engines[ Index ] );
+        } };
+    auto mark { Frame.counted ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point {} };
+    auto const makestep = [ & ]( bool const Forces ) {
+        std::size_t index { 0 };
+        for( auto *vehicle : m_items ) {
+            if( leftAlone( Frame.coarse, index ) ) { ++index; continue; }
+            if( ( index >= Frame.coarse.size() ) || ( Frame.coarse[ index ] == 0 ) ) {
+                draws( index );
+                make_step( *vehicle, Forces, Frame.deltatime );
+            }
+            Frame.lap( index++, Timer::subsystem.vehicles_forces_kind, mark );
+        } };
+    // ABu: ponizsze wykonujemy tylko jesli wiecej niz jedna iteracja
+    for( int iteration = 0; iteration < Frame.iterations - 1; ++iteration ) {
+        makestep( true );
+        makestep( false );
+        update_brake_pipes( Frame.deltatime, Frame.coarse );
+    }
+    {
+        std::size_t index { 0 };
+        for( auto *vehicle : m_items ) {
+            if( leftAlone( Frame.coarse, index ) ) { ++index; continue; }
+            // the vehicles going by one step take it with the time of all of them
+            auto const coarsestep { ( index < Frame.coarse.size() ) && ( Frame.coarse[ index ] != 0 ) };
+            if( false == kinematic( Frame.coarse, index ) ) {
+                draws( index );
+                vehicle->UpdateForce( coarsestep ? Frame.totaltime : Frame.deltatime );
+            }
+            Frame.lap( index++, Timer::subsystem.vehicles_forces_kind, mark );
+        }
+    }
+    set_thread_lazy_random_engine( mainengine );
+}
+
+// the update of the vehicles one after another
+void
+vehicle_table::update_in_order( update_frame const &Frame ) {
+
+    std::size_t index { 0 };
+    // a test run without the assets: each vehicle draws from an engine of its own, see m_owndraws
+    lazy_random_engine engine;
+    auto *const mainengine { thread_lazy_random_engine() };
+    auto mark { Frame.counted ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point {} };
+    // the vehicles whose hoses exchange their air after the loop are taken right after their update, while their memory
+    // is at hand: only the step of a vehicle itself leaves its hoses to exchange, and nothing else in the loop clears them
+    m_brakepipes.clear();
+    m_placed.clear();
+    for( auto *vehicle : m_items ) {
+        if( leftAlone( Frame.coarse, index ) ) { ++index; continue; }
+        auto const coarsestep { ( index < Frame.coarse.size() ) && ( Frame.coarse[ index ] != 0 ) };
+        if( m_owndraws ) {
+            engine.engine.reset();
+            engine.seed[ 0 ] = frame_draw_seed( m_drawframe, 2 );
+            engine.seed[ 1 ] = vehicle_draw_key( *vehicle );
+            set_thread_lazy_random_engine( &engine );
+        }
+        if( kinematic( Frame.coarse, index ) ) {
+            if( Frame.coarse[ index ] == kinematicTick ) {
+                vehicle->UpdateKinematic( vehicle->kinematic.time );
+                m_placed.emplace_back( static_cast<std::uint32_t>( index ) );
+            }
+        }
+        else {
+            // Ra 2015-01: tylko tu przelicza sieć trakcyjną
+            vehicle->Update( coarsestep ? Frame.totaltime : Frame.deltatime, Frame.totaltime );
+        }
+        collect_brake_pipes( vehicle );
+        m_positions[ index ] = vehicle->GetPosition();
+        Frame.lap( index++, Timer::subsystem.vehicles_update_kind, mark );
+    }
+    set_thread_lazy_random_engine( mainengine );
 }
 
 // legacy method, calculates changes in simulation state over specified time
@@ -940,6 +1213,7 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
     //    oddzielną listę można by zrobić na pojazdy z napędem, najlepiej posortowaną wg typu napędu
     // what the update goes through, for the debug panel. the counts are of the last call in the frame
     // a test run without the assets, and world.regions, draw from engines of the vehicles' own, see m_owndraws
+    auto const totaltime { Deltatime * Iterationcount }; // całkowity czas
     m_owndraws = Global.own_draws();
     ++m_drawframe;
     auto &counts { Timer::subsystem.vehicles };
@@ -968,89 +1242,26 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
         && Global.FullPhysics
         && Global.network_servers.empty()
         && ( false == Global.network_client.has_value() ) };
-    auto const camera { Global.pCamera.Pos };
     // the counts and the times by kind are for the debug panel only, which the test mode doesn't show: there the loop is
-    // gone through only for the coarse steps, and the vehicles aren't timed
-    auto const counted { false == Global.test.enabled };
+    // gone through only for the coarse steps, and the vehicles aren't timed. nor are they while the panel isn't shown
+    auto const counted { false == Global.test.enabled && Timer::subsystem.vehicleswatched > 0 };
     indexNewVehicles();
-    for( std::size_t index = 0; ( counted || roadlod ) && index < m_items.size(); ++index ) {
-        if( m_kinematicactive[ index ] != 0 ) {
-            // physics.lod: a rail vehicle going kinematically in the last update, with nobody in it, isn't read: counted by the
-            // kind it had, not among the standing ones
-            if( counted ) {
-                ++counts.kind[ kinds[ index ] ];
-                ++counts.enabled;
-                ++counts.active;
-            }
-            continue;
-        }
-        auto const *vehicle { m_items[ index ] };
-        auto const road { ( vehicle->physics->CategoryFlag & 2 ) != 0 };
-        auto const distant { glm::length2( vehicle->GetPosition() - camera ) > Timer::subsystem_stopwatches::VEHICLE_NEAR * Timer::subsystem_stopwatches::VEHICLE_NEAR };
-        kinds[ index ] = static_cast<std::uint8_t>( ( road ? 2 : 0 ) + ( distant ? 1 : 0 ) );
-        coarse[ index ] = static_cast<std::uint8_t>( roadlod && road && distant && ( false == vehicle->MechInside ) && ( Iterationcount > 1 ) );
-        if( false == counted ) { continue; }
-        if( false == vehicle->bEnabled ) { continue; }
-        ++counts.kind[ kinds[ index ] ];
-        auto const *physics { vehicle->physics };
-        ++counts.enabled;
-        if( road ) { ++counts.road; }
-        if( ( vehicle->Mechanik != nullptr ) && vehicle->Mechanik->AIControllFlag() ) { ++counts.ai; }
-        if( physics->PhysicActivation() || vehicle->MechInside ) { ++counts.active; }
-        if( physics->Vel < 0.01 ) {
-            ++counts.standing[ kinds[ index ] ];
-            if( ( false == road ) && physics->PhysicActivation() ) {
-                // the test of physics::Vehicle::ComputeTotalForce(), part by part
-                auto const moving = []( neighbour_data const &Neighbour ) {
-                    return ( Neighbour.vehicle != nullptr )
-                        && ( ( Neighbour.vehicle->physics->Vel > 0.0001 ) || Neighbour.vehicle->physics->accelerating() ); };
-                auto &awake { counts.awake };
-                ++awake.vehicles;
-                if( physics->CabActive != 0 ) { ++awake.cab; }
-                if( physics->Vel > 0.0001 ) { ++awake.speed; }
-                if( physics->accelerating() ) { ++awake.acceleration; }
-                if( physics->LastSwitchingTime < 5 ) { ++awake.switching; }
-                if( physics->is_multiple_unit() ) { ++awake.multipleunit; }
-                if( moving( physics->Neighbours[ VehicleEnd::front ] ) || moving( physics->Neighbours[ VehicleEnd::rear ] ) ) { ++awake.neighbour; }
-            }
-        }
+    update_frame const frame { Deltatime, totaltime, Iterationcount, kinds, coarse, counted };
+    if( counted || roadlod ) {
+        mark_vehicles( frame, roadlod );
     }
-    auto const lap = [ & ]( std::size_t const Index, std::array<Timer::frame_stopwatch, 4> &Times, std::chrono::steady_clock::time_point &Mark ) {
-        if( false == counted ) { return; }
-        auto const now { std::chrono::steady_clock::now() };
-        if( Index < kinds.size() ) {
-            Times[ kinds[ Index ] ].add( std::chrono::duration<float, std::milli>( now - Mark ).count() );
-        }
-        Mark = now;
-    };
-    for( auto const place : m_kinematicdrivers ) {
-        // the drivers of the consists not read above
-        if( false == counted ) { break; }
-        auto const *controller { m_items[ place ]->Mechanik };
-        if( ( m_kinematicactive[ place ] != 0 ) && ( controller != nullptr ) && controller->AIControllFlag() ) { ++counts.ai; }
+    if( counted ) {
+        count_kinematic_drivers();
     }
 
     Timer::subsystem.vehicles_prepare.start();
-    updateKinematicConsists( Deltatime * Iterationcount, coarse );
-    for( std::size_t index = 0; index < m_items.size(); ++index ) {
-        if( leftAlone( coarse, index ) ) { continue; }
-        auto *vehicle { m_items[ index ] };
-        if( false == vehicle->bEnabled ) { continue; }
-        // Ra: zmienić warunek na sprawdzanie pantografów w jednej zmiennej: czy pantografy i czy podniesione
-        if( kinematic( coarse, index ) ) {
-            // physics.lod: only the neighbours, which the tick of the consist looks at (update_neighbours_and_facts())
-            continue;
-        }
-        if( vehicle->physics->EnginePowerSource.SourceType == TPowerSource::CurrentCollector ) {
-            update_traction( vehicle );
-        }
-    }
+    updateKinematicConsists( totaltime, coarse );
+    update_tractions( coarse );
     update_neighbours_and_facts( coarse );
     updateTrackEnds( coarse );
     update_coupler_physics();
     Timer::subsystem.vehicles_prepare.stop();
     Timer::subsystem.vehicles_forces.start();
-    auto const totaltime { Deltatime * Iterationcount }; // całkowity czas
     // the steps of the physics on many threads (Global.performance_multithreading), as many as the work is worth: a thread for each
     // STEPS_PER_THREAD steps of vehicles with the physics on, up to all the cores. not in a network session (network.server,
     // .client), which keeps the draws of Random() in step across the machines: the threads have engines of their own. the messages
@@ -1059,139 +1270,38 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
     // two (worker_pool::worth()), and a scenery worth the threads makes its groups on one thread when the machine gives no more
     // (performance.multithreading off, one core), as worker_pool::run() takes no more threads than there are
     auto constexpr STEPS_PER_THREAD { 128 };
-    std::size_t work { 0 };
-    for( std::size_t index = 0; index < m_items.size(); ++index ) {
-        if( kinematic( coarse, index ) ) {
-            // physics.lod: no steps
-            continue;
-        }
-        if( m_facts[ index ].active ) {
-            work += ( coarse[ index ] != 0 ? 1 : static_cast<std::size_t>( std::max( Iterationcount, 1 ) ) );
-        }
-    }
+    auto const work { count_steps( coarse, std::max( Iterationcount, 1 ) ) };
     auto const network { ( false == Global.network_servers.empty() ) || Global.network_client.has_value() };
     auto const threads { (
         network ?
             1 :
             worker_pool::worth( work, STEPS_PER_THREAD ) ) };
-    // what keeps them in one thread, for the debug panel
     counts.capacity = static_cast<unsigned int>( worker_pool::capacity() );
-    counts.singlethread = (
-        false == Global.performance_multithreading ? std::string{ "performance.multithreading off" } :
-        network ? std::string{ "network session" } :
-        threads <= 1 ? std::string{ "too little work" } :
-        std::string{} );
+    counts.singlethread = single_thread_reason( network, threads );
     counts.threads = 1;
     // with the engines of their own the groups are made with one thread too: the draws are the same whether it is one or more
-    auto const parallel { ( ( threads > 1 ) || m_owndraws ) && update_steps_parallel( Deltatime, Iterationcount, coarse, threads ) };
-    if( parallel ) {
+    if( auto const parallel { ( ( threads > 1 ) || m_owndraws ) && update_steps_parallel( Deltatime, Iterationcount, coarse, threads ) }; parallel ) {
         counts.threads = static_cast<unsigned int>( std::min( threads, worker_pool::capacity() ) );
     }
     else {
-    if( threads > 1 ) {
-        counts.singlethread = "a vehicle coupled with one it doesn't see";
-    }
-    // a test run without the assets: each vehicle draws from an engine of its own for all its steps of the frame
-    std::vector<lazy_random_engine> engines( m_owndraws ? m_items.size() : 0 );
-    for( std::size_t index = 0; index < engines.size(); ++index ) {
-        engines[ index ].seed[ 0 ] = frame_draw_seed( m_drawframe, 1 );
-        engines[ index ].seed[ 1 ] = vehicle_draw_key( *m_items[ index ] );
-    }
-    auto *const mainengine { thread_lazy_random_engine() };
-    auto const draws = [ & ]( std::size_t const Index ) {
-        if( Index < engines.size() ) {
-            set_thread_lazy_random_engine( &engines[ Index ] );
-        } };
-    auto mark { counted ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point {} };
-    if( Iterationcount > 1 ) {
-        // ABu: ponizsze wykonujemy tylko jesli wiecej niz jedna iteracja
-        for( int iteration = 0; iteration < Iterationcount - 1; ++iteration ) {
-            std::size_t index { 0 };
-            for( auto *vehicle : m_items ) {
-                if( leftAlone( coarse, index ) ) { ++index; continue; }
-                if( ( index >= coarse.size() ) || ( coarse[ index ] == 0 ) ) {
-                    draws( index );
-                    vehicle->UpdateForce( Deltatime );
-                }
-                lap( index++, Timer::subsystem.vehicles_forces_kind, mark );
-            }
-            index = 0;
-            for( auto *vehicle : m_items ) {
-                if( leftAlone( coarse, index ) ) { ++index; continue; }
-                if( ( index >= coarse.size() ) || ( coarse[ index ] == 0 ) ) {
-                    draws( index );
-                    vehicle->FastUpdate( Deltatime );
-                }
-                lap( index++, Timer::subsystem.vehicles_forces_kind, mark );
-            }
-            update_brake_pipes( Deltatime, coarse );
+        if( threads > 1 ) {
+            counts.singlethread = "a vehicle coupled with one it doesn't see";
         }
-    }
-    {
-        std::size_t index { 0 };
-        for( auto *vehicle : m_items ) {
-            if( leftAlone( coarse, index ) ) { ++index; continue; }
-            // the vehicles going by one step take it with the time of all of them
-            auto const coarsestep { ( index < coarse.size() ) && ( coarse[ index ] != 0 ) };
-            if( false == kinematic( coarse, index ) ) {
-                draws( index );
-                vehicle->UpdateForce( coarsestep ? totaltime : Deltatime );
-            }
-            lap( index++, Timer::subsystem.vehicles_forces_kind, mark );
-        }
-    }
-    set_thread_lazy_random_engine( mainengine );
+        update_steps_in_order( frame );
     }
     Timer::subsystem.vehicles_forces.stop();
 
-    update_off_track_contacts( totaltime );
-    update_flank_contacts( totaltime );
-    updateRoadContacts( totaltime );
+    m_contacts.update( m_items, totaltime );
 
     Timer::subsystem.vehicles_update.start();
-    // physics.parallelupdate: not in an update with consists going kinematically (physics.lod), whose vehicles the stages don't
-    // know: that update goes one vehicle after another
-    if( auto const kinematics { std::ranges::any_of( coarse, []( std::uint8_t const Mark ) { return Mark >= kinematicTick; } ) };
-        Global.physics_parallelupdate && ( false == network ) && ( false == kinematics ) ) {
+    if( Global.physics_parallelupdate && ( false == network ) ) {
         update_staged( Deltatime, totaltime, coarse, counted );
         for( std::size_t index = 0; index < m_updatetimes.size(); ++index ) {
             Timer::subsystem.vehicles_update_kind[ kinds[ index ] ].add( m_updatetimes[ index ] );
         }
     }
     else {
-        std::size_t index { 0 };
-        // a test run without the assets: each vehicle draws from an engine of its own, see m_owndraws
-        lazy_random_engine engine;
-        auto *const mainengine { thread_lazy_random_engine() };
-        auto mark { counted ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point {} };
-        // the vehicles whose hoses exchange their air after the loop are taken right after their update, while their memory
-        // is at hand: only the step of a vehicle itself leaves its hoses to exchange, and nothing else in the loop clears them
-        m_brakepipes.clear();
-        m_placed.clear();
-        for( auto *vehicle : m_items ) {
-            if( leftAlone( coarse, index ) ) { ++index; continue; }
-            auto const coarsestep { ( index < coarse.size() ) && ( coarse[ index ] != 0 ) };
-            if( m_owndraws ) {
-                engine.engine.reset();
-                engine.seed[ 0 ] = frame_draw_seed( m_drawframe, 2 );
-                engine.seed[ 1 ] = vehicle_draw_key( *vehicle );
-                set_thread_lazy_random_engine( &engine );
-            }
-            if( kinematic( coarse, index ) ) {
-                if( coarse[ index ] == kinematicTick ) {
-                    vehicle->UpdateKinematic( vehicle->kinematic.time );
-                    m_placed.emplace_back( static_cast<std::uint32_t>( index ) );
-                }
-            }
-            else {
-                // Ra 2015-01: tylko tu przelicza sieć trakcyjną
-                vehicle->Update( coarsestep ? totaltime : Deltatime, totaltime );
-            }
-            collect_brake_pipes( vehicle );
-            m_positions[ index ] = vehicle->GetPosition();
-            lap( index++, Timer::subsystem.vehicles_update_kind, mark );
-        }
-        set_thread_lazy_random_engine( mainengine );
+        update_in_order( frame );
     }
     placeKinematicVehicles();
     exchange_brake_pipes( Deltatime );
@@ -1208,88 +1318,6 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
         save_odometers();
     }
 }
-namespace
-{
-
-
-// the body of the vehicle as it stands, for the contacts: off the track by its motion, on the track upright on it
-derail_motion::footprint footprint_of( TDynamicObject const &Vehicle ) {
-
-    auto const &physics { *Vehicle.physics };
-    if( false == physics.OffTrack.active() && vehicle_dynamic::RoadWreckMeets( Vehicle ) ) {
-        // a road vehicle on its lane, which meets the one off the track by the rules of the road collisions
-        return vehicle_dynamic::RoadPrintOf( Vehicle );
-    }
-    derail_motion::pose pose;
-    if( physics.OffTrack.active() ) {
-        pose = physics.OffTrack.current();
-    }
-    else {
-        // in the plan, as the motion off the track is (world_geometry::plan_point)
-        pose.position = world_geometry::plan_point( Vehicle.GetPosition() );
-        pose.front = world_geometry::plan_vector( Vehicle.VectorFront() );
-        pose.left = world_geometry::plan_vector( Vehicle.VectorLeft() );
-        pose.up = world_geometry::plan_vector( Vehicle.VectorUp() );
-        // its ends as crushed as those of one off the track: the room a crushed end left is no contact of the bodies
-        pose.crushed_front = physics.Couplers[ VehicleEnd::front ].crush;
-        pose.crushed_rear = physics.Couplers[ VehicleEnd::rear ].crush;
-    }
-    auto const &shape { physics.OffTrack.shape() };
-    // off the track, the length of its shape: of a road vehicle with no buffers longer than its definition
-    double length { physics.Dim.L };
-    double width { physics.Dim.W > 0.5 ? physics.Dim.W : 3.0 };
-    double height { physics.Dim.H > 2.0 ? physics.Dim.H : 4.0 };
-    if( physics.OffTrack.active() ) {
-        length = shape.length;
-        width = shape.width;
-        height = shape.height;
-    }
-    return derail_motion::footprint_of( pose, length, width, height );
-}
-
-// the vehicle as a body in a contact
-derail_motion::contact_body contact_body_of( TDynamicObject const &Vehicle ) {
-
-    auto const &physics { *Vehicle.physics };
-    derail_motion::contact_body body;
-    body.mass = physics.TotalMass();
-    if( physics.OffTrack.active() ) {
-        body.base = physics.OffTrack.base();
-        body.velocity = physics.OffTrack.velocity();
-        body.yaw_rate = physics.OffTrack.yaw_rate();
-        body.gyration = physics.OffTrack.gyration();
-    }
-    else {
-        // on the rails it goes along them only
-        // in the plan, as the motion off the track is
-        auto const planfront { world_geometry::plan_vector( Vehicle.VectorFront() ) };
-        glm::dvec3 const front { planfront.x, 0.0, planfront.z };
-        auto const length { glm::length( front ) };
-        body.guided = true;
-        body.guide = length > 1e-6 ? front / length : glm::dvec3 { 0.0, 0.0, 1.0 };
-        body.base = world_geometry::plan_point( Vehicle.GetPosition() );
-        body.velocity = body.guide * physics.V();
-    }
-    return body;
-}
-
-// how the two came to overlap, for the log
-std::string_view overlap_kind( TDynamicObject const &First, TDynamicObject const &Second ) {
-
-    auto const offtrack { First.physics->OffTrack.active() && Second.physics->OffTrack.active() };
-    for (auto const end : VehicleEnds) {
-        if( First.physics->Couplers[ end ].Connected == Second.physics
-         && First.physics->Couplers[ end ].CouplingFlag != Coupling::none ) {
-            return offtrack ? "coupled, both off the track" : "coupled, one on the rails";
-        }
-        if( First.physics->Neighbours[ end ].vehicle == &Second ) {
-            return offtrack ? "neighbours, both off the track" : "neighbours, one on the rails";
-        }
-    }
-    return offtrack ? "not neighbours, both off the track" : "not neighbours, one on the rails";
-}
-
-} // namespace
 
 void
 vehicle_table::report_derailments( std::vector<std::uint8_t> const &Coarse ) {
@@ -1323,471 +1351,9 @@ vehicle_table::report_derailments( std::vector<std::uint8_t> const &Coarse ) {
 }
 
 void
-vehicle_table::update_off_track_contacts( double const Deltatime ) {
+vehicle_table::tracks_changed() const {
 
-    if( Global.derailment != global_settings::derailment_model::physical || Deltatime <= 0.0 ) {
-        return;
-    }
-    // by their places in the table: the order the pairs are taken in is the same in every run
-    std::vector<std::size_t> offtrack;
-    parallel_checks::InOrder( offtrack, m_items.size(), vehicle_dynamic::CheckThreads( m_items.size() ), Workers(), [ this ]( std::size_t const first, std::size_t const last, auto &places ) {
-        for( auto index { first }; index < last; ++index ) {
-            if( m_items[ index ]->bEnabled && m_items[ index ]->physics->OffTrack.active() ) {
-                places.push_back( index );
-            }
-        } } );
-    if( offtrack.empty() ) {
-        return;
-    }
-    auto const started { off_track_clock::now() };
-    auto deepest { 0.0 };
-    std::string deepestpair;
-    auto resting { true };
-    for( auto const place : offtrack ) {
-        auto *vehicle { m_items[ place ] };
-        resting = resting && vehicle->physics->OffTrack.at_rest();
-        auto const print { footprint_of( *vehicle ) };
-        auto const reach { std::hypot( print.half_length, print.half_width ) };
-        for( std::size_t otherplace = 0; otherplace < m_items.size(); ++otherplace ) {
-            auto *other { m_items[ otherplace ] };
-            if( otherplace == place || false == other->bEnabled ) {
-                continue;
-            }
-            // each pair of two off the track once
-            auto const otheroff { other->physics->OffTrack.active() };
-            if( otheroff && otherplace < place ) {
-                continue;
-            }
-            // the bounding circles first
-            auto const apart { world_geometry::plan_vector( other->GetPosition() - vehicle->GetPosition() ) };
-            auto const otherreach { 0.5 * other->physics->Dim.L + std::max( other->physics->Dim.W, other->physics->Dim.H ) };
-            if( glm::length( glm::dvec3 { apart.x, 0.0, apart.z } ) > reach + otherreach + 1.0 ) {
-                continue;
-            }
-            auto const otherprint { footprint_of( *other ) };
-            auto const hit { derail_motion::collide( print, otherprint ) };
-            if( false == hit.has_value() ) {
-                continue;
-            }
-            if( hit->depth > deepest ) {
-                deepest = hit->depth;
-                deepestpair = std::format( "{} and {}, {}", vehicle->physics->Name, other->physics->Name, overlap_kind( *vehicle, *other ) );
-            }
-            if( false == otheroff && vehicle_dynamic::RoadWreckMeets( *other ) ) {
-                // a road vehicle on its lane: by the rules of the road collisions
-                roadWreckContact( *vehicle, print, *other, otherprint, *hit );
-                continue;
-            }
-            auto const body { contact_body_of( *vehicle ) };
-            auto const otherbody { contact_body_of( *other ) };
-            auto const impulse { derail_motion::contact_impulse( *hit, body, otherbody ) };
-            // the one off the track: kicked, and moved out of the other one (half of the way when both are off it)
-            auto const [ velocity, yawrate ] { derail_motion::impulse_change( body, -impulse, hit->point ) };
-            auto &motion { vehicle->physics->OffTrack };
-            auto const share { otheroff ? 0.5 : 1.0 };
-            auto const correction { derail_motion::contact_correction * std::max( 0.0, hit->depth - derail_motion::contact_slop ) };
-            if( glm::length( impulse ) > 0.0 ) {
-                motion.kick( velocity, yawrate );
-                vehicle->physics->SetV(motion.speed());
-            }
-            if( correction > 0.0 ) {
-                motion.nudge( -hit->normal * ( share * correction ) );
-                vehicle->place_off_track();
-            }
-            if( otheroff ) {
-                auto const [ othervelocity, otheryawrate ] { derail_motion::impulse_change( otherbody, impulse, hit->point ) };
-                auto &othermotion { other->physics->OffTrack };
-                if( glm::length( impulse ) > 0.0 ) {
-                    othermotion.kick( othervelocity, otheryawrate );
-                    other->physics->SetV(othermotion.speed());
-                }
-                if( correction > 0.0 ) {
-                    othermotion.nudge( hit->normal * ( share * correction ) );
-                    other->place_off_track();
-                }
-                continue;
-            }
-            // one on the rails: along them into its speed, across them on its wheels, as a coupling pulls them off
-            auto &otherPhysics { *other->physics };
-            otherPhysics.SetV( otherPhysics.V() + glm::dot( impulse, otherbody.guide ) / std::max( otherPhysics.TotalMass(), 1.0 ) );
-            if( otherPhysics.DamageFlag.HasAll(VehicleDamage::derailed) ) {
-                continue;
-            }
-            glm::dvec3 const otherleft { otherbody.guide.z, 0.0, -otherbody.guide.x };
-            auto const across { glm::dot( impulse, otherleft ) / Deltatime };
-            auto const mass { otherPhysics.TotalMass() - otherPhysics.Mred() };
-            auto const ratio { derail_motion::pull_ratio( std::abs( across ), 0.5 * std::numbers::pi, mass, otherPhysics.NAxles() ) };
-            // held over the window of the climbing as the bodies slide along each other, or a hit three times as hard
-            // at once: the wheels jump the rail
-            auto const sliding { glm::length( derail_motion::velocity_at( body, hit->point ) - otherbody.velocity ) * Deltatime };
-            if( other->m_struck.update( ratio >= derailment::climbing_limit, sliding ) || ratio >= 3.0 * derailment::climbing_limit ) {
-                otherPhysics.pull_off(
-                    across >= 0.0 ? 1 : -1,
-                    mass > 0.0 ? std::abs( across ) / mass : 0.0,
-                    std::format( "Y/Q {:.2f} from {} running into it, {:.0f} kN across", ratio, vehicle->physics->Name, std::abs( across ) / 1000.0 ) );
-                other->m_struck.reset();
-            }
-        }
-    }
-    // the log: every second the most the bodies overlapped by, once more when all of them are at rest
-    if( deepest > m_overlapmost ) {
-        m_overlapmost = deepest;
-        m_overlappair = deepestpair;
-    }
-    m_overlapdue -= Deltatime;
-    if( ( m_overlapdue <= 0.0 && false == resting ) || ( resting && false == m_overlaplogged ) ) {
-        WriteLog( std::format(
-            "derailment: the bodies overlap by up to {:.2f} m{} over the last second, {:.2f} m now{}",
-            m_overlapmost, m_overlapmost > 0.0 ? " (" + m_overlappair + ")" : std::string {}, deepest, resting ? ", all at rest" : "" ) );
-        m_overlapmost = 0.0;
-        m_overlappair.clear();
-        m_overlapdue = 1.0;
-        m_overlaplogged = resting;
-    }
-    if( false == resting ) {
-        m_overlaplogged = false;
-    }
-    auto const took { vehicle_dynamic::seconds_since( started ) };
-    if( took > off_track_slow ) {
-        WriteLog( std::format( "derailment: warning: the contacts of {} vehicles off the track took {:.0f} ms", offtrack.size(), took * 1000.0 ) );
-    }
-}
-
-namespace {
-
-// a vehicle on the rails of the flank contacts: enabled, on rails, not off them
-bool on_rails( TDynamicObject const &Vehicle ) {
-
-    return Vehicle.bEnabled
-        && TestFlag( Vehicle.physics->CategoryFlag, 1 )
-        && ( false == Vehicle.physics->OffTrack.active() );
-}
-
-// coupled to each other, or the neighbours the search along the track found: their ends meet, not their sides. without
-// Neighbours (physics.collisions monitor) only the couplings: the legacy search takes a vehicle on the other way of a switch,
-// beside this one, for one ahead of it, and the monitor is to tell what the flank contacts would make of such a pair
-bool joined( TDynamicObject const &First, TDynamicObject const &Second, bool const Neighbours ) {
-
-    for( auto const end : VehicleEnds ) {
-        if( auto const &coupler { First.physics->Couplers[ end ] }; coupler.Connected == Second.physics && coupler.CouplingFlag != Coupling::none ) { return true; }
-        if( false == Neighbours ) { continue; }
-        if( First.physics->Neighbours[ end ].vehicle == &Second ) { return true; }
-        if( Second.physics->Neighbours[ end ].vehicle == &First ) { return true; }
-    }
-    return false;
-}
-
-// two vehicles in line meeting by their buffers: the collision of their ends (collision.cpp) takes them, as in the search for
-// the neighbours on a switch, also after it broke their couplers or lost them as neighbours
-bool ends_meet( TDynamicObject const &First, TDynamicObject const &Second ) {
-
-    auto const placed = []( TDynamicObject const &Vehicle ) {
-        return flank::Placed { Vehicle.GetPosition(), Vehicle.VectorFront(), Vehicle.physics->Dim.L, Vehicle.physics->Dim.W > 0.5 ? Vehicle.physics->Dim.W : 3.0 }; };
-    return flank::EndsMeet( placed( First ), placed( Second ) );
-}
-
-// the vehicle in a flank contact
-flank::Body flank_body( TDynamicObject const &Vehicle, derail_motion::footprint const &Print ) {
-
-    auto const &physics { *Vehicle.physics };
-    flank::Body body;
-    body.mass = physics.TotalMass();
-    body.wheelMass = physics.TotalMass() - physics.Mred();
-    body.axles = physics.NAxles() > 0 ? physics.NAxles() : 4;
-    body.pivots = physics.BDist();
-    body.print = Print;
-    glm::dvec3 const front { Vehicle.VectorFront().x, 0.0, Vehicle.VectorFront().z };
-    auto const length { glm::length( front ) };
-    body.guide = length > 1e-6 ? front / length : glm::dvec3 { 0.0, 0.0, 1.0 };
-    body.speed = physics.V();
-    return body;
-}
-
-// the change of the speed along the rails by the force through the step
-void push_along( TDynamicObject &Vehicle, double const Force, double const Deltatime ) {
-
-    auto &physics { *Vehicle.physics };
-    if( Force == 0.0 || physics.TotalMass() <= 0.0 ) { return; }
-    physics.SetV( physics.V() + Force * Deltatime / physics.TotalMass() );
-}
-
-// whether the wheels of the vehicle climbed the rail in the contact: then it leaves the rails
-void climb_off( TDynamicObject &Vehicle, flank::Climb &Climb, flank::Load const &Load, double const Deltatime, std::string_view const Other ) {
-
-    auto &physics { *Vehicle.physics };
-    if( physics.DamageFlag.HasAll( VehicleDamage::derailed ) || false == Global.crash_damage || DebugModeFlag ) {
-        Climb.Reset();
-        return;
-    }
-    if( auto const travel { std::abs( physics.V() ) * Deltatime }; false == Climb.Update( Load, travel ) ) { return; }
-    auto const mass { physics.TotalMass() - physics.Mred() };
-    auto const how { ( Load.corner && Load.ratio < 3.0 * derailment::climbing_limit ) ? std::format( ", the flange climbing over {:.2f} m", Climb.Distance() ) : std::string { ", at once" } };
-    physics.DerailFlank(
-        Load.across >= 0.0 ? 1 : -1,
-        mass > 0.0 ? std::abs( Load.across ) / mass : 0.0,
-        std::format( "Y/Q {:.2f} from {}, {:.0f} kN across{}", std::min( Load.ratio, 99.0 ), Other, std::abs( Load.across ) / 1000.0, how ) );
-    Climb.Reset();
-}
-
-// which of the two hit the other: the one with its end in the contact, of two such or none the faster one
-bool first_strikes( flank::Response const &Response, TDynamicObject const &First, TDynamicObject const &Second ) {
-
-    if( Response.first.corner != Response.second.corner ) {
-        return Response.first.corner;
-    }
-    return std::abs( First.physics->V() ) >= std::abs( Second.physics->V() );
-}
-
-// how the two met, for the log
-std::string_view meeting_of( flank::Response const &Response ) {
-
-    if( Response.first.corner && Response.second.corner ) { return "corner to corner"; }
-    if( Response.first.corner || Response.second.corner ) { return "an end into a side"; }
-    return "side to side";
-}
-
-// [m] from the axis of a way the room of a vehicle on it reaches at the fouling point: half the spacing of the axes there
-constexpr double foulRoom { 0.5 * fouling::kNominal };
-
-// the corners of the body of the vehicle, level
-std::array<glm::dvec3, 4> corners_of( TDynamicObject const &Vehicle ) {
-
-    auto const print { footprint_of( Vehicle ) };
-    glm::dvec3 const side { print.axis.z, 0.0, -print.axis.x };
-    std::array<glm::dvec3, 4> corners;
-    for( std::size_t corner = 0; corner < corners.size(); ++corner ) {
-        corners[ corner ] = print.centre + print.axis * ( corner < 2 ? print.half_length : -print.half_length ) + side * ( corner % 2 == 0 ? print.half_width : -print.half_width );
-    }
-    return corners;
-}
-
-// how far the body of the vehicle reaches into the room of the other way of a switch whose zone it stands in [m], by the
-// switch: a corner of it closer to the axis of that way, up to its fouling point, than foulRoom
-std::vector<std::pair<TTrack const *, double>> foul_of( TDynamicObject const &Vehicle, flank_zones const &Zones ) {
-
-    std::vector<std::pair<TTrack const *, double>> result;
-    auto const corners { corners_of( Vehicle ) };
-    for( auto const *axle : { &Vehicle.Axle0, &Vehicle.Axle1 } ) {
-        auto const *zones { Zones.zones_of( axle->GetTrack() ) };
-        if( zones == nullptr ) { continue; }
-        for( auto const &zone : *zones ) {
-            auto const way { zone.path >= 0 ? zone.path : axle->GetPath() };
-            if( way < 0 ) { continue; }
-            auto nearest { std::numeric_limits<double>::max() };
-            for( auto const &corner : corners ) {
-                nearest = std::min( nearest, Zones.clearance( zone.track, 1 - way, corner ) );
-            }
-            if( nearest >= foulRoom ) { continue; }
-            if( auto const known { std::ranges::find( result, zone.track, &std::pair<TTrack const *, double>::first ) }; known != result.end() ) {
-                known->second = std::max( known->second, foulRoom - nearest );
-            }
-            else {
-                result.emplace_back( zone.track, foulRoom - nearest );
-            }
-        }
-    }
-    return result;
-}
-
-} // namespace
-
-void
-vehicle_table::prepare_flank_zones() {
-
-    if( m_flankzones == nullptr ) {
-        m_flankzones = std::make_shared<flank_zones>();
-    }
-    if( false == m_flankzones->built_for( simulation::Paths ) ) {
-        auto const started { off_track_clock::now() };
-        m_flankzones->build( simulation::Paths );
-        WriteLog( std::format( "flank contacts: the fouling zones of {} switches, made in {:.0f} ms", m_flankzones->switch_count(), vehicle_dynamic::seconds_since( started ) * 1000.0 ) );
-    }
-}
-
-void
-vehicle_table::log_foul_vehicles() const {
-
-    std::size_t count { 0 };
-    for( auto const *vehicle : m_items ) {
-        if( false == on_rails( *vehicle ) ) { continue; }
-        auto const foul { foul_of( *vehicle, *m_flankzones ) };
-        for( auto const &[ track, depth ] : foul ) {
-            WriteLog( std::format( "trackcheck: {}: stands foul of the switch {}, {:.2f} m into the room of its other way", vehicle->name(), track->name(), depth ) );
-        }
-        count += foul.empty() ? 0 : 1;
-    }
-    WriteLog( std::format( "trackcheck: {} vehicles stand foul of a switch, short of its fouling point", count ) );
-}
-
-void
-vehicle_table::tracks_changed() {
-
-    if( m_flankzones != nullptr ) {
-        m_flankzones->invalidate();
-    }
-    if( roadZones != nullptr ) {
-        roadZones->Invalidate();
-    }
-}
-
-void
-vehicle_table::update_flank_contacts( double const Deltatime ) {
-
-    // physics.collisions new: the contacts act; monitor: the log tells of them, the vehicles go through each other as before
-    auto const acting { Global.collisions == global_settings::collision_model::physical && Global.collisions_flank };
-    auto const watching { Global.collisions == global_settings::collision_model::monitor && Global.collisions_flank };
-    // physics.trackcheck: the vehicles standing foul of a switch, once at the start, whatever the collisions
-    auto const checking { Global.track_check && false == m_foulchecked };
-    if( ( false == acting && false == watching && false == checking ) || Deltatime <= 0.0 ) {
-        return;
-    }
-    prepare_flank_zones();
-    if( checking ) {
-        m_foulchecked = true;
-        log_foul_vehicles();
-    }
-    if( false == acting && false == watching ) {
-        return;
-    }
-    // the moving vehicles with an axle in a fouling zone, with those on the other way of its switch: most have none
-    parallel_checks::InOrder( m_flankpairs, m_items.size(), vehicle_dynamic::CheckThreads( m_items.size() ), Workers(), [ this ]( std::size_t const first, std::size_t const last, auto &pairs ) {
-        for( auto index { first }; index < last; ++index ) {
-            if( auto *vehicle { m_items[ index ] }; on_rails( *vehicle ) && std::abs( vehicle->physics->V() ) > 0.01 ) {
-                gather_flank_pairs( vehicle, pairs );
-            }
-        } } );
-    auto &contacts { m_flankzones->contacts };
-    if( m_flankpairs.empty() && contacts.empty() ) {
-        return;
-    }
-    // each pair once, in the order of the table: the same in every run
-    for( auto &[ first, second ] : m_flankpairs ) {
-        if( second->m_tableindex < first->m_tableindex ) {
-            std::swap( first, second );
-        }
-    }
-    std::ranges::sort( m_flankpairs, {}, []( auto const &Pair ) { return std::pair { Pair.first->m_tableindex, Pair.second->m_tableindex }; } );
-    auto const repeated { std::ranges::unique( m_flankpairs ) };
-    m_flankpairs.erase( repeated.begin(), repeated.end() );
-    for( auto &[ vehicles, contact ] : contacts ) {
-        contact.seen = false;
-    }
-    for( auto const &[ first, second ] : m_flankpairs ) {
-        flank_contact( *first, *second, Deltatime, acting );
-    }
-    // the contacts which ended: told in the log
-    std::erase_if( contacts, [ acting ]( auto const &Entry ) {
-        auto const &contact { Entry.second };
-        if( contact.seen ) { return false; }
-        if( false == acting ) {
-            WriteLog( std::format( "flank collision monitor: {} apart again, overlapped by up to {:.2f} m", contact.names, contact.depth ) );
-            return true;
-        }
-        WriteLog( std::format(
-            "flank collision: {} apart again, overlapped by up to {:.2f} m, {:.0f} kN at most, Y/Q up to {:.2f} / {:.2f}",
-            contact.names, contact.depth, contact.force / 1000.0, std::min( contact.ratio1, 99.0 ), std::min( contact.ratio2, 99.0 ) ) );
-        return true; } );
-}
-
-flank_zones &
-vehicle_table::flank_state() {
-
-    if( m_flankzones == nullptr ) {
-        m_flankzones = std::make_shared<flank_zones>();
-    }
-    return *m_flankzones;
-}
-
-namespace {
-
-// the vehicle with those on the tracks
-void pair_on( TDynamicObject *Vehicle, std::vector<TTrack const *> const &Tracks, std::vector<std::pair<TDynamicObject *, TDynamicObject *>> &Pairs ) {
-
-    for( auto const *track : Tracks ) {
-        for( auto *other : track->Dynamics ) {
-            if( other != Vehicle ) {
-                Pairs.emplace_back( Vehicle, other );
-            }
-        }
-    }
-}
-
-} // namespace
-
-void
-vehicle_table::gather_flank_pairs( TDynamicObject *Vehicle, std::vector<std::pair<TDynamicObject *, TDynamicObject *>> &Pairs ) const {
-
-    for( auto const *axle : { &Vehicle->Axle0, &Vehicle->Axle1 } ) {
-        auto const *zones { m_flankzones->zones_of( axle->GetTrack() ) };
-        if( zones == nullptr ) { continue; }
-        for( auto const &zone : *zones ) {
-            // the way of the switch the vehicle is on: of its track, on the switch of its axle
-            auto const way { zone.path >= 0 ? zone.path : axle->GetPath() };
-            if( way < 0 ) { continue; }
-            // the vehicles on the switch on the other way, and on the tracks of the other way
-            for( auto *other : zone.track->Dynamics ) {
-                if( other != Vehicle && other->path_on( zone.track ) != way ) {
-                    Pairs.emplace_back( Vehicle, other );
-                }
-            }
-            pair_on( Vehicle, m_flankzones->tracks_of( zone.track, 1 - way ), Pairs );
-        }
-    }
-}
-
-void
-vehicle_table::flank_contact( TDynamicObject &First, TDynamicObject &Second, double const Deltatime, bool const Acting ) const {
-
-    if( false == on_rails( First ) || false == on_rails( Second ) || joined( First, Second, Acting ) || ends_meet( First, Second ) ) {
-        return;
-    }
-    // the bounding circles first
-    auto const apart { Second.GetPosition() - First.GetPosition() };
-    if( auto const reach { 0.5 * ( First.physics->Dim.L + Second.physics->Dim.L ) + std::max( First.physics->Dim.W, Second.physics->Dim.W ) + 1.0 };
-        glm::length( glm::dvec3 { apart.x, 0.0, apart.z } ) > reach ) {
-        return;
-    }
-    auto const print { footprint_of( First ) };
-    auto const otherprint { footprint_of( Second ) };
-    auto const hit { derail_motion::collide( print, otherprint ) };
-    if( false == hit.has_value() ) {
-        return;
-    }
-    auto const firstbody { flank_body( First, print ) };
-    auto const secondbody { flank_body( Second, otherprint ) };
-    auto const response { flank::Respond( *hit, firstbody, secondbody, Deltatime ) };
-    auto &contacts { m_flankzones->contacts };
-    auto const key { std::pair<TDynamicObject const *, TDynamicObject const *> { &First, &Second } };
-    auto found { contacts.find( key ) };
-    if( found == contacts.end() ) {
-        if( response.force <= 0.0 ) {
-            // side by side without closing in: placed so by the scenery, or tracks too close together. nothing to tell
-            return;
-        }
-        auto const strikes { first_strikes( response, First, Second ) };
-        auto const &striker { strikes ? First : Second };
-        auto const &struck { strikes ? Second : First };
-        auto const relative { glm::length( secondbody.guide * secondbody.speed - firstbody.guide * firstbody.speed ) };
-        WriteLog( std::format(
-            "{} {} {} {} at {:.0f} km/h, {:.0f} km/h between them, closing in at {:.1f} km/h, {}",
-            Acting ? "flank collision:" : "flank collision monitor:", striker.physics->Name, Acting ? "hit" : "would hit", struck.physics->Name, std::abs( striker.physics->V() ) * 3.6, relative * 3.6, response.closing * 3.6, meeting_of( response ) ) );
-        found = contacts.try_emplace( key ).first;
-        found->second.names = std::format( "{} and {}", First.physics->Name, Second.physics->Name );
-    }
-    auto &contact { found->second };
-    contact.seen = true;
-    contact.depth = std::max( contact.depth, hit->depth );
-    if( false == Acting ) {
-        // physics.collisions monitor: told only, they go through each other
-        return;
-    }
-    contact.force = std::max( contact.force, response.force );
-    contact.ratio1 = std::max( contact.ratio1, response.first.ratio );
-    contact.ratio2 = std::max( contact.ratio2, response.second.ratio );
-    push_along( First, response.first.along, Deltatime );
-    push_along( Second, response.second.along, Deltatime );
-    climb_off( First, contact.first, response.first, Deltatime, Second.physics->Name );
-    climb_off( Second, contact.second, response.second, Deltatime, First.physics->Name );
+    m_contacts.tracks_changed();
 }
 
 std::shared_ptr<derail_motion::mesh_ground const>
@@ -1866,19 +1432,10 @@ vehicle_table::save_odometers() {
     odometer::save();
 }
 
-// the steps of the physics of vehicle_table::update() (UpdateForce() and FastUpdate() of each vehicle, Iterationcount times) on up
-// to Threads threads of worker_pool. a step acts on the vehicle itself, on the ones coupled with it, and on the ones seen ahead or
-// behind it (CollisionDetect() changes the speed of the other one); the movement along the tracks, the events and the sounds wait
-// for Update(). so the vehicles are put in groups which act on nothing outside them, and each group goes through all its steps in
-// one thread, its vehicles in their order, the groups at once: what doing them one by one gives. the groups of vehicles exchanging
-// their load, which can load the models of it, are done in the main thread. Coarse: as in update(). returns false, having done
-// nothing, when a vehicle is coupled with one it doesn't see next to it, which the groups don't account for
-bool
-vehicle_table::update_steps_parallel( double const Deltatime, int const Iterationcount, std::vector<std::uint8_t> const &Coarse, std::size_t const Threads ) {
+// the groups done in the main thread, and the others for the threads
+void
+vehicle_table::share_groups() {
 
-    if( false == make_groups( Coarse ) ) {
-        return false;
-    }
     auto const groupcount { m_groupcount };
     // the groups done in the main thread, and the others largest first, for the threads to end close to one another
     m_threadgroups.clear();
@@ -1900,52 +1457,71 @@ vehicle_table::update_steps_parallel( double const Deltatime, int const Iteratio
     counts.groups = static_cast<unsigned int>( groupcount );
     counts.largestgroup = static_cast<unsigned int>( largest );
     counts.maingroups = static_cast<unsigned int>( m_maingroups.size() );
+}
 
-    // all the steps of a group, in the order update() makes them
+// all the steps of a group, in the order update() makes them. Seed: of the draws of Random() in the groups
+void
+vehicle_table::update_group( std::vector<std::uint32_t> const &Members, double const Deltatime, int const Iterationcount, std::vector<std::uint8_t> const &Coarse, std::uint32_t const Seed ) {
+
     auto const totaltime { Deltatime * Iterationcount };
     auto const coarse = [ & ]( std::uint32_t const Index ) {
         return ( Index < Coarse.size() ) && ( Coarse[ Index ] != 0 ); };
+    // seeded at the first draw, if the group makes one: the seeding took longer than the steps of most groups
+    lazy_random_engine engine;
+    engine.seed[ 0 ] = Seed;
+    engine.seed[ 1 ] = m_owndraws ? vehicle_draw_key( *m_items[ Members.front() ] ) : Members.front();
+    auto *const threadengine { thread_lazy_random_engine() };
+    set_thread_lazy_random_engine( &engine );
+    // the hoses join only vehicles coupled with each other, which are in one group: the air they carry is exchanged
+    // within the group after each step, as update_brake_pipes() does for all the vehicles in one thread
+    std::vector<physics::Vehicle *> pipes;
+    // ABu: ponizsze wykonujemy tylko jesli wiecej niz jedna iteracja
+    for( int iteration = 0; iteration < Iterationcount - 1; ++iteration ) {
+        for( auto const index : Members ) {
+            if( false == coarse( index ) ) { m_items[ index ]->UpdateForce( Deltatime ); }
+        }
+        for( auto const index : Members ) {
+            if( false == coarse( index ) ) { m_items[ index ]->FastUpdate( Deltatime ); }
+        }
+        pipes.clear();
+        for( auto const index : Members ) {
+            auto *physics { m_items[ index ]->physics };
+            if( physics->brakePipe.CouplersPending() || physics->mainPipe.CouplersPending() ) {
+                pipes.push_back( physics );
+            }
+        }
+        physics::Vehicle::UpdatePipeCouplers( pipes, Deltatime );
+    }
+    for( auto const index : Members ) {
+        // the vehicles going by one step take it with the time of all of them
+        if( false == kinematic( Coarse, index ) ) {
+            m_items[ index ]->UpdateForce( coarse( index ) ? totaltime : Deltatime );
+        }
+    }
+    set_thread_lazy_random_engine( threadengine );
+}
+
+// the steps of the physics of vehicle_table::update() (UpdateForce() and FastUpdate() of each vehicle, Iterationcount times) on up
+// to Threads threads of worker_pool. a step acts on the vehicle itself, on the ones coupled with it, and on the ones seen ahead or
+// behind it (CollisionDetect() changes the speed of the other one); the movement along the tracks, the events and the sounds wait
+// for Update(). so the vehicles are put in groups which act on nothing outside them, and each group goes through all its steps in
+// one thread, its vehicles in their order, the groups at once: what doing them one by one gives. the groups of vehicles exchanging
+// their load, which can load the models of it, are done in the main thread. Coarse: as in update(). returns false, having done
+// nothing, when a vehicle is coupled with one it doesn't see next to it, which the groups don't account for
+bool
+vehicle_table::update_steps_parallel( double const Deltatime, int const Iterationcount, std::vector<std::uint8_t> const &Coarse, std::size_t const Threads ) {
+
+    if( false == make_groups( Coarse ) ) {
+        return false;
+    }
+    share_groups();
+
     // the draws of Random() a group makes come from an engine of its own, seeded from the run's engine and the group: the same in
     // every run of a seed, whichever thread takes the group (the engines of the threads are seeded at random)
     // (a test run without the assets: seeded from the frame, and by the name of the first vehicle of the group, see m_owndraws)
     auto const seed { m_owndraws ? frame_draw_seed( m_drawframe, 0 ) : static_cast<std::uint32_t>( Global.random_engine() ) };
     auto const steps = [ & ]( std::uint32_t const Group ) {
-        auto const &members { m_groups[ Group ] };
-        // seeded at the first draw, if the group makes one: the seeding took longer than the steps of most groups
-        lazy_random_engine engine;
-        engine.seed[ 0 ] = seed;
-        engine.seed[ 1 ] = m_owndraws ? vehicle_draw_key( *m_items[ members.front() ] ) : members.front();
-        auto *const threadengine { thread_lazy_random_engine() };
-        set_thread_lazy_random_engine( &engine );
-        // the hoses join only vehicles coupled with each other, which are in one group: the air they carry is exchanged
-        // within the group after each step, as update_brake_pipes() does for all the vehicles in one thread
-        std::vector<physics::Vehicle *> pipes;
-        if( Iterationcount > 1 ) {
-            // ABu: ponizsze wykonujemy tylko jesli wiecej niz jedna iteracja
-            for( int iteration = 0; iteration < Iterationcount - 1; ++iteration ) {
-                for( auto const index : members ) {
-                    if( false == coarse( index ) ) { m_items[ index ]->UpdateForce( Deltatime ); }
-                }
-                for( auto const index : members ) {
-                    if( false == coarse( index ) ) { m_items[ index ]->FastUpdate( Deltatime ); }
-                }
-                pipes.clear();
-                for( auto const index : members ) {
-                    auto *physics { m_items[ index ]->physics };
-                    if( physics->brakePipe.CouplersPending() || physics->mainPipe.CouplersPending() ) {
-                        pipes.push_back( physics );
-                    }
-                }
-                physics::Vehicle::UpdatePipeCouplers( pipes, Deltatime );
-            }
-        }
-        for( auto const index : members ) {
-            // the vehicles going by one step take it with the time of all of them
-            if( false == kinematic( Coarse, index ) ) {
-                m_items[ index ]->UpdateForce( coarse( index ) ? totaltime : Deltatime );
-            }
-        }
-        set_thread_lazy_random_engine( threadengine ); };
+        update_group( m_groups[ Group ], Deltatime, Iterationcount, Coarse, seed ); };
 
     Workers().run(
         m_threadgroups.size(), Threads,
@@ -2013,7 +1589,9 @@ vehicle_table::make_groups( std::vector<std::uint8_t> const &Coarse ) {
 // vehicle and the ones coupled with it or next to it only, goes by the groups of make_groups() on the threads of worker_pool, each
 // group in one thread, its vehicles in their order. the drivers see the vehicles as the frame before left them, and the movement
 // comes after all of them acted: so the results differ from those of one Update() after another, but not with the number of the
-// threads. Coarse: as in update(). Timed: the time of each vehicle in all the stages is kept in m_updatetimes, for the debug panel
+// threads. the vehicles going kinematically (physics.lod) have no movement of the physics: those with their tick make the whole of it
+// in the stage after the movement, where the axles of the others move as well, and the rest are left alone. Coarse: as in update().
+// Timed: the time of each vehicle in all the stages is kept in m_updatetimes, for the debug panel
 void
 vehicle_table::update_staged( double const Deltatime, double const Totaltime, std::vector<std::uint8_t> const &Coarse, bool const Timed ) {
 
@@ -2031,9 +1609,13 @@ vehicle_table::update_staged( double const Deltatime, double const Totaltime, st
         set_thread_lazy_random_engine( &engine ); };
 
     if( Totaltime != 0.0 ) {
-        take_track_shapes_ahead();
+        take_track_shapes_ahead( Coarse );
     }
     for( std::size_t index = 0; index < itemcount; ++index ) {
+        if( kinematic( Coarse, index ) ) {
+            m_stages[ index ] = TDynamicObject::UpdateStage::finished;
+            continue;
+        }
         owndraws( *m_items[ index ], 2 );
         timed( update_time( index ), [ this, index, Totaltime ]() {
             m_stages[ index ] = m_items[ index ]->UpdateBeforeMovement( Totaltime ); } );
@@ -2046,11 +1628,19 @@ vehicle_table::update_staged( double const Deltatime, double const Totaltime, st
     m_brakepipes.clear();
     m_placed.clear();
     for( std::size_t index = 0; index < itemcount; ++index ) {
+        if( leftAlone( Coarse, index ) ) { continue; }
         auto *vehicle { m_items[ index ] };
         owndraws( *vehicle, 4 );
-        // Ra 2015-01: tylko tu przelicza sieć trakcyjną
-        timed( update_time( index ), [ this, vehicle, index, &Coarse, Deltatime, Totaltime ]() {
-            vehicle->UpdateAfterMovement( step_time( Coarse, index, Deltatime, Totaltime ), Totaltime, m_stages[ index ] ); } );
+        if( kinematic( Coarse, index ) ) {
+            timed( update_time( index ), [ vehicle ]() {
+                vehicle->UpdateKinematic( vehicle->kinematic.time ); } );
+            m_placed.emplace_back( static_cast<std::uint32_t>( index ) );
+        }
+        else {
+            // Ra 2015-01: tylko tu przelicza sieć trakcyjną
+            timed( update_time( index ), [ this, vehicle, index, &Coarse, Deltatime, Totaltime ]() {
+                vehicle->UpdateAfterMovement( step_time( Coarse, index, Deltatime, Totaltime ), Totaltime, m_stages[ index ] ); } );
+        }
         collect_brake_pipes( vehicle );
         m_positions[ index ] = vehicle->GetPosition();
     }
@@ -2061,9 +1651,9 @@ vehicle_table::update_staged( double const Deltatime, double const Totaltime, st
 // worker_pool, the vehicles in runs of TRACK_SHAPES_PER_JOB (TDynamicObject::TakeTrackShapeAhead()). they read the vehicles' own
 // axles and the tracks and write only what each vehicle keeps aside, so they can go in any order; the stage takes each where the tracks
 // didn't change since (TDynamicObject::updateTrackParameters()). not in a view of the thread (world_geometry::view_scope), which the
-// threads don't share
+// threads don't share. Coarse: as in update(), the vehicles going kinematically take none
 void
-vehicle_table::take_track_shapes_ahead() {
+vehicle_table::take_track_shapes_ahead( std::vector<std::uint8_t> const &Coarse ) {
 
     auto const itemcount { m_items.size() };
     std::size_t constexpr TRACK_SHAPES_PER_JOB { 16 };
@@ -2073,10 +1663,12 @@ vehicle_table::take_track_shapes_ahead() {
     if( threads < 2 || world_geometry::current_view() != nullptr ) {
         return;
     }
-    Workers().run( jobs, threads, [ this, itemcount ]( std::size_t const Job ) {
+    Workers().run( jobs, threads, [ this, itemcount, &Coarse ]( std::size_t const Job ) {
         auto const end { std::min( itemcount, ( Job + 1 ) * TRACK_SHAPES_PER_JOB ) };
         for( auto index { Job * TRACK_SHAPES_PER_JOB }; index < end; ++index ) {
-            m_items[ index ]->TakeTrackShapeAhead();
+            if( false == kinematic( Coarse, index ) ) {
+                m_items[ index ]->TakeTrackShapeAhead();
+            }
         } } );
 }
 
@@ -2200,24 +1792,23 @@ void followPantographWire( TAnimPant &Pantograph, glm::dvec3 const &pant0, glm::
 
     for( int attempts = 0; attempts < 30; ++attempts ) {
         // sanity check. shouldn't happen in theory, but did happen in practice
-        if( Pantograph.hvPowerWire == nullptr ) { break; }
+        if( Pantograph.hvPowerWire == nullptr ) { return; }
 
         // powtarzane aż do znalezienia odpowiedniego odcinka na liście dwukierunkowej
         if( Pantograph.hvPowerWire->iLast & 0x3 ) {
             // dla ostatniego i przedostatniego przęsła wymuszamy szukanie innego
             // nie to, że nie ma, ale trzeba sprawdzić inne
             Pantograph.hvPowerWire = nullptr;
-            break;
+            return;
         }
         if( Pantograph.hvPowerWire->hvParallel ) {
             // jeśli przęsło tworzy bieżnię wspólną, to trzeba sprawdzić pozostałe
             // nie to, że nie ma, ale trzeba sprawdzić inne
             Pantograph.hvPowerWire = nullptr;
-            break;
+            return;
         }
         // obliczamy wyraz wolny równania płaszczyzny (to miejsce nie jest odpowienie)
         // podstawiamy równanie parametryczne drutu do równania płaszczyzny pantografu
-        // TODO: investigate this routine with reardriver/negative speed, does it picks the right wire?
         auto const fRaParam =
             -( glm::dot( Pantograph.hvPowerWire->pPoint1, vFront ) - glm::dot( pant0, vFront ) )
              / glm::dot( Pantograph.hvPowerWire->vParametric, vFront );
@@ -2246,7 +1837,7 @@ void followPantographWire( TAnimPant &Pantograph, glm::dvec3 const &pant0, glm::
         if( fHorizontal <= 0.0 ) {
             // koniec pętli, aktualny drut pasuje
             Pantograph.PantTraction = fVertical;
-            break;
+            return;
         }
         else {
             // the wire is outside contact area and as of now we don't have good detection of parallel sections
@@ -2254,7 +1845,7 @@ void followPantographWire( TAnimPant &Pantograph, glm::dvec3 const &pant0, glm::
             // therefore we don't bother checking if the wire is still within range of guide horns
             // but simply force area search for potential better option
             Pantograph.hvPowerWire = nullptr;
-            break;
+            return;
         }
     }
 }
@@ -2263,7 +1854,7 @@ void followPantographWire( TAnimPant &Pantograph, glm::dvec3 const &pant0, glm::
 
 // legacy method, checks for presence and height of traction wire for specified vehicle
 void
-vehicle_table::update_traction( TDynamicObject *Vehicle ) {
+vehicle_table::update_traction( TDynamicObject *Vehicle ) const {
 	auto const vFront = Vehicle->VectorFront(); // wektor normalny dla płaszczyzny ruchu pantografu
 	auto const vUp = Vehicle->VectorUp(); // wektor pionu pudła (pochylony od pionu na przechyłce)
 	auto const vLeft = Vehicle->VectorLeft(); // wektor odległości w bok (odchylony od poziomu na przechyłce)
@@ -2362,6 +1953,10 @@ vehicle_table::erase_disabled() {
              && true == vehicle->MyTrack->RemoveDynamicObject(vehicle) ) {
                 vehicle->MyTrack = nullptr;
             }
+            // a portal takes the whole consist, with the vehicles still on the tracks before it: without this their isolated
+            // sections would stay occupied for good. a vehicle removed before is counted out already
+            vehicle->Axle0.CountOut();
+            vehicle->Axle1.CountOut();
             if( simulation::Train != nullptr
              && simulation::Train->Dynamic() == vehicle ) {
                 // clear potential train binding

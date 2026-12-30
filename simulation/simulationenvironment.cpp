@@ -11,7 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationenvironment.h"
 
 #include "simulation/simulationsounds.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "utilities/Timer.h"
 #include "world/windgust.h"
 #include "world/worldgeometry.h"
@@ -55,6 +55,23 @@ float overcast_light_share( float const Overcast ) {
 float overcast_sky_share( float const Overcast ) {
 
     return 1.f - 0.35f * std::clamp( Overcast - 1.f, 0.f, 1.f );
+}
+
+// Global.FrictionWeatherFactor for the weather as it is
+void update_friction_factor( world_weather const &weather ) {
+
+    if( Global.physics_weather.enabled && Global.physics_weather.adhesion ) {
+        // the rails in the open as the weather left them, before any wheels go over them (physics/weatherphysics.h): what the
+        // ai drivers expect, and the roads get
+        auto const factor { weather_physics::adhesion_factor( Global.physics_weather, weather.rails().state(), 0.0, -1.0 ) };
+        Global.FrictionWeatherFactor = ( factor > 0.98 ? 1.f : std::clamp( static_cast<float>( factor ), 0.5f, 1.f ) );
+    }
+    else if( Global.Weather == "rain:" ) {
+        Global.FrictionWeatherFactor = 0.85f;
+    }
+    else {
+        Global.FrictionWeatherFactor = Global.Weather == "snow:" ? 0.75f : 1.0f;
+    }
 }
 
 } // namespace
@@ -138,9 +155,9 @@ world_environment::init() {
     m_weather.init();
     m_precipitation.init();
     {
-        auto const rainsoundoverride { simulation::Sound_overrides.find( "weather.rainsound:" ) };
+        auto const rainsoundoverride { simulation::Sound_overrides().find( "weather.rainsound:" ) };
         m_rainsound.deserialize(
-            rainsoundoverride != simulation::Sound_overrides.end() ? rainsoundoverride->second : "rain-sound-loop",
+            rainsoundoverride != simulation::Sound_overrides().end() ? rainsoundoverride->second : "rain-sound-loop",
             sound_type::single );
     }
     m_wind = basic_wind{
@@ -279,15 +296,7 @@ world_environment::update() {
 	
 
     // weather-related simulation factors
-    if( Global.physics_weather.enabled && Global.physics_weather.adhesion ) {
-        // the rails in the open as the weather left them, before any wheels go over them (physics/weatherphysics.h): what the
-        // ai drivers expect, and the roads get
-        auto const factor { weather_physics::adhesion_factor( Global.physics_weather, m_weather.rails().state(), 0.0, -1.0 ) };
-        Global.FrictionWeatherFactor = ( factor > 0.98 ? 1.f : std::clamp( static_cast<float>( factor ), 0.5f, 1.f ) );
-    }
-    else {
-        Global.FrictionWeatherFactor = Global.Weather == "rain:" ? 0.85f : Global.Weather == "snow:" ? 0.75f : 1.0f;
-    }
+    update_friction_factor( m_weather );
 
     Global.Period = m_sun.getAngle() > -12.0f ? "day:" : "night:";
 
@@ -353,13 +362,13 @@ world_environment::update_wind( float const timedelta ) {
         return;
     }
 
+    // the weather gives no wind (docs/weather.md: wind, metar, climate): one drawn, light and turning now and then
     m_wind.change_time -= timedelta;
     if( m_wind.change_time < 0 ) {
         m_wind.change_time = static_cast<float>(Random( 5, 15 ));
         m_wind.velocity_change = static_cast<float>(Random( -0.2, 0.2 ));
         if( Random() < 0.05 ) {
             // changes in wind direction should be less frequent than changes in wind speed
-            // TBD, TODO: configuration-driven direction change frequency
             m_wind.azimuth_change = static_cast<float>(Random( -5, 5 ));
         }
         else {
@@ -367,7 +376,6 @@ world_environment::update_wind( float const timedelta ) {
             m_wind.azimuth_change = 0.0;
         }
     }
-    // TBD, TODO: wind configuration
     m_wind.azimuth = clamp_circular( m_wind.azimuth + m_wind.azimuth_change * timedelta );
     // HACK: negative part of range allows for some quiet periods, without active wind
     m_wind.velocity = std::clamp( m_wind.velocity + m_wind.velocity_change * timedelta, -2.f, 4.f );
