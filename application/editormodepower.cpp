@@ -806,6 +806,14 @@ std::vector<glm::dvec3> ways_from(powerpole_node const &Pole, std::vector<powerl
 	return ways;
 }
 
+// where the line comes from to the last pole of the run: the pole before it; where the run starts, another line may go on from there
+std::vector<glm::dvec3> ways_to_last(std::span<powerpole_node *const> const Poles, std::vector<powerline_node *> const &Run)
+{
+	if (Poles.size() > 1)
+		return {Poles[Poles.size() - 2]->Definition().position};
+	return ways_from(*Poles.back(), Run);
+}
+
 // the Pole is a tower only holding the conductors up, where the line starts, ends or turns on its way to Next from the Backs
 bool wants_tension_tower(powerpole_node const &Pole, std::vector<glm::dvec3> const &Backs, glm::dvec3 const &Next)
 {
@@ -949,8 +957,7 @@ power_editor::span_verdict power_editor::check_span(span_target const &Target) c
 		add_warning(verdict.warning, format(STR_C("The line goes over the catenary, %.2f m over its wires at the lowest: whether that is enough isn't checked"), *over_catenary));
 	if (lowered.has_value())
 		add_warning(verdict.warning, format(STR_C("With this span the one of %.1f m hung before comes down to %.2f m over the ground, which is too low: higher poles there, or spans nearer to each other in length"), lowered->length, lowered->height));
-	// the run comes to the pole before from the one before that; where it starts, another line may go on from there
-	if (auto const backs{m_run_poles.size() > 1 ? std::vector{m_run_poles[m_run_poles.size() - 2]->Definition().position} : ways_from(before, m_run)}; wants_tension_tower(before, backs, Target.foot))
+	if (wants_tension_tower(before, ways_to_last(m_run_poles, m_run), Target.foot))
 		add_warning(verdict.warning, STR("The tower before only holds the conductors up: at the end of a line and where it turns stands a tension tower (type M)"));
 	return verdict;
 }

@@ -42,6 +42,15 @@ double number(std::string_view const Text)
 	return value;
 }
 
+// the word At stands on, in lower case; goes to the end of it
+std::string word(char const *&At, char const *const End)
+{
+	std::string result;
+	for (; At < End && static_cast<unsigned char>(*At) > ' '; ++At)
+		result += static_cast<char>(std::tolower(static_cast<unsigned char>(*At)));
+	return result;
+}
+
 // the text of the first element of the name, whatever its attributes
 std::string_view element(std::string_view const Xml, std::string_view const Name)
 {
@@ -274,9 +283,7 @@ bool editor_sheets::read(std::string_view const Text, grid &Out)
 	skip();
 	while (at < end && std::isalpha(static_cast<unsigned char>(*at)) != 0)
 	{
-		std::string key;
-		for (; at < end && static_cast<unsigned char>(*at) > ' '; ++at)
-			key += static_cast<char>(std::tolower(static_cast<unsigned char>(*at)));
+		auto const key{word(at, end)};
 		skip();
 		double value{0.0};
 		auto const [next, fault]{std::from_chars(at, end, value)};
