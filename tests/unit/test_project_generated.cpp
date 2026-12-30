@@ -43,7 +43,7 @@ generated_scenery scenery() {
 		REQUIRE_FALSE(made.pieces.empty());
 		result.text += made.text();
 		project::record_generated(result.project, made, file_name);
-		result.lines.emplace(id, std::move(made));
+		result.lines.try_emplace(id, std::move(made));
 	}
 	result.text += "event obcy_event multiple 0 none endevent\n";
 	result.project.network = result.model.state();
