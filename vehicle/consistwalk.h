@@ -49,4 +49,27 @@ Vehicle_ *Find(Vehicle_ *Start, int const First, Step_ const Step, Predicate_ co
 	return nullptr;
 }
 
+// the number of units from the Start on out of its end First, its own one among them, counted up to the Limit: vehicles which
+// can't be parted make one unit. goes by the couplers alone, with the Step of Find().
+// CanBeParted(Vehicle, End) tells it for the coupler at the End of the Vehicle, asked only where a vehicle is coupled
+template <typename Vehicle_, typename Step_, typename CanBeParted_>
+int CountUnits(Vehicle_ *Start, int const First, Step_ const Step, CanBeParted_ const CanBeParted, int const Limit)
+{
+	auto units{1};
+	auto *vehicle{Start};
+	auto end{First};
+	while (units < Limit)
+	{
+		auto const joint{end};
+		auto *const next{Step(vehicle, end)};
+		if (next == nullptr)
+		{
+			break;
+		}
+		units += CanBeParted(vehicle, joint) ? 1 : 0;
+		vehicle = next;
+	}
+	return units;
+}
+
 } // namespace consist_walk

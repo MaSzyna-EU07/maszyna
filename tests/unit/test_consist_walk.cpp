@@ -4,8 +4,9 @@
 
 #include "vehicle/consistwalk.h"
 
+#include <algorithm>
 #include <array>
-#include <random>
+#include <cstddef>
 #include <set>
 #include <vector>
 
@@ -34,17 +35,17 @@ void couple(car &First, int const End, car &Second, int const Otherend) {
 	Second.ends[Otherend] = {&First, End};
 }
 
-// TDynamicObject::Neighbour()
+// as Neighbour() of a vehicle of the game
 car *neighbour(car const *Vehicle, int &End) {
 	auto const &joint{Vehicle->ends[End]};
 	End = 1 - joint.end;
 	return joint.other;
 }
 
-// TDynamicObject::Next() as it was
+// as Next() of a vehicle of the game was
 car *next_before(car const &Vehicle) { return Vehicle.ends[Vehicle.direction].other; }
 
-// TDynamicObject::Next() and Prev()
+// as Next() and Prev() of a vehicle of the game are
 car *next(car const &Vehicle) {
 	auto const &[other, end]{Vehicle.ends[Vehicle.direction]};
 	return other == nullptr || consist_walk::LeadsBack(other->direction, end) ? nullptr : other;
@@ -58,8 +59,10 @@ car *previous(car const &Vehicle) {
 template <typename Next_>
 std::vector<car const *> walk(car const &Start, Next_ const Next, std::size_t const Limit) {
 	std::vector<car const *> passed;
-	for (auto const *vehicle{&Start}; vehicle != nullptr && passed.size() < Limit; vehicle = Next(*vehicle)) {
+	auto const *vehicle{&Start};
+	while (vehicle != nullptr && passed.size() < Limit) {
 		passed.push_back(vehicle);
+		vehicle = Next(*vehicle);
 	}
 	return passed;
 }
@@ -75,19 +78,25 @@ std::vector<car const *> walk_by_couplers(car &Start, std::size_t const Limit) {
 	return passed;
 }
 
-// a line of vehicles each facing either way, in the order from its first one to the last one
+// a line of vehicles in the order from its first one to the last one, each facing the way its bit of Facing says
 struct line {
 	std::vector<car> cars;
 	std::vector<int> rears; // the end of each one towards the last one
 
-	line(std::size_t const Count, std::mt19937 &Random) : cars(Count) {
-		std::uniform_int_distribution<int> either{0, 1};
-		for (auto &vehicle : cars) {
-			vehicle.direction = either(Random);
+	line(std::size_t const Count, unsigned const Facing) : cars(Count) {
+		turn(Facing);
+		for (auto const &vehicle : cars) {
 			rears.push_back(vehicle.direction);
 		}
 		for (std::size_t index{1}; index < Count; ++index) {
 			couple(cars[index - 1], rears[index - 1], cars[index], 1 - rears[index]);
+		}
+	}
+	// each vehicle gets the direction of its bit
+	void turn(unsigned Directions) {
+		for (auto &vehicle : cars) {
+			vehicle.direction = static_cast<int>(Directions & 1U);
+			Directions >>= 1U;
 		}
 	}
 };
@@ -116,55 +125,88 @@ TEST_CASE("consist walk: two units coupled again, each in the order of its own d
 	CHECK(walk(cars.front(), next, steps).size() == 3);
 	CHECK(walk(cars.back(), next, steps).size() == 3);
 	// and the one by the couplers goes through all the cars, whichever it begins with
-	CHECK(walk_by_couplers(cars.front(), steps) == std::vector<car const *>{&cars[0], &cars[1], &cars[2], &cars[3], &cars[4], &cars[5]});
+	std::vector<car const *> all;
+	for (auto const &vehicle : cars) {
+		all.push_back(&vehicle);
+	}
+	CHECK(walk_by_couplers(cars.front(), steps) == all);
 	for (auto &vehicle : cars) {
 		CHECK(walk_by_couplers(vehicle, steps).size() == cars.size());
 	}
 }
 
 TEST_CASE("consist walk: a consist in one order is walked through as before") {
-	std::mt19937 random{20261230}; // NOSONAR: seeded on purpose, the same consists each run; nothing secret is drawn
-	std::uniform_int_distribution<std::size_t> count{1, 12};
-	for (auto trial{0}; trial < 1000; ++trial) {
-		line line{count(random), random};
-		auto &first{line.cars.front()};
-		auto const before{walk(first, next_before, steps)};
-		REQUIRE(before.size() == line.cars.size());
-		CHECK(walk(first, next, steps) == before);
-		CHECK(walk_by_couplers(first, steps) == before);
-		// the other way round
-		auto const back{walk(line.cars.back(), previous, steps)};
-		CHECK(std::vector<car const *>{back.rbegin(), back.rend()} == before);
-		// from the middle: the vehicle itself, those behind it, then those before it, one after another
-		auto &middle{line.cars[line.cars.size() / 2]};
-		auto expected{walk(middle, next_before, steps)};
-		auto const ahead{walk(middle, previous, steps)};
-		expected.insert(expected.end(), ahead.begin() + 1, ahead.end());
-		CHECK(walk_by_couplers(middle, steps) == expected);
+	// every way the vehicles of a line of up to 10 can face
+	for (std::size_t count{1}; count <= 10; ++count) {
+		for (unsigned facing{0}; facing < 1U << count; ++facing) {
+			CAPTURE(count);
+			CAPTURE(facing);
+			line line{count, facing};
+			auto &first{line.cars.front()};
+			auto const before{walk(first, next_before, steps)};
+			REQUIRE(before.size() == count);
+			CHECK(walk(first, next, steps) == before);
+			CHECK(walk_by_couplers(first, steps) == before);
+			// the other way round
+			auto back{walk(line.cars.back(), previous, steps)};
+			std::ranges::reverse(back);
+			CHECK(back == before);
+			// from the middle: the vehicle itself, those behind it, then those before it, one after another
+			auto &middle{line.cars[count / 2]};
+			auto expected{walk(middle, next_before, steps)};
+			auto const ahead{walk(middle, previous, steps)};
+			expected.insert(expected.end(), ahead.begin() + 1, ahead.end());
+			CHECK(walk_by_couplers(middle, steps) == expected);
+		}
 	}
 }
 
-TEST_CASE("consist walk: vehicles in any order are walked through to an end, the first one found on either side") {
-	std::mt19937 random{1230}; // NOSONAR: as above
-	std::uniform_int_distribution<std::size_t> count{2, 12};
-	std::uniform_int_distribution<int> either{0, 1};
+TEST_CASE("consist walk: vehicles in any order are walked through to an end, those on both sides once each") {
+	// every way the vehicles of a line of up to 5 can face, with every direction each of them can have been left in
 	auto endless{0};
-	for (auto trial{0}; trial < 1000; ++trial) {
-		line line{count(random), random};
-		for (auto &vehicle : line.cars) {
-			vehicle.direction = either(random);
-		}
-		for (auto &vehicle : line.cars) {
-			endless += walk(vehicle, next_before, steps).size() == steps ? 1 : 0;
-			CHECK(walk(vehicle, next, steps).size() <= line.cars.size());
-			CHECK(walk(vehicle, previous, steps).size() <= line.cars.size());
-			auto const passed{walk_by_couplers(vehicle, steps)};
-			CHECK(passed.size() == line.cars.size());
-			CHECK(std::set<car const *>(passed.begin(), passed.end()).size() == line.cars.size());
+	for (std::size_t count{2}; count <= 5; ++count) {
+		for (unsigned both{0}; both < 1U << (2 * count); ++both) {
+			CAPTURE(count);
+			CAPTURE(both);
+			line line{count, both};
+			line.turn(both >> count);
+			for (auto &vehicle : line.cars) {
+				endless += walk(vehicle, next_before, steps).size() == steps ? 1 : 0;
+				CHECK(walk(vehicle, next, steps).size() <= count);
+				CHECK(walk(vehicle, previous, steps).size() <= count);
+				auto const passed{walk_by_couplers(vehicle, steps)};
+				CHECK(passed.size() == count);
+				std::set const once(passed.begin(), passed.end());
+				CHECK(once.size() == count);
+			}
 		}
 	}
-	// the orders drawn have the joints the walk as it was didn't get out of
+	// among them the joints the walk as it was didn't get out of
 	CHECK(endless > 0);
+}
+
+TEST_CASE("consist walk: the units still coupled are counted over a joint of two orders") {
+	// TController::unit_count(), which took a coupler in use for a sure next vehicle: three units of two cars each, and the second
+	// one is left in the other order, so the walk by the order ends after the first one
+	std::array<car, 6> cars;
+	for (std::size_t index{1}; index < cars.size(); ++index) {
+		couple(cars[index - 1], 1, cars[index], 0);
+	}
+	cars[2].direction = 0;
+	cars[3].direction = 0;
+	REQUIRE(walk(cars.front(), next, steps).size() == 2);
+
+	auto const units{[&cars](std::size_t const Start, int const Limit) {
+		return consist_walk::CountUnits(
+		    &cars[Start], 1, [](car const *Vehicle, int &End) { return neighbour(Vehicle, End); },
+		    // the cars of one unit can't be parted: 0 and 1, 2 and 3, 4 and 5
+		    [&cars](car const *Vehicle, int const End) { return (Vehicle - cars.data()) % 2 == End; }, Limit);
+	}};
+	CHECK(units(0, 10) == 3);
+	CHECK(units(2, 10) == 2);
+	CHECK(units(5, 10) == 1);
+	// no further than asked
+	CHECK(units(0, 2) == 2);
 }
 
 TEST_CASE("consist walk: a ring of vehicles is walked round and no further") {

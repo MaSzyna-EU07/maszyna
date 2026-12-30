@@ -79,6 +79,8 @@ TDynamicObject::TDynamicObject() = default;
 TDynamicObject::~TDynamicObject() = default;
 TDynamicObject *TDynamicObject::Prev(CouplingSet const) const { return couplings()[this].previous; }
 TDynamicObject *TDynamicObject::Next(CouplingSet const) const { return couplings()[this].next; }
+// the vehicles of a test all face the same way, so the end to go on out of stays the same
+TDynamicObject *TDynamicObject::Neighbour(int &dir, CouplingSet const couplings) { return dir == iDirection ? Next(couplings) : Prev(couplings); }
 bool TDynamicObject::is_connected(TDynamicObject const *Vehicle, CouplingSet const) const // NOSONAR(cpp:S5817) signature from vehicle/DynObj.h
 {
 	for (auto const *vehicle{this}; vehicle != nullptr; vehicle = vehicle->Next())

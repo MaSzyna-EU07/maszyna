@@ -131,15 +131,17 @@ TBrakeSystem TController::consist_brake_system() const {
     auto isepcapable = true;
     if( pVehicles[ front ] != pVehicles[ rear ] ) {
         // more detailed version, will use manual braking also for coupled sets of controlled vehicles
-        // NOTE: we could simplify this by doing only check of the rear coupler, but this can be quite tricky in itself
-        // GE#665: add easier ways to access front/rear coupler taking into account vehicle's direction
-        auto const isepcoupled { []( auto const &coupler ) {
-            return coupler.Connected == nullptr
-                || ( coupler.CouplingFlag.HasAny( Coupling::control ) && coupler.Connected->Power > -1 ); } };
-        // by the couplers and not by Next(): a consist just coupled doesn't have a common order of its vehicles yet
-        isepcapable = pVehicles[ front ]->find_vehicle( CouplingSet::All(), [ isepcoupled ]( TDynamicObject const *vehicle ) {
-            return false == isepcoupled( vehicle->physics->Couplers[ front ] )
-                || false == isepcoupled( vehicle->physics->Couplers[ rear ] ); } ) == nullptr;
+        auto *vehicle = pVehicles[ front ]; // start from first
+        while( true == isepcapable
+            && vehicle != nullptr ) {
+            // NOTE: we could simplify this by doing only check of the rear coupler, but this can be quite tricky in itself
+            // GE#665: add easier ways to access front/rear coupler taking into account vehicle's direction
+            isepcapable = (vehicle->physics->Couplers[front].Connected == nullptr ||
+			               (vehicle->physics->Couplers[front].CouplingFlag & Coupling::control && vehicle->physics->Couplers[front].Connected->Power > -1)) &&
+			              (vehicle->physics->Couplers[rear].Connected == nullptr ||
+			               (vehicle->physics->Couplers[rear].CouplingFlag & Coupling::control && vehicle->physics->Couplers[rear].Connected->Power > -1));
+            vehicle = vehicle->Next(); // kolejny pojazd, podłączony od tyłu (licząc od czoła)
+        }
     }
     return isepcapable ? TBrakeSystem::ElectroPneumatic : TBrakeSystem::Pneumatic;
 }
