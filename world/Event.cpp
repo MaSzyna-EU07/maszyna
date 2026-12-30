@@ -3405,7 +3405,7 @@ event_manager::take_out( function_ref<bool( basic_event const * )> const Taken )
         }
     }
     std::erase_if( m_drawruns, [ &taken ]( auto const &Item ) { return taken.contains( Item.first ); } );
-    auto const left = [ &taken ]( basic_event *Event ) -> basic_event * {
+    auto const left = [ &taken ]( basic_event *Event ) {
         return taken.contains( Event ) ? nullptr : Event; };
     for( auto *launcher : launchers() ) {
         if( launcher != nullptr ) {

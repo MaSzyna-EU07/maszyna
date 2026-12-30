@@ -1093,7 +1093,7 @@ glm::vec3 basic_cell::find_nearest_track_point(const glm::dvec3 &pos) const
 
 // executes event assigned to specified launcher
 void
-basic_cell::launch_event( TEventLauncher *Launcher, bool local_only ) const {
+basic_cell::launch_event( TEventLauncher const *Launcher, bool local_only ) const {
 	WriteLog( "Eventlauncher: " + Launcher->name() );
 	if (!local_only) {
 		if( Launcher->first_event() ) {
