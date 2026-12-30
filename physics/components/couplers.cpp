@@ -371,10 +371,10 @@ struct CouplingGive
 // damping of the softer one. with each end by its own data the pair pulled itself along, a van behind a small car from 50 to
 // 75 km/h in 2 s. an end of CType=None has no damping: the mean of the two then, as in a coupled pair. the damping of a truck
 // is kept to what a step of dt can follow on a car of a few hundred kilograms
-CouplingGive roadContactGive(TCoupling const &coupler, TCoupling const &other, double const reducedmass, double const dt)
+CouplingGive roadContactGive(TCoupling const &ownEnd, TCoupling const &otherEnd, double const reducedmass, double const dt)
 {
-	auto const own{couplingDamping(coupler, other)};
-	auto const others{couplingDamping(other, coupler)};
+	auto const own{couplingDamping(ownEnd, otherEnd)};
+	auto const others{couplingDamping(otherEnd, ownEnd)};
 	auto const strength{own.fmax * own.beta};
 	auto const otherstrength{others.fmax * others.beta};
 	auto damping{otherstrength < strength ? others : own};
@@ -386,7 +386,7 @@ CouplingGive roadContactGive(TCoupling const &coupler, TCoupling const &other, d
 	{
 		damping.fmax *= dampingLimit * reducedmass / stopped;
 	}
-	return {std::min(coupler.DmaxB, other.DmaxB), std::min(coupler.DmaxC, other.DmaxC), damping};
+	return {std::min(ownEnd.DmaxB, otherEnd.DmaxB), std::min(ownEnd.DmaxC, otherEnd.DmaxC), damping};
 }
 
 // what the force on the end of the vehicle goes by
