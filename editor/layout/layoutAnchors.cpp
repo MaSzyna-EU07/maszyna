@@ -175,7 +175,7 @@ double fit_of(infra::category const Group, near_point const &Near, std::vector<s
 }
 
 // the old tracks naming the object which became lines: the first line they became
-std::optional<std::pair<std::string, line_id>> named_by(lineside_object const &Object, std::map<std::string, line_id> const &Tracks)
+std::optional<std::pair<std::string, line_id>> named_by(lineside_object const &Object, lines_by_name const &Tracks)
 {
 	for (auto const &name : Object.tracks)
 		if (auto const found{Tracks.find(name)}; found != Tracks.end())
@@ -189,7 +189,7 @@ anchor_point point_along(near_point const &Near)
 }
 
 // the anchor of the object, or none where no line is near
-std::optional<anchor> anchor_of(network const &Network, lineside_object const &Object, std::map<std::string, line_id> const &Tracks)
+std::optional<anchor> anchor_of(network const &Network, lineside_object const &Object, lines_by_name const &Tracks)
 {
 	auto const around{nearest_lines(Network, Object.location)};
 	if (around.empty())
@@ -203,8 +203,7 @@ std::optional<anchor> anchor_of(network const &Network, lineside_object const &O
 	result.yaw = Object.yaw;
 	auto chosen{around.front()};
 	double confidence{1.0};
-	auto const named{named_by(Object, Tracks)};
-	if (named.has_value())
+	if (auto const named{named_by(Object, Tracks)}; named.has_value())
 	{
 		auto const there{std::ranges::find_if(around, [&](near_point const &Each) { return Each.line == named->second; })};
 		if (there == around.end())
@@ -257,6 +256,26 @@ std::optional<anchor> anchor_of(network const &Network, lineside_object const &O
 	return result;
 }
 
+// the pole an end of a wire at Tip hangs on: the nearest one along the line of the wire, none within its reach
+std::optional<std::uint32_t> pole_by(std::vector<anchor> const &Anchors, std::vector<lineside_object> const &Objects, std::vector<std::size_t> const &Of, line_id const Line, glm::dvec2 const &Tip)
+{
+	double best{kPoleReach};
+	std::optional<std::uint32_t> pole;
+	for (std::size_t i = 0; i < Anchors.size(); ++i)
+	{
+		auto const &other{Anchors[i]};
+		// a pole, or a model of the catenary (a bracket, a gantry) the rules of the names take for one
+		if ((other.group != infra::category::pole && other.group != infra::category::catenary) || other.kind != "model" || other.line != Line)
+			continue;
+		if (auto const d{glm::distance(geometry::plan_of(Objects[Of[i]].location), Tip)}; d < best)
+		{
+			best = d;
+			pole = other.id;
+		}
+	}
+	return pole;
+}
+
 // the wires bound to the poles their ends hang on: a pole by the end of each, along the same line
 void bind_wires(std::vector<anchor> &Anchors, std::vector<lineside_object> const &Objects, std::vector<std::size_t> const &Of)
 {
@@ -268,25 +287,8 @@ void bind_wires(std::vector<anchor> &Anchors, std::vector<lineside_object> const
 			continue;
 		// p1 and p3 at one end, p2 and p4 at the other
 		for (std::size_t end = 0; end < 2; ++end)
-		{
-			auto const tip{geometry::plan_of(object.points[end])};
-			double best{kPoleReach};
-			std::optional<std::uint32_t> pole;
-			for (std::size_t b = 0; b < Anchors.size(); ++b)
-			{
-				auto const &other{Anchors[b]};
-				// a pole, or a model of the catenary (a bracket, a gantry) the rules of the names take for one
-				if ((other.group != infra::category::pole && other.group != infra::category::catenary) || other.kind != "model" || other.line != wire.line)
-					continue;
-				if (auto const d{glm::distance(geometry::plan_of(Objects[Of[b]].location), tip)}; d < best)
-				{
-					best = d;
-					pole = other.id;
-				}
-			}
-			if (pole.has_value())
+			if (auto const pole{pole_by(Anchors, Objects, Of, wire.line, geometry::plan_of(object.points[end]))})
 				wire.poles.push_back(*pole);
-		}
 		if (wire.poles.size() == 2)
 		{
 			wire.confidence = std::max(wire.confidence, 0.9);
@@ -348,7 +350,7 @@ bool same_place(placement const &A, placement const &B)
 
 } // namespace
 
-std::vector<anchor> infer_anchors(network const &Network, std::vector<lineside_object> const &Objects, std::map<std::string, line_id> const &Tracks, std::uint32_t const First)
+std::vector<anchor> infer_anchors(network const &Network, std::vector<lineside_object> const &Objects, lines_by_name const &Tracks, std::uint32_t const First)
 {
 	std::vector<anchor> result;
 	std::vector<std::size_t> of;
@@ -392,7 +394,7 @@ std::vector<moved> follow(network const &Before, network const &After, std::vect
 			anchor_again(After, each, *was);
 		auto const now{place(After, each)};
 		if (now.has_value() && (false == was.has_value() || false == same_place(*was, *now)))
-			result.push_back({i, *now});
+			result.emplace_back(i, *now);
 	}
 	return result;
 }

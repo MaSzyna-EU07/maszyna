@@ -20,6 +20,8 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <limits>
 #include <optional>
+#include <utility>
+#include <vector>
 
 namespace layout
 {
@@ -119,8 +121,7 @@ std::string best_fitting(network const &Network, line const &Line, glm::dvec2 co
 		auto const type{turnout_type_of(name)};
 		if (type->kind != turnout_kind::ordinary || name.find("16/12") != std::string::npos)
 			continue;
-		double straight{0.0};
-		if (spacing_needed(Network, Line, At, name, straight) > Spacing)
+		if (double straight{0.0}; spacing_needed(Network, Line, At, name, straight) > Spacing)
 			continue;
 		auto const speed{switch_curve::branch_speed(type->radius, type->ratio, 0.0, 0.0, type->movable).speed};
 		auto const rank{(asked.has_value() && type->rail == asked->rail ? 1e7 : 0.0) + speed * 1e4 + type->radius};
@@ -157,6 +158,124 @@ second_end lay_second(network const &Trial, connect_tracks const &Request, doubl
 	return result;
 }
 
+// the place of the second turnout looked for: where the line between the ends of the diverging tracks turns by as much at both of them, on one
+// straight between straight lines alongside
+class second_search
+{
+  public:
+	// Trial: the network with the first turnout, whose diverging track ends at End1; Plan: with the hand and the direction of the second one
+	second_search(network const &Trial, connect_tracks const &Request, connection_plan const &Plan, node const &End1)
+	    : m_trial{Trial}, m_request{Request}, m_hand{Plan.hand2}, m_direction{Plan.direction}, m_point1{geometry::plan_of(End1.position)}, m_heading1{End1.heading}
+	{
+	}
+
+	// from the guess and a metre on of it; false: the turnout doesn't fit into its line at the chainage it was put to last
+	bool run(double const Guess, double const Progress)
+	{
+		if (false == lay(Guess) || false == lay(Guess + Progress))
+			return false;
+		for (int i = 0; i < kIterations && std::abs(m_tried.back().second) > kSolved; ++i)
+		{
+			auto const next{next_chainage()};
+			if (false == next.has_value())
+				break;
+			if (false == lay(*next))
+				return false;
+		}
+		return true;
+	}
+
+	double chainage() const { return m_chainage; }
+	second_end const &end() const { return m_end; }
+
+  private:
+	network const &m_trial;
+	connect_tracks const &m_request;
+	int m_hand;
+	int m_direction;
+	glm::dvec2 m_point1;
+	glm::dvec2 m_heading1;
+	double m_chainage{0.0};
+	second_end m_end;
+	std::vector<std::pair<double, double>> m_tried; // the chainages and the difference of the turns at both ends
+
+	bool lay(double const Chainage)
+	{
+		m_chainage = Chainage;
+		m_end = lay_second(m_trial, m_request, Chainage, m_hand, m_direction);
+		if (false == m_end.reasons.empty())
+			return false;
+		auto const toward{glm::normalize(m_end.point - m_point1)};
+		m_tried.emplace_back(Chainage, geometry::signed_angle(m_heading1, toward) - geometry::signed_angle(toward, -m_end.heading));
+		return true;
+	}
+
+	// the secant along the other line, the turn nearly even in the chainage; none where it goes no further
+	std::optional<double> next_chainage() const
+	{
+		auto const &[s0, f0]{m_tried[m_tried.size() - 2]};
+		auto const &[s1, f1]{m_tried.back()};
+		if (std::abs(f1 - f0) < 1e-18)
+			return std::nullopt;
+		auto const next{s1 - f1 * (s1 - s0) / (f1 - f0)};
+		if (std::abs(next - s1) < 1e-12)
+			return std::nullopt;
+		return next;
+	}
+};
+
+// why the lines can't be joined by a crossover, empty where they may be
+std::string refusal_of(connect_tracks const &Request, line const *From, line const *To)
+{
+	if (From == nullptr || To == nullptr || From->turnout != turnout_id::none || To->turnout != turnout_id::none)
+		return "a crossover joins two lines of their own";
+	if (Request.from == Request.to)
+		return "a crossover joins two lines, not a line to itself";
+	if (false == From->solved.valid() || false == To->solved.valid())
+		return "the lines aren't laid";
+	if (Request.direction != 1 && Request.direction != -1)
+		return "the first turnout runs along its line (1) or against it (-1)";
+	return {};
+}
+
+// the spacing of the lines at every metre of A from the chainage, the way of Direction, as far as Reach
+void measure_spacing(connection_plan &Plan, solved_line const &A, solved_line const &B, double const Chainage, int const Direction, double const Reach)
+{
+	Plan.spacing_least = std::numeric_limits<double>::max();
+	for (int step{0}; step * kStep <= Reach + 1e-9; ++step)
+	{
+		// whole metres, as exact as the sum of the steps was
+		auto const s{step * kStep};
+		auto const station{std::clamp(Chainage + Direction * s, 0.0, A.length)};
+		auto const point{A.position(station)};
+		auto const spacing{glm::distance(point, B.position(nearest_on(B, point)))};
+		Plan.spacing_least = std::min(Plan.spacing_least, spacing);
+		Plan.spacing_most = std::max(Plan.spacing_most, spacing);
+	}
+}
+
+// the norms: the straight between the turnouts at the speed through them, the spacing of the type
+void check_norms(connection_plan &Plan, std::string const &Type, double const Speed)
+{
+	if (Plan.straight < Plan.straight_needed - 1e-9)
+		Plan.reasons.push_back(std::format("the line between the turnouts is {:.2f} m long, the norms ask for {:.2f} m between two turnouts at {:.0f} km/h (ST-T1-A6 11.3 pkt 7)", Plan.straight,
+		                                   Plan.straight_needed, Speed));
+	if (Plan.spacing_least < Plan.spacing_needed - 1e-9)
+		Plan.reasons.push_back(std::format("the lines are {:.3f} m apart along the crossover (to {:.3f} m), {} needs {:.3f} m (ST-T1-A6 tab. 11.2 and the straight between its turnouts)",
+		                                   Plan.spacing_least, Plan.spacing_most, Type, Plan.spacing_needed));
+}
+
+// the best which fits the lines where the type asked for doesn't
+std::string proposal_of(network const &Network, line const &From, glm::dvec2 const &At, std::string const &Asked, connection_plan const &Plan)
+{
+	auto const best{best_fitting(Network, From, At, Asked, Plan.spacing_least)};
+	if (best.empty())
+		return std::format("no ordinary turnout of the catalogue fits lines {:.3f} m apart; {} needs them {:.3f} m apart", Plan.spacing_least, Asked, Plan.spacing_needed);
+	auto const type{turnout_type_of(best)};
+	return std::format("{} fits lines {:.3f} m apart, at {:.0f} km/h; {} needs them {:.3f} m apart", best, Plan.spacing_least,
+	                   switch_curve::branch_speed(type->radius, type->ratio, 0.0, 0.0, type->movable).speed, Asked, Plan.spacing_needed);
+}
+
 } // namespace
 
 double crossover_spacing(std::string const &Type, double const Straight)
@@ -176,14 +295,8 @@ connection_plan plan_connection(network const &Network, connect_tracks const &Re
 	};
 	auto const *from{Network.find(Request.from)};
 	auto const *to{Network.find(Request.to)};
-	if (from == nullptr || to == nullptr || from->turnout != turnout_id::none || to->turnout != turnout_id::none)
-		return refuse("a crossover joins two lines of their own");
-	if (Request.from == Request.to)
-		return refuse("a crossover joins two lines, not a line to itself");
-	if (false == from->solved.valid() || false == to->solved.valid())
-		return refuse("the lines aren't laid");
-	if (Request.direction != 1 && Request.direction != -1)
-		return refuse("the first turnout runs along its line (1) or against it (-1)");
+	if (auto const refusal{refusal_of(Request, from, to)}; false == refusal.empty())
+		return refuse(refusal);
 	std::string why;
 	auto const type{turnout_type_of(Request.type, &why)};
 	if (false == type.has_value())
@@ -219,82 +332,27 @@ connection_plan plan_connection(network const &Network, connect_tracks const &Re
 	auto const &laid{*trial.state().find(first.turnouts.front())};
 	auto const &end1{*trial.state().find(laid.diverging_end)};
 	auto const p1{geometry::plan_of(end1.position)};
-	auto const e1{end1.heading};
-	// where the line between the ends turns by as much at both of them: on one straight between straight lines alongside
-	auto const turning = [&](second_end const &Second) {
-		auto const toward{glm::normalize(Second.point - p1)};
-		return geometry::signed_angle(e1, toward) - geometry::signed_angle(toward, -Second.heading);
-	};
 	auto const beside_end{nearest_on(b, p1)};
 	auto const lateral{glm::distance(p1, b.position(beside_end)) - std::abs(end.aside)};
 	auto const guess{beside_end + progress * (lateral / std::tan(std::abs(end.angle)) + end.along)};
-	std::vector<std::pair<double, double>> tried;
-	auto const evaluate = [&](double const Chainage, second_end &Into) {
-		Into = lay_second(trial.state(), Request, Chainage, plan.hand2, plan.direction);
-		if (false == Into.reasons.empty())
-			return false;
-		tried.emplace_back(Chainage, turning(Into));
-		return true;
-	};
-	second_end second;
-	for (auto const chainage : {guess, guess + progress})
-		if (false == evaluate(chainage, second))
-		{
-			plan.reasons = second.reasons;
-			plan.reasons.insert(plan.reasons.begin(), std::format("the second turnout doesn't fit into line {} at {:.2f} m", number(Request.to), chainage));
-			return plan;
-		}
-	// the secant along the other line, the turn nearly even in the chainage
-	for (int i = 0; i < kIterations && std::abs(tried.back().second) > kSolved; ++i)
+	second_search search{trial.state(), Request, plan, end1};
+	if (false == search.run(guess, progress))
 	{
-		auto const &[s0, f0]{tried[tried.size() - 2]};
-		auto const &[s1n, f1]{tried.back()};
-		if (std::abs(f1 - f0) < 1e-18)
-			break;
-		auto const next{s1n - f1 * (s1n - s0) / (f1 - f0)};
-		if (std::abs(next - s1n) < 1e-12)
-			break;
-		if (false == evaluate(next, second))
-		{
-			plan.reasons = second.reasons;
-			plan.reasons.insert(plan.reasons.begin(), std::format("the second turnout doesn't fit into line {} at {:.2f} m", number(Request.to), next));
-			return plan;
-		}
+		plan.reasons = search.end().reasons;
+		plan.reasons.insert(plan.reasons.begin(), std::format("the second turnout doesn't fit into line {} at {:.2f} m", number(Request.to), search.chainage()));
+		return plan;
 	}
-	plan.chainage = tried.back().first;
-	plan.straight = glm::distance(second.point, p1);
-	plan.turn = geometry::signed_angle(e1, -second.heading);
+	plan.chainage = search.chainage();
+	plan.straight = glm::distance(search.end().point, p1);
+	plan.turn = geometry::signed_angle(end1.heading, -search.end().heading);
 	// the spacing along the crossover: from the start of the first turnout as far as the start of the second one lies along the first line
-	auto const reach{plan.straight * std::cos(std::abs(end.angle)) + 2.0 * end.along};
-	plan.spacing_least = std::numeric_limits<double>::max();
-	for (int step{0}; step * kStep <= reach + 1e-9; ++step)
-	{
-		// whole metres, as exact as the sum of the steps was
-		auto const s{step * kStep};
-		auto const station{std::clamp(s1 + Request.direction * s, 0.0, a.length)};
-		auto const point{a.position(station)};
-		auto const spacing{glm::distance(point, b.position(nearest_on(b, point)))};
-		plan.spacing_least = std::min(plan.spacing_least, spacing);
-		plan.spacing_most = std::max(plan.spacing_most, spacing);
-	}
-	// the norms: the straight between the turnouts at the speed through them, the spacing of the type
+	measure_spacing(plan, a, b, s1, Request.direction, plan.straight * std::cos(std::abs(end.angle)) + 2.0 * end.along);
 	plan.straight_needed = least_straight(Network, *from, at, laid.speed_diverging);
 	plan.spacing_needed = std::max(table_spacing(Request.type), crossover_spacing(Request.type, plan.straight_needed));
-	if (plan.straight < plan.straight_needed - 1e-9)
-		plan.reasons.push_back(std::format("the line between the turnouts is {:.2f} m long, the norms ask for {:.2f} m between two turnouts at {:.0f} km/h (ST-T1-A6 11.3 pkt 7)", plan.straight,
-		                                   plan.straight_needed, laid.speed_diverging));
-	if (plan.spacing_least < plan.spacing_needed - 1e-9)
-		plan.reasons.push_back(std::format("the lines are {:.3f} m apart along the crossover (to {:.3f} m), {} needs {:.3f} m (ST-T1-A6 tab. 11.2 and the straight between its turnouts)",
-		                                   plan.spacing_least, plan.spacing_most, Request.type, plan.spacing_needed));
+	check_norms(plan, Request.type, laid.speed_diverging);
 	if (false == plan.reasons.empty())
 	{
-		auto const best{best_fitting(Network, *from, at, Request.type, plan.spacing_least)};
-		if (best.empty())
-			plan.proposal = std::format("no ordinary turnout of the catalogue fits lines {:.3f} m apart; {} needs them {:.3f} m apart", plan.spacing_least, Request.type, plan.spacing_needed);
-		else
-			plan.proposal = std::format("{} fits lines {:.3f} m apart, at {:.0f} km/h; {} needs them {:.3f} m apart", best, plan.spacing_least,
-			                            switch_curve::branch_speed(turnout_type_of(best)->radius, turnout_type_of(best)->ratio, 0.0, 0.0, turnout_type_of(best)->movable).speed, Request.type,
-			                            plan.spacing_needed);
+		plan.proposal = proposal_of(Network, *from, at, Request.type, plan);
 		plan.reasons.push_back("proposed: " + plan.proposal);
 		return plan;
 	}
