@@ -987,7 +987,7 @@ bool layer::lay_line(photo_plan::plan const &Plan, ends const &Ends, bool const 
 	auto const entry_of = [](std::optional<tip> const &Tip) { return Tip.has_value() ? std::optional{Tip->entry} : std::nullopt; };
 	auto const draft{photo_line::draft_of(Plan, entry_of(Ends.first), entry_of(Ends.second), m_under)};
 	m_last_nodes = {layout::node_id::none, layout::node_id::none};
-	if (draft.joined)
+	if (draft.joined && Ends.first.has_value() && Ends.second.has_value())
 		return join(Ends.first->node, Ends.second->node, false);
 	auto parallel{draft};
 	return (set_parallel(parallel, Ends) && lay_draft(parallel, Ends, Side)) || lay_draft(draft, Ends, Side);
