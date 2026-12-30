@@ -86,6 +86,15 @@ bool TooCloseToStop(double Distance, double Speed);
 class Watch
 {
   public:
+	// what it goes by from one look to the next, for a saved game
+	struct State
+	{
+		bool closed{false};
+		bool decided{false}; // whether to go on, at the first look after the green light
+		bool passing{false}; // it goes on, though the green light is over
+		double redTime{0.0}; // [s] how long the red light is on
+		bool operator==(State const &) const = default;
+	};
 	// another vehicle is the first one now. it was told of the yellow light behind the one before it, so it isn't let go on
 	void NewVehicle();
 	// Elapsed [s] since the last look, the vehicle Distance [m] short of the line, going at Speed [m/s]. Waited: it stood on the line
@@ -93,19 +102,39 @@ class Watch
 	void Look(Aspect Shown, double Elapsed, double Distance, double Speed, bool Waited);
 	bool Closed() const
 	{
-		return closed;
+		return state.closed;
 	}
 	// it goes on, though the green light is over: the other roads wait for it, whatever their lights show
 	bool Passing() const
 	{
-		return passing;
+		return state.passing;
+	}
+	State const &Kept() const
+	{
+		return state;
+	}
+	void Restore(State const &Saved)
+	{
+		state = Saved;
 	}
 
   private:
-	bool closed{false};
-	bool decided{false}; // whether to go on, at the first look after the green light
-	bool passing{false}; // it goes on, though the green light is over
-	double redTime{0.0}; // [s] how long the red light is on
+	State state;
+};
+// what a junction goes by from one look at the traffic of a lane leading in to the next, for a saved game: of the first vehicle of the lane,
+// and the order the drivers on it have
+struct LaneMemory
+{
+	double velocity{-1.0}; // [km/h] of the order. 0: stop at the line, -1: no limit
+	int sign{0}; // of the order (road_order::sign_kind)
+	bool alone{false}; // the first vehicle goes on, the order is for the ones behind it
+	bool blocked{false}; // it's told to wait
+	bool committed{false}; // it was let through, the others wait for it
+	bool stopped{false}; // it made its stop at the stop sign
+	double waited{0.0}; // [s] how long it's been standing there
+	double idle{0.0}; // [s] how long it's been standing there since it was let through
+	Watch::State light;
+	bool operator==(LaneMemory const &) const = default;
 };
 // for each road whether it's a part of the main road through the junction: of the pairs of roads facing each other the one with the
 // most lanes, the first of equal ones; with no such pair the road with the most lanes
