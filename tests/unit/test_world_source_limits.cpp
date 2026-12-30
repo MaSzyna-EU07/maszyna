@@ -1,12 +1,15 @@
 #include "stdafx.h"
 #include "doctest.h"
+#include "logcapture.h"
 #include "scratch.h"
 #include "utilities/parser.h"
+#include "utilities/utilities.h"
 #include "world/worldsource.h"
 #include "world/worldsourcebinary.h"
 #include "world/worldsourcelimits.h"
 #include "zstd.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <format>
@@ -59,6 +62,34 @@ TEST_CASE("a file which includes itself, or two one another, end") {
 	CHECK(words(itself) == 2 * (world_source_limits::most_include_depth + 1));
 	cParser other{"b.scm", cParser::buffer_FILE, folder.path(), true};
 	CHECK(words(other) == world_source_limits::most_include_depth + 1);
+}
+
+TEST_CASE("a file whose includes miss their ends is read to its end, and told of in the log once") {
+	test::scratch_folder const folder{"limits_ends"};
+	static_cast<void>(folder.write("part.inc", "part\n"));
+	constexpr int many{50'000};
+	std::string text{"first\n"};
+	for (auto line = 0; line < many; ++line)
+		text += "include part.inc\n";
+	static_cast<void>(folder.write("open.scm", text));
+	test::log_capture const log;
+	cParser parser{"open.scm", cParser::buffer_FILE, folder.path(), true};
+	CHECK(words(parser) > 0);
+	CHECK(parser.eof());
+	auto const lines{log.lines()};
+	auto const told{[](std::string const &line) { return contains(line, "from line 2 of the file") && contains(line, "open.scm") && contains(line, "have no end"); }};
+	CHECK(std::ranges::count_if(lines, told) == 1);
+}
+
+TEST_CASE("an include among the parameters of another is read as one") {
+	test::scratch_folder const folder{"limits_one_end"};
+	static_cast<void>(folder.write("part.inc", "(p1)\n"));
+	test::log_capture const log;
+	cParser parser{"include part.inc a include part.inc b end end include part.inc c end", cParser::buffer_TEXT, folder.path()};
+	CHECK(parser.getToken<std::string>() == "a");
+	CHECK(parser.getToken<std::string>() == "c");
+	CHECK(parser.getToken<std::string>().empty());
+	CHECK(log.lines().empty());
 }
 
 TEST_CASE("files included deeper than those of any scenery are read whole") {
