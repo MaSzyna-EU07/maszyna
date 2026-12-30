@@ -328,3 +328,47 @@ TEST_CASE("a slip which can't be laid is told with its place and why")
 	CHECK(told.left.front().place == slip.middle);
 	CHECK_FALSE(told.left.front().why.empty());
 }
+
+TEST_CASE("a crossover joins two tracks which are parallel but for some seconds of arc")
+{
+	auto const type{*layout::turnout_type_of("Rz 60E1-190-1:9")};
+	auto const angle{std::atan(1.0 / 9.0)};
+	glm::dvec2 const way{std::sin(angle), std::cos(angle)};
+	for (auto const turned : {0.0, 2e-5, -7e-5})
+		for (auto const beside : {4.0, 4.5, 6.5})
+		{
+			CAPTURE(turned);
+			CAPTURE(beside);
+			photo_lay::found found;
+			found.tracks.resize(3);
+			found.tracks[0].axis = axis_through(straight_points({0.0, 0.0}, {0.0, 1.0}, 1000.0));
+			found.tracks[1].axis = axis_through(straight_points({beside, 50.0}, {std::sin(turned), std::cos(turned)}, 900.0));
+			glm::dvec2 const first{0.0, 400.0 + type.a};
+			glm::dvec2 const last{beside + turned * 400.0, first.y + beside / std::tan(angle)};
+			found.tracks[2].axis = axis_through(straight_points(first + way * 8.0, way, glm::distance(first, last) - 16.0));
+			found.tracks[2].from = 0;
+			found.tracks[2].into = 1;
+			photo_auto::turnout turnout;
+			turnout.main = 0;
+			turnout.branch = 2;
+			turnout.shape = 0;
+			turnout.start = 400.0;
+			turnout.length = type.a + type.b;
+			turnout.tip = {0.0, 400.0};
+			turnout.end = first + way * type.b;
+			turnout.heading = way;
+			found.turnouts.push_back(turnout);
+			turnout.main = 1;
+			turnout.branch_start = false;
+			turnout.start = last.y + type.a - 50.0;
+			turnout.direction = -1;
+			turnout.tip = {last.x, last.y + type.a};
+			turnout.end = last - way * type.b;
+			turnout.heading = -way;
+			found.turnouts.push_back(turnout);
+			auto const made{photo_lay::lay({}, found)};
+			REQUIRE(made.network.turnouts().size() == 2);
+			for (auto const &[id, one] : made.network.turnouts())
+				CHECK(made.network.find(one.diverging_end)->ends.size() == 2);
+		}
+}

@@ -1268,6 +1268,15 @@ curve_fit join_fit(vertex const &Vertex, glm::dvec2 const &In, glm::dvec2 const 
 	return fit_curve(Shape, geometry::signed_angle(In, Out), Vertex.radius, Vertex.transition_in, Vertex.transition_out);
 }
 
+// the class of the new line: of the one it goes on from, at the speed given
+norms::line_class joined_class(join_ends const &Command, line const &Neighbour)
+{
+	auto result{Neighbour.category};
+	if (Command.vmax > 0.0)
+		result.vmax = Command.vmax;
+	return result;
+}
+
 // a new line from the free ends, its vertices, how its ends go on from their nodes, the grade line meeting the grades of the ends: one
 // break where their tangents meet, or two with a grade between them
 reasons add_joined(transaction &Change, outcome &Result, join_ends const &Command, free_end const &From, free_end const &To, std::vector<vertex> Vertices, bool const StartContinues,
@@ -1286,14 +1295,14 @@ reasons add_joined(transaction &Change, outcome &Result, join_ends const &Comman
 		vertex.id = ids.new_vertex();
 	joined.shape.transition = neighbour.shape.transition;
 	joined.shape.ramp = neighbour.shape.ramp;
-	joined.category = neighbour.category;
+	joined.category = joined_class(Command, neighbour);
 	joined.profile = neighbour.profile;
 	joined.start_continues = StartContinues;
 	joined.end_continues = EndContinues;
 	auto const plan{solve(joined.shape, {From.at->position, StartContinues, From.curvature, From.cant}, {To.at->position, EndContinues, To.curvature, To.cant})};
 	if (false == plan.valid())
 		return {std::format("no line fits between {} and {}: {}", node_name(Command.from), node_name(Command.to), plan.errors.empty() ? std::string{} : plan.errors.front())};
-	auto const breaks{join_grades(plan.length, From.at->position.y, From.at->grade * From.sense, To.at->position.y, To.at->grade * To.sense, profile, neighbour.category)};
+	auto const breaks{join_grades(plan.length, From.at->position.y, From.at->grade * From.sense, To.at->position.y, To.at->grade * To.sense, profile, joined.category)};
 	if (false == breaks.has_value())
 		return {std::format("no grade line fits between the grades of {} and {}", node_name(Command.from), node_name(Command.to))};
 	joined.shape.grades = *breaks;
@@ -1313,7 +1322,7 @@ reasons join_curved(transaction &Change, outcome &Result, join_ends const &Comma
 		return {std::format("{} and {} both lie in curves: a line going on from both isn't solved yet", node_name(Command.from), node_name(Command.to))};
 	auto const &view{Change.view()};
 	auto const &neighbour{*view.find(From.held.line)};
-	auto const category{neighbour.category};
+	auto const category{joined_class(Command, neighbour)};
 	auto const shape{neighbour.shape.transition};
 	auto const profile{view.areas.at({From.at->position.x, From.at->position.z}, {})};
 	auto const p0{geometry::plan_of(From.at->position)};
@@ -1407,7 +1416,7 @@ reasons propose(transaction &Change, outcome &Result, join_ends const &Command)
 	if (false == from.has_value() || false == to.has_value())
 		return why;
 	auto const &neighbour{*view.find(from->held.line)};
-	auto const category{neighbour.category};
+	auto const category{joined_class(Command, neighbour)};
 	auto const shape{neighbour.shape.transition};
 	if (from->curved() || to->curved())
 		return join_curved(Change, Result, Command, *from, *to);

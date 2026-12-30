@@ -82,6 +82,7 @@ struct join_ends
 	double radius{0.0};
 	double transition{-1.0};
 	double cant{-1.0};
+	double vmax{0.0}; // km/h of the new line, 0: as the line it goes on from
 };
 
 // the line taken away; a node left with no end goes with it
