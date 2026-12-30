@@ -575,9 +575,11 @@ void capture_passages(document &Document)
 {
 	for (auto const *track : Paths.sequence())
 	{
-		if (track == nullptr || (track->snow_passages() == track_snow{} && track->wheel_passages() == track_wheels{}))
+		if (track == nullptr || (track->snow_passages() == track_snow{} && track->wheel_passages() == track_wheels{} && track->drawn_snow().Stretches().empty()))
 			continue;
-		set_passages(Document.add("trackweather", track_reference(track)), track->snow_passages(), track->wheel_passages());
+		auto &entry{Document.add("trackweather", track_reference(track))};
+		set_passages(entry, track->snow_passages(), track->wheel_passages());
+		set_drawn_snow(entry, track->drawn_snow());
 	}
 }
 
@@ -588,6 +590,8 @@ bool apply_passages(record const &Entry)
 		return false;
 	if (auto const snow{read_track_snow(Entry)}; snow.has_value())
 		track->snow_passages(*snow);
+	if (auto const drawn{read_drawn_snow(Entry)}; drawn.has_value())
+		track->drawn_snow(*drawn);
 	if (auto const wheels{read_track_wheels(Entry)}; wheels.has_value())
 		track->wheel_passages(*wheels);
 	return true;

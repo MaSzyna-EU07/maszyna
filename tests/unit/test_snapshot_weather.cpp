@@ -195,6 +195,28 @@ TEST_CASE("snapshot: what has no place in the weather is refused")
 	CHECK(snapshot::take_refusals().size() == 2);
 }
 
+TEST_CASE("snapshot: the stretches of the snow drawn on a track come back")
+{
+	DrawnSnow snow;
+	snow.Clear(0.0, 300.0, 0.1);
+	snow.Clear(20.5, 40.25, 0.3);
+	auto const kept{through_text([&snow](snapshot::record &Entry) { snapshot::set_drawn_snow(Entry, snow); })};
+	auto const read{snapshot::read_drawn_snow(kept)};
+	REQUIRE(read.has_value());
+	CHECK(read->Stretches().size() == 3);
+	CHECK(read->Stretches() == snow.Stretches());
+	auto const none{through_text([](snapshot::record &Entry) { snapshot::set_drawn_snow(Entry, DrawnSnow{}); })};
+	CHECK_FALSE(snapshot::read_drawn_snow(none).has_value());
+	CHECK(snapshot::take_refusals().empty());
+	// two numbers of three, and one stretch over another
+	for (auto const *numbers : {"1 2", "5 9 0.1 8 12 0.2"})
+	{
+		auto const broken{through_text([numbers](snapshot::record &Entry) { Entry.set("drawnsnow", std::string{numbers}); })};
+		CHECK_FALSE(snapshot::read_drawn_snow(broken).has_value());
+		CHECK(snapshot::take_refusals().size() == 1);
+	}
+}
+
 TEST_CASE("snapshot: the snow cleared off a track and the wheels over it come back")
 {
 	track_snow const snow{0.05, 0.07, 12.5, 88.25, 431.6};
