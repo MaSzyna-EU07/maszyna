@@ -1,0 +1,90 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
+#pragma once
+
+#include <chrono>
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "hardware/hardware_config.h"
+#include "hardware/mqtt/mqttbroker.h"
+#include "hardware/registry/state_registry.h"
+#include "input/command.h"
+
+// what the clients of the broker see of the simulator and do in it (docs/mqtt.md). on the thread of the simulation
+
+namespace hardware
+{
+
+// turns the topics into the commands of the simulator, and its state into topics
+class MqttControls
+{
+  public:
+	void Handle(MqttEvent const &Event);
+	// the values which changed since the last call
+	std::vector<MqttValue> Changes(state_snapshot const &Snapshot);
+	// takes the power off for a client which left with it on
+	void Update(std::chrono::steady_clock::time_point Now);
+
+  private:
+	struct HeldCommand
+	{
+		user_command command{user_command::none};
+		std::uint16_t recipient{0};
+	};
+	struct ClientState
+	{
+		std::vector<HeldCommand> held;
+		bool drives{false}; // it set the controller
+	};
+
+	// the power of a train to be taken off
+	struct PowerOff
+	{
+		std::uint16_t train{0};
+		std::optional<std::chrono::steady_clock::time_point> until; // watched so long at least, set with the first frame
+		bool logged{false};
+	};
+
+	void set(ClientState &Client, user_command Command, double Value);
+	void press(ClientState &Client, user_command Command);
+	void release(ClientState &Client, user_command Command);
+	void leave(std::uint64_t Client);
+	void refuse(MqttEvent const &Event, std::string_view Reason);
+
+	command_relay relay;
+	std::map<std::uint64_t, ClientState> clients;
+	std::map<std::string, std::string, std::less<>> known; // the values given last
+	std::set<std::string, std::less<>> refused; // the topics logged already
+	std::optional<PowerOff> powerOff;
+};
+
+// the broker, open while the player drives
+class MqttInterface
+{
+  public:
+	explicit MqttInterface(mqtt_config const &Config);
+
+	// called once per frame
+	void Update();
+
+  private:
+	std::unique_ptr<MqttBroker> broker; // none when its port couldn't be opened
+	MqttControls controls;
+	std::chrono::steady_clock::time_point published;
+};
+
+} // namespace hardware

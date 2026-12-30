@@ -37,6 +37,8 @@ if(WITH_HARDWARE_PROTOCOL_V2)
 	target_sources(${ENGINE_TESTS_NAME} PRIVATE
 		"${CMAKE_SOURCE_DIR}/hardware/hardware_manager.cpp"
 		"${CMAKE_SOURCE_DIR}/hardware/diagnostics/hardware_diagnostics.cpp"
+		"${CMAKE_SOURCE_DIR}/hardware/mqtt/mqttbroker.cpp"
+		"${CMAKE_SOURCE_DIR}/hardware/mqtt/mqttinterface.cpp"
 		"${CMAKE_SOURCE_DIR}/hardware/protocol/protocol_codec.cpp"
 		"${CMAKE_SOURCE_DIR}/hardware/protocol/protocol_defs.cpp"
 		"${CMAKE_SOURCE_DIR}/hardware/protocol/protocol_session.cpp"

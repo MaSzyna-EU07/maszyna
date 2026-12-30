@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #endif
 #ifdef WITH_HARDWARE_PROTOCOL_V2
 #include "hardware/hardware_manager.h"
+#include "hardware/mqtt/mqttinterface.h"
 #endif
 #ifdef WITH_ZMQ
 #include "input/zmq_input.h"
@@ -101,6 +102,7 @@ private:
 #endif
 #ifdef WITH_HARDWARE_PROTOCOL_V2
         std::unique_ptr<hardware::hardware_manager> hardware;
+        std::unique_ptr<hardware::MqttInterface> mqtt;
 #endif
 #ifdef WITH_ZMQ
         std::unique_ptr<zmq_input> zmq;

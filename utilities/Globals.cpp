@@ -2238,6 +2238,18 @@ bool global_settings::ConfigParseUart2(cParser& Parser, std::string_view const t
         return true;
     }
 
+    if (token == "mqtt.enable")
+    {
+        ParseOne(Parser, mqtt_conf.enable, 1);
+        return true;
+    }
+
+    if (token == "mqtt.port")
+    {
+        ParseOneClamped(Parser, mqtt_conf.port, 1, 65535);
+        return true;
+    }
+
     return false;
 }
 #endif
@@ -3252,6 +3264,8 @@ global_settings::export_controls_as_text( std::ostream &Output ) const {
         export_as_text( Output, "uart2debug", hardware_conf.debug );
         export_as_text( Output, "uart2debugframes", hardware_conf.debug_frames );
     }
+    export_as_text( Output, "mqtt.enable", mqtt_conf.enable );
+    export_as_text( Output, "mqtt.port", mqtt_conf.port );
 #endif
 #ifdef WITH_ZMQ
     export_as_text( Output, "zmq.address", zmq_address );

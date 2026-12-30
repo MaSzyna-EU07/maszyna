@@ -250,6 +250,8 @@ struct global_settings : GlobalGraphics {
 #ifdef WITH_HARDWARE_PROTOCOL_V2
     // hardware protocol v2; independent of the legacy uart link above, both may run at the same time
     hardware::config hardware_conf;
+    // the mqtt interface, for programs on this machine
+    hardware::mqtt_config mqtt_conf;
 #endif
 #ifdef WITH_ZMQ
     std::string zmq_address;

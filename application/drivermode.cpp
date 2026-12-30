@@ -82,6 +82,15 @@ void driver_mode::drivermode_input::poll()
 		// exchanges frames already gathered by the hardware worker thread, never touches the port itself
 		hardware->update();
 	}
+	if (Global.mqtt_conf.enable && mqtt == nullptr && simulation::Train != nullptr)
+	{
+		// opened once there's a train: what a desk sends as it connects would be lost before
+		mqtt = std::make_unique<hardware::MqttInterface>(Global.mqtt_conf);
+	}
+	if (mqtt != nullptr)
+	{
+		mqtt->Update();
+	}
 #endif
 #ifdef WITH_ZMQ
 	if (zmq != nullptr)

@@ -54,6 +54,14 @@ struct config
 	bool debug_frames = false;
 };
 
+// configuration of the mqtt interface (hardware/mqtt/), filled from eu07.ini
+struct mqtt_config
+{
+	bool enable = false;
+	int port = 1883;
+	bool operator==( mqtt_config const & ) const = default;
+};
+
 // logging switches which can be flipped at run time from the simulator debug panel
 struct debug_switches
 {

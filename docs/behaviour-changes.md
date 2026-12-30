@@ -693,6 +693,10 @@ existing data.
   mode 4, the number of the button, so a mode could only sit on the button of its own number. Notices: a file written around
   it, with the axes given the number of the button. A mode button let go before the stick also lets go of the horn or of the
   brake the stick held, which went on.
+- **An MQTT interface for control desks** (#1617), off by default. With `mqtt.enable yes` in `eu07.ini` the simulator is an MQTT
+  broker on `127.0.0.1:1883` (`mqtt.port`) while driving: a desk or a program on the same machine sets the levers and buttons by
+  the names of the commands and reads the state of the train, in the format of values SimRail uses. When its connection ends, the
+  buttons it held are let go and the power it set goes off. See `docs/mqtt.md`. Notices: only whoever turns it on. Needs: nothing.
 
 ## Physics and scenery
 
