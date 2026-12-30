@@ -16,9 +16,12 @@ existing data.
   file the log said the export was done, and the previous one could be lost. The export now stops at that file, names it
   in the editor and in `errors.txt`, and leaves it as it was. Notices: scenery authors who export from the editor. Needs:
   nothing.
-- **A scenery file whose includes miss their `end` is told of in `errors.txt`** (#1594), with the name of the file and the
-  line the first of them is at, and the rest of the scenery loads. Correct files are read as before. Notices: scenery
-  authors. Needs: nothing.
+- **An include without its `end` is told of in `errors.txt`** (#1594, #1601), with the name of the file and the line,
+  where another include follows it or where it takes the rest of the file. What stands after it, up to the next `end`, is
+  read as its parameters, as before: only the message is new. One closed by the `end` of something else, with no include
+  on the way, still passes in silence. The includes, the random sets (`[ a b ]`) and the blocks of a material read inside
+  one another have a limit, far past what any file of the data has; going past it is told of once. Correct files are read
+  as before. Notices: authors of sceneries and vehicles. Needs: nothing.
 - **More mistakes of a scenery are told in `errors.txt`** (#1349). A terrain file which isn't a `.txtf`, `.btf` or
   `.sbt` one, an unknown colour of the markings or kind of the median of a junction and an unknown anchor of a sweep
   passed in silence. They are read as before: the file is left out, the sweep takes its origin. Notices: scenery

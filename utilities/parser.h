@@ -256,6 +256,21 @@ class cParser //: public std::stringstream
 	bool skipUnrecorded = false;
 	bool sceneryLayers = false; // included scenery files are registered as scenery layers (scenery opened for editing)
 
+	// counts a random set ("[") among those being read for the time of its reading, see deserialize_shuffled_set()
+	class random_set_scope
+	{
+	  public:
+		explicit random_set_scope(cParser &Parser);
+		~random_set_scope();
+		random_set_scope(random_set_scope const &) = delete;
+		random_set_scope &operator=(random_set_scope const &) = delete;
+		// whether the set is read as one: past the limit its "[" is a word like any other. told of once for each file the loader reads
+		bool taken() const;
+
+	  private:
+		cParser &m_parser;
+	};
+
   private:
     // types:
     // retrieved tokens waiting for pick up. a vector with moving head instead of a deque,
@@ -386,9 +401,18 @@ class cParser //: public std::stringstream
 		cParser const *firstDirective { nullptr };
 		std::size_t firstLine { 0 };
 		bool endsTold { false };
+		// the random sets being read, one inside another, and where the first of them is
+		int sets { 0 };
+		std::string firstSetFile;
+		std::size_t firstSetLine { 0 };
+		bool setsTold { false };
 	};
 	class directive_scope;
-	bool directiveTaken();
+	bool directiveTaken() const;
+	includes_count &includesCount();
+	std::streamoff mOpenParameter { -1 }; // of an include without its end: where the last of its parameters starts, for tellMissingEnd()
+	bool mIncludeInside { false }; // another include stands among the parameters of the one read last, for tellMissingEnd()
+	void tellMissingEnd(std::streamoff From, std::size_t Line);
 	std::shared_ptr<includes_count> mIncludes;
 	int mIncludeDepth { 0 }; // how many files the one read is included in
 };
