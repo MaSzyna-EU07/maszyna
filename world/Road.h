@@ -651,6 +651,15 @@ class junction_node : public scene::basic_node
 	{
 		return m_gates;
 	}
+	// what the junction goes by from one look at the traffic to the next, for a saved game: the time left to the next look [s], and what it
+	// keeps of the lane of gates(). First: the first vehicle of the lane then, nullptr if there's none anymore
+	double next_look() const
+	{
+		return m_scan;
+	}
+	junction_signals::LaneMemory lane_memory(std::size_t Gate) const;
+	void restore_next_look(double Left);
+	void restore_lane(std::size_t Gate, TDynamicObject *First, junction_signals::LaneMemory const &Memory);
 	// generates geometry of the surface
 	std::vector<scene::shape_node> create_shapes() const;
 	// puts geometry of the junction in the scene as shapes of its own, or takes it back

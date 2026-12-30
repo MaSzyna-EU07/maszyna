@@ -458,6 +458,10 @@ existing data.
   scenery"). They are found by their names where they stood, and a driver whose order is gone looks at the road ahead anew. Games
   saved before this keep being refused. So is, as before, one saved with cars of a spawn point on the road, over the cars.
   Notices: whoever saves a game with road traffic. Needs: nothing.
+- **The traffic at a junction of roads goes on from a saved game as it would have without it** (#NNNN). The junction didn't keep
+  which car it had let in, how long the others waited, who made its stop at the stop sign and who the traffic lights let go on, so
+  a car about to turn could be stopped at its line after the load, and the cars behind it with it. Games saved before load as they
+  did. Notices: whoever loads a game with road traffic. Needs: nothing.
 - **A locomotive pushing wagons it isn't coupled to takes the command of the memory cell past them** (#1375,
   eu07/maszyna#643). With the orders `Loose_shunt` and `Bank` the command was left to the wagons, which are nearer to
   the cell but have nobody to carry it out. A train ahead with a driver keeps it as before, and so does any vehicle
