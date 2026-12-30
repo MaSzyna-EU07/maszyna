@@ -256,7 +256,7 @@ class TerrainModelTool final : public editor_tool
 		bool offer_loading{false}; // and the terrain of the offer is being loaded
 		bool moving{false}; // the place being picked again
 		bool chosen{false}; // a place was clicked on the map or typed in this panel, not just the old one shown
-		std::array<char, 96> place{}; // typed: degrees or PUWG 1992
+		char place[96]{}; // typed: degrees or PUWG 1992
 		int shown{-1}; // the frame the terrain panel showed how far the work got
 	};
 	enum class ChunkResult

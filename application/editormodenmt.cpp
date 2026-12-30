@@ -1901,14 +1901,14 @@ bool TerrainModelTool::renderPlacePicker(bool const Moving)
 	if (map.render({width, height}))
 	{
 		auto const degrees{editor_geo::to_degrees(map.point())};
-		*std::format_to_n(state.place.data(), state.place.size() - 1, "{:.6f}, {:.6f}", degrees.x, degrees.y).out = '\0';
+		*std::format_to_n(state.place, sizeof(state.place) - 1, "{:.6f}, {:.6f}", degrees.x, degrees.y).out = '\0';
 		state.chosen = true;
 	}
 	ImGui::EndChild();
 	ImGui::SetNextItemWidth(-FLT_MIN);
 	glm::dvec2 typed;
-	auto const understood{editor_geo::parse_place(state.place.data(), typed)};
-	if (ImGui::InputTextWithHint("##nmtplace", STR_C("or type it: 52.2297, 21.0122"), state.place.data(), state.place.size()) && editor_geo::parse_place(state.place.data(), typed))
+	auto const understood{editor_geo::parse_place(state.place, typed)};
+	if (ImGui::InputTextWithHint("##nmtplace", STR_C("or type it: 52.2297, 21.0122"), state.place, sizeof(state.place)) && editor_geo::parse_place(state.place, typed))
 	{
 		map.pick(typed);
 		map.show(typed, 8.0);
@@ -1981,7 +1981,7 @@ void TerrainModelTool::changePlace()
 	glm::dvec2 const point{config.east, config.north};
 	placeMap.pick(point);
 	placeMap.show(point, 8.0);
-	*std::format_to_n(state.place.data(), state.place.size() - 1, "{:.6f}, {:.6f}", degrees.x, degrees.y).out = '\0';
+	*std::format_to_n(state.place, sizeof(state.place) - 1, "{:.6f}, {:.6f}", degrees.x, degrees.y).out = '\0';
 	state.chosen = false;
 	state.moving = true;
 }
