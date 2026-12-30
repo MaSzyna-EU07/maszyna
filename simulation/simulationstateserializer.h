@@ -307,8 +307,8 @@ public:
     // the statements made from now on note there what they make; nullptr: they don't any more
     void
         make_into( tile_made *Made ) { m_tilemade = Made; }
-    // stores class data in specified file, in legacy (text) format
-    void
+    // stores class data in specified file, in legacy (text) format. the path of the file which couldn't be written, empty when all are
+    [[nodiscard]] std::string
         export_as_text( std::string const &Scenariofile ) const;
 	// create new model from node stirng
 	// the model goes to the layer given, or to the active one with none given

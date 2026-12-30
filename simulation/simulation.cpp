@@ -151,7 +151,7 @@ state_manager::release_restored( std::map<std::uint64_t, region_release::region_
 }
 
 // stores class data in specified file, in legacy (text) format
-void
+std::string
 state_manager::export_as_text( std::string const &Scenariofile ) const {
 
     return m_serializer->export_as_text( Scenariofile );

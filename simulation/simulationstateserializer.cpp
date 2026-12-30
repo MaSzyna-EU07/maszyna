@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "simulation/simulationstateserializer.h"
 #include "simulation/scenariovalues.h"
+#include "simulation/sceneryexport.h"
 
 #include "utilities/Globals.h"
 #include "utilities/datanumber.h"
@@ -6673,7 +6674,7 @@ state_serializer::transform( glm::dvec3 Location, scene::scratch_data const &Scr
 }
 
 // stores class data in specified file, in legacy (text) format
-void
+std::string
 state_serializer::export_as_text(std::string const &Scenariofile) const {
 
     if( Scenariofile == "$.scn" ) {
@@ -6691,10 +6692,14 @@ state_serializer::export_as_text(std::string const &Scenariofile) const {
 	erase_extension( filename );
 	auto absfilename = Global.asCurrentSceneryPath + filename + "_export";
 
-	std::ofstream scmdirtyfile { absfilename + "_dirty.scm" };
-	export_nodes_to_stream(scmdirtyfile, true);
+	// composed in memory: the files of the previous export give way only to whole ones (WriteExported())
+	std::array<simulation::ExportedFile, 3> files;
+	auto &[dirty, scm, ctr] { files };
+	dirty.path = absfilename + "_dirty.scm";
+	export_nodes_to_stream(dirty.text, true);
 
-	std::ofstream scmfile { absfilename + ".scm" };
+	scm.path = absfilename + ".scm";
+	auto &scmfile { scm.text };
 	export_nodes_to_stream(scmfile, false);
 
 	// sounds
@@ -6709,7 +6714,8 @@ state_serializer::export_as_text(std::string const &Scenariofile) const {
 
 	scmfile << "// modified objects\ninclude " << filename << "_export_dirty.scm\n";
 
-	std::ofstream ctrfile { absfilename + ".ctr" };
+	ctr.path = absfilename + ".ctr";
+	auto &ctrfile { ctr.text };
 	// a place far from the origin would lose centimetres to metres with the six digits a stream writes by default
 	ctrfile.precision( std::numeric_limits<double>::digits10 );
 	// mem cells
@@ -6729,7 +6735,11 @@ state_serializer::export_as_text(std::string const &Scenariofile) const {
 	// events
 	Events.export_as_text( ctrfile );
 
-    WriteLog( "Scenery data export done." );
+    auto failed { WriteExported( files ) };
+    if( failed.empty() ) {
+        WriteLog( "Scenery data export done." );
+    }
+    return failed;
 }
 
 namespace {
