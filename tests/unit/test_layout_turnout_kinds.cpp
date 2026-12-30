@@ -7,6 +7,7 @@
 
 #include "stdafx.h"
 #include "doctest.h"
+#include "draws.h"
 #include "layout_fixture.h"
 #include "track_text.h"
 #include "editor/layout/layoutGenerator.hpp"
@@ -15,7 +16,6 @@
 #include <algorithm>
 #include <map>
 #include <numbers>
-#include <random>
 #include <set>
 #include <tuple>
 #include <vector>
@@ -287,9 +287,9 @@ namespace {
 // other type, taken out, with splits, joins and deletions of the lines, undoing and redoing; after each the invariants, a refusal changing
 // nothing, an undo giving the state before
 void random_kind_edits(unsigned const Seed, int const Count) {
-	std::mt19937 random{Seed}; // NOSONAR: seeded for repeatable tests, nothing secret is drawn
-	auto const uniform = [&](double const Low, double const High) { return std::uniform_real_distribution<double>{Low, High}(random); };
-	auto const pick = [&](std::size_t const Size) { return std::uniform_int_distribution<std::size_t>{0, Size - 1}(random); };
+	portable_draws draws{Seed};
+	auto const uniform = [&draws](double const Low, double const High) { return draws.uniform(Low, High); };
+	auto const pick = [&draws](std::size_t const Size) { return draws.pick(Size); };
 	auto const types{layout::turnout_types()};
 	layout::model model;
 	REQUIRE(model.execute(three_curves()).done);

@@ -498,7 +498,7 @@ nearestClosedCrossing( RoadZones const &Zones, TTrack const &Track, int const Di
         auto const edges { crossing_yield::EdgesOf( Direction, crossing->roadFrom, crossing->roadTo ) };
         // the end of the room of the rails on the way of the vehicle behind it: it is past this crossing
         if( ahead( Track, edges.exit ) < 0.0
-         || false == simulation::Vehicles.CrossingClosed( *crossing ) ) {
+         || false == simulation::Vehicles.contacts().CrossingClosed( *crossing ) ) {
             continue;
         }
         auto const front { ahead( Track, edges.entry ) };
@@ -519,7 +519,7 @@ TDynamicObject::FindClosedCrossing( int const Direction, double const Range ) co
      || Global.collisions != GlobalSimulation::collision_model::physical ) {
         return std::nullopt;
     }
-    auto const *zones { simulation::Vehicles.CrossingZones() };
+    auto const *zones { simulation::Vehicles.contacts().CrossingZones() };
     auto const *track { RaTrackGet() };
     if( zones == nullptr || track == nullptr ) {
         return std::nullopt;

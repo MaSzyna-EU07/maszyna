@@ -327,28 +327,76 @@ double massOnCoupling(physics::Vehicle const &vehicle)
 	return vehicle.TotalMass() / static_cast<double>(std::max<std::ptrdiff_t>(1, coupled));
 }
 
+// the mass the relative motion of the two answers with
+double reducedMass(physics::Vehicle const &vehicle, physics::Vehicle const &other)
+{
+	auto const mass{massOnCoupling(vehicle)};
+	auto const othermass{massOnCoupling(other)};
+	return mass * othermass / (mass + othermass);
+}
+
+// the share of the relative motion of a pair the damping may stop in a step
+constexpr double dampingLimit{0.5};
+
 // the springs and the damping come from the .fiz of the heavier vehicle as well. next to a vehicle of a few hundred kilograms,
 // a hand cart on a locomotive, they are so stiff that the force of one step turns the motion of the pair around faster than it
 // was, and the speeds grow without an end with every step. the force is kept to what a step of dt can follow. a pair of
 // ordinary rail vehicles stays below that and gets all of its force
 CouplingShare couplingShare(physics::Vehicle const &vehicle, TCoupling const &coupler, physics::Vehicle const &other, TCoupling const &otherCoupler, double const dt)
 {
-	// the shares of the relative motion of the pair a step may stop
+	// the share of the relative motion of the pair the springs may stop in a step
 	constexpr double springLimit{0.25};
-	constexpr double dampingLimit{0.5};
 
 	if (false == TestFlag(vehicle.CategoryFlag, 1) || false == TestFlag(other.CategoryFlag, 1))
 	{
 		return {};
 	}
-	auto const mass{massOnCoupling(vehicle)};
-	auto const othermass{massOnCoupling(other)};
-	auto const reducedmass{mass * othermass / (mass + othermass)};
+	auto const reducedmass{reducedMass(vehicle, other)};
 	auto const damping{couplingDamping(coupler, otherCoupler)};
 	auto const share = [reducedmass](double const stopped, double const limit) { return stopped > limit * reducedmass ? limit * reducedmass / stopped : 1.0; };
 	return {share((coupler.SpringKC + otherCoupler.SpringKC) / 2.0 * damping.beta * dt * dt, springLimit),
 	        share((coupler.SpringKB + otherCoupler.SpringKB) / 2.0 * damping.beta * dt * dt, springLimit),
 	        share(damping.fmax * damping.beta * dt, dampingLimit)};
+}
+
+// how far a coupling gives [m], and its damping
+struct CouplingGive
+{
+	double buffers;
+	double drawGear;
+	CouplingDamping damping;
+};
+
+// what two road vehicles touching with no coupling between them share: the travel of the shorter of their two ends, and the
+// damping of the softer one. with each end by its own data the pair pulled itself along, a van behind a small car from 50 to
+// 75 km/h in 2 s. an end of CType=None has no damping: the mean of the two then, as in a coupled pair. the damping of a truck
+// is kept to what a step of dt can follow on a car of a few hundred kilograms
+CouplingGive roadContactGive(TCoupling const &ownEnd, TCoupling const &otherEnd, double const reducedmass, double const dt)
+{
+	auto const own{couplingDamping(ownEnd, otherEnd)};
+	auto const others{couplingDamping(otherEnd, ownEnd)};
+	auto const strength{own.fmax * own.beta};
+	auto const otherstrength{others.fmax * others.beta};
+	auto damping{otherstrength < strength ? others : own};
+	if (strength <= 0.0 || otherstrength <= 0.0)
+	{
+		damping = {0.5 * (own.beta + others.beta), 0.5 * (own.fmax + others.fmax)};
+	}
+	if (auto const stopped{damping.fmax * damping.beta * dt}; stopped > dampingLimit * reducedmass)
+	{
+		damping.fmax *= dampingLimit * reducedmass / stopped;
+	}
+	return {std::min(ownEnd.DmaxB, otherEnd.DmaxB), std::min(ownEnd.DmaxC, otherEnd.DmaxC), damping};
+}
+
+// what the force on the end of the vehicle goes by
+CouplingGive couplingGive(physics::Vehicle const &vehicle, TCoupling const &coupler, physics::Vehicle const &other, TCoupling const &otherCoupler, double const dt)
+{
+	if (coupler.CouplingFlag == Coupling::none && false == TestFlag(vehicle.CategoryFlag, 1) && false == TestFlag(other.CategoryFlag, 1))
+	{
+		return roadContactGive(coupler, otherCoupler, reducedMass(vehicle, other), dt);
+	}
+	return {coupler.DmaxB, coupler.DmaxC, couplingDamping(coupler, otherCoupler)};
 }
 
 // the force of the springs of both ends (springK, the sum of their stiffness, and the share of it) at the distance dist, damped
@@ -441,9 +489,10 @@ double physics::Vehicle::CouplerForce(VehicleEnd const End, double dt)
 	if (thiscoupler.CouplingFlag != Coupling::none || initialdistance < 0)
 	{
 
-		thiscoupler.Dist = safe_clamp(newdistance, thiscoupler.has_adapter() ? 0 : -thiscoupler.DmaxB, thiscoupler.DmaxC);
+		auto const give{couplingGive(*this, thiscoupler, *othervehicle, othercoupler, dt)};
+		thiscoupler.Dist = safe_clamp(newdistance, thiscoupler.has_adapter() ? 0 : -give.buffers, give.drawGear);
 
-		CouplingMotion const motion{newdistance, std::abs(newdistance) - std::abs(thiscoupler.Dist), static_cast<double>(DirF(End)), dV, couplingDamping(thiscoupler, othercoupler), share};
+		CouplingMotion const motion{newdistance, std::abs(newdistance) - std::abs(thiscoupler.Dist), static_cast<double>(DirF(End)), dV, give.damping, share};
 
 		if (newdistance > 0)
 		{

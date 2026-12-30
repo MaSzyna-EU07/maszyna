@@ -1232,6 +1232,10 @@ void editor_mode::drop_step(std::size_t const Step)
 bool editor_mode::restore_whole_step(EditorSnapshot &snap, bool const Undone)
 {
     using enum EditorSnapshot::Action;
+    // a change of the model of the tracks alone: nothing of the scene to put back, the step is kept for the other way
+    if (snap.action == Other && snap.model_token != 0)
+        return true;
+
     if (snap.action == Terrain)
     {
         if (snap.verge.has_value())
@@ -4206,6 +4210,19 @@ bool described_menu(char const *Title, char const *Description)
     ui::rest_description(Description);
     return open;
 }
+// the items of the menu for the colours of the editor
+void render_palette_choice()
+{
+    std::array const palettes{STR_C("Green, as the rest of the simulator"), STR_C("Amber, of the editor"), STR_C("Light, in the colour of the work mode"), STR_C("Dark, in the colour of the work mode")};
+    auto const current{std::clamp(EditorSettings.palette(), 0, 3)};
+    for (int palette = 0; palette < 4; ++palette)
+        if (ImGui::MenuItem(palettes[static_cast<std::size_t>(palette)], nullptr, palette == current) && palette != current)
+        {
+            EditorSettings.palette(palette);
+            EditorSettings.save();
+        }
+}
+
 } // namespace
 
 FieldPhotosTool::Host editor_mode::field_photos_host()
@@ -4624,10 +4641,7 @@ void editor_mode::render_view_menu()
         command_menu_item(track_labels);
         if (ui::command_submenu(track_colours, "Track colours", STR_C("Track colours")))
         {
-            constexpr std::array<char const *, 4> names{"Plain", "By the radius", "By the speed", "By the grade"};
-            for (std::size_t i = 0; i < names.size(); ++i)
-                if (ImGui::MenuItem(STR_C(names[i]), nullptr, static_cast<std::size_t>(m_track_colouring) == i))
-                    m_track_colouring = static_cast<track_colouring>(i);
+            render_track_colour_choice();
             ImGui::EndMenu();
         }
         // the choices in a submenu; the key goes round them
@@ -4663,14 +4677,7 @@ void editor_mode::render_view_menu()
     {
         if (ImGui::BeginMenu(STR_C("Colours of the editor")))
         {
-            std::array const palettes{STR_C("Green, as the rest of the simulator"), STR_C("Amber, of the editor"), STR_C("Light, in the colour of the work mode"), STR_C("Dark, in the colour of the work mode")};
-            auto const current{std::clamp(EditorSettings.palette(), 0, 3)};
-            for (int palette = 0; palette < 4; ++palette)
-                if (ImGui::MenuItem(palettes[static_cast<std::size_t>(palette)], nullptr, palette == current) && palette != current)
-                {
-                    EditorSettings.palette(palette);
-                    EditorSettings.save();
-                }
+            render_palette_choice();
             ImGui::EndMenu();
         }
         command_menu_item(context_card);
@@ -6376,21 +6383,18 @@ void editor_mode::swapProperties(EditorSnapshot &Snapshot)
 	{
 		return;
 	}
-	auto const name{model->name()};
-	auto const position{model->location()};
-	auto const rotation{model->Angles()};
-	auto const scale{model->Scale()};
-	if (name != Snapshot.node_name)
+	// the step gets what the model has now, the model what the step kept
+	auto const name{std::exchange(Snapshot.node_name, model->name())};
+	auto const position{std::exchange(Snapshot.position, model->location())};
+	auto const rotation{std::exchange(Snapshot.rotation, model->Angles())};
+	auto const scale{std::exchange(Snapshot.scale, model->Scale())};
+	if (name != model->name())
 	{
-		simulation::State.rename_model(model, Snapshot.node_name);
+		simulation::State.rename_model(model, name);
 	}
-	scene::basic_editor::place(model, Snapshot.position);
-	model->Angles(Snapshot.rotation);
-	scene::basic_editor::scale(model, Snapshot.scale);
-	Snapshot.node_name = name;
-	Snapshot.position = position;
-	Snapshot.rotation = rotation;
-	Snapshot.scale = scale;
+	scene::basic_editor::place(model, position);
+	model->Angles(rotation);
+	scene::basic_editor::scale(model, scale);
 	m_node = model;
 	ui()->set_node(m_node);
 }
@@ -6522,8 +6526,8 @@ void editor_mode::render_workspaces()
 	auto const &style{ImGui::GetStyle()};
 	auto *list{ImGui::GetWindowDrawList()};
 	// bigger and bold, with the font made for it if there's one, or drawn twice a pixel apart
-	auto *font{ui_layer::font_bold != nullptr ? ui_layer::font_bold : ImGui::GetFont()};
-	auto const fontsize{ui_layer::font_bold != nullptr ? ui_layer::font_bold->FontSize * ui_layer::font_bold->Scale * ImGui::GetIO().FontGlobalScale : ImGui::GetFontSize() * 1.25f};
+	auto *font{ui_look::font_bold != nullptr ? ui_look::font_bold : ImGui::GetFont()};
+	auto const fontsize{ui_look::font_bold != nullptr ? ui_look::font_bold->FontSize * ui_look::font_bold->Scale * ImGui::GetIO().FontGlobalScale : ImGui::GetFontSize() * 1.25f};
 	auto const height{ImGui::GetWindowHeight()};
 	auto const padding{style.FramePadding.x * 3.0f};
 	// the icon of the field of work before its name
@@ -6550,7 +6554,7 @@ void editor_mode::render_workspaces()
 		auto const color{ImGui::GetColorU32(chosen ? ImGuiCol_Text : ImGuiCol_TextDisabled)};
 		editor_icons::draw(list, entry.picture, ImVec2(position.x + padding + iconside * 0.5f, position.y + height * 0.5f), color);
 		list->AddText(font, fontsize, textposition, color, entry.label);
-		if (ui_layer::font_bold == nullptr)
+		if (ui_look::font_bold == nullptr)
 			list->AddText(font, fontsize, ImVec2(textposition.x + 1.0f, textposition.y), color, entry.label);
 		if (entry.which == work_area::geotools)
 			draw_download_mark(position, end);
@@ -9459,6 +9463,14 @@ void editor_mode::starter_trainset(std::vector<std::string> &Trailing)
         WriteLog("Editor: the scenery has no trainset, a WMB10 is put on " + track->name() + " to drive");
         return;
     }
+}
+
+void editor_mode::render_track_colour_choice()
+{
+	constexpr std::array<char const *, 4> names{"Plain", "By the radius", "By the speed", "By the grade"};
+	for (std::size_t i = 0; i < names.size(); ++i)
+		if (ImGui::MenuItem(STR_C(names[i]), nullptr, static_cast<std::size_t>(m_track_colouring) == i))
+			m_track_colouring = static_cast<track_colouring>(i);
 }
 
 void editor_mode::render_top_tracks_choice(bool const Combo)

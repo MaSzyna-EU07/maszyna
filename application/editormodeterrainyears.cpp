@@ -114,7 +114,7 @@ void TerrainModelTool::ChooseYear(std::string const &Name)
 
 void TerrainModelTool::keepSheets()
 {
-	EditorSettings.sheets(state.sheetscenery, {state.sheets, state.sheetfolder, static_cast<double>(state.correction)});
+	EditorSettings.sheets(state.sheetscenery, {state.sheets, state.sheetfolder.data(), static_cast<double>(state.correction)});
 	EditorSettings.save();
 	Locate();
 	reloadArea();
@@ -175,7 +175,7 @@ void TerrainModelTool::renderYearRows(std::optional<YearPick> &Picked)
 	{
 		auto const &survey{years.surveys[i]};
 		auto text{yearText(survey) + format(STR_C(", error %.0f cm"), survey.error * 100.0) + (survey.laser ? STR(", laser") : STR(", from photos"))};
-		if (&survey == &*best)
+		if (&survey == std::to_address(best))
 			text += STR(" - the most exact");
 		if (survey.covered < 0.995)
 			text += format(STR_C(" (%.0f%% of the area)"), survey.covered * 100.0);
@@ -234,7 +234,7 @@ void TerrainModelTool::RenderYears()
 void TerrainModelTool::renderSheets()
 {
 	ImGui::SetNextItemWidth(-FLT_MIN);
-	ImGui::InputTextWithHint("##nmtsheets", STR_C("Folder with the sheets, e.g. G:\\NMT\\2011"), state.sheetfolder, sizeof(state.sheetfolder));
+	ImGui::InputTextWithHint("##nmtsheets", STR_C("Folder with the sheets, e.g. G:\\NMT\\2011"), state.sheetfolder.data(), state.sheetfolder.size());
 	auto changed{ImGui::IsItemDeactivatedAfterEdit()};
 	if (ImGui::IsItemHovered())
 		ImGui::SetTooltip("%s", STR_C("The terrain model is taken from the sheets downloaded by hand from geoportal.gov.pl (ESRI ASCII grid, .asc), as the older ones of before the land was dug over;\n"
@@ -277,8 +277,7 @@ void TerrainModelTool::RenderYearState()
 
 std::string TerrainModelTool::originOf(heightmap::chunk_key const &Key) const
 {
-	auto const low{heightmap::chunk_corner(Key)};
-	if (nmt.from_folder(low, low + glm::dvec2{heightmap::chunk_size}))
+	if (auto const low{heightmap::chunk_corner(Key)}; nmt.from_folder(low, low + glm::dvec2{heightmap::chunk_size}))
 		return heightmap::origin_folder;
 	// of the model in use, not the one chosen for an area which isn't there
 	auto const survey{nmt.survey_name()};

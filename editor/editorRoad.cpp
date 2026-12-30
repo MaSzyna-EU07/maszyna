@@ -420,10 +420,10 @@ bool cut_arm(road_cut const &Cut, junction_node::arm_data &Arm)
 }
 
 // how far from the centre of a junction the edges of two of its roads meet, measured along the first one.
-// Halfwidth, Otherhalfwidth: of the two roads, Angle: between the ways they leave
-double edge_reach(double const Halfwidth, double const Otherhalfwidth, double const Angle)
+// First, Second: a half of the width of each of the two roads, Angle: between the ways they leave
+double edge_reach(double const First, double const Second, double const Angle)
 {
-	return (Otherhalfwidth + Halfwidth * std::cos(Angle)) / std::sin(Angle);
+	return (Second + First * std::cos(Angle)) / std::sin(Angle);
 }
 
 // the circle the axis of a piece bends along at specified value of its curve parameter, seen from above. returns: false if it's straight there
@@ -817,13 +817,17 @@ void reshow(std::vector<road_node *> const &Dependents, std::vector<road_node *>
 	}
 }
 
+// a half of the lines joining the points of an axis; the axis is no longer than all of them
+double halfOfLines(std::array<glm::dvec3, 4> const &Points)
+{
+	return 0.5 * (glm::distance(Points[0], Points[1]) + glm::distance(Points[1], Points[2]) + glm::distance(Points[2], Points[3]));
+}
+
 // true if the road is nowhere near the point: its axis is no longer than the lines joining its points, which is good enough to tell
 bool nowhereNear(road_node const &Road, glm::dvec3 const &Point, double const Reach)
 {
 	auto const &state{Road.definition()};
-	auto const axis{curve_points(state.axis)};
-	return glm::distance(Road.location(), Point) >
-	       0.5 * (glm::distance(axis[0], axis[1]) + glm::distance(axis[1], axis[2]) + glm::distance(axis[2], axis[3])) + 0.5 * std::max(state.span(0.0), state.span(1.0)) + Reach + 10.0;
+	return glm::distance(Road.location(), Point) > halfOfLines(curve_points(state.axis)) + 0.5 * std::max(state.span(0.0), state.span(1.0)) + Reach + 10.0;
 }
 
 // true if the control points of the ends of a piece both lie along the straight between the ends
@@ -1693,11 +1697,8 @@ road_node const *editor_road::beside_busbay(road_node const &Road, road_busbay::
 	{
 		if (other == nullptr || other->m_editorremoved)
 			continue;
-		auto const &state{other->definition()};
 		// the axis is no longer than the lines joining its points: the pieces which are nowhere near are told by that
-		auto const points{curve_points(state.axis)};
-		auto const reach{0.5 * (glm::distance(points[0], points[1]) + glm::distance(points[1], points[2]) + glm::distance(points[2], points[3]))};
-		if (glm::distance(other->location(), middle) > reach + road_busbay::reach + 60.0)
+		if (glm::distance(other->location(), middle) > halfOfLines(curve_points(other->definition().axis)) + road_busbay::reach + 60.0)
 			continue;
 		// the road of the bay itself, and the pieces it goes on to past the bay
 		if (std::ranges::any_of(places, [other](auto const &Place) { return Place.first == other || ends_within(*Place.first, *other, kSamePoint); }))
@@ -1737,8 +1738,7 @@ road_node *editor_road::nearest(glm::dvec3 const &Point, double const Margin, do
 		auto const reach{0.5 * std::max(state.span(0.0), state.span(1.0)) + std::max(state.sides[0].width, state.sides[1].width) + Margin};
 		// the axis is no longer than the lines joining its points, which is good enough to tell the road is nowhere near
 		auto const points{curve_points(state.axis)};
-		auto const middle{road->location()};
-		if (glm::distance(glm::dvec2{middle.x, middle.z}, glm::dvec2{Point.x, Point.z}) > 0.5 * (glm::distance(points[0], points[1]) + glm::distance(points[1], points[2]) + glm::distance(points[2], points[3])) + reach + road_busbay::deepest + 10.0)
+		if (auto const &middle{road->location()}; glm::distance(glm::dvec2{middle.x, middle.z}, glm::dvec2{Point.x, Point.z}) > halfOfLines(points) + reach + road_busbay::deepest + 10.0)
 			continue;
 		auto const parameter{nearest_parameter(state, Point)};
 		auto const position{curve_point(points, parameter)};
@@ -2153,7 +2153,7 @@ bool editor_road::nearest_joint(glm::dvec3 const &Point, double const Radius, gl
 	return found;
 }
 
-void editor_road::each_joint(std::function<void(glm::dvec3 const &)> const &Visit)
+void editor_road::each_joint(function_ref<void(glm::dvec3 const &)> const Visit)
 {
 	for (auto const *road : simulation::Roads.sequence())
 	{
@@ -2591,7 +2591,7 @@ void editor_road::regulate(junction_node::state &Junction, junction_node::traffi
 	{
 		std::vector<junction_signals::Arm> roads;
 		for (auto const &arm : arms)
-			roads.push_back({arm.direction, arm.incoming, arm.outgoing});
+			roads.emplace_back(arm.direction, arm.incoming, arm.outgoing);
 		auto const main{junction_signals::MainArms(roads)};
 		for (std::size_t index = 0; index < arms.size(); ++index)
 			arms[index].priority = (main[index] ? priority : yield);
@@ -2769,8 +2769,7 @@ road_node *cutStretch(editor_road::piece_end const &End, double const Stretch, e
 glm::dvec3 slowPiece(editor_road::piece_end const &End, double const Stretch, editor_road::record &Record)
 {
 	auto const farEnd{axis_end(End.road->definition(), false == End.atend)};
-	auto slowed{End.road->definition()};
-	if (false == slowDown(slowed) || false == editor_road::can_edit(*End.road, nullptr))
+	if (auto slowed{End.road->definition()}; false == slowDown(slowed) || false == editor_road::can_edit(*End.road, nullptr))
 		return farEnd;
 	if (std::ranges::find(Record.roads_created, End.road) == Record.roads_created.end())
 		remember(Record, End.road);

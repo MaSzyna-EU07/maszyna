@@ -72,6 +72,11 @@ classDiagram
         update(dt, iterations)
         update_brake_pipes()
         update_coupler_physics()
+        contacts()
+    }
+    class vehicle_contacts {
+        update(vehicles, dt)
+        CrossingClosed() CrossingZones()
     }
     class train_table {
         simulation::Trains
@@ -110,6 +115,7 @@ classDiagram
     }
 
     vehicle_table "1" o-- "*" TDynamicObject
+    vehicle_table "1" *-- "1" vehicle_contacts : the vehicles running into each other
     train_table "1" o-- "*" TTrain
     TDynamicObject "1" *-- "1" Vehicle : creates (lifecycle.cpp)
     TDynamicObject "1" *-- "0..1" TController : Mechanik (lifecycle.cpp)
@@ -157,6 +163,7 @@ sequenceDiagram
         VT->>VT: update_brake_pipes(dt)
     end
     VT->>DO: UpdateForce(dt)
+    VT->>VT: contacts().update(vehicles, dt1): off the track, at the switches, on the roads
     VT->>DO: Update(dt, dt1) (the full step)
     DO->>DO: updateTrackParameters, updateCouplingState, updateTractionVoltage
     DO->>AI: updateDriver: Mechanik->Update(dt1)
@@ -328,6 +335,7 @@ flowchart TB
     subgraph dynamic["vehicle/dynamic/  (TDynamicObject, vehicle_table)"]
         dlife["lifecycle.cpp, mmd.cpp, load.cpp<br/>creation, the .mmd, the load"]
         dupd["update.cpp, movement.cpp, vehicletable.cpp<br/>the step of a vehicle and of the whole table"]
+        dcont["vehiclecontacts.cpp, roadcontacts.cpp,<br/>flankzones.cpp, roadzones.cpp<br/>the vehicles running into each other"]
         dcons["consist.cpp, couplers.cpp, neighbours.cpp<br/>the consist, the couplers, the neighbours"]
         dvis["visual.cpp, animations.cpp, lights.cpp,<br/>sounds.cpp, destinations.cpp, offtrack.cpp"]
     end

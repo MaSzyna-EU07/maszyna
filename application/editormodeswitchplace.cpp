@@ -640,13 +640,13 @@ void editor_mode::insert_free_switch()
 	ui()->set_status(tool.status, false);
 }
 
-void editor_mode::twofold_placed(std::vector<TTrack *> const &Created, TTrack const &First)
+void editor_mode::twofold_placed(std::span<TTrack *const> const Created, TTrack const &First)
 {
 	auto const known{switch_store::named(First)};
 	if (false == known.has_value() || (known->kind != "double" && known->kind != "slip"))
 		return;
 	std::vector<std::string> driven;
-	for (auto *track : Created)
+	for (auto const *track : Created)
 		if (track != nullptr && track->eType == tt_Switch && place_switch_drive(*track))
 		{
 			join_last_steps();
@@ -2001,7 +2001,7 @@ struct editor_mode::slip_relaying
 	}
 
 	// the drives of the switches replaced go with them, the new ones get theirs
-	void move_drives(std::vector<TTrack *> const &parts2) const
+	void move_drives(std::span<TTrack *const> const parts2) const
 	{
 		std::vector<scene::instance_handle> drives;
 		for (auto const *track : switches)
@@ -2009,7 +2009,7 @@ struct editor_mode::slip_relaying
 				drives.push_back(drive->standing.instance);
 		if (false == drives.empty() && mode.remove_templates(drives) > 0)
 			mode.join_last_steps();
-		for (auto *track : parts2)
+		for (auto const *track : parts2)
 			if (track != nullptr && track->eType == tt_Switch && mode.place_switch_drive(*track))
 				mode.join_last_steps();
 	}

@@ -379,6 +379,8 @@ struct TController::snapshot_members {
 		Visit("sandedstart", D.sandedStart.active);
 		// drives a bank engine in the train of another driver (eu07/maszyna#49)
 		Visit("banks", D.banks);
+		// the driver of a road vehicle handed it what it asks for, so the light model may take the vehicle (physics.roadsimple)
+		Visit("roaddemandhanded", D.roadDemandHanded);
 	}
 
 	template <typename Driver_, typename Converted_, typename Visit_> static void texts(Driver_ &D, Converted_ &, Visit_ const &Visit)
@@ -644,7 +646,7 @@ std::optional<std::pair<TDynamicObject *, int>> load_coupling_vehicle(simulation
 
 } // namespace
 
-void TController::snapshot_load(simulation::snapshot::record const &Entry, std::function<bool(TDynamicObject const *)> const &Left)
+void TController::snapshot_load(simulation::snapshot::record const &Entry, function_ref<bool(TDynamicObject const *)> const Left)
 {
 	using members = snapshot_members;
 	auto converted{members::take(*this)};

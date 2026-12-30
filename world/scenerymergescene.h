@@ -196,7 +196,7 @@ private:
 	void readScenario(std::string_view text, bool first, bool last, bool &mapAhead);
 	void turnItem(Item const &item, double turn, Scene &result) const;
 	// the statements of a file a directive names (the catenary, the terrain) in place of the directive; false where it can't be read
-	bool addFile(world_source_record::Record const &record, Location &location, std::size_t layer);
+	bool addFile(world_source_record::Record const &record, Location const &location, std::size_t layer);
 
 	// the file of the catenary read now
 	std::size_t m_source{Item::noSource};

@@ -1302,6 +1302,64 @@ struct physics::Vehicle::snapshot_members
 		V.ComputeMass();
 	}
 
+	// the light model of a road vehicle (physics.roadsimple): whether the vehicle goes by it, what its driver asked for last,
+	// which it goes by till the next decision, and the acceleration of the last step. kept for the road vehicles only
+	static void capture_road_simple(snap::record &Entry, Vehicle const &V)
+	{
+		if ((V.CategoryFlag & 2) == 0)
+			return;
+		auto const &road{V.roadSimple};
+		Entry.set("roadsimple", road.active);
+		Entry.set("roadway", road.way);
+		Entry.set_numbers("roaddemand", std::array{road.demand.speed, road.demand.acceleration, road.demand.power ? 1.0 : 0.0});
+		Entry.set("roadacc", road.acceleration);
+		// of the mass the vehicle had when the light model took it, which a bus may have changed at a stop since
+		if (road.active)
+			Entry.set_numbers("roadlimits", std::array{road.limits.acceleration, road.limits.drive, road.limits.power, road.limits.braking, road.limits.speed});
+	}
+
+	// after the load and the speed. an entry without the light model, as the snapshots had none before, leaves it as the vehicle
+	// has it: the forces move the vehicle until its driver decides again
+	static void apply_road_simple(Vehicle &V, snap::record const &Entry)
+	{
+		if ((V.CategoryFlag & 2) == 0)
+			return;
+		auto &road{V.roadSimple};
+		Entry.get("roadway", road.way, -1, 1);
+		auto const demanded{apply_road_demand(road.demand, Entry)};
+		auto const acceleration{measure_limit("acc")};
+		Entry.get("roadacc", road.acceleration, -acceleration, acceleration);
+		if (auto active{false}; Entry.get("roadsimple", active))
+		{
+			// not without what the driver asked for, which would be to stand, nor with the physics asleep: the light model doesn't
+			// wake it, and the vehicle would stand for good. the forces have it until the driver decides again
+			road.active = active && demanded && V.physicActivation;
+			road.limits = road_motion::LimitsOf(V.totalMass, V.vmax);
+		}
+		if (auto const numbers{Entry.numbers("roadlimits")}; numbers.size() == 5)
+		{
+			if (std::ranges::all_of(numbers, [](double const number) { return number >= 0.0 && number <= measure_limit("v"); }))
+				road.limits = {numbers[0], numbers[1], numbers[2], numbers[3], numbers[4]};
+			else
+				Entry.refuse("roadlimits", "a number of them is out of its range");
+		}
+	}
+
+	// returns: true if the entry has what the driver of the road vehicle asked for last, and it was taken
+	static bool apply_road_demand(road_motion::Demand &Demand, snap::record const &Entry)
+	{
+		auto const numbers{Entry.numbers("roaddemand")};
+		if (numbers.size() != 3)
+			return false;
+		if (numbers[0] < 0.0 || numbers[0] > measure_limit("v") || std::abs(numbers[1]) > measure_limit("acc"))
+		{
+			Entry.refuse("roaddemand", "a number of it is out of its range");
+			return false;
+		}
+		Demand = {numbers[0], numbers[1], numbers[2] != 0.0};
+		return true;
+	}
+
 	// the track under the vehicle as the last step was given it. the next step works its constants out from this one
 	// (the resistance of a curve in ComputeConstans()) before it's given the track anew
 	static void capture_running(snap::record &Entry, Vehicle const &V)
@@ -1531,6 +1589,7 @@ void physics::Vehicle::SnapshotSave(simulation::snapshot::record &Entry) const
 	members::capture_power(Entry, *this);
 	members::capture_dieselelectric(Entry, *this);
 	members::capture_running(Entry, *this);
+	members::capture_road_simple(Entry, *this);
 	members::capture_couplers(Entry, *this);
 	members::capture_derailment(Entry, *this);
 	members::capture_asleep(Entry, *this);
@@ -1564,6 +1623,7 @@ void physics::Vehicle::SnapshotLoad(simulation::snapshot::record const &Entry)
 	members::apply_power(*this, Entry);
 	members::apply_dieselelectric(*this, Entry);
 	members::apply_running(*this, Entry);
+	members::apply_road_simple(*this, Entry);
 	members::apply_couplers(*this, Entry);
 	members::apply_derailment(*this, Entry);
 	members::apply_asleep(*this, Entry);

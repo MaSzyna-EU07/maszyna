@@ -193,6 +193,42 @@ TEST_CASE("project session: a save writing one track of a line keeps the records
 	CHECK(of_line() == all);
 }
 
+TEST_CASE("project session: the pieces another tool cut a track of a line into keep their records at a later save, along the line") {
+	test::scratch_folder folder{"project_session_pieces"};
+	folder.write("mapa.scn", "// a new scenery\n");
+	project::session session;
+	REQUIRE(session.open(folder.root(), "mapa.scn").done);
+	REQUIRE(session.execute(three_curves()).outcome.done);
+	// the first track cut in two, the piece after it: all of them written
+	std::vector<project::session::written_piece> pieces;
+	std::vector<std::string> there;
+	for (auto const &piece : session.generate(line_id{1}).pieces) {
+		pieces.push_back({piece.name, piece.text, "mapa.scn"});
+		there.push_back(piece.name);
+		if (pieces.size() == 1) {
+			pieces.push_back({piece.name + "_1", piece.text, "mapa.scn"});
+			there.push_back(piece.name + "_1");
+		}
+	}
+	REQUIRE(pieces.size() > 3);
+	auto const recorded = [&session]() {
+		std::vector<std::string> names;
+		for (auto const &node : session.project().generated)
+			if (node.line == line_id{1})
+				names.push_back(node.name);
+		return names;
+	};
+	session.record_written(line_id{1}, pieces, there);
+	CHECK(recorded() == there);
+	// one track further on changed and written alone, the line not marked as changed by hand yet
+	session.record_written(line_id{1}, {pieces[3]}, there);
+	CHECK(recorded() == there);
+	// a piece gone from the scenery has no record any more
+	there.erase(there.begin() + 1);
+	session.record_written(line_id{1}, {pieces[3]}, there);
+	CHECK(recorded() == there);
+}
+
 TEST_CASE("project session: the tracks written recorded, one changed in the file marks its line, written over only when the author decides") {
 	test::scratch_folder folder{"project_session_hand"};
 	folder.write("mapa.scn", "// a new scenery\n");

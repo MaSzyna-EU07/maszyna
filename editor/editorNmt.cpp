@@ -569,10 +569,9 @@ std::shared_ptr<std::vector<float> const> editor_nmt::sheet_heights(sheet const 
 	for (auto it{m_sheetheights.begin()}; it != m_sheetheights.end(); ++it)
 		if (it->first == Sheet.file)
 		{
-			auto found{*it};
-			m_sheetheights.erase(it);
-			m_sheetheights.push_front(found);
-			return found.second;
+			// the one read last goes to the front, the rest stay in their order
+			std::rotate(m_sheetheights.begin(), it, std::next(it));
+			return m_sheetheights.front().second;
 		}
 	std::ifstream input{from_utf8(Sheet.file), std::ios::binary};
 	if (false == input.is_open())

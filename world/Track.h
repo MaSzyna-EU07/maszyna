@@ -39,10 +39,6 @@ http://mozilla.org/MPL/2.0/.
 #include "world/switchfork.h"
 #include "world/switchspeed.h"
 
-namespace track_reading {
-struct Statement;
-}
-
 namespace scene {
 class basic_cell;
 }
@@ -125,7 +121,7 @@ class TSwitchExtension
     std::vector<glm::vec3> vPoints; // skrzyżowanie: tablica wierzchołków nawierzchni, generowana przez pobocze
     bool bPoints { false }; // skrzyżowanie: czy utworzone?
     bool bMovement = false; // czy w trakcie animacji
-    scene::basic_cell *pOwner = nullptr; // TODO: convert this to observer pattern
+    scene::basic_cell *pOwner = nullptr; // GE#715: convert this to observer pattern
     TTrack *pNextAnim = nullptr; // następny tor do animowania
     basic_event *evPlus = nullptr;
     basic_event *evMinus = nullptr; // zdarzenia sygnalizacji rozprucia

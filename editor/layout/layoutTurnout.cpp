@@ -269,6 +269,8 @@ turnout_frame frame_at(network const &Network, node_id const Node, line_id const
 	if (false == main->solved.valid())
 		return result;
 	auto const &solved{main->solved};
+	// the turnout lies in the plane of its main track: the node may hold the grade of the line running into it, up to 2 per mille off that
+	result.grade = result.along > 0 ? solved.start.grade : -solved.end.grade;
 	// the mean of the main track: the curvature of an arc, the one of the middle of a clothoid
 	auto const turn{geometry::signed_angle(solved.start.heading, solved.end.heading)};
 	auto const curvature{result.along * turn / solved.length};

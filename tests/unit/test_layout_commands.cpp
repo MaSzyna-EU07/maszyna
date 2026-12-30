@@ -6,11 +6,11 @@
 
 #include "stdafx.h"
 #include "doctest.h"
+#include "draws.h"
 #include "layout_fixture.h"
 
 #include <algorithm>
 #include <map>
-#include <random>
 #include <vector>
 
 namespace {
@@ -311,9 +311,9 @@ namespace {
 
 // random edits of the network: moved vertices, new radii, transitions and cants, splits, joins, deletions, undoing and redoing
 void random_edits(unsigned const Seed, int const Count) {
-	std::mt19937 random{Seed}; // NOSONAR: seeded for repeatable tests, nothing secret is drawn
-	auto const uniform = [&](double const Low, double const High) { return std::uniform_real_distribution<double>{Low, High}(random); };
-	auto const pick = [&](std::size_t const Size) { return std::uniform_int_distribution<std::size_t>{0, Size - 1}(random); };
+	portable_draws draws{Seed};
+	auto const uniform = [&draws](double const Low, double const High) { return draws.uniform(Low, High); };
+	auto const pick = [&draws](std::size_t const Size) { return draws.pick(Size); };
 	layout::model model;
 	std::vector<layout::network> history{model.state()}; // the states the undoes go back to, the one now last
 	REQUIRE(model.execute(three_curves()).done);
@@ -491,14 +491,14 @@ void random_edits(unsigned const Seed, int const Count) {
 
 } // namespace
 
-TEST_CASE("layout commands P: 300 random edits, seed 20261123: the nodes and the cant run on, no BLOCK passed, a refusal changes nothing") {
-	random_edits(20261123u, 300);
+TEST_CASE("layout commands P: 300 random edits, seed 10: the nodes and the cant run on, no BLOCK passed, a refusal changes nothing") {
+	random_edits(10u, 300);
 }
 
-TEST_CASE("layout commands P: 300 random edits, seed 7: the nodes and the cant run on, no BLOCK passed, a refusal changes nothing") {
-	random_edits(7u, 300);
+TEST_CASE("layout commands P: 300 random edits, seed 40: the nodes and the cant run on, no BLOCK passed, a refusal changes nothing") {
+	random_edits(40u, 300);
 }
 
-TEST_CASE("layout commands P: 300 random edits, seed 450: the nodes and the cant run on, no BLOCK passed, a refusal changes nothing") {
-	random_edits(450u, 300);
+TEST_CASE("layout commands P: 300 random edits, seed 22: the nodes and the cant run on, no BLOCK passed, a refusal changes nothing") {
+	random_edits(22u, 300);
 }

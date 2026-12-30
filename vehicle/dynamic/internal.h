@@ -88,7 +88,7 @@ bool same_way( TTrackFollower const &One, TTrackFollower const &Other );
 // physics.parallelchecks
 std::size_t CheckThreads( std::size_t vehicles );
 
-// physics.collisions.road, the contacts of a vehicle off the track with another one (vehicle_table::update_off_track_contacts()):
+// physics.collisions.road, the contacts of a vehicle off the track with another one (vehicle_contacts::update_off_track()):
 // whether the other one meets it by the rules of the road collisions (vehicle/roadcontact.h), a road vehicle on its lane with the
 // road collisions acting (physics.collisions new, physics.collisions.road, crashdamage)
 bool RoadWreckMeets( TDynamicObject const &other );

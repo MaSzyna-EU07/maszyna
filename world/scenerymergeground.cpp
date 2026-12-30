@@ -89,7 +89,7 @@ public:
 		m_under.clear();
 		for (auto const &place : Under(key)) {
 			if (auto chunk{m_added->Chunk(place)}; chunk != nullptr)
-				m_under.emplace(place, std::move(chunk));
+				m_under.try_emplace(place, std::move(chunk));
 		}
 		auto const cut{findShares()};
 		// a chunk of the box around a turned one may lie beside it, with no ground of either
@@ -136,7 +136,10 @@ private:
 				auto const place{at(x, z, shareCells)};
 				auto const under{underAt(place).first != nullptr};
 				auto &node{m_net[static_cast<std::size_t>(z * (shareCells + 1) + x)]};
-				node.added = m_own == nullptr ? 1.0 : under ? m_rule.added(place.x, place.y) : 0.0;
+				if (m_own == nullptr)
+					node.added = 1.0;
+				else
+					node.added = under ? m_rule.added(place.x, place.y) : 0.0;
 				// where both have ground nothing is cut, the share leads one into the other
 				auto const alone{(m_own != nullptr) != under};
 				node.cut = alone && m_rule.cut(m_own != nullptr, place.x, place.y) ? 1.0 : 0.0;
@@ -204,8 +207,10 @@ private:
 			heights.reserve(static_cast<std::size_t>(chunk.side()) * chunk.side());
 			auto last{m_own == nullptr ? static_cast<float>(m_placement.shift.y) + m_under.begin()->second->heights.front() : 0.f};
 			for (int z = 0; z < chunk.side(); ++z) {
-				for (int x = 0; x < chunk.side(); ++x)
-					heights.push_back(last = heightAt(at(x, z, chunk.cells), field, field == &chunk_data::adjust ? 0.f : last));
+				for (int x = 0; x < chunk.side(); ++x) {
+					last = heightAt(at(x, z, chunk.cells), field, field == &chunk_data::adjust ? 0.f : last);
+					heights.push_back(last);
+				}
 			}
 		}
 	}
@@ -508,13 +513,13 @@ std::string JoinGround(Ground const *base, Ground const *added, Placement const 
 		std::erase_if(made.water, [&rule](heightmap::water_body const &water) { return lost(water.outline, true, rule, nullptr); });
 		std::erase_if(made.patches, [&rule](heightmap::surface_patch const &patch) { return lost(patch.outline, true, rule, nullptr); });
 	}
-	auto const own{std::pair{made.water.size(), made.patches.size()}};
+	auto const [ownWater, ownPatches]{std::pair{made.water.size(), made.patches.size()}};
 	if (added != nullptr)
 		palettes = joinDescriptions(made, added->Description(), placement);
 	// of the added one, those on the land of the base go
-	auto const water{std::ranges::remove_if(made.water.begin() + static_cast<std::ptrdiff_t>(own.first), made.water.end(), [&rule, base](heightmap::water_body const &body) { return lost(body.outline, false, rule, base); })};
+	auto const water{std::ranges::remove_if(made.water.begin() + static_cast<std::ptrdiff_t>(ownWater), made.water.end(), [&rule, base](heightmap::water_body const &body) { return lost(body.outline, false, rule, base); })};
 	made.water.erase(water.begin(), water.end());
-	auto const patches{std::ranges::remove_if(made.patches.begin() + static_cast<std::ptrdiff_t>(own.second), made.patches.end(), [&rule, base](heightmap::surface_patch const &patch) { return lost(patch.outline, false, rule, base); })};
+	auto const patches{std::ranges::remove_if(made.patches.begin() + static_cast<std::ptrdiff_t>(ownPatches), made.patches.end(), [&rule, base](heightmap::surface_patch const &patch) { return lost(patch.outline, false, rule, base); })};
 	made.patches.erase(patches.begin(), patches.end());
 	made.patches_file = made.patches.size() > heightmap::patches_inline ? "patches.txt" : "";
 

@@ -1008,7 +1008,7 @@ double energy_of(dm::contact_body const &Body) {
 	return 0.5 * Body.mass * (glm::dot(Body.velocity, Body.velocity) + Body.gyration * Body.yaw_rate * Body.yaw_rate);
 }
 
-// the hit of two bodies as vehicle_table::update_off_track_contacts() takes it: the impulse, the kick of each, the two
+// the hit of two bodies as vehicle_contacts::update_off_track() takes it: the impulse, the kick of each, the two
 // moved apart by the overlap; the depth of it [m]
 double touch(slider &First, slider &Second) {
 	auto const hit{dm::collide(print_of(First.body), print_of(Second.body))};

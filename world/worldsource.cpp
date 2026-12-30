@@ -2195,6 +2195,22 @@ std::vector<std::string> StoredOnlyScenarios(std::string const &sceneryFolder, d
 
 namespace {
 
+// a piece of a run of a region file: its text, or a record or an instance record read past
+std::string regionPieceText(world_source_binary::FieldReader &reader, std::vector<std::string> &texts) {
+	auto const kind{reader.U8()};
+	if (kind == 0) {
+		texts.emplace_back(reader.Text());
+		return {};
+	}
+	if (kind == world_source_record::record_piece) {
+		world_source_record::Record record;
+		return read_statement_record(reader, record);
+	}
+	if (world_source_prefab::Instance instance; (kind != 1 && kind != world_source_prefab::typed_instance_piece) || false == world_source_prefab::Read(reader, instance, kind == world_source_prefab::typed_instance_piece))
+		return "its fields are broken";
+	return {};
+}
+
 // the pieces of text of the runs of the fields of a region file of the version (all of a run's text before version 6), its records and
 // instance records read past
 std::string regionTexts(std::string_view const fields, std::uint32_t const version, std::vector<std::string> &texts) {
@@ -2209,20 +2225,8 @@ std::string regionTexts(std::string_view const fields, std::uint32_t const versi
 			continue;
 		}
 		for (auto pieces{reader.U64()}; pieces > 0 && false == reader.Failed(); --pieces) {
-			auto const kind{reader.U8()};
-			if (kind == 0) {
-				texts.emplace_back(reader.Text());
-				continue;
-			}
-			if (kind == world_source_record::record_piece) {
-				world_source_record::Record record;
-				if (auto failure{read_statement_record(reader, record)}; false == failure.empty())
-					return failure;
-				continue;
-			}
-			world_source_prefab::Instance instance;
-			if ((kind != 1 && kind != world_source_prefab::typed_instance_piece) || false == world_source_prefab::Read(reader, instance, kind == world_source_prefab::typed_instance_piece))
-				return "its fields are broken";
+			if (auto failure{regionPieceText(reader, texts)}; false == failure.empty())
+				return failure;
 		}
 	}
 	return reader.Done() ? std::string{} : std::string{"its fields are broken"};
@@ -2447,7 +2451,9 @@ std::vector<world_source_record::Piece> recordsOfText(std::vector<world_source_r
 // the marks of the statements kept (run::kept) put on the pieces made of the text of the run, each on one piece of its statement
 void keepPieces(std::vector<std::string> const &kept, std::vector<world_source_record::Piece> &pieces) {
 	std::multiset<std::string, std::less<>> left{kept.begin(), kept.end()};
-	for (auto piece{pieces.begin()}; piece != pieces.end() && false == left.empty(); ++piece) {
+	for (auto piece{pieces.begin()}; piece != pieces.end(); ++piece) {
+		if (left.empty())
+			break;
 		if (false == piece->instance.has_value() && (false == piece->record.has_value() || piece->record->type != world_source_scenery::model_tag))
 			continue;
 		auto const statement{left.find(piece->instance.has_value() ? world_source_prefab::Directive(*piece->instance) : world_source_record::Statement(*piece->record))};
@@ -2571,8 +2577,7 @@ std::string readRegionPiece(world_source_binary::FieldReader &fields, world_sour
 	}
 	if (kind == world_source_record::record_piece)
 		return read_statement_record(fields, piece.record.emplace());
-	auto const typed{kind == world_source_prefab::typed_instance_piece};
-	if ((kind != 1 && false == typed) || false == world_source_prefab::Read(fields, piece.instance.emplace(), typed))
+	if (auto const typed{kind == world_source_prefab::typed_instance_piece}; (kind != 1 && false == typed) || false == world_source_prefab::Read(fields, piece.instance.emplace(), typed))
 		return "its fields are broken";
 	return {};
 }
@@ -2589,6 +2594,25 @@ std::string prefabRegionRuns(std::string &content, std::map<std::size_t, marked_
 		std::vector<std::string> kept;
 	};
 	std::vector<read_run> read;
+	// the text of a piece put to its run
+	auto const take{[](read_run &run, world_source_record::Piece const &piece) {
+		if (piece.record.has_value()) {
+			// a record of version 7: its statement made again of its fields
+			auto const statement{world_source_record::Statement(*piece.record)};
+			run.text += statement;
+			if (world_source_scenery::Kept(*piece.record))
+				run.kept.push_back(statement);
+		}
+		else if (piece.instance.has_value()) {
+			world_source_prefab::Note(piece.instance->file, piece.instance->definition);
+			auto const directive{world_source_prefab::Directive(*piece.instance)};
+			run.text += directive;
+			if (piece.instance->keep)
+				run.kept.push_back(directive);
+		}
+		else
+			run.text += piece.text;
+	}};
 	{
 		world_source_binary::FieldReader fields{content};
 		where.first = fields.U8() != 0;
@@ -2601,22 +2625,7 @@ std::string prefabRegionRuns(std::string &content, std::map<std::size_t, marked_
 				world_source_record::Piece piece;
 				if (auto failure{readRegionPiece(fields, piece)}; false == failure.empty())
 					return failure;
-				if (piece.record.has_value()) {
-					// a record of version 7: its statement made again of its fields
-					auto const statement{world_source_record::Statement(*piece.record)};
-					run.text += statement;
-					if (world_source_scenery::Kept(*piece.record))
-						run.kept.push_back(statement);
-				}
-				else if (piece.instance.has_value()) {
-					world_source_prefab::Note(piece.instance->file, piece.instance->definition);
-					auto const directive{world_source_prefab::Directive(*piece.instance)};
-					run.text += directive;
-					if (piece.instance->keep)
-						run.kept.push_back(directive);
-				}
-				else
-					run.text += piece.text;
+				take(run, piece);
 			}
 			read.push_back(std::move(run));
 		}

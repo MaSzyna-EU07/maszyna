@@ -562,6 +562,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		bool laying{false}; // the tracks committed are being laid: they leave the terrain as it is
 		bool unfitted{false}; // the tracks put onto the terrain are only the ones whose grade line isn't fitted yet
 		bool redo_hand{false}; // all anew takes the grade lines edited by hand too
+		std::uint64_t before{0}; // the serial of the step on top of the history before the first line fitted: the ones after it are one step
+		std::set<layout::line_id> hand; // the lines of the model changed by hand before
 		std::unordered_set<TTrack const *> stayed; // the tracks this putting onto the terrain leaves as they are
 		bool restoring{false}; // the history is taken back or forward: the terrain comes back with it
 		bool common{true}; // the tracks nearly parallel under 5.1 m apart lie on one grade line
@@ -792,6 +794,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	struct point_object;
 	struct infra_recognition; // what infra_recognize() looks for the objects with
 	void nmt_auto_offset(double const lift, std::vector<double> &kept);
+	// the steps of the lines fitted made one to undo, their heights taken by the lines of the model
+	void nmt_close_steps();
 	void nmt_auto_queue();
 	void nmt_auto_begin();
 	bool nmt_touches(TTrack *Track, std::unordered_set<TTrack const *> const &fitted) const;
@@ -1457,6 +1461,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_gizmo_options();
 	// how the top view draws the tracks: as a combo with the colour of the rails, or as items of a menu
 	void render_top_tracks_choice(bool const Combo);
+	// the items of the menu for the colours the tracks are drawn in
+	void render_track_colour_choice();
 	// the tools of the field of work in the toolbar under the menu
 	void render_toolbar();
 	// an edit mode of the node bank as the field of work, from the toolbar or its key (1-5)
@@ -1607,7 +1613,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void track_gizmo_take_points(TTrack const &Track);
 	void track_gizmo_take_partners(TTrack &Track);
 	void track_gizmo_take_switch_joints(TTrack const &Track, bool const Controlmode);
-	track_gizmo_drag::switch_joint track_gizmo_link(TTrack const &Track, editor_track::point_ref const &Own, std::pair<TTrack *, editor_track::point_ref> const &Connection, std::function<bool(TTrack const *)> const &Movable);
+	track_gizmo_drag::switch_joint track_gizmo_link(TTrack const &Track, editor_track::point_ref const &Own, std::pair<TTrack *, editor_track::point_ref> const &Connection, function_ref<bool(TTrack const *)> Movable);
 	void track_gizmo_take_switches(TTrack const &Track);
 	// the other switch of a double switch and the track between them go with the moved or turned switch as a whole
 	void track_gizmo_take_double(TTrack const &Track);
@@ -2899,7 +2905,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	static bool plan_facing_crossover(editor_track::switch_template const &shape, glm::dvec3 const &frog, glm::dvec2 const &tangent, glm::dvec3 const &origin, crossover_plan &Plan);
 	bool plan_angled_crossover(editor_track::switch_template const &shape, segment_data const &main, glm::dvec2 const &axis, glm::dvec3 const &frog, glm::dvec3 const &ground, crossover_plan &Plan) const;
 	bool start_curved_placement(TTrack *track, glm::dvec3 const &ground);
-	void twofold_placed(std::vector<TTrack *> const &Created, TTrack const &First);
+	void twofold_placed(std::span<TTrack *const> Created, TTrack const &First);
 	struct straights_drawing;
 	void reshape_design(double const Radius);
 	bool start_straight_drag(editor_track::straight const &line);
@@ -3320,7 +3326,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// line marked by its first and its last track. returns: false when no route joins them, told in the status
 	bool select_route_between(std::vector<TTrack *> const &Tracks);
 	// changes each track which can be changed, in one step of the undo; false from Change: the track stays as it was
-	std::size_t tracks_apply(std::vector<TTrack *> const &Tracks, std::function<bool(TTrack &)> const &Change, bool const Rebuild, char const *What);
+	std::size_t tracks_apply(std::vector<TTrack *> const &Tracks, function_ref<bool(TTrack &)> Change, bool const Rebuild, char const *What);
 	// the model of the timbers, with the fastenings where it has them, set on all the switches and crossings of the scenery, in one
 	// step of the undo; empty: the one of eu07.ini. returns: the tracks changed
 	std::size_t set_switch_timbers(std::string const &Model);
@@ -3478,7 +3484,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::optional<drives_standing> m_drives_standing; // emptied when an include changes
 	std::string missing_drive_variant(int const Family, bool const Rightswitch, bool const Driveright) const;
 	bool replace_switch_drive(TTrack const &Switch, int Family, bool Flip);
-	void apply_switch_drive_choice(TTrack &Switch);
+	void apply_switch_drive_choice(TTrack const &Switch);
 	void switch_drive_captured(TTrack const &Track);
 	void switch_drives_committed(std::span<TTrack *const> const Tracks);
 	// the drives of the switches deleted go with them, in the step of the undo history the deletion made last
@@ -4138,7 +4144,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool render_path_event(TTrack *track, int const list, std::size_t const i, bool const Bare, bool const editable_events, editor_track::state const &before);
 	struct turnout_view;
 	static void draw_turnout_plan(turnout_view const &view, std::string const &about);
-	void render_standing_drive(TTrack &Switch, switch_drive const &drive);
+	void render_standing_drive(TTrack const &Switch, switch_drive const &drive);
 	void render_turnout_drive(TTrack &Switch);
 	// the drives and the timbers of the switch, the double switch, the slip or the crossing the track is part of, all in one place
 	void render_switch_equipment(TTrack &Track);
@@ -4157,7 +4163,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_turnout_flip(turnout_view const &view);
 	void render_bent_turnout_slide(TTrack *track);
 	void render_turnout_slide(turnout_view const &view);
-	void render_drive_items(TTrack &Switch, int const family);
+	void render_drive_items(TTrack const &Switch, int const family);
 	void sync_track_name(TTrack const &Track, std::string const &current);
 	void apply_track_name(TTrack &Track);
 	void render_rename_button(TTrack &Track, std::string const &current, std::string const &typed);
@@ -4625,6 +4631,45 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	selftest_result selftest_sleepers(std::string_view const command, std::istringstream &words);
 	selftest_result selftest_sweep(std::string_view const command, std::istringstream &words);
 	selftest_result selftest_track(std::string_view const command, std::istringstream &words);
+	// the commands of selftest_track()
+	void selftest_probe(std::istringstream &words) const;
+	void selftest_tabs(std::istringstream &words);
+	void selftest_sweep_curve();
+	selftest_result selftest_lay(std::istringstream &words);
+	void selftest_analyse(std::istringstream &words) const;
+	void selftest_route_open(std::istringstream &words);
+	void selftest_route_vertex(std::string_view const command, std::istringstream &words);
+	void selftest_route_fit();
+	void selftest_route_plain(std::istringstream &words);
+	void selftest_trace_sample(std::istringstream &words);
+	void selftest_trace_change(std::string_view const command, std::istringstream &words);
+	void selftest_trace_end(std::istringstream &words);
+	void selftest_route_origin(std::istringstream &words);
+	void selftest_route_apply(std::string_view const command);
+	void selftest_route_gauge(std::istringstream &words);
+	void selftest_track_cant(std::istringstream &words);
+	void selftest_digitize_scenery(std::istringstream &words);
+	void selftest_digitize_all();
+	void selftest_profile_model() const;
+	void selftest_profile_zoom(std::istringstream &words);
+	void selftest_profile_open(std::istringstream &words);
+	void selftest_tape(std::istringstream &words);
+	void selftest_track_colours(std::istringstream &words);
+	void selftest_profile_plain(std::istringstream &words);
+	void selftest_backward_curve(std::istringstream &words) const;
+	void selftest_delete_track(std::string_view const command, std::istringstream &words);
+	void selftest_infra_scan(std::istringstream &words);
+	void selftest_change_kind(std::string_view const command, std::istringstream &words);
+	void selftest_digitize_nearest(std::istringstream &words);
+	void selftest_log_aligned(TTrack &track) const;
+	void selftest_alignments() const;
+	void selftest_log_profile(std::string_view const command) const;
+	void selftest_profile_run(std::istringstream &words);
+	void selftest_profile_point_out(std::istringstream &words);
+	void selftest_profile_put(std::istringstream &words);
+	selftest_result selftest_track_laid(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_track_route(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_track_profile(std::string_view const command, std::istringstream &words);
 	selftest_result selftest_switch(std::string_view const command, std::istringstream &words);
 	selftest_result selftest_rails(std::string_view const command, std::istringstream &words);
 	selftest_result selftest_join(std::string_view const command, std::istringstream &words);
@@ -4652,6 +4697,10 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		std::string baseline; // its own export as it was made: another one tells a change by the other tools
 		std::string kind{"track"}; // "switch": a switch track of a turnout, kept by the main track of the turnout (line)
 		std::size_t of{0}; // the tracks the line was made of with it: fewer of them there, the others were taken away by another tool
+		// its own export as another tool left it and the model took it over (the heights of the terrain): no change by hand either, of so
+		// many tracks of the line; empty: none
+		std::string followed;
+		std::size_t followed_of{0};
 	};
 	// how a run of commands goes on: the lines the user let write over, what's done after the last one
 	struct model_context
@@ -4672,6 +4721,18 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::vector<std::string> model_notices() const;
 	std::string model_error() const;
 	void model_forget(scene::basic_node const *Node);
+	// a track of a line cut in two by another tool: the piece cut off is the line's too
+	void model_split(TTrack const &Original, TTrack const &Created) const;
+	// the lines changed by hand so far, seen now or kept so with the project
+	std::set<layout::line_id> model_hand_lines() const;
+	// the lines take the heights another tool put their tracks at (onto the terrain), one step joined to the one before; Hand: the lines
+	// changed by hand before that, which stay so
+	void model_follow_tracks(std::set<layout::line_id> const &Hand);
+	layout::follow_heights model_measured() const;
+	// of the lines Changed the ones with nothing else changed by hand than the heights the model has now: not Hand before, nor Off them
+	void model_followed(std::set<layout::line_id> const &Changed, std::set<layout::line_id> const &Hand, std::set<layout::line_id> const &Off) const;
+	// a track saved with its own export, one of a line of the model: the line keeps it in its records, to have it when opened again
+	void model_path_written(TTrack const &Track, glm::dvec3 const &Offset, std::string const &Text) const;
 	void model_plan_drop();
 	// the setting is on and the project of the map is open
 	bool model_on() const;

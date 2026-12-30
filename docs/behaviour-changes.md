@@ -16,6 +16,12 @@ existing data.
   file the log said the export was done, and the previous one could be lost. The export now stops at that file, names it
   in the editor and in `errors.txt`, and leaves it as it was. Notices: scenery authors who export from the editor. Needs:
   nothing.
+- **An include without its `end` is told of in `errors.txt`** (#1594, #1601), with the name of the file and the line,
+  where another include follows it or where it takes the rest of the file. What stands after it, up to the next `end`, is
+  read as its parameters, as before: only the message is new. One closed by the `end` of something else, with no include
+  on the way, still passes in silence. The includes, the random sets (`[ a b ]`) and the blocks of a material read inside
+  one another have a limit, far past what any file of the data has; going past it is told of once. Correct files are read
+  as before. Notices: authors of sceneries and vehicles. Needs: nothing.
 - **More mistakes of a scenery are told in `errors.txt`** (#1349). A terrain file which isn't a `.txtf`, `.btf` or
   `.sbt` one, an unknown colour of the markings or kind of the median of a junction and an unknown anchor of a sweep
   passed in silence. They are read as before: the file is left out, the sweep takes its origin. Notices: scenery
@@ -1031,6 +1037,10 @@ existing data.
   lights of the instruments, the desk and the timetable, the volume of the radio, and the broadcast receiver with its
   station. Before, after `--load-snapshot` the cab was dark and its radio at the volume of the settings. The view of the
   camera still isn't kept. Older snapshots load as before. Notices: players who load snapshots. Needs: nothing.
+- **A saved game keeps how the cars of the AI drive** (#1600; `physics.roadsimple`, on by default). Which cars go by the light model,
+  what their drivers asked for last and the acceleration weren't kept, so after a load the cars went by the forces of the
+  train model until their drivers decided again, and drove otherwise than in the game which was saved. Trains weren't
+  touched by it. Older saves load as before. Notices: players who load saved games. Needs: nothing.
 - **The launcher of the game has a list of the saved games** ("Saved games", beside the list of the scenarios): the
   snapshots written with [Ctrl]+[Shift]+[F9], the newest first, with the vehicle, the time in the game and the date. One is
   loaded with its scenario, trainsets and seed, or deleted, after a question, its own file only. The list tells of a
@@ -1665,6 +1675,16 @@ existing data.
 - **Vulkan: the colour pass draws the walk of the scene its depth pass recorded** (#914), as the OpenGL renderer does:
   `gfx.depthprepass.replay` (`yes` by default) now applies to both renderers; `no` walks the scene twice, as before. Notices:
   nothing but the time of the frame.
+- **Vulkan: roads just over the ground no longer vanish away from the camera** (#1477). With the depth
+  of the scene drawn before its colour (`gfx.ssr`, `gfx.postfx.ao.lighting`, `gfx.contactshadows` or `gfx.depthprepass.scene`),
+  roads, lines and crossings a few centimetres over the terrain were lost under it from some 80 to 130 m on, a crossing laid
+  over the ballast of a track even from close by, and stickers a millimetre off a body drawn with `colored` as well. They are
+  drawn now as they are without that depth. The OpenGL renderer never had this fault. Notices: everyone who plays with the
+  Vulkan renderer and one of these settings. Needs: nothing; there is no switch, as it's a fix.
+- **Water drawn opaque keeps its colour with `gfx.water.realistic yes`** (#1477), in both renderers. With
+  the same depth drawn before the colour it came out as a pale mirror, as it took itself for its bottom. The water materials
+  shipped with the game are blended, and look as before. Notices: authors of water materials with an opaque texture. Needs:
+  nothing.
 - **`gfx.shadow.smallcasters`** (#914, new, 0 by default, off): models smaller than this many texels of a cascade cast
   no sun shadow in it.
 - **Fixed: the steel ropes of the new catenary didn't age with its fittings** (#1050): the ropes of the tensioning devices, the steel cords of
