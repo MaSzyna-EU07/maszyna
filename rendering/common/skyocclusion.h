@@ -11,17 +11,14 @@ http://mozilla.org/MPL/2.0/.
 
 #include <array>
 #include <chrono>
-#include <condition_variable>
 #include <cstdint>
-#include <deque>
 #include <limits>
-#include <mutex>
 #include <string>
-#include <thread>
 #include <unordered_map>
 #include <vector>
 
 #include "gl/ubo.h"
+#include "rendering/common/skyocclusionworker.h"
 
 class TDynamicObject;
 class TTrack;
@@ -52,9 +49,9 @@ namespace gfx
 // - the main thread gathers the triangles of the static opaque scenery over a tile: the shapes (the terrain, the heightmap
 //   terrain, the roads and the platforms) and the opaque submodels of the models at their nearest level of detail; not the
 //   vehicles, the tracks, the traction, the lines, nor what is see-through (the trees);
-// - a thread of its own lays them out seen from above: the height of the highest surface over each texel (the top) and of the
-//   lowest one facing down (the ceiling: the vault of a tunnel, the deck of a bridge seen from below, a roof); things narrower than
-//   a few texels (poles, masts, fences) are taken out of both by an opening (an erosion and a dilation);
+// - a thread of its own (sky_occlusion_worker) lays them out seen from above: the height of the highest surface over each texel (the
+//   top) and of the lowest one facing down (the ceiling: the vault of a tunnel, the deck of a bridge seen from below, a roof);
+//   things narrower than a few texels (poles, masts, fences) are taken out of both by an opening (an erosion and a dilation);
 // - and works out for each texel, from the heights around it: the share of the sky a surface facing up sees (the irradiance
 //   weighed by the cosine) above the top, and under the ceiling, where there's one, a little below it (light comes in under the
 //   vault along the tunnel from the portal); and the heights between which the key light (the sun, the moon at night) is let
@@ -80,27 +77,11 @@ class sky_occlusion
 	sky_occlusion(const sky_occlusion &) = delete;
 	sky_occlusion &operator=(const sky_occlusion &) = delete;
 
-	// the layout of a level (Global.gfx_skyvisibility 1..3)
-	struct layout
+	using layout = sky_occlusion_layout;
+	static layout layout_of(int const Level)
 	{
-		float tile{64.f}; // side of a tile, metres
-		int tile_texels{64}; // texels across a tile
-		int tiles{8}; // tiles across the map
-		int azimuths{12}; // directions the sky is searched in from a texel
-		int steps{10}; // samples along each direction
-		float reach{48.f}; // how far, metres
-		int sun_steps{16}; // samples towards the key light
-		float sun_reach{128.f}; // how far, metres
-		float texel() const
-		{
-			return tile / static_cast<float>(tile_texels);
-		}
-		int side() const
-		{
-			return tile_texels * tiles;
-		}
-	};
-	static layout layout_of(int const Level);
+		return sky_occlusion_layout::of(Level);
+	}
 
 	// the frame: the square follows the camera (world space), tiles come in and go out, what the thread worked out goes to the
 	// textures. Keylight: the direction towards the key light (the sun, the moon at night), world space; it is followed when it
@@ -193,46 +174,10 @@ class sky_occlusion
 	}
 
   private:
-	// the triangle of the gathered scenery, x and z relative to the corner of its tile, y in the world; Down: it faces down
-	struct triangle
-	{
-		glm::vec3 a;
-		glm::vec3 b;
-		glm::vec3 c;
-		bool down;
-	};
-	// a place on a track (TTrack::snow_drawn())
-	struct track_ref
-	{
-		TTrack const *track{nullptr};
-		float distance{0.f};
-	};
-	// what the thread is asked to do
-	struct raster_job
-	{
-		int slot{0};
-		std::uint32_t generation{0};
-		std::vector<triangle> triangles;
-		// points along the tracks with the tunnel flag over the tile and around it, x and z relative to the corner of the tile
-		std::vector<glm::vec2> tunnels;
-		// points along the tracks and the roads over the tile and around it, for the snow: x and z relative to the corner of the tile,
-		// the height of the top of the rails or of the road, and half the width cleared of the snow (negative for a road)
-		std::vector<glm::vec4> tracks;
-		// for each of the points the track it lies on and its distance from the start of the track (nullptr for a road)
-		std::vector<track_ref> trackrefs;
-	};
-	// what it gives back: the heights (four per texel) and the occlusion of the texels of a tile
-	struct tile_result
-	{
-		int slot{0};
-		std::uint32_t generation{0};
-		std::vector<float> heights;
-		std::vector<std::uint16_t> occlusion;
-		std::vector<float> surface; // four per texel, gpu_upload_surface()
-		std::vector<track_ref> trackrefs; // a texel between the rails: its track and the place on it, for the snow on it
-		double milliseconds{0.0};
-		bool occludes{false}; // a texel holds something back: not all of them are neutral
-	};
+	using track_ref = sky_occlusion_worker::track_ref;
+	using triangle = sky_occlusion_worker::triangle;
+	using raster_job = sky_occlusion_worker::raster_job;
+	using tile_result = sky_occlusion_worker::tile_result;
 	enum class slot_state
 	{
 		empty, // nothing asked yet: neutral values
@@ -263,7 +208,7 @@ class sky_occlusion
 	bool follow_keylight(glm::vec3 const &Keylight);
 	void gather_wanted(scene::basic_region *Region, std::vector<raster_job> &Jobs, bool const Jumped);
 	void check_signatures(scene::basic_region *Region);
-	void give_work(std::vector<raster_job> &Jobs, bool const Reassigned, bool const Keylightmoved);
+	void give_work(std::vector<raster_job> Jobs, bool const Reassigned, bool const Keylightmoved);
 	// the slots to gather, the nearest first with the squares of their distances in tiles, and the number of the empty ones
 	std::vector<std::pair<int, int>> wanted_slots(int &Empty) const;
 	// the map space: whether the maps are to be laid out about a new anchor (the body changed, or the camera went far from the
@@ -274,8 +219,6 @@ class sky_occlusion
 	glm::dvec3 from_map(glm::dvec3 const &Map) const;
 	// the world space to the map space, for the places of the models
 	glm::dmat4 map_transform() const;
-	// the slot of a world tile
-	int slot_of(glm::ivec2 const &Tile) const;
 	// the gather of the triangles of the scenery over a tile, which may go on over several frames (gather_slice()): the sections,
 	// and where in them it got to, by the indices (the streaming of the geometry may make the shapes of a section anew in between)
 	struct gather_cursor
@@ -332,10 +275,6 @@ class sky_occlusion
 	void gather_tunnels(scene::basic_region *Region, glm::ivec2 const &Tile, std::vector<glm::vec2> &Points) const;
 	// the points along the tracks and the roads over a tile and around it, which keep the snow down (raster_job::tracks)
 	void gather_tracks(scene::basic_region *Region, glm::ivec2 const &Tile, std::vector<glm::vec4> &Points, std::vector<track_ref> &Refs) const;
-	// the heights the snow is kept below by the tracks and the roads of a job, into m_cap
-	void stamp_tracks(raster_job const &Job);
-	// one point of them: Point as in raster_job::tracks, Ref the place on the track whose snow lies there, null for none
-	void stamp_track(int const Slot, glm::vec4 const &Point, track_ref const *Ref);
 	// what the scenery over a tile is made of, cheap to work out: a change of it means the tile is gathered again
 	std::uint64_t signature(scene::basic_region *Region, glm::ivec2 const &Tile);
 	// the signature with the shapes over the tile, and with what a cell holds, mixed in
@@ -346,24 +285,8 @@ class sky_occlusion
 	// the values of a tile nothing is known of yet, in the textures and in the copy of the cpu
 	void neutral(int const Slot);
 	void apply(tile_result &Result);
-
-	// the thread
-	void work();
-	// the parts of work(), called with the lock held, which they let go of while they work: the maps of the tiles which left emptied,
-	// the scenery of the next job laid out, the occlusion of the dirty tile nearest to the camera (nearest_dirty(), -1: none)
-	bool work_waits() const;
-	void empty_left_tiles();
-	void lay_out_job(std::unique_lock<std::mutex> &Lock);
-	void work_out_nearest(std::unique_lock<std::mutex> &Lock);
-	int nearest_dirty() const;
-	void rasterize(raster_job const &Job);
-	// the maps of the tile of a job emptied and the mask of the tunnels over it, then a triangle over the texels of the tile
-	void clear_raster(raster_job const &Job);
-	void rasterize_triangle(int const Slot, triangle const &Triangle);
-	float tunnel_weight(raster_job const &Job, glm::vec2 const &Middle) const;
-	void filter(int const Slot);
-	void occlude(int const Slot, tile_result &Result);
-	bool worker_slot_valid(glm::ivec2 const &Tile) const;
+	// the surface for the snow of a result, with the snow lying on the tracks; X, Z: the first texel of its tile
+	void apply_surface(tile_result &Result, int const X, int const Z);
 
 	layout m_layout;
 	int m_side{0}; // map_side()
@@ -414,33 +337,8 @@ class sky_occlusion
 	std::unordered_map<scene::basic_cell const *, cell_signature> m_cellsignatures;
 	scene::basic_region const *m_region{nullptr};
 
-	// shared with the thread, under m_mutex
-	mutable std::mutex m_mutex;
-	std::condition_variable m_wake;
-	bool m_quit{false};
-	std::deque<raster_job> m_jobs;
-	std::deque<tile_result> m_results;
-	std::vector<glm::ivec2> m_workertiles; // the world tile of each slot, as the thread knows it
-	std::vector<std::uint32_t> m_workergenerations;
-	std::vector<bool> m_workerraster; // the slot holds the rasterized scenery of its tile
-	std::vector<bool> m_workerdirty; // the occlusion of the slot is to be worked out again
-	glm::ivec2 m_workercamera{0};
-	glm::vec3 m_workerkeylight{0.f, 1.f, 0.f};
-	bool m_workersun{true};
-	std::jthread m_thread;
-	// the maps of the thread: the top and the ceiling as rasterized, and opened
-	std::vector<float> m_rawtop;
-	std::vector<float> m_rawceiling;
-	std::vector<float> m_top;
-	std::vector<float> m_ceiling;
-	// the height the snow is kept below by the tracks and the roads (NONE_CAP: nothing)
-	std::vector<float> m_cap;
-	// the track under a texel between the rails, the nearest point of it, and how far that point is (for the nearest)
-	std::vector<track_ref> m_workerrefs;
-	std::vector<float> m_workerrefdistance;
-	// how much of the occlusion a texel keeps, 0..1, by its distance from the tracks with the tunnel flag (1 everywhere without
-	// m_tunnels)
-	std::vector<float> m_mask;
+	// the thread which works the tiles out, given their scenery by the main one
+	sky_occlusion_worker m_worker;
 
 	// statistics
 	std::uint32_t m_gathered{0};
@@ -448,8 +346,6 @@ class sky_occlusion
 	std::uint32_t m_regathered{0};
 	std::uint32_t m_uploaded{0};
 	double m_gathertime{0.0};
-	double m_workertime{0.0}; // under m_mutex
-	std::uint32_t m_workertiles_done{0}; // under m_mutex
 	int m_pending{0};
 	std::uint64_t m_previewimage{0};
 	int m_previewmode{0};
