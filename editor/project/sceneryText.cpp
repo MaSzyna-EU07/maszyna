@@ -15,7 +15,9 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <cctype>
 #include <cstdlib>
+#include <format>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <set>
 #include <system_error>
@@ -90,7 +92,7 @@ std::size_t word_count(std::string_view const Keyword)
 std::string normalized(std::string_view const Name)
 {
 	auto result{lowered(Name)};
-	std::replace(result.begin(), result.end(), '\\', '/');
+	std::ranges::replace(result, '\\', '/');
 	while (result.starts_with("./"))
 		result.erase(0, 2);
 	return result;
@@ -115,6 +117,43 @@ void substitute(std::string &Text, std::vector<std::string> const &Parameters)
 	}
 }
 
+// the line ends in the bytes of the text from one to the other
+std::size_t line_ends(std::string_view const Text, std::size_t const From, std::size_t const To)
+{
+	return static_cast<std::size_t>(std::ranges::count(Text.substr(From, To - From), '\n'));
+}
+
+// a comment starts there, of either kind
+bool comment_at(std::string_view const Text, std::size_t const At)
+{
+	return Text[At] == '/' && At + 1 < Text.size() && (Text[At + 1] == '/' || Text[At + 1] == '*');
+}
+
+// past the blanks and the comments, to the next word or the end of the text, the lines counted on
+void skip_to_word(std::string_view const Text, std::size_t &At, std::size_t &Line)
+{
+	while (At < Text.size())
+	{
+		if (separator(Text[At]))
+		{
+			if (Text[At] == '\n')
+				++Line;
+			++At;
+		}
+		else if (false == comment_at(Text, At))
+			return;
+		else if (Text[At + 1] == '/')
+			At = std::min(Text.find('\n', At), Text.size());
+		else
+		{
+			auto const end{Text.find("*/", At + 2)};
+			auto const stop{end == std::string_view::npos ? Text.size() : end + 2};
+			Line += line_ends(Text, At, stop);
+			At = stop;
+		}
+	}
+}
+
 // the next word of the text from At on, its bytes, the line it starts on counted on; none at the end
 struct word_span
 {
@@ -127,52 +166,27 @@ std::optional<word_span> next_word(std::string_view const Text, std::size_t &At,
 	// the byte order mark of a file in utf-8
 	if (At == 0 && Text.starts_with("\xEF\xBB\xBF"))
 		At = 3;
-	auto const lines = [&](std::size_t const From, std::size_t const To) { Line += static_cast<std::size_t>(std::count(Text.begin() + static_cast<std::ptrdiff_t>(From), Text.begin() + static_cast<std::ptrdiff_t>(To), '\n')); };
-	while (At < Text.size())
+	skip_to_word(Text, At, Line);
+	if (At >= Text.size())
+		return std::nullopt;
+	word_span word;
+	word.line = Line;
+	word.begin = At;
+	while (At < Text.size() && false == separator(Text[At]) && false == comment_at(Text, At))
 	{
-		auto const c{Text[At]};
-		if (separator(c))
+		if (Text[At] != '"')
 		{
-			if (c == '\n')
-				++Line;
 			++At;
 			continue;
 		}
-		if (Text.compare(At, 2, "//") == 0)
-		{
-			auto const end{Text.find('\n', At)};
-			At = (end == std::string_view::npos ? Text.size() : end);
-			continue;
-		}
-		if (Text.compare(At, 2, "/*") == 0)
-		{
-			auto const end{Text.find("*/", At + 2)};
-			auto const stop{end == std::string_view::npos ? Text.size() : end + 2};
-			lines(At, stop);
-			At = stop;
-			continue;
-		}
-		word_span word;
-		word.line = Line;
-		word.begin = At;
-		auto const comment = [&]() { return Text[At] == '/' && At + 1 < Text.size() && (Text[At + 1] == '/' || Text[At + 1] == '*'); };
-		while (At < Text.size() && false == separator(Text[At]) && false == comment())
-		{
-			if (Text[At] == '"')
-			{
-				// the quotes glue the text between them into the word, blanks and line ends too
-				auto const close{Text.find('"', At + 1)};
-				auto const stop{close == std::string_view::npos ? Text.size() : close + 1};
-				lines(At, stop);
-				At = stop;
-				continue;
-			}
-			++At;
-		}
-		word.end = At;
-		return word;
+		// the quotes glue the text between them into the word, blanks and line ends too
+		auto const close{Text.find('"', At + 1)};
+		auto const stop{close == std::string_view::npos ? Text.size() : close + 1};
+		Line += line_ends(Text, At, stop);
+		At = stop;
 	}
-	return std::nullopt;
+	word.end = At;
+	return word;
 }
 
 // the word is the keyword, its letters A to Z of either size
@@ -202,11 +216,11 @@ class reader
   public:
 	reader(source_folder Folder, read_options const &Options, scenery &Output) : m_folder{std::move(Folder)}, m_options{Options}, m_output{Output} {}
 
-	void open(std::string const &Name, std::size_t const Parent, std::size_t const Line, std::vector<std::string> Parameters)
+	void open(std::string_view const Name, std::size_t const Parent, std::size_t const Line, std::vector<std::string> Parameters)
 	{
 		included_file file;
 		file.name = Name;
-		std::replace(file.name.begin(), file.name.end(), '\\', '/');
+		std::ranges::replace(file.name, '\\', '/');
 		file.parent = Parent;
 		file.line = Line;
 		file.context = context();
@@ -224,14 +238,14 @@ class reader
 		    reading != m_frames.end())
 		{
 			file.missing = true;
-			m_output.problems.push_back(file.name + " includes itself, included from " + m_output.files[Parent].name + " line " + std::to_string(Line));
+			m_output.problems.push_back(std::format("{} includes itself, included from {} line {}", file.name, m_output.files[Parent].name, Line));
 			m_output.files.push_back(std::move(file));
 			return;
 		}
 		if (m_frames.size() >= kDepth)
 		{
 			file.missing = true;
-			m_output.problems.push_back("includes nested deeper than " + std::to_string(kDepth) + " at " + file.name + ", included from " + m_output.files[Parent].name + " line " + std::to_string(Line));
+			m_output.problems.push_back(std::format("includes nested deeper than {} at {}, included from {} line {}", kDepth, file.name, m_output.files[Parent].name, Line));
 			m_output.files.push_back(std::move(file));
 			return;
 		}
@@ -241,7 +255,10 @@ class reader
 			file.missing = true;
 			// told the first time, a template missing is included many times
 			if (m_missing.insert(lowered(file.name)).second)
-				m_output.problems.push_back(Parent == static_cast<std::size_t>(-1) ? "can't read " + file.name : "can't read " + file.name + ", included from " + m_output.files[Parent].name + " line " + std::to_string(Line));
+			{
+				auto const included{Parent == static_cast<std::size_t>(-1) ? std::string{} : std::format(", included from {} line {}", m_output.files[Parent].name, Line)};
+				m_output.problems.push_back(std::format("can't read {}{}", file.name, included));
+			}
 			m_output.files.push_back(std::move(file));
 			return;
 		}
@@ -340,7 +357,7 @@ class reader
 	read_options const &m_options;
 	scenery &m_output;
 	std::vector<frame> m_frames;
-	std::set<std::string> m_missing;
+	std::set<std::string, std::less<>> m_missing;
 	std::vector<glm::dvec3> m_offsets;
 	std::vector<glm::vec3> m_scales;
 	glm::vec3 m_rotation{0.f};
@@ -371,10 +388,14 @@ std::vector<std::string> includes_in(std::string_view const Text)
 	// word of the many of the terrain made
 	std::vector<std::string> result;
 	std::string_view constexpr keyword{"include"};
-	for (std::size_t at = 0; at + keyword.size() < Text.size(); ++at)
+	std::size_t at{0};
+	while (at + keyword.size() < Text.size())
 	{
-		if ((Text[at] | 0x20) != 'i' || (at > 0 && false == separator(Text[at - 1])) || false == separator(Text[at + keyword.size()]) || false == is(Text.substr(at, keyword.size()), keyword))
+		if ((Text[at] != 'i' && Text[at] != 'I') || (at > 0 && false == separator(Text[at - 1])) || false == separator(Text[at + keyword.size()]) || false == is(Text.substr(at, keyword.size()), keyword))
+		{
+			++at;
 			continue;
+		}
 		auto begin{at + keyword.size()};
 		while (begin < Text.size() && separator(Text[begin]))
 			++begin;
@@ -383,7 +404,7 @@ std::vector<std::string> includes_in(std::string_view const Text)
 			++end;
 		if (end > begin)
 			result.emplace_back(Text.substr(begin, end - begin));
-		at = end;
+		at = end + 1;
 	}
 	return result;
 }
@@ -429,20 +450,22 @@ std::optional<std::string> node_text(std::string_view const Text, std::string_vi
 {
 	auto const tokens{split(Text)};
 	auto const name{lowered(Name)};
-	for (std::size_t i = 0; i + 4 < tokens.size(); ++i)
+	std::size_t i{0};
+	while (i + 4 < tokens.size())
 	{
-		if (lowered(tokens[i].text) != "node")
-			continue;
-		auto const end{node_end(lowered(tokens[i + 4].text))};
+		auto const end{lowered(tokens[i].text) == "node" ? node_end(lowered(tokens[i + 4].text)) : std::string_view{}};
 		if (end.empty())
+		{
+			++i;
 			continue;
+		}
 		auto last{i + 5};
 		while (last < tokens.size() && lowered(tokens[last].text) != end)
 			++last;
 		if (lowered(tokens[i + 3].text) == name)
 			return joined(tokens, i, last + 1);
 		// the words of the node aren't nodes
-		i = last;
+		i = last + 1;
 	}
 	return std::nullopt;
 }
@@ -511,6 +534,56 @@ bool scenery::uses_map() const
 	return std::ranges::any_of(files, [](included_file const &File) { return File.map && false == File.missing; });
 }
 
+namespace
+{
+
+// the next words taken into the statement, as many as there are up to the count
+void take_words(reader &Input, statement &Statement, std::size_t const Count)
+{
+	for (std::size_t i = 0; i < Count; ++i)
+		if (auto word{Input.next()})
+			Statement.words.push_back(std::move(*word));
+}
+
+// the words up to the one ending the statement taken into it, or only gone through where it isn't kept: the ones of the terrain may be
+// many. False where the files end first
+bool take_to_end(reader &Input, statement &Statement, std::string_view const End, bool const Kept)
+{
+	while (auto word{Input.next()})
+	{
+		auto const done{is(word->text, End)};
+		if (Kept)
+			Statement.words.push_back(std::move(*word));
+		if (done)
+			return true;
+	}
+	return false;
+}
+
+// the first three words as numbers, 0 for those which aren't there
+glm::dvec3 vector_of(statement const &Statement)
+{
+	auto const number = [&Statement](std::size_t const Index) { return Index < Statement.words.size() ? real(Statement.words[Index]) : 0.0; };
+	return {number(0), number(1), number(2)};
+}
+
+// the placement the statement sets, for the includes after it
+void place(reader &Input, statement const &Statement)
+{
+	if (Statement.keyword == "origin")
+		Input.origin(vector_of(Statement));
+	else if (Statement.keyword == "endorigin")
+		Input.end_origin();
+	else if (Statement.keyword == "scale")
+		Input.scale(glm::vec3{vector_of(Statement)});
+	else if (Statement.keyword == "endscale")
+		Input.end_scale();
+	else if (Statement.keyword == "rotate")
+		Input.rotate(glm::vec3{vector_of(Statement)});
+}
+
+} // namespace
+
 scenery read(source_folder const &Folder, std::string const &Root, read_options const &Options)
 {
 	scenery result;
@@ -524,55 +597,15 @@ scenery read(source_folder const &Folder, std::string const &Root, read_options 
 		current.line = first->line;
 		current.map = input.in_map(first->file);
 		current.context = input.context();
-		std::string type;
-		std::string_view end;
-		std::size_t count{word_count(current.keyword)};
-		if (current.keyword == "node")
-		{
-			// the range, the name and the type, then the words up to the end of the type
-			for (std::size_t i = 0; i < 4; ++i)
-				if (auto word{input.next()})
-					current.words.push_back(std::move(*word));
-			type = current.word(3);
-			end = node_end(type);
-			count = 0;
-		}
-		else
-			end = statement_end(current.keyword);
-		for (std::size_t i = 0; i < count; ++i)
-			if (auto word{input.next()})
-				current.words.push_back(std::move(*word));
-		// the words of a statement which isn't kept are only gone through, the ones of the terrain may be many
+		// of a node the range, the name and the type, then the words up to the end of the type
+		auto const node{current.keyword == "node"};
+		take_words(input, current, node ? 4 : word_count(current.keyword));
+		auto const type{node ? current.word(3) : std::string{}};
+		auto const end{node ? node_end(type) : statement_end(current.keyword)};
 		auto const kept{false == static_cast<bool>(Options.keep) || Options.keep(current.keyword, type)};
-		if (false == end.empty())
-		{
-			bool ended{false};
-			while (auto word{input.next()})
-			{
-				auto const done{is(word->text, end)};
-				if (kept)
-					current.words.push_back(std::move(*word));
-				if (done)
-				{
-					ended = true;
-					break;
-				}
-			}
-			if (false == ended)
-				result.problems.push_back(result.files[current.file].name + " line " + std::to_string(current.line) + ": " + current.keyword + " " + type + " without " + std::string{end});
-		}
-		// the placement, for the includes after it
-		auto const vector = [&]() { return glm::dvec3{current.words.size() > 0 ? real(current.words[0]) : 0.0, current.words.size() > 1 ? real(current.words[1]) : 0.0, current.words.size() > 2 ? real(current.words[2]) : 0.0}; };
-		if (current.keyword == "origin")
-			input.origin(vector());
-		else if (current.keyword == "endorigin")
-			input.end_origin();
-		else if (current.keyword == "scale")
-			input.scale(glm::vec3{vector()});
-		else if (current.keyword == "endscale")
-			input.end_scale();
-		else if (current.keyword == "rotate")
-			input.rotate(glm::vec3{vector()});
+		if (false == end.empty() && false == take_to_end(input, current, end, kept))
+			result.problems.push_back(std::format("{} line {}: {} {} without {}", result.files[current.file].name, current.line, current.keyword, type, end));
+		place(input, current);
 		if (kept)
 			result.statements.push_back(std::move(current));
 	}
