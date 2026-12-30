@@ -863,5 +863,61 @@ std::pair<double, double> panel_off_plane( TTrack const &Track ) {
     return result;
 }
 
+namespace {
+
+// how far the point is in plan from the nearest of the tracks, which one it is in Nearest; only where it's closer than the distance
+void nearest_panel( glm::dvec3 const &Point, std::vector<sampled_path> const &Panels, double &Distance, TTrack const *&Nearest ) {
+
+    for( auto const &panel : Panels ) {
+        if( false == near_bounds( panel, Point, Distance ) ) {
+            continue;
+        }
+        glm::dvec2 position { 0.0 };
+        glm::dvec2 direction { 0.0 };
+        nearest_on( panel, plan( Point ), position, direction );
+        if( auto const distance { glm::length( position - plan( Point ) ) }; distance < Distance ) {
+            Distance = distance;
+            Nearest = panel.track;
+        }
+    }
+}
+
+} // namespace
+
+TTrack const *panel_by( TTrack const &Track ) {
+
+    if( Track.eType != tt_Normal ) {
+        return nullptr;
+    }
+    auto tracks { near_tracks( Track ) };
+    std::erase_if( tracks, [ &Track ]( TTrack const *Other ) { return Other == &Track || false == bedded( *Other ); } );
+    // most tracks have no such switch about them, told before any path is sampled
+    if( std::ranges::all_of( tracks, []( TTrack const *Other ) { return Other->m_timber_model_name.empty(); } ) ) {
+        return nullptr;
+    }
+    std::vector<sampled_path> others;
+    std::vector<sampled_path> panels;
+    for( auto const *other : tracks ) {
+        for( int path = 0; path < path_count( *other ); ++path ) {
+            others.emplace_back( sample( *other, path ) );
+            if( false == other->m_timber_model_name.empty() ) {
+                panels.push_back( others.back() );
+            }
+        }
+    }
+    std::erase_if( panels, []( sampled_path const &Path ) { return Path.points.size() < 2; } );
+    auto const own { sample( Track, 0 ) };
+    TTrack const *result { nullptr };
+    auto distance { panel_run };
+    for( std::size_t index = 0; index < own.points.size(); ++index ) {
+        auto const &point { own.points[ index ] };
+        if( auto const direction { heading( own, own.distances[ index ] ) }; std::ranges::any_of( others, [ &own, &point, &direction ]( sampled_path const &Other ) {
+                return shares_with( own, point, direction, Other ); } ) ) {
+            nearest_panel( point, panels, distance, result );
+        }
+    }
+    return result;
+}
+
 
 } // namespace track_sleepers

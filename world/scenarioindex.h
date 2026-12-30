@@ -151,5 +151,9 @@ std::string Decode(std::string_view bytes, Index &result, std::uint32_t *layoutR
 // reason otherwise
 std::string Write(std::filesystem::path const &path, Index const &index);
 std::string Read(std::filesystem::path const &path, Index &result);
+// a scenario stored only made anew of its text (the wizard of a new scenery, eu07-package store): its stored scenario
+// (world_source::StoreScenario()), of no packages, with the model of its tracks (empty for none), and its index. the scenario is relative
+// to the folder of the sceneries. returns the empty string on success, the reason otherwise
+std::string StoreNew(std::string const &sceneryFolder, std::string const &scenario, std::string_view text, std::string_view model);
 
 } // namespace scenario_index

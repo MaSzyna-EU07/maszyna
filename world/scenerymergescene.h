@@ -177,6 +177,8 @@ public:
 	std::shared_ptr<Templates> templates;
 	Categories categories;
 	std::size_t opaque{0};
+	// a package of it or its scenario holds a model of the tracks (world_source::package::model), which the new scenery doesn't get
+	bool trackModel{false};
 
 	std::string Read(std::string const &folder, std::string const &scenarioName, Progress *progress);
 	// the statements of the pieces as items of the layer, read from the location on

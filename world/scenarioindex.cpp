@@ -631,6 +631,26 @@ std::string Write(std::filesystem::path const &path, Index const &index) {
 	return {};
 }
 
+std::string StoreNew(std::string const &sceneryFolder, std::string const &scenario, std::string_view const text, std::string_view const model) {
+	auto const stored{world_source::StoredFileName(sceneryFolder, sceneryFolder + scenario)};
+	if (stored.empty())
+		return std::format(R"(the scenario "{}" is outside of the folder of the sceneries)", scenario);
+	Index index;
+	auto const reader{[&scenario, text](std::string const &name, std::string &bytes) {
+		if (name != scenario)
+			return false;
+		bytes = text;
+		return true;
+	}};
+	if (auto const failure{Make(scenario, reader, {}, nullptr, index)}; false == failure.empty())
+		return failure;
+	index.stored.emplace();
+	world_source::write_counts counts;
+	if (auto const failure{world_source::StoreScenario(stored, scenario, text, {}, counts, world_source::StoredRecords::newest, model)}; false == failure.empty())
+		return failure;
+	return Write(FileName(sceneryFolder, scenario), index);
+}
+
 std::string Read(std::filesystem::path const &path, Index &result) {
 	std::ifstream file{path, std::ios_base::binary};
 	if (false == file.is_open())

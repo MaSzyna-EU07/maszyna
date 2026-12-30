@@ -1733,6 +1733,11 @@ existing data.
   leaves it out of new switches, which the releases before this one draw without a frog.
   Notices: everyone, all switches and crossings of tracks look different; where a scenery has a model of its own of a frog,
   the two overlap. Needs: nothing.
+- **Shared timbers go on past the end of a switch** (#678). A plain track with sleeper models of its own, up to 20 m past a switch or a
+  crossing with a model of timbers (`timbermodel`), takes these timbers where its sleepers would meet the ones of the track beside
+  it; before, only a track with the model of timbers set on it did, and the sleepers of the others ran into each other. The ballast
+  under such timbers lies at least 6 cm under the foot of the rail, also in the switch itself; before, on a track with sleeper models
+  of its own it covered them unless its shift was set by hand. Notices: sceneries with `timbermodel` on their switches. Needs: nothing.
 - **The grass is brown and muddy green in winter, with some lush blades in it** (#1563). From the late autumn till the early
   spring (it comes in over October and November and goes in the last third of March) four blades in five are brown or, where they dried out
   less, a muddy green, and every fifth is a lush green; before, all of them turned the dry colour of their kind. Dry
@@ -1847,6 +1852,23 @@ existing data.
   once more there. The photos are only read, and nothing goes into the scenery files. Needs: a scenery with its origin in PUWG 1992, photos in JPEG with the place
   (GPS) in them: those without it are left out, and the window names them. A direction told
   from the magnetic north is turned by an approximate declination for Poland, good to about a degree.
+- **The rework of the track editor** (#678). New in the scenery editor: tracks laid through points in bends or in a curve, a station
+  traced from the photo, a report of the norms, the assumptions of a project (norms, speed, rail), and, with "Editing on the model"
+  turned on in the settings (off by default), lines edited as a whole. The model of the lines is kept in the binary file of the
+  world source its tracks are in; a scenery of text has none. A file with a model, the panels of level crossings (`@cbp/`) and an own
+  switch template with `frog movable` can't be read by the builds before this; they are written only where these are used.
+- **A road the editor lays over a level crossing is cut along the rails** (#678). Such a piece has the new word `crossing` in its
+  `node ... road`: only a piece with it has its surface cut at the rails and under the crossing panels, and its lanes led over the
+  heads of the rails. The roads of the sceneries made before have no such word and stay as they were, looks and lanes. The builds
+  before this log an unknown property of the road and draw it whole. Notices: nobody until a crossing is laid. Needs: nothing.
+- **New optional words in the comments the editor keeps its data in** (#678): `aligned` at the end of `//$o` (the photo was set
+  onto the scenery by hand) and the line `//$j setup ...` (the norms, speed and rail of the project) in a scenery of the wizard.
+  Older builds pass over them.
+- **The editor shows the frogs made from the rails always** (#678), also with `frogs no` in the `eu07.ini` of the user, and the
+  movable nose of a switch can be set. The game goes by `frogs`. Notices: those who edit with `frogs no`: switches and tracks
+  crossing on the level are drawn with their rails cut. Needs: nothing.
+- **A new scenery of the wizard is in the binary format** (#678): `scenery/source/files/<name>.scn.eu07` with its index, no `.scn`.
+  Notices: whoever looked for the text file, which File / "Export to .scn" gives. Needs: nothing; older builds don't open it.
 - **The editor: the orthophoto is on ~ again, the power lines are on F8, F10 and F11 are free, and the window has its own
   buttons.** ~ turns the orthophoto on and off (Ctrl+Shift+~, downloading first, is unchanged), the field of work of the power
   lines is F8 where it was Ctrl+Shift+F7, and the keys of "Quit" (F10) and "Leave the editor" (F11) are gone: the two

@@ -1089,7 +1089,7 @@ void editor_mode::render_sweep_ui()
 	if (tool.model_length > 0.0)
 		ImGui::TextDisabled(STR_C("The model is %.2f m long along the track"), tool.model_length);
 	else if (tool.model[0] != '\0')
-		ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), "%s", STR_C("The model has no triangles to lay, or it can't be loaded"));
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.5f, 0.3f, 1.0f)), "%s", STR_C("The model has no triangles to lay, or it can't be loaded"));
 
 	auto &settings{tool.settings};
 	int mode{settings.bend ? 0 : 1};
@@ -2526,7 +2526,7 @@ void editor_mode::render_bend_source(bend_source const &Source)
 	auto &tool{m_bend};
 	if (tool.tracks.empty())
 	{
-		ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.3f, 1.0f), STR_C("No track within %.0f m of the model"), kBendReach);
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.6f, 0.3f, 1.0f)), STR_C("No track within %.0f m of the model"), kBendReach);
 		return;
 	}
 	tool.track = std::clamp(tool.track, 0, static_cast<int>(tool.tracks.size()) - 1);

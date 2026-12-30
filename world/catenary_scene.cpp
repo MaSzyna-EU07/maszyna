@@ -34,6 +34,7 @@ http://mozilla.org/MPL/2.0/.
 #include <span>
 #include "simulation/simulation.h"
 #include "utilities/Globals.h"
+#include "scene/layerstore.h"
 #include "scene/scenelayers.h"
 
 #include <algorithm>
@@ -14194,6 +14195,11 @@ catenary_file_text( scene_file const &File, std::size_t &Count ) {
 // only where the editor reads the stored files (world.source and world.binary.standalone, or world.source.read)
 std::string
 stored_only_file( std::string const &Path ) {
+    // a scenery in the binary format: the file goes there, a new one too
+    if( auto const *store { scene::Layers.Store() }; store != nullptr && Path.starts_with( Global.asCurrentSceneryPath ) ) {
+        auto const beside { store->Beside( Path.substr( Global.asCurrentSceneryPath.size() ) ) };
+        return beside.empty() ? std::string {} : FileOnDiskToWriteQuiet( Global.asCurrentSceneryPath + beside );
+    }
     if( false == ( Global.world_source && Global.world_binary_standalone ) && false == Global.world_source_read ) { return {}; }
     auto stored { world_source::StoredFileName( Global.asCurrentSceneryPath, Path ) };
     if( stored.empty() ) { return {}; }
@@ -14229,7 +14235,11 @@ put_in_place( pending_file const &Item, RenameWait &Wait ) {
     }
     // in the newest version of a stored file, whatever it was
     auto const was { world_source_binary::FileHeaderVersion( std::filesystem::path { Item.stored }, world_source_binary::file_type ) };
-    if( world_source::write_counts counts; false == world_source::StoreFile( Item.stored, Item.file->name, Item.text, counts, world_source::StoredRecords::newest ).empty() ) {
+    if( auto *store { scene::Layers.Store() }; store != nullptr && false == store->Beside( Item.file->name ).empty() ) {
+        // the store notes the file, for the index of the scenario
+        if( false == store->WriteBeside( Item.file->name, Item.text ).empty() ) { return false; }
+    }
+    else if( world_source::write_counts counts; false == world_source::StoreFile( Item.stored, Item.file->name, Item.text, counts, world_source::StoredRecords::newest ).empty() ) {
         return false;
     }
     world_source::LogNewerVersion( "stored file", Item.file->name, was, world_source_binary::file_type );

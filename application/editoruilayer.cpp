@@ -659,6 +659,28 @@ bool editor_ui::drawer_takes_escape()
 
 void editor_ui::render_islands_status() const
 {
+	auto const s{island_scale()};
+	ImVec2 const padding{10.0f * s, 4.0f * s};
+	// above the strip of the hints of the tool, where it was drawn in this frame or the last one
+	auto const bottom{ImGui::GetFrameCount() - m_bottomframe <= 1 ? std::min(m_viewmax.y, m_bottomtaken - padding.y) : m_viewmax.y};
+	auto const top{render_islands_caption(padding, bottom)};
+	// what the mode has to tell for as long as it lasts, with its button, as a small window over the caption
+	if (false == static_cast<bool>(m_statusextra) || false == m_statusextrashown())
+		return;
+	ImGui::SetNextWindowViewport(ImGui::GetMainViewport()->ID);
+	ImGui::SetNextWindowPos(ImVec2(m_viewmin.x, top - padding.y), ImGuiCond_Always, ImVec2(0.0f, 1.0f));
+	ImGui::SetNextWindowBgAlpha(0.85f);
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, padding);
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, ImVec2(1.0f, 1.0f));
+	auto const flags{ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav};
+	if (ImGui::Begin("##islandsstatus", nullptr, flags))
+		m_statusextra();
+	ImGui::End();
+	ImGui::PopStyleVar(2);
+}
+
+float editor_ui::render_islands_caption(ImVec2 const &padding, float const bottom) const
+{
 	// the outcome of the last operation and the selected node, as a caption at the bottom left of the 3d view
 	std::string text{m_layerspanel.status};
 	if (m_node != nullptr)
@@ -669,17 +691,18 @@ void editor_ui::render_islands_status() const
 		text += std::string{STR_C("Selected:")} + " " + name;
 	}
 	if (text.empty())
-		return;
-	auto const s{island_scale()};
+		return bottom;
 	auto *list{ImGui::GetBackgroundDrawList(ImGui::GetMainViewport())};
 	auto const size{ImGui::CalcTextSize(text.c_str())};
-	ImVec2 const padding{10.0f * s, 4.0f * s};
-	// above the strip of the hints of the tool, where it was drawn in this frame or the last one
-	auto const bottom{ImGui::GetFrameCount() - m_bottomframe <= 1 ? std::min(m_viewmax.y, m_bottomtaken - padding.y) : m_viewmax.y};
 	ImVec2 const position{m_viewmin.x, bottom - size.y - 2.0f * padding.y};
 	list->AddRectFilled(position, ImVec2(position.x + size.x + 2.0f * padding.x, position.y + size.y + 2.0f * padding.y), ImGui::GetColorU32(ImGuiCol_WindowBg, 0.85f), 999.0f);
-	auto const colour{m_layerspanel.status_error && false == m_layerspanel.status.empty() ? IM_COL32(220, 60, 50, 255) : ImGui::GetColorU32(ImGuiCol_Text)};
+	auto colour{ImGui::GetColorU32(ImGuiCol_Text)};
+	if (m_layerspanel.status_error && false == m_layerspanel.status.empty())
+		colour = IM_COL32(220, 60, 50, 255);
+	else if (m_layerspanel.status_warning && false == m_layerspanel.status.empty())
+		colour = IM_COL32(205, 125, 20, 255);
 	list->AddText(ImVec2(position.x + padding.x, position.y + padding.y), colour, text.c_str());
+	return position.y;
 }
 
 // unpinned docks. imgui has no auto-hide of its own: the windows of an unpinned dock are undocked, kept hidden while they aren't shown,
@@ -1289,9 +1312,16 @@ void editor_ui::renderStatusbar() const
 		if (false == m_layerspanel.status.empty())
 		{
 			if (m_layerspanel.status_error)
-				ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.4f, 1.0f), "%s", m_layerspanel.status.c_str());
+				ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.45f, 0.4f, 1.0f)), "%s", m_layerspanel.status.c_str());
+			else if (m_layerspanel.status_warning)
+				ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.68f, 0.25f, 1.0f)), "%s", m_layerspanel.status.c_str());
 			else
 				ImGui::TextUnformatted(m_layerspanel.status.c_str());
+		}
+		if (m_statusextra && m_statusextrashown())
+		{
+			ImGui::SameLine(0.0f, ImGui::GetFontSize());
+			m_statusextra();
 		}
 		if (m_node != nullptr)
 		{
@@ -1484,7 +1514,7 @@ void editor_ui::render_tool_options()
 			ImGui::SeparatorText(name);
 		renderActiveTools(current, active);
 		// the models have a gizmo of their own, over the part picked
-		if (active != workspace::models)
+		if (active != workspace::models && (current != nodebank_panel::TRACK || active != workspace::none || m_gizmooffered))
 			renderGizmoOptions();
 		// the island is as high as its content, in the next frame
 		if (island)
@@ -1563,9 +1593,11 @@ void editor_ui::render_inspector()
 		{
 			island_shadow();
 			std::string name;
-			if (m_node != nullptr)
+			if (false == m_selectiontitle.empty())
+				name = m_selectiontitle;
+			else if (m_node != nullptr)
 				name = m_node->name().empty() ? std::string{STR_C("(no name)")} : m_node->name();
-			island_heading(STR_C("Selection"), name.c_str(), &m_inspectoropen);
+			island_heading(STR_C("Inspector"), name.c_str(), &m_inspectoropen);
 		}
 		renderSelection();
 	}
@@ -2015,6 +2047,7 @@ void editor_ui::set_status(std::string_view const Status, bool const Error)
 {
 	m_layerspanel.status = Status;
 	m_layerspanel.status_error = Error;
+	m_layerspanel.status_warning = false;
 	if (ImGui::GetCurrentContext() != nullptr)
 		m_statustime = ImGui::GetTime();
 	if (Error && false == Status.empty())
@@ -2023,6 +2056,12 @@ void editor_ui::set_status(std::string_view const Status, bool const Error)
 		m_refusaltime = ImGui::GetTime();
 		m_refusalnotice = false;
 	}
+}
+
+void editor_ui::set_warning(std::string_view const Status)
+{
+	set_status(Status, false);
+	m_layerspanel.status_warning = true;
 }
 
 void editor_ui::set_notice(std::string const &Notice)
@@ -2041,6 +2080,22 @@ void editor_ui::set_notice(std::string const &Notice)
 	m_refusal = Notice;
 	m_refusaltime = ImGui::GetTime();
 	m_refusalnotice = true;
+}
+
+void editor_ui::set_refusal(std::string_view const Refusal)
+{
+	if (Refusal.empty() || ImGui::GetCurrentContext() == nullptr)
+		return;
+	m_refusal = Refusal;
+	m_refusaltime = ImGui::GetTime();
+	m_refusalnotice = false;
+}
+
+std::string editor_ui::refusal_shown() const
+{
+	if (ImGui::GetCurrentContext() == nullptr || ImGui::GetTime() - m_refusaltime > (m_refusalnotice ? 7.0 : 4.0))
+		return {};
+	return m_refusal;
 }
 
 void editor_ui::render_refusal() const
@@ -2104,6 +2159,14 @@ std::string const *editor_ui::get_active_node_template(bool bypassRandom)
 			return pick;
 	}
 	return m_nodebankpanel.get_active_template();
+}
+
+bool editor_ui::bank_picked()
+{
+	auto const picked{m_nodebankpanel.take_picked()};
+	if (picked && (m_nodebankpanel.mode == nodebank_panel::MODIFY || m_nodebankpanel.mode == nodebank_panel::ADD))
+		m_insertrandom = false;
+	return picked;
 }
 
 nodebank_panel::edit_mode editor_ui::mode() const

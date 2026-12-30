@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editormodetrackground.h"
 #include "application/editormodeshared.h"
 #include "application/editoruilayer.h"
+#include "application/editorcommandmenu.h"
 #include "application/editorprojection.h"
 #include "editor/editorBridgePlan.hpp"
 #include "editor/editorFormat.hpp"
@@ -24,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorSettings.hpp"
 #include "editor/editorForeign.hpp"
 #include "editor/editorOrthophoto.hpp"
+#include "editor/editorPhotoRules.hpp"
 #include "utilities/globalsession.h"
 #include "simulation/simulation.h"
 #include "scene/scene.h"
@@ -69,84 +71,17 @@ std::pair<int, int> anchor_cell_of(double const X, double const Z)
 // nor is dug or heaped to it, it stays as the model has it there (Jan 2026-10-31)
 double constexpr off_model{10.0};
 
-// a choice of the new scenery as a card: a sketch of the ground a track lies on, the name and what it means; true when clicked.
-// the real terrain: hills under an aerial photo, the track along them; none: the flat plane at 0 drawn as a grid
-bool ground_card(char const *Id, char const *Title, char const *Text, bool const Hills, bool const Enabled, float const Width)
+// why the model wasn't fetched: a failure of the connection or of the service told in plain words, as the photo tells its own, as
+// a sentence of its own (the code of WinHTTP is in the log); the messages of the model itself as they are
+std::string nmt_error_text(std::string const &Error)
 {
-	auto const font{ImGui::GetFontSize()};
-	auto const pad{std::round(font * 0.6f)};
-	auto const sketch{std::round(font * 4.0f)};
-	auto const wrap{Width - 2.0f * pad};
-	auto const title{ImGui::CalcTextSize(Title, nullptr, false, wrap)};
-	auto const text{ImGui::CalcTextSize(Text, nullptr, false, wrap)};
-	auto const height{pad + sketch + pad * 0.6f + title.y + pad * 0.3f + text.y + pad};
-	auto const top{ImGui::GetCursorScreenPos()};
-	ImGui::BeginDisabled(false == Enabled);
-	auto const clicked{ImGui::InvisibleButton(Id, ImVec2(Width, height))};
-	ImGui::EndDisabled();
-	auto const hovered{Enabled && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)};
-	auto *list{ImGui::GetWindowDrawList()};
-	ImVec2 const bottom{top.x + Width, top.y + height};
-	auto const rounding{std::round(font * 0.4f)};
-	auto const accent{family_colour(0)};
-	list->AddRectFilled(top, bottom, ImGui::GetColorU32(hovered ? ImGuiCol_FrameBgHovered : ImGuiCol_FrameBg), rounding);
-	list->AddRect(top, bottom, hovered ? accent : ImGui::GetColorU32(ImGuiCol_Border), rounding, 0, hovered ? 2.0f : 1.0f);
-	auto const alpha{Enabled ? 1.0f : 0.35f};
-	auto const tint = [&](ImU32 const Colour) { return (Colour & ~IM_COL32_A_MASK) | (static_cast<ImU32>(((Colour >> IM_COL32_A_SHIFT) & 0xFF) * alpha) << IM_COL32_A_SHIFT); };
-	ImVec2 const low{top.x + pad, top.y + pad};
-	ImVec2 const high{top.x + Width - pad, top.y + pad + sketch};
-	list->AddRectFilled(low, high, tint(IM_COL32(20, 26, 34, 255)), rounding * 0.6f);
-	list->PushClipRect(low, high, true);
-	int constexpr steps{48};
-	auto const x_of = [&](float const Share) { return low.x + (high.x - low.x) * Share; };
-	if (Hills)
-	{
-		auto const ground = [](float const Share) { return 0.45f + 0.18f * std::sin(Share * 7.0f + 0.4f) + 0.08f * std::sin(Share * 17.0f); };
-		std::vector<ImVec2> line;
-		for (int i = 0; i <= steps; ++i)
-		{
-			auto const share{static_cast<float>(i) / steps};
-			line.emplace_back(x_of(share), low.y + (high.y - low.y) * ground(share));
-		}
-		// the strips under the line drawn without the soft edges, else seams show between them
-		auto const flags{list->Flags};
-		list->Flags &= ~ImDrawListFlags_AntiAliasedFill;
-		for (int i = 0; i < steps; ++i)
-			list->AddQuadFilled(line[i], line[i + 1], ImVec2(line[i + 1].x, high.y), ImVec2(line[i].x, high.y), tint(IM_COL32(70, 110, 55, 200)));
-		list->Flags = flags;
-		list->AddPolyline(line.data(), static_cast<int>(line.size()), tint(IM_COL32(150, 200, 110, 255)), 0, 1.5f);
-		// the track goes along the ground, a little above it on embankments, below it in cuttings
-		std::vector<ImVec2> track;
-		for (int i = 0; i <= steps; ++i)
-		{
-			auto const share{static_cast<float>(i) / steps};
-			auto const smooth{0.45f + 0.09f * std::sin(share * 7.0f + 0.4f)};
-			track.emplace_back(x_of(share), low.y + (high.y - low.y) * smooth - 2.0f);
-		}
-		list->AddPolyline(track.data(), static_cast<int>(track.size()), tint(IM_COL32(235, 235, 235, 255)), 0, 2.5f);
-	}
-	else
-	{
-		auto const horizon{low.y + (high.y - low.y) * 0.35f};
-		auto const grid{tint(IM_COL32(120, 130, 150, 120))};
-		for (int i = 0; i <= 4; ++i)
-		{
-			auto const t{static_cast<float>(i) / 4.0f};
-			auto const y{horizon + (high.y - horizon) * t * t};
-			list->AddLine(ImVec2(low.x, y), ImVec2(high.x, y), grid);
-		}
-		auto const middle{(low.x + high.x) * 0.5f};
-		for (int i = -6; i <= 6; ++i)
-			list->AddLine(ImVec2(middle + static_cast<float>(i) * (high.x - low.x) * 0.06f, horizon), ImVec2(middle + static_cast<float>(i) * (high.x - low.x) * 0.22f, high.y), grid);
-		auto const level{horizon + (high.y - horizon) * 0.45f};
-		list->AddLine(ImVec2(low.x, level), ImVec2(high.x, level), tint(IM_COL32(235, 235, 235, 255)), 2.5f);
-	}
-	list->PopClipRect();
-	auto y{high.y + pad * 0.6f};
-	list->AddText(nullptr, 0.0f, ImVec2(low.x, y), tint(ImGui::GetColorU32(ImGuiCol_Text)), Title, nullptr, wrap);
-	y += title.y + pad * 0.3f;
-	list->AddText(nullptr, 0.0f, ImVec2(low.x, y), tint(ImGui::GetColorU32(ImGuiCol_TextDisabled)), Text, nullptr, wrap);
-	return clicked && Enabled;
+	auto const reason{photo_rules::connection_reason(Error)};
+	if (reason.empty())
+		return STR(Error);
+	std::string text{STR(reason)};
+	if (false == text.empty() && text.front() >= 'a' && text.front() <= 'z')
+		text.front() = static_cast<char>(text.front() - 'a' + 'A');
+	return text;
 }
 
 // the name the formation of a track is known by in the terrain, of a track with no name where it lies
@@ -898,6 +833,8 @@ bool TerrainModelTool::groundAhead(double const X, double const Z, double &Heigh
 
 bool TerrainModelTool::Ground(double const X, double const Z, double &Height) const
 {
+	if (state.held)
+		return false;
 	if (groundAhead(X, Z, Height))
 		return true;
 	if (false == nmt.placed() || false == nmt.height(X, Z, Height))
@@ -1183,7 +1120,7 @@ char const *TerrainModelTool::areaReason() const
 {
 	auto const &area{areaTerrain};
 	auto const &config{photos.settings()};
-	if (false == area.run_only.value_or(EditorSettings.terrain_model().area))
+	if (false == area.run_only.value_or(IsAreaOn()))
 		return "turned off";
 	if (false == EditorSettings.downloads().terrain)
 		return "the terrain model turned off";
@@ -1474,6 +1411,9 @@ void TerrainModelTool::Update()
 			host.camera_above_ground();
 		return;
 	}
+	// the self-test holds the terrain back: the chunks wait as they are
+	if (state.held)
+		return;
 	state.camera_check = true;
 	// the terrain of the scenery opened, or begun, for the chunks grown under the track laid as well: they don't need terrain there before
 	if (false == terrain.ensure_terrain())
@@ -1825,13 +1765,13 @@ void TerrainModelTool::RenderBanner()
 	                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoDocking))
 	{
 		ImGui::AlignTextToFramePadding();
-		ImGui::TextUnformatted(STR_C("Loading the real terrain"));
+		ImGui::TextUnformatted(STR_C("Loading the terrain model"));
 		ImGui::SameLine();
 		RenderProgress(true);
 		bool again{false};
 		if (auto const error{nmt.error(&again)}; false == error.empty())
 		{
-			ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), "%s", STR(error).c_str());
+			ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.5f, 0.3f, 1.0f)), "%s", nmt_error_text(error).c_str());
 			if (again)
 			{
 				ImGui::SameLine();
@@ -1976,12 +1916,12 @@ bool TerrainModelTool::renderPlacePicker(bool const Moving)
 	}
 	item_tooltip("Degrees as the online maps copy them (latitude, longitude), or the X and Y of PUWG 1992, the coordinates of the Polish maps of geoportal.gov.pl");
 	if (state.place[0] != '\0' && false == understood)
-		ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), "%s", STR_C("Not a place in Poland: two numbers, degrees or the X and Y of PUWG 1992"));
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.5f, 0.3f, 1.0f)), "%s", STR_C("Not a place in Poland: two numbers, degrees or the X and Y of PUWG 1992"));
 	else if (map.picked())
 		ImGui::TextDisabled(STR_C("X %.0f, Y %.0f in PUWG 1992"), map.point().y, map.point().x);
 	if (Moving && streamer.resident() > 0)
 	{
-		ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.95f, 0.75f, 0.3f, 1.0f));
+		ImGui::PushStyleColor(ImGuiCol_Text, ui_style::Ink(ImVec4(0.95f, 0.75f, 0.3f, 1.0f)));
 		ImGui::TextWrapped("%s", STR_C("The terrain made already stays as it is"));
 		ImGui::PopStyleColor();
 	}
@@ -2166,7 +2106,7 @@ void TerrainModelTool::renderMessages(bool const busy)
 	if (false == state.error.empty())
 	{
 		ImGui::PushTextWrapPos(0.0f);
-		ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), "%s", state.error.c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.5f, 0.3f, 1.0f)), "%s", state.error.c_str());
 		ImGui::PopTextWrapPos();
 	}
 }
@@ -2213,62 +2153,117 @@ void TerrainModelTool::PlaceScenery(glm::dvec2 const &Point)
 	state.under = false;
 	state.anchors.clear();
 	state.anchor_cells.clear();
+	// the line in the panel of the laying waited for the scenery to be placed on the map: its terrain loads now, as the offer has it.
+	// Left so, the line said the scenery wasn't placed and nothing loaded
+	if (state.prompt && false == state.offer_loading && nmt.placed())
+		AcceptOffer();
 }
 
 void TerrainModelTool::offerTerrain()
 {
-	if (auto const laying{host.laying_cursor()}; state.offered || false == laying.has_value() || false == laying->tool || false == EditorSettings.terrain_offer())
+	if (auto const laying{host.laying_cursor()}; state.offered || false == laying.has_value() || false == laying->tool || false == EditorSettings.terrain_offer() || false == EditorSettings.downloads().terrain)
 		return;
 	state.offered = true;
 	if (streamer.resident() > 0 || std::ranges::any_of(simulation::Paths.sequence(), [](TTrack const *Track) { return Track != nullptr && rail(*Track); }))
 		return;
+	StartOffer();
+}
+
+void TerrainModelTool::StartOffer()
+{
 	Locate();
+	// no question in the way of the first track: where the scenery lies on the map the terrain loads in the background, and the photo
+	// lies flat meanwhile; the line in the panel of the laying tells it, with the button to go without
 	state.prompt = true;
+	state.offer_loading = false;
+	if (nmt.placed())
+		AcceptOffer();
+	WriteLog(format("Editor: NMT - the terrain of the new scenery %s", state.offer_loading ? "loaded in the background" : "not loaded, the scenery isn't placed on the map"), logtype::generic);
 }
 
 void TerrainModelTool::AcceptOffer()
 {
-	state.prompt = false;
-	if (false == nmt.placed())
-	{
-		host.open_external_data();
-		return;
-	}
 	// no tracks to fit to: the heights of the model as they are
 	state.offset = 0.0;
 	Make(KeysAround());
+	state.offer_loading = true;
+	// the terrain goes on under the tracks as they're laid and around the camera, also after the scenery before went without it. For this
+	// scenery only: nobody was asked, so the settings stay as the user has them
+	state.grow = true;
+	state.declined = false;
+	state.accepted = true;
 }
 
-void TerrainModelTool::RenderPrompt()
+void TerrainModelTool::DeclineOffer()
+{
+	state.prompt = false;
+	state.offer_loading = false;
+	// nothing of the model loaded any more: not under the tracks as they're laid, as the checkbox of the layers turns it off, nor around
+	// the camera within the download area, as the checkbox of the external data does, nor the squares of the download area into the
+	// cache (updateDownload()). Kept on, they went on being loaded, and where there's no network their requests failed in the log. For this scenery only:
+	// the settings stay as they were, for the sceneries opened later
+	state.grow = false;
+	state.declined = true;
+	state.accepted = false;
+	// nor the squares asked for meanwhile, as the aerial photos asked for them to lie on, nor the chunks waiting for them
+	nmt.cancel();
+	state.pending.clear();
+	state.status = STR("The tracks lie on the flat plane at the height 0; the real terrain can be taken later in External data (GeoTools)");
+}
+
+bool TerrainModelTool::IsWanted() const
+{
+	return false == state.declined && EditorSettings.downloads().terrain;
+}
+
+void TerrainModelTool::SetWanted(bool const Wanted)
+{
+	EditorSettings.downloads().terrain = Wanted;
+	EditorSettings.save();
+	if (false == Wanted || false == state.declined)
+		return;
+	// on again after the answer without terrain: as the settings have it
+	SetDeclined(false);
+	state.grow = EditorSettings.terrain_while_laying();
+}
+
+bool TerrainModelTool::IsAreaOn() const
+{
+	return false == state.declined && (state.accepted || EditorSettings.terrain_model().area);
+}
+
+void TerrainModelTool::RenderOfferLine()
 {
 	if (false == state.prompt)
 		return;
-	char const *const title{STR_C("Terrain for the new scenery###nmtoffer")};
-	if (false == ImGui::IsPopupOpen(title))
-		ImGui::OpenPopup(title);
-	ImGui::SetNextWindowSize(ImVec2(520.0f * Global.ui_scale, 0.0f));
-	if (false == ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_NoResize))
-		return;
-	ImGui::TextWrapped("%s", STR_C("The scenery has no terrain yet. Take the real terrain of the place? The tracks laid then go along the real ground."));
-	ImGui::Spacing();
-	auto const gap{std::round(ImGui::GetFontSize() * 0.6f)};
-	auto const width{std::floor((ImGui::GetContentRegionAvail().x - gap) * 0.5f)};
-	if (ground_card("##terrain", STR_C("Real terrain"), nmt.placed() ? STR_C("The terrain and the aerial photos around here; the tracks go along the real ground") : STR_C("First you show on a map where the scenery lies, in External data"), true, true, width))
+	if (state.offer_loading && false == IsBusy() && state.pending.empty())
 	{
-		AcceptOffer();
-		ImGui::CloseCurrentPopup();
-	}
-	ImGui::SameLine(0.0f, gap);
-	if (ground_card("##flat", STR_C("Without terrain"), STR_C("The tracks lie on the flat plane at the height 0; the real terrain can be taken later in External data (GeoTools)"), false, true, width))
-	{
+		// in: the line goes, the terrain is there to be seen
 		state.prompt = false;
-		ImGui::CloseCurrentPopup();
+		state.offer_loading = false;
+		return;
 	}
-	ImGui::Spacing();
-	if (bool ask{EditorSettings.terrain_offer()}; ImGui::Checkbox(STR_C("Ask with every new scenery"), &ask))
+	ImGui::AlignTextToFramePadding();
+	if (state.offer_loading)
 	{
-		EditorSettings.terrain_offer(ask);
-		EditorSettings.save();
+		if (auto const error{nmt.error()}; false == error.empty())
+			ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.6f, 0.3f, 1.0f)), "%s %s", STR_C("Terrain:"), nmt_error_text(error).c_str());
+		else
+			ImGui::TextDisabled("%s", STR_C("Terrain: loading..."));
+		item_tooltip("The terrain model of geoportal.gov.pl around here, in the background: the tracks laid meanwhile go onto it once it's in, the photo lies flat till then");
 	}
-	ImGui::EndPopup();
+	else
+	{
+		ImGui::TextDisabled("%s", STR_C("Terrain: the scenery isn't placed on the map"));
+		ImGui::SameLine();
+		if (ImGui::SmallButton(STR_C("Place it...")))
+			host.open_external_data();
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", ui::with_key(STR_C("Click the middle of the scenery on the map, then its terrain and photos can be loaded"), editor_commands::command::area_geotools));
+	}
+	ImGui::SameLine();
+	if (ImGui::SmallButton(STR_C("Without terrain")))
+		DeclineOffer();
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("The tracks lie on the flat plane at the height 0; the real terrain can be taken later in External data (GeoTools)"));
 }
