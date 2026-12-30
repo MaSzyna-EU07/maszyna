@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <functional>
 #include <limits>
 #include <ranges>
 #include <set>
@@ -28,6 +29,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "utilities/Logs.h"
 #include "utilities/functionref.h"
+#include "utilities/transparenthash.h"
 #include "utilities/utilities.h"
 #include "world/scenarioindex.h"
 #include "world/scenerymergeground.h"
@@ -140,8 +142,11 @@ public:
 	double To(double const x, double const z) const {
 		auto nearest{std::numeric_limits<double>::max()};
 		auto const rings{static_cast<int>(ownerReach / cell)};
-		for (int ring = 0; ring <= rings && nearest > (ring - 1) * cell; ++ring)
+		for (int ring = 0; ring <= rings; ++ring) {
+			if (nearest <= (ring - 1) * cell)
+				break;
 			ringDistance(x, z, ring, nearest);
+		}
 		return nearest <= ownerReach ? nearest : std::numeric_limits<double>::max();
 	}
 
@@ -203,8 +208,7 @@ std::vector<Piece> withRecord(Item const &item, Record record) {
 
 void addLand(Side &side, glm::dvec3 const &low, glm::dvec3 const &high) {
 	// a backdrop is no land
-	constexpr double largest{2000.0};
-	if (high.x - low.x > largest || high.z - low.z > largest)
+	if (constexpr double largest{2000.0}; high.x - low.x > largest || high.z - low.z > largest)
 		return;
 	auto const cellOf{[](double const value) { return static_cast<int>(std::floor(value / landCell)); }};
 	for (auto column{cellOf(low.x)}; column <= cellOf(high.x); ++column) {
@@ -269,7 +273,8 @@ std::size_t eachMiddle(std::array<glm::dvec3, 3> const &corners, function_ref<bo
 	auto const square{[&low, &high, &inside, visit](double const left, double const bottom, std::size_t &count) {
 		for (int place = 0; place < coverCells * coverCells; ++place) {
 			auto const x{left + (place % coverCells + 0.5) * coverCell};
-			auto const z{bottom + (static_cast<int>(place / coverCells) + 0.5) * coverCell};
+			auto const row{place / coverCells};
+			auto const z{bottom + (row + 0.5) * coverCell};
 			if (x < low.x || x > high.x || z < low.z || z > high.z || false == inside(x, z)) // NOSONAR(cpp:S2259) low and high are locals which outlive the lambda
 				continue;
 			++count;
@@ -283,7 +288,8 @@ std::size_t eachMiddle(std::array<glm::dvec3, 3> const &corners, function_ref<bo
 	auto const rows{static_cast<int>(std::floor(high.z / landCell) - std::floor(low.z / landCell)) + 1};
 	for (int number = 0; number < columns * rows; ++number) {
 		auto const left{(std::floor(low.x / landCell) + number % columns) * landCell};
-		auto const bottom{(std::floor(low.z / landCell) + static_cast<int>(number / columns)) * landCell};
+		auto const row{number / columns};
+		auto const bottom{(std::floor(low.z / landCell) + row) * landCell};
 		if (within(left, bottom) && false == square(left, bottom, count))
 			break;
 	}
@@ -299,8 +305,7 @@ void findCovered(Side &side, Side const &other) {
 		if (record == nullptr)
 			continue;
 		eachTriangle(item, *record, [&side, &shared](std::array<glm::dvec3, 3> const &corners, std::size_t) {
-			auto const span{glm::max(corners[0], glm::max(corners[1], corners[2])) - glm::min(corners[0], glm::min(corners[1], corners[2]))};
-			if (std::max(span.x, span.z) > largest || std::abs(planArea(corners)) < uprightArea)
+			if (auto const span{glm::max(corners[0], glm::max(corners[1], corners[2])) - glm::min(corners[0], glm::min(corners[1], corners[2]))}; std::max(span.x, span.z) > largest || std::abs(planArea(corners)) < uprightArea)
 				return;
 			eachMiddle(corners, shared, [&side](double const x, double const z) {
 				side.covered[cellKey(x, z, landCell)].set(Side::CoverPlace(x, z));
@@ -418,12 +423,9 @@ void leaveSharedTracks(Side &side, Side const &other, Report &report) {
 		auto const shared{sharedPart(drawn, other.axes)};
 		if (shared.all == 0)
 			continue;
-		auto const last{drawn.points.size() - 1};
-		auto const whole{shared.all > last};
-		if (false == whole && plainTrack(side.scene.items[drawn.item]) && shared.ahead + shared.behind == shared.all && last > 1) {
-			auto const from{shared.ahead > 1 ? static_cast<double>(shared.ahead - 1) / static_cast<double>(last) : 0.0};
-			auto const to{shared.behind > 1 ? 1.0 - static_cast<double>(shared.behind - 1) / static_cast<double>(last) : 1.0};
-			if (from > 0.0 || to < 1.0) {
+		if (auto const last{drawn.points.size() - 1}; shared.all <= last && plainTrack(side.scene.items[drawn.item]) && shared.ahead + shared.behind == shared.all && last > 1) {
+			if (auto const [from, to]{std::pair{shared.ahead > 1 ? static_cast<double>(shared.ahead - 1) / static_cast<double>(last) : 0.0, shared.behind > 1 ? 1.0 - static_cast<double>(shared.behind - 1) / static_cast<double>(last) : 1.0}};
+			    from > 0.0 || to < 1.0) {
 				cutTrack(side, line, from, to);
 				++report.cutTracks;
 			}
@@ -454,8 +456,7 @@ public:
 	Owners(Side const &first, Side const &second) : m_first{first}, m_second{second} {}
 	// whether the place, which the side has a thing at, is left to the other one
 	bool Lost(bool const ofFirst, glm::dvec3 const &place) {
-		auto const &other{ofFirst ? m_second : m_first};
-		if (false == other.land.contains(cellKey(place.x, place.z, landCell)))
+		if (auto const &other{ofFirst ? m_second : m_first}; false == other.land.contains(cellKey(place.x, place.z, landCell)))
 			return false;
 		auto const [found, added]{m_cells.try_emplace(cellKey(place.x, place.z, ownerCell), owner::none)};
 		if (added) {
@@ -554,7 +555,7 @@ void leaveLand(Side &side, bool const first, Owners &owners, Report &report) {
 
 // ---- the names
 
-using Names = std::unordered_set<std::string>;
+using Names = std::unordered_set<std::string, transparent_string_hash, std::equal_to<>>;
 
 bool isName(std::string_view const word) {
 	return false == word.empty() && word != "none" && word != "*" && false == word.starts_with('#');
@@ -617,11 +618,12 @@ void eachName(std::span<Field const> const fields, std::vector<Value> &values, s
 	for (std::size_t index = 0; index < fields.size() && index < values.size(); ++index) {
 		auto const &field{fields[index]};
 		auto const makes{false == kind.empty() && field.name == "name"};
-		auto const refers{field.kind == FieldKind::name && field.refers != "file" && field.refers != "catenary file" && field.refers != "rail profile" && false == ofCatenary(field.refers)};
-		if (makes || refers || (field.kind == FieldKind::text && field.name == "pole")) {
+		if (auto const refers{field.kind == FieldKind::name && field.refers != "file" && field.refers != "catenary file" && field.refers != "rail profile" && false == ofCatenary(field.refers)};
+		    makes || refers || (field.kind == FieldKind::text && field.name == "pole")) {
+			auto const referred{refers ? field.refers : std::string_view{"power pole"}};
 			// a circuit is made by the tracks which name it
 			for (auto &item : values[index].items)
-				visit(makes ? kind : refers ? field.refers : std::string_view{"power pole"}, item, makes || field.refers == "isolated circuit");
+				visit(makes ? kind : referred, item, makes || field.refers == "isolated circuit");
 		}
 		for (auto &group : values[index].groups)
 			eachName(field.Group(), group, {}, visit);
@@ -639,14 +641,14 @@ struct Made {
 	std::string kind;
 	std::string name;
 };
-std::vector<Made> namesMade(Scene &scene, std::span<Piece const> const pieces) {
+std::vector<Made> namesMade(Scene const &scene, std::span<Piece const> const pieces) {
 	std::vector<Made> names;
 	Location location;
 	Walk(*scene.templates, pieces, location, nullptr, nullptr, [&names](Record const &record, Location const &, Parameters const *parameters) {
 		auto copy{record.type == world_source_scenery::shape_tag || record.type == world_source_scenery::lines_tag ? Record{} : record};
-		eachName(copy, [&names, parameters](std::string_view const kind, world_source_record::Scalar &value, bool const makes) {
+		eachName(copy, [&names, parameters](std::string_view const kind, world_source_record::Scalar const &value, bool const makes) {
 			if (auto word{WordOf(value, parameters)}; makes && isName(world_source_record::Lowered(word)))
-				names.push_back({std::string{kind}, std::move(word)});
+				names.emplace_back(std::string{kind}, std::move(word));
 		});
 	});
 	return names;
@@ -714,7 +716,7 @@ private:
 					m_names.insert(baseOf(name));
 			}
 			if (false == names.empty() && std::ranges::any_of(*items[index].pieces, Includes))
-				m_instances.push_back({index, std::move(names)});
+				m_instances.emplace_back(index, std::move(names));
 		}
 	}
 	bool concerned(Held const &held) const {
@@ -756,12 +758,13 @@ private:
 		auto pieces{*item.pieces};
 		auto changed{false};
 		constexpr std::size_t most{100000};
-		for (std::size_t index = 0; index < pieces.size() && pieces.size() < most; ++index) {
+		for (std::size_t index = 0; index < pieces.size(); ++index) {
+			if (pieces.size() >= most)
+				break;
 			if (false == Includes(pieces[index]))
 				continue;
 			auto const included{IncludedBy(*m_side.scene.templates, pieces[index])};
-			auto const text{[](Template::Use const &use) { return use.leads + use.names > 0 && use.others > 0; }};
-			if (included.made == nullptr || std::ranges::none_of(included.made->uses, text))
+			if (auto const text{[](Template::Use const &use) { return use.leads + use.names > 0 && use.others > 0; }}; included.made == nullptr || std::ranges::none_of(included.made->uses, text))
 				continue;
 			auto statements{Expanded(included, m_side.scene.categories)};
 			pieces[index] = {"\n"};
@@ -776,8 +779,7 @@ private:
 		if (made == nullptr || false == wanted)
 			return changed;
 		for (std::size_t index = 0; index < made->uses.size() && index < parameters.size(); ++index) {
-			auto const &use{made->uses[index]};
-			if (use.leads + use.names == 0 || false == isName(world_source_record::Lowered(parameters[index])))
+			if (auto const &use{made->uses[index]}; use.leads + use.names == 0 || false == isName(world_source_record::Lowered(parameters[index])))
 				continue;
 			// a value naming a thing of another statement alone is renamed with it (apply())
 			changed = m_values.insert(world_source_record::Lowered(parameters[index])).second || changed;
@@ -786,8 +788,7 @@ private:
 	}
 	// an event none_... is never run: the prefix goes behind that, or it would come on
 	std::string prefixed(std::string const &word) const {
-		constexpr std::string_view ignored{"none_"};
-		if (world_source_record::Lowered(word).starts_with(ignored))
+		if (constexpr std::string_view ignored{"none_"}; world_source_record::Lowered(word).starts_with(ignored))
 			return word.substr(0, ignored.size()) + m_prefix + word.substr(ignored.size());
 		return m_prefix + word;
 	}
@@ -805,8 +806,7 @@ private:
 		if (made == nullptr)
 			return;
 		for (std::size_t index = 0; index < made->uses.size() && index < parameters.size(); ++index) {
-			auto const &use{made->uses[index]};
-			if (use.leads + use.names == 0 || use.others > 0)
+			if (auto const &use{made->uses[index]}; use.leads + use.names == 0 || use.others > 0)
 				continue;
 			auto &word{parameters[index]};
 			if (m_values.contains(world_source_record::Lowered(word)))
@@ -820,7 +820,7 @@ private:
 	Names m_names;
 	// the values of the parameters of names, in lower case
 	Names m_values;
-	std::unordered_map<std::string, std::string> m_different;
+	std::unordered_map<std::string, std::string, transparent_string_hash, std::equal_to<>> m_different;
 	std::vector<Held> m_instances;
 };
 
@@ -888,14 +888,14 @@ private:
 };
 
 // the names of things of other statements in the pieces, those of the templates included
-Names namesReferred(Scene &scene, std::span<Piece const> const pieces) {
+Names namesReferred(Scene const &scene, std::span<Piece const> const pieces) {
 	Names names;
 	Location location;
 	Walk(*scene.templates, pieces, location, nullptr, nullptr, [&names](Record const &record, Location const &, Parameters const *parameters) {
 		if (record.type == world_source_scenery::shape_tag || record.type == world_source_scenery::lines_tag)
 			return;
 		auto copy{record};
-		eachName(copy, [&names, parameters](std::string_view const kind, world_source_record::Scalar &value, bool const makes) {
+		eachName(copy, [&names, parameters](std::string_view const kind, world_source_record::Scalar const &value, bool const makes) {
 			if (auto const word{WordOf(value, parameters)}; false == makes && isName(world_source_record::Lowered(word)))
 				names.insert(namedAs(kind, word));
 		});
@@ -906,7 +906,7 @@ Names namesReferred(Scene &scene, std::span<Piece const> const pieces) {
 // what the things kept name stays with them though it stands on the land of the other one: the distant signal of a signal, the signal a
 // track sets. what those name in their turn doesn't, or the signals of a whole line would come back one by one
 void keepReferred(Side &side, Report &report) {
-	std::unordered_map<std::string, std::vector<std::size_t>> left;
+	std::unordered_map<std::string, std::vector<std::size_t>, transparent_string_hash, std::equal_to<>> left;
 	for (std::size_t index = 0; index < side.scene.items.size(); ++index) {
 		auto const &item{side.scene.items[index]};
 		if (side.Kept(index) || item.rails || aloneShape(item) != nullptr)
@@ -971,8 +971,7 @@ void leaveLogic(Side &side, Report &report) {
 	}
 	for (std::size_t index = 0; index < side.scene.scenario.size(); ++index) {
 		auto &record{side.scene.scenario[index].piece.record};
-		Pruning pruning{gone};
-		if (false == record.has_value() || pruning.Keep(*record))
+		if (Pruning pruning{gone}; false == record.has_value() || pruning.Keep(*record))
 			continue;
 		++(record->type == world_source_scenario::trainset_tag || record->type == world_source_scenario::vehicle_tag ? report.trains : report.logic);
 		// the text ahead of the statement stays: the marks of the scenario are there
@@ -1002,7 +1001,7 @@ std::vector<Gap> findGaps(Side const &base, Side const &added) {
 			// one beside the other, or behind it, leads somewhere else
 			if (length > sameTrackWidth && glm::dot(heading(from.outward), heading(to.point - from.point)) < facing)
 				continue;
-			found.push_back({first, second, length});
+			found.emplace_back(first, second, length);
 		}
 	}
 	std::ranges::sort(found, {}, &Gap::length);
@@ -1098,12 +1097,11 @@ std::vector<Record> joinGaps(Side &base, Side &added, bool const join, Report &r
 		auto const &from{base.scene.ends[gap.base]};
 		auto &to{added.scene.ends[gap.added]};
 		if (gap.length < joinedEnds) {
-			report.met.push_back({placeText(from.point, 0.0), from.point});
+			report.met.emplace_back(placeText(from.point, 0.0), from.point);
 			continue;
 		}
 		Place place{placeText(from.point, gap.length), from.point};
-		auto const missing{neededLength(from, to) - along(from, to)};
-		if (false == join || (missing > 0.0 && false == shorten(added, to, missing))) {
+		if (auto const missing{neededLength(from, to) - along(from, to)}; false == join || (missing > 0.0 && false == shorten(added, to, missing))) {
 			report.apart.push_back(std::move(place));
 			continue;
 		}
@@ -1247,7 +1245,8 @@ void addGround(Side &side, Placement const &placement) {
 		auto const rows{middles(box.low.z, box.high.z)};
 		for (int place = 0; place < columns * rows; ++place) {
 			auto const x{box.low.x + (place % columns + 0.5) * coverCell};
-			auto const z{box.low.z + (static_cast<int>(place / columns) + 0.5) * coverCell};
+			auto const row{place / columns};
+			auto const z{box.low.z + (row + 0.5) * coverCell};
 			// a chunk turned doesn't fill its box
 			if (auto const own{Placed(back, {x, 0.0, z})}; heightmap::chunk_at(own.x, own.z) == key)
 				side.covered[cellKey(x, z, landCell)].set(Side::CoverPlace(x, z));
@@ -1300,8 +1299,10 @@ std::string renamedScript(std::string_view const text, Renaming const &renaming)
 	for (std::size_t from = 0; from < text.size();) {
 		auto const quote{text.find_first_of("\"'", from)};
 		auto const end{quote == std::string_view::npos ? quote : text.find_first_of(std::string{text[quote]} + "\n", quote + 1)};
-		if (end == std::string_view::npos)
-			return made += text.substr(from);
+		if (end == std::string_view::npos) {
+			made += text.substr(from);
+			return made;
+		}
 		made += text.substr(from, quote + 1 - from);
 		// a quote with no end on its line is of a comment
 		if (text[end] == '\n') {
@@ -1373,7 +1374,7 @@ std::string prepare(Scenery const &base, Scenery const &added, Options const &op
 		work.trains.clear();
 	own.Place(options.placement, work.added.scene);
 	if (auto const box{boxOf(work.added.scene)}; false == box.Empty() && (glm::compMax(glm::abs(glm::dvec2{box.low.x, box.low.z})) > regionReach || glm::compMax(glm::abs(glm::dvec2{box.high.x, box.high.z})) > regionReach))
-		return std::format("the sceneries are too far apart: the tracks of \"{}\" would lie over {:.0f} km from the zero of \"{}\", past the edge of the world", added.Name(), regionReach / 1000.0, base.Name());
+		return std::format(R"(the sceneries are too far apart: the tracks of "{}" would lie over {:.0f} km from the zero of "{}", past the edge of the world)", added.Name(), regionReach / 1000.0, base.Name());
 	for (auto *side : {&work.base, &work.added})
 		side->dropped.assign(side->scene.items.size(), 0);
 	if (stopped(progress, 15))
@@ -1410,8 +1411,7 @@ void openRun(std::vector<Piece> &pieces, Location const &location) {
 	auto const &turn{location.rotation};
 	pieces.push_back(PlacementPiece("rotate", std::array{static_cast<double>(turn.x), static_cast<double>(turn.y), static_cast<double>(turn.z)}));
 	pieces.back().record->lead.clear();
-	auto const offset{location.Offset()};
-	if (offset != glm::dvec3{0.0})
+	if (auto const offset{location.Offset()}; offset != glm::dvec3{0.0})
 		pieces.push_back(PlacementPiece("origin", std::array{offset.x, offset.y, offset.z}));
 	if (auto const scale{location.Scale()}; scale != glm::vec3{1.f})
 		pieces.push_back(PlacementPiece("scale", std::array{static_cast<double>(scale.x), static_cast<double>(scale.y), static_cast<double>(scale.z)}));
@@ -1421,7 +1421,7 @@ void closeRun(std::vector<Piece> &pieces, Location const &location) {
 		pieces.push_back(PlacementPiece("endscale"));
 	if (location.Offset() != glm::dvec3{0.0})
 		pieces.push_back(PlacementPiece("endorigin"));
-	pieces.push_back({"\n"});
+	pieces.emplace_back("\n");
 }
 
 bool sameLocation(Location const &left, Location const &right) {
@@ -1445,7 +1445,7 @@ public:
 			m_open = true;
 		}
 		if (auto const &first{item.pieces->front()}; false == startsApart(first))
-			m_run.pieces.push_back({"\n"});
+			m_run.pieces.emplace_back("\n");
 		m_run.pieces.insert(m_run.pieces.end(), item.pieces->begin(), item.pieces->end());
 		// a template may leave another rotation than the run opened with
 		m_turned = item.opaque || leavesTurned(item);
@@ -1462,15 +1462,23 @@ public:
 	}
 
 private:
+	// the text the piece begins with
+	static std::string const &beginning(Piece const &piece) {
+		if (piece.record.has_value())
+			return piece.record->lead;
+		return piece.instance.has_value() ? piece.instance->marks : piece.text;
+	}
 	static bool startsApart(Piece const &piece) {
-		auto const &text{piece.record.has_value() ? piece.record->lead : piece.instance.has_value() ? piece.instance->marks : piece.text};
+		auto const &text{beginning(piece)};
 		return false == text.empty() && std::string_view{" \t\r\n"}.find(text.front()) != std::string_view::npos;
 	}
 	bool leavesTurned(Item const &item) const {
 		auto after{item.location};
 		if (std::ranges::all_of(*item.pieces, [](Piece const &piece) { return piece.record.has_value() ? piece.record->type != world_source_scenario::include_tag && piece.record->type != world_source_scenery::placement_tag : false == piece.instance.has_value(); }))
 			return false;
-		Walk(m_templates, *item.pieces, after, nullptr, nullptr, [](Record const &, Location const &, Parameters const *) {});
+		Walk(m_templates, *item.pieces, after, nullptr, nullptr, [](Record const &, Location const &, Parameters const *) {
+			// only where the walk ends is asked for
+		});
 		return after.rotation != item.location.rotation;
 	}
 
@@ -1649,7 +1657,7 @@ world_source::package packageOf(std::string const &sceneryFolder, Work &work, st
 	}
 	uniteCatenary(work, made, stem + "/catenary.scm");
 	// what follows the map in the scenario is read with no rotation of it
-	made.runs.push_back({0, "rotate 0 0 0\n"});
+	made.runs.emplace_back(0, "rotate 0 0 0\n");
 	for (auto const &run : made.runs) {
 		if (false == run.layer.empty() && std::ranges::find(made.layers, run.layer) == made.layers.end())
 			made.layers.push_back(run.layer);
@@ -1688,9 +1696,7 @@ std::string scenarioText(Work const &work, Scenery const &base, std::string cons
 	auto placed{false};
 	Location open;
 	for (auto const &[piece, mapAhead] : scenario) {
-		auto const init{piece.record.has_value() && piece.record->type == world_source_scenario::first_init_tag};
-		auto const atRoot{open.origins.empty() && open.scales.empty() && open.rotation == glm::vec3{0.f}};
-		if (false == placed && ((mapAhead && atRoot) || init)) {
+		if (auto const atRoot{open.origins.empty() && open.scales.empty() && open.rotation == glm::vec3{0.f}}; false == placed && ((mapAhead && atRoot) || (piece.record.has_value() && piece.record->type == world_source_scenario::first_init_tag))) {
 			// with the first map inside a block of the scenario the maps go ahead of all of it: each of their runs has its place whole
 			if (atRoot)
 				addMaps(text, maps);
@@ -1718,7 +1724,11 @@ std::string writeGround(Work &work, Options const &options, std::string const &s
 	if (false == base.has_value() && false == added.has_value())
 		return {};
 	Owners owners{work.base, work.added};
-	auto const share{[&owners, &options](double const x, double const z) { return options.divide ? owners.Share(x, z) : options.keepBase ? 0.0 : 1.0; }};
+	auto const share{[&owners, &options](double const x, double const z) {
+		if (options.divide)
+			return owners.Share(x, z);
+		return options.keepBase ? 0.0 : 1.0;
+	}};
 	auto const cut{[&owners, &options, &work](bool const ofBase, double const x, double const z) { return options.divide && owners.Lost(ofBase, {x, 0.0, z}) && (ofBase ? work.added : work.base).Covers(x, z); }};
 	auto const folder{FileOnDiskToWrite("terrain/" + stem)};
 	written.emplace_back(folder);
@@ -1777,7 +1787,7 @@ std::string writeAll(Work &work, Scenery const &base, Options const &options, st
 	auto const package{world_source::PackageFolder(folder, made)};
 	if (package.empty())
 		return "there is nothing to write";
-	written.push_back(FileOnDiskToWrite(package));
+	written.emplace_back(FileOnDiskToWrite(package));
 	if (auto failure{world_source::write(written.back().string(), made)}; false == failure.empty())
 		return failure;
 	auto const text{scenarioText(work, base, made.stands_for)};
@@ -1916,8 +1926,7 @@ struct Votes {
 
 std::optional<glm::dvec3> agreedShift(Votes const &votes) {
 	auto const best{std::ranges::max_element(votes.bins, {}, [](auto const &held) { return held.second.size(); })};
-	constexpr std::size_t fewest{8};
-	if (best == votes.bins.end() || best->second.size() < fewest || 5 * best->second.size() < 2 * votes.shared)
+	if (constexpr std::size_t fewest{8}; best == votes.bins.end() || best->second.size() < fewest || 5 * best->second.size() < 2 * votes.shared)
 		return std::nullopt;
 	glm::dvec3 sum{0.0};
 	for (auto const &shift : best->second)
@@ -1938,8 +1947,7 @@ std::optional<double> agreedHeight(Scenery const &base, Scenery const &added, gl
 				heights.push_back(*height - place.y);
 		}
 	}
-	constexpr std::size_t fewest{10};
-	if (heights.size() < fewest)
+	if (constexpr std::size_t fewest{10}; heights.size() < fewest)
 		return std::nullopt;
 	auto const middle{heights.begin() + static_cast<std::ptrdiff_t>(heights.size() / 2)};
 	std::ranges::nth_element(heights, middle);
