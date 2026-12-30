@@ -656,6 +656,8 @@ void editor_mode::open_scenery_scan()
 		if (entry->is_regular_file(status) && name.size() > 4 && lower(name.substr(name.size() - 4)) == ".scn" && name.front() != '$')
 			m_openscenery_list.emplace_back(name);
 	}
+	// those of the binary format, which have no file .scn
+	std::ranges::move(world_source::StoredOnlyScenarios(Global.asCurrentSceneryPath, [](std::string const &Path) { return FileOnDisk(Path); }), std::back_inserter(m_openscenery_list));
 	std::ranges::sort(m_openscenery_list, [](std::string const &A, std::string const &B) { return lower(A) < lower(B); });
 }
 

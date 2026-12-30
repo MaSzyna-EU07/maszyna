@@ -805,6 +805,7 @@ constexpr auto gfxSettings{std::to_array<plain_setting>({
     {"gfx.grass.far", &readSetting<&global_settings::gfx_grass_far>},
     {"gfx.grass.light", &readSetting<&global_settings::gfx_grass_light>},
     {"gfx.grass.shade", &readSetting<&global_settings::gfx_grass_shade>},
+    {"gfx.grass.winter", &readSetting<&global_settings::grassWinter>},
     {"catenary.arcing", &readSetting<&global_settings::CatenaryArcing>},
     {"gfx.smoke.gpu", &readSetting<&global_settings::gfx_smoke_gpu>},
     {"gfx.smoke.lighting", &readSetting<&global_settings::gfx_smoke_lighting>},
@@ -3326,6 +3327,7 @@ global_settings::export_picture_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.grass.far", gfx_grass_far );
     export_as_text( Output, "gfx.grass.light", gfx_grass_light );
     export_as_text( Output, "gfx.grass.shade", gfx_grass_shade );
+    export_as_text( Output, "gfx.grass.winter", grassWinter );
     export_as_text( Output, "gfx.grass.distance", gfx_grass_distance );
     export_as_text( Output, "gfx.grass.fadedistance", gfx_grass_fadedistance );
     export_as_text( Output, "gfx.grass.density", gfx_grass_density );

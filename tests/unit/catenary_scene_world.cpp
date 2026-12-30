@@ -398,7 +398,7 @@ bool catenary_span_messenger_solid(TTraction const &Traction, double const Lift,
 	return true;
 }
 
-bool catenary_span_attach(TTraction &Traction, std::array<std::vector<catenary::solid_vertex>, kRopeLooks> const &Triangles, std::vector<catenary::solid_vertex> const &Copper, // NOSONAR(cpp:S995) signature from world/catenary_span.h
+bool catenary_span_attach(TTraction const &Traction, std::array<std::vector<catenary::solid_vertex>, kRopeLooks> const &Triangles, std::vector<catenary::solid_vertex> const &Copper,
 	std::array<std::vector<catenary::solid_vertex>, kAluStates> const &Alu, std::vector<catenary::vec3> const &Lines,
 	std::array<std::vector<catenary::solid_vertex>, kPaintLooks> const &Paint) {
 	auto *placed{placedOf(&Traction)};
@@ -413,7 +413,7 @@ bool catenary_span_attach(TTraction &Traction, std::array<std::vector<catenary::
 	return true;
 }
 
-void catenary_span_refresh(TTraction &Traction) { // NOSONAR(cpp:S995) signature from world/catenary_span.h
+void catenary_span_refresh(TTraction const &Traction) {
 	if (auto *placed{placedOf(&Traction)}; placed != nullptr) {
 		++placed->refreshed;
 	}

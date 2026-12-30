@@ -681,6 +681,15 @@ existing data.
 
 ## Physics and scenery
 
+- **With `physics.snow` the snow on the track holds a train back all the way through it** (#1553), and with
+  `physics.weather.adhesion` takes the grip of its leading vehicle all the way too. The axles looked for the snow at the
+  very place they had just cleared, so they met it only in the first frame on a track and now and then. Up to the heads of
+  the rails the snow holds back little; 20 cm over them, at 72 km/h, some 40 kN when it is new (150 kg/m3) and 70 kN when it has
+  settled (280 kg/m3). With `physics.weather.brakes` the snow the leading vehicle throws up ices its brakes all the way as
+  well, so they grip less. None lies in a tunnel. A train which stood for over 30 s and goes back over a track it hadn't
+  left meets the snow there again. Notices: players with `physics.snow yes`, by heavier trains, longer starts and wheelslip
+  in deep snow, and longer braking. Needs: `physics.snow yes` (off by default), for the grip and the brakes
+  `physics.weather yes` too.
 - **The full braking position of the Elf asks for all of the ED and EP braking at once** (#1540, eu07/maszyna#738), with
   the brake pipe left charged. The brakes worked so already, but the demand behind them went up with time as in the
   ordinary braking position: the driver's aid showed it, and back in the holding position the braking fell to what the
@@ -1472,10 +1481,23 @@ existing data.
 - **OpenGL: with a second window on another monitor (`extraviewport`) the smoke, the rain and the snow are worked out on
   the processor** (#1353), as those of the graphics card broke the picture of the main window. Notices: players with a
   second window, by simpler smoke, rain and snow. Needs: nothing.
+- **Rails buried in the snow are white as far as they are seen** (#1559). With `gfx.snow` and `physics.snow` the rails of a
+  track under more than 17 cm of snow stood out as dark lines past the drawn drifts (some 130 m from the camera, 65 m at the
+  low level of `gfx.skyvisibility`), and everywhere without them. A track the trains cleared shows its rails as before; of a
+  long one a train is on, the part in view decides, and with both parts in view the rails stay dark. Under a roof or a
+  bridge whose track isn't a tunnel they are white too past the drifts. The snow lies over the rust and the tints of the
+  materials as well (`weathering`), which darkened it. Not in the editor. Notices: players in deep snow. Needs: nothing.
 - **A submodel `SmokeSource_...` written with capitals gives its smoke** (#1353). Notices: authors and players of models
   which had none for that. Needs: nothing.
 - **A large texture of an odd width isn't skewed when it is reduced** (#1353) to the size limit. Notices: whoever has
   such a texture. Needs: nothing.
+- **The blades of the grass are buried by the snow at every distance** (#1561). With `gfx.snow` it stood out
+  green of the white ground where the surface of the drifts isn't drawn: everywhere with `gfx.snow surfaces` or without
+  `gfx.skyvisibility`, under thin snow, and past the edge of the drifts (some 130 m from the camera, 65 m at the low level of
+  `gfx.skyvisibility`), which showed on the crops and with the grass drawn farther than by default. The same goes for the
+  blades of the older sceneries (`gfx.grass.classic`, `gfx.grass.ground`), but not for the flat tufts of the scenery itself,
+  which stand where the blades end. Notices: players on sceneries with
+  grass in the snow, by shorter blades. Needs: nothing.
 - **The guys of the catenary poles stay in the ground** (#1365) when the temperature turns the cantilevers. Notices:
   everyone near a tensioned chain on a hot or a cold day. Needs: nothing.
 - **The images of the cab screens leave the graphics card once their cab is gone** (#1399, eu07/maszyna#711), after about ten
@@ -1694,6 +1716,14 @@ existing data.
   leaves it out of new switches, which the releases before this one draw without a frog.
   Notices: everyone, all switches and crossings of tracks look different; where a scenery has a model of its own of a frog,
   the two overlap. Needs: nothing.
+- **The grass is brown and muddy green in winter, with some lush blades in it** (#1563). From the late autumn till the early
+  spring (it comes in over October and November and goes in the last third of March) four blades in five are brown or, where they dried out
+  less, a muddy green, and every fifth is a lush green; before, all of them turned the dry colour of their kind. Dry
+  grass has no green of its own. The less a kind follows the seasons, the weaker it is. The ground beyond the blades (`gfx.grass.far`) has the
+  colour of both. The grass of the terrain, the tufts of `gfx.grass.classic` near the camera and the blades on the ground of the
+  older sceneries (`gfx.grass.ground`, which has none while the winter textures are shown) have it. The crops, the young winter
+  cereals among them, and the kinds which follow the seasons by less than half don't. Notices: players.
+  Needs: nothing; `gfx.grass.winter no` brings the old colours back.
 
 ## Editor
 
