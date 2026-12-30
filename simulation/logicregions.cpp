@@ -53,19 +53,30 @@ void insert_with_corners( std::unordered_set<std::uint64_t> &Regions, world_geom
     }
 }
 
+// the region of the point and those around it
+void insert_around( std::unordered_set<std::uint64_t> &Regions, glm::dvec3 const &Point ) {
+
+    auto const tile { world_geometry::tile_id::from_raw( region_of( Point ) ) };
+    if( false == tile.valid() ) { return; }
+    Regions.insert( tile.raw() );
+    for( auto const side : tile.edge_neighbours() ) {
+        if( side.valid() ) { insert_with_corners( Regions, side ); }
+    }
+}
+
+std::vector<std::uint64_t> in_order( std::unordered_set<std::uint64_t> const &Regions ) {
+
+    std::vector<std::uint64_t> result { Regions.begin(), Regions.end() };
+    std::ranges::sort( result );
+    return result;
+}
+
 // the regions around the vehicles, as a set
 std::unordered_set<std::uint64_t> regions_around_vehicles_set() {
 
     std::unordered_set<std::uint64_t> result;
     for( auto const *vehicle : Vehicles.sequence() ) {
-        if( false == keeps_regions( *vehicle ) ) { continue; }
-        auto const tile { world_geometry::tile_id::from_raw( region_of( vehicle->GetPosition() ) ) };
-        if( false == tile.valid() ) { continue; }
-        result.insert( tile.raw() );
-        for( auto const side : tile.edge_neighbours() ) {
-            if( false == side.valid() ) { continue; }
-            insert_with_corners( result, side );
-        }
+        if( keeps_regions( *vehicle ) ) { insert_around( result, vehicle->GetPosition() ); }
     }
     return result;
 }
@@ -111,10 +122,14 @@ bool left_for_good( TDynamicObject const &Vehicle ) {
 
 std::vector<std::uint64_t> regions_around_vehicles() {
 
-    auto const around { regions_around_vehicles_set() };
-    std::vector<std::uint64_t> result { around.begin(), around.end() };
-    std::ranges::sort( result );
-    return result;
+    return in_order( regions_around_vehicles_set() );
+}
+
+std::vector<std::uint64_t> RegionsAround( glm::dvec3 const &Point ) {
+
+    std::unordered_set<std::uint64_t> regions;
+    insert_around( regions, Point );
+    return in_order( regions );
 }
 
 std::string logic_regions_report() {

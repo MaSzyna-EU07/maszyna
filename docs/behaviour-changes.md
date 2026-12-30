@@ -977,6 +977,11 @@ existing data.
   is let go of while a Lua script of the scenery runs. The log gets the lines
   `Logic regions: N let go of (world.regions), ...` and `Logic regions: N kept (world.regions), as ...`. On the
   synthetic Poland the physicslog stays the same bit for bit, and memory stays bounded however far the train goes.
+- **`world.regions yes`: the regions around the camera load too** (off by default). Before, only those around the vehicles did, so
+  a free camera flown some 8 km away from the train came to ground with no tracks, wires, signals or models on it, from the second
+  load of a scenery on. The regions within one of the camera's now load as well, also while the game is paused, and stay as long as
+  the camera is there (`world.regions.release`). Not in a network session nor in the test mode. Notices: whoever flies the camera
+  around large sceneries. Needs: nothing.
 - **`world.regions yes`** (off by default) now gives the vehicles and the events engines of their own for `Random()`,
   seeded from the run's seed and the frame and keyed by their names, as a test run without the assets already did; a
   vehicle or a trainset loading draws from one keyed by the name of its vehicle. Before, a consist standing with no
