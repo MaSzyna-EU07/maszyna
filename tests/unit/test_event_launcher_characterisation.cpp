@@ -47,17 +47,17 @@ std::string described(TEventLauncher &Launcher, std::string const &Definition) {
 	for (auto token{parser.getToken<std::string>()}; false == token.empty(); token = parser.getToken<std::string>()) {
 		text << " [" << token << "]";
 	}
-	text << "\nradius " << Launcher.dRadius << " key " << Launcher.key() << " events [" << Launcher.asEvent1Name << "] [" << Launcher.asEvent2Name << "] cell ["
-	     << Launcher.asMemCellName << "] mask " << Launcher.iCheckMask << " train " << Launcher.train_triggered << " global " << Launcher.IsGlobal() << " radio " << Launcher.IsRadioActivated() << "\n";
+	text << "\nradius " << Launcher.range_squared() << " key " << Launcher.key() << " events [" << Launcher.first_event_name() << "] [" << Launcher.second_event_name() << "] cell ["
+	     << Launcher.condition().cell << "] mask " << Launcher.condition().mask << " train " << Launcher.is_train_triggered() << " global " << Launcher.IsGlobal() << " radio " << Launcher.IsRadioActivated() << "\n";
 	// the text and the values of the condition, as the memory cell is asked about them
 	TMemCell cell{scene::node_data{}};
-	Launcher.MemCell = &cell;
+	Launcher.memory_cell( &cell );
 	test::memcellQuestions().clear();
 	text << "condition " << Launcher.check_conditions();
 	for (auto const &question : test::memcellQuestions()) {
 		text << " [" << question.text << "] " << question.value1 << ' ' << question.value2 << ' ' << question.mask;
 	}
-	Launcher.MemCell = nullptr;
+	Launcher.memory_cell( nullptr );
 	text << "\nexport ";
 	Launcher.export_as_text(text);
 	for (auto const &line : log.lines()) {
@@ -88,10 +88,10 @@ struct loaded_launcher {
 	}
 	std::string condition() {
 		TMemCell cell{scene::node_data{}};
-		launcher.MemCell = &cell;
+		launcher.memory_cell( &cell );
 		test::memcellQuestions().clear();
 		launcher.check_conditions();
-		launcher.MemCell = nullptr;
+		launcher.memory_cell( nullptr );
 		std::string text;
 		for (auto const &question : test::memcellQuestions()) {
 			text += std::format("[{}] {} {} {}", question.text, question.value1, question.value2, question.mask);
@@ -109,20 +109,20 @@ void check_read_back(std::string const &Definition) {
 	cParser exported{text};
 	exported.getTokens(8); // node, its range and name, the kind and the location, which the scenery reads itself
 	loaded_launcher second{exported};
-	CHECK(second.launcher.dRadius == doctest::Approx(first.launcher.dRadius));
+	CHECK(second.launcher.range_squared() == doctest::Approx(first.launcher.range_squared()));
 	CHECK(second.launcher.key() == first.launcher.key());
-	CHECK(second.launcher.asEvent1Name == first.launcher.asEvent1Name);
-	CHECK(second.launcher.asEvent2Name == first.launcher.asEvent2Name);
-	CHECK(second.launcher.asMemCellName == first.launcher.asMemCellName);
-	CHECK(second.launcher.iCheckMask == first.launcher.iCheckMask);
-	CHECK(second.launcher.train_triggered == first.launcher.train_triggered);
+	CHECK(second.launcher.first_event_name() == first.launcher.first_event_name());
+	CHECK(second.launcher.second_event_name() == first.launcher.second_event_name());
+	CHECK(second.launcher.condition().cell == first.launcher.condition().cell);
+	CHECK(second.launcher.condition().mask == first.launcher.condition().mask);
+	CHECK(second.launcher.is_train_triggered() == first.launcher.is_train_triggered());
 	CHECK(second.launcher.IsGlobal() == first.launcher.IsGlobal());
 	CHECK(second.launcher.IsRadioActivated() == first.launcher.IsRadioActivated());
 	CHECK(second.condition() == first.condition());
 	CHECK(second.log == first.log);
 	CHECK(second.exported() == text);
 	// "traintriggered" closes a definition for Load(), which leaves the "end" after it
-	CHECK(second.left == (first.launcher.train_triggered ? std::vector<std::string>{"end"} : std::vector<std::string>{}));
+	CHECK(second.left == (first.launcher.is_train_triggered() ? std::vector<std::string>{"end"} : std::vector<std::string>{}));
 }
 
 std::string described(std::string const &Definition) {

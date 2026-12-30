@@ -538,9 +538,9 @@ thing_place place_of(TTractionPowerSource const &Source)
 
 thing_place place_of(TEventLauncher const &Launcher)
 {
-	thing_place place{std::format("{} {}", Launcher.asEvent1Name, Launcher.asEvent2Name)};
+	thing_place place{std::format("{} {}", Launcher.first_event_name(), Launcher.second_event_name())};
 	add_point(place, Launcher.location());
-	place.sizes = {Launcher.dRadius};
+	place.sizes = {Launcher.range_squared()};
 	return place;
 }
 

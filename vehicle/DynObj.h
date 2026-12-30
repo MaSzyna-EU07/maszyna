@@ -57,8 +57,6 @@ namespace driver_figure { struct cab_place; } // vehicle/driverfigure.h
 namespace etcstrackside { struct RouteRequest; } // vehicle/etcstrackside.h
 enum class script_language; // scripting/scriptscreens.h
 
-#define EU07_SOUND_BOGIESOUNDS
-
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
@@ -499,6 +497,24 @@ private:
     // the same for an axle going by the joints of its track, over which axlePassedRails() doesn't look at the switches
     bool axlePassedGap( axle_sounds &axle, double const move ) const;
 
+    // the sounds coming from each of the bogies. GE#682: the brakes and the squeal in curves still come from one place of the vehicle,
+    // from every bogie they would be heard otherwise
+    class bogie_sounds {
+    public:
+        // adds a bogie, Offset [m] along the vehicle from its centre, negative ahead of it
+        void AddBogie( float const Offset );
+        // gives every bogie the noise of running; with no bogies placed the vehicle has one, where the noise is
+        void SetNoise( sound_source const &Noise );
+        bool Empty() const { return noise.empty(); }
+        // the noise of the first one: all of them have the same settings
+        sound_source const &Noise() const { return noise.front(); }
+        void PlayNoise( float const Pitch, float const Gain );
+        void StopNoise( bool const Skipend = false );
+
+    private:
+        std::vector<sound_source> noise;
+    };
+
     struct powertrain_sounds {
         sound_source inverter { sound_placement::engine };
         std::vector<sound_source> motorblowers;
@@ -714,11 +730,7 @@ private:
     sound_source sHorn1 { sound_placement::external, 5 * EU07_SOUND_RUNNINGNOISECUTOFFRANGE };
     sound_source sHorn2 { sound_placement::external, 5 * EU07_SOUND_RUNNINGNOISECUTOFFRANGE };
     sound_source sHorn3 { sound_placement::external, 5 * EU07_SOUND_RUNNINGNOISECUTOFFRANGE };
-#ifdef EU07_SOUND_BOGIESOUNDS
-    std::vector<sound_source> m_bogiesounds; // TBD, GE#682: wrapper for all bogie-related sounds (noise, brakes, squeal etc)
-#else
-    sound_source m_outernoise { sound_placement::external, EU07_SOUND_RUNNINGNOISECUTOFFRANGE };
-#endif
+    bogie_sounds m_bogiesounds;
     sound_source m_wheelflat { sound_placement::external, EU07_SOUND_RUNNINGNOISECUTOFFRANGE };
     sound_source rscurve { sound_placement::external, EU07_SOUND_RUNNINGNOISECUTOFFRANGE }; // youBy
     sound_source rsDerailment { sound_placement::external, 2 * EU07_SOUND_RUNNINGNOISECUTOFFRANGE }; // McZapkie-051202
