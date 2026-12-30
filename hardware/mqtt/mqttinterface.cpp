@@ -11,9 +11,11 @@ http://mozilla.org/MPL/2.0/.
 #include "hardware/mqtt/mqttinterface.h"
 
 #include "hardware/registry/command_registry.h"
+#include "input/commandrights.h"
 #include "physics/vehicle.h"
 #include "simulation/simulation.h"
 #include "utilities/Logs.h"
+#include "utilities/Timer.h"
 #include "vehicle/cablever.h"
 
 #include <nlohmann/json.hpp>
@@ -38,10 +40,14 @@ using namespace std::chrono_literals;
 // how often the values which changed are given
 constexpr auto publishInterval{50ms};
 // the commands wait for the train: one sent right before the connection ended may give the power only after a few frames
-constexpr auto powerOffWatch{1s};
+constexpr double powerOffWatch{1.0};
+// how often a port which couldn't be opened is tried
+constexpr auto openInterval{5s};
 // a client making topics up can't fill the log
 constexpr std::size_t mostRefused{32};
-constexpr std::size_t mostRequests{32};
+constexpr std::ptrdiff_t mostRequests{8}; // of a client
+// no position or setting is over it, and it fits an int, which some of the commands make of it
+constexpr float mostValue{1.0e6f};
 
 constexpr std::string_view commandPrefix{"command/"};
 constexpr std::string_view sessionTopic{"vehicle/session"};
@@ -75,10 +81,12 @@ std::string encoded(std::string_view const Text)
 	return std::string(1, textKind).append(Text);
 }
 
+// what drives the vehicle, as for a player who joined a game: not the end of the game, the weather, the debug mode or the camera.
 // the aliases of the protocol v2 are left out: the ranges of the levers are given in topics here
 bool isOffered(command_descriptor const &Command)
 {
-	return Command.command != user_command::none && Command.transform == command_transform::none;
+	return Command.command != user_command::none && Command.transform == command_transform::none &&
+	       simulation::Commands_descriptions[static_cast<std::size_t>(Command.command)].target == command_target::vehicle && command_rights::taken_from_joined(Command.command);
 }
 
 std::optional<float> decoded(std::string_view const Value)
@@ -93,7 +101,7 @@ std::optional<float> decoded(std::string_view const Value)
 		bits = bits * 256 + static_cast<std::uint8_t>(Value[i - 1]);
 	}
 	auto const number{std::bit_cast<float>(bits)};
-	return std::isfinite(number) ? std::optional{number} : std::nullopt;
+	return std::abs(number) <= mostValue ? std::optional{number} : std::nullopt; // nor what isn't a number
 }
 
 bool within(user_command const Command, user_command const First, user_command const Last)
@@ -114,17 +122,28 @@ std::string const &nameOf(user_command const Command)
 	return simulation::Commands_descriptions[static_cast<std::size_t>(Command)].name;
 }
 
-// the train the command goes to now; 0 for a command which isn't for a vehicle
-std::uint16_t recipientOf(user_command const Command)
+// the train the commands go to now
+std::uint16_t currentTrain()
 {
-	auto const forVehicle{simulation::Commands_descriptions[static_cast<std::size_t>(Command)].target == command_target::vehicle};
-	return forVehicle && simulation::Train != nullptr ? simulation::Train->id() : std::uint16_t{0};
+	return simulation::Train != nullptr ? simulation::Train->id() : std::uint16_t{0};
 }
 
 bool setsPower(user_command const Command)
 {
 	using enum user_command;
-	return Command == mastercontrollerset || Command == jointcontrollerset || Command == secondcontrollerset;
+	switch (Command)
+	{
+	case mastercontrollerset:
+	case mastercontrollerincrease:
+	case mastercontrollerincreasefast:
+	case jointcontrollerset:
+	case secondcontrollerset:
+	case secondcontrollerincrease:
+	case secondcontrollerincreasefast:
+		return true;
+	default:
+		return false;
+	}
 }
 
 void addLever(std::map<std::string, std::string, std::less<>> &Values, cab_lever const &Lever, physics::Vehicle const &Controlled)
@@ -162,11 +181,7 @@ void MqttControls::Handle(MqttEvent const &Event)
 	std::string_view const topic{Event.topic};
 	if (topic == listRequest)
 	{
-		// the same one asked for again gets one answer, and those over the limit none
-		if (requests.size() < mostRequests && std::ranges::find(requests, Event.value) == requests.end())
-		{
-			requests.push_back(Event.value);
-		}
+		ask(Event);
 		return;
 	}
 	auto const *command{topic.starts_with(commandPrefix) ? command_registry::instance().find(topic.substr(commandPrefix.size())) : nullptr};
@@ -183,11 +198,13 @@ void MqttControls::Handle(MqttEvent const &Event)
 	}
 	if (takesValue(*command))
 	{
-		set(Event.client, command->command, *value);
+		drives(Event.client, command->command);
+		relay.post(command->command, *value, 0.0, GLFW_PRESS, 0);
 		return;
 	}
 	if (auto &client{clients[Event.client]}; *value > pressed)
 	{
+		drives(Event.client, command->command);
 		press(client, command->command);
 	}
 	else
@@ -196,21 +213,25 @@ void MqttControls::Handle(MqttEvent const &Event)
 	}
 }
 
-void MqttControls::set(std::uint64_t const Client, user_command const Command, double const Value)
+void MqttControls::drives(std::uint64_t const Client, user_command const Command)
 {
 	if (setsPower(Command) && simulation::Train != nullptr)
 	{
 		driver = Driver{.client = Client, .vehicle = simulation::Train->Controlled()};
 		powerOff.reset();
 	}
-	relay.post(Command, Value, 0.0, GLFW_PRESS, 0);
 }
 
 void MqttControls::press(ClientState &Client, user_command const Command) const
 {
+	auto const recipient{currentTrain()};
+	if (auto const held{std::ranges::find(Client.held, Command, &HeldCommand::command)}; held != Client.held.end() && held->recipient == recipient)
+	{
+		// the message came again, or the client says over and over what it holds: a switch isn't to go back by it
+		return;
+	}
 	// pressed anew in another vehicle, its release would never get to the one before
 	release(Client, Command);
-	auto const recipient{recipientOf(Command)};
 	Client.held.emplace_back(Command, recipient);
 	relay.post(Command, 0.0, 0.0, GLFW_PRESS, recipient);
 }
@@ -228,9 +249,10 @@ void MqttControls::leave(std::uint64_t const Client)
 {
 	if (driver.has_value() && driver->client == Client)
 	{
-		powerOff = PowerOff{.vehicle = driver->vehicle};
+		powerOff = PowerOff{.vehicle = driver->vehicle, .watch = powerOffWatch};
 		driver.reset();
 	}
+	std::erase_if(requests, [Client](MqttEvent const &Request) { return Request.client == Client; });
 	auto const left{clients.find(Client)};
 	if (left == clients.end())
 	{
@@ -243,22 +265,33 @@ void MqttControls::leave(std::uint64_t const Client)
 	clients.erase(left);
 }
 
-void MqttControls::Update(std::chrono::steady_clock::time_point const Now)
+void MqttControls::Reset()
 {
-	if (false == powerOff.has_value())
+	while (false == clients.empty())
+	{
+		leave(clients.begin()->first);
+	}
+	if (driver.has_value())
+	{
+		leave(driver->client);
+	}
+	requests.clear();
+	known.clear();
+}
+
+void MqttControls::Update(double const Deltatime)
+{
+	if (false == powerOff.has_value() || Deltatime <= 0.0)
 	{
 		return;
-	}
-	if (false == powerOff->until.has_value())
-	{
-		powerOff->until = Now + powerOffWatch;
 	}
 	// the vehicle the player has left took its power off by itself
 	auto const *controlled{simulation::Train != nullptr ? simulation::Train->Controlled() : nullptr};
 	auto const isLeft{controlled == nullptr || controlled != powerOff->vehicle};
 	if (isLeft || controlled->MainCtrlPowerPos() <= 0)
 	{
-		if (isLeft || Now > *powerOff->until)
+		powerOff->watch -= Deltatime;
+		if (isLeft || powerOff->watch <= 0.0)
 		{
 			powerOff.reset();
 		}
@@ -278,15 +311,25 @@ void MqttControls::Update(std::chrono::steady_clock::time_point const Now)
 	relay.post(user_command::mastercontrollerset, 0.0, 0.0, GLFW_RELEASE, recipient);
 }
 
+void MqttControls::ask(MqttEvent const &Event)
+{
+	auto const isSame = [&Event](MqttEvent const &Request) { return Request.client == Event.client && Request.value == Event.value; };
+	// the same one asked for again gets one answer, and those over the limit none
+	if (std::ranges::count(requests, Event.client, &MqttEvent::client) < mostRequests && std::ranges::none_of(requests, isSame))
+	{
+		requests.push_back(Event);
+	}
+}
+
 std::optional<MqttValue> MqttControls::Answer()
 {
 	if (requests.empty())
 	{
 		return std::nullopt;
 	}
-	auto const start{std::move(requests.front())};
+	auto const request{std::move(requests.front())};
 	requests.erase(requests.begin());
-	return MqttValue{.topic = std::string{listAnswer}, .value = encoded(list(start == "all" ? std::string_view{} : std::string_view{start})), .kept = false};
+	return MqttValue{.topic = std::string{listAnswer}, .value = encoded(list(request.value == "all" ? std::string_view{} : std::string_view{request.value})), .client = request.client};
 }
 
 std::string MqttControls::list(std::string_view const Start) const
@@ -323,7 +366,10 @@ void MqttControls::refuse(MqttEvent const &Event, std::string_view const Reason)
 {
 	if (refused.size() < mostRefused && refused.insert(Event.topic).second)
 	{
-		WriteLog(std::format("mqtt: what was sent to {} is left out: {}", Event.topic.substr(0, 64), Reason));
+		auto topic{Event.topic.substr(0, 64)};
+		// a new line in it can't pass for one of the log
+		std::ranges::replace_if(topic, [](char const Sign) { return static_cast<unsigned char>(Sign) < ' '; }, '?');
+		WriteLog(std::format("mqtt: what was sent to {} is left out: {}", topic, Reason));
 	}
 }
 
@@ -379,21 +425,41 @@ std::vector<MqttValue> MqttControls::Changes(state_snapshot const &Snapshot)
 	return changes;
 }
 
-MqttInterface::MqttInterface(mqtt_config const &Config)
+void MqttInterface::open()
 {
+	auto const now{std::chrono::steady_clock::now()};
+	if (simulation::Train == nullptr || (failed.has_value() && now - *failed < openInterval))
+	{
+		return;
+	}
 	try
 	{
-		broker = std::make_unique<MqttBroker>(static_cast<std::uint16_t>(Config.port));
+		broker = std::make_unique<MqttBroker>(port);
+		failed.reset();
 		WriteLog(std::format("mqtt: listening on 127.0.0.1:{}", broker->Port()));
 	}
 	catch (std::system_error const &error)
 	{
-		ErrorLog(std::format("mqtt: port {} can't be opened, {}", Config.port, error.what()));
+		if (false == failed.has_value())
+		{
+			ErrorLog(std::format("mqtt: port {} can't be opened, another program may use it (mqtt.port in eu07.ini sets another one): {}", port, error.what()));
+		}
+		failed = now;
 	}
+}
+
+void MqttInterface::Close()
+{
+	broker.reset();
+	controls.Reset();
 }
 
 void MqttInterface::Update()
 {
+	if (broker == nullptr)
+	{
+		open();
+	}
 	if (broker == nullptr)
 	{
 		return;
@@ -403,7 +469,7 @@ void MqttInterface::Update()
 		controls.Handle(event);
 	}
 	auto const now{std::chrono::steady_clock::now()};
-	controls.Update(now);
+	controls.Update(Timer::GetDeltaTime());
 	if (auto answer{controls.Answer()}; answer.has_value())
 	{
 		broker->Publish({*std::move(answer)});

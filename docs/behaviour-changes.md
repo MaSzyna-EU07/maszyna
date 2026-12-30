@@ -696,7 +696,9 @@ existing data.
 - **An MQTT interface for control desks** (#1617), off by default. With `mqtt.enable yes` in `eu07.ini` the simulator is an MQTT
   broker on `127.0.0.1:1883` (`mqtt.port`) while driving: a desk or a program on the same machine sets the levers and buttons by
   the names of the commands and reads the state of the train, in the format of values SimRail uses. When its connection ends, the
-  buttons it held are let go and the power it set goes off. See `docs/mqtt.md`. Notices: only whoever turns it on. Needs: nothing.
+  buttons it held are let go, and the power goes off if it was the last one to set the controller. See `docs/mqtt.md`. The states of
+  the pantographs, the lights, the wipers and the ETCS it needs are given to the hardware protocol v2 and zmq too, whether it's on or
+  not. Notices: only whoever turns it on, and authors of devices, who can use the new states. Needs: nothing.
 
 ## Physics and scenery
 

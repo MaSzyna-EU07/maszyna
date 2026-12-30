@@ -19,7 +19,11 @@ The log then says `mqtt: listening on 127.0.0.1:1883`. The port is `mqtt.port`.
   after connecting.
 - Messages to the simulator may have QoS 0, 1 or 2. Those from it have QoS 0.
 - The broker doesn't pass messages from one client to another.
-- Up to 16 clients, 256 subscriptions of each and 16 KB in a packet.
+- Up to 16 clients, 256 subscriptions of each and 16 KB in a packet. A client which sends faster than the simulator takes it (more
+  than 256 KB waiting), or doesn't read what it's sent (1 MB), loses its connection.
+- The port is open while the player drives. In the editor it's closed and the clients are let go.
+- When another program has the port, SimRail or another broker for example, the log says so and the simulator tries again every 5
+  seconds. `mqtt.port` sets another one.
 
 ## Values
 
@@ -56,7 +60,9 @@ The names of the commands are those of `eu07_input-keyboard.ini`, and they mean 
 
 `vehicle/session` tells a desk that its levers belong to another cab now, so that it can hold its power back until its lever was at
 zero. It comes before the other values of the new cab. Only the order in which a new subscription gets the values kept is not
-fixed. Compare it with the last one: it may grow by more than one, as on the way through the engine room.
+fixed. Compare it with the last one: it may grow by more than one, as on the way through the engine room. It starts anew with each
+run of the simulator, and a command sent just before the change may reach the new cab, so hold the power back after each connection
+too.
 
 More of `state/`:
 
@@ -86,7 +92,8 @@ As in SimRail, a client can ask what there is. Subscribe to `request_topics_resp
  {"topic": "command/hornlowactivate", "type": "float", "button": true}]
 ```
 
-The simulator gives one answer in a frame, and one to the same request sent again before that. At most 32 requests wait.
+The answer goes only to the client which asked. The simulator gives one answer in a frame, and one to the same request sent again
+before that. At most 8 requests of a client wait.
 
 `button` tells the commands that are pressed and let go from those that take a value.
 
@@ -106,21 +113,31 @@ The simulator gives one answer in a frame, and one to the same request sent agai
 | `wiper1reducerset` to `wiper4reducerset` | the position |
 
 **Any other command is a button:** more than 0.5 presses it, less lets it go. Send both: the horn sounds as long as it is held. A command
-such as `pantographraisefront` acts when it's pressed.
+such as `pantographraisefront` acts when it's pressed. One which is held already isn't pressed again.
+
+These are the commands which drive the vehicle. Those of the simulator itself (the end of the game, the pause, the weather, the time,
+the events, the debug mode) and of the camera aren't offered.
 
 What the simulator can't use (an unknown command, a value that isn't 4 bytes long or is out of the range) is left out, and the log
-says so once for each topic.
+says so once for each topic. The acknowledgement of MQTT (QoS 1 and 2) says only that the message came, not that the lever moved: for
+that look at `lever/<name>/position` and `state/`.
 
 ## When a connection ends
 
 However it ends (the client says goodbye, crashes, or is silent for one and a half times its keep-alive), the simulator:
 
 - lets go of the buttons the client held;
-- takes the power off, if the client was the last one to set a controller (`mastercontrollerset`, `secondcontrollerset`,
-  `jointcontrollerset`) of the vehicle the player is in, and the controller gives power. A controller that brakes and the brakes stay
-  as they were.
+- takes the power off, if the client was the last one to set or increase a controller (`mastercontroller...`,
+  `secondcontroller...`, `jointcontrollerset`) of the vehicle the player is in, and the controller gives power, even when the keyboard
+  has moved it since. A controller that brakes and the brakes stay as they were.
 
-A client of its own machine that crashes is noticed at once. Set a keep-alive of a few seconds for one that hangs.
+In a pause this happens once it ends. The client isn't told, as it's gone: when it connects again, its lever may stand at power and the
+one of the simulator doesn't. Read `lever/mastercontrollerset/position`, and wait for the lever of the desk to come to zero.
+
+A client of its own machine that crashes is noticed at once. Set a keep-alive of a few seconds for one that hangs; with none the
+simulator waits for it forever. Most libraries keep the connection alive on a thread of their own, so a program whose own loop has
+stopped looks alive: it has to end the connection by itself. Give each program a client id of its own, as two with the same one take the
+connection from each other.
 
 ## Example
 

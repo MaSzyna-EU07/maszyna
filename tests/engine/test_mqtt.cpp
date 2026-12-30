@@ -11,6 +11,8 @@
 
 #include "hardware/mqtt/mqttbroker.h"
 #include "hardware/mqtt/mqttinterface.h"
+#include "hardware/registry/command_registry.h"
+#include "input/commandrights.h"
 #include "simulation/simulation.h"
 #include "vehicle/cablever.h"
 
@@ -88,7 +90,6 @@ class Peer
 	}
 	bool ended() { return receive(1).empty(); }
 
-  private:
 	asio::io_context context;
 	asio::ip::tcp::socket socket{context};
 };
@@ -149,10 +150,9 @@ class CabWithDesk
 		return frame();
 	}
 	// what is done in a frame, so long after the one before
-	std::string frame(std::chrono::milliseconds const After = 10ms)
+	std::string frame(double const Deltatime = 0.01)
 	{
-		now += After;
-		controls.Update(now);
+		controls.Update(Deltatime);
 		return test::takeJournal();
 	}
 	std::vector<MqttValue> changes()
@@ -171,7 +171,6 @@ class CabWithDesk
 	std::uint16_t id{test::trainId()};
 	test::Cab cab;
 	MqttControls controls;
-	std::chrono::steady_clock::time_point now;
 };
 
 } // namespace
@@ -219,8 +218,8 @@ TEST_CASE("mqtt broker: a client of MQTT 3.1.1 is told what it subscribed to and
 	CHECK(desk.receive(16) == packet('\x31', field("state/shp") + "one"));
 	CHECK(desk.receive(20) == packet('\x31', field("state/velocity") + "87"));
 
-	// one which isn't kept goes to those there now only
-	broker.Publish({{"lever/x", "2"}, {"state/velocity", "88"}, {"state/shp", ""}, {.topic = "state/now", .value = "3", .kept = false}});
+	// one for a client only isn't kept
+	broker.Publish({{"lever/x", "2"}, {"state/velocity", "88"}, {"state/shp", ""}, {.topic = "state/now", .value = "3", .client = 1}});
 	CHECK(desk.receive(20) == packet('\x30', field("state/velocity") + "88"));
 	CHECK(desk.receive(13) == packet('\x30', field("state/shp")));
 	CHECK(desk.receive(14) == packet('\x30', field("state/now") + "3"));
@@ -259,8 +258,8 @@ TEST_CASE("mqtt broker: a client of MQTT 5")
 	broker.Publish({{"a", "1"}});
 	Peer desk{broker};
 	desk.send(greeting("", 5));
-	// the session ends with the connection, no shared subscriptions, and a name for one without it
-	CHECK(desk.receive(24) == packet('\x20', "\0\0\x13\x11\0\0\0\0\x2A\0\x12"s + field("maszyna-1")));
+	// the session ends with the connection, no shared subscriptions, the longest packet, and a name for one without it
+	CHECK(desk.receive(29) == packet('\x20', "\0\0\x18\x11\0\0\0\0\x2A\0\x27\0\0\x40\0\x12"s + field("maszyna-1")));
 
 	// the values kept are wanted, then not
 	desk.send(packet('\x82', "\0\x01\0"s + field("a") + '\x01'));
@@ -304,8 +303,7 @@ TEST_CASE("mqtt broker: what isn't MQTT ends the connection, and only that one")
 		CAPTURE(data);
 		Peer bad{broker};
 		bad.send(data);
-		auto const answer{bad.receive(64)};
-		CHECK((answer.empty() || answer == welcome));
+		CHECK(bad.receive(64) == (data.starts_with(greeting("x")) ? welcome : ""s));
 	}
 	// another version is refused by its number, and one with no name and a session to keep
 	Peer old{broker};
@@ -356,6 +354,54 @@ TEST_CASE("mqtt broker: a port in use")
 {
 	MqttBroker const broker{0};
 	CHECK_THROWS_AS(MqttBroker{broker.Port()}, std::system_error);
+
+	// another broker on all the addresses: its clients on this machine would come to this one
+	asio::io_context context;
+	asio::ip::tcp::acceptor const everywhere{context, {asio::ip::address_v4::any(), 0}, false};
+	CHECK_THROWS_AS(MqttBroker{everywhere.local_endpoint().port()}, std::system_error);
+}
+
+TEST_CASE("mqtt broker: a client gone wrong ends its own connection only")
+{
+	MqttBroker broker{0};
+	Peer good{broker, "good"};
+	// messages nobody takes
+	Peer loud{broker, "loud"};
+	auto const message{packet('\x30', field("command/a") + "1234")};
+	std::string many;
+	for (int i = 0; i < 10000; ++i)
+	{
+		many += message;
+	}
+	asio::error_code ignored;
+	asio::write(loud.socket, asio::buffer(many), ignored);
+	CHECK(loud.ended());
+	good.send(message + "\xC0\0"s);
+	CHECK(good.receive(2) == "\xD0\0"s);
+	auto events{broker.Take()};
+	CHECK(events.size() > 1000);
+	CHECK(events.size() < 5000);
+	CHECK(events.back().client == 1);
+	CHECK(events.back().topic == "command/a");
+	// and once they are taken there's room again
+	good.send(message);
+	CHECK(waitFor(broker, 1).size() == 1);
+
+	// what's sent isn't read
+	broker.Publish({{"long", std::string(10000, 'x')}});
+	Peer deaf{broker, "deaf"};
+	auto const request{packet('\x82', "\0\x01"s + field("#") + '\0')};
+	std::string requests;
+	for (int i = 0; i < 2000; ++i)
+	{
+		requests += request;
+	}
+	asio::write(deaf.socket, asio::buffer(requests), ignored);
+	events = waitFor(broker, 1);
+	REQUIRE(events.size() == 1);
+	CHECK(events.front().closed);
+	good.send("\xC0\0"s);
+	CHECK(good.receive(2) == "\xD0\0"s);
 }
 
 TEST_CASE("mqtt commands")
@@ -372,6 +418,8 @@ TEST_CASE("mqtt commands")
 	CHECK(desk.send("command/hornlowactivate", sent(-1.f)) == "  hornlowactivate 0 0 action 0 to 5\n");
 	CHECK(desk.send("command/hornlowactivate", sent(0.f)).empty());
 	desk.send("command/hornlowactivate", sent(1.f));
+	// said again it isn't pressed again, or a switch would go back
+	CHECK(desk.send("command/hornlowactivate", sent(1.f)).empty());
 	test::trainId() = 7;
 	CHECK(desk.send("command/hornlowactivate", sent(1.f)) == "  hornlowactivate 0 0 action 0 to 6\n  hornlowactivate 0 0 action 1 to 7\n");
 
@@ -380,11 +428,68 @@ TEST_CASE("mqtt commands")
 	CHECK(desk.send("command/nosuchthing", sent(1.f)).empty());
 	CHECK_FALSE(desk.send("state/velocity", sent(1.f)).empty());
 	CHECK(desk.send("command/independentbrakeset", sent(1.5f)).find("out of the range") != std::string::npos);
-	for (auto const &value : {""s, "0.5"s, "12345"s, told(0.5f), sent(std::numeric_limits<float>::quiet_NaN()), sent(std::numeric_limits<float>::infinity())})
+	for (auto const &value : {""s, "0.5"s, "12345"s, told(0.5f), sent(std::numeric_limits<float>::quiet_NaN()), sent(std::numeric_limits<float>::infinity()), sent(3.0e38f), sent(-3.0e38f)})
 	{
 		CAPTURE(value);
 		CHECK(desk.send("command/trainbrakeset", value).find("trainbrakeset 0") == std::string::npos);
 	}
+}
+
+TEST_CASE("mqtt: a client gets the commands which drive the vehicle, and no others")
+{
+	CabWithDesk desk;
+	int taken{0};
+	for (auto const &command : hardware::command_registry::instance().entries())
+	{
+		CAPTURE(command.name);
+		if (command.command == user_command::none)
+		{
+			continue;
+		}
+		auto const &description{simulation::Commands_descriptions[static_cast<std::size_t>(command.command)]};
+		auto const drives{description.target == command_target::vehicle && command_rights::given_by(command.command) == command_rights::giver::everyone};
+		auto const done{desk.send("command/" + command.name, sent(1.f))};
+		CHECK((done.find("action") != std::string::npos) == (drives && command.transform == hardware::command_transform::none));
+		taken += drives ? 1 : 0;
+	}
+	CHECK(taken > 300);
+	for (auto const *name : {"quitsimulation", "setweather", "setdatetime", "debugtoggle", "timejump", "snapshotsave", "pausetoggle", "eventkey1", "viewturn", "queueevent"})
+	{
+		CAPTURE(name);
+		CHECK(desk.send("command/"s + name, sent(1.f)).find("action") == std::string::npos);
+	}
+	// a line of the log isn't made up by a topic
+	CabWithDesk other;
+	CHECK(other.send("command/x\nfalse line", sent(1.f)).find("command/x?false line") != std::string::npos);
+}
+
+TEST_CASE("mqtt interface: open while the player drives")
+{
+	CabWithDesk desk;
+	std::uint16_t port{0};
+	{
+		asio::io_context context;
+		asio::ip::tcp::acceptor const any{context, {asio::ip::address_v4::loopback(), 0}, false};
+		port = any.local_endpoint().port();
+	}
+	hardware::MqttInterface desks{{.enable = true, .port = port}};
+	auto const connected = [port] {
+		asio::io_context context;
+		asio::ip::tcp::socket socket{context};
+		asio::error_code error;
+		socket.connect({asio::ip::address_v4::loopback(), port}, error);
+		return false == static_cast<bool>(error);
+	};
+	auto *train{std::exchange(simulation::Train, nullptr)};
+	desks.Update();
+	CHECK_FALSE(connected());
+	simulation::Train = train;
+	desks.Update();
+	CHECK(connected());
+	desks.Close();
+	CHECK_FALSE(connected());
+	desks.Update();
+	CHECK(connected());
 }
 
 TEST_CASE("mqtt: a client lost lets go of what it held, and its power goes off")
@@ -414,7 +519,7 @@ TEST_CASE("mqtt: a client lost lets go of what it held, and its power goes off")
 	vehicle.SetMainCtrlPos(6);
 	CHECK_FALSE(desk.frame().empty());
 	vehicle.SetMainCtrlPos(0);
-	CHECK(desk.frame(2s).empty());
+	CHECK(desk.frame(2.0).empty());
 	// then the player may take over
 	vehicle.SetMainCtrlPos(3);
 	CHECK(desk.frame().empty());
@@ -435,7 +540,38 @@ TEST_CASE("mqtt: a client lost lets go of what it held, and its power goes off")
 	desk.send("command/mastercontrollerset", sent(5.f), 2);
 	CHECK(desk.leave(1).empty());
 	CHECK_FALSE(desk.leave(2).empty());
-	desk.frame(2s);
+	desk.frame(2.0);
+
+	// in a pause the command waits for the train, so it's no sign that the power is off. nor is it told over and over
+	vehicle.SetMainCtrlPos(0);
+	desk.send("command/mastercontrollerset", sent(5.f));
+	CHECK(desk.leave().empty());
+	for (int i = 0; i < 1000; ++i)
+	{
+		CHECK(desk.frame(0.0).empty());
+	}
+	vehicle.SetMainCtrlPos(5);
+	CHECK(desk.frame(0.0).empty());
+	CHECK_FALSE(desk.frame().empty());
+	vehicle.SetMainCtrlPos(0);
+	desk.frame(2.0);
+
+	// the buttons of the controller drive too
+	desk.send("command/mastercontrollerincrease", sent(1.f));
+	vehicle.SetMainCtrlPos(5);
+	CHECK(desk.leave().find("the power is taken off") != std::string::npos);
+	vehicle.SetMainCtrlPos(0);
+	desk.frame(2.0);
+
+	// all of them let go at once, as the player goes to the editor
+	desk.send("command/hornlowactivate", sent(1.f));
+	desk.send("command/mastercontrollerset", sent(5.f), 2);
+	vehicle.SetMainCtrlPos(5);
+	desk.controls.Reset();
+	CHECK(test::takeJournal() == "  hornlowactivate 0 0 action 0 to 5\n");
+	CHECK_FALSE(desk.frame().empty());
+	vehicle.SetMainCtrlPos(0);
+	desk.frame(2.0);
 
 	// the player in another vehicle, under the same number of the train: its power isn't the client's
 	desk.send("command/mastercontrollerset", sent(5.f));
@@ -592,7 +728,7 @@ TEST_CASE("mqtt: a client asks which topics there are")
 		auto const answer{desk.controls.Answer()};
 		REQUIRE(answer.has_value());
 		CHECK(answer->topic == "request_topics_response");
-		CHECK_FALSE(answer->kept);
+		CHECK(answer->client == 1);
 		CHECK(answer->value.front() == '\x02');
 		return answer->value.substr(1);
 	};
@@ -622,12 +758,15 @@ TEST_CASE("mqtt: a client asks which topics there are")
 	{
 		desk.send("request_topics", "all", i % 3);
 	}
-	CHECK(answers() == 1);
+	CHECK(answers() == 3); // one for each client
 	for (int i = 0; i < 1000; ++i)
 	{
 		desk.send("request_topics", std::to_string(i));
 	}
-	CHECK(answers() == 32);
+	CHECK(answers() == 8);
+	desk.send("request_topics", "all");
+	desk.leave();
+	CHECK(answers() == 0);
 	CHECK(ask("vehicle/type") == R"([{"topic":"vehicle/type","type":"string","value":"test"}])");
 }
 

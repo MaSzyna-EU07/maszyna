@@ -37,7 +37,7 @@ using namespace std::chrono_literals;
 constexpr std::size_t longestPacket{16 * 1024};
 constexpr std::size_t mostClients{16};
 constexpr std::size_t mostSubscriptions{256};
-constexpr std::size_t mostEvents{4096};
+constexpr std::size_t mostWaiting{256 * 1024}; // of the messages of a client the simulator hasn't taken yet
 constexpr std::size_t mostUnsent{1024 * 1024};
 constexpr std::size_t mostUnreleased{1024};
 // the time a new connection has to introduce itself
@@ -66,9 +66,10 @@ constexpr std::uint8_t level5{5};
 constexpr std::uint8_t refusedLevel{1};
 constexpr std::uint8_t refusedIdentifier{2};
 constexpr std::uint8_t refusedSubscription{0x80};
-// the properties of the answer to a client of MQTT 5: the session ends with the connection, no shared subscriptions
+// the properties of the answer to a client of MQTT 5: the session ends with the connection, no shared subscriptions, the longest packet
 constexpr std::string_view sessionEnds{"\x11\0\0\0\0", 5};
 constexpr std::string_view noSharing{"\x2a\0", 2};
+constexpr std::string_view packetLimit{"\x27\0\0\x40\0", 5};
 constexpr char assignedIdentifier{0x12};
 constexpr std::uint8_t noSubscription{0x11};
 
@@ -227,12 +228,15 @@ struct Hub
 
 	std::mutex mutex;
 	std::vector<MqttEvent> events;
+	std::map<std::uint64_t, std::size_t> waiting; // how much of each client is among the events
 
-	// false when the simulator doesn't take them any more
+	// false when too much of the client waits already; what the others send doesn't count
 	bool Tell(MqttEvent Event)
 	{
 		std::scoped_lock const lock{mutex};
-		if (false == Event.closed && events.size() >= mostEvents)
+		auto &size{waiting[Event.client]};
+		size += sizeof(MqttEvent) + Event.topic.size() + Event.value.size();
+		if (false == Event.closed && size > mostWaiting)
 		{
 			return false;
 		}
@@ -264,6 +268,8 @@ class Client : public std::enable_shared_from_this<Client>
 		asio::error_code ignored;
 		socket.close(ignored);
 		silence.cancel();
+		// what it doesn't take any more, but for the one being written
+		outgoing.resize(std::min<std::size_t>(outgoing.size(), 1));
 		if (greeted)
 		{
 			hub.Tell({.client = id, .closed = true});
@@ -279,6 +285,7 @@ class Client : public std::enable_shared_from_this<Client>
 	void Publish(MqttValue const &Value) { Send(publication(Value, level, false)); }
 
 	std::string const &Name() const { return name; }
+	std::uint64_t Id() const { return id; }
 
   private:
 	void Send(std::string Data)
@@ -408,7 +415,7 @@ class Client : public std::enable_shared_from_this<Client>
 			// a farewell, or what a client has no reason to send
 			break;
 		}
-		if (good)
+		if (good && false == closed)
 		{
 			waitForMore();
 		}
@@ -479,6 +486,7 @@ class Client : public std::enable_shared_from_this<Client>
 		{
 			std::string properties{sessionEnds};
 			properties += noSharing;
+			properties += packetLimit;
 			if (name.empty())
 			{
 				properties += assignedIdentifier;
@@ -567,7 +575,7 @@ class Client : public std::enable_shared_from_this<Client>
 		Send(packet(Packet::suback, 0, answerTo(identifier) + results));
 		for (auto const &[topic, value] : hub.kept)
 		{
-			if (std::ranges::any_of(added, [&topic](std::string const &Filter) { return MqttMatches(Filter, topic); }))
+			if (false == closed && std::ranges::any_of(added, [&topic](std::string const &Filter) { return MqttMatches(Filter, topic); }))
 			{
 				Send(publication({topic, value}, level, true));
 			}
@@ -691,14 +699,14 @@ struct MqttBroker::State
 			{
 				hub.kept.erase(value.topic);
 			}
-			else if (value.kept)
+			else if (value.client == 0)
 			{
 				hub.kept.insert_or_assign(value.topic, value.value);
 			}
 			// a copy, as one which doesn't take what it's sent leaves the set
 			for (auto const clients{hub.clients}; auto const &client : clients)
 			{
-				if (client->Takes(value.topic))
+				if ((value.client == 0 || value.client == client->Id()) && client->Takes(value.topic))
 				{
 					client->Publish(value);
 				}
@@ -707,15 +715,31 @@ struct MqttBroker::State
 	}
 };
 
-MqttBroker::MqttBroker(std::uint16_t const Port) : impl{std::make_unique<State>()}
+namespace
 {
-	asio::ip::tcp::endpoint const endpoint{asio::ip::address_v4::loopback(), Port};
-	impl->acceptor.open(endpoint.protocol());
+
+void bindTo(asio::ip::tcp::acceptor &Acceptor, asio::ip::tcp::endpoint const &Endpoint)
+{
+	Acceptor.open(Endpoint.protocol());
 #ifndef _WIN32
 	// a restarted simulator gets its port back at once; on Windows the option would let another program bind the port too
-	impl->acceptor.set_option(asio::ip::tcp::acceptor::reuse_address(true));
+	Acceptor.set_option(asio::ip::tcp::acceptor::reuse_address(true));
 #endif
-	impl->acceptor.bind(endpoint);
+	Acceptor.bind(Endpoint);
+}
+
+} // namespace
+
+MqttBroker::MqttBroker(std::uint16_t const Port) : impl{std::make_unique<State>()}
+{
+	if (Port != 0)
+	{
+		// another broker on all the addresses wouldn't stop the one below from taking over its clients on this machine, but it stops
+		// this one. it's bound for the moment only and never listens
+		asio::ip::tcp::acceptor everywhere{impl->context};
+		bindTo(everywhere, {asio::ip::address_v4::any(), Port});
+	}
+	bindTo(impl->acceptor, {asio::ip::address_v4::loopback(), Port});
 	impl->acceptor.listen();
 	impl->port = impl->acceptor.local_endpoint().port();
 	impl->Accept();
@@ -740,6 +764,7 @@ void MqttBroker::Publish(std::vector<MqttValue> Values)
 std::vector<MqttEvent> MqttBroker::Take()
 {
 	std::scoped_lock const lock{impl->hub.mutex};
+	impl->hub.waiting.clear();
 	return std::exchange(impl->hub.events, {});
 }
 

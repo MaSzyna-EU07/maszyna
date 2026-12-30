@@ -110,6 +110,7 @@ private:
         std::unique_ptr<motiontelemetry> telemetry;
 
         bool init();
+        void close_mqtt() const; // the player leaves the drive
         void poll();
         std::string
             binding_hints( std::pair<user_command, user_command> const &Commands ) const;

@@ -40,8 +40,11 @@ class MqttControls
 	// the answer to the request for topics which waits the longest, none without one. one at a time: that of all the topics is
 	// long, and is made anew each time
 	std::optional<MqttValue> Answer();
-	// takes the power off for a client which left with it on
-	void Update(std::chrono::steady_clock::time_point Now);
+	// takes the power off for a client which left with it on. the time of the simulation passed [s]: in a pause nothing takes the
+	// commands, so nothing is decided either
+	void Update(double Deltatime);
+	// all the clients are gone, and new ones know nothing
+	void Reset();
 
   private:
 	struct HeldCommand
@@ -66,16 +69,17 @@ class MqttControls
 	struct PowerOff
 	{
 		physics::Vehicle const *vehicle{nullptr}; // only compared
-		std::optional<std::chrono::steady_clock::time_point> until; // watched so long at least, set with the first frame
+		double watch{0.0}; // so long still at least [s]
 		bool logged{false};
 	};
 
-	void set(std::uint64_t Client, user_command Command, double Value);
+	void drives(std::uint64_t Client, user_command Command);
 	void press(ClientState &Client, user_command Command) const;
 	void release(ClientState &Client, user_command Command) const;
 	void leave(std::uint64_t Client);
 	// the topics which start so, with their values, in JSON
 	std::string list(std::string_view Start) const;
+	void ask(MqttEvent const &Event);
 	void refuse(MqttEvent const &Event, std::string_view Reason);
 
 	[[no_unique_address]] command_relay relay;
@@ -84,7 +88,7 @@ class MqttControls
 	// the vehicle (only compared) and the cab the player is in, and how many times they changed
 	std::optional<std::pair<TDynamicObject const *, std::uint8_t>> place;
 	std::uint32_t session{0};
-	std::vector<std::string> requests; // the starts of the topics asked for
+	std::vector<MqttEvent> requests; // for the topics
 	std::set<std::string, std::less<>> refused; // the topics logged already
 	std::optional<Driver> driver;
 	std::optional<PowerOff> powerOff;
@@ -94,13 +98,19 @@ class MqttControls
 class MqttInterface
 {
   public:
-	explicit MqttInterface(mqtt_config const &Config);
+	explicit MqttInterface(mqtt_config const &Config) : port{static_cast<std::uint16_t>(Config.port)} {}
 
-	// called once per frame
+	// called once per frame of the drive. opens the port once there's a train: what a desk sends as it connects would be lost before
 	void Update();
+	// the player doesn't drive now: the clients are let go rather than left with nobody to hear them. the next Update() opens it again
+	void Close();
 
   private:
-	std::unique_ptr<MqttBroker> broker; // none when its port couldn't be opened
+	void open();
+
+	std::uint16_t port;
+	std::unique_ptr<MqttBroker> broker; // none when its port isn't open
+	std::optional<std::chrono::steady_clock::time_point> failed; // to open it, the last time
 	MqttControls controls;
 	std::chrono::steady_clock::time_point published;
 };

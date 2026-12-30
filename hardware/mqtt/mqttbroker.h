@@ -22,12 +22,12 @@ http://mozilla.org/MPL/2.0/.
 namespace hardware
 {
 
-// a value of the simulator; an empty one is no longer there
+// a value of the simulator; an empty one is no longer there. it's kept for those who subscribe later, unless it's for one client only
 struct MqttValue
 {
 	std::string topic;
 	std::string value;
-	bool kept{true}; // for those who subscribe later
+	std::uint64_t client{0}; // the one it's for, 0 all of them
 	bool operator==(MqttValue const &) const = default;
 };
 
@@ -48,7 +48,7 @@ bool MqttValidFilter(std::string_view Filter);
 class MqttBroker
 {
   public:
-	// throws when the port can't be opened; 0 is any free one
+	// throws when the port can't be opened, or another program listens on it; 0 is any free one
 	explicit MqttBroker(std::uint16_t Port);
 	~MqttBroker();
 	MqttBroker(MqttBroker const &) = delete;
