@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "editor/editorPhotoAuto.hpp"
+#include "utilities/stepped.h"
 
 #include <algorithm>
 #include <array>
@@ -326,7 +327,7 @@ glm::dvec2 place_by(track const &Track, glm::dvec2 const &Point, double const Ne
 {
 	auto best{Near};
 	auto nearest{1e18};
-	for (auto along = Near - Within; along <= Near + Within; along += 2.0)
+	for (auto const along : stepped(Near - Within, Near + Within, 2.0))
 		if (auto const off{glm::distance(point_on(Track, along).first, Point)}; off < nearest)
 		{
 			nearest = off;
@@ -347,7 +348,7 @@ void finder::cover(int const Track)
 {
 	auto const &found{m_tracks[Track]};
 	std::size_t next{0};
-	for (auto along = 0.0; along <= found.length(); along += 1.0)
+	for (auto const along : stepped(0.0, found.length(), 1.0))
 	{
 		auto const [at, way]{point_on(found, along)};
 		while (next + 1 < found.axis.size() && found.axis[next].along < along)
@@ -365,7 +366,7 @@ void finder::add(track const &Track)
 
 std::pair<int, glm::dvec2> finder::met_beyond(photo_follow::point const &End, glm::dvec2 const &Out, int const Itself) const
 {
-	for (auto on = 0.0; on < kOnToTrack; on += 1.0)
+	for (auto const on : stepped_below(0.0, kOnToTrack, 1.0))
 	{
 		auto const at{End.position + Out * on};
 		if (auto const track{covered(at, Out, 0.5, kFrog)}; track >= 0 && track != Itself)
@@ -527,7 +528,7 @@ std::vector<seed> finder::seeds_beside(int const Track, double const From, doubl
 {
 	std::vector<seed> result;
 	auto const &track{m_tracks[Track]};
-	for (auto along = From; along < std::min(To, track.length()); along += kBeside)
+	for (auto const along : stepped_below(From, std::min(To, track.length()), kBeside))
 		for (auto const side : {-1.0, 1.0})
 			for (auto const turn : {-1.0, 1.0})
 			{
@@ -554,11 +555,11 @@ std::vector<seed> finder::seeds_around(int const Track, double const From, doubl
 {
 	std::vector<seed> result;
 	auto const &track{m_tracks[Track]};
-	for (auto along = From; along < std::min(To, track.length()); along += kAround)
+	for (auto const along : stepped_below(From, std::min(To, track.length()), kAround))
 	{
 		auto const [on, way]{point_on(track, along)};
 		for (auto const side : {-1.0, 1.0})
-			for (auto off = kAroundFrom; off < kAroundTo; off += kAroundStep)
+			for (auto const off : stepped_below(kAroundFrom, kAroundTo, kAroundStep))
 			{
 				auto const at{on + left_of(way) * (side * off)};
 				if (covered(at, way, 0.7 * kAroundStep, 13.0) >= 0)
@@ -588,7 +589,7 @@ std::vector<seed> finder::seeds_beyond(int const Track) const
 		auto const &end{last ? track.axis.back() : track.axis.front()};
 		auto const out{last ? end.direction : -end.direction};
 		for (auto const on : kBeyondEnd)
-			for (auto off = -kBeyondSide; off <= kBeyondSide; off += kAroundStep)
+			for (auto const off : stepped(-kBeyondSide, kBeyondSide, kAroundStep))
 			{
 				auto const at{end.position + out * on + left_of(out) * off};
 				if (covered(at, out, 0.7 * kAroundStep, kBeyondTurn) >= 0)
@@ -659,7 +660,7 @@ std::vector<crossover> finder::crossovers(int const Track, double const From, do
 {
 	std::vector<crossover> result;
 	auto const &track{m_tracks[Track]};
-	for (auto along = From; along < std::min(To, track.length()); along += kPieceStep)
+	for (auto const along : stepped_below(From, std::min(To, track.length()), kPieceStep))
 		for (auto const hand : {1.0, -1.0})
 	{
 		auto const [on, way]{point_on(track, along)};
@@ -667,8 +668,8 @@ std::vector<crossover> finder::crossovers(int const Track, double const From, do
 		auto const beside_way{left_of(way) * hand};
 		std::optional<glm::dvec2> other;
 		auto to{-1};
-		for (auto off = kApartLeast; off < kApartMost && to < 0; off += 0.5)
-			if (auto const found{covered(on + beside_way * off, way, 0.3, kOtherTurn)}; found >= 0 && found != Track)
+		for (auto const off : stepped_below(kApartLeast, kApartMost, 0.5))
+			if (auto const found{covered(on + beside_way * off, way, 0.3, kOtherTurn)}; to < 0 && found >= 0 && found != Track)
 			{
 				to = found;
 				other = on + beside_way * off;
@@ -767,12 +768,12 @@ std::optional<crossover> finder::judged(crossover const &Crossover, std::vector<
 			auto const [foot, way]{point_on(main, middle.x + forth * On)};
 			return foot + left_of(way) * (side * Off);
 		};
-		for (auto moved = -kCrossoverMoved; moved <= kCrossoverMoved; moved += 0.25)
+		for (auto const moved : stepped(-kCrossoverMoved, kCrossoverMoved, 0.25))
 			for (auto const beside : {-0.1, 0.0, 0.1, 0.2})
 			{
 				auto sum{0.0};
 				auto count{0};
-				for (auto on = -half + 1.0; on < half - 1.0; on += 0.5)
+				for (auto const on : stepped_below(-half + 1.0, half - 1.0, 0.5))
 					for (auto const rail : {-0.5 * m_rails, 0.5 * m_rails})
 					{
 						auto const off{off_main(on) + rail};
@@ -791,7 +792,7 @@ std::optional<crossover> finder::judged(crossover const &Crossover, std::vector<
 				best->strength = sum / count;
 				best->shape = static_cast<int>(s);
 				best->axis.clear();
-				for (auto on = -half; on <= half; on += 1.5)
+				for (auto const on : stepped(-half, half, 1.5))
 					if (off_main(on) > 1.0 && off_main(on) < apart - 1.0)
 						best->axis.push_back(at(on + moved, off_main(on)));
 			}
@@ -1178,7 +1179,7 @@ std::vector<seed> finder::meeting_places() const
 {
 	std::vector<seed> places;
 	for (int i = 0; i < static_cast<int>(m_tracks.size()); ++i)
-		for (auto along = 0.0; along <= m_tracks[i].length(); along += 2.0)
+		for (auto const along : stepped(0.0, m_tracks[i].length(), 2.0))
 		{
 			auto const [at, way]{point_on(m_tracks[i], along)};
 			auto const near_by{std::ranges::any_of(places, [&at](seed const &Other) { return glm::distance(Other.point, at) < kPlaceApart; })};
@@ -1241,7 +1242,7 @@ std::optional<slip> finder::slip_near(seed const &Place, std::vector<slip_patter
 					for (auto const beside : Besides)
 						look(Degrees, pattern, side, curves, beside, seen, way);
 	};
-	for (auto turn = -kPlaceTurn; turn <= kPlaceTurn; turn += 0.75)
+	for (auto const turn : stepped(-kPlaceTurn, kPlaceTurn, 0.75))
 		at_angle(turn, {-0.9, -0.72, -0.54, -0.36, -0.18, 0.0, 0.18, 0.36, 0.54, 0.72, 0.9});
 	return best;
 }
@@ -1932,7 +1933,7 @@ void finder::exchange(turnout const &Turnout)
 	auto const first{std::ranges::find_if(branch.axis, [&tip, &way](photo_follow::point const &Point) { return glm::dot(Point.position - tip, way) > 1.0; })};
 	auto const last{straight.axis.back()};
 	auto const gap{glm::distance(last.position, first->position)};
-	for (auto on = 5.0; on < gap - 2.5; on += 5.0)
+	for (auto const on : stepped_below(5.0, gap - 2.5, 5.0))
 	{
 		auto between{last};
 		between.position = glm::mix(last.position, first->position, on / gap);
@@ -2313,7 +2314,7 @@ bool finder::along_another(int const One, glm::dvec2 const &From, int const Othe
 		return false;
 	auto beside{0.0};
 	auto merged{0.0};
-	for (auto on = 0.5; on < gap; on += 1.0)
+	for (auto const on : stepped_below(0.5, gap, 1.0))
 	{
 		auto const at{glm::mix(From, To, on / gap)};
 		auto nearest{kLedApart};
@@ -2414,8 +2415,10 @@ std::vector<photo_follow::point> finder::vehicles_beyond(int const Track, bool c
 	// from several places on: the longest row
 	std::vector<photo_follow::point> best;
 	auto followed{0};
-	for (auto on = 2.0; on < kVehiclesWithin && followed < kRowsFollowed; on += 3.0)
+	for (auto const on : stepped_below(2.0, kVehiclesWithin, 3.0))
 	{
+		if (followed >= kRowsFollowed)
+			continue;
 		auto const turn{std::clamp(end.bend, -kArcSharpest, kArcSharpest) * on};
 		auto const way{turned(end.tangent, turn)};
 		auto const at{end.point + turned(end.tangent, 0.5 * turn) * on};
@@ -2567,7 +2570,7 @@ bool finder::go_along(int const Track, bool const Last, std::vector<photo_follow
 	auto const gap{glm::distance(end.point, first.position)};
 	if (auto const on{glm::dot(first.position - end.point, end.tangent)}; gap < kLeanTold && false == axis.back().vehicle)
 		m_leans.push_back({first.position, left_of(end.tangent), glm::dot(first.position - end.point, left_of(end.tangent)) - 0.5 * end.bend * on * on});
-	for (auto on = 5.0; on < gap - 2.5; on += 5.0)
+	for (auto const on : stepped_below(5.0, gap - 2.5, 5.0))
 	{
 		auto between{axis.back()};
 		between.position = glm::mix(end.point, first.position, on / gap);
@@ -2696,7 +2699,7 @@ double off_chord(track const &Track, double const From, double const To)
 	auto const chord{point_on(Track, last).first - start};
 	auto const side{left_of(chord / std::max(1e-6, glm::length(chord)))};
 	auto most{0.0};
-	for (auto along = first; along < last; along += 5.0)
+	for (auto const along : stepped_below(first, last, 5.0))
 		most = std::max(most, std::abs(glm::dot(point_on(Track, along).first - start, side)));
 	return most;
 }
@@ -2810,7 +2813,7 @@ void finder::join(int const One, bool const OneLast, int const Other, bool const
 	auto const gap{glm::distance(first.position, next.position)};
 	// along the arc where it takes one: what it rises over the line between the ends
 	auto const aside{left_of(gap > 0.0 ? (next.position - first.position) / gap : first.direction)};
-	for (auto on = 5.0; on < gap - 2.5; on += 5.0)
+	for (auto const on : stepped_below(5.0, gap - 2.5, 5.0))
 	{
 		auto between{first};
 		between.position = glm::mix(first.position, next.position, on / gap) - aside * (0.5 * Bend * on * (gap - on));
@@ -2939,7 +2942,7 @@ bool finder::lead_through(slip &Slip)
 			point.direction = -point.direction;
 		auto const from{First.back()};
 		auto const gap{glm::distance(from.position, Second.front().position)};
-		for (auto on = 5.0; on < gap - 2.5; on += 5.0)
+		for (auto const on : stepped_below(5.0, gap - 2.5, 5.0))
 		{
 			auto between{from};
 			between.position = glm::mix(from.position, Second.front().position, on / gap);

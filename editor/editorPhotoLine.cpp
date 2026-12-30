@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorPhotoLine.hpp"
 
 #include "editor/editorGeometry.hpp"
+#include "utilities/stepped.h"
 
 #include <algorithm>
 #include <cmath>
@@ -649,7 +650,7 @@ void compounder::chain(std::size_t const First, std::size_t const Last)
 	auto const count{Last - First + 1};
 	auto best{1e18};
 	auto at{0.0};
-	for (auto part{0.5}; part < 2.0; part *= 1.002)
+	for (auto const part : scaled(0.5, std::nextafter(2.0, 0.0), 1.002))
 		if (auto const sum{cost(First, radii_from(First, Last, m_told[First] * part))}; sum < best)
 		{
 			best = sum;

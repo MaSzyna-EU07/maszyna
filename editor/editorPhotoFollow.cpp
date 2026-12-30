@@ -703,7 +703,7 @@ std::vector<double> ends_of(photo_source const &Photo, std::vector<point> const 
 		auto const way{(Axis[i].position - from.position) / std::max(run, 1e-6)};
 		glm::dvec2 const right{way.y, -way.x};
 		auto const photo{Photo(from.position + way * (0.5 * run), 0.5 * run + 2.0)};
-		for (auto on = std::ceil(from.along / along) * along - from.along; on < run; on += along)
+		for (auto const on : stepped_below(std::ceil(from.along / along) * along - from.along, run, along))
 			for (std::size_t lane = 0; lane < lanes.size(); ++lane)
 			{
 				auto sum{0.0};
@@ -746,7 +746,7 @@ row follow_row(photo_source const &Photo, body const &First, double const Rails)
 	auto const run = [&Photo, &First, &bare](double const Side) {
 		std::vector<double> wides;
 		// how wide the last ones are, once some tell it: the front of the first one is narrower
-		auto const usual = [&wides] { return wides.size() < 4 ? 0.0 : *median_of({wides.end() - static_cast<std::ptrdiff_t>(std::min<std::size_t>(wides.size(), 15)), wides.end()}); };
+		auto const usual = [&wides] { return wides.size() < 4 ? 0.0 : median_of({wides.end() - static_cast<std::ptrdiff_t>(std::min<std::size_t>(wides.size(), 15)), wides.end()}).value_or(0.0); };
 		std::vector<point> found;
 		point first;
 		first.position = First.point;
@@ -761,8 +761,10 @@ row follow_row(photo_source const &Photo, body const &First, double const Rails)
 		for (auto caught = true; caught && found.back().along < kRowLongest;)
 		{
 			caught = false;
-			for (auto ahead = kRowStep; ahead <= kRowGap && false == caught; ahead += kRowStep)
+			for (auto const ahead : stepped(kRowStep, kRowGap, kRowStep))
 			{
+				if (caught)
+					continue;
 				auto const reach{kRowReach + 0.01 * ahead};
 				auto const past_gap{ahead > 2.0 * kRowStep};
 				std::optional<body> seen;

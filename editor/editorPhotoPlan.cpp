@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "editor/editorPhotoPlan.hpp"
+#include "utilities/stepped.h"
 
 #include <algorithm>
 #include <array>
@@ -342,7 +343,7 @@ std::optional<curve> curve_between(points const &Axis, straight const &Before, s
 	// the vertex lies between them, or they don't meet by a curve
 	if (glm::dot(vertex - Before.origin, Before.direction) < 0.0 || glm::dot(After.origin + After.direction * After.length() - vertex, After.direction) < 0.0)
 		return std::nullopt;
-	for (auto transition = 0.0; transition <= kLongestTransition; transition += kTransitionStep)
+	for (auto const transition : stepped(0.0, kLongestTransition, kTransitionStep))
 	{
 		auto const rms_at = [&Axis, &from, &to, &Before, &After, &vertex, turn, &transition](double const LogRadius) { return off_curve(Axis, from, to, Before, After, vertex, turn, std::exp(LogRadius), transition).rms; };
 		// the best of some radii, then closer round it
@@ -379,7 +380,7 @@ std::optional<curve> curve_between(points const &Axis, straight const &Before, s
 	if (std::abs(turn) < kLittleTurn)
 	{
 		auto const room{0.5 * std::min(std::max(Before.length(), 10.0), std::max(After.length(), 10.0))};
-		for (auto radius = best.radius * 1.2; radius <= kMostRadius; radius *= 1.2)
+		for (auto const radius : scaled(best.radius * 1.2, kMostRadius, 1.2))
 		{
 			auto const off{off_curve(Axis, from, to, Before, After, vertex, turn, radius, 0.0)};
 			if (off.worst > std::max(best.worst, kKeeps) || shape_of(turn, radius, 0.0).tangent > room)
