@@ -418,6 +418,9 @@ private:
     void load_launched_regions();
     // the regions given which still wait, in their order
     std::vector<std::uint64_t> waiting_among( std::vector<std::uint64_t> const &Regions ) const;
+    // lets go of the region of the scenery loaded before and of what was kept for it outside the tables of the simulation, and makes
+    // an empty region for the next one to be read into
+    void clearScenery();
     // restores class data from provided stream
     void deserialize_area( cParser &Input, scene::scratch_data &Scratchpad );
     void deserialize_isolated( cParser &Input, scene::scratch_data &Scratchpad );

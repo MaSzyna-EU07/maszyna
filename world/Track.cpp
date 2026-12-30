@@ -2790,8 +2790,10 @@ namespace {
 int switch_end_at( TTrack &track, glm::dvec3 const *Point ) {
 
     int state = track.GetSwitchState(); // po co?
-    // Ra: TODO: jak się zmieni na bezpośrednie odwołania do segmentow zwrotnicy,
+    // GE#716, Ra: jak się zmieni na bezpośrednie odwołania do segmentow zwrotnicy,
     // to się wykoleja, ponieważ track.trNext zależy od przełożenia
+    // the throws also set the velocity of the switch to the limit of its path: after the load it holds the entry of the scenery as
+    // written until the first of them, so reading the ends of the segments alone would change it
     track.Switch(0);
     if (track.trPrev == nullptr && Equal(track.Segment->FastGetPoint_0(), Point))
     {
@@ -2810,7 +2812,7 @@ int switch_end_at( TTrack &track, glm::dvec3 const *Point ) {
         track.Switch(state);
         return 4;
     }
-    // TODO: to zależy od przełożenia zwrotnicy
+    // GE#716: to zależy od przełożenia zwrotnicy
     if (track.trNext == nullptr && Equal(track.Segment->FastGetPoint_1(), Point))
     {
         track.Switch(state);
