@@ -320,6 +320,15 @@ CouplingDamping couplingDamping(TCoupling const &coupler, TCoupling const &other
 	return {0.5 * (coupler.beta + other.beta), 0.5 * (coupler.FmaxC + coupler.FmaxB + other.FmaxC + other.FmaxB) * CouplerTune};
 }
 
+// the damping of two road vehicles touching with no coupling between them, the same for both of them: that of the softer end.
+// with each end damped by its own data the pair pulled itself along, a van behind a small car from 50 to 75 km/h in 2 s
+CouplingDamping roadContactDamping(TCoupling const &coupler, TCoupling const &other)
+{
+	auto const own{couplingDamping(coupler, other)};
+	auto const others{couplingDamping(other, coupler)};
+	return own.fmax * own.beta <= others.fmax * others.beta ? own : others;
+}
+
 // the mass of the vehicle that answers to one of its couplings: a vehicle coupled at both ends shares it between them
 double massOnCoupling(physics::Vehicle const &vehicle)
 {
@@ -443,7 +452,9 @@ double physics::Vehicle::CouplerForce(VehicleEnd const End, double dt)
 
 		thiscoupler.Dist = safe_clamp(newdistance, thiscoupler.has_adapter() ? 0 : -thiscoupler.DmaxB, thiscoupler.DmaxC);
 
-		CouplingMotion const motion{newdistance, std::abs(newdistance) - std::abs(thiscoupler.Dist), static_cast<double>(DirF(End)), dV, couplingDamping(thiscoupler, othercoupler), share};
+		auto const roadvehicles{false == TestFlag(CategoryFlag, 1) && false == TestFlag(othervehicle->CategoryFlag, 1)};
+		auto const damping{roadvehicles && thiscoupler.CouplingFlag == Coupling::none ? roadContactDamping(thiscoupler, othercoupler) : couplingDamping(thiscoupler, othercoupler)};
+		CouplingMotion const motion{newdistance, std::abs(newdistance) - std::abs(thiscoupler.Dist), static_cast<double>(DirF(End)), dV, damping, share};
 
 		if (newdistance > 0)
 		{
