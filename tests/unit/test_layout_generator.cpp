@@ -225,6 +225,37 @@ TEST_CASE("layout generator: the tracks read back by TTrack::Load end at the nod
 	CHECK(tracks[curved->second.ends[1].line].front()->m_paths.front().rolls[0] != 0.f);
 }
 
+TEST_CASE("layout generator: a short flat arc is one track, drawn as an arc") {
+	for (auto const &[radius, length] : {std::pair{300.0, 5.0}, std::pair{480.0, 7.0}, std::pair{1200.0, 11.0}, std::pair{190.0, 3.0}}) {
+		CAPTURE(radius);
+		CAPTURE(length);
+		// a curve in the middle of a line, cut out of it where it lies
+		layout::create_line line;
+		auto const tangent{radius * std::tan(0.5 * 40.0 / radius)};
+		line.start = {0.0, 0.0, 0.0};
+		glm::dvec2 const corner{100.0, 0.0};
+		line.end = {corner.x + 100.0 * std::cos(40.0 / radius), 0.0, 100.0 * std::sin(40.0 / radius)};
+		layout::vertex curve;
+		curve.point = corner;
+		curve.radius = radius;
+		line.vertices = {curve};
+		line.category.vmax = 30.0;
+		line.category.track = norms::track_kind::side;
+		layout::model model;
+		auto const made{model.execute(line)};
+		REQUIRE(made.done);
+		auto const id{made.lines.front()};
+		REQUIRE(model.execute(layout::split_line{id, 100.0 - tangent + 5.0}).done);
+		auto const after{std::ranges::find_if(model.state().lines(), [id](auto const &Each) { return Each.first != id; })->first};
+		REQUIRE(model.execute(layout::split_line{after, length}).done);
+		auto const pieces{layout::generate(model.state(), after)};
+		CHECK(pieces.errors.empty());
+		REQUIRE(pieces.pieces.size() == 1);
+		CHECK_FALSE(layout::straightened(pieces.pieces.front().path));
+		CHECK(pieces.pieces.front().deviation < 0.0005);
+	}
+}
+
 TEST_CASE("layout generator: a line run the other way through its nodes meets the tracks on both sides with the same numbers") {
 	test::track_reading const reading;
 	layout::model model;

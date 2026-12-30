@@ -28,6 +28,7 @@ namespace
 {
 
 double constexpr kStraightened{0.02}; // m, TTrack::straightened: control vectors this close to the third of the chord are taken for none
+double constexpr kBentOff{0.025}; // m past a third of the chord a first control vector reaches so as not to be taken for none
 double constexpr kShortestPiece{0.1}; // m: the simulation takes a path under 5 cm for one of no length
 int constexpr kDeepest{14}; // halvings of a piece, at most
 
@@ -368,6 +369,21 @@ class cutter
 		return path;
 	}
 
+	// a path the simulator would draw straight: a straight where that's close enough, else its first control vector made longer by just past
+	// what the simulator takes for none. That moves it along itself, hardly aside, so a short flat arc stays one track
+	segment_data kept_bent(segment_data const &Path, piece_end const &From, piece_end const &To) const
+	{
+		auto straight{Path};
+		straight.points[segment_data::point::control1] = glm::dvec3{0.0};
+		straight.points[segment_data::point::control2] = glm::dvec3{0.0};
+		if (deviation(m_solved, drawn(straight), From.chainage, To.chainage) <= m_options.tolerance)
+			return straight;
+		auto bent{Path};
+		auto &control{bent.points[segment_data::point::control1]};
+		control = glm::normalize(control) * (glm::distance(From.point, To.point) / 3.0 + kBentOff);
+		return straightened(bent) ? straight : bent;
+	}
+
 	std::string name_of(double const From)
 	{
 		auto const &e{m_solved.elements[m_solved.element_at(From + 1e-9)]};
@@ -387,11 +403,7 @@ class cutter
 	{
 		auto path{path_of(From, To)};
 		if (straightened(path))
-		{
-			// the simulator would draw it straight: so it's a straight, close enough or halved
-			path.points[segment_data::point::control1] = glm::dvec3{0.0};
-			path.points[segment_data::point::control2] = glm::dvec3{0.0};
-		}
+			path = kept_bent(path, From, To);
 		auto const off{deviation(m_solved, drawn(path), From.chainage, To.chainage)};
 		auto const cant_off{cant_deviation(From, To)};
 		auto const fits{off <= m_options.tolerance && cant_off <= m_options.cant_tolerance};
