@@ -39,7 +39,7 @@ namespace world_load {
 
 namespace {
 
-// a part of a token as the parser reads it (cParser::readQuotes()): the quotes left out and what is between them kept as it is, the
+// a part of a token as the parser reads it (word_reader::readQuotes()): the quotes left out and what is between them kept as it is, the
 // rest in lower case where Lowering is (its ASCII letters, as Lower()). Inside: whether the part begins inside quotes, as it is left
 void appendAsRead(std::string &word, std::string_view const part, bool const lowering, bool &inside) {
 	for (auto const letter : part) {
