@@ -843,7 +843,7 @@ existing data.
   without cameras. With the player in a vehicle, seen from outside too, the game goes on in the cab as ever. Older saved games load as
   before, and older versions of the game load the new ones without the camera. Notices: players who save while watching the scenery, or
   after their vehicle was removed. Needs: nothing.
-- **A level crossing of a road closed when the game is saved is closed when it loads** (#NNNN). It didn't keep that: it opened for
+- **A level crossing of a road closed when the game is saved is closed when it loads** (#1626). It didn't keep that: it opened for
   the moment it took to see the train again, so the cars standing at it could move up a little, and one closed for the last seconds
   after a train opened at once, while its memory cell went on telling the scenery it was closed, until the next train. Games saved
   before load as they did. Notices: whoever loads a game at such a crossing. Needs: nothing.
