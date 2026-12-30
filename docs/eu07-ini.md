@@ -284,7 +284,7 @@ empty value. A **level** is `no`, `low`, `medium` or `high`, or a number 0 to 3;
 | `world.prefab.records` | yes/no | yes | – | Templates of a package are made of ready records |
 | `world.load.records` | yes/no | yes | – | A scenario of version 8 is loaded straight from its records; `no`: each is made into text and read as such |
 | `world.load.tiles` | yes/no | yes | – | With `world.load.records`: the tiles of the surroundings of such a scenario are loaded around the camera as it goes; `no`: all at the start |
-| `world.regions` | yes/no | no | – | The logic loads by its regions as the vehicles come near |
+| `world.regions` | yes/no | no | – | The logic loads by its regions as the vehicles or the camera come near |
 | `world.regions.release` | yes/no | yes | – | With it, unused regions are let go of |
 | `world.chunks` | yes/no | no | – | Nameless models are made only near the camera |
 | `world.planet` | yes/no | no | – | The scenery is put onto the curved planet |
