@@ -1436,11 +1436,13 @@ bool layer::join_loose(layout::node_id const Tip, double const Within)
 // the tracks which couldn't be laid from a turnout by the norms whole, laid free: joined to it now by a piece laid anew
 void layer::join_loose()
 {
+	// each may take many tries, Stop is asked before every one
 	for (auto const tip : loose_tips())
-		join_loose(tip, kLoose);
+		if (going_on())
+			join_loose(tip, kLoose);
 	// two tracks found which end where the other begins
 	for (auto const end : loose_ends())
-		if (auto const *node{m_model.state().find(end)}; node != nullptr && node->ends.size() == 1)
+		if (auto const *node{m_model.state().find(end)}; node != nullptr && node->ends.size() == 1 && going_on())
 			join_loose(end, kMeet);
 }
 
@@ -1491,6 +1493,8 @@ bool layer::run()
 		return false;
 	join_later();
 	join_loose();
+	if (m_stopped)
+		return false;
 	drop_scraps();
 	drop_loose();
 	return true;

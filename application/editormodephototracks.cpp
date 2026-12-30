@@ -311,7 +311,9 @@ void editor_mode::photo_tracks_update(bool const Wait)
 	if (tracks.now == photo_tracks::phase::laying && done(tracks.laying))
 	{
 		tracks.laid = tracks.laying.get();
-		tracks.laid.told.turnouts += tracks.at_there.size();
+		auto const slips{static_cast<std::size_t>(std::ranges::count(tracks.at_there, -1, &photo_lay::left_out::branch))};
+		tracks.laid.told.slips += slips;
+		tracks.laid.told.turnouts += tracks.at_there.size() - slips;
 		tracks.laid.told.left.insert(tracks.laid.told.left.end(), tracks.at_there.begin(), tracks.at_there.end());
 		tracks.lines = shown_lines(tracks.base, tracks.laid.network);
 		tracks.now = photo_tracks::phase::ready;

@@ -80,6 +80,25 @@ photo_lay::found with_turnout()
 	return result;
 }
 
+// the same, the branch curving back with the radius to run on that far beside the main track
+photo_lay::found curving_back(double const Radius, double const Beside)
+{
+	auto found{with_turnout()};
+	auto &branch{found.tracks.back()};
+	auto const &turnout{found.turnouts.front()};
+	// straight on from the turnout till the curve brings it in line that far from the main track
+	auto const angle{std::atan(1.0 / 9.0)};
+	auto const bend{turnout.end + turnout.heading * ((Beside - Radius * (1.0 - std::cos(angle)) - turnout.end.x) / turnout.heading.x)};
+	auto points{straight_points(branch.axis.front().position, turnout.heading, glm::distance(branch.axis.front().position, bend))};
+	glm::dvec2 const centre{bend + glm::dvec2{-turnout.heading.y, turnout.heading.x} * Radius};
+	for (int i = 1; i * 5.0 < Radius * angle; ++i)
+		points.push_back(centre + glm::dvec2{std::cos(angle - i * 5.0 / Radius), -std::sin(angle - i * 5.0 / Radius)} * Radius);
+	for (auto const &point : straight_points(centre + glm::dvec2{Radius, 0.0}, {0.0, 1.0}, 300.0))
+		points.push_back(point);
+	branch.axis = axis_through(points);
+	return found;
+}
+
 // tracks running north at the offsets, as a photo of 6.25 cm a pixel shows them: ballast, sleepers 0.6 m apart, two rails
 photo_follow::photo_source photo_of(std::vector<double> const &Offsets)
 {
@@ -281,29 +300,17 @@ TEST_CASE("a turnout laid is joined to its track, however soon that curves back 
 		{
 			CAPTURE(radius);
 			CAPTURE(beside);
-			auto found{with_turnout()};
-			auto &branch{found.tracks.back()};
-			auto const &turnout{found.turnouts.front()};
-			// straight on from the turnout till the curve brings it in line that far from the main track
-			auto const angle{std::atan(1.0 / 9.0)};
-			auto const bend{turnout.end + turnout.heading * ((beside - radius * (1.0 - std::cos(angle)) - turnout.end.x) / turnout.heading.x)};
-			auto points{straight_points(branch.axis.front().position, turnout.heading, glm::distance(branch.axis.front().position, bend))};
-			glm::dvec2 const centre{bend + glm::dvec2{-turnout.heading.y, turnout.heading.x} * radius};
-			for (int i = 1; i * 5.0 < radius * angle; ++i)
-				points.push_back(centre + glm::dvec2{std::cos(angle - i * 5.0 / radius), -std::sin(angle - i * 5.0 / radius)} * radius);
-			for (auto const &point : straight_points(centre + glm::dvec2{radius, 0.0}, {0.0, 1.0}, 300.0))
-				points.push_back(point);
-			branch.axis = axis_through(points);
+			auto const found{curving_back(radius, beside)};
 			auto const made{photo_lay::lay({}, found)};
 			REQUIRE(made.network.turnouts().size() == 1);
 			CHECK(made.network.find(made.network.turnouts().begin()->second.diverging_end)->ends.size() == 2);
 			// and it lies where the track was found
 			auto worst{0.0};
-			for (auto const &point : points)
+			for (auto const &point : found.tracks.back().axis)
 			{
 				auto off{1000.0};
 				for (auto const &[id, line] : made.network.lines())
-					off = std::min(off, glm::distance(line.solved.position(line.solved.nearest(point)), point));
+					off = std::min(off, glm::distance(line.solved.position(line.solved.nearest(point.position)), point.position));
 				worst = std::max(worst, off);
 			}
 			CHECK(worst < 1.0);
@@ -371,4 +378,12 @@ TEST_CASE("a crossover joins two tracks which are parallel but for some seconds 
 			for (auto const &[id, one] : made.network.turnouts())
 				CHECK(made.network.find(one.diverging_end)->ends.size() == 2);
 		}
+}
+
+TEST_CASE("laying is stopped while the turnouts are joined to their tracks too")
+{
+	// every track of the first of three rounds laid: what's asked then comes from the joining
+	auto const made{photo_lay::lay({}, curving_back(190.0, 4.0), {}, [](double const Done) { return Done < 0.333; })};
+	CHECK(made.told.stopped);
+	CHECK(made.network.lines().empty());
 }
