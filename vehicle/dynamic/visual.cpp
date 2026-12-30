@@ -634,6 +634,8 @@ struct TrackLayout {
         return track->eType == tt_Normal && track->ClatterGroup() != nullptr; }
     static bool silent( TTrack const *track ) {
         return track->fSoundDistance == -1.f; }
+    static SwitchJoint joint( rail_clatter::Place<TTrack *> const &place ) {
+        return place.track->joint_of_switch( place.along, place.path ); }
 };
 
 using AxlePlace = rail_clatter::Place<TTrack *>;
@@ -798,12 +800,15 @@ bool
 TDynamicObject::axle_passed_switch_end( axle_sounds &Axle, bool const slipAsOne ) const {
 
     auto const &follower { Axle.offset >= 0.0 ? Axle0 : Axle1 };
-    auto const *rails { follower.GetTrack() };
+    auto *rails { follower.GetTrack() };
     if( rails == nullptr ) {
         return false;
     }
     auto const ahead { Axle.offset - std::copysign( 0.5 * fAxleDist, Axle.offset ) };
-    auto const joint { rails->joint_of_switch( follower.GetTranslation() + follower.GetDirection() * ahead, follower.GetPath() ) };
+    auto const joint { railsPath( rails ) ?
+        rail_clatter::JointUnder( TrackLayout {}, rails, followerPath( follower ), follower.GetTranslation() + follower.GetDirection() * ahead,
+            AxlePlace { Axle.under, Axle.path, Axle.along } ) :
+        SwitchJoint {} };
     auto const passed { joint.PassedSince( Axle.switchjoint ) };
     Axle.switchjoint = joint;
     if( false == passed || false == slipAsOne || false == joint.track->DoubleSlip() ) {

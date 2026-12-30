@@ -267,6 +267,16 @@ Place<Member> PlaceAt( Layout const &layout, Member const track, int const path,
     return {};
 }
 
+// the joint of a switch near an axle Along the Path of the Track of its follower, looked for from the track the axle itself is on. The track of
+// the follower may have none to tell of there: past a part of a double slip the end of its blades can't be seen any more, though the other axle
+// of the bogie is yet to run over it. Before is as in PlaceAt(). The Layout tells besides of the joint( place ) near a place
+template <typename Member, typename Layout>
+auto JointUnder( Layout const &layout, Member const track, int const path, double const along, Place<Member> const &before ) {
+
+    auto const place { PlaceAt( layout, track, path, along, before ) };
+    return place.track == Member {} ? decltype( layout.joint( place ) ) {} : layout.joint( place );
+}
+
 // whether a double slip goes on past the End of its Part (as in SwitchJoint, 0 its start), on a short plain track leading to it, so that the
 // slip has its joint at the far end of that track and none here. Not where that track or the one beyond it is without clatter: the axles
 // aren't followed with the vehicle on it, and the joint at the far end would be missed. The Layout tells besides of leadsToSlip( track ),
