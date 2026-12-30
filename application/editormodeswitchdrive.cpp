@@ -94,12 +94,13 @@ int drive_side(std::string_view const Side)
 	return Side == "right" ? 1 : -1;
 }
 
-// where the drive of the switch goes: its plates on two of the timbers the switch lays, where its model says where they are in it
-std::optional<editor_track::drive_spot> drive_spot_on_timbers(TTrack const &Switch, editor_track::drive_model const &Model)
+// where the drive of the switch goes: its plates on two of the timbers the switch lays, where its model says where they are in it. Right: it stands on
+// the right side, looking from the joint
+std::optional<editor_track::drive_spot> drive_spot_on_timbers(TTrack const &Switch, editor_track::drive_model const &Model, bool const Right)
 {
 	std::optional<double> bay;
 	if (Model.bay.has_value() && track_sleepers::lays(Switch))
-		bay = editor_track::timber_bay(Switch, track_sleepers::place(Switch));
+		bay = editor_track::timber_bay(Switch, track_sleepers::place_around(Switch), Right ? Model.across : -Model.across);
 	auto spot{editor_track::drive_spot_of(Switch, Model, bay)};
 	if (false == spot.has_value() || false == Model.seat.has_value())
 		return spot;
@@ -162,7 +163,7 @@ void collectDrive(Families &Drives, Entry const &entry)
 		family = std::prev(Drives.end());
 	}
 	family->files[hand * 2 + drive] = entry.file;
-	family->models[hand * 2 + drive] = {info.switch_bay, info.switch_height, info.switch_seat};
+	family->models[hand * 2 + drive] = {info.switch_bay, info.switch_height, info.switch_seat, info.switch_across.value_or(editor_track::drive_model{}.across)};
 	family->preferred = family->preferred || info.switch_default;
 }
 
@@ -258,7 +259,7 @@ void editor_mode::switch_drives_committed(std::span<TTrack *const> const Tracks)
 		// a drive not described for the editor has no parameters known to set it with, nor a height above the rail; it stays put
 		if (found == drives->end() || found->second.family < 0)
 			continue;
-		auto const spot{drive_spot_on_timbers(*track, m_switch.drives[found->second.family].models[found->second.index])};
+		auto const spot{drive_spot_on_timbers(*track, m_switch.drives[found->second.family].models[found->second.index], (found->second.index & 1) != 0)};
 		if (false == spot.has_value())
 			continue;
 		auto const &drive{found->second.standing};
@@ -305,7 +306,7 @@ bool editor_mode::place_switch_drive(TTrack const &Switch)
 		tool.status = refused(missing_drive_variant(tool.drive, spot->rightswitch, driveright));
 		return false;
 	}
-	item.location = drive_spot_on_timbers(Switch, family.models[index])->location;
+	item.location = drive_spot_on_timbers(Switch, family.models[index], driveright)->location;
 	item.yaw = spot->yaw;
 	item.described = true;
 	item.track = Switch.name();
@@ -555,7 +556,7 @@ bool editor_mode::replace_switch_drive(TTrack const &Switch, int const Family, b
 	}
 	if (drive_file(item.file) == found.file)
 		return false;
-	auto const spot{drive_spot_on_timbers(Switch, tool.drives[family].models[index])};
+	auto const spot{drive_spot_on_timbers(Switch, tool.drives[family].models[index], (index & 1) != 0)};
 	item.location = spot.has_value() ? spot->location : found.location;
 	item.yaw = found.yaw;
 	item.described = true;

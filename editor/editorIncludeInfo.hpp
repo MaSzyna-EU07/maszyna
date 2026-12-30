@@ -46,6 +46,8 @@ struct include_info
 	// m, how high in the template the undersides of the plates are the drive is screwed to the timbers with: the editor puts them on the tops
 	// of the timbers of the switch. none: the drive goes by its height over the track alone
 	std::optional<double> switch_seat;
+	// m, from the middle of the track to the middles of those plates. none: as most drives have them
+	std::optional<double> switch_across;
 	double turntable_length{0.0};
 	int turntable_angles{0};
 	int turntable_positions{0};

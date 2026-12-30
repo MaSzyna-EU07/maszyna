@@ -1737,11 +1737,11 @@ existing data.
   to the camera first; before, all of them, however many. The smoke of the graphics card, the default, has had its own cap.
   Notices: who plays with `gfx.smoke.gpu no`, by the furthest smoke or whirled up snow missing in a very smoky view, e.g.
   at `gfx.snow.wake max`. Needs: nothing.
-- **The editor puts the drive of a switch on its timbers.** A template of a drive can say where the arms it is screwed to the timbers with
-  are (`bay` and `seat` in `//$e switch:`, see `docs/scenery-includes.md`): it goes between the first two timbers past the tips of the
-  blades then, its arms on their tops. One which doesn't goes by the tips as before. Notices: who puts switches in the editor; drives
-  already in a scenery stay until their switch is changed. Needs: nothing; `bay` and `seat` in the templates of the drives in the SVN,
-  whose rods lie 57 to 63 cm past their zero.
+- **The editor puts the drive of a switch on its timbers.** A template of a drive can say where the arms it is screwed to the timbers
+  with are (`bay`, `across` and `seat` in `//$e switch:`, see `docs/scenery-includes.md`): it goes between the first two timbers past
+  the tips of the blades then, its arms on their tops, and moves along when another model of timbers is set. One which doesn't goes by
+  the tips as before. Notices: who puts switches in the editor; drives already in a scenery stay until their switch is changed. Needs:
+  nothing; `bay`, `across` and `seat` in the templates of the drives in the SVN, whose rods lie 57 to 63 cm past their zero.
 - **Vulkan: a glass of the cab the driver crashes on is left out** (fix/vulkan-guard-windscreen-pipelines): the NVIDIA driver
   610.62 took the simulator down as it compiled the glass with the snow (`mat_snow_windscreen`). On Windows the fault is caught
   now and the session goes on without that glass: no snow, water, insects or reflections on it, the view through it stays clear.

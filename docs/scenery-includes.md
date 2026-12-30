@@ -114,14 +114,16 @@ drive`, the `switch:` line and the parameters with their roles make a template a
 | `default` | `true`: put with new switches until another is picked | `false` |
 | `bay` | Metres along the track, away from that joint, from the point the template is put at to the middle between the two timbers the rods run between: halfway between the arms the drive is screwed to the two timbers with. With arms to one timber only, 0.3 less than to their middle when it is the timber past the rods, 0.3 more when it is the one before them, as timbers go 60 cm apart | The template is put at the tips of the blades |
 | `seat` | Metres from the height the template is put at to the undersides of the plates the drive is screwed to the timbers with: they lie on the tops of the timbers then, of wood or concrete, whatever the plates under the rails are | The drive goes by `height` |
+| `across` | Metres from the middle of the track to the middles of those plates, where they lie on the timbers: which two timbers they come on counts there, as the timbers of a slip lie askew to its tracks | 1.15 |
 | `height` | Metres the template is put over the points of the track, which lie at the foot of the rail, on the timbers | 0 |
 
 The arms lie on the ends of those timbers: from about 0.9 to 1.3 m from the middle of the track, where a timber of 2.6 m ends, and within
 its width of 26 cm.
 
 The editor puts the drive so that the middle of its bay comes to the first bay between two timbers of the switch past the tips of its
-blades, for a switch of any radius, and moves it along when the switch changes. The timbers stay where they are. Where the program lays
-none, the bay is 0.325 m past the tips. So a template needs no offset for one kind of switch: `bay` tells the one it has.
+blades, for a switch of any radius. Where the timbers lie askew to the track, as in a slip, the drive stays square to its track and the bay
+is the one between the ends its arms lie on. It moves along when the switch or its timbers change. The timbers stay where they are. Where
+the program lays none, the bay is 0.325 m past the tips. So a template needs no offset for one kind of switch: `bay` tells the one it has.
 
 ## The order
 

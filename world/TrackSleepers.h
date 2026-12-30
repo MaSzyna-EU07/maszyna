@@ -226,5 +226,7 @@ layout_check check();
 // across all of their rails turned to the bisectors of frogs and crossings, and the plain sleepers square to each track where no
 // timber carries it, in step with the timbers. every beam is laid with one track of the cluster
 std::vector<beam> place( TTrack const &Track );
+// the beams laid with all the tracks of its cluster, those under the track among them whichever of the tracks they're laid with
+std::vector<beam> place_around( TTrack const &Track );
 
 } // namespace track_sleepers

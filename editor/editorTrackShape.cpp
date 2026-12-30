@@ -324,22 +324,27 @@ std::optional<editor_track::drive_spot> editor_track::drive_spot_of(TTrack const
 	return drive_spot_of(Switch, drive_model{});
 }
 
-std::optional<double> editor_track::timber_bay(TTrack const &Switch, std::vector<track_sleepers::beam> const &Timbers)
+std::optional<double> editor_track::timber_bay(TTrack const &Switch, std::vector<track_sleepers::beam> const &Timbers, double const Across)
 {
 	if (Switch.eType != tt_Switch || Switch.m_paths.size() < 2)
 		return std::nullopt;
-	auto const start{Switch.m_paths[0].points[segment_data::point::start]};
 	auto const along{plan_of(bezier{Switch.m_paths[0]}.first(0.0))};
 	if (glm::length(along) < 1e-9)
 		return std::nullopt;
 	auto const heading{glm::normalize(along)};
-	// where the timbers cross the line the switch starts along, which the tips of the blades are still by
+	// the line the plates of the drive lie along, on its side of the track
+	auto const plates{plan_of(Switch.m_paths[0].points[segment_data::point::start]) + glm::dvec2{-heading.y, heading.x} * Across};
 	std::vector<double> stations;
 	for (auto const &timber : Timbers)
 	{
+		auto const from{plan_of(timber.from) - plates};
 		auto const axis{plan_of(timber.to - timber.from)};
-		if (auto const turn{cross(heading, axis)}; std::abs(turn) > 1e-6)
-			stations.push_back(cross(plan_of(timber.from - start), axis) / turn);
+		auto const turn{cross(heading, axis)};
+		if (std::abs(turn) < 1e-6)
+			continue;
+		// a timber which ends before the plates holds none
+		if (auto const share{cross(from, heading) / turn}; share >= 0.0 && share <= 1.0)
+			stations.push_back(cross(from, axis) / turn);
 	}
 	std::ranges::sort(stations);
 	// no closer than two timbers are laid, no wider than one is left out

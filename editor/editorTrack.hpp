@@ -228,14 +228,17 @@ class editor_track
 		std::optional<double> bay;
 		double height{0.0}; // of its zero over the points of the track, which lie at the foot of the rail
 		std::optional<double> seat; // how high in it the undersides of its plates are, which lie on the timbers
+		double across{1.15}; // how far from the middle of the track the middles of those plates are
 	};
 	// how far past the tips of the blades the rods of the drive go at least, and where they go with no timbers to go between
 	static double constexpr rods_least{0.1};
 	static double constexpr rods_plain{0.325};
-	// where along the main path of the switch the middle of the first bay between two of its timbers with room for the rods past the tips of
-	// the blades is; none where the timbers leave none
-	static std::optional<double> timber_bay(TTrack const &Switch, std::vector<track_sleepers::beam> const &Timbers);
-	// where the zero of the drive goes: the middle of its timbers over the Bay of those of the switch, or where the rods go without
+	// how far from the joint before the blades, along the main track of the switch, the rods of its drive go: the middle of the first bay with
+	// room for them past the tips of the blades, between two of the timbers as they lie under the plates of the drive, turned to the track or
+	// not; none where they leave none. Across: from the middle of the track to those plates, to the right looking from the joint, below 0 to
+	// the left
+	static std::optional<double> timber_bay(TTrack const &Switch, std::vector<track_sleepers::beam> const &Timbers, double const Across);
+	// where the zero of the drive goes: its rods at the Bay of the timbers of the switch, or where they go without
 	static std::optional<drive_spot> drive_spot_of(TTrack const &Switch, drive_model const &Model, std::optional<double> Bay = std::nullopt);
 	static std::optional<drive_spot> drive_spot_of(TTrack const &Switch);
 	// how far along the main track of the switch the tips of its blades lie, where the pre-blade stretch from the joint ends: as the
