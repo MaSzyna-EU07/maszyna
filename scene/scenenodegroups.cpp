@@ -207,7 +207,7 @@ std::shared_ptr<map::track_switch> completedCrossSwitch(TTrack *Track, switch_ma
 
 void addLauncher(TEventLauncher *Launcher)
 {
-	if (!Launcher || !Launcher->Event1 || !Launcher->Event2)
+	if (!Launcher || !Launcher->first_event() || !Launcher->second_event())
 		return;
 
 	auto map_launcher = std::make_shared<map::launcher>();
@@ -215,12 +215,12 @@ void addLauncher(TEventLauncher *Launcher)
 
 	map_launcher->location = world_geometry::plan_point(Launcher->location());
 	map_launcher->name = Launcher->name();
-	map_launcher->first_event = Launcher->Event1;
-	map_launcher->second_event = Launcher->Event2;
+	map_launcher->first_event = Launcher->first_event();
+	map_launcher->second_event = Launcher->second_event();
 	if (map_launcher->name.empty())
-		map_launcher->name = Launcher->Event1->name();
+		map_launcher->name = Launcher->first_event()->name();
 
-	if (Launcher->Event1->name().find_first_of("-+:") != std::string::npos)
+	if (Launcher->first_event()->name().find_first_of("-+:") != std::string::npos)
 		map_launcher->type = map::launcher::type_e::track_switch;
 	else
 		map_launcher->type = map::launcher::type_e::level_crossing;

@@ -161,7 +161,7 @@ basic_cell::on_click( TAnimModel const *Instance ) const {
 
     for( auto *launcher : m_eventlaunchers ) {
         if( launcher->name() == Instance->name()
-         && glm::length2(launcher->location() - Instance->location()) < launcher->dRadius
+         && glm::length2(launcher->location() - Instance->location()) < launcher->range_squared()
          && true == launcher->check_conditions() ) {
             launch_event( launcher, true );
         }
@@ -282,15 +282,15 @@ basic_cell::update_events() const {
     // event launchers
     for( auto *launcher : m_eventlaunchers ) {
         glm::dvec3 campos = Global.pCamera.Pos;
-        double radius = launcher->dRadius;
-        if (launcher->train_triggered && simulation::Train) {
+        double radius = launcher->range_squared();
+        if (launcher->is_train_triggered() && simulation::Train) {
             campos = simulation::Train->Dynamic()->HeadPosition();
             radius *= Timer::GetDeltaTime() * simulation::Train->Dynamic()->GetVelocity() * 0.277;
         }
 
         if( launcher->check_conditions()
             && ( radius < 0.0
-                || glm::distance2( launcher->location(), campos ) < launcher->dRadius ) ) {
+                || glm::distance2( launcher->location(), campos ) < launcher->range_squared() ) ) {
             if( launcher->check_activation() )
                 launch_event( launcher, true );
             if( launcher->check_activation_key() )
@@ -1096,15 +1096,15 @@ void
 basic_cell::launch_event( TEventLauncher *Launcher, bool local_only ) const {
 	WriteLog( "Eventlauncher: " + Launcher->name() );
 	if (!local_only) {
-		if( Launcher->Event1 ) {
-			simulation::Events.AddToQuery( Launcher->Event1, nullptr );
+		if( Launcher->first_event() ) {
+			simulation::Events.AddToQuery( Launcher->first_event(), nullptr );
 		}
 	} else {
         command_relay commandrelay;
-        if (Global.shiftState && Launcher->Event2 != nullptr)
-			commandrelay.post(user_command::queueevent, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &Launcher->Event2->name());
-		else if (Launcher->Event1)
-			commandrelay.post(user_command::queueevent, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &Launcher->Event1->name());
+        if (Global.shiftState && Launcher->second_event() != nullptr)
+			commandrelay.post(user_command::queueevent, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &Launcher->second_event()->name());
+		else if (Launcher->first_event())
+			commandrelay.post(user_command::queueevent, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &Launcher->first_event()->name());
 	}
 }
 

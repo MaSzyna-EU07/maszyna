@@ -2978,20 +2978,20 @@ event_manager::queue_receivers( radio_message const Message, glm::dvec3 const &L
 
     for( auto *launcher : m_radiodrivenlaunchers.sequence() ) {
         if( launcher->key() == static_cast<int>( Message )
-         && ( launcher->dRadius < 0
-           || glm::length2(launcher->location() - Location) < launcher->dRadius )
+         && ( launcher->range_squared() < 0
+           || glm::length2(launcher->location() - Location) < launcher->range_squared() )
          && true == launcher->check_conditions() ) {
             // NOTE: only execution of event1 is supported for radio messages
             // TBD, GE#614: consider ability/way to execute event2
-            if( launcher->Event1 == nullptr && true == launch_deferred( launcher->asEvent1Name, nullptr ) ) {
+            if( launcher->first_event() == nullptr && true == launch_deferred( launcher->first_event_name(), nullptr ) ) {
                 // the event is in a region of the logic not loaded yet, and runs when it loads
                 continue;
             }
-            if( launcher->Event1 == nullptr ) {
+            if( launcher->first_event() == nullptr ) {
                 // no such event in the scenery, the log told so when the launcher was initialized
                 continue;
             }
-            simulation::Events.AddToQuery( launcher->Event1, nullptr );
+            simulation::Events.AddToQuery( launcher->first_event(), nullptr );
         }
     }
 }
@@ -3018,22 +3018,22 @@ event_manager::update() {
             engine.seed[ 1 ] = own_draw_key( launcher->name() );
             set_thread_lazy_random_engine( &engine );
         }
-        if( launcher->Event1 == nullptr ) {
+        if( launcher->first_event() == nullptr ) {
             // nothing to launch, unless the event is in a region of the logic not loaded yet
             update_deferred_launcher( *launcher );
             continue;
         }
-		if (launcher->check_conditions() && launcher->Event1) {
+		if (launcher->check_conditions() && launcher->first_event()) {
 			// NOTE: we're presuming global events aren't going to use event2
 
 			if (launcher->check_activation()) {
 				WriteLog( "Eventlauncher: " + launcher->name() );
-				AddToQuery( launcher->Event1, nullptr );
+				AddToQuery( launcher->first_event(), nullptr );
 			}
 
 			if (launcher->check_activation_key()) {
 				WriteLog( "Eventlauncher: " + launcher->name() );
-				m_relay.post(user_command::queueevent, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &launcher->Event1->name());
+				m_relay.post(user_command::queueevent, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &launcher->first_event()->name());
 			}
 		}
     }
@@ -3043,17 +3043,17 @@ event_manager::update() {
 void
 event_manager::update_deferred_launcher( TEventLauncher &Launcher ) {
 
-    if( false == is_deferred( Launcher.asEvent1Name ) || false == Launcher.check_conditions() ) {
+    if( false == is_deferred( Launcher.first_event_name() ) || false == Launcher.check_conditions() ) {
         return;
     }
     if( Launcher.check_activation() ) {
         WriteLog( "Eventlauncher: " + Launcher.name() );
-        launch_deferred( Launcher.asEvent1Name, nullptr );
+        launch_deferred( Launcher.first_event_name(), nullptr );
     }
     if( Launcher.check_activation_key() ) {
         WriteLog( "Eventlauncher: " + Launcher.name() );
         // the command keeps the launch when it comes, as the event isn't there (simulation::state_manager::process_commands())
-        m_relay.post( user_command::queueevent, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3( 0.0f ), &Launcher.asEvent1Name );
+        m_relay.post( user_command::queueevent, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3( 0.0f ), &Launcher.first_event_name() );
     }
 }
 
@@ -3316,14 +3316,12 @@ event_manager::rebind_deferred() {
             multi->rebind_children();
         }
     }
-    auto const rebind = [ this ]( basic_event *&Event, std::string const &Name ) {
-        if( Event == nullptr && Name != "none" ) {
-            Event = FindEvent( Name );
-        } };
+    auto const rebound = [ this ]( basic_event *Event, std::string const &Name ) {
+        return Event == nullptr && Name != "none" ? FindEvent( Name ) : Event; };
     for( auto *launcher : launchers() ) {
         if( launcher->IsGlobal() || launcher->IsRadioActivated() ) {
-            rebind( launcher->Event1, launcher->asEvent1Name );
-            rebind( launcher->Event2, launcher->asEvent2Name );
+            launcher->first_event( rebound( launcher->first_event(), launcher->first_event_name() ) );
+            launcher->second_event( rebound( launcher->second_event(), launcher->second_event_name() ) );
         }
     }
 }
@@ -3407,14 +3405,12 @@ event_manager::take_out( function_ref<bool( basic_event const * )> const Taken )
         }
     }
     std::erase_if( m_drawruns, [ &taken ]( auto const &Item ) { return taken.contains( Item.first ); } );
-    auto const unbind = [ &taken ]( basic_event *&Event ) {
-        if( taken.contains( Event ) ) {
-            Event = nullptr;
-        } };
+    auto const left = [ &taken ]( basic_event *Event ) -> basic_event * {
+        return taken.contains( Event ) ? nullptr : Event; };
     for( auto *launcher : launchers() ) {
         if( launcher != nullptr ) {
-            unbind( launcher->Event1 );
-            unbind( launcher->Event2 );
+            launcher->first_event( left( launcher->first_event() ) );
+            launcher->second_event( left( launcher->second_event() ) );
         }
     }
     return out;
@@ -3498,29 +3494,30 @@ namespace {
 // finds the memory cell the conditions of the launcher go by
 void bind_memory_cell( TEventLauncher &launcher ) {
 
-    if( launcher.iCheckMask == 0 ) { return; }
+    if( launcher.condition().mask == 0 ) { return; }
 
-    if( launcher.asMemCellName != "none" ) {
+    if( auto const &cell { launcher.condition().cell }; cell != "none" ) {
         // jeśli jest powiązana komórka pamięci
-        launcher.MemCell = simulation::Memory.find( launcher.asMemCellName );
-        if( launcher.MemCell == nullptr ) {
-            ErrorLog( "Bad scenario: event launcher \"" + launcher.name() + "\" can't find memcell \"" + launcher.asMemCellName + "\"" );
+        launcher.memory_cell( simulation::Memory.find( cell ) );
+        if( launcher.memory_cell() == nullptr ) {
+            ErrorLog( "Bad scenario: event launcher \"" + launcher.name() + "\" can't find memcell \"" + cell + "\"" );
         }
     }
     else {
-        launcher.MemCell = nullptr;
+        launcher.memory_cell( nullptr );
     }
 }
 
-// finds the event of the given name of the launcher, one of its two
-void bind_launcher_event( event_manager const &events, TEventLauncher const &launcher, std::string const &eventname, basic_event *&event ) {
+// the event of the given name of the launcher, one of its two; the one it has now where the name is none
+basic_event *launcher_event( event_manager const &events, TEventLauncher const &launcher, std::string const &eventname, basic_event *current ) {
 
-    if( eventname == "none" ) { return; }
+    if( eventname == "none" ) { return current; }
 
-    event = simulation::Events.FindEvent( eventname );
+    auto *event = simulation::Events.FindEvent( eventname );
     if( event == nullptr && false == events.is_deferred( eventname ) ) {
         ErrorLog( "Bad scenario: event launcher \"" + launcher.name() + "\" can't find event \"" + eventname + "\"" );
     }
+    return event;
 }
 
 } // namespace
@@ -3540,8 +3537,8 @@ event_manager::InitLaunchers( std::pair<std::size_t, std::size_t> const First ) 
 
             bind_memory_cell( *launcher );
             // an event in a region of the logic not loaded yet is bound when the region loads (release_deferred())
-            bind_launcher_event( *this, *launcher, launcher->asEvent1Name, launcher->Event1 );
-            bind_launcher_event( *this, *launcher, launcher->asEvent2Name, launcher->Event2 );
+            launcher->first_event( launcher_event( *this, *launcher, launcher->first_event_name(), launcher->first_event() ) );
+            launcher->second_event( launcher_event( *this, *launcher, launcher->second_event_name(), launcher->second_event() ) );
         }
     }
 }
