@@ -3,6 +3,7 @@
 #include "stdafx.h"
 #include "doctest.h"
 #include "editor/editorPhotoSewing.hpp"
+#include "utilities/stepped.h"
 
 #include <algorithm>
 #include <cmath>
@@ -22,7 +23,7 @@ using line = std::function<glm::dvec2(double)>;
 photo_auto::track seen(grid const &Grid, square const &Square, line const &Line, double const Length, bool const Backwards, double const Shift) {
 	auto const area{Grid.searched(Square)};
 	photo_auto::track result;
-	for (auto at = Shift; at <= Length; at += 5.0) {
+	for (auto const at : stepped(Shift, Length, 5.0)) {
 		if (auto const point{Line(at)}; area.holds(point)) {
 			photo_follow::point one;
 			one.position = point;
