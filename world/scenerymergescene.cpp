@@ -1005,11 +1005,11 @@ void turnPlace(std::string &x, std::string &z, double const turn) {
 bool turnParameters(Template const *made, Parameters &parameters, double const turn) {
 	if (made == nullptr || false == made->turnable)
 		return false;
-	auto const number{[&parameters](std::size_t const place) {
-		double value{0.0};
-		return place > 0 && place <= parameters.size() && world_source_record::PlainNumber(parameters[place - 1], value);
-	}};
-	if (false == std::ranges::all_of(made->angles, number) || false == std::ranges::all_of(made->places | std::views::keys, number) || false == std::ranges::all_of(made->places | std::views::values, number))
+	if (auto const number{[&parameters](std::size_t const place) {
+		    double value{0.0};
+		    return place > 0 && place <= parameters.size() && world_source_record::PlainNumber(parameters[place - 1], value);
+	    }};
+	    false == std::ranges::all_of(made->angles, number) || false == std::ranges::all_of(made->places | std::views::keys, number) || false == std::ranges::all_of(made->places | std::views::values, number))
 		return false;
 	for (auto const angle : made->angles)
 		parameters[angle - 1] = world_source_record::Word(degrees(world_source_record::ReadReal(parameters[angle - 1]) + turn));

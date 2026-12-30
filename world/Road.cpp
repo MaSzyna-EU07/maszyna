@@ -5186,7 +5186,7 @@ std::pair<TDynamicObject *, double> firstInLine(junction_node::gate_data const &
 	auto nearest{std::numeric_limits<double>::max()};
 	for (std::size_t idx = 0; idx < gate.approach.size(); ++idx)
 	{
-		auto *lane{gate.approach[idx]};
+		auto const *lane{gate.approach[idx]};
 		auto const wish{idx < gate.wishes.size() ? gate.wishes[idx] : 0};
 		for (auto *vehicle : lane->Dynamics)
 		{
@@ -5220,7 +5220,7 @@ bool watchGate(junction_node::gate_data &gate)
 		gate.idle = 0.0;
 	}
 	gate.inside = 0;
-	for (auto *vehicle : gate.link->Dynamics)
+	for (auto const *vehicle : gate.link->Dynamics)
 	{
 		if (vehicle != nullptr)
 		{

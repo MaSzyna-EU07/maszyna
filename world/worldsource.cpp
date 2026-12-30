@@ -2206,8 +2206,7 @@ std::string regionPieceText(world_source_binary::FieldReader &reader, std::vecto
 		world_source_record::Record record;
 		return read_statement_record(reader, record);
 	}
-	world_source_prefab::Instance instance;
-	if ((kind != 1 && kind != world_source_prefab::typed_instance_piece) || false == world_source_prefab::Read(reader, instance, kind == world_source_prefab::typed_instance_piece))
+	if (world_source_prefab::Instance instance; (kind != 1 && kind != world_source_prefab::typed_instance_piece) || false == world_source_prefab::Read(reader, instance, kind == world_source_prefab::typed_instance_piece))
 		return "its fields are broken";
 	return {};
 }

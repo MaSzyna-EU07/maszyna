@@ -758,9 +758,9 @@ private:
 		auto pieces{*item.pieces};
 		auto changed{false};
 		constexpr std::size_t most{100000};
-		for (std::size_t index = 0; index < pieces.size(); ++index) {
-			if (pieces.size() >= most)
-				break;
+		std::size_t next{0};
+		while (next < pieces.size() && pieces.size() < most) {
+			auto const index{next++};
 			if (false == Includes(pieces[index]))
 				continue;
 			auto const included{IncludedBy(*m_side.scene.templates, pieces[index])};
