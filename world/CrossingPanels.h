@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "model/vertex.h"
@@ -77,7 +78,7 @@ struct spec
 	double slope{0.0}; // of an outer one, see above
 };
 // true if the name is one of the panels; Spec receives what it says
-bool parse(std::string const &Name, spec &Spec);
+bool parse(std::string_view Name, spec &Spec);
 std::string name(spec const &Spec);
 // the height of the panels for a rail as high as given (m): 180 mm for 160 mm and more (60E1 is 172 mm), 140 below (49E1, 149 mm).
 // Id-111 names the two heights and the two rails without pairing them; paired by the height of the rail, the top of a panel lying at
