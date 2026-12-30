@@ -70,10 +70,10 @@ TEST_CASE("a file which includes itself, or two one another, end") {
 	CHECK(words(other) == world_source_limits::most_include_depth + 1);
 }
 
-TEST_CASE("a file whose includes miss their ends is read to its end, and told of in the log") {
+TEST_CASE("the includes read inside one another past the limit are told of once") {
 	test::scratch_folder const folder{"limits_ends"};
 	static_cast<void>(folder.write("part.inc", "part\n"));
-	constexpr int many{50'000};
+	constexpr int many{world_source_limits::most_open_directives + 6};
 	std::string text{"first\n"};
 	for (auto line = 0; line < many; ++line)
 		text += "include part.inc\n";
@@ -134,14 +134,14 @@ TEST_CASE("an include without its end in the last line takes nothing, and isn't 
 	CHECK(log.lines().empty());
 }
 
-TEST_CASE("random sets which miss their ] are read to the end of the file, and told of in the log once") {
-	constexpr int many{50'000};
+TEST_CASE("the random sets read inside one another past the limit are told of once") {
+	constexpr int many{world_source_limits::most_open_sets + 6};
 	std::string text;
 	SUBCASE("in a list of names") {
 		for (auto line = 0; line < many; ++line)
 			text += "[ a\n";
 	}
-	SUBCASE("as the files of includes which miss their ends") {
+	SUBCASE("as the names of includes") {
 		for (auto line = 0; line < many; ++line)
 			text += "include [ a\n";
 	}
