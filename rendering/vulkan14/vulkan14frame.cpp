@@ -3496,7 +3496,7 @@ vk14::scene_program *vulkan14_renderer::grassProgram()
 			auto program{std::make_shared<vk14::scene_program>()};
 			program->vertex = ctx.shaders.get("grass.vert");
 			// gfx.grass.light: the blades lit as the pbr materials
-			std::string const fragment{Global.gfx_grass_light ? "grass_pbr.frag" : "grass.frag"};
+			std::string const fragment{(Global.gfx_grass_light || Global.grassNatural) ? "grass_pbr.frag" : "grass.frag"};
 			program->fragment = ctx.shaders.get(fragment);
 			program->fragment_name = fragment;
 			program->vertex_name = "grass.vert";
@@ -3742,7 +3742,7 @@ void vulkan14_renderer::renderInsects(gfx::FieldInsects const &insects)
 		for (auto i = chunk.first; i < chunk.first + chunk.count; ++i)
 		{
 			auto const &tile{tiles[i]};
-			if (tile.distance > insects.reach)
+			if ((false == tile.hosts) || (tile.distance > insects.reach))
 			{
 				continue;
 			}

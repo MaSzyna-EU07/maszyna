@@ -140,6 +140,28 @@ TEST_CASE("far grass: the dormant grass of the shader is the one seen from afar"
 	CHECK(text.find("GRASS_SPRING = " + colour(gfx::grassSpring)) != std::string::npos);
 }
 
+TEST_CASE("far grass: the sward of the shader is the one seen from afar and counted on the cpu") {
+	std::ifstream const file{std::filesystem::path{EU07_GAME_DATA} / ".." / "shaders" / "common" / "grass_natural.glsl"};
+	std::stringstream read;
+	read << file.rdbuf();
+	auto const text{read.str()};
+	CHECK(text.find(std::format("NATURAL_ALBEDO = {:.2f};", gfx::grassNaturalAlbedo)) != std::string::npos);
+	CHECK(text.find(std::format("NATURAL_WHOLE = {:.1f};", gfx::grassNaturalWhole)) != std::string::npos);
+}
+
+TEST_CASE("far grass: the ground is told of the sward (gfx.grass.natural) and takes its darker colour") {
+	meadow_and_crop field;
+	auto const plain{field.table()};
+	field.frame.natural = true;
+	auto const sward{field.table()};
+	CHECK(texel(plain, field.width, 4, 3).y == 0.f);
+	CHECK(texel(sward, field.width, 4, 3).y == 1.f);
+	CHECK(texel(sward, field.width, 4, 3).x == texel(plain, field.width, 4, 3).x);
+	CHECK(texel(sward, field.width, 0, 2).g < texel(plain, field.width, 0, 2).g);
+	// the crop is no part of it
+	CHECK(texel(sward, field.width, 1, 2) == texel(plain, field.width, 1, 2));
+}
+
 TEST_CASE("far grass: the table keeps the layers and adds the kinds, their distances and the densities") {
 	int constexpr columns{8};
 	std::vector<float> layers(columns * 2 * 4);

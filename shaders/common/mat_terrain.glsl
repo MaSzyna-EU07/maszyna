@@ -56,6 +56,8 @@ layout(MATERIAL_TEXTURE(6)) uniform sampler2D layertable;
 const int FAR_GRASS_ROWS = 4;
 // metres, the side of a pack of chunks: f_coord starts anew in every pack, the clumps go on across them
 const float FAR_GRASS_PERIOD = 4000.0;
+// the litter under a sward, as dark as its shade leaves it
+const vec3 FAR_GRASS_LITTER = vec3(0.045, 0.042, 0.018);
 
 float far_grass_hash(vec2 cell, float period)
 {
@@ -101,6 +103,10 @@ vec3 far_grass(vec3 albedo, vec2 local, float distance, float footprint, float e
 	vec2 t = at - vec2(base);
 	vec4 density = mix(mix(far_grass_density(base), far_grass_density(base + ivec2(1, 0)), t.x),
 	                   mix(far_grass_density(base + ivec2(0, 1)), far_grass_density(base + ivec2(1, 1)), t.x), t.y);
+	// gfx.grass.natural: under the blades there is old litter in the shade
+	bool natural = texelFetch(layertable, ivec2(4, 3), 0).y > 0.5;
+	float under = 0.0;
+	vec3 floorcolour = vec3(0.0);
 	vec3 colour = vec3(0.0);
 	float cover = 0.0;
 	for (int kind = 0; kind < 4; ++kind)
@@ -113,7 +119,12 @@ vec3 far_grass(vec3 albedo, vec2 local, float distance, float footprint, float e
 		float share = density[kind] * reach.z * smoothstep(reach.x, reach.y, distance);
 		colour += kindcolour.rgb * share;
 		cover += share;
+		float below = density[kind] * (1.0 - smoothstep(reach.x, reach.y, distance));
+		under += below;
+		floorcolour += mix(kindcolour.rgb, FAR_GRASS_LITTER, reach.a) * below;
 	}
+	if (natural)
+		albedo = mix(albedo, floorcolour / max(under, 1e-3), 0.75 * smoothstep(0.1, 0.8, under));
 	if (cover < 0.004)
 		return albedo;
 	colour /= cover;
@@ -121,7 +132,7 @@ vec3 far_grass(vec3 albedo, vec2 local, float distance, float footprint, float e
 	float fine = (far_grass_noise(f_coord, 4.0) - 0.5) * (1.0 - smoothstep(0.5, 1.5, footprint));
 	float coarse = far_grass_noise(f_coord, 16.0) - 0.5;
 	colour *= 1.0 + 0.3 * fine + 0.2 * coarse;
-	return mix(albedo, colour, min(1.0, min(cover, 1.0) * far_grass_cover(elevation) * (1.0 + 0.6 * coarse)));
+	return mix(albedo, colour, min(1.0, min(cover, 1.0) * (natural ? 0.95 : far_grass_cover(elevation)) * (1.0 + 0.6 * coarse)));
 }
 
 void main()

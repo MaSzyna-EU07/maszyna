@@ -190,16 +190,22 @@ std::vector<float> FarGrassTable(std::vector<float> const &Layers, int const Col
 		// the blades of grass lit as the ground under them are darker with gfx.grass.shade, the crops and the blades of
 		// gfx.grass.light are as they were
 		auto const shaded{Frame.shade && false == Frame.light && Paint.kinds[kind].archetype == 0};
-		auto const colour{FarGrassColour(Paint.kinds[kind], Frame.season, Frame.dormant) * (shaded ? GrassShade() : 1.f)};
+		auto const sward{Frame.natural && false == GrassKindIsCrop(Paint.kinds[kind])};
+		auto tone{shaded ? GrassShade() : 1.f};
+		if (sward)
+			tone = grassNaturalAlbedo * grassNaturalShade;
+		auto const colour{FarGrassColour(Paint.kinds[kind], Frame.season, Frame.dormant) * tone};
 		auto const lod{GrassKindLod(Paint.kinds[kind], Frame.lod, Frame.crops)};
 		std::ranges::copy(std::array{colour.r, colour.g, colour.b, 1.f}, texel(kind, 2));
 		// the blades of a sparse kind, or fewer of them drawn (gfx.grass.density), hide less of the ground: the cover was fitted to
 		// those of a kind of the default density; gfx.grass.light draws more blades of the grasses
 		auto const light{(Frame.light && false == GrassKindIsCrop(Paint.kinds[kind])) ? grassLightDensity : 1.f};
 		auto const thickness{std::max(0.f, Paint.kinds[kind].density * Frame.density * light / gfx::grass_kind{}.density)};
-		std::ranges::copy(std::array{lod.y, lod.z, thickness}, texel(kind, 3));
+		// how deep the shade under a sward of the kind is: none under a lawn, whole under a meadow
+		auto const depth{sward ? std::clamp((Paint.kinds[kind].height - 0.05f) / 0.2f, 0.f, 1.f) : 0.f};
+		std::ranges::copy(std::array{lod.y, lod.z, thickness, depth}, texel(kind, 3));
 	}
-	*texel(4, 3) = static_cast<float>(Paint.side);
+	std::ranges::copy(std::array{static_cast<float>(Paint.side), Frame.natural ? 1.f : 0.f}, texel(4, 3));
 	auto const side{static_cast<std::size_t>(Paint.side)};
 	for (std::size_t row = 0; row < side; ++row)
 		for (std::size_t column = 0; column < side; ++column)

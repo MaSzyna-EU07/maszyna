@@ -1768,9 +1768,17 @@ existing data.
   older sceneries (`gfx.grass.ground`, which has none while the winter textures are shown) have it. The crops, the young winter
   cereals among them, and the kinds which follow the seasons by less than half don't. Notices: players.
   Needs: nothing; `gfx.grass.winter no` brings the old colours back.
+- **The grass can be drawn as a sward** (`gfx.grass.natural yes`, off by default): thin bowed blades in tufts, taller and lower by the
+  patch and lying one way in patches, flowering stems with loose heads, some blades dead, dark under it. It brings
+  `gfx.grass.light` and `gfx.grass.far` with it; the crops are drawn as before. The grass of the terrain, `gfx.grass.classic` and
+  `gfx.grass.ground` all have it. A kind of grass in `terrain.yaml` may give `stems`, `stem_height` and `dead`; the ones which don't have
+  them worked out, and a release without the setting passes over the keys. Notices: whoever turns it on. Needs: nothing.
 
 ## Editor
 
+- **Grasses of the line side among the presets, and the stems of a kind in its panel.** F4 Terrain, Grass: eight more kinds to add
+  (lush grass, brome, dry fescue, reed grass, broad-leaved grass, a mown path, goldenrod, yellow herbs), and for a chosen grass
+  its flowering stems, their heads and its dead blades, drawn with `gfx.grass.natural`. Notices: scenery authors. Needs: nothing.
 - **Bays for the buses beside a road, with shelters.** In F4 Roads a selected piece has a section "Bus bays": a bay is added on the
   left or on the right of the road, or on both, with its place, length, depth and the lengths of the ways in and out. The edge of
   the surface goes around it with its kerb, sidewalk, shoulder and bank, a safety barrier on that side is broken along the bay, and

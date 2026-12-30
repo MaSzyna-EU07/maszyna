@@ -243,6 +243,10 @@ struct GlobalGraphics : GlobalSimulation {
     // gfx.grass.winter: from the late autumn till the early spring four blades of grass in five are brown and muddy green, the fifth
     // is lush (gfx::GrassDormancy()); off: all of them dry out as before
     bool grassWinter = true;
+    // (opengl 4.6, vulkan 1.4) gfx.grass.natural: the grass as a sward of thin blades growing in tufts and bowed under their weight, with
+    // flowering stems, dead blades and herbs in it, tall and low by the patch, the sun fading down into it and the ground dark
+    // under it (grass_natural.glsl). it brings gfx.grass.light and gfx.grass.far with it. false: the grass by the settings above
+    bool grassNatural = false;
     float gfx_grass_distance = 60.f;
     // (opengl 4.6) the grass thins out from gfx_grass_distance to here, where it ends
     float gfx_grass_fadedistance = 70.f;

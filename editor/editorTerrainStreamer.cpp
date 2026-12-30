@@ -1133,7 +1133,7 @@ void terrain_streamer::remesh(chunk_key const &Here, chunk_key const &There, int
 	std::size_t meshing{meshing_jobs()};
 	std::vector<std::pair<double, editor_terrain *>> wanted;
 	int materials{0};
-	if (auto const fargrass{Global.gfx_grass && Global.gfx_grass_far}; fargrass != m_fargrass)
+	if (auto const fargrass{Global.gfx_grass && (Global.gfx_grass_far || Global.grassNatural)}; fargrass != m_fargrass)
 	{
 		m_fargrass = fargrass;
 		forgetFarGrass();

@@ -51,7 +51,7 @@ bool opengl46_grass::init()
 	{
 		gl::shader const vertex("grass.vert");
 		// gfx.grass.light: the blades lit as the pbr materials
-		gl::shader const fragment(Global.gfx_grass_light ? "grass_pbr.frag" : "grass.frag");
+		gl::shader const fragment((Global.gfx_grass_light || Global.grassNatural) ? "grass_pbr.frag" : "grass.frag");
 		m_program = std::make_unique<gl::program>(std::vector<std::reference_wrapper<const gl::shader>>{vertex, fragment});
 	}
 	catch (gl::shader_exception const &e)
@@ -244,7 +244,7 @@ std::size_t opengl46_grass::RenderInsects(glm::mat4 const &View, function_ref<vo
 		for (auto i = chunkDraw.first; i < chunkDraw.first + chunkDraw.count; ++i)
 		{
 			auto const &draw{tileDraws[i]};
-			if (draw.distance > Insects.reach)
+			if (false == draw.hosts || draw.distance > Insects.reach)
 				continue;
 			auto const butterflies{Atlas ? Insects.ButterfliesOf(draw.tile.z, draw.part.z, draw.part.w) : 0};
 			auto const flies{Insects.FliesOf(draw.tile.z, draw.part.z, draw.part.w)};

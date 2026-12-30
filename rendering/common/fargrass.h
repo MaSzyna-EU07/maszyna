@@ -37,6 +37,12 @@ float constexpr grassLushFresh{0.6f};
 inline glm::vec3 const grassMud{0.72f, 0.62f, 0.45f};
 inline glm::vec3 const grassSpring{1.08f, 1.22f, 0.85f};
 
+// gfx.grass.natural, as grass_natural.glsl has it: metres the sward is drawn whole up to, and what of the colour of its kind a leaf
+// reflects (NATURAL_ALBEDO), with the shade of the sward seen from afar
+float constexpr grassNaturalWhole{6.f};
+float constexpr grassNaturalAlbedo{0.85f};
+float constexpr grassNaturalShade{0.9f};
+
 // the distances of the grass of a frame (as grass_field::frame_draw::lod: where it thins out, where it fades, where it ends) by
 // gfx.grass.distance and gfx.grass.fadedistance
 glm::vec4 GrassFrameLod(float const Distance, float const FadeDistance);
@@ -90,6 +96,7 @@ struct far_grass_frame
 	float density{1.f}; // gfx.grass.density
 	bool light{false}; // gfx.grass.light: the grasses have more blades (grassLightDensity)
 	bool shade{false}; // gfx.grass.shade: the blades of grass are shaded by the sward (GrassShade())
+	bool natural{false}; // gfx.grass.natural: the ground is covered by the sward, and dark under it
 	bool operator==(far_grass_frame const &) const = default;
 };
 
@@ -97,8 +104,8 @@ struct far_grass_frame
 // layers, Columns wide and two rows high, as rgba; Width, Height: of the table given back, the same as the table of the layers
 // when the paint has no grass. under the layers: a row of the colours of the kinds (FarGrassColour(), a: whether the kind is
 // drawn), a row of the distances the ground takes them over at (x: where the blades start to fade, y: where they end, z: how
-// thick they are against a kind of the default density, with gfx.grass.density) with the
-// samples along a side in x of its fifth texel, and the side x side densities of the kinds, 0..1
+// thick they are against a kind of the default density, with gfx.grass.density; a: how deep the shade under it is, with gfx.grass.natural) with the
+// samples along a side in x of its fifth texel and 1 with gfx.grass.natural in y, and the side x side densities of the kinds, 0..1
 std::vector<float> FarGrassTable(std::vector<float> const &Layers, int const Columns, far_grass_paint const &Paint, far_grass_frame const &Frame, int &Width, int &Height);
 
 } // namespace gfx

@@ -1244,6 +1244,56 @@ void TerrainTool::renderGrassKinds()
     }
 }
 
+TerrainTool::FieldState TerrainTool::renderSwardEdit(heightmap::grass_def &kind) const
+{
+    FieldState state;
+    auto const field = [&state](bool const Edited) {
+        state.changed |= ImGui::IsItemDeactivatedAfterEdit() || (Edited && false == ImGui::IsItemActive());
+        state.active |= ImGui::IsItemActive();
+    };
+    if (false == Global.grassNatural)
+        ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.8f, 0.3f, 1.0f)), "%s", STR_C("They aren't drawn: gfx.grass.natural is off in eu07.ini"));
+    // what the kind doesn't give is worked out of its height and colours (heightmap::GrassKind())
+    auto own{kind.stems >= 0.f};
+    if (ImGui::Checkbox(STR_C("Set by hand"), &own))
+    {
+        auto const worked{heightmap::GrassKind(kind)};
+        kind.stems = own ? worked.stems : -1.f;
+        kind.stemHeight = own ? worked.stemHeight : -1.f;
+        kind.dead = own ? worked.dead : -1.f;
+        kind.head = own ? glm::pow(worked.head, glm::vec3{1.f / 2.2f}) : glm::vec3{0.f};
+        kind.head_length = own ? worked.head_length : 0.f;
+        kind.head_width = own ? worked.head_width : 0.f;
+        kind.head_droop = own ? worked.head_droop : 0.f;
+        state.changed = true;
+    }
+    item_tooltip("Off: the stems, their heads and the dead blades follow from the height and the colours of the kind");
+    if (false == own)
+        return state;
+    ImGui::SetNextItemWidth(120.0f);
+    field(ImGui::DragFloat(STR_C("Stems (per m2)"), &kind.stems, 0.5f, 0.0f, 400.0f, "%.0f"));
+    item_tooltip("Flowering stems on a square metre painted fully; 0: none, as in a mown lawn");
+    ImGui::SetNextItemWidth(120.0f);
+    field(ImGui::DragFloat(STR_C("Stem height (m)"), &kind.stemHeight, 0.005f, 0.05f, 3.0f, "%.2f"));
+    item_tooltip("Height of an average stem with its head, in metres");
+    ImGui::SetNextItemWidth(200.0f);
+    field(ImGui::ColorEdit3(STR_C("Head colour"), &kind.head.r, ImGuiColorEditFlags_NoInputs));
+    item_tooltip("Colour of the spikelets at the top of the stems");
+    ImGui::SetNextItemWidth(120.0f);
+    field(ImGui::DragFloat(STR_C("Head length (m)"), &kind.head_length, 0.002f, 0.01f, 1.0f, "%.3f"));
+    item_tooltip("How much of the top of a stem its spikelets take, in metres");
+    ImGui::SetNextItemWidth(120.0f);
+    field(ImGui::DragFloat(STR_C("Spikelet width (m)"), &kind.head_width, 0.0001f, 0.0005f, 0.05f, "%.4f"));
+    item_tooltip("Width of a spikelet in metres: 0.002 is a fine haze, 0.005 a coarse ear");
+    ImGui::SetNextItemWidth(120.0f);
+    field(ImGui::SliderFloat(STR_C("Head droops"), &kind.head_droop, 0.0f, 1.0f, "%.2f"));
+    item_tooltip("0: the heads stand upright, 1: they hang and bow their stems over");
+    ImGui::SetNextItemWidth(120.0f);
+    field(ImGui::SliderFloat(STR_C("Dead blades"), &kind.dead, 0.0f, 1.0f, "%.2f"));
+    item_tooltip("Share of the blades which are dead, in the colour of Dried out, all year");
+    return state;
+}
+
 void TerrainTool::renderGrassKindEdit()
 {
     auto const &kinds = streamer.grass_kinds();
@@ -1303,6 +1353,14 @@ void TerrainTool::renderGrassKindEdit()
         ImGui::SetTooltip("%s", STR_C("How much the colour and the height change through the year with the date of the scenario:\n"
                                       "dry and low in winter, greening up in spring, fresh in May, drying out from August.\n"
                                       "0: the same all year (e.g. a watered lawn), 1: fully"));
+    ImGui::SetNextItemOpen(true, ImGuiCond_Once);
+    if (kind.archetype == heightmap::grass_archetype::blade && ImGui::TreeNode(STR_C("Flowering stems and dead blades")))
+    {
+        auto const edited{renderSwardEdit(kind)};
+        changed = changed || edited.changed;
+        active = active || edited.active;
+        ImGui::TreePop();
+    }
     grassEditActive = active;
     if (changed)
     {
@@ -1326,8 +1384,12 @@ void TerrainTool::renderGrassUi()
     ImGui::TextUnformatted(STR_C("Add:"));
     for (auto const &preset : heightmap::grass_presets())
     {
+        // on the next line where the button doesn't fit in this one
+        auto const label{STR(preset.name.c_str())};
         ImGui::SameLine();
-        if (ImGui::SmallButton(STR(preset.name.c_str()).c_str()))
+        if (ImGui::GetContentRegionAvail().x < ImGui::CalcTextSize(label.c_str()).x + ImGui::GetStyle().FramePadding.x * 2.0f)
+            ImGui::NewLine();
+        if (ImGui::SmallButton(label.c_str()))
         {
             grassKind = streamer.add_grass_kind(preset);
             grassEditOf = -1;
