@@ -198,9 +198,9 @@ TEST_CASE("the tracks both sceneries have stay in one of them, and what is on it
 	std::string second;
 	// the first one runs from 0 to 1000 m, the second from 800 to 2000 m, 1 m to the side; each with a building by every track
 	for (int part = 0; part < 10; ++part)
-		first += std::format("{0}node 500 0 da{1} model 20 0 {2} 0 dom.t3d none endmodel\n", track(std::format("a{}", part), {0, 0, part * 100}, {0, 0, part * 100 + 100}), part, part * 100 + 50);
+		first += std::format("{}node 500 0 da{} model 20 0 {} 0 dom.t3d none endmodel\n", track(std::format("a{}", part), {0, 0, part * 100}, {0, 0, part * 100 + 100}), part, part * 100 + 50);
 	for (int part = 8; part < 20; ++part)
-		second += std::format("{0}node 500 0 db{1} model 21 0 {2} 0 dom.t3d none endmodel\n", track(std::format("b{}", part), {1, 0, part * 100}, {1, 0, part * 100 + 100}, part == 8 ? "event1 zgubione" : ""), part, part * 100 + 50);
+		second += std::format("{}node 500 0 db{} model 21 0 {} 0 dom.t3d none endmodel\n", track(std::format("b{}", part), {1, 0, part * 100}, {1, 0, part * 100 + 100}, part == 8 ? "event1 zgubione" : ""), part, part * 100 + 50);
 	// a signal of the first by its last track, whose distant signal stands on the land of the second
 	folder.write("sem.inc", "node 1000 0 (p1) model (p2) 0 (p3) 0 sem.t3d none endmodel\nevent (p1)_s1 multiple 0 none (p4)_os1 endevent\n");
 	folder.write("tarcza.inc", "node 1000 0 (p1) model (p2) 0 (p3) 0 to.t3d none endmodel\nevent (p1)_os1 lights 0 (p1) 1 endevent\n");
