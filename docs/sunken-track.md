@@ -116,8 +116,8 @@ They combine: a hollow on a track sunk deep in patches is `0.5;0.8;0.8;0.6`.
 ### The grooves
 
 Where the ground lies less than 55 mm under the top of the rail, the flanges would cut into it. There a groove is left along the inner
-side of each rail, some 60 mm wide and 40 mm deep, by itself, with nothing to set. The measures have to be checked against the
-wheels of the models. A rail profile with a groove of its own (`ri60n`) doesn't need it.
+side of each rail, by itself, with nothing to set. It has the measures of the grooves in the roads (`world/RoadCrossing.h`): 67, 75 or
+80 mm wide by the radius of the curve, 40 mm deep, with a sloped wall, so the two go on into each other. A rail profile with a groove of its own (`ri60n`) doesn't need it.
 
 At `1` the unevenness of the ground only goes down, so the heads stay clear.
 
@@ -131,6 +131,28 @@ At `1` the unevenness of the ground only goes down, so the heads stay clear.
   with a ruler.
 - The editor shows the track covered. It has to stay easy to find and select there, as nothing of it can be seen.
 - It is only a picture. The train isn't slowed down, and it doesn't derail (Q11).
+
+### Roads and models over the rails
+
+A lot of this is on `staging` already (#506, #678). A road which the editor lays over a track (`node ... road` with the word
+`crossing`) lies at the heads of the rails, cuts its own grooves, leaves room for the crossing panels and leads its lanes over the
+heads. None of it knows of the ballast, which lies well under the road today. A track sunk by about `0.8` or more would bring the soil into the
+grooves and over the panels.
+
+| What crosses the rails | On `staging` | Proposed |
+| --- | --- | --- |
+| A road with `crossing`, the panels CBP | Cut along the rails | The ground keeps under them by itself, as at `sunken 0`, and comes up again within 1 m past their edge. The groove of the road goes on in that of the track |
+| A model of slabs (`plyta_przejazdowa` and the like) | Known as a panel to a road with `crossing` only | The same, where the model is known as a panel |
+| A road of an older scenery (`track road`, triangles) | Not cut, on purpose | Stays as it is. The author splits the track there and sets the piece to `0`, or lays the road anew in the editor |
+| Paving along the rails: a street, a yard, a depot, a loading place | Nothing; made of models or triangles laid to the rails by hand | `sunken 1` with a texture of setts, concrete or asphalt: a paved track with grooves, with no model at all |
+| Any other model lying over the rails: planks, a floor, a deck | Not cut | Not cut by itself. If it is needed, a mark the author puts on that one model (Q15) |
+| Another track, a switch | The rails are cut at each other | Left out at first, as the switches (Q6): the two beds would lie in one place |
+
+**Paving along the rails** is the largest gain here, as it comes with the grooves for nothing. Its limits: the pattern of the texture runs along
+the track, and the edge has to be fitted to the paving beside it.
+
+Other models aren't cut by themselves for a reason: one model stands in many places, and the program can't tell a floor over the rails
+from a bridge, a vehicle or a buffer stop.
 
 ### The shape
 
@@ -176,6 +198,7 @@ ballast stays the author's choice.
 - **Switches** have moving blades which need room, so they are left out at first, as are turntables.
 - **Unevenness, cant, buckling.** The bed is drawn by the same code, so it should follow them; to be checked.
 - **Lying snow.** How it looks on a raised bed has to be checked.
+- **Roads over the rails.** See section 4. The ground has to be made after the roads and the panels are known, or again once they are.
 - **Physics.** Nothing changes. Rolling resistance or a speed limit stay with the author.
 
 ## 6. Compatibility and cost
@@ -215,13 +238,21 @@ Each has the answer proposed now.
 - **Q12. Two soils.** Should the ground between the rails have a texture of its own? *Proposed: not now. The format can take it later
   as another optional attribute.*
 
+- **Q13. Under a road.** Should the ground keep under a road with `crossing` and its panels by itself, or does the author split the track?
+  *Proposed: by itself there, by the author under the older roads.*
+- **Q14. Paving.** Is a sunk track with a paving texture good enough for streets, yards and depots, or do they need more, such as a pattern
+  which doesn't follow the track? *Proposed: enough for a start.*
+- **Q15. Other models.** Is cutting a model along the rails, on a mark put by the author, needed at all? *Proposed: not now; first see what
+  the paving leaves undone.*
+
 ## 8. Steps
 
 1. This document agreed on.
 2. The attribute with all of its values, the shape up to the heads and the unit tests. Check: screenshots of the rows of the two tables
    in section 4 up to `0.75`, with both renderers; frame times on a station with all the tracks sunk.
 3. The sliders and the ready shapes in the editor. Check: a scenery saved without them is unchanged byte for byte.
-4. The grooves. Check: screenshots with a vehicle standing on the track, its flanges in the groove.
+4. The grooves, the paving with them, and the ground kept under the roads with `crossing`. Check: screenshots with a vehicle standing on
+   the track, its flanges in the groove; the check for holes of the crossings (`crossingholes`) passes with a sunk track under the road.
 5. Covered tracks and their uncovering. Check: a train goes over a part of a track, the simulation is saved and loaded, and the same part
    is uncovered; frame times as in step 2.
 6. The ground beside the track (Q4) and the edge (Q7), if the answers call for them.
