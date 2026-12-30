@@ -227,7 +227,7 @@ beam_model const *load_model( beam_model &Model, std::string const &Name, std::s
     }
     std::string fastenings;
     if( Model.fastened() ) {
-        fastenings = std::string { ", fastenings plate" } + ( Model.parts[ part_chair ] != nullptr ? " chair" : "" ) + ( Model.parts[ part_check ] != nullptr ? " check" : "" ) + ( Model.parts[ part_slide ] != nullptr ? " slide" : "" );
+        fastenings = std::string { ", fastenings plate" } + ( Model.parts[ part_chair ] != nullptr ? " chair" : "" ) + ( Model.parts[ part_check ] != nullptr ? " check" : "" ) + ( Model.parts[ part_slide ] != nullptr ? " slide" : "" ) + ( Model.parts[ part_clip ] != nullptr ? " clip" : "" );
     }
     WriteLog(
         "sleepers3d: model \"" + Name + "\"" + ( Model.stretchable ? std::string { " of parts" } : std::string { " whole" } )

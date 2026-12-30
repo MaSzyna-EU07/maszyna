@@ -407,6 +407,9 @@ TEST_CASE("sleepers: a line takes the rails of the paths whose sleepers would me
 	// out of the plane only the ones too close to be parted, which is a fault
 	check({{2.4, 1.1, false}}, false, 0);
 	check({{2.1, 1.1, true}}, false, 1);
+	// too close to one the line takes, however far from the one laying it, as the main track of a scissors crossing past the diverging ones
+	check({{2.1, 1.0, true}, {4.2, 1.1, true}}, false, 1);
+	check({{2.1, 1.0, true}, {4.5, 1.1, false}}, false, 0);
 	// not one past a track the line doesn't take, on the same side
 	check({{2.3, 1.1, false}, {2.4, 1.0, false}}, false, 0);
 	check({{2.3, 1.1, false}, {-2.4, 1.0, true}}, false, 0);

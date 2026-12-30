@@ -1769,6 +1769,25 @@ existing data.
   few metres across in random places of the bare soil, which reflect the sky and soak in over a few hours after it; before,
   the fields had none. By the texture: `uprawy/zaorane`, `uprawy/zbronowane`, `farm02`, `farm03`, `farm08` and
   `field_plowed_*`. Notices: players in heavy rain. Needs: nothing; `gfx.puddles no` leaves them out.
+- **A wing rail and a check rail are two pieces, and the check rails are as long as in Id-4.** Where the wing rail of a frog ended beside
+  a check rail of the same rail, as in a scissors crossover, it went on in place of the check rail to its far end, bent up to 1.4 m
+  off its own rail. It now ends as any other, and the check rail starts at least 10 cm past it. A check rail is straight from 0.3 m
+  before the throat to 0.3 m past where the nose is 40 mm wide (PKP PLK Id-4 gives 100-300 mm), 3.2 m long at 1:9 where it was 4.5 m
+  and more. Notices: everyone with `frogs` on. Needs: nothing.
+- **The clips of the timbers no longer stand in the rails of a frog, nor in the stock rails beside the blades.** Where the rails lie too
+  close for a plate with its clips, it was squeezed or stretched with the clips on it; a stock rail had a second bolt in its foot at
+  every timber along the blade. A plain plate as wide goes there now, made of the slide plate of the model (`slide`), and
+  the rails are held on the sides with room for a clip, if the model of the timbers has the new part `clip`: one clip with its bolt, its
+  origin under the middle of the foot of the rail, on its +x side. A model without `clip` has no clips in those places, one without
+  `slide` is drawn as before. Notices: sceneries with timbers that have fastenings. Needs: the part `clip` in the models of the
+  timbers in the SVN, only after the release with this change: a build without it draws the clip in the middle of every timber.
+- **The timbers set on the switches in the editor go under the piece between the two of a double switch too.** The button setting a model
+  of timbers left out the metre of plain track there. Notices: who sets the timbers in the editor. Needs: nothing.
+- **No timbers are missing under the uneven tracks of a scissors crossover.** With `uneven` on the tracks the timber led along one main
+  track took the diverging ones and left out the other main track, whose own timbers had no room and were left out as well: 8 of them
+  at each such place in Tomaszewo. A timber takes every track too close to one it already carries, and one under several uneven
+  tracks lies as close to the feet of all their rails as it can, not on the cant of the one it's led along. Notices: sceneries with
+  sleepers laid by the program and `uneven`. Needs: nothing.
 - **Shared timbers go on past the end of a switch** (#678). A plain track with sleeper models of its own, up to 20 m past a switch or a
   crossing with a model of timbers (`timbermodel`), takes these timbers where its sleepers would meet the ones of the track beside
   it; before, only a track with the model of timbers set on it did, and the sleepers of the others ran into each other. The ballast
