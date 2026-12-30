@@ -410,3 +410,40 @@ TEST_CASE("brake handles: the positions of the Knorr D2") {
 	handle.SetUniversalFlag(0);
 	CHECK(d2_pipe_after(real, handle.GetPos(bh_RP), 90.0) == doctest::Approx(5.0).epsilon(0.005));
 }
+
+// eu07/maszyna#591: with a driver at both ends of a unit the car the unit isn't worked from set its own ep brake to that of its own
+// handle, cut out, over what came from the cab in charge, so it neither braked nor released with the others
+TEST_CASE("brake handles: the ep brake of a car with a driver who doesn't work the train follows the cab in charge") {
+	test::consist unit;
+	unit.add(definition::fiz("en57_v1/5bgaiii_led_spot"), 1);
+	unit.add(definition::fiz("en57_v1/5bgb"));
+	unit.add(definition::fiz("en57_v1/5bgaiii_led_spot"), -1);
+	auto &cab{unit[0]};
+	auto &other{unit[2]};
+	REQUIRE(cab->brakes.config.driverValveType == TBrakeHandle::FVel6);
+	REQUIRE(cab->brakes.driverValve != nullptr);
+	auto &handle{*cab->brakes.driverValve};
+	cab->BatterySwitch(true);
+	cab->CabActivisation();
+	cab->DirectionForward();
+	cab.hold_brake_pipe(5.0);
+	cab->BrakeLevelSet(handle.GetPos(bh_EPR));
+	other->BrakeLevelSet(handle.GetPos(bh_NP));
+	unit.run(60.0);
+	REQUIRE(cab->EPBrakeControlPowered());
+	REQUIRE(cab->CabMaster());
+	REQUIRE_FALSE(other->CabMaster());
+	REQUIRE(other->CabActive != 0);
+	REQUIRE(cab->brakes.cylinderPressure < 0.2);
+	REQUIRE(other->brakes.cylinderPressure < 0.2);
+
+	cab->BrakeLevelSet(handle.GetPos(bh_EPB));
+	unit.run(10.0);
+	CHECK(cab->brakes.cylinderPressure > 1.0);
+	CHECK(other->brakes.cylinderPressure == doctest::Approx(cab->brakes.cylinderPressure).epsilon(0.1));
+
+	cab->BrakeLevelSet(handle.GetPos(bh_EPR));
+	unit.run(20.0);
+	CHECK(cab->brakes.cylinderPressure < 0.2);
+	CHECK(other->brakes.cylinderPressure < 0.2);
+}

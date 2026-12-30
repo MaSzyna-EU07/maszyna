@@ -855,6 +855,9 @@ drove on.
 driver, on a line of its own beside td.scn. The pair turns round, for which the drivers change places, then the engine now left at
 the back is uncoupled and its driver told to shunt: it has to go. Before the fix (eu07/maszyna#591) it stood there for good, as its
 driver still worked the engine they came from.
+`en57_td_driver_swap` (fragment `td_driver_swap_en57.scn`, script `td_driver_swap_en57.lua`) has two EN57 in multiple with a driver at
+both ends, which stop with the ep brake and turn round: they have to go. Before the fix the first car held some 2 bar in its cylinders
+and the train stood there.
 
 `sm42_td_couple_past_shunt_signal` (fragment `td_couple_past_shunt_signal.scn`) has an SM42 on a line of its own beside td.scn,
 at x = -3000, told to couple to two coaches past a shunting signal which lets it go, with a signal at stop past them and one

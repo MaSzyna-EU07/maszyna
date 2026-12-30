@@ -705,7 +705,8 @@ void physics::Vehicle::UpdatePipePressure(double dt)
 
 	UpdateDistributorSettings();
 
-	if ((brakes.config.driverValveType == TBrakeHandle::FVel6 || brakes.config.driverValveType == TBrakeHandle::FVE408) && cabOccupied != 0)
+	// with the train worked from a cab of another vehicle the ep brake here goes by what comes from it along the wires, whoever sits here
+	if ((brakes.config.driverValveType == TBrakeHandle::FVel6 || brakes.config.driverValveType == TBrakeHandle::FVE408) && cabOccupied != 0 && (CabActive == 0 || cabMaster))
 	{
 		UpdateEPBrake();
 	}
