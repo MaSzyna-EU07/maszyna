@@ -211,7 +211,7 @@ class reader
 		file.line = Line;
 		file.context = context();
 		file.parameters = std::move(Parameters);
-		file.map = (Parent != static_cast<std::size_t>(-1) && m_output.files[Parent].map) || (false == m_options.map.empty() && same_file(file.name, m_options.map));
+		file.map = (Parent != static_cast<std::size_t>(-1) && m_output.files[Parent].map) || is_map_file(m_options.map, file.name);
 		auto const index{m_output.files.size()};
 		if (m_options.skip_terrain && Parent != static_cast<std::size_t>(-1) && lowered(file.name).find("_ter.scm") != std::string::npos)
 		{
@@ -492,6 +492,18 @@ std::optional<std::string> source_folder::text(std::string const &Name) const
 bool same_file(std::string_view const A, std::string_view const B)
 {
 	return normalized(A) == normalized(B);
+}
+
+bool is_map_file(std::string_view const Map, std::string_view const Name)
+{
+	for (std::size_t from{0}; from < Map.size();)
+	{
+		auto const to{std::min(Map.find(map_separator, from), Map.size())};
+		if (to > from && same_file(Name, Map.substr(from, to - from)))
+			return true;
+		from = to + 1;
+	}
+	return false;
 }
 
 bool scenery::uses_map() const

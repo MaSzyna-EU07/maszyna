@@ -161,6 +161,8 @@ nodebank_previews 0
 nodebank_card 96
 colours 1
 first_steps 0
+download_photos 0
+download_terrain 0
 terrain_offer 0
 terrain_buried_ask 0
 track_tools_all 1
@@ -199,6 +201,7 @@ nmt_sheets@my_line.scn 1;-0.15;D:/sheets|of|mine
 nmt_sheets@other.scn 1;2
 catenary_file@my_line.scn wires|of|mine.scm
 nmt_offset@my_line.scn -1.25;1
+nmt_year@my_line.scn 2021_1.00_photo
 nmt_offset@other.scn 4
 wms_layer 1;0.5;http://wms.test/a%3Bb;one,two;A%20title%25;No%2;more
 wms_layer 0;0.75;http://wms.test/c;three
@@ -260,6 +263,8 @@ nodebank_card 96
 colours 1
 first_steps 0
 model_editing 0
+download_photos 0
+download_terrain 0
 terrain_offer 0
 terrain_buried_ask 0
 track_tools_all 1
@@ -284,6 +289,7 @@ camera_fast 1
 camera_zoomed 1
 ortho_origin@my_line.scn 480000.500;560000.250
 nmt_offset@my_line.scn -1.250;1
+nmt_year@my_line.scn 2021_1.00_photo
 nmt_sheets@my_line.scn 1;-0.150;D:/sheets|of|mine
 catenary_file@my_line.scn wires|of|mine.scm
 )");
@@ -292,6 +298,24 @@ catenary_file@my_line.scn wires|of|mine.scm
 	REQUIRE(again.load());
 	REQUIRE(again.save());
 	CHECK(folder.read("eu07_editor.ini") == written);
+}
+
+TEST_CASE("editor settings: whoever turned the photos off has none downloaded ahead until they choose so")
+{
+	config_folder const folder;
+	auto const read = [&folder](char const *Text) {
+		folder.write("eu07_editor.ini", Text);
+		editorSettings fresh;
+		REQUIRE(fresh.load());
+		return fresh.downloads();
+	};
+	CHECK(read("camera_speed 1\n").photos);
+	CHECK(read("camera_speed 1\n").terrain);
+	CHECK_FALSE(read("ortho_on 0\n").photos);
+	CHECK(read("ortho_on 0\n").terrain);
+	CHECK(read("download_photos 1\northo_on 0\n").photos);
+	CHECK_FALSE(read("ortho_on 1\ndownload_photos 0\n").photos);
+	CHECK_FALSE(read("download_terrain 0\n").terrain);
 }
 
 TEST_CASE("editor settings: the step of the turn is 5 degrees unless set, from 0 to 180")

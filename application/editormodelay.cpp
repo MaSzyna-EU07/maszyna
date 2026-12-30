@@ -47,6 +47,7 @@ http:
 #include <iterator>
 #include <limits>
 #include <set>
+#include <span>
 #include <array>
 #include <utility>
 #include "application/editormodetrackshared.h"
@@ -194,10 +195,36 @@ void editor_mode::update_switch_tool()
 	}
 }
 
+namespace
+{
+
+// the place where one of the tracks ends in the plan, at the height it ends there at; the place as given where none does
+glm::dvec3 ending_at(std::span<TTrack const *const> const Tracks, glm::dvec3 const &Place)
+{
+	for (auto const *track : Tracks)
+	{
+		if (track == nullptr || track->m_editorremoved)
+			continue;
+		for (auto const &path : track->m_paths)
+		{
+			if (auto const &start{path.points[segment_data::point::start]}; plan_distance(start, Place) < 0.05)
+				return start;
+			if (auto const &end{path.points[segment_data::point::end]}; plan_distance(end, Place) < 0.05)
+				return end;
+		}
+	}
+	return Place;
+}
+
+} // namespace
+
 // the cursor of the laying: on the ground, turned by Alt, on a free end or on the height the track goes at
 void editor_mode::update_lay_cursor(glm::dvec3 const &ground, glm::vec2 const &cursor, bool const pointing, lay_watch &watch)
 {
 	auto &lay{m_lay};
+	// the track the line goes on from was deleted: there's no end to go on from
+	if (lay.start.track != nullptr && lay.start.track->m_editorremoved)
+		lay_cancel();
 	// geometric ray, same as extend: Mouse_Position() is a delayed depth pick and lags the cursor
 	double height{ground.y};
 	if (false == lay.points.empty())
@@ -3401,13 +3428,14 @@ void editor_mode::lay_finish(editor_track::snap_target const &End)
 	tool.laid_step = history_top();
 	straight_refresh();
 	// traced on the photo, the line goes on from the end laid till Esc: the next click carries it on, no need to hit the end. The end
-	// found in the plan: the grade line fitted to the terrain may have lifted or lowered it
+	// looked for at the height the tracks laid have there now: the grade line fitted to the terrain may have lifted or lowered it far
 	if (traced && End.track == nullptr)
 	{
+		auto const laid{ending_at(tracks_made_since(tool.history), end)};
 		editor_track::snap_target free;
 		auto nearest{0.05};
-		for (auto const &candidate : editor_track::free_ends(nullptr, kRailCategory, end, 100.0, {}))
-			if (auto const distance{plan_distance(candidate.position, end)}; distance < nearest)
+		for (auto const &candidate : editor_track::free_ends(nullptr, kRailCategory, laid, 1.0, {}))
+			if (auto const distance{plan_distance(candidate.position, laid)}; distance < nearest)
 			{
 				nearest = distance;
 				free = candidate;

@@ -60,6 +60,7 @@ struct editor_model
 	std::string error;
 	std::unordered_map<scene::basic_node const *, editor_mode::managed_track> tracks;
 	project::index_cache index{[](std::filesystem::path const &Folder, std::string const &Map) { return project::index_scenarios(Folder, Map, project::scenarios_of_packages()); }};
+	std::string index_map; // the files the index is of: the scenario's and the ones its tracks are in, which other scenarios may share
 	std::filesystem::path store; // the file the index is kept in between the sessions, none for the self-tests
 	model_question question;
 	// the line the route design is open on, its vertices as the model has them

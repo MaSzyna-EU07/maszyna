@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editoruilayer.h"
 #include "application/editormodeselftest.h"
 #include "editor/editorFormat.hpp"
+#include "editor/editorGeometry.hpp"
 #include "editor/norms/norms.hpp"
 
 #include "imgui/imgui.h"
@@ -1009,6 +1010,7 @@ std::string editor_mode::crossing_summary(level_crossing::design_result const &R
 // expect crossing <holds|lacks> <text>   what the last crossing laid told
 // expect roadgaps <x> <z> <0|1>        the surface of the road at the point is cut away (a gap along a rail) or not
 // expect roadpieces <count>            the pieces of the roads in the scenery
+// expect roadlength <length> <tolerance>   the pieces of the roads in the scenery together, straight from end to end of each in the plan
 // expect crossingrefused <0|1> [cant|ramp|break]   a crossing was refused for the cant of a track, its fix offered, for a cant ramp, or
 //                                      for the break of the grade line at the heads of two tracks side by side, its two fixes offered
 // expect roadcovered <x> <z> <0|1>     the surface of the road at the point is left out under a crossing panel or not
@@ -1387,6 +1389,21 @@ editor_mode::selftest_result editor_mode::selftest_crossing(std::string const &c
 			if (road != nullptr && false == road->m_editorremoved)
 				++count;
 		crossing_expectation(count == wanted, "roadpieces", std::to_string(count), std::to_string(wanted));
+		return selftest_result::handled;
+	}
+	if (what == "roadlength")
+	{
+		double wanted{0.0};
+		double tolerance{0.0};
+		words >> wanted >> tolerance;
+		double length{0.0};
+		for (auto const *road : simulation::Roads.sequence())
+			if (road != nullptr && false == road->m_editorremoved)
+			{
+				auto const &points{road->definition().axis.points};
+				length += geometry::plan_distance(points[segment_data::point::start], points[segment_data::point::end]);
+			}
+		crossing_expectation(std::abs(length - wanted) <= tolerance, "roadlength", format("%.2f", length), format("%.2f within %.2f", wanted, tolerance));
 		return selftest_result::handled;
 	}
 	if (what == "roadgaps")

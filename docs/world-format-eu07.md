@@ -1745,7 +1745,7 @@ byte as before. `world/worldsourceprefab.h`.
   | template | text, as the directive names it |
   | parameters | uint32 count, then each a text, as written |
   | marks | text: the editor's lines (`//$`) right ahead of the directive, with their line ends |
-  | flags | uint8: 1 what separates the words (white space, `;`) isn't one space each (then a text for each gap), 2 a template of the traction (`tr/`, `tra/`) |
+  | flags | uint8: 1 what separates the words (white space, `;`) isn't one space each (then a text for each gap), 2 a template of the traction (`tr/`, `tra/`), 4 never left out ("The budget categories" below) |
 
   The layer of a record is that of its run (the file of the map). It has no transformation: where it stands is what the text ahead
   of it in its run and the package file say, as for the text. A record gives back its marks and its directive byte for byte;
@@ -1862,6 +1862,7 @@ byte as before. `world/worldsourceprefab.h`.
   1 (version 6) are still read. The census logs how many values became numbers and how many stay texts.
 - **The newest version by kind.** `world_source_binary::NewestVersion()` tells the newest version this build writes a kind of file
   in: 8 for a package, a region, a definition, a stored scenario and a stored file, 5 for an index and a profile of the rails.
+  Version 9 only adds the budget categories where a file has them (below), so a file of version 8 isn't out of date.
 
 Check: unit tests (`test_world_source_prefab.cpp`, `test_world_source.cpp`): the directives of a run become records which give the
 text back byte for byte, with the marks, other white space, the traction, and the refusals (a random set, a comment in a directive,
@@ -2091,7 +2092,8 @@ the events and the cells in `world/worldsourceevents.h`.
   know, of a newer layout of its type, or broken, is refused with the reason, and with it the package. A record of an older layout
   is read with the fields of its own layout: each field says the layout of its type it came in with (`Field::since`, 1 for the
   first; `Since()`), and a field added later is optional and left absent in a record written before it, so that raising the version
-  of a type with a new field keeps every record written before readable (`ReadValues()`). A record whose values no writer
+  of a type with a new field keeps every record written before readable (`ReadValues()`). A record is written in the oldest layout still
+  read (`Type::oldest`) which holds the fields it has. A record whose values no writer
   of this build makes (a choice none of its words, a parameter where its field holds none, a number out of range, a condition
   without the value its test needs), from a file of another tool or a faulty one, is refused too. Where the files of the map are still
   on the disk, the editor's patch looks for the text of an edited statement of a `.scm` in the package: an event or a cell whose
@@ -2206,6 +2208,68 @@ that line end is inside its words.
   inside a statement, its words held by a record) is listed as well. The files holding the word `include` outside the comments, an
   include directive left as text (which ends with `end`, no end word of a statement), are listed apart and don't change the exit
   code: some stay text on purpose (a directive over two lines, one of a template with no definition).
+
+**The budget categories** (25.12.2026, version 9 of the package file and of the definition of a prefab; `world/budgetcategory.h`). A weak
+graphics card is helped more by fewer things to draw than by simpler effects, and the player should be able to choose which things:
+the grass, the bushes, the people at the stations. So the packages say what a model or a prefab is, once for each model and each
+definition, never for each instance.
+
+| Number | Category | What pctga has of it |
+| --- | --- | --- |
+| 0 | none | everything else; never left out |
+| 1 | grass | `grass`, `grass_l61/`, the patches of `plants/` (`grass_98x51` and the like), the horsetails |
+| 2 | bush | `krzak`, `plants/krzak`, `plants/krzaki_kepa`, `plants/bushes_30m`; the shrubs of TreeGenX (`tarnina`, `mirabelka`) |
+| 3 | small tree | `tree_small.t3d`, `treesmall.inc`, a tree of TreeGenX of a class under 10 m |
+| 4 | tree | `tree`, `treebig`, the other trees of TreeGenX |
+| 5 | hedge | `plants/zywoplot_10m`, `plants/szpaler_krzakow`: a row, where one left out makes a gap |
+| 6 | person | `posers/` but for the tripod |
+| 7 | animal | `animals/` |
+| 8 | fence | `ogrodzenia/` |
+| 9 | furniture | the benches, the bins and the flower stands of `peronowe/`, `miejskie/` and `detal/` |
+| 10 | vehicle | `pojazdy/`, `pm/jelcz315`, `pm/fiat126p`: those standing as models; the ones which drive (`node dynamic`) aren't models of the scenery and have no category |
+
+- **From the name.** `budget_category::CategoryOf()` tells the category from the name of a model or a template, whole names and folders as
+  the sceneries of pctga use them, not words in them (`animals/krowa_stoi_je_trawe` is no grass). A name it doesn't know is of none.
+  The fields (`wiejskie/pole1`) are of none on purpose, as their models hold the ground under the crop. A compile fills the
+  categories in with it, and the game asks it where the files hold none: `OfModel()` and `OfTemplate()` give what the files read say,
+  else what the name tells. A category held wins over the name, `none` too, so an author can take a model out of its budget.
+- **More categories later.** A new one goes at the end of the list. It needs no new version of the format: a build which doesn't know
+  a number takes it for none and keeps it through a save.
+- **The definition of a prefab.** With a category the file is of version 9: the fields up to whether its last `rotate` isn't `0 0 0`
+  as before, then
+
+  | Field | Type |
+  | --- | --- |
+  | body | uint8: 1 records, 0 the text of the template |
+  | source | uint64, only with records |
+  | body or text | uint64 length, then the bytes |
+  | declarations | as in version 7, their count 0 for none |
+  | category | uint8 |
+
+  The category goes into the name of the definition after the declarations (the byte `c`, then the category), since two templates of
+  the same bytes may be of two categories. So the templates with a category get new names with their next compile; packages
+  compiled before keep naming the earlier definitions, which stay readable. `tree.inc` is a tree whatever its texture is, though
+  sceneries use it for bushes and reeds too: the category is of the definition, and a tree is the careful reading.
+- **The package file.** With any category it is of version 9: after the fields of version 5 the records of the includes it stands for
+  (version 7), their count 0 where the text stands there as text, then a uint32 count of models and for each its name (a text in lower
+  case, with `/`, without `models/` ahead and the extension) and a uint8 category. Its region files stay of version 8.
+- **Kept instances.** One instance may be marked never to be left out: bit 4 of the flags of an instance record, which a build before
+  it reads past, and the field `keep` of a record of a model, which came in with layout 2 of `MODL`. A record is written in the oldest
+  layout still read which holds the fields it has, so only the marked models are of layout 2. The marks aren't in the text of a
+  statement. A save of the scenery editor puts them back on the statements it didn't change (`run::kept`); a statement edited in
+  it, one moved to another run, and a scenery compiled anew from its text lose them, and so does a mark in a stored scenario or a
+  stored file which is saved. The tool eu07-package edits the records themselves and keeps them.
+- **Without the data** nothing changes: a package with no such model, a definition of a template with no category and a record
+  without the mark have the bytes they had, the versions 5 to 8 are read as before, and the text made of a package is the same with the
+  data and without it. The text form of a package holds neither the categories nor the marks. Builds which read up to version 8 refuse a
+  package or a definition of version 9.
+- **The load from the records** (`world.load.records`) notes the categories as the load from the text does. The reader of the records of
+  models takes both layouts, so a marked model is made of its record like any other, in the definition of a prefab too. It reads past the
+  mark, which the text doesn't have either: nothing is left out yet, so nothing asks a loaded model for it.
+- **For the renderer.** What is left out is a matter of the settings, not of the format. Only a model nothing refers to may be: an
+  animal, a car or a fence may be moved by an event.
+
+Check: unit tests (`test_budget_category.cpp`).
 
 **The types of records, and who makes them.** Everything the game reads goes to records, in this order; the framework, the events
 and the memory cells first, the others in parallel after it, each with its own gate on pctga. The `.mat`, `.fiz` and `.mmd` files
@@ -2463,9 +2527,9 @@ tracks are in: `package.eu07` of the package of their map, the stored file of a 
 (`MapStore::SetModel()`). The save writes it in one write with the tracks, taken back with them where the save fails. The version wraps
 the older ones rather than following them: the fields of the file as before, the bytes of the model (the kind `ESTP`, with a schema of
 its own, `editor/project/projectFile.hpp`), their count (8 bytes) and the version of the fields (4 bytes). A file without a model is
-written as before, byte for byte. Only `ESPK`, `ESSC` and `ESFL` can be of version 10; 9 is left for the fields. The game reads the fields and
+written as before, byte for byte. Only `ESPK`, `ESSC` and `ESFL` can be of version 10; the fields inside are of version 9 where they hold budget categories. The game reads the fields and
 passes the model over; every writer keeps it (the patch, the compiler, `eu07-package`), and the text form, which can't hold it, is refused for such a package by
-`unpack`. Builds which read the format up to version 8 refuse a file with a model. A scenery of text has no model: its tracks are edited the old way.
+`unpack`. Builds which read the format up to version 9 refuse a file with a model. A scenery of text has no model: its tracks are edited the old way.
 
 The wizard of a new scenery makes the scenario stored only (`scenario_index::StoreNew()`), with no text file; "Export to .scn" gives the
 text. What the editor adds to a scenery it reads from the packages or a stored scenario is binary too: a new layer, the controls of the

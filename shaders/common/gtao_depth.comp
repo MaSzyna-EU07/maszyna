@@ -1,0 +1,22 @@
+#version 460 core
+#define STAGE_COMPUTE 1
+#define LAYOUT_COMPUTE 1
+#include "bindings.glsl"
+// the depth of the pixels the ambient occlusion is worked out for (gtao_main.comp, gtao_denoise.comp): the top left one of the four
+// full size pixels each of them covers, so the application (postfx_ssao_apply.frag) finds the same depth for it. put together in an
+// image of their own, a quarter of the memory of the full size one, as the search reads them scattered around each pixel
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+// depth of the scene at full resolution: reversed, 1 at the near plane, 0 at infinity (the sky)
+layout(KERNEL_BINDING(0, 0)) uniform sampler2D depth_tex;
+layout(KERNEL_BINDING(1, 0), r32f) writeonly uniform image2D depth_target;
+
+void main()
+{
+	ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
+	ivec2 size = imageSize(depth_target);
+	if (texel.x >= size.x || texel.y >= size.y)
+		return;
+	imageStore(depth_target, texel, vec4(texelFetch(depth_tex, min(texel * 2, textureSize(depth_tex, 0) - 1), 0).r));
+}

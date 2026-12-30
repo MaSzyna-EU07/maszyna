@@ -154,11 +154,12 @@ std::vector<entry> part(std::vector<entry> const &Entries, double const Length, 
 
 std::vector<entry> flipped(std::vector<entry> const &Entries, double const Length)
 {
+	using enum side;
 	std::vector<entry> result;
 	for (auto const &item : Entries)
 	{
 		auto turned{item};
-		turned.where = (item.where == side::left ? side::right : side::left);
+		turned.where = (item.where == left ? right : left);
 		turned.at = static_cast<float>(Length - item.at);
 		std::swap(turned.start, turned.end);
 		result.emplace_back(turned);

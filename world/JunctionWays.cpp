@@ -23,11 +23,12 @@ constexpr double sideways{50.0};
 
 Kind kindOf(double const turn)
 {
+	using enum Kind;
 	if (turn > glm::radians(sideways))
 	{
-		return Kind::left;
+		return left;
 	}
-	return turn < -glm::radians(sideways) ? Kind::right : Kind::straight;
+	return turn < -glm::radians(sideways) ? right : straight;
 }
 
 // two ways of the same kind are told apart by which one is more to the left
@@ -52,9 +53,10 @@ void tellApart(Kind &left, Kind &right)
 
 std::vector<Kind> KindsOf(std::span<double const> const Turns)
 {
+	using enum Kind;
 	if (Turns.size() == 3)
 	{
-		return {Kind::left, Kind::straight, Kind::right};
+		return {left, straight, right};
 	}
 	std::vector<Kind> result;
 	for (auto const turn : Turns)

@@ -397,11 +397,11 @@ std::size_t Merge(std::vector<Photo> &Kept, std::vector<Photo> Found)
 	{
 		if (std::ranges::any_of(Kept, [&found](Photo const &Photo) { return Photo.file == found.file; }))
 			continue;
-		auto const moved{std::ranges::find_if(Kept, [&found](Photo const &Photo) {
-			std::error_code fault;
-			return nameOf(Photo.file) == nameOf(found.file) && Photo.taken == found.taken && false == fs::exists(PathOf(Photo.file), fault);
-		})};
-		if (moved != Kept.end())
+		if (auto const moved{std::ranges::find_if(Kept, [&found](Photo const &Photo) {
+			    std::error_code fault;
+			    return nameOf(Photo.file) == nameOf(found.file) && Photo.taken == found.taken && false == fs::exists(PathOf(Photo.file), fault);
+		    })};
+		    moved != Kept.end())
 		{
 			moved->file = std::move(found.file);
 			continue;

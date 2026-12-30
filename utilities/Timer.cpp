@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/winheaders.h"
 
 #include <algorithm>
+#include <chrono>
 #include <utility>
 
 namespace Timer {
@@ -41,6 +42,14 @@ clock_state &clocks()
 	static clock_state state;
 	return state;
 }
+
+#ifdef __unix__
+// the counter of the frames, which nothing sets back
+std::uint64_t steady_nanoseconds()
+{
+	return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+}
+#endif
 
 // when set (test mode), every frame lasts this long, see set_fixed_step()
 double &fixed_step()
@@ -131,9 +140,7 @@ void UpdateTimers(bool pause)
     QueryPerformanceFrequency((LARGE_INTEGER *)&fr);
     QueryPerformanceCounter((LARGE_INTEGER *)&state.count);
 #elif __unix__
-	timespec ts;
-	clock_gettime(CLOCK_MONOTONIC, &ts);
-	state.count = (uint64_t)ts.tv_sec * 1000000000 + (uint64_t)ts.tv_nsec;
+	state.count = steady_nanoseconds();
 	fr = 1000000000;
 #endif
     state.renderdelta = std::max(0.0, double(state.count - oldCount) / double(fr) - std::exchange(state.leftout, 0.0));
@@ -190,9 +197,7 @@ double GetSinceUpdate()
 	QueryPerformanceFrequency(reinterpret_cast<LARGE_INTEGER *>(&frequency));
 	QueryPerformanceCounter(reinterpret_cast<LARGE_INTEGER *>(&now));
 #elif __unix__
-	timespec ts;
-	clock_gettime(CLOCK_MONOTONIC, &ts);
-	now = static_cast<std::uint64_t>(ts.tv_sec) * 1000000000 + static_cast<std::uint64_t>(ts.tv_nsec);
+	now = steady_nanoseconds();
 	frequency = 1000000000;
 #endif
 	return (now > framecount ? std::max(0.0, static_cast<double>(now - framecount) / static_cast<double>(frequency) - clocks().leftout) : 0.0);

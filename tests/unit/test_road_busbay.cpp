@@ -102,7 +102,8 @@ TEST_CASE("road bus bay: a bay along the next piece is the same bay, whichever w
 }
 
 TEST_CASE("road bus bay: a piece cut in two and made one again has the bays it had") {
-	std::vector const bays{bay(side::left, 0.f), bay(side::right, 40.f), bay(side::left, 70.f)};
+	using enum side;
+	std::vector const bays{bay(left, 0.f), bay(right, 40.f), bay(left, 70.f)};
 	for (auto const cut : {10.0, 40.0, 69.0}) {
 		CAPTURE(cut);
 		auto const first{road_busbay::part(bays, 100.0, 0.0, cut)};
@@ -176,16 +177,17 @@ TEST_CASE("road bus bay: a barrier is broken along the bays on its side") {
 }
 
 TEST_CASE("road bus bay: a new bay is tried where the others leave room for it") {
-	auto const added{bay(side::left, 0.f)};
+	using enum side;
+	auto const added{bay(left, 0.f)};
 	CHECK(road_busbay::places(added, {}, 200.0).front() == 100.f);
-	std::vector const present{road_busbay::placed(bay(side::left, 100.f)), road_busbay::placed(bay(side::right, 20.f))};
+	std::vector const present{road_busbay::placed(bay(left, 100.f)), road_busbay::placed(bay(right, 20.f))};
 	auto const places{road_busbay::places(added, present, 200.0)};
 	REQUIRE(places.size() > 3);
-	CHECK(road_busbay::overlaps(present, road_busbay::placed(bay(side::left, places[0]))));
-	CHECK_FALSE(road_busbay::overlaps(present, road_busbay::placed(bay(side::left, places[1]))));
-	CHECK_FALSE(road_busbay::overlaps(present, road_busbay::placed(bay(side::left, places[2]))));
+	CHECK(road_busbay::overlaps(present, road_busbay::placed(bay(left, places[0]))));
+	CHECK_FALSE(road_busbay::overlaps(present, road_busbay::placed(bay(left, places[1]))));
+	CHECK_FALSE(road_busbay::overlaps(present, road_busbay::placed(bay(left, places[2]))));
 	// all of them are on the piece
-	for (auto const place : road_busbay::places(added, {road_busbay::placed(bay(side::left, 20.f))}, 42.0)) {
+	for (auto const place : road_busbay::places(added, {road_busbay::placed(bay(left, 20.f))}, 42.0)) {
 		CHECK(place >= 0.f);
 		CHECK(place <= 42.f);
 	}
@@ -215,6 +217,17 @@ struct chain {
 	}
 };
 
+// at every place of the piece the edge is where the bay itself has it, on the same side of the road
+void check_edge(road_busbay::span const &Span, road_busbay::place<piece> const &Place, bool const Ownturned) {
+	auto const moved{road_busbay::moved(Span, Place.shift, Place.turned)};
+	for (auto const along : {1.0, 12.0, 34.0, 39.0}) {
+		auto const road_place{40.0 * Place.piece->place + (Place.piece->turned ? 40.0 - along : along)};
+		auto const own_place{Ownturned ? 80.0 - road_place : road_place - 40.0};
+		CAPTURE(road_place);
+		CHECK(road_busbay::push({moved}, Place.piece->turned != Ownturned, along) == doctest::Approx(road_busbay::push({Span}, false, own_place)));
+	}
+}
+
 }
 
 TEST_CASE("road bus bay: a bay longer than its piece goes on along the pieces past both ends of it") {
@@ -235,16 +248,8 @@ TEST_CASE("road bus bay: a bay longer than its piece goes on along the pieces pa
 			CHECK(before <= 0.0);
 			CHECK(after <= 0.0);
 			REQUIRE(places.size() == 2);
-			// at every place of the road the edge is where the bay itself has it, on the same side of the road
-			for (auto const &place : places) {
-				auto const moved{road_busbay::moved(span, place.shift, place.turned)};
-				for (auto const along : {1.0, 12.0, 34.0, 39.0}) {
-					auto const road_place{40.0 * place.piece->place + (place.piece->turned ? 40.0 - along : along)};
-					auto const own_place{ownturned ? 80.0 - road_place : road_place - 40.0};
-					CAPTURE(road_place);
-					CHECK(road_busbay::push({moved}, place.piece->turned != ownturned, along) == doctest::Approx(road_busbay::push({span}, false, own_place)));
-				}
-			}
+			for (auto const &place : places)
+				check_edge(span, place, ownturned);
 		}
 	}
 }

@@ -111,8 +111,9 @@ void take(setup &Setup, std::string_view const Key, std::string_view const Value
 	}
 	else if (Key == "gauge")
 	{
-		if (auto const gauge{number_of(Value)}; gauge.has_value() && *gauge >= 300.0 && *gauge <= 2000.0)
-			Setup.gauge = static_cast<int>(std::lround(*gauge));
+		// one of the gauges alone: the model keeps no other
+		if (auto const gauge{number_of(Value)}; gauge.has_value() && std::ranges::any_of(gauges, [&gauge](int const Known) { return static_cast<double>(Known) == *gauge; }))
+			Setup.gauge = static_cast<int>(*gauge);
 	}
 	else if (Key == "rail")
 		Setup.rail = unword(Value);

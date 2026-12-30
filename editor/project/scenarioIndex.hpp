@@ -95,7 +95,8 @@ struct packaged_scenarios
 	std::function<scenery_text::source_folder(std::filesystem::path const &Folder, std::string const &Scenario)> of;
 };
 
-// the scenarios of the scenery folder using the map (relative to the folder), what each one names in it
+// the scenarios of the scenery folder using the map (relative to the folder; more files than one divided with scenery_text::map_separator),
+// what each one names in it
 scenario_index index_scenarios(std::filesystem::path const &Folder, std::string const &Map, packaged_scenarios const &Packaged = {});
 
 } // namespace project

@@ -235,6 +235,9 @@ TemplateInfo FindTemplate(fs::path const &sceneryFolder, std::string const &file
 		info.problem = std::format("no definition can be made of the template: {}", failure);
 		return info;
 	}
+	// as the compile makes it
+	if (auto const category{budget_category::CategoryOf(file)}; category != budget_category::Category::none)
+		definition.category = category;
 	info.name = world_source_prefab::Name(definition);
 	info.from = "file";
 	info.parameters = parametersOf(definition);
@@ -395,10 +398,12 @@ std::string TemplateFile(std::string_view const title) {
 TemplateNames ReadTemplateNames(fs::path const &sceneryFolder) {
 	TemplateNames names;
 	std::error_code error;
-	for (fs::recursive_directory_iterator entry{sceneryFolder / "source", fs::directory_options::skip_permission_denied, error}, end; false == static_cast<bool>(error) && entry != end; entry.increment(error)) {
+	fs::recursive_directory_iterator entry{sceneryFolder / "source", fs::directory_options::skip_permission_denied, error};
+	while (false == static_cast<bool>(error) && entry != fs::recursive_directory_iterator{}) {
 		auto const folder{entry->path().parent_path().filename()};
 		if (std::string bytes; (folder == "logic" || folder == "surroundings") && entry->is_regular_file(error) && world_source::ReadBytes(entry->path().string(), bytes))
 			addRegionNames(bytes, names);
+		entry.increment(error);
 	}
 	eachScenario(sceneryFolder, [&names](std::string const &, std::string const &text) {
 		for (auto const &instance : instancesOf(text))
@@ -422,26 +427,34 @@ void countUses(std::vector<world_source::StoredPiece> const &pieces, std::string
 	}
 }
 
+// the same in the file of the folder source/, to the use of its package: an instance is in the file of a region
+void countUsesIn(fs::directory_entry const &entry, std::string_view const wanted, std::uint64_t const definition, std::map<fs::path, PackageUse> &packages) {
+	auto const parent{entry.path().parent_path()};
+	auto const inRegions{parent.filename() == "logic" || parent.filename() == "surroundings"};
+	std::error_code error;
+	std::string bytes;
+	if ((false == inRegions && entry.path().filename() != "package.eu07") || false == entry.is_regular_file(error) || false == readFile(entry.path(), bytes))
+		return;
+	auto &use{packages[inRegions ? parent.parent_path() : parent]};
+	auto const header{ReadBinaryHeader(bytes)};
+	use.older = use.older || false == header.has_value() || header->version < world_source_binary::NewestVersion(inRegions ? world_source_binary::region_type : world_source_binary::package_type);
+	world_source::StoredRegion region;
+	if (false == inRegions || false == world_source::ReadStoredRegion(bytes, region).empty())
+		return;
+	for (auto const &run : region.runs)
+		countUses(run.pieces, wanted, definition, use);
+}
+
 } // namespace
 
 std::vector<PackageUse> FindPackageUses(fs::path const &sceneryFolder, std::string_view const file, std::uint64_t const definition) {
 	auto const wanted{world_source_record::Lowered(file)};
 	std::map<fs::path, PackageUse> packages;
 	std::error_code error;
-	for (fs::recursive_directory_iterator entry{sceneryFolder / "source", fs::directory_options::skip_permission_denied, error}, end; false == static_cast<bool>(error) && entry != end; entry.increment(error)) {
-		auto const parent{entry->path().parent_path()};
-		auto const inRegions{parent.filename() == "logic" || parent.filename() == "surroundings"};
-		std::string bytes;
-		if ((false == inRegions && entry->path().filename() != "package.eu07") || false == entry->is_regular_file(error) || false == readFile(entry->path(), bytes))
-			continue;
-		auto &use{packages[inRegions ? parent.parent_path() : parent]};
-		auto const header{ReadBinaryHeader(bytes)};
-		use.older = use.older || false == header.has_value() || header->version < world_source_binary::NewestVersion(inRegions ? world_source_binary::region_type : world_source_binary::package_type);
-		world_source::StoredRegion region;
-		if (false == inRegions || false == world_source::ReadStoredRegion(bytes, region).empty())
-			continue;
-		for (auto const &run : region.runs)
-			countUses(run.pieces, wanted, definition, use);
+	fs::recursive_directory_iterator entry{sceneryFolder / "source", fs::directory_options::skip_permission_denied, error};
+	while (false == static_cast<bool>(error) && entry != fs::recursive_directory_iterator{}) {
+		countUsesIn(*entry, wanted, definition, packages);
+		entry.increment(error);
 	}
 	std::vector<PackageUse> uses;
 	for (auto &[folder, use] : packages) {

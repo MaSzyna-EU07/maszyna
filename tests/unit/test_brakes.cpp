@@ -143,7 +143,7 @@ TEST_CASE("brakes: a dead EN57 hauled with the brake hose alone charges from the
 
 namespace {
 
-// Global.physics_sleepheld, off by default, on for the test it's made in
+// Global.physics_sleepheld, on for the test it's made in
 struct sleepheld_on {
 	bool const was{Global.physics_sleepheld};
 	sleepheld_on() { Global.physics_sleepheld = true; }

@@ -42,6 +42,7 @@ struct physics::ConsistBrakeBlending::Step {
     double fadeSpeed { 0.0 }; // the most of the speeds the ED brakes of the consist give their full force above [km/h]
     double wantedED { 0.0 }; // what the demand leaves to the ED brakes, before their delays and the handing over [N]
     bool fading { false }; // the ED brake is handed over by time
+    double tractionLimit { 1.0 }; // the share of their force the motors may give, less than 1 with the holding brake on
 };
 
 // the consist with induction motors driven and braked as a whole, its braking split between the ED and the EP brakes
@@ -82,7 +83,14 @@ void physics::ConsistBrakeBlending::SetControl(Step &state, Vehicle &Lead, Input
         state.eimic = -1.0;
     Lead.SendCtrlToNext(VehicleCommand::integratedController, std::max(0., state.eimic), Lead.CabActive);
     state.LBR = std::max(-state.eimic, 0.);
-    state.eim_lb = Given.aiDriving || !Lead.brakes.config.independentTraxx ? 0 : Lead.eim_localbrake;
+    if( Lead.brakes.config.independentTraxx ) {
+        // the AI asks with the handle for a share of the braking, not for its three positions. it goes to the motors, or straight to
+        // the air where they have a lever of their own (SplitEDPneumaticBrake)
+        state.eim_lb =
+            false == Given.aiDriving ? Lead.eim_localbrake :
+            Lead.brakes.electrodynamic.splitFromPneumatic ? std::clamp( Lead.brakes.IndependentPosition(), 0.0, 1.0 ) :
+            0.0;
+    }
 }
 
 // steps 1-2 of the blending: the masses and the most braking forces, pneumatic and ED, summed over the consist
@@ -116,9 +124,9 @@ void physics::ConsistBrakeBlending::SumForces(Step &state, std::vector<Vehicle *
                       Nmax / (vehicle->NAxles() * vehicle->brakes.config.blocksPerAxle),
                       vehicle->brakes.blending.referenceSpeed) *
                   1000; // pneumatic braking force
-        state.FmaxED += vehicle->lineBreaker.IsClosed() && vehicle->DirActive != 0 && vehicle->inductionMotor.inverterRatio == 1.0 &&
+        state.FmaxED += vehicle->lineBreaker.IsClosed() && vehicle->DirActive != 0 && false == vehicle->inductionMotor.BrakingOffInEmergency(vehicle->brakePipe.Pressure()) &&
                           vehicle->inductionMotor.braking.maxForce * vehicle->NPoweredAxles() > 0 ?
-                      vehicle->inductionMotor.braking.maxForce * 1000 :
+                      vehicle->inductionMotor.braking.maxForce * 1000 * vehicle->inductionMotor.BrakingShare() :
                       0; // momentary max ED -> for the distribution of the forces
         if( vehicle->inductionMotor.braking.maxForce * vehicle->NPoweredAxles() > 0 ) {
             state.fadeSpeed = std::max( state.fadeSpeed, vehicle->inductionMotor.braking.fullSpeed );
@@ -184,8 +192,12 @@ void physics::ConsistBrakeBlending::ComputeDemand(Step &state, Vehicle &Lead, do
         && Lead.inductionMotor.braking.cylinderPressureGain < 0.001) ||
         Lead.brakes.emergencyValve.flow > 0)
         state.demand = state.amax * state.mass; // safety loop - full service braking
+    if (Lead.IsMainCtrlEmergencyLoop())
+        // the emergency brake position of a controller which leaves the brake pipe charged: the friction brakes without the limit of
+        // the service braking (MED_amax)
+        state.demand = std::max(state.demand, state.FmaxPN / state.massAtMaxPressure * state.mass);
     // not while the ED brake is handed over: the EP one has to give the whole demand until it comes back
-    if (Lead.ScndS && Lead.brakes.blending.edFadeTime < 0.0 &&
+    else if (Lead.ScndS && Lead.brakes.blending.edFadeTime < 0.0 &&
         Lead.Vel > Lead.inductionMotor.braking.fullSpeed && state.FmaxED > 0)
     {
         state.demand = std::min(state.LBR * state.FmaxED, state.FfulED);
@@ -199,6 +211,8 @@ void physics::ConsistBrakeBlending::ComputeDemand(Step &state, Vehicle &Lead, do
         auto const sbd { ( Lead.brakes.spring.isActive && Lead.brakes.spring.releasesParking ? 0.0 : Lead.brakes.holding.deceleration ) };
         state.demand = std::max( state.demand, sbd * state.mass );
     }
+    // under way (ShuntMode off) the brake is out of it, and the motors follow the demand at once
+    state.tractionLimit = Lead.ShuntMode ? Lead.brakes.holding.TractionAllowed() : 1.0;
 }
 
 bool physics::ConsistBrakeBlending::HoldsGrade(Vehicle const &Lead)
@@ -285,7 +299,7 @@ void physics::ConsistBrakeBlending::ComputeElectrodynamicDemand(Step &state, Veh
             Lead.brakes.blending.edDelayTimer = state.FrED > 0 ? -Lead.brakes.blending.edNextDelay : -Lead.brakes.blending.edFirstDelay;
         }
     }
-    if (Lead.brakes.HandlePosition() == Lead.brakes.driverValve->GetPos(bh_EB)
+    if ((Lead.brakes.HandlePosition() == Lead.brakes.driverValve->GetPos(bh_EB) || Lead.IsMainCtrlEmergencyLoop())
         && Lead.inductionMotor.braking.cylinderPressureGain < 0.001) {
         state.edDemand = 0; // safety loop - without ED
         state.wantedED = 0;
@@ -361,12 +375,13 @@ void physics::ConsistBrakeBlending::DistributeForces(Step &state, Vehicle const 
 
         saturated[i] = false;
         edShare[i] = static_cast<float>(state.FmaxED > 0 ? state.edDemand / state.FmaxED : 0);
-        vehicle->SetAnPos(Lead.ScndS && false == state.fading ? state.LBR : edShare[i]);
+        vehicle->SetAnPos(Lead.ScndS && false == Lead.IsMainCtrlEmergencyLoop() && false == state.fading ? state.LBR : edShare[i]);
         vehicle->brakes.blending.SetFading( state.fading );
         epForces[ i ] = static_cast<float>( state.pnDemand * vehicle->NAxles() ) / static_cast<float>( state.axles );
         ++i;
         vehicle->ShuntMode = Lead.ShuntMode;
         vehicle->ShuntModeAllow = Lead.ShuntModeAllow;
+        vehicle->brakes.holding.tractionLimit = state.tractionLimit;
     }
     SpreadOverLimits( state, Consist );
     i = 0;

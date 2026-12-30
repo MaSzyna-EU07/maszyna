@@ -139,7 +139,7 @@ TEST_CASE("power line run: a next span which lets an earlier one of its section 
 	// too low before too: not the work of the next span
 	CHECK_FALSE(powerline::LoweredSpan(line, {101.0, 101.0}, 200.0, 40.0, least).has_value());
 	// tied off at the second point: the first span is of another section
-	line.points.push_back({glm::dvec3{800.0, height + 20.0, 0.0}, "c", true});
+	line.points.emplace_back(glm::dvec3{800.0, height + 20.0, 0.0}, "c", true);
 	CHECK_FALSE(powerline::LoweredSpan(line, {100.0, 100.0, 100.0}, 200.0, 40.0, least).has_value());
 	// the ground of each point is to be known, and a line of one point has no spans
 	CHECK_FALSE(powerline::LoweredSpan(line, ground, 200.0, 40.0, least).has_value());

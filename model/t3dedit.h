@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <cstddef>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -124,6 +125,7 @@ struct Include
 {
 	std::string file; // as written: from the folder of the game
 	std::vector<std::string> parameters; // put in place of (p1), (p2)... in the text of the file
+	std::size_t before{0}; // how many submodels the including file has before it
 };
 
 struct Document
@@ -184,6 +186,25 @@ std::string EmptyText(std::string_view Parent, std::string_view Name, glm::mat4 
 // the text of the submodel Record of the file Text with the Edits put in, which are all within its place, and the line end after it;
 // false, and Result untouched, when one of them isn't or two overlap
 bool RecordText(std::string_view Text, Submodel const &Record, std::vector<Edit> Edits, std::string_view Newline, std::string &Result);
+
+// a file of a model, by the name its includes give it (FileKey())
+struct File
+{
+	std::string name;
+	Document const *text{nullptr};
+};
+// a submodel of the files with the names of those the game hangs on it, in lowercase and sorted
+struct Loaded
+{
+	std::size_t file{0};
+	std::size_t record{0};
+	std::vector<std::string> children;
+};
+// the submodels in the order the game loads them, from the first file on with the includes followed. the files of a model may each
+// write its top part anew under one name: a submodel then hangs on the last one loaded before it, so its children tell them apart
+std::vector<Loaded> LoadOrder(std::span<File const> Files);
+// the transform all the submodels given have alike; none when they differ, one of them isn't complete or there are none
+std::optional<glm::mat4> CommonMatrix(std::span<Submodel const *const> Records);
 
 // the turn of the axes of the file into those of the scenery (x the other way, y and z swapped), as the game turns the
 // submodels at the top of a model when it loads its text (TSubModel::InitialRotate); it is its own inverse

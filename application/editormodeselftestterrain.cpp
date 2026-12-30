@@ -562,6 +562,10 @@ void editor_mode::selftest_nmt_setting(std::string_view const key, double const 
 		terrainModel->SetOffset(terrainModel->Offset(), value != 0.0);
 	else if (key == "grow")
 		terrainModel->SetGrowsWhileLaying(value != 0.0); // for the run only, as area: the setting isn't touched, so the tester's own file stays as it was
+	else if (key == "downloadphotos")
+		EditorSettings.downloads().photos = value != 0.0;
+	else if (key == "downloadterrain")
+		EditorSettings.downloads().terrain = value != 0.0;
 	else if (key == "area")
 		terrainModel->SetAreaForRun(value != 0.0); // for the run only: the setting isn't touched, so no save keeps it
 	else if (key == "hold")
@@ -583,9 +587,78 @@ editor_mode::selftest_result editor_mode::selftest_nmt_settings(std::istringstre
 	return selftest_result::handled;
 }
 
+// externaldata remake all|plain|state: as the button and the question of it do; state logs what it would take
+void editor_mode::selftest_terrain_remake(std::string_view const which)
+{
+	auto &remake{terrainModel->Remake()};
+	terrainModel->BeginRemake();
+	while (remake.next < remake.keys.size())
+		terrainModel->LookForRemake();
+	remake.all = which == "all";
+	WriteLog(format("SELFTEST remake: %zu plain, %zu by hand; %s", remake.plain.size(), remake.by_hand.size(), terrainModel->OriginText().c_str()));
+	if (which != "state")
+		terrainModel->StartRemake();
+	remake = {};
+}
+
+// the drawing of the area step by step, as the clicks on the map and its buttons do it; false: another step
+bool editor_mode::selftest_area_step(std::string_view const step, std::istringstream &words)
+{
+	if (step == "draw" || step == "move")
+	{
+		area_start();
+		if (step == "draw")
+			m_area_drawing.points.clear();
+	}
+	else if (step == "corner")
+	{
+		glm::dvec2 point{0.0};
+		words >> point.x >> point.y;
+		m_area_drawing.points.push_back(point);
+	}
+	else if (step == "done" || step == "cancel")
+		area_finish(step == "done");
+	else
+		return false;
+	return true;
+}
+
+// externaldata <step>: the page opened, the area drawn, the terrain model of a year, the terrain made anew
+editor_mode::selftest_result editor_mode::selftest_external_data(std::istringstream &words)
+{
+	std::string step;
+	std::string argument;
+	words >> step;
+	if (step == "open")
+		open_external_data();
+	else if (step == "year")
+	{
+		words >> argument;
+		terrainModel->ChooseYear(argument);
+	}
+	else if (step == "remake")
+	{
+		words >> argument;
+		selftest_terrain_remake(argument);
+	}
+	else if (step == "years")
+		for (auto const &survey : terrainModel->Years().surveys)
+			WriteLog(format("SELFTEST externaldata year %s: %zu sheets, %.0f MB, error %.2f, %.0f%% of the area", survey.name().c_str(), survey.sheets.size(), survey.megabytes(), survey.error, survey.covered * 100.0));
+	else
+		selftest_area_step(step, words);
+	auto const photos{photos_download()};
+	auto const terrain{terrainModel->Download()};
+	WriteLog(format("SELFTEST externaldata %s: open %d, drawing %d with %zu corners, area of %zu; photos condition %d, %d of %d, failed %d; terrain condition %d, %d of %d, failed %d", step.c_str(), external_data_open() ? 1 : 0,
+	                m_area_drawing.active ? 1 : 0, m_area_drawing.points.size(), m_orthophoto.area().size(), static_cast<int>(photos.condition), photos.progress.stored, photos.progress.total, photos.progress.failed,
+	                static_cast<int>(terrain.condition), terrain.progress.stored, terrain.progress.total, terrain.progress.failed));
+	return selftest_result::handled;
+}
+
 // the settings of the orthophoto and of the terrain model, the WMS layers
 editor_mode::selftest_result editor_mode::selftest_terrain_layers(std::string_view const command, std::istringstream &words)
 {
+	if (command == "externaldata")
+		return selftest_external_data(words);
 	if (command == "orthoareapause")
 	{
 		int paused{1};
@@ -775,7 +848,7 @@ editor_mode::selftest_result editor_mode::selftest_terrain_model(std::string_vie
 		auto const stats{m_orthophoto.stats()};
 		auto const terrain{terrainModel->Model().prefetched()};
 		WriteLog(format("SELFTEST orthostats: shown %d, loading %d, failed %d; area %d of %d in the cache, %d failed%s; requests %d, uploads %d, stale %d; terrain area %d of %d, %d failed",
-		                stats.resident, stats.loading, stats.failed, stats.area_cached, stats.area_tiles, stats.area_failed, stats.area_paused ? ", paused" : "", stats.requests, stats.uploads, stats.stale, terrain.cached,
+		                stats.resident, stats.loading, stats.failed, stats.area.stored, stats.area.total, stats.area.failed, stats.area_paused ? ", paused" : "", stats.requests, stats.uploads, stats.stale, terrain.stored,
 		                terrain.total, terrain.failed));
 		return selftest_result::handled;
 	}
@@ -947,7 +1020,7 @@ editor_mode::selftest_result editor_mode::selftest_terrain_fit(std::string_view 
 		WriteLog(format("SELFTEST nmtoffer: shown %d", terrainModel->IsOffering() ? 1 : 0));
 		if (north > 0.0 && east > 0.0 && terrainModel->IsOffering())
 		{
-			terrainModel->PickPlace({east, north});
+			terrainModel->PlaceScenery({east, north});
 			terrainModel->AcceptOffer();
 			WriteLog("SELFTEST nmtoffer taken: " + terrainModel->Status());
 		}
@@ -978,24 +1051,24 @@ editor_mode::selftest_result editor_mode::selftest_terrain_fit(std::string_view 
 		auto const &model{EditorSettings.terrain_model()};
 		// as the first L in a new scenery: the line of the offer in the panel of the laying, the terrain loaded in the background where
 		// the scenery is placed, no question asked
+		auto const kept{std::pair{EditorSettings.terrain_while_laying(), model.area}};
 		if (answer == "open")
 			terrainModel->StartOffer();
 		else if (answer == "flat")
 		{
-			auto const kept{std::pair{EditorSettings.terrain_while_laying(), model.area}};
 			m_selftest.terrain_kept = std::pair{terrainModel->GrowsWhileLaying(), terrainModel->IsDeclined()};
 			terrainModel->DeclineOffer();
-			// the settings as they were: the answer is for this scenery alone
-			if (std::pair{EditorSettings.terrain_while_laying(), model.area} != kept)
-			{
-				editor_selftest::fail();
-				WriteLog("SELFTEST FAIL nmtquestion flat: the settings of the terrain changed");
-			}
 		}
 		else if (answer == "restore" && m_selftest.terrain_kept.has_value())
 		{
 			terrainModel->SetGrowsWhileLaying(m_selftest.terrain_kept->first);
 			terrainModel->SetDeclined(m_selftest.terrain_kept->second);
+		}
+		// the settings as they were: the offer and its answer are for this scenery alone
+		if (std::pair{EditorSettings.terrain_while_laying(), model.area} != kept)
+		{
+			editor_selftest::fail();
+			WriteLog("SELFTEST FAIL nmtquestion " + answer + ": the settings of the terrain changed");
 		}
 		WriteLog(format("SELFTEST nmtquestion %s: prompt %d, loading %d, terrain while laying %d, around the camera %d", answer.c_str(), terrainModel->IsOffering() ? 1 : 0, terrainModel->IsOfferLoading() ? 1 : 0, terrainModel->GrowsWhileLaying() ? 1 : 0, terrainModel->IsAreaOn() ? 1 : 0));
 		return selftest_result::handled;

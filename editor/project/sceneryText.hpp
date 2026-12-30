@@ -96,9 +96,12 @@ struct source_folder
 	std::optional<std::string> text(std::string const &Name) const;
 };
 
+inline constexpr char map_separator{'|'};
+
 struct read_options
 {
 	// the file of the map, relative to the scenery folder: the statements of it and of the files it includes are marked as the map's
+	// More files than one divided with map_separator, which no file is named with
 	std::string map;
 	// the terrain files (*_ter.scm) passed over, as the simulator passes them over when the scenario has its binary terrain (.sbt)
 	bool skip_terrain{false};
@@ -128,5 +131,7 @@ std::optional<std::string> file_text(std::filesystem::path const &Path);
 
 // the same names of files, the case and the slashes aside
 bool same_file(std::string_view const A, std::string_view const B);
+// the name is one of the files of the map, divided with map_separator
+bool is_map_file(std::string_view const Map, std::string_view const Name);
 
 } // namespace scenery_text

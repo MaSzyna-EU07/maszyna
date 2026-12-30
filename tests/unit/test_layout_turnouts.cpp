@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <map>
 #include <random>
+#include <set>
 #include <vector>
 
 namespace {
@@ -768,4 +769,74 @@ TEST_CASE("layout turnouts P: 250 random edits with turnouts, seed 977: the legs
 
 TEST_CASE("layout turnouts P: 250 random edits of an old track breaking the norms, seed 4242: no BLOCK added, a refusal changes nothing") {
 	random_turnout_edits(4242u, 250, layout::edit_policy::no_new_block);
+}
+
+TEST_CASE("layout turnouts: over a break of the grade line the diverging track goes at the heights of the main one") {
+	for (auto const direction : {1, -1}) {
+		CAPTURE(direction);
+		layout::model model;
+		auto broken{straight_line()};
+		// level, then 10 per mille up from 15 m past the start of the turnout, the vertical curve inside its legs
+		auto const at{400.0 + direction * 15.0};
+		broken.grades = {{at, 100.0, 2500.0}};
+		broken.end.y = 100.0 + (1000.0 - at) * 0.01;
+		auto const laid{model.execute(broken)};
+		CAPTURE(reasons_of(laid));
+		REQUIRE(laid.done);
+		auto const made{model.execute(turnout_into(only_line(model), 400.0, "Rz 60E1-500-1:12", 1, direction))};
+		CAPTURE(reasons_of(made));
+		REQUIRE(made.done);
+		check_structure(model.state());
+		auto const &turnout{turnout_of(model, made)};
+		auto const &main{model.state().find(turnout.main)->solved};
+		auto const &diverging{model.state().find(turnout.diverging)->solved};
+		REQUIRE(main.profile.size() == 3);
+		for (int metre = 0; metre <= diverging.length; ++metre) {
+			auto const s{static_cast<double>(metre)};
+			CAPTURE(s);
+			auto const beside{std::min(s, main.length)};
+			CHECK(diverging.elevation(s) == doctest::Approx(main.elevation(direction > 0 ? beside : main.length - beside)).epsilon(1e-6));
+		}
+		CHECK(std::abs(model.state().find(turnout.diverging_end)->position.y - model.state().find(turnout.main_end)->position.y) < 0.002);
+	}
+}
+
+TEST_CASE("layout turnouts: a line on from another of another class is judged by its own, whichever was laid first") {
+	auto const cants_told = [](layout::model const &Model, line_id const Line) {
+		std::set<line_id> lines;
+		for (auto const &[id, each] : Model.state().lines()) {
+			lines.insert(id);
+		}
+		auto const verdict{layout::check(Model.state(), lines, {}, {})};
+		CHECK(verdict.reasons.empty());
+		return std::ranges::count_if(verdict.notices, [Line](layout::notice const &Each) { return Each.line == Line && Each.finding.what == norms::parameter::cant; });
+	};
+	for (auto const track : {norms::track_kind::side, norms::track_kind::main}) {
+		CAPTURE(static_cast<int>(track));
+		// a curve canted 80 mm, more than the 60 mm of a side track, on from a straight of the other kind
+		auto const other{track == norms::track_kind::side ? norms::track_kind::main : norms::track_kind::side};
+		auto const curved{one_curve(600.0, 80.0, track)};
+		auto straight{straight_line({-1000.0, 100.0, 0.0})};
+		straight.category.track = other;
+		for (auto const straight_first : {true, false}) {
+			CAPTURE(straight_first);
+			layout::model model;
+			auto first{straight_first ? straight : curved};
+			auto second{straight_first ? curved : straight};
+			auto const laid{model.execute(first)};
+			CAPTURE(reasons_of(laid));
+			REQUIRE(laid.done);
+			auto const &line{model.state().lines().begin()->second};
+			(straight_first ? second.start_node : second.end_node) = straight_first ? line.end : line.start;
+			auto const joined{model.execute(second)};
+			CAPTURE(reasons_of(joined));
+			REQUIRE(joined.done);
+			REQUIRE(model.state().nodes().size() == 3);
+			auto const &lines{model.state().lines()};
+			auto const found{std::ranges::find_if(lines, [](auto const &Each) { return false == Each.second.shape.vertices.empty(); })};
+			REQUIRE(found != lines.end());
+			// told of the curve and of both its transitions, which reach its cant
+			CHECK(cants_told(model, found->first) == (track == norms::track_kind::side ? 3 : 0));
+		}
+	}
 }

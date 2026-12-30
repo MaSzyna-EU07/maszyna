@@ -18,7 +18,9 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <functional>
 #include <locale>
+#include <map>
 #include <span>
 #include <sstream>
 
@@ -632,6 +634,7 @@ bool Parse(std::string Text, Document &Result, std::string &Error)
 		starts.push_back(current);
 		included.push_back(true);
 		Include include;
+		include.before = static_cast<std::size_t>(std::ranges::count(included, false));
 		while ((next < tokens.size()) && (false == is(tokens[next], "end")))
 		{
 			if (include.file.empty())
@@ -933,6 +936,83 @@ bool RecordText(std::string_view const Text, Submodel const &Record, std::vector
 	}
 	Result = std::move(text);
 	return true;
+}
+
+namespace
+{
+
+// the files of a model gone through as the game loads them
+class FileWalk
+{
+  public:
+	FileWalk(std::span<File const> const Files, std::vector<Loaded> &Result) : files{Files}, loaded{Result} {}
+
+	void Load(std::size_t const Index, int const Depth)
+	{
+		// a file which includes itself would go on without an end
+		if (constexpr int deepest{16}; Depth >= deepest)
+		{
+			return;
+		}
+		auto const &text{*files[Index].text};
+		auto include{text.included.begin()};
+		for (std::size_t record = 0; record <= text.submodels.size(); ++record)
+		{
+			for (; (include != text.included.end()) && (include->before <= record); ++include)
+			{
+				if (auto const found{std::ranges::find(files, FileKey(include->file), &File::name)}; found != files.end())
+				{
+					Load(static_cast<std::size_t>(found - files.begin()), Depth + 1);
+				}
+			}
+			if (record < text.submodels.size())
+			{
+				add(Index, record);
+			}
+		}
+	}
+
+  private:
+	void add(std::size_t const Index, std::size_t const Record)
+	{
+		auto const &submodel{files[Index].text->submodels[Record]};
+		auto name{lowered(submodel.name)};
+		if (auto const parent{last.find(lowered(submodel.parent))}; parent != last.end())
+		{
+			loaded[parent->second].children.push_back(name);
+		}
+		last.insert_or_assign(std::move(name), loaded.size());
+		loaded.push_back({.file = Index, .record = Record, .children = {}});
+	}
+
+	std::span<File const> files;
+	std::vector<Loaded> &loaded;
+	std::map<std::string, std::size_t, std::less<>> last; // the last one loaded of each name
+};
+
+} // namespace
+
+std::vector<Loaded> LoadOrder(std::span<File const> const Files)
+{
+	std::vector<Loaded> result;
+	if (false == Files.empty())
+	{
+		FileWalk{Files, result}.Load(0, 0);
+	}
+	for (auto &one : result)
+	{
+		std::ranges::sort(one.children);
+	}
+	return result;
+}
+
+std::optional<glm::mat4> CommonMatrix(std::span<Submodel const *const> const Records)
+{
+	if (Records.empty() || (false == std::ranges::all_of(Records, [&Records](Submodel const *Record) { return Record->complete && (Record->matrix == Records.front()->matrix); })))
+	{
+		return std::nullopt;
+	}
+	return Records.front()->matrix;
 }
 
 glm::mat4 AxesTurn()

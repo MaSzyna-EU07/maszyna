@@ -102,8 +102,9 @@ struct catenary_solid {
     gfx::geometry_handle textured;
     int textured_material { 0 };
 };
-// the solids are made when the camera is near the span and released when it goes away
-catenary_solid catenary_span_solid( TTraction &Traction, glm::dvec3 const &Camera );
+// the solids are made when the camera is near the span and released when it goes away. Spread: made one after another over the frames,
+// a span whose turn hasn't come yet keeps what it has – the solids of the distance before, or none (its lines are drawn then)
+catenary_solid catenary_span_solid( TTraction &Traction, glm::dvec3 const &Camera, bool Spread = false );
 // span after a change of its neighbours (e.g. in the editor): the lines computed anew, the solids will be made anew
 void catenary_span_refresh( TTraction &Traction );
 // releases the lines and the solids of a span before it is removed

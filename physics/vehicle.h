@@ -1056,6 +1056,7 @@ class Vehicle
 	bool const &SandDose() const { return sandDose; } /*! poslizg kol, sypanie piasku*/
 	bool SandDoseManual = false; /*piaskowanie reczne*/
 	bool SandDoseAuto = false; /*piaskowanie automatyczne*/
+	bool SandsBySlip() const { return sandsBySlip; } // slipping wheels get sand by themselves (AutoSand); otherwise only from the driver: by the button or from the AI
 	bool SandDoseAutoAllow = true; /*zezwolenie na automatyczne piaskowanie*/
 	double Sand = 0.0; /*ilosc piasku*/
 	/*! przyrosty cisnienia w kroku czasowym*/
@@ -1522,8 +1523,13 @@ class Vehicle
 	void DoorRemoteCommand(bool Open, double CValue1, double CValue2);
 	bool RunLoadCommand(VehicleCommand const Command, double CValue1, double CValue2, std::string_view Argument, bool &OK);
 	void HoldLoadExchange();
+	bool exchanging_load_by_command() const;
+	// the next step can change the load, and the model of it with the kind: under way, or a command of the load waiting for its first step
+	bool may_change_load() const;
 	void EndReplacedLoadExchange(VehicleCommand NewCommand);
 	bool RunInternalCommand();
+	// tries the command waiting, for the driver of the vehicle: true if one is left which the driver is to read
+	bool command_left_for_driver();
 	void PutCommand(std::string const &NewCommand, double NewValue1, double NewValue2, const TLocation &NewLocation);
 	bool CabActivisation(bool const Enforce = false);
 	bool CabDeactivisation(bool const Enforce = false);
@@ -1548,8 +1554,13 @@ class Vehicle
 	int MainCtrlPowerPos() const; // current setting of master controller, relative to the highest setting not generating extra power
 	// positions the master controller of the EIMCtrlType 2 (Elf) has below its own position 0, the emergency brake (0 or 1)
 	int EIMCtrlEmergencyPositions() const;
-	// whether the master controller is in its emergency brake position (EIMCtrlType 2 with EIMCtrlMainEmergency)
+	// rows of the UCList of the EIMCtrlType 3, its first ones, which are the emergency brake (0 or 1): UniCtrlEmergency
+	int UniCtrlEmergencyPositions() const;
+	// whether the master controller is in its emergency brake position (EIMCtrlType 2 with EIMCtrlMainEmergency, 3 with UniCtrlEmergency)
 	bool IsMainCtrlEmergencyPos() const;
+	// whether it is in one which leaves the brake pipe charged (UniCtrlEmergency=Blending): the blending of the brakes of the consist
+	// applies the friction brake in full
+	bool IsMainCtrlEmergencyLoop() const;
 	// the master controller position sent to the coupled vehicles ("MainCtrl"), the same with and without
 	// EIMCtrlMainEmergency: the Elf's positions without the emergency brake one, which goes as the full braking
 	int MainCtrlPosForCoupled() const;
@@ -1885,6 +1896,8 @@ class Vehicle
 	physics::SupplySystems const &SupplySystemsFitted() const { return supplySystems; }
 	void SetLineCurrentLimit(double Current); // [A], 0 for no limit; of this vehicle alone, the command LineCurrentLimit is for a train
 	double GensetTractionPowerLimit() const; // [kW] at the wheels, the largest double unless running on the genset
+	double WorkingTractionPower() const; // [kW] at the wheels, of the inverters of the vehicle which work
+	double TrainTractionPowerLimit() const; // [kW] at the wheels, the vehicle's part of TrainPmax, the largest double without it
 	double CatenaryCurrent() const; // [A] what the vehicle draws through its pantographs, if they touch the wire
 	// whether the main circuit feeds what runs on it (the converter, a compressor, the heating, the motor and resistor
 	// blowers, the traction motors): the line breaker closed, and where it closes ahead of the pantographs and holds
@@ -2062,6 +2075,8 @@ class Vehicle
 	void SetBrakesForLoad();
 	void SetDefaultBrakeDelays();
 	void FindUniversalNoPowerPosition();
+	void CheckUniversalEmergency();
+	void CheckUniversalEmergencyBrake();
 	void CreateBrakeValve();
 	void CreateBrakeHandles();
 	void CreateBrakePipes();
@@ -2202,6 +2217,7 @@ class Vehicle
 	double totalMass = 0.0;
 	double ft = 0.0;
 	int scndCtrlPosNo = 0;
+	bool sandsBySlip{true}; // AutoSand
 	bool slippingWheels = false;
 	int nAxles = 0;
 	bool speedCtrl = false;
@@ -2278,6 +2294,13 @@ class Vehicle
 	bool fieldShuntSwitch = false;
 	int aiFlag{0};
 	bool eimCtrlMainEmergency = false;
+	// UniCtrlEmergency: whether the first row of the UCList is an emergency brake, and what it brakes with
+	enum class UniversalEmergency {
+		none,
+		brakePipe, // the brake pipe vented
+		blending // the friction brakes of the consist through their blending, the brake pipe left charged
+	};
+	UniversalEmergency uniCtrlEmergency{UniversalEmergency::none};
 	double eAngleValue = std::numbers::pi * 0.5;
 	int aiHintShuntPantstate{0};
 	double aiHintLocalBrakeAccFactor{1.05};
@@ -2397,6 +2420,7 @@ class Vehicle
 	void LoadFIZ_EngineDiesel(std::string const &Input);
 	void LoadFIZ_EngineDieselElectric(std::string const &Input);
 	void LoadFIZ_EngineInductionMotor(std::string const &Input);
+	void LoadFIZ_EngineInductionBraking(std::string const &Input);
 	void LoadFIZ_EngineDieselShared(std::string const &Input);
 	void LoadFIZ_Switches(std::string const &Input);
 	void LoadFIZ_MotorParamTable(std::string const &Input);
@@ -2429,6 +2453,8 @@ class Vehicle
 	bool readV2NMAXList(std::string const &line);
 	bool readHTCList(std::string const &line);
 	bool readPmaxList(std::string const &line);
+	bool openDriveCurve(std::string const &line);
+	bool readDriveCurveRow(std::string const &line);
 	bool readFFList(std::string const &line);
 	bool readFFEDList(std::string const &line);
 	bool readWWList(std::string const &line);

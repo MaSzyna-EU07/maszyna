@@ -85,6 +85,7 @@ RESULTS = (*EXIT_RESULTS.values(), WALL_TIMEOUT)
 # settings layered over the game's eu07.ini for a test run (test mode doesn't read the player's own
 # in %APPDATA%); the window ones only matter
 # with --watch, test mode keeps its window hidden and turns the sound off by itself
+# physics.lod 0: there is no player in a test run, so the tested train would count as far from everyone and go without its brakes
 TEST_INI = """\
 fullscreen no
 fullscreenwindowed no
@@ -94,6 +95,7 @@ inactivepause no
 soundenabled no
 convertmodels 0
 physicslog {physicslog}
+physics.lod 0
 multiplelogs yes
 timespeed {timespeed}
 """

@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <map>
 #include <numbers>
 
 namespace level_crossing
@@ -490,6 +491,29 @@ double allowed_cant(double const Angle, double const Grade, bool const Narrow)
 	// the slope of the rails across the track, rise over run, the cant over 1500 mm between the rail axes along the slope
 	auto const slope{std::max(0.0, limit - std::abs(Grade * std::cos(angle))) / std::sin(angle)};
 	return std::floor(1500.0 * std::sin(std::atan(slope)) + 1e-6);
+}
+
+std::vector<kept_part> kept_parts(std::vector<designed_piece> const &Pieces)
+{
+	double constexpr same{1e-6};
+	std::map<std::size_t, std::vector<std::pair<double, double>>> taken;
+	for (auto const &piece : Pieces)
+		taken[piece.source].emplace_back(piece.from, piece.to);
+	std::vector<kept_part> result;
+	for (auto &[source, parts] : taken)
+	{
+		std::ranges::sort(parts);
+		auto reached{0.0};
+		for (auto const &[from, to] : parts)
+		{
+			if (from > reached + same)
+				result.push_back({source, reached, from});
+			reached = std::max(reached, to);
+		}
+		if (reached < 1.0 - same)
+			result.push_back({source, reached, 1.0});
+	}
+	return result;
 }
 
 design_result design(design_input const &Input)

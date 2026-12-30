@@ -98,6 +98,7 @@ The expectations (`expect <what> ...`), each logged as `SELFTEST PASS <what>` or
 | `expect railhead <track> <left\|right> <m> <tolerance>` | the surface of the road over the middle of the head of the rail of the track, at the distance along it, against the top of the head |
 | `expect roadgaps <x> <z> <0\|1>` | the surface of the road at the point is cut away along a rail (the head or the flangeway of a level crossing), or not |
 | `expect roadpieces <count>` | the pieces of the roads in the scenery |
+| `expect roadlength <length> <tolerance>` | the length of the pieces of the roads in the scenery together, each straight from end to end in the plan |
 | `expect crossing <holds\|lacks> <text>` | what the last level crossing laid told in the status line holds the text, or doesn't |
 | `expect crossingrefused <0\|1> [cant\|ramp]` | a level crossing was refused for the cant of a track, its fix offered (`cant`, the default), or for a cant ramp (`ramp`), or not |
 | `expect roadcovered <x> <z> <0\|1>` | the surface of the road at the point is left out under a crossing panel lying on the crossing, or not |

@@ -165,9 +165,7 @@ class Device
 	Line line;
 	hardware::protocol_session session;
 	std::uint32_t id{0};
-
-  private:
-	test::Cab m_cab;
+	test::Cab cab;
 };
 
 // the value of the only item of a state update

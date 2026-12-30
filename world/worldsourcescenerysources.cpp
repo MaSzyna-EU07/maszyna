@@ -13,13 +13,29 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "world/worldsourcescenery.h"
 
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "model/modelwords.h"
 #include "world/worldload.h"
 
 namespace world_source_scenery {
+
+namespace {
+
+// the three numbers of an optional group read as floats, or none
+std::optional<glm::vec3> readFloats(world_load::Fields &values) {
+	if (false == values.Present())
+		return std::nullopt;
+	auto const x{values.Float()};
+	auto const y{values.Float()};
+	auto const z{values.Float()};
+	return glm::vec3{x, y, z};
+}
+
+} // namespace
 
 bool ReadShapeSource(world_load::Fields &values, scene::node_words::ShapeSource &shape) {
 	if (values.Present()) {
@@ -76,6 +92,28 @@ std::vector<std::string> ReadHeightmapWords(world_load::Fields &values) {
 	for (auto count{values.Count()}; count > 0 && false == values.Failed(); --count)
 		words.emplace_back(values.Text());
 	return words;
+}
+
+bool ReadModelSource(world_load::Fields &values, std::uint32_t const layout, model_words::record_values &model) {
+	if (layout < 1 || layout > 2)
+		return false;
+	model.model = values.Lowered();
+	model.skin = values.Text();
+	if (values.Present()) {
+		for (auto count{values.Count()}; count > 0 && false == values.Failed(); --count)
+			model.lights.push_back(world_source_record::Word(values.Real()));
+	}
+	if (values.Present()) {
+		for (auto count{values.Count()}; count > 0 && false == values.Failed(); --count)
+			model.colours.emplace_back(values.Lowered());
+	}
+	model.angles = readFloats(values);
+	model.scale = readFloats(values);
+	model.transition = false == values.Flag();
+	// the mark of a model never to be left out (Kept()), which its text doesn't have: read past
+	if (layout == 2 && values.Present())
+		static_cast<void>(values.Flag());
+	return true;
 }
 
 } // namespace world_source_scenery

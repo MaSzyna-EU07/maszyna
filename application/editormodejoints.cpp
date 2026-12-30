@@ -538,7 +538,7 @@ void joints_tool::update()
 		++counts[static_cast<int>(issue.type)];
 	state.status = format(STR_C("%zu paths checked: %d gaps, %d steps, %d kinks, %d cant jumps, %d grade breaks"), state.queue.size(), counts[0], counts[1], counts[2], counts[3], counts[4]);
 	if (state.model_check && state.model_unplaced)
-		state.status += STR_C(", the terrain model left out: the scenery isn't placed on the map (the orthophoto settings)");
+		state.status += STR_C(", the terrain model left out: the scenery isn't placed on the map (External data in GeoTools)");
 	else if (state.model_check)
 		state.status += format(STR_C(", %d paths off the terrain model"), counts[5]);
 	if (state.free_ends)

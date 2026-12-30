@@ -528,7 +528,7 @@ template <class Context> void ensure_cloud_images(Context &ctx, vk14::weather_re
 		{
 			weather_image({ctx.memory, ctx.deletions, ctx.uploads.current_value()}, history, VK_IMAGE_TYPE_2D, VK_FORMAT_R16G16B16A16_SFLOAT, glm::ivec3{cloudsize, 1}, "clouds history");
 		}
-		state.previous_clouds.valid = false;
+		state.forget_clouds();
 	}
 }
 
@@ -549,7 +549,7 @@ template <class Context> void ensure_fog_images(Context &ctx, vk14::weather_reso
 			// the pass sets hold it
 			vk14::barriers(commands, {vk14::use_of(*weather.fog_integrated, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access)});
 		}
-		state.previous_fog.valid = false;
+		state.forget_fog();
 	}
 }
 
@@ -557,7 +557,7 @@ template <class Context> void ensure_fog_images(Context &ctx, vk14::weather_reso
 template <class Context> void draw_clouds(Context &ctx, weather_frame const &Frame)
 {
 	auto &weather{Frame.weather};
-	auto &previousclouds{Frame.state.previous_clouds};
+	auto const &previousclouds{Frame.state.previous_clouds()};
 	auto const commands{Frame.commands};
 	auto const &level{Frame.level};
 	auto const &inverseprojection{Frame.inverseprojection};
@@ -606,15 +606,14 @@ template <class Context> void draw_clouds(Context &ctx, weather_frame const &Fra
 	                          blend, groups(weather.view_size.x), groups(weather.view_size.y), 1);
 	vk14::barriers(commands, {vk14::use_of(result, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access)});
 	weather.clouds_current = next;
-	previousclouds = {Frame.projectionview, place, {}, true};
-	Frame.state.clouds_made();
+	Frame.state.clouds_made({Frame.projectionview, place, {}, true});
 }
 
 // the fog volume injected with the lights and integrated (inside the pass "fog volume", its kernel bound)
 template <class Context> void draw_fog(Context &ctx, weather_frame const &Frame, glm::mat4 const &Projection, glm::ivec2 const &Size, int const Cablamps)
 {
 	auto &weather{Frame.weather};
-	auto &previousfog{Frame.state.previous_fog};
+	auto const &previousfog{Frame.state.previous_fog()};
 	auto const commands{Frame.commands};
 	auto const &inverseprojection{Frame.inverseprojection};
 	auto const &viewtoworld{Frame.viewtoworld};
@@ -667,8 +666,7 @@ template <class Context> void draw_fog(Context &ctx, weather_frame const &Frame,
 	                           groups(weather.fog_grid.x), groups(weather.fog_grid.y), 1);
 	vk14::barriers(commands, {vk14::use_of(*weather.fog_integrated, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access)});
 	weather.fog_current = next;
-	previousfog = {Frame.projectionview, place, slicing, true};
-	Frame.state.fog_made(slicing, weather.fog_grid);
+	Frame.state.fog_made({Frame.projectionview, place, slicing, true}, weather.fog_grid);
 }
 
 } // namespace
@@ -692,8 +690,6 @@ void vulkan14_renderer::render_weather_view(glm::mat4 const &Projection, glm::ma
 	auto const inverseprojection{glm::inverse(Projection)};
 	auto const viewtoworld{glm::transpose(rotation)};
 	auto const projectionview{Projection * rotation};
-	auto &previousclouds{m_weatherstate.previous_clouds};
-	auto &previousfog{m_weatherstate.previous_fog};
 	// the scenery hid a part of the view in the last frame, which isn't worked out anew (gfx.weather.occlusion): the depth pyramid
 	// the culling of the main view made in that frame tells it, for a perspective projection with the far plane at infinity (its
 	// depth is near / w, as the contact shadows take it). the history is kept in the place of the part left out
@@ -714,7 +710,7 @@ void vulkan14_renderer::render_weather_view(glm::mat4 const &Projection, glm::ma
 	}
 	else
 	{
-		previousclouds.valid = false;
+		m_weatherstate.forget_clouds();
 	}
 
 	if ((Global.gfx_fog == 1) && weather.fog_integrated && weather.fog_scattering[0] && weather.fog_scattering[1])
@@ -725,7 +721,7 @@ void vulkan14_renderer::render_weather_view(glm::mat4 const &Projection, glm::ma
 	}
 	else
 	{
-		previousfog.valid = false;
+		m_weatherstate.forget_fog();
 	}
 	ctx.passes.end_pass();
 }
@@ -756,19 +752,15 @@ void vulkan14_renderer::render_sky_weather(glm::mat4 const &Projection, bool con
 			image = weather.panorama.get();
 		}
 	}
-	// over the sky as it is: (1, source alpha), without the depth
-	auto const glare{draw.glare};
-	draw.glare = true;
+	// over the sky as it is: (1, source alpha), at the far end of the depth, so not over what was drawn there already
 	if (false == bind_scene_pipeline(*weather.sky, *draw.targets, vk14::blend_mode::under_transmittance, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP))
 	{
-		draw.glare = glare;
 		return;
 	}
 	auto const cull{draw.cullface};
 	draw.cullface = false;
 	apply_draw_state();
 	draw.cullface = cull;
-	draw.glare = glare;
 	draw.block = push_draw_block();
 	if (draw.block == ~0u)
 	{

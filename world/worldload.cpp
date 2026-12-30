@@ -765,9 +765,7 @@ double Fields::Real() {
 
 float Fields::Float() {
 	if (vertexCount > 0) {
-		auto const index{vertexRead};
-		auto const slot{nextSlot < vertexSlots.size() && vertexSlots[nextSlot].first == index};
-		if (false == slot)
+		if (auto const slot{nextSlot < vertexSlots.size() && vertexSlots[nextSlot].first == vertexRead}; false == slot)
 			return FloatOf(Real());
 		float value{0.f};
 		std::string const word{vertexSlots[nextSlot].second};

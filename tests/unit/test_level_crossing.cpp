@@ -519,3 +519,46 @@ TEST_CASE("level crossing: the panels CBP lying on a canted track: the road at t
 	}
 	CHECK(within == 0);
 }
+
+TEST_CASE("level crossing: two crossings on one piece of the road leave its parts before, between and past them, none lying over a crossing") {
+	test::track_reading reading;
+	auto const first{test::read_track(straight_track("t1", 75.0, 0.0, 100.0, 10.0, 10.0, 0.0))};
+	auto const second{test::read_track(straight_track("t2", 225.0, 0.0, 100.0, 10.0, 10.0, 0.0))};
+	REQUIRE(first != nullptr);
+	REQUIRE(second != nullptr);
+	level_crossing::design_input input;
+	input.pieces = {road({0.0, 9.8, 50.0}, {300.0, 9.8, 50.0})};
+	input.tracks = {crossed(*first, 50.0), crossed(*second, 50.0)};
+	auto const result{level_crossing::design(input)};
+	CAPTURE(result.reason);
+	REQUIRE(result.valid);
+	REQUIRE(result.stretches.size() == 2);
+	auto const kept{level_crossing::kept_parts(result.pieces)};
+	REQUIRE(kept.size() == 3);
+	CHECK(kept[0].from == 0.0);
+	CHECK(kept[0].to * 300.0 == doctest::Approx(result.stretches[0].first).epsilon(1e-6));
+	CHECK(kept[1].from * 300.0 == doctest::Approx(result.stretches[0].second).epsilon(1e-6));
+	CHECK(kept[1].to * 300.0 == doctest::Approx(result.stretches[1].first).epsilon(1e-6));
+	CHECK(kept[2].from * 300.0 == doctest::Approx(result.stretches[1].second).epsilon(1e-6));
+	CHECK(kept[2].to == 1.0);
+	// the parts kept and the pieces laid cover the road once
+	auto covered{0.0};
+	for (auto const &part : kept)
+		covered += part.to - part.from;
+	for (auto const &piece : result.pieces)
+		covered += piece.to - piece.from;
+	CHECK(covered == doctest::Approx(1.0).epsilon(1e-9));
+}
+
+TEST_CASE("level crossing: a stretch over a joint of the road leaves the start of the one piece and the end of the other, none of a piece taken whole") {
+	std::vector<level_crossing::designed_piece> pieces(3);
+	pieces[0] = {0, 0.75, 1.0, {}, false};
+	pieces[1] = {1, 0.0, 1.0, {}, true};
+	pieces[2] = {2, 0.0, 0.25, {}, false};
+	auto const kept{level_crossing::kept_parts(pieces)};
+	REQUIRE(kept.size() == 2);
+	CHECK(kept[0].source == 0);
+	CHECK(kept[0].to == 0.75);
+	CHECK(kept[1].source == 2);
+	CHECK(kept[1].from == 0.25);
+}

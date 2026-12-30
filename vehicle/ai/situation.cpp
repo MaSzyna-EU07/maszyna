@@ -612,7 +612,7 @@ TController::control_compartment_lights() {
 void
 TController::UpdateCommand() {
 
-    if( occupied->CommandIn.Command != VehicleCommand::none && false == occupied->RunInternalCommand() ) {
+    if( occupied->command_left_for_driver() ) {
 		// rozpoznaj komende bo lokomotywa jej nie rozpoznaje
 		RecognizeCommand(); // samo czyta komendę wstawioną do pojazdu?
 	}

@@ -160,6 +160,13 @@ TEST_CASE("rail singing: every axle of a train adds to the sound as a sound powe
 	CHECK(rs::EffectiveAxles( std::span<rs::AxleGroup const> {}, 0.04 ) == 0.0);
 }
 
+TEST_CASE("rail singing: a long fast train doesn't drive any part of the sound past the full volume of a source") {
+	// OpenAL holds the gain of a source at 1, so a louder part would be cut flat as the train nears
+	auto const heard { rs::hear( welded( tuning.close.from ), { 160.0, 14.0, 40.0 }, tuning ) };
+	CHECK(std::ranges::max( heard ) > 0.0);
+	CHECK(std::ranges::max( heard ) <= 1.0);
+}
+
 TEST_CASE("rail singing: the distance takes the volume down as OpenAL does, clamped, with the rolloff of every source") {
 	CHECK(tuning.rolloff == doctest::Approx( 1.75 ));
 	// in full within the reference distance

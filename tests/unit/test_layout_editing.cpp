@@ -350,3 +350,47 @@ TEST_CASE("project generated: the entry of a track of the generator moved for a 
 	// not an entry of the generator's
 	CHECK_FALSE(project::moved_entry("node -1 0 x model 0 0 0 0 a.t3d none", shift).has_value());
 }
+
+TEST_CASE("project session: a save writing one part of a double switch, a slip or a crossing keeps the records of its other parts") {
+	for (auto const *name : {"Rpd 49E1-190-1:9/1:9", "Rkpd 60E1-190-1:9", "Skrz 49E1-1:9"}) {
+		CAPTURE(name);
+		test::scratch_folder folder{"layout_editing_parts"};
+		folder.write("mapa.scn", "// a new scenery\n");
+		project::session session;
+		REQUIRE(session.open(folder.root(), "mapa.scn").done);
+		auto const laid{session.execute(straight_along_z(0.0, 0.0, 400.0))};
+		REQUIRE(laid.outcome.done);
+		auto const inserted{session.execute(layout::insert_turnout{*laid.changed.begin(), 100.0, name, 1, 1})};
+		REQUIRE_MESSAGE(inserted.outcome.done, reasons_of(inserted.outcome));
+		auto const &turnout{session.network().turnouts().begin()->second};
+		// the parts as the editor records them: all of them by the main track of the turnout
+		std::vector<project::session::written_piece> parts;
+		for (auto const &part : session.generate(turnout.id).parts) {
+			if (part.is_switch) {
+				parts.push_back({part.name, part.text, "mapa.scn", "switch"});
+				continue;
+			}
+			for (auto const &piece : part.pieces[0]) {
+				parts.push_back({piece.name, piece.text, "mapa.scn", "track"});
+			}
+		}
+		REQUIRE(parts.size() > 1);
+		auto const recorded = [&]() {
+			std::set<std::string> names;
+			for (auto const &node : session.project().generated) {
+				if (node.line == turnout.main) {
+					names.insert(node.kind + " " + node.name);
+				}
+			}
+			return names;
+		};
+		session.record_written(turnout.main, parts);
+		auto const all{recorded()};
+		REQUIRE(all.size() == parts.size());
+		for (auto const &part : parts) {
+			CAPTURE(part.name);
+			session.record_written(turnout.main, {part});
+			CHECK(recorded() == all);
+		}
+	}
+}

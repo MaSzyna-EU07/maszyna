@@ -34,7 +34,7 @@ class RecallKeyboard : public driverkeyboard_input
 		{
 			default_bindings();
 			// the event keys came after the hash below was taken
-			std::erase_if(m_bindingsetups, [](auto const &Setup) { return input::event_key(Setup.first).has_value(); });
+			std::erase_if(bindings(), [](auto const &Setup) { return input::event_key(Setup.first).has_value(); });
 		}
 		test::log_capture const capture;
 		auto const answer{recall_bindings(path)};
@@ -43,7 +43,7 @@ class RecallKeyboard : public driverkeyboard_input
 		{
 			text += std::format("binding {} {} [{}]\n", static_cast<int>(command), std::get<int>(binding), std::get<std::string>(binding));
 		}
-		for (auto const command : m_recalled)
+		for (auto const command : recalled())
 		{
 			text += std::format("recalled {}\n", static_cast<int>(command));
 		}
@@ -51,7 +51,7 @@ class RecallKeyboard : public driverkeyboard_input
 		{
 			text += std::format("log {}\n", line);
 		}
-		text += std::format("file {}\n", bindingsFile == path ? "kept" : "other");
+		text += std::format("file {}\n", bindings_file() == path ? "kept" : "other");
 		return text;
 	}
 };

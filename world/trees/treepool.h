@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -158,7 +159,7 @@ inline constexpr int occlusion_level{2};
 // the variant grown and written as a text model, the levels of detail drawn up to their distances. returns: false with Error set
 // for a species unknown (Profiles: a folder of profiles of species tried first, before those the game knows) and for a model which
 // can't be written. Warnings: what the profile of the species was read with (species_named())
-bool write_variant(variant const &Variant, MadeAs const &madeAs, std::string_view Profiles, std::string const &Path, std::string &Error, std::vector<std::string> *Warnings = nullptr);
+bool write_variant(variant const &Variant, MadeAs const &madeAs, std::string_view Profiles, std::filesystem::path const &Path, std::string &Error, std::vector<std::string> *Warnings = nullptr);
 
 // the profile of a species: from the folder of profiles if it's there, else one the game knows. Warnings: the lines of the file
 // left out and the numbers brought into their bounds (parse_species()), and a file which is no profile at all, the species then

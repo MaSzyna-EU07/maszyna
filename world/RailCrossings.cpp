@@ -634,6 +634,48 @@ void add_neighbour_crossings( TTrack const &Track, std::vector<rail_crossing> &R
     }
 }
 
+// the shape of a blade of the switch not known yet; false when there's none
+bool find_blade( TTrack const &Track ) {
+
+    if( Track.eType != tt_Switch ) {
+        return false;
+    }
+    for( int path = 0; path < 2; ++path ) {
+        if( false == memo_of( Track ).blades[ path ].has_value() ) {
+            Track.blade( path );
+            return true;
+        }
+    }
+    return false;
+}
+
+// a piece of the crossings of the track with the tracks around it (own_crossings()): the blades of those first, one at a time
+bool find_own_crossings( TTrack const &Track ) {
+
+    if( false == cut_rails( Track ) || memo_of( Track ).own.has_value() ) {
+        return false;
+    }
+    auto const others { nearby_rails( Track ) };
+    if( std::ranges::any_of( others, []( TTrack const *Other ) { return find_blade( *Other ); } ) ) {
+        return true;
+    }
+    Track.rail_crossings( false );
+    return true;
+}
+
+// a piece of the crossings of the tracks going on from the ends of the track (add_neighbour_crossings())
+bool find_neighbour_crossings( TTrack const &Track ) {
+
+    for( int path = 0; path < path_count( Track ); ++path ) {
+        for( int end = 0; end < 2; ++end ) {
+            if( auto const *neighbour { path_neighbour( Track, path, end ) }; neighbour != nullptr && find_own_crossings( *neighbour ) ) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 struct planned_check {
     double from { 0.0 };
     double to { 0.0 };
@@ -1090,6 +1132,24 @@ void blade_bends( switch_blade &Blade ) {
 }
 
 } // namespace
+
+bool track_rails::FindCrossingsStep( TTrack const &Track ) {
+
+    if( simulation::Region == nullptr ) {
+        return false;
+    }
+    if( find_blade( Track ) ) {
+        return true;
+    }
+    if( false == cut_rails( Track ) || memo_of( Track ).checks.has_value() ) {
+        return false;
+    }
+    if( find_own_crossings( Track ) || find_neighbour_crossings( Track ) ) {
+        return true;
+    }
+    rail_checks( Track );
+    return true;
+}
 
 std::vector<track_rails::rail_crossing> TTrack::rail_crossings( bool const Joined ) const {
 

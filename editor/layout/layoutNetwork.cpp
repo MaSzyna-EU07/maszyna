@@ -735,6 +735,39 @@ void check_node(network const &Network, node const &Node, verdict &Result)
 	}
 }
 
+// the findings of the norms along the chain, each by the class of the line it's on: the chain judged by each of the classes of its lines, the
+// findings on the lines of that class kept. At the node of two lines of other classes the worse one of the two
+std::vector<norms::finding> findings_of(network const &Network, std::vector<chain_part> const &Chain, described_chain const &Described, norms::area_map const &Areas)
+{
+	auto const class_at = [&](double const Chainage) -> norms::line_class const & {
+		auto const next{std::ranges::upper_bound(Described.starts, Chainage)};
+		auto const part{next == Described.starts.begin() ? 0 : std::distance(Described.starts.begin(), next) - 1};
+		return Network.find(Chain[static_cast<std::size_t>(part)].line)->category; // NOSONAR: the lines of the chain are in the network
+	};
+	std::vector<norms::line_class> classes;
+	for (auto const &part : Chain)
+		if (auto const &own{Network.find(part.line)->category}; std::ranges::find(classes, own) == classes.end()) // NOSONAR: as above
+			classes.push_back(own);
+	if (classes.size() == 1)
+		return norms::evaluate(Described.line, classes.front(), Areas);
+	std::vector<norms::finding> result;
+	for (auto const &own : classes)
+		for (auto const &finding : norms::evaluate(Described.line, own, Areas))
+		{
+			// over a stretch by the line its middle is on, at a point by the lines on both sides of it
+			auto const middle{finding.chainage + 0.5 * finding.length};
+			if (class_at(middle - 1e-6) != own && class_at(middle + 1e-6) != own)
+				continue;
+			auto const same{std::ranges::find_if(result, [&finding](norms::finding const &Each) { return Each.what == finding.what && Each.element == finding.element && std::abs(Each.chainage - finding.chainage) < 1e-6; })};
+			if (same == result.end())
+				result.push_back(finding);
+			else if (finding.level > same->level)
+				*same = finding;
+		}
+	std::ranges::stable_sort(result, {}, &norms::finding::chainage);
+	return result;
+}
+
 void check_norms(network const &Network, std::set<line_id> const &Lines, verdict &Result)
 {
 	std::set<line_id> done;
@@ -758,7 +791,7 @@ void check_norms(network const &Network, std::set<line_id> const &Lines, verdict
 		auto areas{Network.areas};
 		if (first.profile.has_value())
 			areas.lines.insert(areas.lines.begin(), {described.line.name, *first.profile});
-		for (auto const &finding : norms::evaluate(described.line, first.category, areas))
+		for (auto const &finding : findings_of(Network, chain, described, areas))
 		{
 			if (finding.level == norms::tier::none)
 				continue;

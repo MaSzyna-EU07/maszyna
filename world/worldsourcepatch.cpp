@@ -650,6 +650,17 @@ std::string PatchPackage(world_source::package &package, std::vector<EditedFile>
 	return {};
 }
 
+namespace {
+
+// whether the package in the folder is of the scenario: it stands for a part of its text, whose line ends are "\n". one which isn't
+// whole, or of another version, is made anew anyway
+bool OfScenario(std::string const &folder, std::string_view const lfScenarioText) {
+	world_source::package package;
+	return world_source::read_header(folder, package) && false == package.stands_for.empty() && lfScenarioText.find(world_source::LfLineEnds(package.stands_for)) != std::string_view::npos;
+}
+
+} // namespace
+
 std::vector<std::string> ScenarioPackages(std::string const &sceneryFolder, std::string_view const scenarioText, std::string &Error) {
 	// the folders of the packages: those in the folder source/ which hold a package file, not looked into further
 	std::vector<std::string> folders;
@@ -657,14 +668,14 @@ std::vector<std::string> ScenarioPackages(std::string const &sceneryFolder, std:
 	std::filesystem::path const root{sceneryFolder + "source"};
 	// with their line ends as "\n", as the package holds the text of the scenario
 	auto const lfScenarioText{world_source::LfLineEnds(scenarioText)};
-	for (std::filesystem::recursive_directory_iterator entry{root, error}, end; false == static_cast<bool>(error) && entry != end; entry.increment(error)) {
-		if (false == entry->is_directory(error) || false == std::filesystem::is_regular_file(entry->path() / "package.eu07", error))
-			continue;
-		entry.disable_recursion_pending();
-		// a package of the scenario stands for a part of its text; one which isn't whole, or of another version, is made anew anyway
-		world_source::package package;
-		if (auto const folder{entry->path().generic_string()}; world_source::read_header(folder, package) && false == package.stands_for.empty() && lfScenarioText.find(world_source::LfLineEnds(package.stands_for)) != std::string::npos)
-			folders.push_back(folder);
+	std::filesystem::recursive_directory_iterator entry{root, error};
+	while (false == static_cast<bool>(error) && entry != std::filesystem::recursive_directory_iterator{}) {
+		if (entry->is_directory(error) && std::filesystem::is_regular_file(entry->path() / "package.eu07", error)) {
+			entry.disable_recursion_pending();
+			if (auto const folder{entry->path().generic_string()}; OfScenario(folder, lfScenarioText))
+				folders.push_back(folder);
+		}
+		entry.increment(error);
 	}
 	if (error && error != std::errc::no_such_file_or_directory)
 		Error = std::format("the folder \"{}\" can't be read: {}", root.generic_string(), error.message());

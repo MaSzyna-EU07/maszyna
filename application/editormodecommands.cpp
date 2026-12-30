@@ -206,7 +206,7 @@ bool editor_mode::command_on(editor_commands::command const Id) const
 	case context_card:
 		return EditorSettings.context_card();
 	case orthophoto_settings:
-		return m_orthophoto_window;
+		return external_data_open();
 	case project_setup:
 		return m_setup_window;
 	case tutorial:
@@ -415,7 +415,7 @@ bool editor_mode::run_command(editor_commands::command const Id)
 		orthophoto_hurry();
 		return true;
 	case orthophoto_settings:
-		m_orthophoto_window = false == m_orthophoto_window;
+		open_external_data();
 		return true;
 	case project_setup:
 		m_setup_edit = setup_now();

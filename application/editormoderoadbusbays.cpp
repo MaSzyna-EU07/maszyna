@@ -33,6 +33,7 @@ http://mozilla.org/MPL/2.0/.
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace
@@ -141,15 +142,18 @@ bool fit_on_road(road_node const &Road, road_busbay::entry &Bay)
 	return left[0] < 0.01 && left[1] < 0.01;
 }
 
+// true if what the bay takes up along a piece of road lies on a bridge of that piece
+bool on_bridge(std::pair<road_node const *, road_busbay::span> const &Place)
+{
+	auto const &state{Place.first->definition()};
+	return road_bridge::overlaps(state.bridges, state.length(), Place.second.from, Place.second.to());
+}
+
 // what stands in the way of a bay, empty if nothing does. Without: the bay it's there in place of. File: of its shelter, empty without one
 std::string busbay_issue(road_node const &Road, road_busbay::entry const &Bay, road_busbay::entry const *Without, std::string const &File)
 {
 	if (Road.bay_overlaps(Bay, Without))
 		return STR_C("The bay would lie over another bay");
-	auto const on_bridge = [](auto const &Place) {
-		auto const &state{Place.first->definition()};
-		return road_bridge::overlaps(state.bridges, state.length(), Place.second.from, Place.second.to());
-	};
 	if (std::ranges::any_of(Road.bay_spans(Bay), on_bridge))
 		return STR_C("The bay would lie on a bridge");
 	auto const shelter{File.empty() ? 0.0 : static_cast<double>(Bay.gap + shelter_depth(File))};
@@ -168,8 +172,7 @@ bool lies_differently(road_busbay::entry const &First, road_busbay::entry const 
 // bay it was, so a bay whose road was made shorter can be cut down step by step. returns: false if the change can't be made
 bool fit_changed(road_node const &Road, road_busbay::entry const &Before, road_busbay::entry &Bay)
 {
-	auto fitted{Bay};
-	if (fit_on_road(Road, fitted))
+	if (auto fitted{Bay}; fit_on_road(Road, fitted))
 	{
 		Bay = fitted;
 		return true;
@@ -208,9 +211,9 @@ void RoadTool::renderBusbay(std::size_t const Index)
 {
 	auto const &road{toolState.selected->definition()};
 	auto bay{road.busbays[Index]};
-	auto const title{format(bay.where == road_busbay::side::left ? STR_C("Bay %d, on the left at %.0f m") : STR_C("Bay %d, on the right at %.0f m"), static_cast<int>(Index) + 1, bay.at)};
 	// the number after ### keeps the row the same one as its text changes
-	if (false == ImGui::TreeNodeEx((title + "###busbay").c_str(), ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth))
+	if (auto const title{format(bay.where == road_busbay::side::left ? STR_C("Bay %d, on the left at %.0f m") : STR_C("Bay %d, on the right at %.0f m"), static_cast<int>(Index) + 1, bay.at)};
+	    false == ImGui::TreeNodeEx((title + "###busbay").c_str(), ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth))
 		return;
 	renderBusbayFields(Index, bay);
 	ImGui::TreePop();
@@ -265,7 +268,7 @@ std::vector<std::string> RoadTool::busbayLook(road_node const &road, road_busbay
 }
 
 // returns: true if the bay was changed
-bool RoadTool::renderBusbayShape(road_busbay::entry &Bay, road_node::state const &Road)
+bool RoadTool::renderBusbayShape(road_busbay::entry &Bay, road_node::state const &Road) const
 {
 	auto changed{false};
 	auto const onleft{Bay.where == road_busbay::side::left};
@@ -333,8 +336,7 @@ void RoadTool::renderBusbayShelter(std::size_t const Index, road_busbay::entry c
 	}
 	if (model == nullptr)
 		return;
-	auto bay{Bay};
-	if (busbay_number(STR_C("From the edge to the shelter [m]##busbay"), bay.gap))
+	if (auto bay{Bay}; busbay_number(STR_C("From the edge to the shelter [m]##busbay"), bay.gap))
 	{
 		busbayChange(Index, bay);
 		return;
@@ -366,8 +368,7 @@ RoadTool::RoadsidePlace RoadTool::busbayPlace(road_node const &Road, road_busbay
 	auto const &lining{state.sides[side]};
 	auto const kerb{state.kerbs[side] ? state.kerbwidth : 0.f};
 	auto const *model{busbayModel(Bay)};
-	auto const front{Bay.gap - (model != nullptr ? shelter_depth(file_of(*model)) : shelter_half_depth)};
-	if (lining.type != road_node::side_type::none && front <= kerb + lining.width + 0.01f)
+	if (auto const front{Bay.gap - (model != nullptr ? shelter_depth(file_of(*model)) : shelter_half_depth)}; lining.type != road_node::side_type::none && front <= kerb + lining.width + 0.01f)
 	{
 		// its front is on what lies beside the bay, so it's level with that
 		if (lining.type == road_node::side_type::sidewalk)
@@ -459,12 +460,12 @@ void RoadTool::busbayAdd(bool const Onleft)
 	tool.status = STR_C("There's no free place for the bay along this piece: it can't lie over another bay or road, reach past an end of the road or be closer than 15 m to a junction");
 }
 
-void RoadTool::busbayChange(std::size_t const Index, road_busbay::entry Bay)
+void RoadTool::busbayChange(std::size_t const Index, road_busbay::entry const &Bay)
 {
 	if (false == restyleAllowed())
 		return;
 	auto &tool{toolState};
-	auto &road{*tool.selected};
+	auto const &road{*tool.selected};
 	auto const present{road.definition().busbays[Index]};
 	// within the limits first, so it's fitted the way it's going to be
 	std::vector fitted{Bay};

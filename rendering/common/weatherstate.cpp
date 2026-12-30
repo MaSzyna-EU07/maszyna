@@ -283,7 +283,7 @@ weather_state::cloud_pixels weather_state::clouds_marched(bool const Continues, 
 	// since the last frame (a view to the side of the cab, a jump of the free camera): the middle of the view was then outside the
 	// half of the last view around its middle, much of the history is missing, and the image would be made of a quarter of its
 	// pixels for the frames it takes to get sharp again
-	auto const middle{previous_clouds.projection_view * glm::vec4{glm::vec3{Viewtoworld * glm::vec4{0.f, 0.f, -1.f, 0.f}}, 0.f}};
+	auto const middle{m_previous_clouds.projection_view * glm::vec4{glm::vec3{Viewtoworld * glm::vec4{0.f, 0.f, -1.f, 0.f}}, 0.f}};
 	if (auto const turned{(middle.w <= 0.f) || (std::max(std::abs(middle.x), std::abs(middle.y)) > 0.5f * middle.w)}; Global.gfx_clouds_interleave && Continues && (false == turned))
 	{
 		// each block in the order which leaves the pixels marched last the farthest apart
@@ -317,9 +317,16 @@ glm::vec4 weather_state::fog_slicing(int const Slices, glm::vec3 const &Jitter)
 	return glm::vec4{FOG_VOLUME_NEAR, farthest, static_cast<float>(Slices) / std::log((farthest + gl::FOG_VOLUME_BIAS) / (FOG_VOLUME_NEAR + gl::FOG_VOLUME_BIAS)), Jitter.z};
 }
 
-void weather_state::fog_made(glm::vec4 const &Slicing, glm::ivec3 const &Grid)
+void weather_state::clouds_made(view_state const &View)
 {
-	m_fog.slicing = Slicing;
+	m_previous_clouds = View;
+	m_clouds.view_valid = true;
+}
+
+void weather_state::fog_made(view_state const &View, glm::ivec3 const &Grid)
+{
+	m_previous_fog = View;
+	m_fog.slicing = View.slicing;
 	m_fog.grid = Grid;
 	m_fog.volume_valid = true;
 }

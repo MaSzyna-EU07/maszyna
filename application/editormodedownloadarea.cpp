@@ -53,6 +53,8 @@ void editor_mode::place_photos(glm::dvec2 const &Point)
 	auto config{m_orthophoto.settings()};
 	config.north = Point.y;
 	config.east = Point.x;
+	// another place than //$g of the scenery file gives: kept so in //$o, which //$g doesn't override when the scenery is opened again
+	config.aligned = m_georeference && (config.north != m_georeference_origin.x || config.east != m_georeference_origin.y);
 	m_orthophoto.settings(config);
 	m_orthophoto_origin_edit = {config.north, config.east};
 	save_orthophoto_settings();
@@ -68,31 +70,56 @@ std::optional<editor_mode::FileOrigin> editor_mode::file_georeference()
 
 void editor_mode::area_start()
 {
+	load_orthophoto_settings();
+	// drawn over a scenery which lies nowhere the area would lie nowhere too
+	if (false == scenery_placed())
+	{
+		ui()->set_status(STR("First show where the scenery lies: step 1"), true);
+		return;
+	}
 	auto &drawing{m_area_drawing};
 	drawing = {};
 	drawing.active = true;
-	// the area there is taken up to be changed
-	for (auto const &point : m_orthophoto.area())
-		drawing.points.push_back(m_orthophoto.to_world(point));
-	// drawn over the orthophoto of the top view, unless the user turned it off
-	if (false == m_orthophoto.enabled() && false == m_orthophoto_chosen)
-		m_orthophoto.enabled(true);
-	if (false == Global.EditorOrtho)
-		toggle_ortho();
+	// the map shows the area there is, taken up to be changed, or the surroundings of the scenery
+	double constexpr around{3000.0};
+	auto low{m_orthophoto.to_puwg({around, -around})};
+	auto high{m_orthophoto.to_puwg({-around, around})};
+	if (auto const &area{m_orthophoto.area()}; false == area.empty())
+	{
+		low = area.front();
+		high = low;
+		for (auto const &point : area)
+		{
+			drawing.points.push_back(m_orthophoto.to_world(point));
+			low = glm::min(low, point);
+			high = glm::max(high, point);
+		}
+	}
+	m_area_map.fit(low, high);
+	ui()->set_status({}, false);
 	WriteLog("Editor: drawing the download area");
 }
 
 void editor_mode::area_finish(bool const Keep)
 {
 	auto &drawing{m_area_drawing};
-	if (Keep && drawing.points.size() >= 3)
+	if (Keep)
 	{
+		// not taken as it is: it's drawn on, and told why
+		if (auto const problem{area_problem()}; false == problem.empty())
+		{
+			ui()->set_status(problem, true);
+			return;
+		}
 		std::vector<glm::dvec2> polygon;
 		for (auto const &point : drawing.points)
 			polygon.push_back(m_orthophoto.to_puwg(point));
 		m_orthophoto.area(std::move(polygon));
+		ui()->set_status({}, false);
 		WriteLog(format("Editor: the download area of %zu points, %d tiles of the orthophoto", drawing.points.size(), m_orthophoto.stats().area_tiles));
 	}
+	else if (drawing.active)
+		WriteLog("Editor: the drawing of the download area given up");
 	drawing = {};
 }
 
@@ -134,6 +161,9 @@ void editor_mode::area_click(bool const Shift)
 void editor_mode::area_update()
 {
 	auto &drawing{m_area_drawing};
+	// another field of work takes the mouse over: the area there was stays
+	if (drawing.active && false == external_data_open())
+		area_finish(false);
 	if (false == drawing.active || drawing.dragged < 0)
 		return;
 	if (false == ImGui::IsMouseDown(0) || drawing.dragged >= static_cast<int>(drawing.points.size()))
@@ -160,14 +190,12 @@ void editor_mode::area_sketch::failed() const
 {
 	auto const &drawing{mode.m_area_drawing};
 	// the tiles of the area which failed: those in the cache or waiting left clear, the green over all the cached ones got in the way
-	if (false == drawing.active && mode.orthophoto_settings_open())
-		for (auto const &square : mode.m_orthophoto.area_squares())
+	if (false == drawing.active)
+		for (auto const &[low, high] : mode.m_orthophoto.area_failed())
 		{
-			if (square.state != 2)
-				continue;
 			std::array<ImVec2, 4> corners;
 			auto seen{true};
-			std::array<glm::dvec2, 4> const at{square.low, glm::dvec2{square.high.x, square.low.y}, square.high, glm::dvec2{square.low.x, square.high.y}};
+			std::array<glm::dvec2, 4> const at{low, glm::dvec2{high.x, low.y}, high, glm::dvec2{low.x, high.y}};
 			std::size_t i{0};
 			while (seen && i < at.size())
 			{
@@ -204,9 +232,11 @@ void editor_mode::draw_download_area() const
 	else
 		for (auto const &point : m_orthophoto.area())
 			points.push_back(m_orthophoto.to_world(point));
-	// shown while it's drawn and with the settings of the orthophoto open
-	if (points.empty() || (false == drawing.active && false == orthophoto_settings_open()))
+	// shown among the external data, also while it's drawn
+	if (points.empty() || false == external_data_open())
 		return;
+	if (false == drawing.active)
+		draw_terrain_sheets();
 	area_sketch const sketch{*this};
 	sketch.failed();
 	auto const edge{IM_COL32(80, 220, 255, 230)};
@@ -222,15 +252,6 @@ void editor_mode::draw_download_area() const
 		return;
 	sketch.points_drawn(points, edge, closing);
 }
-
-void editor_mode::area_square(int const Side)
-{
-	auto const centre{m_orthophoto.to_puwg({Camera.Pos.x, Camera.Pos.z})};
-	auto const half{Side * 500.0};
-	m_orthophoto.area({{centre.x - half, centre.y - half}, {centre.x + half, centre.y - half}, {centre.x + half, centre.y + half}, {centre.x - half, centre.y + half}});
-	WriteLog(format("Editor: the download area a square of %d km around the camera, %d tiles of the orthophoto", Side, m_orthophoto.stats().area_tiles));
-}
-
 bool editor_mode::in_download_area(glm::dvec2 const &Low, glm::dvec2 const &High) const
 {
 	auto const &area{m_orthophoto.area()};
@@ -241,162 +262,10 @@ bool editor_mode::in_download_area(glm::dvec2 const &Low, glm::dvec2 const &High
 	return geometry::square_touches(area, config.east - High.x, config.north + Low.y, High.x - Low.x);
 }
 
-// the area being drawn on the map: what's clicked and the buttons to end it
-void editor_mode::render_area_drawing()
-{
-	auto const &drawing{m_area_drawing};
-	ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.85f, 0.3f, 1.0f)), "%s", STR_C("Click the points of the area on the map. Enter closes it, Backspace takes the last point back, Esc gives up;\n"
-	                                                              "a point dragged moves, Shift+click removes it"));
-	ImGui::Text(STR_C("%zu points"), drawing.points.size());
-	ImGui::SameLine();
-	if (drawing.points.size() >= 3 && ImGui::Button(STR_C("Done")))
-		area_finish(true);
-	if (drawing.points.size() >= 3)
-		item_tooltip("The area closed with the points clicked, as Enter does; it replaces the area there was");
-	ImGui::SameLine();
-	if (ImGui::Button(STR_C("Cancel")))
-		area_finish(false);
-	item_tooltip("Gives up the drawing, as Esc does: the area there was stays as it was");
-}
-
-// asked before the square around the camera takes the place of an area there or a large one is downloaded
-void editor_mode::render_area_square_popup()
-{
-	auto const &area{m_orthophoto.area()};
-	if (ImGui::BeginPopup("##areasquare"))
-	{
-		auto const size{static_cast<double>(m_area_square) * m_area_square};
-		ImGui::Text(STR_C("The range of the photos a square of %d x %d km around the camera?"), m_area_square, m_area_square);
-		if (false == area.empty())
-			ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.75f, 0.3f, 1.0f)), "%s", STR_C("It replaces the area there is now, which can't be taken back"));
-		if (size >= 50.0)
-			ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.75f, 0.3f, 1.0f)), STR_C("%.0f sq km: the download takes long and needs a lot of disk space"), size);
-		if (ImGui::Button(STR_C("Replace")))
-		{
-			area_square(m_area_square);
-			ImGui::CloseCurrentPopup();
-		}
-		item_tooltip("The download area becomes this square, the camera in its middle");
-		ImGui::SameLine();
-		if (ImGui::Button(STR_C("Cancel")))
-			ImGui::CloseCurrentPopup();
-		item_tooltip("Closes this without changing anything");
-		ImGui::EndPopup();
-	}
-}
-
-void editor_mode::render_area_squares()
-{
-	auto const &area{m_orthophoto.area()};
-	// a square around the camera, in place of the one drawn: what the wizard of a new scenery gives. Where the scenery lies on
-	// the map must be known for it, or the square would lie anywhere
-	auto const &config{m_orthophoto.settings()};
-	auto const located{config.north != 0.0 || config.east != 0.0};
-	ImGui::BeginDisabled(false == located);
-	ImGui::AlignTextToFramePadding();
-	ImGui::TextUnformatted(STR_C("Square around the camera:"));
-	for (auto const side : {1, 2, 5, 10})
-	{
-		// on to the next line where the panel ends: the last one was cut off at its edge
-		auto const label{format(STR_C("%d x %d km##areasquare"), side, side)};
-		same_line_if_fits(label.c_str());
-		if (ImGui::SmallButton(label.c_str()))
-		{
-			// the area there is, drawn with care, or one this large, replaced only with a yes
-			m_area_square = side;
-			if (area.empty() && side < 10)
-				area_square(side);
-			else
-				ImGui::OpenPopup("##areasquare");
-		}
-		if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-			ImGui::SetTooltip("%s", located ? format(STR_C("The range of the photos a square of %d x %d km, the camera in its middle"), side, side).c_str() : STR_C("Enter the origin of this scenery first"));
-	}
-	ImGui::EndDisabled();
-	render_area_square_popup();
-}
-
-// how much of the area is downloaded and the terrain made of it
-void editor_mode::render_area_progress(editor_orthophoto::statistics const &Stats)
-{
-	ImGui::Text(STR_C("Area: %d of %d tiles in the cache, %d failed"), Stats.area_cached, Stats.area_tiles, Stats.area_failed);
-	ImGui::SameLine();
-	if (ImGui::SmallButton(m_area_paused ? STR_C("Resume") : STR_C("Pause")))
-	{
-		m_area_paused = false == m_area_paused;
-		m_orthophoto.area_paused(m_area_paused);
-		terrainModel->Model().prefetch_paused(m_area_paused);
-	}
-	item_tooltip("Pause: the photos and the terrain model of the area aren't downloaded and its terrain isn't made until Resume; what is in the cache stays");
-	if (auto const terrain{terrainModel->Model().prefetched()}; terrain.total > 0)
-	{
-		ImGui::Text(STR_C("Terrain model: %d of %d squares in the cache, %d failed"), terrain.cached, terrain.total, terrain.failed);
-		// the ones there are only looked up again
-		if (terrain.failed > 0)
-		{
-			ImGui::SameLine();
-			if (ImGui::SmallButton((std::string{STR_C("Retry")} + "##terrainarea").c_str()))
-				terrainModel->RetryArea();
-			item_tooltip("The squares of the terrain model of the area which failed are asked for again");
-		}
-	}
-	auto &model{EditorSettings.terrain_model()};
-	// as it is for the scenery open: off after the answer Without terrain, and ticked, on again and kept so in the settings
-	if (bool area{terrainModel->IsAreaOn()}; ImGui::Checkbox(STR_C("The terrain of the scenery around the camera"), &area))
-	{
-		terrainModel->SetDeclined(false);
-		model.area = area;
-		EditorSettings.save();
-	}
-	if (ImGui::IsItemHovered())
-		ImGui::SetTooltip("%s", STR_C("Makes the terrain from the terrain model within the area, around the camera wherever it goes,\n"
-		                              "a chunk at a time while the editor is idle. The terrain there is already isn't touched.\n"
-		                              "The chunks made wait in memory until the scenery is saved (Ctrl+S)."));
-	if (terrainModel->IsAreaOn() && terrainModel->AreaMade() > 0)
-	{
-		ImGui::SameLine();
-		ImGui::TextDisabled("%s", format(STR_P("%zu chunk made", "%zu chunks made", terrainModel->AreaMade()), terrainModel->AreaMade()).c_str());
-	}
-}
-
-void editor_mode::render_download_area_ui(editor_orthophoto::statistics const &Stats)
-{
-	auto const &drawing{m_area_drawing};
-	ImGui::TextUnformatted(STR_C("Download area"));
-	if (ImGui::IsItemHovered())
-		ImGui::SetTooltip("%s", STR_C("A polygon drawn on the map: what the settings ask for inside it, the orthophoto and the terrain model,\n"
-		                              "goes to the disk cache in the background, and nothing outside it is downloaded, also around the camera"));
-	if (drawing.active)
-	{
-		render_area_drawing();
-		return;
-	}
-	auto const &area{m_orthophoto.area()};
-	ImGui::PushTextWrapPos(0.0f);
-	ImGui::TextDisabled("%s", area.empty() ? STR_C("None: the photos are downloaded around the camera, wherever it goes")
-	                                       : STR_C("The aerial photos and the shape of the ground are downloaded only inside it; outside it there are none"));
-	ImGui::PopTextWrapPos();
-	if (ImGui::Button(area.empty() ? STR_C("Draw on the map") : STR_C("Draw again")))
-		area_start();
-	item_tooltip("Turns the top view and the orthophoto on; the points of the area are clicked in the view, the points of the area there is can be moved");
-	if (false == area.empty())
-	{
-		ImGui::SameLine();
-		if (ImGui::Button(STR_C("Remove")))
-			m_orthophoto.area({});
-		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("%s", STR_C("No range: the photos around the camera, wherever it goes. The photos downloaded already stay on the disk"));
-	}
-	render_area_squares();
-	if (area.empty())
-		return;
-	render_area_progress(Stats);
-}
-
 void editor_mode::render_empty_scenery_hint() const
 {
 	// the panel of the empty scenery of the tracks shown, in this frame or the last: it says the same
-	if (m_lay.active || m_terrain_open || terrainModel->IsOffering() || m_streamer.resident() > 0 || ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId) || ImGui::GetFrameCount() - m_empty_hint_frame <= 1)
+	if (m_lay.active || m_terrain_open || external_data_open() || terrainModel->IsOffering() || m_streamer.resident() > 0 || ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId) || ImGui::GetFrameCount() - m_empty_hint_frame <= 1)
 		return;
 	if (auto const &tracks{simulation::Paths.sequence()}; std::ranges::any_of(tracks, [](TTrack const *Track) { return Track != nullptr && false == Track->m_editorremoved && rail(*Track); }))
 		return;
@@ -442,22 +311,25 @@ void editor_mode::render_outside_area_hint()
 	if (ImGui::Begin("##outsidearea", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoDocking))
 	{
 		ImGui::AlignTextToFramePadding();
-		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.8f, 0.35f, 1.0f)), "%s", STR_C("The camera is outside the range: no aerial photos and no terrain model here"));
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.8f, 0.35f, 1.0f)), "%s", STR_C("The camera is outside the area: no photos and no terrain model here"));
 		ImGui::SameLine();
-		if (ImGui::SmallButton(orthophoto_settings_open() ? STR_C("Draw the range again") : STR_C("Range settings...")))
+		if (external_data_open())
 		{
-			if (orthophoto_settings_open())
+			if (ImGui::SmallButton(STR_C("Change the area")))
 				area_start();
-			else
-				m_orthophoto_window = true;
+			item_tooltip("Opens the map with the corners of the area, to be dragged or clicked anew");
 		}
-		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("%s", STR_C("The range is the download area in View > Map and underlay > Orthophoto settings...; drawn again it can take this place in"));
+		else
+		{
+			if (ImGui::SmallButton(external_data_text().c_str()))
+				open_external_data();
+			item_tooltip("Where the scenery lies, the download area, the aerial photos and the terrain model");
+		}
 		ImGui::SameLine();
 		if (ImGui::SmallButton("x##outsidearea"))
 			m_outside_area_closed = true;
 		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("%s", STR_C("Hidden until the camera is back inside the range and out again"));
+			ImGui::SetTooltip("%s", STR_C("Hidden until the camera is back inside the area and out again"));
 	}
 	ImGui::End();
 }

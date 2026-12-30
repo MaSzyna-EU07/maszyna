@@ -27,6 +27,8 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 #include <glm/glm.hpp>
 
+#include "editor/editorDownload.hpp"
+#include "editor/editorHttp.hpp"
 #include "interfaces/ITexture.h"    // texture_handle
 #include "utilities/Classes.h"      // material_handle
 #include "rendering/geometrybank.h" // gfx::geometry_handle
@@ -92,10 +94,9 @@ class editor_orthophoto
 		int resident{0}; // tiles with imagery on screen
 		int loading{0};  // tiles waiting for or being processed by a worker
 		int failed{0};   // tiles whose last attempt failed
-		// the download area: its tiles, the ones in the disk cache in every product the settings ask for, the ones which failed
-		int area_tiles{0};
-		int area_cached{0};
-		int area_failed{0};
+		// the download area: how far its download ahead got, in every product the settings ask for, and its tiles
+		editor_download::progress area;
+		int area_tiles{0}; // whether it's downloaded ahead or not
 		bool area_paused{false};
 		int requests{0}; // asked of the services since the start, the disk cache left out
 		int uploads{0};  // images of tiles sent to the graphics card
@@ -142,20 +143,17 @@ class editor_orthophoto
 	// why the last download that failed did, in plain words (an English message, see photo_rules::failure_reason); empty: none failed
 	std::string last_failure() const;
 	// the area the imagery is downloaded in, a polygon of PUWG 1992 (easting, northing): its tiles go to the disk cache in the
-	// background, the products the settings ask for, and no tile outside it is asked for around the camera. Empty: no area, the
-	// tiles around the camera as before
+	// background, the products the settings ask for, whether the layer is shown or not, and no tile outside it is asked for around
+	// the camera. Empty: no area, the tiles around the camera as before
 	void area(std::vector<glm::dvec2> Polygon);
 	std::vector<glm::dvec2> const &area() const { return m_area; }
 	// the download in the background held, or going on
 	void area_paused(bool const Paused);
-	// the squares of the tiles of the area in the world (x, z): 0 waiting, 1 in the disk cache, 2 failed
-	struct area_square
-	{
-		glm::dvec2 low{0.0};
-		glm::dvec2 high{0.0};
-		int state{0};
-	};
-	std::vector<area_square> area_squares() const;
+	// whether the area is downloaded ahead at all; the tiles around the camera are, whenever the layer is shown
+	void area_download(bool const On);
+	// the squares (x, z) in the world of the tiles of the area the service didn't give
+	using area_square = std::pair<glm::dvec2, glm::dvec2>;
+	std::vector<area_square> area_failed() const;
 	// world (x, z) and PUWG 1992 (easting, northing), by the origin of the scenery
 	glm::dvec2 to_puwg(glm::dvec2 const &World) const { return {m_config.east - World.x, m_config.north + World.y}; }
 	glm::dvec2 to_world(glm::dvec2 const &Puwg) const { return {m_config.east - Puwg.x, Puwg.y - m_config.north}; }
@@ -271,14 +269,7 @@ class editor_orthophoto
 		std::uint8_t alpha{255}; // baked into the texture, for translucency in the scene
 		source src;
 		std::uint32_t generation{0};
-	};
-
-	// a tile of the area to put into the disk cache
-	struct prefetch_job
-	{
-		tile_key key;
-		source src;
-		std::uint32_t generation{0};
+		bool fine{false}; // the 4K image of the tile is wanted as well, now or for the download area: what's shown first is made of it
 	};
 
 	struct result
@@ -350,6 +341,8 @@ class editor_orthophoto
 	void request_tile(tile_key const &Key, double const Now);
 	std::map<tile_key, tile>::iterator nearest_ungrounded();
 	void schedule(tile_key const &Key, tile &Tile, int Level, std::uint8_t Alpha);
+	// the 4K image of the tile is to be downloaded anyway
+	bool wants_fine(tile_key const &Key) const;
 	std::uint8_t texture_alpha() const; // alpha the textures should carry with the current settings
 	std::size_t apply(result &Result, double Now); // returns bytes uploaded
 	void release_tile(tile &Tile);
@@ -369,15 +362,14 @@ class editor_orthophoto
 	void start_workers();
 	void worker();
 	std::deque<job>::iterator nearest_job();
-	bool next_job(job &Current, std::optional<prefetch_job> &Prefetch);
-	// a tile put into the disk cache, or read and handed over to the main thread
-	void prefetch(editor_http::client &Client, prefetch_job const &Job, std::function<bool()> const &Stopping);
-	bool area_answered(prefetch_job const &Job, bool Ok, std::string const &Error);
+	bool area_ready() const;
+	bool next_job(job &Current, editor_download::ticket &Area, source &AreaSource);
+	// tiles of the area put into the disk cache
+	void fetch_area(editor_http::client &Client, editor_download::ticket const &Ticket, source const &Source);
+	// a tile read and handed over to the main thread
 	void load(editor_http::client &Client, job const &Current, std::function<bool()> const &Stopping);
-	// the tiles of the area queued for the download in the background again, nearest to the camera first
+	// the tiles of the area queued for the download in the background again
 	void restart_prefetch();
-	void drop_fetched();
-	void retry_area(double Now);
 
 	config m_config;
 	double m_tile{tile_size};
@@ -403,6 +395,7 @@ class editor_orthophoto
 
 	std::vector<glm::dvec2> m_area;  // PUWG, empty: no area
 	std::set<tile_key> m_area_tiles; // the tiles it touches
+	bool m_area_download{true};
 	int m_uploads{0};
 	int m_stale{0};
 
@@ -415,16 +408,12 @@ class editor_orthophoto
 	std::set<tile_key> m_running; // tiles a worker is on: another job of one waits till that one is done
 	std::size_t m_running_hires{0}; // of them, the ones of a 4K image
 	// the download of the area in the background: the tiles nearest to the camera first, taken when no tile around the camera waits
-	std::vector<tile_key> m_prefetch;
-	std::size_t m_prefetch_next{0};
-	std::set<tile_key> m_prefetch_failed;
-	// of the ones which failed, how many times they did and when they're tried again
-	std::map<tile_key, std::pair<int, double>> m_prefetch_retry;
-	std::set<tile_key> m_prefetch_cached;
-	std::string m_last_error; // the last failure, as the service or the connection told it
+	editor_download::queue m_prefetch;
+	tile_key m_area_focus{0, 0};
+	int m_prefetch_workers{0}; // the workers on them now
+	std::string m_last_error; // the last failure of a tile around the camera, as the service or the connection told it
 	bool m_prefetch_paused{false};
 	source m_prefetch_source;
-	std::uint32_t m_prefetch_generation{0};
 	std::set<tile_key> m_urgent; // asked for by hurry(): workers take these first; guarded by m_mutex
 
 	std::atomic<bool> m_stop{false};
