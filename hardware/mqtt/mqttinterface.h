@@ -35,7 +35,7 @@ class MqttControls
 {
   public:
 	void Handle(MqttEvent const &Event);
-	// the values which changed since the last call
+	// the values which changed since the last call, a new session (vehicle/session) before the others
 	std::vector<MqttValue> Changes(state_snapshot const &Snapshot);
 	// the answers to the clients since the last call
 	std::vector<MqttValue> Answers() { return std::exchange(answers, {}); }
@@ -73,6 +73,9 @@ class MqttControls
 	command_relay relay;
 	std::map<std::uint64_t, ClientState> clients;
 	std::map<std::string, std::string, std::less<>> known; // the values given last
+	// the train and the cab the player is in, and how many times they changed
+	std::optional<std::pair<std::uint16_t, std::uint8_t>> place;
+	std::uint32_t session{0};
 	std::vector<MqttValue> answers;
 	std::set<std::string, std::less<>> refused; // the topics logged already
 	std::optional<PowerOff> powerOff;

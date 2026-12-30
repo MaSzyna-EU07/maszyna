@@ -43,6 +43,7 @@ constexpr auto powerOffWatch{1s};
 constexpr std::size_t mostRefused{32};
 
 constexpr std::string_view commandPrefix{"command/"};
+constexpr std::string_view sessionTopic{"vehicle/session"};
 // these are SimRail's too
 constexpr std::string_view listRequest{"request_topics"};
 constexpr std::string_view listAnswer{"request_topics_response"};
@@ -315,14 +316,24 @@ std::vector<MqttValue> MqttControls::Changes(state_snapshot const &Snapshot)
 			values.try_emplace("state/" + state.name, encoded(value.numeric));
 		}
 	}
-	if (auto const *train{simulation::Train}; train != nullptr && train->Controlled() != nullptr)
+	if (auto *train{simulation::Train}; train != nullptr && train->Controlled() != nullptr)
 	{
+		if (std::pair const now{train->id(), Snapshot.train.cab}; place != now)
+		{
+			place = now;
+			++session;
+		}
+		values.try_emplace(std::string{sessionTopic}, encoded(session));
 		values.try_emplace("vehicle/name", encoded(train->name()));
 		values.try_emplace("vehicle/type", encoded(train->Controlled()->TypeName));
 		for (auto const &lever : train->Levers())
 		{
 			addLever(values, lever, *train->Controlled());
 		}
+	}
+	else
+	{
+		place.reset();
 	}
 
 	std::vector<MqttValue> changes;
@@ -342,6 +353,8 @@ std::vector<MqttValue> MqttControls::Changes(state_snapshot const &Snapshot)
 		}
 	}
 	known = std::move(values);
+	// a client has to know that it's another cab before it hears of its levers
+	std::ranges::stable_partition(changes, [](MqttValue const &Value) { return Value.topic == sessionTopic; });
 	return changes;
 }
 

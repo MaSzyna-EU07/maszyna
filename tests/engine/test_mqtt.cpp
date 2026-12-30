@@ -11,6 +11,7 @@
 
 #include "hardware/mqtt/mqttbroker.h"
 #include "hardware/mqtt/mqttinterface.h"
+#include "simulation/simulation.h"
 #include "vehicle/cablever.h"
 
 #include <asio.hpp>
@@ -494,6 +495,37 @@ TEST_CASE("mqtt: the state, the vehicle and its levers are told as they change")
 	CHECK(CabWithDesk::of(desk.changes(), "lever/trainbrakeset/low").empty());
 }
 
+
+TEST_CASE("mqtt: another vehicle or cab is a new session, told first")
+{
+	CabWithDesk desk;
+	test::trainId() = 5;
+	test::trainState().cab = 1;
+	auto const first{desk.changes()};
+	REQUIRE_FALSE(first.empty());
+	CHECK(first.front() == MqttValue{"vehicle/session", told(1.f)});
+
+	test::trainState().velocity = 10.f;
+	CHECK(CabWithDesk::of(desk.changes(), "vehicle/session") == "-");
+
+	// the same cab of another vehicle
+	test::trainId() = 6;
+	test::trainState().velocity = 20.f;
+	auto const second{desk.changes()};
+	REQUIRE(second.size() == 2);
+	CHECK(second[0] == MqttValue{"vehicle/session", told(2.f)});
+	CHECK(second[1].topic == "state/velocity");
+
+	// the other cab
+	test::trainState().cab = 2;
+	CHECK(desk.changes().front() == MqttValue{"vehicle/session", told(3.f)});
+
+	// out of the vehicle and back into it
+	auto *train{std::exchange(simulation::Train, nullptr)};
+	CHECK(CabWithDesk::of(desk.changes(), "vehicle/session").empty());
+	simulation::Train = train;
+	CHECK(desk.changes().front() == MqttValue{"vehicle/session", told(4.f)});
+}
 
 TEST_CASE("mqtt: the lights, the pantographs, the wipers and the ETCS")
 {

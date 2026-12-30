@@ -42,6 +42,7 @@ The names of the commands are those of `eu07_input-keyboard.ini`, and they mean 
 |---|---|---|
 | `command/<name>` | to | a command, see below |
 | `state/<name>` | from | the state of the train and the clock, the names in `hardware/registry/state_registry.cpp`: `velocity` (km/h), `pipe_pressure` (bar), `shp`, `alerter`, `line_breaker` and so on; 1 is on, 0 is off |
+| `vehicle/session` | from | a number that grows whenever the player is in another vehicle or cab, see below |
 | `vehicle/name` | from | the name of the vehicle in the scenery (text) |
 | `vehicle/type` | from | its type (text), the name of its `.fiz` |
 | `lever/<name>/low`, `/high` | from | the range of a lever of its cab |
@@ -52,6 +53,10 @@ The names of the commands are those of `eu07_input-keyboard.ini`, and they mean 
 
 `<name>` of a lever is that of the command which sets it. The `reverser` has no such command: use `command/reverserforward`,
 `command/reverserneutral` and `command/reverserbackward`, or `command/reverserincrease` and `command/reverserdecrease`.
+
+`vehicle/session` tells a desk that its levers belong to another cab now, so that it can hold its power back until its lever was at
+zero. It comes before the other values of the new cab. Only the order in which a new subscription gets the values kept is not
+fixed. Compare it with the last one: it may grow by more than one, as on the way through the engine room.
 
 More of `state/`:
 
