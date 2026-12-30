@@ -296,11 +296,15 @@ TEST_CASE("photo snap: a cursor moved is answered in a few milliseconds") {
 			photo_snap::settings settings;
 			if (heading)
 				settings.heading = track.way;
-			auto const start{std::chrono::steady_clock::now()};
-			constexpr int runs{10};
-			for (int i = 0; i < runs; ++i)
-				CHECK(photo_snap::find_axis(photo, track.origin + side_of(track.way) * (0.1 * i), settings).found);
-			auto const each{std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() / runs};
+			// the fastest of a few rounds: the others tell how busy the machine is, with the tests running side by side on it
+			auto each{std::numeric_limits<double>::max()};
+			for (int round = 0; round < 5; ++round) {
+				auto const start{std::chrono::steady_clock::now()};
+				constexpr int runs{10};
+				for (int i = 0; i < runs; ++i)
+					CHECK(photo_snap::find_axis(photo, track.origin + side_of(track.way) * (0.1 * i), settings).found);
+				each = std::min(each, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() / runs);
+			}
 			MESSAGE(pixel << " m/px, " << (heading ? "along the line" : "all round") << ": " << each << " ms a cursor");
 			// leniently: the build of the tests may be a debug one
 			CHECK(each < 60.0);
