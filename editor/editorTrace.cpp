@@ -962,6 +962,24 @@ std::size_t offset_of(form const &Shape, std::size_t const Curve)
 	return at;
 }
 
+// how far the line ends off the end held: across its last straight, its heading, the end not behind it
+bool end_residuals(chain const &Laid, hold const &End, std::vector<double> &Residuals)
+{
+	constexpr double kEnd{0.005};
+	constexpr double kLever{100.0};
+	if (Laid.pieces.empty())
+		return false;
+	auto const &last{Laid.pieces.back()};
+	if (std::abs(last.shape.from) > 1e-12 || std::abs(last.shape.to) > 1e-12)
+		return false;
+	auto const t{unit(last.start.heading)};
+	auto const offset{End.position - last.start.position};
+	Residuals.push_back(cross(t, offset) / kEnd);
+	Residuals.push_back(std::sin(wrapped(last.start.heading - angle_of(End.heading))) * kLever / kEnd);
+	Residuals.push_back(std::min(0.0, glm::dot(t, offset)) / kEnd);
+	return true;
+}
+
 // --- the curves frozen ---
 
 // how many points of the open end lie on the straight after the closed curve C: abreast of the lead of the next curve or of the last straight.
@@ -1341,8 +1359,9 @@ class curve_settling
 			return 0.0;
 		auto const in{m_vertex.transition_in};
 		auto const out{m_vertex.transition_out};
-		auto const shorter{std::min(m_starts_curved ? out : in, m_ends_curved ? in : out)};
-		return shorter > 0.0 ? shorter : std::max(m_starts_curved ? 0.0 : in, m_ends_curved ? 0.0 : out);
+		if (auto const shorter{std::min(m_starts_curved ? out : in, m_ends_curved ? in : out)}; shorter > 0.0)
+			return shorter;
+		return std::max(m_starts_curved ? 0.0 : in, m_ends_curved ? 0.0 : out);
 	}
 
 	// the cant a held curve goes on with
@@ -1569,24 +1588,6 @@ struct tracer::impl
 			result.cost += weighed * weighed;
 		}
 		return result;
-	}
-
-	// how far the line ends off the end held: across its last straight, its heading, the end not behind it
-	static bool end_residuals(chain const &Laid, hold const &End, std::vector<double> &Residuals)
-	{
-		constexpr double kEnd{0.005};
-		constexpr double kLever{100.0};
-		if (Laid.pieces.empty())
-			return false;
-		auto const &last{Laid.pieces.back()};
-		if (std::abs(last.shape.from) > 1e-12 || std::abs(last.shape.to) > 1e-12)
-			return false;
-		auto const t{unit(last.start.heading)};
-		auto const offset{End.position - last.start.position};
-		Residuals.push_back(cross(t, offset) / kEnd);
-		Residuals.push_back(std::sin(wrapped(last.start.heading - angle_of(End.heading))) * kLever / kEnd);
-		Residuals.push_back(std::min(0.0, glm::dot(t, offset)) / kEnd);
-		return true;
 	}
 
 	struct candidate
@@ -1857,12 +1858,7 @@ struct tracer::impl
 		auto const reach{onto(current.laid, current.laid.pieces.size() - 1, Target)};
 		auto const side{static_cast<double>(form.side)};
 		auto low{1.0};
-		auto high{std::max(2.0, reach.found ? reach.distance : 1.0)};
-		auto const passes = [&across](double const Length, double const Side) {
-			auto const value{across(Length)};
-			return value.has_value() && *value * Side > 0.0;
-		};
-		if (passes(low, side) && passes(high, -side))
+		if (auto high{std::max(2.0, reach.found ? reach.distance : 1.0)}; across(low).value_or(0.0) * side > 0.0 && across(high).value_or(0.0) * side < 0.0)
 		{
 			auto left{40};
 			while (left > 0 && high - low > 0.01)
@@ -2295,8 +2291,12 @@ struct tracer::impl
 		{
 			for (auto const fewer : {true, false})
 			{
-				for (auto better{closer(State, result, c, fewer, Indices, Budget)}; better.has_value(); better = closer(State, result, c, fewer, Indices, Budget))
+				auto better{closer(State, result, c, fewer, Indices, Budget)};
+				while (better.has_value())
+				{
 					result = *better;
+					better = closer(State, result, c, fewer, Indices, Budget);
+				}
 			}
 		}
 		return result;
@@ -2483,26 +2483,13 @@ struct tracer::impl
 	}
 };
 
-tracer::tracer() : m_impl{std::make_unique<impl>(settings{}, std::nullopt)}
+tracer::tracer() : m_impl{std::make_shared<impl>(settings{}, std::nullopt)}
 {
 }
 
-tracer::tracer(settings const &Settings, std::optional<hold> const &Start) : m_impl{std::make_unique<impl>(Settings, Start)}
+tracer::tracer(settings const &Settings, std::optional<hold> const &Start) : m_impl{std::make_shared<impl>(Settings, Start)}
 {
 }
-
-tracer::tracer(tracer const &Other) : m_impl{std::make_unique<impl>(*Other.m_impl)}
-{
-}
-
-tracer &tracer::operator=(tracer const &Other)
-{
-	if (this != &Other)
-		m_impl = std::make_unique<impl>(*Other.m_impl);
-	return *this;
-}
-
-tracer::~tracer() = default;
 
 void tracer::add(glm::dvec2 const &Point, double const Sigma)
 {

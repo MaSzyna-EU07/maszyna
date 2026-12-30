@@ -107,9 +107,11 @@ class tracer
   public:
 	tracer();
 	explicit tracer(settings const &Settings, std::optional<hold> const &Start = {});
-	tracer(tracer const &Other);
-	tracer &operator=(tracer const &Other);
-	~tracer();
+	tracer(tracer const &) = delete;
+	tracer &operator=(tracer const &) = delete;
+	tracer(tracer &&) noexcept = default;
+	tracer &operator=(tracer &&) noexcept = default;
+	~tracer() = default;
 
 	// a point clicked, with the noise of its click in metres
 	void add(glm::dvec2 const &Point, double const Sigma);
@@ -126,7 +128,7 @@ class tracer
 
   private:
 	struct impl;
-	std::unique_ptr<impl> m_impl;
+	std::shared_ptr<impl> m_impl; // of this tracer alone; shared, as that one is let go of where impl isn't known
 };
 
 // the line of the points clicked one after another, as a tracer makes it
