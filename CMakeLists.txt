@@ -353,6 +353,7 @@ set(SOURCES
 "environment/weather.cpp"
 "environment/snowcover.cpp"
 "environment/railsurface.cpp"
+"environment/fieldpuddles.cpp"
 "world/drawnsnow.cpp"
 "environment/waterice.cpp"
 "environment/waterfog.cpp"
@@ -497,6 +498,7 @@ set(SOURCES
 "editor/layout/layoutLegacy.cpp"
 "editor/layout/layoutLine.cpp"
 "editor/layout/layoutNetwork.cpp"
+"editor/layout/layoutHeights.cpp"
 "editor/layout/layoutParallel.cpp"
 "editor/layout/layoutRecognition.cpp"
 "editor/layout/layoutTurnout.cpp"
@@ -718,6 +720,7 @@ set(SOURCES
 "rendering/common/localshadows.cpp"
 "rendering/common/cabprobe.cpp"
 "rendering/common/skyocclusion.cpp"
+"rendering/common/skyocclusiongatherer.cpp"
 "rendering/common/skyocclusionworker.cpp"
 "rendering/common/skincache.cpp"
 "rendering/common/snowwakefield.cpp"
@@ -737,7 +740,6 @@ set(SOURCES
 "rendering/common/vrview.cpp"
 "rendering/common/vehiclemini.cpp"
 "rendering/common/fieldinsects.cpp"
-"scene/grassgroundscene.cpp"
 "rendering/common/skylight.cpp"
 "rendering/common/weatherstate.cpp"
 "rendering/common/exposure.cpp"
@@ -1335,6 +1337,8 @@ set(CORE_SOURCES
 # the lines logged by every thread, queued for the log service
 "utilities/logqueue.cpp"
 "utilities/parser.cpp"
+# the words of a text the parser reads
+"utilities/wordreader.cpp"
 # the tape a scenery parser records and replays, for the cache of the world format
 "utilities/parsertape.cpp"
 # a file mapped into memory, for a tape too large to be held whole while it is split
@@ -1441,8 +1445,6 @@ set(CORE_SOURCES
 "vehicle/etcsroute.cpp"
 # the geometry of the new world format: positions in micrometres, the bodies, the tiles of the cube grid and their frames
 "world/worldgeometry.cpp"
-"scene/grassclumps.cpp"
-"scene/grassground.cpp"
 "world/worldtiles.cpp"
 # and the import of a flat scenery onto a curved body
 "world/worldimport.cpp"

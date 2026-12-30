@@ -39,10 +39,6 @@ http://mozilla.org/MPL/2.0/.
 #include "world/switchfork.h"
 #include "world/switchspeed.h"
 
-namespace track_reading {
-struct Statement;
-}
-
 namespace scene {
 class basic_cell;
 }

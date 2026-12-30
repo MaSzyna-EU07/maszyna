@@ -217,6 +217,8 @@ std::string textAt(TTrack &Path, glm::dvec3 const &Offset)
 	}
 	auto text{definitionText(Path)};
 	Path.m_paths = paths;
+	if (Layers.path_written)
+		Layers.path_written(Path, Offset, text);
 	return text;
 }
 

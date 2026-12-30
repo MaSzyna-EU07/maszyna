@@ -192,6 +192,7 @@ void terrain_materials::read_material(layer &Layer)
 	Layer.specgloss = (material.shader && material.shader->texture_conf.contains("specgloss"));
 	Layer.orm = (false == Layer.specgloss && material.shader && material.shader->texture_conf.contains("orm"));
 	Layer.reflection = (std::isfinite(material.params[1].z) ? material.params[1].z : 0.f);
+	Layer.bareField = material.bareField;
 }
 
 int terrain_materials::layer_index(gfx::terrain_layer const &Layer)
@@ -346,6 +347,7 @@ void terrain_materials::write_table(slot const &Slot)
 		auto const angle{glm::radians(static_cast<double>(Slot.rotations[i]))};
 		table[(max_layers + i) * 4 + 1] = static_cast<float>(std::cos(angle));
 		table[(max_layers + i) * 4 + 2] = static_cast<float>(std::sin(angle));
+		table[(max_layers + i) * 4 + 3] = layer.bareField ? 1.f : 0.f;
 	}
 	auto width{static_cast<int>(max_layers)};
 	auto height{2};

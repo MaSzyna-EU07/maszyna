@@ -1541,6 +1541,147 @@ reasons propose(transaction &Change, outcome &, delete_line const &Command)
 	return {};
 }
 
+double constexpr kSameHeight{0.0005}; // m: heights this near are one
+
+// the grade of the line at its end, along the line
+double grade_at(line const &Line, line_end const End)
+{
+	return End == line_end::start ? Line.solved.start.grade : Line.solved.end.grade;
+}
+
+// the lines the heights given change: off the heights measured on their tracks, or ending at a node which moves
+std::set<line_id> lines_off(network const &Network, follow_heights const &Command, std::set<node_id> const &Moved)
+{
+	std::set<line_id> result;
+	for (auto const &[id, line] : Network.lines())
+	{
+		if (laid_by_turnout(Network, id))
+			continue;
+		auto const measured{Command.lines.find(id)};
+		if (Moved.contains(line.start) || Moved.contains(line.end) ||
+		    (measured != Command.lines.end() && line.solved.valid() &&
+		     std::ranges::any_of(measured->second, [&line](height_sample const &Each) { return std::abs(line.solved.elevation(Each.chainage) - Each.elevation) > kSameHeight; })))
+			result.insert(id);
+	}
+	return result;
+}
+
+// the grade the tracks go through the node with, along its heading: of the turnout there, the mean of two; of the lines meeting there as
+// measured; none at a free end
+std::optional<double> grade_through(network const &Network, node const &At, follow_heights const &Command)
+{
+	double constexpr reach{15.0}; // m
+	double turnouts{0.0};
+	double lines{0.0};
+	int of_turnouts{0};
+	int of_lines{0};
+	for (auto const &end : At.ends)
+	{
+		auto const *line{Network.find(end.line)};
+		if (line == nullptr || false == line->solved.valid() || branch_end(Network, end))
+			continue;
+		if (owner_of(Network, end.line) != nullptr)
+		{
+			turnouts += end.sense * grade_at(*line, end.end);
+			++of_turnouts;
+			continue;
+		}
+		auto const measured{Command.lines.find(end.line)};
+		auto const at_end{end.end == line_end::start ? 0.0 : line->solved.length};
+		auto const grade{measured == Command.lines.end() ? std::nullopt : grade_near(measured->second, at_end, reach)};
+		lines += end.sense * grade.value_or(grade_at(*line, end.end));
+		++of_lines;
+	}
+	if (of_turnouts > 0)
+		return turnouts / of_turnouts;
+	if (of_lines > 1)
+		return lines / of_lines;
+	return std::nullopt;
+}
+
+// what the grade line of the line has to keep at its end
+height_end end_kept(network const &Network, line const &Line, line_end const End, follow_heights const &Command)
+{
+	auto const &at{*Network.find(Line.node_at(End))}; // NOSONAR: the nodes of a line are in the network
+	auto const *held{Network.end_of(Line.id, End)};
+	auto const through{grade_through(Network, at, Command)};
+	if (held == nullptr || false == through.has_value())
+		return {at.position.y, std::nullopt};
+	return {at.position.y, *through * held->sense};
+}
+
+// the main tracks of turnouts one after another run on into each other: the breaks they need for that
+void ease_main_tracks(transaction &Change, std::set<line_id> const &Off, follow_heights const &Command)
+{
+	auto const &view{Change.view()};
+	std::map<line_id, std::vector<grade_break>> grades;
+	for (auto const id : Off)
+	{
+		auto const &line{*view.find(id)}; // NOSONAR: the lines off their heights are in the network
+		if (owner_of(view, id) == nullptr || false == line.solved.valid())
+			continue;
+		if (auto const breaks{between_ends(line.solved.length, end_kept(view, line, line_end::start, Command), end_kept(view, line, line_end::end, Command), line.category)}; breaks.has_value() && false == breaks->empty())
+			grades[id] = *breaks;
+	}
+	for (auto const &[id, breaks] : grades)
+		Change.change(id).shape.grades = breaks;
+}
+
+// the grade line of a line between the turnouts, along the heights of its tracks, its ends at the grades of these
+std::optional<std::vector<grade_break>> grade_line(network const &Network, line const &Line, follow_heights const &Command, reasons &Why)
+{
+	auto const start{end_kept(Network, Line, line_end::start, Command)};
+	auto const end{end_kept(Network, Line, line_end::end, Command)};
+	auto const length{Line.solved.length};
+	std::optional<std::vector<grade_break>> result;
+	if (auto const measured{Command.lines.find(Line.id)}; measured != Command.lines.end())
+		result = follow_samples(measured->second, length, start, end, Line.category);
+	// a short one, or one the ends leave no room to follow its tracks on: evenly between them
+	if (false == result.has_value())
+		result = between_ends(length, start, end, Line.category);
+	if (false == result.has_value())
+		Why.push_back(std::format("no grade line of {}, {:.1f} m long and rising by {:.3f} m, fits between the grades at its ends, {:.1f} and {:.1f} per mille", line_name(Line.id), length,
+		                          end.elevation - start.elevation, 1000.0 * start.grade.value_or(0.0), 1000.0 * end.grade.value_or(0.0)));
+	return result;
+}
+
+reasons propose(transaction &Change, outcome &Result, follow_heights const &Command)
+{
+	auto const &view{Change.view()};
+	// the nodes a turnout puts where its tracks end go with it
+	std::set<node_id> moved;
+	for (auto const &[id, elevation] : Command.nodes)
+		if (auto const *at{view.find(id)}; at != nullptr && std::abs(at->position.y - elevation) > kSameHeight)
+		{
+			moved.insert(id);
+			Change.change(id).position.y = elevation;
+		}
+	auto off{lines_off(view, Command, moved)};
+	if (off.empty())
+		return {"the lines are at the heights of their tracks already"};
+	for (auto const id : off)
+		Change.change(id).shape.grades.clear();
+	settle(Change);
+	// the nodes the turnouts moved with them, the lines going on from there
+	for (auto const id : Change.touched_nodes())
+		for (auto const &end : view.find(id)->ends) // NOSONAR: the nodes touched here are in the network
+			if (false == laid_by_turnout(view, end.line) && off.insert(end.line).second)
+				Change.change(end.line).shape.grades.clear();
+	ease_main_tracks(Change, off, Command);
+	settle(Change);
+	reasons why;
+	for (auto const id : off)
+	{
+		auto const &line{*view.find(id)}; // NOSONAR: as above
+		if (owner_of(view, id) != nullptr || false == line.solved.valid())
+			continue;
+		Result.lines.push_back(id);
+		if (auto const breaks{grade_line(view, line, Command, why)}; breaks.has_value())
+			Change.change(id).shape.grades = *breaks;
+	}
+	return why;
+}
+
 } // namespace
 
 char const *command_name(command const &Command)
@@ -1548,7 +1689,7 @@ char const *command_name(command const &Command)
 	static std::array<char const *, std::variant_size_v<command>> constexpr names{"create line", "move vertex",   "set vertex",     "split line",     "join ends",
 	                                                                               "delete line", "insert vertex", "remove vertex",  "set grades",     "set line class",
 	                                                                               "set line profile", "insert turnout", "move turnout", "change turnout", "remove turnout",
-	                                                                               "connect tracks", "take over"};
+	                                                                               "connect tracks", "take over",     "follow heights"};
 	return names[Command.index()];
 }
 
@@ -1637,7 +1778,7 @@ outcome model::execute(command const &Command, edit_policy const Policy)
 			std::erase_if(judged.blocks, [&](notice const &Found) { return was_there(before, Found); });
 		}
 		// the old tracks taken over as they are may break the norms: told, not refused
-		if (std::holds_alternative<take_over>(Command))
+		if (std::holds_alternative<take_over>(Command) || std::holds_alternative<follow_heights>(Command))
 		{
 			result.broken = std::move(judged.blocks);
 			judged.blocks.clear();

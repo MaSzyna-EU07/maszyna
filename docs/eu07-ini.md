@@ -593,6 +593,7 @@ empty value. A **level** is `no`, `low`, `medium` or `high`, or a number 0 to 3;
 | `gfx.snow` | word | no | – | `no`, `false` or `0`: none; `surfaces` or `1`: white surfaces; anything else: drifts too |
 | `gfx.snow.wake` | word | medium | – | Snow thrown up by the trains: `no`, `max`; anything else: `medium`. Needs `gfx.snow` and `physics.snow` |
 | `gfx.wetsurfaces` | yes/no | no | – | Wet and iced surfaces |
+| `gfx.puddles` | yes/no | yes | – | Puddles on the bare fields in a downpour |
 | `gfx.wind.gusts` | yes/no | no | yes | Trees and grass sway in the same gusts |
 | `gfx.precipitation.gpu` | yes/no | yes | – | Rain and snow as particles |
 | `gfx.precipitation.particles` | 0–1048576 | 65536 | yes | How many at most |
@@ -612,8 +613,6 @@ empty value. A **level** is `no`, `low`, `medium` or `high`, or a number 0 to 3;
 | `gfx.grass.fadedistance` | 5–600 m | 70 | yes | None from here on |
 | `gfx.grass.density` | 0–4 | 1 | yes | How dense |
 | `gfx.grass.crops` | 0–4 | 1 | – | Multiplier of the range of the crops; 0: none |
-| `gfx.grass.classic` | yes/no | no | yes | Clumps of the older sceneries drawn as blades |
-| `gfx.grass.ground` | yes/no | no | yes | Blades on the ground of the older sceneries |
 | `gfx.grass.far` | yes/no | no | yes | The ground beyond has the colour of the grass |
 | `gfx.grass.light` | yes/no | no | yes | Blades are lit as blades |
 | `gfx.grass.shade` | yes/no | yes | – | Blades are darker lower down |

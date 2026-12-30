@@ -119,10 +119,8 @@ TEST_CASE("far grass: the crops and the fields green all winter don't go dormant
 	// that of the older palettes has none
 	auto old{meadow()};
 	old.seasonal = 0.3f;
-	auto sown{lawn};
-	sown.wintergreen = true;
 	auto const season{gfx::GrassSeason(20)};
-	for (auto const &kind : {cereal, young, old, sown}) {
+	for (auto const &kind : {cereal, young, old}) {
 		CHECK(gfx::GrassKindDormancy(kind, 1.f) == 0.f);
 		CHECK(gfx::FarGrassColour(kind, season, 1.f) == gfx::FarGrassColour(kind, season, 0.f));
 	}

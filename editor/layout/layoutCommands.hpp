@@ -10,8 +10,10 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include "editor/layout/layoutConnection.hpp"
+#include "editor/layout/layoutHeights.hpp"
 #include "editor/layout/layoutNetwork.hpp"
 
+#include <map>
 #include <optional>
 #include <string>
 #include <variant>
@@ -177,10 +179,20 @@ struct take_over
 	std::vector<taken> lines;
 };
 
+// the heights of the tracks, which another tool put at other ones (onto the terrain), taken by the lines, one step: the nodes at the heights
+// given, the main tracks of the turnouts straight between them, the grade line of each line anew along the heights measured on its tracks.
+// The tracks lie there already: the BLOCK limits of the norms they pass are told (outcome::broken), not refused; the invariants refuse it as
+// any edit
+struct follow_heights
+{
+	std::map<node_id, double> nodes;
+	std::map<line_id, std::vector<height_sample>> lines;
+};
+
 // a crossover between two lines, as the solver of the connections plans it (layoutConnection.hpp): the two turnouts and the line between the
 // ends of their diverging tracks, one step; refused with the best which fits where the norms can't be met
 using command = std::variant<create_line, move_vertex, set_vertex, split_line, join_ends, delete_line, insert_vertex, remove_vertex, set_grades, set_line_class, set_line_profile, insert_turnout,
-                             move_turnout, change_turnout, remove_turnout, connect_tracks, take_over>;
+                             move_turnout, change_turnout, remove_turnout, connect_tracks, take_over, follow_heights>;
 
 char const *command_name(command const &Command);
 

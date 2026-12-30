@@ -16,9 +16,12 @@ existing data.
   file the log said the export was done, and the previous one could be lost. The export now stops at that file, names it
   in the editor and in `errors.txt`, and leaves it as it was. Notices: scenery authors who export from the editor. Needs:
   nothing.
-- **A scenery file whose includes miss their `end` is told of in `errors.txt`** (#1594), with the name of the file and the
-  line the first of them is at, and the rest of the scenery loads. Correct files are read as before. Notices: scenery
-  authors. Needs: nothing.
+- **An include without its `end` is told of in `errors.txt`** (#1594, #1601), with the name of the file and the line,
+  where another include follows it or where it takes the rest of the file. What stands after it, up to the next `end`, is
+  read as its parameters, as before: only the message is new. One closed by the `end` of something else, with no include
+  on the way, still passes in silence. The includes, the random sets (`[ a b ]`) and the blocks of a material read inside
+  one another have a limit, far past what any file of the data has; going past it is told of once. Correct files are read
+  as before. Notices: authors of sceneries and vehicles. Needs: nothing.
 - **More mistakes of a scenery are told in `errors.txt`** (#1349). A terrain file which isn't a `.txtf`, `.btf` or
   `.sbt` one, an unknown colour of the markings or kind of the median of a junction and an unknown anchor of a sweep
   passed in silence. They are read as before: the file is left out, the sweep takes its origin. Notices: scenery
@@ -1034,6 +1037,15 @@ existing data.
   lights of the instruments, the desk and the timetable, the volume of the radio, and the broadcast receiver with its
   station. Before, after `--load-snapshot` the cab was dark and its radio at the volume of the settings. The view of the
   camera still isn't kept. Older snapshots load as before. Notices: players who load snapshots. Needs: nothing.
+- **A saved game keeps how the cars of the AI drive** (#1600; `physics.roadsimple`, on by default). Which cars go by the light model,
+  what their drivers asked for last and the acceleration weren't kept, so after a load the cars went by the forces of the
+  train model until their drivers decided again, and drove otherwise than in the game which was saved. Trains weren't
+  touched by it. Older saves load as before. Notices: players who load saved games. Needs: nothing.
+- **A saved game keeps the weather around the vehicles, and the water and the ice on their brakes** (#1608; with
+  `physics.weather` or `physics.snow`, both off by default). After a load the brakes were dry, so wet or iced ones braked better than in the game
+  which was saved, and the first frame went without the wind and the snow. The cars of the AI which go by the forces also
+  went that frame with all the force of their engine, instead of that of a driver in traffic. Older saves load as before.
+  Notices: players who load saved games. Needs: nothing.
 - **The launcher of the game has a list of the saved games** ("Saved games", beside the list of the scenarios): the
   snapshots written with [Ctrl]+[Shift]+[F9], the newest first, with the vehicle, the time in the game and the date. One is
   loaded with its scenario, trainsets and seed, or deleted, after a question, its own file only. The list tells of a
@@ -1523,9 +1535,7 @@ existing data.
 - **The blades of the grass are buried by the snow at every distance** (#1561). With `gfx.snow` it stood out
   green of the white ground where the surface of the drifts isn't drawn: everywhere with `gfx.snow surfaces` or without
   `gfx.skyvisibility`, under thin snow, and past the edge of the drifts (some 130 m from the camera, 65 m at the low level of
-  `gfx.skyvisibility`), which showed on the crops and with the grass drawn farther than by default. The same goes for the
-  blades of the older sceneries (`gfx.grass.classic`, `gfx.grass.ground`), but not for the flat tufts of the scenery itself,
-  which stand where the blades end. Notices: players on sceneries with
+  `gfx.skyvisibility`), which showed on the crops and with the grass drawn farther than by default. Notices: players on sceneries with
   grass in the snow, by shorter blades. Needs: nothing.
 - **The guys of the catenary poles stay in the ground** (#1365) when the temperature turns the cantilevers. Notices:
   everyone near a tensioned chain on a hot or a cold day. Needs: nothing.
@@ -1755,6 +1765,10 @@ existing data.
   leaves it out of new switches, which the releases before this one draw without a frog.
   Notices: everyone, all switches and crossings of tracks look different; where a scenery has a model of its own of a frog,
   the two overlap. Needs: nothing.
+- **Puddles on the ploughed and the harrowed fields in a downpour** (#1562). A rain of an intensity over 0.55 leaves dark puddles a
+  few metres across in random places of the bare soil, which reflect the sky and soak in over a few hours after it; before,
+  the fields had none. By the texture: `uprawy/zaorane`, `uprawy/zbronowane`, `farm02`, `farm03`, `farm08` and
+  `field_plowed_*`. Notices: players in heavy rain. Needs: nothing; `gfx.puddles no` leaves them out.
 - **Shared timbers go on past the end of a switch** (#678). A plain track with sleeper models of its own, up to 20 m past a switch or a
   crossing with a model of timbers (`timbermodel`), takes these timbers where its sleepers would meet the ones of the track beside
   it; before, only a track with the model of timbers set on it did, and the sleepers of the others ran into each other. The ballast
@@ -1764,19 +1778,23 @@ existing data.
   spring (it comes in over October and November and goes in the last third of March) four blades in five are brown or, where they dried out
   less, a muddy green, and every fifth is a lush green; before, all of them turned the dry colour of their kind. Dry
   grass has no green of its own. The less a kind follows the seasons, the weaker it is. The ground beyond the blades (`gfx.grass.far`) has the
-  colour of both. The grass of the terrain, the tufts of `gfx.grass.classic` near the camera and the blades on the ground of the
-  older sceneries (`gfx.grass.ground`, which has none while the winter textures are shown) have it. The crops, the young winter
+  colour of both. The grass of the terrain has it. The crops, the young winter
   cereals among them, and the kinds which follow the seasons by less than half don't. Notices: players.
   Needs: nothing; `gfx.grass.winter no` brings the old colours back.
 - **The grass can be drawn as a sward** (`gfx.grass.natural yes`, off by default): thin bowed blades in tufts, taller and lower by the
   patch and lying one way in patches, flowering stems with loose heads, some blades dead, dark under it. It brings
-  `gfx.grass.light` and `gfx.grass.far` with it; the crops are drawn as before. The grass of the terrain, `gfx.grass.classic` and
-  `gfx.grass.ground` all have it. A kind of grass in `terrain.yaml` may give `stems`, `stem_height` and `dead`; the ones which don't have
-  them worked out, and a release without the setting passes over the keys. Notices: whoever turns it on. Needs: nothing.
+  `gfx.grass.light` and `gfx.grass.far` with it; the crops are drawn as before. A kind of grass in `terrain.yaml` may give
+  `stems`, `stem_height` and `dead`; the ones which don't have them worked out, and a release without the setting passes over
+  the keys. Notices: whoever turns it on. Needs: nothing.
 - **The trees of TreeGenX can be lit as leaves are** (`treegenx.leaflight yes`, off by default, with `treegenx.translucency yes`). The
   colour of their leaves and bark was taken twice, from the texture and from the material of the model, so an oak was nearly black
   and a maple garish; with the setting it's taken once, and the leaves let the light from behind them through. Notices: whoever
   turns it on. Needs: nothing, the models stay as they are.
+- **The game no longer puts the new grass into the older sceneries by itself.** `gfx.grass.ground` put blades on every nearly
+  level surface whose material had grass in its name, where the author of the scenery had put none, and `gfx.grass.classic` drew
+  the tufts of the author as blades near the camera. Notices: whoever had them on; the scenery looks as its author made it.
+  Needs: nothing; both keys are read past, with a line in the log. An author who wants the
+  grass paints it in the editor (F4 Terrain, Grass).
 
 ## Editor
 

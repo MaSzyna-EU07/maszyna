@@ -43,7 +43,6 @@ struct grass_kind
 	float stems{0.f}; // per square metre where painted fully
 	float stemHeight{0.f}; // metres, of an average stem with its head
 	float dead{0.f}; // share of the blades which are dead, in the dry colour
-	bool wintergreen{false}; // a field sown with something green all winter: gfx.grass.winter leaves its colour
 };
 
 } // namespace gfx

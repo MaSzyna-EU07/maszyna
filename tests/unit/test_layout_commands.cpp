@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <map>
+#include <string>
 #include <vector>
 
 namespace {
@@ -52,6 +53,23 @@ double inside(layout::line const &Line, layout::element_role const Role, unsigne
 	}
 	FAIL("no such element");
 	return 0.0;
+}
+
+// where the element of the role is split, as the share of the way along it, and its name in the reports
+double split_share(layout::element_role const Role) {
+	using enum layout::element_role;
+	if (Role == straight) {
+		return 0.5;
+	}
+	return Role == arc ? 0.37 : 0.41;
+}
+
+std::string role_name(layout::element_role const Role) {
+	using enum layout::element_role;
+	if (Role == straight) {
+		return "straight";
+	}
+	return Role == arc ? "arc" : "transition";
 }
 
 void check_same_track(layout::network const &Before, line_id const Whole, layout::network const &After, line_id const First, line_id const Second) {
@@ -166,7 +184,8 @@ TEST_CASE("layout commands: a radius allowed with a warning is kept and the warn
 }
 
 TEST_CASE("layout commands: a line split on a straight, in an arc and in a clothoid keeps the track; the parts meet at the new node") {
-	for (auto const role : {layout::element_role::straight, layout::element_role::arc, layout::element_role::transition_out}) {
+	using enum layout::element_role;
+	for (auto const role : {straight, arc, transition_out}) {
 		layout::model model;
 		REQUIRE(model.execute(three_curves()).done);
 		auto const before{model.state()};
@@ -174,8 +193,8 @@ TEST_CASE("layout commands: a line split on a straight, in an arc and in a cloth
 		auto const id{line.id};
 		// on the straight between the first two curves, in the arc of the second, inside its transition out
 		auto const second_curve{layout::number(line.shape.vertices[1].id)};
-		auto const chainage{inside(line, role, second_curve, role == layout::element_role::straight ? 0.5 : role == layout::element_role::arc ? 0.37 : 0.41)};
-		std::string const where{role == layout::element_role::straight ? "straight" : role == layout::element_role::arc ? "arc" : "transition"};
+		auto const chainage{inside(line, role, second_curve, split_share(role))};
+		auto const where{role_name(role)};
 		CAPTURE(where);
 		auto const split{model.execute(layout::split_line{id, chainage})};
 		CAPTURE(reasons_of(split));

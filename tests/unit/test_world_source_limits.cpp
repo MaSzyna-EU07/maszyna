@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <initializer_list>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -26,6 +27,11 @@ std::size_t words(cParser &parser) {
 	while (false == parser.getToken<std::string>().empty())
 		++count;
 	return count;
+}
+
+// how many of the lines have each of the texts
+std::ptrdiff_t told(std::vector<std::string> const &lines, std::initializer_list<std::string_view> const texts) {
+	return std::ranges::count_if(lines, [texts](std::string const &line) { return std::ranges::all_of(texts, [&line](std::string_view const text) { return contains(line, text); }); });
 }
 
 } // namespace
@@ -64,21 +70,94 @@ TEST_CASE("a file which includes itself, or two one another, end") {
 	CHECK(words(other) == world_source_limits::most_include_depth + 1);
 }
 
-TEST_CASE("a file whose includes miss their ends is read to its end, and told of in the log once") {
+TEST_CASE("the includes read inside one another past the limit are told of once") {
 	test::scratch_folder const folder{"limits_ends"};
 	static_cast<void>(folder.write("part.inc", "part\n"));
-	constexpr int many{50'000};
+	constexpr int many{world_source_limits::most_open_directives + 6};
 	std::string text{"first\n"};
 	for (auto line = 0; line < many; ++line)
 		text += "include part.inc\n";
 	static_cast<void>(folder.write("open.scm", text));
 	test::log_capture const log;
 	cParser parser{"open.scm", cParser::buffer_FILE, folder.path(), true};
-	CHECK(words(parser) > 0);
+	CHECK(parser.getToken<std::string>() == "first");
+	// the first include alone comes to the reader: the others are its parameters
+	CHECK(parser.getToken<std::string>() == "part");
+	CHECK(parser.getToken<std::string>().empty());
 	CHECK(parser.eof());
 	auto const lines{log.lines()};
-	auto const told{[](std::string const &line) { return contains(line, "from line 2 of the file") && contains(line, "open.scm") && contains(line, "have no end"); }};
-	CHECK(std::ranges::count_if(lines, told) == 1);
+	CHECK(told(lines, {"from line 2 of the file", "open.scm", "have no end"}) == 1);
+	CHECK(told(lines, {"the one in line 2 of the file", "open.scm", "has no end ahead of the next include"}) == 1);
+}
+
+TEST_CASE("an include without its end is told of by its line, unless it takes nothing") {
+	std::string file;
+	std::vector<std::string> expected;
+	std::string_view place;
+	SUBCASE("in the middle of a file") {
+		file = "first\ninclude part.inc end\ninclude part.inc a\nsecond\nlast\n";
+		expected = {"first", "part", "part", "after", "part"};
+		place = "the one in line 3 of the file";
+	}
+	SUBCASE("closed by an end of something else") {
+		file = "first\ninclude part.inc a\ninclude part.inc end\n1 2 3 end\nlast\ninclude part.inc end\n";
+		expected = {"first", "part", "last", "part", "after", "part"};
+		place = "the one in line 2 of the file";
+	}
+	SUBCASE("in the last line") {
+		file = "first\ninclude part.inc a // the last one\n\n";
+		expected = {"first", "part", "after", "part"};
+	}
+	test::scratch_folder const folder{"limits_one_open"};
+	static_cast<void>(folder.write("part.inc", "part\n"));
+	static_cast<void>(folder.write("open.scm", file));
+	static_cast<void>(folder.write("whole.scm", "include open.scm end\nafter\ninclude part.inc end"));
+	test::log_capture const log;
+	cParser parser{"whole.scm", cParser::buffer_FILE, folder.path(), true};
+	std::vector<std::string> read;
+	for (auto word{parser.getToken<std::string>()}; false == word.empty(); word = parser.getToken<std::string>())
+		read.emplace_back(word);
+	CHECK(read == expected);
+	auto const lines{log.lines()};
+	auto const messages{place.empty() ? 0 : 1};
+	CHECK(told(lines, {"has no end"}) == messages);
+	CHECK(told(lines, {place, "open.scm", "has no end"}) == messages);
+}
+
+TEST_CASE("the random sets read inside one another past the limit are told of once") {
+	constexpr int many{world_source_limits::most_open_sets + 6};
+	std::string text;
+	SUBCASE("in a list of names") {
+		for (auto line = 0; line < many; ++line)
+			text += "[ a\n";
+	}
+	SUBCASE("as the names of includes") {
+		for (auto line = 0; line < many; ++line)
+			text += "include [ a\n";
+	}
+	test::scratch_folder const folder{"limits_sets"};
+	static_cast<void>(folder.write("open.scm", text));
+	test::log_capture const log;
+	cParser parser{"open.scm", cParser::buffer_FILE, folder.path(), true, {}, true};
+	static_cast<void>(deserialize_random_set(parser));
+	CHECK(parser.getToken<std::string>().empty());
+	CHECK(parser.eof());
+	CHECK(told(log.lines(), {"Bad random set", "from line 1 of the file", "open.scm"}) == 1);
+}
+
+TEST_CASE("sets inside one another within the limit are read whole") {
+	std::string text;
+	for (auto set = 0; set < world_source_limits::most_open_sets; ++set)
+		text += "[ ";
+	text += "a ";
+	for (auto set = 0; set < world_source_limits::most_open_sets; ++set)
+		text += "] ";
+	test::log_capture const log;
+	cParser parser{text + text + "b"};
+	CHECK(deserialize_random_set(parser) == "a");
+	CHECK(deserialize_random_set(parser) == "a");
+	CHECK(deserialize_random_set(parser) == "b");
+	CHECK(log.lines().empty());
 }
 
 TEST_CASE("an include among the parameters of another is read as one") {
@@ -89,7 +168,7 @@ TEST_CASE("an include among the parameters of another is read as one") {
 	CHECK(parser.getToken<std::string>() == "a");
 	CHECK(parser.getToken<std::string>() == "c");
 	CHECK(parser.getToken<std::string>().empty());
-	CHECK(log.lines().empty());
+	CHECK(told(log.lines(), {"the one in line 1 of the file", "has no end ahead of the next include"}) == 1);
 }
 
 TEST_CASE("files included deeper than those of any scenery are read whole") {

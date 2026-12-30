@@ -10,29 +10,22 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include <array>
-#include <chrono>
 #include <cstdint>
 #include <limits>
 #include <string>
-#include <unordered_map>
 #include <vector>
 
 #include "gl/ubo.h"
+#include "rendering/common/skyocclusiongatherer.h"
+#include "rendering/common/skyocclusionspace.h"
 #include "rendering/common/skyocclusionworker.h"
 
 class TDynamicObject;
 class TTrack;
-class TModel3d;
-class TSubModel;
-class TAnimModel;
 
 namespace scene
 {
 class basic_region;
-class basic_cell;
-class basic_section;
-class shape_node;
-struct bounding_area;
 } // namespace scene
 
 namespace gfx
@@ -46,9 +39,9 @@ namespace gfx
 // (Global.gfx_tunnelflags brings them back). the maps cover a square around the camera, in tiles of the world; a tile is worked out
 // once when it comes into the square and kept while it stays there (the scenery doesn't change, the editor and the streamed terrain
 // are noticed by a signature of what the tile holds):
-// - the main thread gathers the triangles of the static opaque scenery over a tile: the shapes (the terrain, the heightmap
-//   terrain, the roads and the platforms) and the opaque submodels of the models at their nearest level of detail; not the
-//   vehicles, the tracks, the traction, the lines, nor what is see-through (the trees);
+// - the main thread gathers (sky_occlusion_gatherer) the triangles of the static opaque scenery over a tile: the shapes (the
+//   terrain, the heightmap terrain, the roads and the platforms) and the opaque submodels of the models at their nearest level of
+//   detail; not the vehicles, the tracks, the traction, the lines, nor what is see-through (the trees);
 // - a thread of its own (sky_occlusion_worker) lays them out seen from above: the height of the highest surface over each texel (the
 //   top) and of the lowest one facing down (the ceiling: the vault of a tunnel, the deck of a bridge seen from below, a roof);
 //   things narrower than a few texels (poles, masts, fences) are taken out of both by an opening (an erosion and a dilation);
@@ -119,7 +112,7 @@ class sky_occlusion
 	glm::dvec3 to_map(glm::dvec3 const &World) const;
 	glm::dmat3 const &map_frame() const
 	{
-		return m_frame;
+		return m_space.frame;
 	}
 	// grows with every upload to the maps (a tile worked out or emptied, the snow on the tracks): what is worked out of them is
 	// worked out again only when it changed
@@ -175,7 +168,6 @@ class sky_occlusion
 
   private:
 	using track_ref = sky_occlusion_worker::track_ref;
-	using triangle = sky_occlusion_worker::triangle;
 	using raster_job = sky_occlusion_worker::raster_job;
 	using tile_result = sky_occlusion_worker::tile_result;
 	enum class slot_state
@@ -212,76 +204,16 @@ class sky_occlusion
 	// the slots to gather, the nearest first with the squares of their distances in tiles, and the number of the empty ones
 	std::vector<std::pair<int, int>> wanted_slots(int &Empty) const;
 	// the map space: whether the maps are to be laid out about a new anchor (the body changed, or the camera went far from the
-	// anchor on a curved body), the anchor set at the camera, a point and a direction of the world in the map space
+	// anchor on a curved body), the anchor set at the camera
 	bool anchor_moved(glm::dvec3 const &Camera) const;
 	void set_anchor(glm::dvec3 const &Camera);
-	glm::dvec3 to_map_direction(glm::dvec3 const &World) const;
-	glm::dvec3 from_map(glm::dvec3 const &Map) const;
-	// the world space to the map space, for the places of the models
-	glm::dmat4 map_transform() const;
-	// the gather of the triangles of the scenery over a tile, which may go on over several frames (gather_slice()): the sections,
-	// and where in them it got to, by the indices (the streaming of the geometry may make the shapes of a section anew in between)
-	struct gather_cursor
-	{
-		bool active{false};
-		glm::ivec2 tile{0};
-		unsigned int version{0}; // scene::node_state_version when it began
-		std::vector<scene::basic_section *> sections;
-		std::size_t section{0};
-		std::size_t contents{0}; // what the section under way held when it was begun (section_contents())
-		bool cells{false}; // the shapes of the section done, the cells under way
-		std::size_t cell{0};
-		bool instances{false}; // the shapes of the cell done, its instances under way
-		std::size_t entry{0}; // the shape or the instance
-		std::size_t triangle{0}; // the first index of the shape not gathered yet
-		raster_job job;
-		double milliseconds{0.0};
-	};
-	// the tile of a gather, and the time it's to stop at
-	struct gather_bounds
-	{
-		glm::dvec2 corner{0.0};
-		glm::dvec2 opposite{0.0};
-		std::chrono::steady_clock::time_point deadline{std::chrono::steady_clock::time_point::max()};
-	};
-	enum class gather_state
-	{
-		done,
-		paused, // the deadline came first
-		changed // a section changed what it holds while the gather paused: it's begun again
-	};
-	gather_cursor m_cursor;
+	// the gather of a tile: begun, done with its job for the thread, a slice of it in a frame
 	void begin_gather(scene::basic_region *Region, int const Slot);
-	gather_state step_gather(std::chrono::steady_clock::time_point const Deadline);
 	void end_gather(scene::basic_region *Region, std::vector<raster_job> &Jobs);
 	void gather_slice(scene::basic_region *Region, std::vector<std::pair<int, int>> const &Wanted, int const Queued, std::vector<raster_job> &Jobs);
 	bool gather_valid(scene::basic_region const *Region) const;
 	bool tile_shaded(glm::ivec2 const &Tile) const;
 	bool tile_awaited(int const Slot) const;
-	static std::size_t section_contents(scene::basic_section const &Section);
-	bool gather_cells(scene::basic_section &Section, gather_cursor &Cursor, gather_bounds const &Bounds);
-	bool gather_shapes(std::vector<scene::shape_node> &Shapes, gather_cursor &Cursor, gather_bounds const &Bounds) const;
-	// false: the deadline came first, Next is the index of the shape to go on from
-	bool gather_shape(scene::shape_node &Shape, gather_bounds const &Bounds, std::size_t &Next, std::vector<triangle> &Triangles) const;
-	void gather_instance(TAnimModel *Instance, gather_bounds const &Bounds, std::vector<triangle> &Triangles);
-	void gather_triangle(gather_bounds const &Bounds, glm::dvec3 const &A, glm::dvec3 const &B, glm::dvec3 const &C, glm::vec3 const &Normal, std::vector<triangle> &Triangles) const;
-	bool tile_overlaps(scene::bounding_area const &Area, double const Radius, gather_bounds const &Bounds) const;
-	void gather_model(TModel3d *Model, std::uint32_t const Alpha, glm::dmat4 const &Transform, glm::dvec2 const &Corner, glm::dvec2 const &Far, std::vector<triangle> &Triangles);
-	// the triangles of one submodel over the tile, without its children
-	static void gather_part(TSubModel const &Part, glm::dmat4 const &Transform, glm::dvec2 const &Corner, glm::dvec2 const &Far, std::vector<triangle> &Triangles);
-	// SquareDistance: the level of detail taken is the one drawn this far away (squared metres), 0 the nearest
-	void gather_submodel(TSubModel *Submodel, std::uint32_t const Alpha, glm::dmat4 const &Transform, glm::dvec2 const &Corner, glm::dvec2 const &Far, std::vector<triangle> &Triangles, float SquareDistance = 0.f);
-	// the points along the tracks with the tunnel flag within the reach of the mask of the tunnels of a tile (gfx_skyvisibility_tunnels)
-	void gather_tunnels(scene::basic_region *Region, glm::ivec2 const &Tile, std::vector<glm::vec2> &Points) const;
-	// the points along the tracks and the roads over a tile and around it, which keep the snow down (raster_job::tracks)
-	void gather_tracks(scene::basic_region *Region, glm::ivec2 const &Tile, std::vector<glm::vec4> &Points, std::vector<track_ref> &Refs) const;
-	// what the scenery over a tile is made of, cheap to work out: a change of it means the tile is gathered again
-	std::uint64_t signature(scene::basic_region *Region, glm::ivec2 const &Tile);
-	// the signature with the shapes over the tile, and with what a cell holds, mixed in
-	std::uint64_t shapes_signature(std::uint64_t Hash, std::vector<scene::shape_node> &Shapes, gather_bounds const &Bounds) const;
-	std::uint64_t contents_signature(std::uint64_t Hash, scene::basic_cell &Cell, gather_bounds const &Bounds);
-	// the part of the signature made of the opaque instances of a cell: their places and whether they're shown
-	std::uint64_t instances_signature(scene::basic_cell const &Cell);
 	// the values of a tile nothing is known of yet, in the textures and in the copy of the cpu
 	void neutral(int const Slot);
 	void apply(tile_result &Result);
@@ -299,10 +231,7 @@ class sky_occlusion
 	std::vector<slot> m_slots;
 	glm::ivec2 m_cameratile{0};
 	glm::dvec3 m_camera{0.0}; // map space
-	// the map space: on a curved body the local axes of the body at the anchor (rows west, up, north) about the anchor
-	bool m_curved{false};
-	glm::dvec3 m_anchor{0.0};
-	glm::dmat3 m_frame{1.0};
+	sky_occlusion_space m_space;
 	// the maps were laid out anew about the camera flying on past the reach of the anchor: gathered a slice at a time, as in flight
 	bool m_reanchored{false};
 	glm::vec3 m_keylight{0.f, 1.f, 0.f}; // the direction the thread was given last
@@ -325,18 +254,11 @@ class sky_occlusion
 	void update_track_snow();
 	bool track_snow_shown() const;
 	std::size_t m_checkslot{0}; // the slot whose signature is checked next
-	// the part of the signatures made of the instances of a cell, worked out for a scene::node_state_version and a count of its
-	// instances. outside the editor an instance is shown or hidden only with the version changing, and isn't moved; reading every
-	// instance of the cells around for each check took a large part of the frame in the forests
-	struct cell_signature
-	{
-		unsigned int version{0};
-		std::size_t count{0};
-		std::uint64_t hash{0};
-	};
-	std::unordered_map<scene::basic_cell const *, cell_signature> m_cellsignatures;
 	scene::basic_region const *m_region{nullptr};
 
+	// the gather of the scenery of a tile, one at a time, and the time the one under way took so far, ms
+	sky_occlusion_gatherer m_gatherer;
+	double m_slicetime{0.0};
 	// the thread which works the tiles out, given their scenery by the main one
 	sky_occlusion_worker m_worker;
 

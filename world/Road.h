@@ -352,7 +352,7 @@ class road_node : public scene::basic_node
 	// the same with the bays() of the road given, for the one who asks about many places along it
 	double reach_beside(double Station, bool Onleft, std::vector<road_busbay::span> const &Bays) const;
 	// the bays keep their shelter when its model gets another name
-	void rename_shelter(std::string const &From, std::string const &To);
+	void rename_shelter(std::string_view From, std::string_view To);
 	// generates geometry of the surface, the sides and the markings. the bays of other pieces shape it too, see bays(): after a change
 	// of one of these, or of how they're joined, it's to be made anew
 	std::vector<scene::shape_node> create_shapes() const;
@@ -676,7 +676,7 @@ class junction_node : public scene::basic_node
 	struct pending_data;
 	// methods
 	// a property of the arms, kept in Pending; of the surface and the corners, set at once; false where the entry is none of these
-	bool import_arm_property(node_entries::Entry const &Entry, pending_data &Pending);
+	bool import_arm_property(node_entries::Entry const &Entry, pending_data &Pending) const;
 	bool import_surface_property(node_entries::Entry const &Entry, std::string const &Label);
 	float radius_() const override;
 	void export_as_text_(std::ostream &Output) const override;

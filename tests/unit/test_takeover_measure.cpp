@@ -17,18 +17,19 @@
 #include <format>
 #include <map>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace {
 
-std::vector<std::string> parts_of(std::string const &Text) {
+std::vector<std::string> parts_of(std::string_view const Text) {
 	std::vector<std::string> result;
 	std::size_t at{0};
 	while (at <= Text.size()) {
 		auto end{Text.find(';', at)};
-		end = end == std::string::npos ? Text.size() : end;
+		end = end == std::string_view::npos ? Text.size() : end;
 		if (end > at) {
-			result.push_back(Text.substr(at, end - at));
+			result.emplace_back(Text.substr(at, end - at));
 		}
 		at = end + 1;
 	}

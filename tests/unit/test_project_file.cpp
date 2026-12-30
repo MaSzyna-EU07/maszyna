@@ -57,14 +57,13 @@ layout::model edited_model() {
 project::document document_of(layout::model const &Model) {
 	project::document result;
 	result.network = Model.state();
-	result.generated.push_back({"track", "l1_s11", line_id{1}, "trasa/tory.scm", 0x0123456789abcdefull});
-	result.generated.push_back({"track", "l3_se1", line_id{3}, "trasa/tory nowe.scm", 0xffull});
+	result.generated.emplace_back("track", "l1_s11", line_id{1}, "trasa/tory.scm", 0x0123456789abcdefULL);
+	result.generated.emplace_back("track", "l3_se1", line_id{3}, "trasa/tory nowe.scm", 0xffULL);
 	result.hand_changed.insert(line_id{3});
 	result.legacy.push_back({'h', "trasa/tory.scm", line_id{1}, {}, {"alignment 0.0000 0.0000 0.0000 1.0000 0.0000 1.0000", "", "end"}});
 	result.legacy.push_back({'r', "trasa/tory.scm", line_id::none, "", {"# switches placed in the track editor, the simulation skips these lines", "switch z1 Rz 60E1 500.000"}});
 	result.legacy.push_back({'h', "trasa/tory.scm", line_id::none, "a compound curve", {"alignment 1 2 3 4 5 6", "end"}});
-	result.anchors.push_back({});
-	auto &signal{result.anchors.back()};
+	auto &signal{result.anchors.emplace_back()};
 	signal.id = 1;
 	signal.kind = "model";
 	signal.name = "sem a";
@@ -76,8 +75,7 @@ project::document document_of(layout::model const &Model) {
 	signal.at = {120.5, -3.2, 0.5};
 	signal.confidence = 0.95;
 	signal.reasons = {"named by the track a", "3.2  m off"};
-	result.anchors.push_back({});
-	auto &wire{result.anchors.back()};
+	auto &wire{result.anchors.emplace_back()};
 	wire.id = 2;
 	wire.kind = "traction";
 	wire.key = "zasilanie";

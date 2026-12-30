@@ -13,8 +13,10 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <format>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace crossing_panels
@@ -53,36 +55,38 @@ struct corner
 // an inner panel with its top Half either way of its axis, its bottom as far as it reaches under the slopes of its sides
 std::vector<corner> inner_section(double const Half, double const Bottom, int const Height)
 {
+	using enum face;
 	auto const h{Height / 1000.0};
 	auto const drop{edge_drop(Height)};
 	auto const low{std::min(Bottom, Half)};
 	return {
-	    {-Half, 0.0, face::angle},
-	    {-Half + angle_leg, 0.0, face::top},
-	    {Half - angle_leg, 0.0, face::angle},
-	    {Half, 0.0, face::angle},
-	    {Half, -angle_leg, face::side},
-	    {Half, -drop, face::side},
-	    {low, -h, face::side},
-	    {-low, -h, face::side},
-	    {-Half, -drop, face::side},
-	    {-Half, -angle_leg, face::angle},
+	    {-Half, 0.0, angle},
+	    {-Half + angle_leg, 0.0, top},
+	    {Half - angle_leg, 0.0, angle},
+	    {Half, 0.0, angle},
+	    {Half, -angle_leg, side},
+	    {Half, -drop, side},
+	    {low, -h, side},
+	    {-low, -h, side},
+	    {-Half, -drop, side},
+	    {-Half, -angle_leg, angle},
 	};
 }
 
 // an outer panel: its edge by the rail at 0 with the angle, the slope under it, its outer side straight down
 std::vector<corner> outer_section(int const Height)
 {
+	using enum face;
 	auto const h{Height / 1000.0};
 	auto const drop{edge_drop(Height)};
 	return {
-	    {0.0, 0.0, face::angle},
-	    {angle_leg, 0.0, face::top},
-	    {outer_width, 0.0, face::side},
-	    {outer_width, -h, face::side},
-	    {edge_slope, -h, face::side},
-	    {0.0, -drop, face::side},
-	    {0.0, -angle_leg, face::angle},
+	    {0.0, 0.0, angle},
+	    {angle_leg, 0.0, top},
+	    {outer_width, 0.0, side},
+	    {outer_width, -h, side},
+	    {edge_slope, -h, side},
+	    {0.0, -drop, side},
+	    {0.0, -angle_leg, angle},
 	};
 }
 
@@ -113,7 +117,9 @@ void triangle(std::vector<world_vertex> &Out, world_vertex A, world_vertex B, wo
 		normal = -normal;
 	}
 	auto const facing{glm::vec3(glm::normalize(normal))};
-	A.normal = B.normal = C.normal = facing;
+	A.normal = facing;
+	B.normal = facing;
+	C.normal = facing;
 	Out.push_back(A);
 	Out.push_back(B);
 	Out.push_back(C);
@@ -149,7 +155,10 @@ void panel(std::vector<world_vertex> &Out, double const Start, std::vector<std::
 		for (std::size_t i = 0; i < here.size(); ++i)
 		{
 			auto const j{(i + 1) % here.size()};
-			auto const a{place(k, here[i])}, b{place(k, here[j])}, c{place(k + 1, there[j])}, d{place(k + 1, there[i])};
+			auto const a{place(k, here[i])};
+			auto const b{place(k, here[j])};
+			auto const c{place(k + 1, there[j])};
+			auto const d{place(k + 1, there[i])};
 			// out of the cross-section, which goes round clockwise seen along +z
 			glm::dvec2 const edge{here[j].x - here[i].x, here[j].y - here[i].y};
 			glm::dvec3 const outward{-edge.y, edge.x, 0.0};
@@ -193,14 +202,32 @@ std::vector<std::pair<double, double>> inner_stations(int const Gauge, bool cons
 	return result;
 }
 
+// a whole number a text starts with; false where there's none, or it's out of range
+bool whole_number(std::string const &Text, int &Number)
+{
+	try
+	{
+		Number = std::stoi(Text);
+	}
+	catch (std::invalid_argument const &)
+	{
+		return false;
+	}
+	catch (std::out_of_range const &)
+	{
+		return false;
+	}
+	return true;
+}
+
 } // namespace
 
-bool parse(std::string const &Name, spec &Spec)
+bool parse(std::string_view const Name, spec &Spec)
 {
-	std::string const prefix{"@cbp/"};
-	if (Name.size() <= prefix.size() || Name.compare(0, prefix.size(), prefix) != 0)
+	std::string_view const prefix{"@cbp/"};
+	if (Name.size() <= prefix.size() || false == Name.starts_with(prefix))
 		return false;
-	auto rest{Name.substr(prefix.size())};
+	std::string rest{Name.substr(prefix.size())};
 	spec result;
 	struct kind_name
 	{
@@ -212,8 +239,7 @@ bool parse(std::string const &Name, spec &Spec)
 	bool found{false};
 	for (auto const &entry : kinds)
 	{
-		std::string const word{entry.name};
-		if (rest.compare(0, word.size(), word) == 0)
+		if (std::string_view const word{entry.name}; rest.starts_with(word))
 		{
 			result.kind = entry.kind;
 			rest = rest.substr(word.size());
@@ -227,65 +253,59 @@ bool parse(std::string const &Name, spec &Spec)
 	auto const dash{rest.find('-')};
 	if (dash == std::string::npos)
 		return false;
-	auto const bent{rest.find('s', dash)};
-	if (bent != std::string::npos)
+	if (auto const bent{rest.find('s', dash)}; bent != std::string::npos)
 	{
-		try
-		{
-			result.slope = std::stoi(rest.substr(bent + 1)) / 10000.0;
-		}
-		catch (std::logic_error const &) // not a number, or out of range
-		{
+		int slope{0};
+		if (false == whole_number(rest.substr(bent + 1), slope))
 			return false;
-		}
+		result.slope = slope / 10000.0;
 		rest = rest.substr(0, bent);
 	}
 	auto const times{rest.find('x', dash)};
-	try
-	{
-		result.height = std::stoi(rest.substr(0, dash));
-		result.gauge = std::stoi(rest.substr(dash + 1, times == std::string::npos ? std::string::npos : times - dash - 1));
-		if (times != std::string::npos)
-			result.count = std::stoi(rest.substr(times + 1));
-	}
-	catch (std::logic_error const &) // not a number, or out of range
-	{
+	if (false == whole_number(rest.substr(0, dash), result.height) ||
+	    false == whole_number(rest.substr(dash + 1, times == std::string::npos ? std::string::npos : times - dash - 1), result.gauge))
 		return false;
-	}
+	if (times != std::string::npos && false == whole_number(rest.substr(times + 1), result.count))
+		return false;
 	if ((result.height != 140 && result.height != 180) || (result.gauge != 1435 && result.gauge != 1520))
 		return false;
-	auto const row{result.kind == piece::inner_row || result.kind == piece::outer_row};
-	result.count = row ? std::clamp(result.count, result.kind == piece::inner_row ? 2 : 1, most) : 1;
+	if (result.kind == piece::inner_row)
+		result.count = std::clamp(result.count, 2, most);
+	else if (result.kind == piece::outer_row)
+		result.count = std::clamp(result.count, 1, most);
+	else
+		result.count = 1;
 	Spec = result;
 	return true;
 }
 
 std::string name(spec const &Spec)
 {
+	using enum piece;
 	std::string kind;
 	switch (Spec.kind)
 	{
-	case piece::pw:
+	case pw:
 		kind = "pw";
 		break;
-	case piece::pws:
+	case pws:
 		kind = "pws";
 		break;
-	case piece::pz:
+	case pz:
 		kind = "pz";
 		break;
-	case piece::inner_row:
+	case inner_row:
 		kind = "in";
 		break;
-	case piece::outer_row:
+	case outer_row:
 		kind = "out";
 		break;
 	}
-	auto result{"@cbp/" + kind + std::to_string(Spec.height) + "-" + std::to_string(Spec.gauge)};
-	if (Spec.kind == piece::inner_row || Spec.kind == piece::outer_row)
-		result += "x" + std::to_string(Spec.count);
-	if ((Spec.kind == piece::pz || Spec.kind == piece::outer_row) && std::lround(Spec.slope * 10000.0) != 0)
-		result += "s" + std::to_string(std::lround(Spec.slope * 10000.0));
+	auto result{std::format("@cbp/{}{}-{}", kind, Spec.height, Spec.gauge)};
+	if (Spec.kind == inner_row || Spec.kind == outer_row)
+		result += std::format("x{}", Spec.count);
+	if (auto const slope{std::lround(Spec.slope * 10000.0)}; (Spec.kind == pz || Spec.kind == outer_row) && slope != 0)
+		result += std::format("s{}", slope);
 	return result;
 }
 
@@ -301,26 +321,27 @@ double piece_length(spec const &Spec)
 
 std::vector<world_vertex> geometry(spec const &Spec)
 {
+	using enum piece;
 	std::vector<world_vertex> result;
 	switch (Spec.kind)
 	{
-	case piece::pw:
+	case pw:
 		panel(result, 0.0, inner_stations(Spec.gauge, false, false), false, Spec.height, Spec.gauge);
 		break;
-	case piece::pws:
+	case pws:
 		panel(result, 0.0, inner_stations(Spec.gauge, false, true), false, Spec.height, Spec.gauge);
 		break;
-	case piece::pz:
+	case pz:
 		panel(result, 0.0, {{0.0, 0.0}, {length, 0.0}}, true, Spec.height, Spec.gauge, Spec.slope);
 		break;
-	case piece::inner_row:
+	case inner_row:
 	{
 		auto const count{std::max(2, Spec.count)};
 		for (int k = 0; k < count; ++k)
 			panel(result, k * length, inner_stations(Spec.gauge, k == 0, k + 1 == count), false, Spec.height, Spec.gauge);
 		break;
 	}
-	case piece::outer_row:
+	case outer_row:
 		for (int k = 0; k < std::max(1, Spec.count); ++k)
 			panel(result, k * length, {{0.0, 0.0}, {length, 0.0}}, true, Spec.height, Spec.gauge, Spec.slope);
 		break;

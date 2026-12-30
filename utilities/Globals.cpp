@@ -801,8 +801,6 @@ constexpr auto gfxSettings{std::to_array<plain_setting>({
     {"gfx.depthprepass.scene", &readSetting<&global_settings::gfx_depthprepass_scene>},
     {"gfx.depthprepass.replay", &readSetting<&global_settings::gfx_depthprepass_replay>},
     {"gfx.grass", &readSetting<&global_settings::gfx_grass>},
-    {"gfx.grass.classic", &readSetting<&global_settings::gfx_grass_classic>},
-    {"gfx.grass.ground", &readSetting<&global_settings::grassGround>},
     {"gfx.grass.far", &readSetting<&global_settings::gfx_grass_far>},
     {"gfx.grass.light", &readSetting<&global_settings::gfx_grass_light>},
     {"gfx.grass.shade", &readSetting<&global_settings::gfx_grass_shade>},
@@ -848,6 +846,7 @@ constexpr auto gfxSettings{std::to_array<plain_setting>({
     {"gfx.water.fog", &readSetting<&global_settings::gfx_water_fog>},
     {"gfx.skyvisibility.sun", &readSetting<&global_settings::gfx_skyvisibility_sun>},
     {"gfx.wetsurfaces", &readSetting<&global_settings::gfx_wetsurfaces>},
+    {"gfx.puddles", &readSetting<&global_settings::fieldPuddles>},
     {"gfx.skyvisibility.fog", &readSetting<&global_settings::gfx_skyvisibility_fog>},
     {"gfx.skyvisibility.tunnels", &readSetting<&global_settings::gfx_skyvisibility_tunnels>},
     {"gfx.tunnelflags", &readSetting<&global_settings::gfx_tunnelflags>},
@@ -1035,6 +1034,9 @@ constexpr auto removedSettings{std::to_array<removed_setting>({
     // the size of the image is a part of the size of the window now
     {"gfx.framebuffer.width", ", use gfx.buffer.percent"},
     {"gfx.framebuffer.height", ", use gfx.buffer.percent"},
+    // grass grown by the game where the author of the scenery put none, or other than the author put
+    {"gfx.grass.classic", ", the grass is painted in the editor"},
+    {"gfx.grass.ground", ", the grass is painted in the editor"},
 })};
 
 // the readers of the tables: false for a key which isn't in theirs
@@ -3325,8 +3327,6 @@ global_settings::export_picture_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.depthprepass.scene", gfx_depthprepass_scene );
     export_as_text( Output, "gfx.depthprepass.replay", gfx_depthprepass_replay );
     export_as_text( Output, "gfx.grass", gfx_grass );
-    export_as_text( Output, "gfx.grass.classic", gfx_grass_classic );
-    export_as_text( Output, "gfx.grass.ground", grassGround );
     export_as_text( Output, "gfx.grass.far", gfx_grass_far );
     export_as_text( Output, "gfx.grass.light", gfx_grass_light );
     export_as_text( Output, "gfx.grass.shade", gfx_grass_shade );
@@ -3445,6 +3445,7 @@ global_settings::export_picture_as_text( std::ostream &Output ) const {
         export_as_text( Output, "gfx.snow", std::string{ snowlevels[ static_cast<std::size_t>( std::clamp( gfx_snow, 0, 2 ) ) ] } );
     }
     export_as_text( Output, "gfx.wetsurfaces", gfx_wetsurfaces );
+    export_as_text( Output, "gfx.puddles", fieldPuddles );
     {
         std::array<std::string_view, 3> const wakelevels { "no", "medium", "max" };
         export_as_text( Output, "gfx.snow.wake", std::string{ wakelevels[ static_cast<std::size_t>( std::clamp( gfx_snow_wake, 0, 2 ) ) ] } );

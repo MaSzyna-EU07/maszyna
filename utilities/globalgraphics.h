@@ -226,13 +226,6 @@ struct GlobalGraphics : GlobalSimulation {
     // (opengl 4.6) grass of the heightmap terrain, grown where it's painted: drawn, how far from the camera (metres), and how
     // many blades of the density painted (1: all)
     bool gfx_grass = true;
-    // (opengl 4.6, vulkan 1.4) the clumps of grass of the classic sceneries (crossed planes, grass.inc and the like) drawn as the
-    // blades of the grass within its reach, the planes beyond it (scene/grassclumps.h). false: the planes all the way, as before
-    bool gfx_grass_classic = false;
-    // (opengl 4.6, vulkan 1.4) blades of grass on the ground of the classic sceneries, the nearly level scenery triangles of a
-    // grass material within the reach of the blades, away from the tracks and roads (scene/grassground.h). false: the bare
-    // ground textures, as before
-    bool grassGround = false;
     // (opengl 4.6, vulkan 1.4) the heightmap terrain takes the colour of the grass painted on it where the blades fade out and
     // beyond them, so the patch of the blades around the camera doesn't show. false: the ground as it's painted, as before
     bool gfx_grass_far = false;
@@ -479,6 +472,9 @@ struct GlobalGraphics : GlobalSimulation {
     // gfx.wetsurfaces: the surfaces in the open darker and glossier where wet, glassy where iced, as the weather leaves the rails
     // (environment/railsurface.h); in the opengl 4.6 and the vulkan renderers. off by default, as gfx_snow
     bool gfx_wetsurfaces { false };
+    // gfx.puddles: a downpour leaves puddles on the ploughed and the harrowed fields (environment/fieldpuddles.h, puddles.glsl), in the
+    // opengl 4.6 and the vulkan renderers. off: the fields as before
+    bool fieldPuddles { true };
     // gfx.snow.wake: the cloud of snow the vehicles throw up going through the loose snow on the tracks (vehicle/snowwake.h); only
     // with gfx.snow and physics.snow on. 0 (no): none; 1 (medium): the haze of the snow in the fog of the main view on a coarser
     // map and a few particles under the vehicles next to the camera; 2 (max): the haze on a finer map, more particles, further

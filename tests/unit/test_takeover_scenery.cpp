@@ -16,6 +16,7 @@
 #include <filesystem>
 #include <format>
 #include <map>
+#include <string_view>
 
 namespace {
 
@@ -37,7 +38,7 @@ std::vector<std::size_t> plain_tracks(project::legacy_scenery const &Scenery) {
 	return result;
 }
 
-layout::taken_line const *line_with(layout::takeover_plan const &Plan, project::legacy_scenery const &Scenery, std::string const &Name) {
+layout::taken_line const *line_with(layout::takeover_plan const &Plan, project::legacy_scenery const &Scenery, std::string_view const Name) {
 	for (auto const &line : Plan.lines) {
 		for (auto const &link : line.chain.links) {
 			if (Scenery.tracks[link.track].name == Name) {

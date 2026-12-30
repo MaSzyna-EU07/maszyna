@@ -16,14 +16,17 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/parser.h"
 #include "utilities/utilities.h"
 #include "utilities/Logs.h"
+#include "environment/fieldpuddles.h"
 #include "scene/sn_utils.h"
 #include "utilities/globalgraphics.h"
+#include "world/worldsourcelimits.h"
 #include "world/trees/treepool.h"
 
 #include <algorithm>
 #include <array>
 #include <format>
 #include <string_view>
+#include <utility>
 
 opengl_material::path_data opengl_material::paths;
 
@@ -342,6 +345,14 @@ void opengl_material::finalize(bool Loadnow)
     {
         default_param( paramname, entry );
     }
+    bareField = ( textures[ 0 ] != null_handle ) && BareField( GfxRenderer->Texture( textures[ 0 ] ).get_name() );
+    // the shaders which lay the puddles on a material by its param (FIELD_SOIL) read it where a tint would have its colour. the others
+    // have a value of their own there, or don't look at it
+    if( auto const weathering { shader->param_conf.find( "weathering" ) };
+        bareField && ( weathering != shader->param_conf.end() ) && ( weathering->second.offset == 3 )
+     && std::isnan( params[ weathering->second.location ].x ) ) {
+        params[ weathering->second.location ].x = FIELD_MARK;
+    }
 
     for (auto const &[texturename, entry] : shader->texture_conf)
     {
@@ -452,16 +463,30 @@ void opengl_material::deserialize_texture_mapping( cParser &Input, std::string c
     }
 }
 
-// reads what's in a block, its opening bracket included. all work is done in the header of the loop
+void
+opengl_material::deserialize_pairs( cParser &Input, int const Priority, bool const Loadnow ) {
+
+    if( parse_info->open_blocks >= world_source_limits::most_open_blocks ) {
+        if( false == std::exchange( parse_info->blocks_told, true ) ) {
+            log_error( std::format( "more than {} blocks inside one another", world_source_limits::most_open_blocks ) );
+        }
+        return;
+    }
+    ++parse_info->open_blocks;
+    auto more { true };
+    while( more ) {
+        more = deserialize_mapping( Input, Priority, Loadnow );
+    }
+    --parse_info->open_blocks;
+}
+
+// reads what's in a block, its opening bracket included
 void
 opengl_material::deserialize_block( cParser &Input, int const Priority, bool const Loadnow ) {
 
     // skip the opening bracket
     static_cast<void>( Input.getToken<std::string>( true, "\n\r\t ;" ) );
-    auto more { true };
-    while( more ) {
-        more = deserialize_mapping( Input, Priority, Loadnow );
-    }
+    deserialize_pairs( Input, Priority, Loadnow );
 }
 
 // unrecognized or ignored token, which can come with attribute block and potential further nesting
@@ -470,10 +495,7 @@ opengl_material::discard_value( cParser &Input, bool const Loadnow ) {
 
     if( auto const value { Input.getToken<std::string>( true, "\n\r\t ;" ) }; value != "{" ) { return; }
     // go through the block and discard the content
-    auto more { true };
-    while( more ) {
-        more = deserialize_mapping( Input, -1, Loadnow );
-    }
+    deserialize_pairs( Input, -1, Loadnow );
 }
 
 void

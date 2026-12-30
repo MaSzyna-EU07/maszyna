@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstdint>
 #include <limits>
 #include <map>
+#include <span>
 #include <string>
 
 namespace road_crossing
@@ -60,11 +61,6 @@ glm::dvec2 direction_at(std::array<glm::dvec3, 4> const &P, double const T)
 	return glm::length(direction) > 1e-9 ? glm::normalize(direction) : glm::dvec2{0.0, 1.0};
 }
 
-} // namespace
-
-namespace
-{
-
 double plan_cross(glm::dvec2 const &A, glm::dvec2 const &B)
 {
 	return A.x * B.y - A.y * B.x;
@@ -78,6 +74,106 @@ double plan_area(std::vector<glm::dvec2> const &Outline)
 	return 0.5 * result;
 }
 
+// the part of the plan around the points added to it
+struct box
+{
+	glm::dvec2 low{std::numeric_limits<double>::max()};
+	glm::dvec2 high{-std::numeric_limits<double>::max()};
+
+	void add(glm::dvec2 const &Point)
+	{
+		low = glm::min(low, Point);
+		high = glm::max(high, Point);
+	}
+	bool apart(box const &Other) const
+	{
+		return low.x > Other.high.x || high.x < Other.low.x || low.y > Other.high.y || high.y < Other.low.y;
+	}
+};
+
+// a flat part of a surface, convex
+using polygon = std::vector<world_vertex>;
+
+world_vertex mixed(world_vertex const &A, world_vertex const &B, double const Share)
+{
+	world_vertex result;
+	result.position = glm::mix(A.position, B.position, Share);
+	result.normal = glm::mix(A.normal, B.normal, static_cast<float>(Share));
+	result.texture = glm::mix(A.texture, B.texture, static_cast<float>(Share));
+	return result;
+}
+
+// the two parts of a polygon cut along a line of the plan
+struct halves
+{
+	polygon left;
+	polygon right;
+};
+
+// the polygon cut along the line from A to B, a corner on it going to the left
+halves split_by_line(std::span<world_vertex const> const Polygon, glm::dvec2 const &A, glm::dvec2 const &B)
+{
+	// above 0 on the left of the line, which is inside a counterclockwise outline
+	auto const side = [&](world_vertex const &P) { return (B.x - A.x) * (P.position.z - A.y) - (B.y - A.y) * (P.position.x - A.x); };
+	halves result;
+	for (std::size_t k = 0; k < Polygon.size(); ++k)
+	{
+		auto const &current{Polygon[k]};
+		auto const &next{Polygon[(k + 1) % Polygon.size()]};
+		auto const here{side(current)};
+		auto const there{side(next)};
+		(here >= 0.0 ? result.left : result.right).push_back(current);
+		if ((here >= 0.0) != (there >= 0.0))
+		{
+			auto const crossing{mixed(current, next, here / (here - there))};
+			result.left.push_back(crossing);
+			result.right.push_back(crossing);
+		}
+	}
+	return result;
+}
+
+// the triangle of the list beginning at First
+std::span<world_vertex const> triangle_at(std::vector<world_vertex> const &Vertices, std::size_t const First)
+{
+	return std::span{Vertices}.subspan(First, 3);
+}
+
+// a polygon as triangles
+void add_fan(std::vector<world_vertex> &Into, polygon const &Polygon)
+{
+	for (std::size_t k = 1; k + 1 < Polygon.size(); ++k)
+		Into.insert(Into.end(), {Polygon[0], Polygon[k], Polygon[k + 1]});
+}
+
+// lying flat enough to be a part of a surface
+bool lies_flat(world_vertex const &A, world_vertex const &B, world_vertex const &C)
+{
+	auto const normal{glm::cross(B.position - A.position, C.position - A.position)};
+	return std::abs(normal.y) >= 0.5 * glm::length(normal);
+}
+
+// where the value goes through 0 between Low and High, halved Steps times or until it's within Within. Below: at Low it's 0 or less
+template <typename Function_>
+double passing(Function_ const &Value, double Low, double High, bool const Below, int const Steps, double const Within)
+{
+	for (int i = 0; i < Steps; ++i)
+	{
+		if (High - Low <= Within)
+			break;
+		if (auto const middle{0.5 * (Low + High)}; (Value(middle) <= 0.0) == Below)
+			Low = middle;
+		else
+			High = middle;
+	}
+	return 0.5 * (Low + High);
+}
+
+bool has_track(std::vector<rail_track> const &Tracks, rail_track const &Track)
+{
+	return std::ranges::any_of(Tracks, [&](rail_track const &Other) { return Other.source == Track.source && Other.path == Track.path; });
+}
+
 // the outline of the surface of a road piece in the plan: its left edge forward, its right edge back, every quarter of a metre or so
 std::vector<glm::dvec2> footprint(segment_data const &Axis, double const Halfwidth)
 {
@@ -86,7 +182,8 @@ std::vector<glm::dvec2> footprint(segment_data const &Axis, double const Halfwid
 	for (int i = 0; i < 16; ++i)
 		length += glm::length(plan(bezier_point(points, (i + 1) / 16.0) - bezier_point(points, i / 16.0)));
 	auto const count{std::clamp(static_cast<int>(std::ceil(length / 0.25)), 2, 400)};
-	std::vector<glm::dvec2> left, right;
+	std::vector<glm::dvec2> left;
+	std::vector<glm::dvec2> right;
 	for (int i = 0; i <= count; ++i)
 	{
 		auto const t{static_cast<double>(i) / count};
@@ -102,32 +199,33 @@ std::vector<glm::dvec2> footprint(segment_data const &Axis, double const Halfwid
 	return result;
 }
 
+// the part of the outline Subject on the inner side of the edge from A to B of a window. Turn: 1 for one counterclockwise, else -1
+std::vector<glm::dvec2> clip_edge(std::vector<glm::dvec2> const &Subject, glm::dvec2 const &A, glm::dvec2 const &B, double const Turn)
+{
+	std::vector<glm::dvec2> result;
+	auto const side = [&](glm::dvec2 const &P) { return Turn * plan_cross(B - A, P - A); };
+	for (std::size_t j = 0; j < Subject.size(); ++j)
+	{
+		auto const &current{Subject[j]};
+		auto const &previous{Subject[(j + Subject.size() - 1) % Subject.size()]};
+		auto const here{side(current)};
+		if (auto const there{side(previous)}; (here >= 0.0) != (there >= 0.0))
+			result.push_back(previous + (current - previous) * (there / (there - here)));
+		if (here >= 0.0)
+			result.push_back(current);
+	}
+	return result;
+}
+
 // the part of the outline Subject within the convex outline Window (Sutherland-Hodgman)
 std::vector<glm::dvec2> clip(std::vector<glm::dvec2> Subject, std::vector<glm::dvec2> const &Window)
 {
 	auto const turn{plan_area(Window) >= 0.0 ? 1.0 : -1.0};
-	for (std::size_t i = 0; i < Window.size() && false == Subject.empty(); ++i)
+	for (std::size_t i = 0; i < Window.size(); ++i)
 	{
-		auto const &a{Window[i]};
-		auto const &b{Window[(i + 1) % Window.size()]};
-		auto const side = [&](glm::dvec2 const &P) { return turn * plan_cross(b - a, P - a); };
-		auto const input{std::move(Subject)};
-		Subject.clear();
-		for (std::size_t j = 0; j < input.size(); ++j)
-		{
-			auto const &current{input[j]};
-			auto const &previous{input[(j + input.size() - 1) % input.size()]};
-			auto const here{side(current)}, there{side(previous)};
-			auto const meet = [&]() { return previous + (current - previous) * (there / (there - here)); };
-			if (here >= 0.0)
-			{
-				if (there < 0.0)
-					Subject.push_back(meet());
-				Subject.push_back(current);
-			}
-			else if (there >= 0.0)
-				Subject.push_back(meet());
-		}
+		if (Subject.empty())
+			break;
+		Subject = clip_edge(Subject, Window[i], Window[(i + 1) % Window.size()], turn);
 	}
 	return Subject;
 }
@@ -145,8 +243,7 @@ bool top_at(panel const &Panel, glm::dvec2 const &Point, double &Height)
 		auto const v{((t[2].z - t[0].z) * (Point.x - t[2].x) + (t[0].x - t[2].x) * (Point.y - t[2].z)) / d};
 		if (u < -1e-9 || v < -1e-9 || 1.0 - u - v < -1e-9)
 			continue;
-		auto const y{u * t[0].y + v * t[1].y + (1.0 - u - v) * t[2].y};
-		if (false == found || y > Height)
+		if (auto const y{u * t[0].y + v * t[1].y + (1.0 - u - v) * t[2].y}; false == found || y > Height)
 			Height = y;
 		found = true;
 	}
@@ -219,11 +316,12 @@ rail_track track_at(TSegment const &Path, double const Distance)
 	glm::dvec3 across;
 	Path.plan_frame(s, result.point, across);
 	auto const reach{std::min(0.5, 0.5 * length)};
-	glm::dvec3 before, after, unused;
+	glm::dvec3 before;
+	glm::dvec3 after;
+	glm::dvec3 unused;
 	Path.plan_frame(std::max(0.0, s - reach), before, unused);
 	Path.plan_frame(std::min(length, s + reach), after, unused);
-	auto const run{plan(after) - plan(before)};
-	if (glm::length(run) > 1e-9)
+	if (auto const run{plan(after) - plan(before)}; glm::length(run) > 1e-9)
 	{
 		result.along = glm::normalize(run);
 		result.grade = (after.y - before.y) / glm::length(run);
@@ -233,16 +331,22 @@ rail_track track_at(TSegment const &Path, double const Distance)
 	{
 		glm::dvec3 unused2;
 		auto const span{std::min(1.0, 0.25 * length)};
-		auto const a{std::max(0.0, s - span)}, b{std::min(length, s + span)};
-		glm::dvec3 p0, p1, p2, p3;
+		auto const a{std::max(0.0, s - span)};
+		auto const b{std::min(length, s + span)};
+		glm::dvec3 p0;
+		glm::dvec3 p1;
+		glm::dvec3 p2;
+		glm::dvec3 p3;
 		Path.plan_frame(a, p0, unused2);
 		Path.plan_frame(std::min(length, a + 0.05), p1, unused2);
 		Path.plan_frame(std::max(0.0, b - 0.05), p2, unused2);
 		Path.plan_frame(b, p3, unused2);
-		auto const d0{plan(p1) - plan(p0)}, d1{plan(p3) - plan(p2)};
+		auto const d0{plan(p1) - plan(p0)};
+		auto const d1{plan(p3) - plan(p2)};
 		if (glm::length(d0) > 1e-9 && glm::length(d1) > 1e-9 && b - a > 0.2)
 		{
-			auto const t0{glm::normalize(d0)}, t1{glm::normalize(d1)};
+			auto const t0{glm::normalize(d0)};
+			auto const t1{glm::normalize(d1)};
 			glm::dvec2 const right0{-t0.y, t0.x};
 			result.curvature = glm::dot(t1 - t0, right0) / (b - a - 0.05);
 		}
@@ -295,9 +399,8 @@ bool surface_at(segment_data const &Axis, double const Halfwidth, glm::dvec2 con
 	{
 		auto const along{plan(bezier_derivative(points, t))};
 		auto const span{glm::dot(along, along)};
-		if (span < 1e-12)
-			break;
-		auto const next{std::clamp(t + glm::dot(Point - plan(bezier_point(points, t)), along) / span, 0.0, 1.0)};
+		// the axis standing still there: no better place to go to
+		auto const next{span < 1e-12 ? t : std::clamp(t + glm::dot(Point - plan(bezier_point(points, t)), along) / span, 0.0, 1.0)};
 		if (std::abs(next - t) < 1e-12)
 			break;
 		t = next;
@@ -345,7 +448,8 @@ bool facing(rail_track const &A, rail_track const &B, glm::dvec2 const &Road, do
 {
 	if (A.turnout || B.turnout || std::abs(glm::dot(A.along, B.along)) < std::cos(glm::radians(10.0)) || glm::length(Road) < 1e-9)
 		return false;
-	double along{0.0}, across{0.0};
+	double along{0.0};
+	double across{0.0};
 	track_frame(A, glm::dvec2{B.point.x, B.point.z}, along, across);
 	auto const gap{std::abs(across) - band(A) - band(B)};
 	if (Gap != nullptr)
@@ -359,28 +463,50 @@ bool facing(rail_track const &A, rail_track const &B, glm::dvec2 const &Road, do
 	return gap / sine < facing_gap + 2.0 * Halfwidth * cosine / sine;
 }
 
+namespace
+{
+
+// the place of a point of a crossing by one of its tracks
+struct place
+{
+	double along{0.0};
+	double across{0.0};
+	double beyond{0.0}; // how far past the field side of its heads
+	double ahead{0.0}; // how far along the road from the point to its axis
+};
+
+place place_by(rail_track const &Track, glm::dvec2 const &Point, glm::dvec2 const &Road)
+{
+	place result;
+	track_frame(Track, Point, result.along, result.across);
+	result.beyond = std::abs(result.across) - band(Track);
+	glm::dvec2 right;
+	Track.axis_at(result.along, right);
+	auto const across{glm::dot(Road, right)};
+	result.ahead = std::abs(across) > 1e-6 ? -result.across / across : std::numeric_limits<double>::max();
+	return result;
+}
+
+// the point of the field side of the heads of a track nearest to the place
+glm::dvec2 field_side(rail_track const &Track, place const &Place)
+{
+	glm::dvec2 right;
+	auto const centre{Track.axis_at(Place.along, right)};
+	return centre + right * ((Place.across >= 0.0 ? 1.0 : -1.0) * band(Track));
+}
+
+} // namespace
+
 bool crossing_surface::at(glm::dvec2 const &Point, double &Height) const
 {
 	if (tracks.empty())
 		return false;
-	struct place
-	{
-		double along{0.0}, across{0.0};
-		double beyond{0.0}; // how far past the field side of its heads
-		double ahead{0.0}; // how far along the road from the point to its axis
-	};
 	std::vector<place> places(tracks.size());
 	auto inside{tracks.size()};
 	for (std::size_t i = 0; i < tracks.size(); ++i)
 	{
-		auto &entry{places[i]};
-		track_frame(tracks[i], Point, entry.along, entry.across);
-		entry.beyond = std::abs(entry.across) - band(tracks[i]);
-		glm::dvec2 right;
-		tracks[i].axis_at(entry.along, right);
-		auto const across{glm::dot(road, right)};
-		entry.ahead = std::abs(across) > 1e-6 ? -entry.across / across : std::numeric_limits<double>::max();
-		if (entry.beyond <= 0.0 && (inside == tracks.size() || entry.beyond < places[inside].beyond))
+		places[i] = place_by(tracks[i], Point, road);
+		if (places[i].beyond <= 0.0 && (inside == tracks.size() || places[i].beyond < places[inside].beyond))
 			inside = i;
 	}
 	// the plane of the heads at the point where the road crosses the track, as the editor lays the decks of the road into it
@@ -392,7 +518,8 @@ bool crossing_surface::at(glm::dvec2 const &Point, double &Height) const
 		return true;
 	}
 	// between two: the nearest each way along the road
-	auto behind{tracks.size()}, front{tracks.size()};
+	auto behind{tracks.size()};
+	auto front{tracks.size()};
 	for (std::size_t i = 0; i < tracks.size(); ++i)
 	{
 		if (places[i].ahead < 0.0 && (behind == tracks.size() || places[i].ahead > places[behind].ahead))
@@ -410,14 +537,10 @@ bool crossing_surface::at(glm::dvec2 const &Point, double &Height) const
 		// plane: the pieces of the road meeting on it meet at the same points along their ends (conform())
 		auto const &a{tracks[behind]};
 		auto const &b{tracks[front]};
-		auto const foot = [&](std::size_t const Index) {
-			glm::dvec2 right;
-			auto const centre{tracks[Index].axis_at(places[Index].along, right)};
-			return centre + right * ((places[Index].across >= 0.0 ? 1.0 : -1.0) * band(tracks[Index]));
-		};
-		auto const u{std::max(0.0, places[behind].beyond)}, v{std::max(0.0, places[front].beyond)};
-		auto const ha{plane_of(a).at(foot(behind))};
-		auto const hb{plane_of(b).at(foot(front))};
+		auto const u{std::max(0.0, places[behind].beyond)};
+		auto const v{std::max(0.0, places[front].beyond)};
+		auto const ha{plane_of(a).at(field_side(a, places[behind]))};
+		auto const hb{plane_of(b).at(field_side(b, places[front]))};
 		Height = ha + (hb - ha) * u / std::max(1e-9, u + v);
 		return true;
 	}
@@ -435,7 +558,8 @@ double crossing_surface::slope(glm::dvec2 const &Point, glm::dvec2 const &Direct
 	if (glm::length(Direction) < 1e-9)
 		return 0.0;
 	auto const step{0.02};
-	double here{0.0}, there{0.0};
+	double here{0.0};
+	double there{0.0};
 	if (false == at(Point, here) || false == at(Point + glm::normalize(Direction) * step, there))
 		return 0.0;
 	return (there - here) / step;
@@ -452,9 +576,8 @@ crossing_surface surface_of(std::vector<rail_track> const &Tracks, glm::dvec2 co
 	{
 		if (track.turnout || std::abs(glm::dot(result.road, track.right())) < std::sin(glm::radians(15.0)))
 			continue;
-		if (std::any_of(result.tracks.begin(), result.tracks.end(), [&](rail_track const &Other) { return Other.source == track.source && Other.path == track.path; }))
-			continue;
-		result.tracks.push_back(track);
+		if (false == has_track(result.tracks, track))
+			result.tracks.push_back(track);
 	}
 	return result;
 }
@@ -480,8 +603,7 @@ bool height_on(segment_data const &Axis, double const Halfwidth, crossing_surfac
 {
 	if (false == surface_at(Axis, Halfwidth, Point, Height))
 		return false;
-	double crossing{0.0};
-	if (Surface != nullptr && Surface->at(Point, crossing))
+	if (double crossing{0.0}; Surface != nullptr && Surface->at(Point, crossing))
 		Height = crossing;
 	return true;
 }
@@ -491,7 +613,8 @@ void warp(std::vector<world_vertex> &Vertices, segment_data const &Axis, double 
 	for (auto &vertex : Vertices)
 	{
 		auto const point{plan(vertex.position)};
-		double ruled{0.0}, height{0.0};
+		double ruled{0.0};
+		double height{0.0};
 		// the edges of the piece too, a hair past its reach by the rounding
 		if (false == surface_at(Axis, Halfwidth + 1e-4, point, ruled) || false == Surface.at(point, height))
 			continue;
@@ -504,175 +627,173 @@ void warp(std::vector<world_vertex> &Vertices, segment_data const &Axis, double 
 	}
 }
 
+namespace
+{
+
+// an end of a road piece: a line across the road through the end of its axis, square to it there
+struct end_line
+{
+	glm::dvec2 point;
+	glm::dvec2 tangent;
+	glm::dvec2 left;
+	std::vector<double> stations; // where its edges are split, along the left from the point
+};
+
+end_line line_at(glm::dvec3 const &Point, glm::dvec2 const &Tangent)
+{
+	end_line result;
+	result.point = plan(Point);
+	result.tangent = Tangent;
+	result.left = {Tangent.y, -Tangent.x};
+	return result;
+}
+
+// how far past the field side of the heads of a track on a side (1 its right) a place on the line lies, along the left of it
+double beyond_heads(end_line const &Line, rail_track const &Track, int const Side, double const At)
+{
+	double along{0.0};
+	double across{0.0};
+	track_frame(Track, Line.point + Line.left * At, along, across);
+	return across - Side * band(Track);
+}
+
+// where an end, taken on past the road, passes the field side of the heads of a track on a side within Range of the axis, the nearest
+// to it; the surface bends there. false for nowhere
+bool passes_within(end_line const &Line, rail_track const &Track, int const Side, double const Range, double &Station)
+{
+	auto const beyond = [&Line, &Track, Side](double const At) { return beyond_heads(Line, Track, Side, At); };
+	auto found{false};
+	auto previous{beyond(-Range)};
+	for (auto const at : stepped(-Range + 0.25, Range + 1e-9, 0.25))
+	{
+		auto const current{beyond(at)};
+		if ((previous <= 0.0) != (current <= 0.0))
+		{
+			if (auto const station{passing(beyond, at - 0.25, at, previous <= 0.0, 60, 1e-12)}; false == found || std::abs(station) < std::abs(Station))
+				Station = station;
+			found = true;
+		}
+		previous = current;
+	}
+	return found;
+}
+
+// across the road first (Reach), then as far as a track crossing the piece at a skew may pass its other end
+bool passes(end_line const &Line, rail_track const &Track, int const Side, double const Reach, double &Station)
+{
+	return passes_within(Line, Track, Side, Reach, Station) || passes_within(Line, Track, Side, Reach + 30.0, Station);
+}
+
+// the triangles cut along the whole of the line from A to B
+std::vector<world_vertex> split_along(std::vector<world_vertex> const &Vertices, glm::dvec2 const &A, glm::dvec2 const &B)
+{
+	std::vector<world_vertex> result;
+	result.reserve(Vertices.size() + Vertices.size() / 4);
+	for (std::size_t i = 0; i + 2 < Vertices.size(); i += 3)
+	{
+		auto const parts{split_by_line(triangle_at(Vertices, i), A, B)};
+		add_fan(result, parts.left);
+		add_fan(result, parts.right);
+	}
+	return result;
+}
+
+// the triangles cut where the surface bends at the field side of the heads of a track on a side, from where it passes the one end of the
+// piece to where it passes the other, and the places it passes them at put among the stations of the ends within Reach of the axis
+void split_at_heads(std::vector<world_vertex> &Vertices, std::array<end_line, 2> &Ends, rail_track const &Track, int const Side, double const Reach)
+{
+	double first{0.0};
+	double last{0.0};
+	if (false == passes(Ends[0], Track, Side, Reach, first) || false == passes(Ends[1], Track, Side, Reach, last))
+		return;
+	if (std::abs(first) <= Reach)
+		Ends[0].stations.push_back(first);
+	if (std::abs(last) <= Reach)
+		Ends[1].stations.push_back(last);
+	auto const a{Ends[0].point + Ends[0].left * first};
+	auto const b{Ends[1].point + Ends[1].left * last};
+	if (glm::length(b - a) >= 1e-6)
+		Vertices = split_along(Vertices, a, b);
+}
+
+// the shares of the edge from A to B the stations of an end of the piece lie at, in order; none for an edge which isn't along the end
+std::vector<double> shares_of(end_line const &Line, world_vertex const &A, world_vertex const &B)
+{
+	std::vector<double> result;
+	auto const offa{plan(A.position) - Line.point};
+	auto const offb{plan(B.position) - Line.point};
+	if (std::abs(glm::dot(offa, Line.tangent)) > 1e-5 || std::abs(glm::dot(offb, Line.tangent)) > 1e-5)
+		return result;
+	auto const sa{glm::dot(offa, Line.left)};
+	auto const sb{glm::dot(offb, Line.left)};
+	if (std::abs(sb - sa) < 1e-6)
+		return result;
+	for (auto const station : Line.stations)
+	{
+		// not a sliver beside a corner
+		if (auto const share{(station - sa) / (sb - sa)}; share * std::abs(sb - sa) > 1e-5 && (1.0 - share) * std::abs(sb - sa) > 1e-5)
+			result.push_back(share);
+	}
+	std::ranges::sort(result);
+	return result;
+}
+
+// a triangle with an edge along an end of the piece put into the list split at the stations of the end; false for one without
+bool add_split(std::vector<world_vertex> &Into, std::span<world_vertex const> const Triangle, end_line const &Line)
+{
+	for (std::size_t e = 0; e < 3; ++e)
+	{
+		auto const &a{Triangle[e]};
+		auto const &b{Triangle[(e + 1) % 3]};
+		auto const &c{Triangle[(e + 2) % 3]};
+		auto const shares{shares_of(Line, a, b)};
+		if (shares.empty())
+			continue;
+		// a fan from the corner across the edge, wound as the triangle is
+		auto previous{a};
+		for (auto const share : shares)
+		{
+			auto const next{mixed(a, b, share)};
+			Into.insert(Into.end(), {previous, next, c});
+			previous = next;
+		}
+		Into.insert(Into.end(), {previous, b, c});
+		return true;
+	}
+	return false;
+}
+
+} // namespace
+
 void conform(std::vector<world_vertex> &Vertices, segment_data const &Axis, double const Halfwidth, crossing_surface const &Surface)
 {
 	if (Surface.empty() || Vertices.size() < 3)
 		return;
 	auto const points{bezier(Axis)};
-	// the ends of the piece: each a line across the road through an end of its axis, square to it there
-	struct end_line
-	{
-		glm::dvec2 point, tangent, left;
-		std::vector<double> stations; // where its edges are split, along the left from the point
-	};
-	std::vector<end_line> ends;
-	for (auto const end : {0, 1})
-	{
-		auto const tangent{direction_at(points, end == 0 ? 0.0 : 1.0)};
-		if (glm::length(tangent) < 1e-9)
-			return;
-		end_line line;
-		line.point = plan(points[end == 0 ? 0 : 3]);
-		line.tangent = tangent;
-		line.left = {tangent.y, -tangent.x};
-		ends.push_back(line);
-	}
+	std::array ends{line_at(points[0], direction_at(points, 0.0)), line_at(points[3], direction_at(points, 1.0))};
 	auto const reach{Halfwidth + 0.5};
-	// where an end, taken on past the road, passes the field side of the heads of a track on a side (1 its right): the surface bends there
-	auto const passes = [&](end_line const &Line, rail_track const &Track, int const Side, double &Station) {
-		auto const beyond = [&](double const At) {
-			double along{0.0}, across{0.0};
-			track_frame(Track, Line.point + Line.left * At, along, across);
-			return across - Side * band(Track);
-		};
-		auto found{false};
-		// across the road first, then as far as a track crossing the piece at a skew may pass its other end
-		for (auto const range : {reach, reach + 30.0})
-		{
-			auto previous{beyond(-range)};
-			for (auto const at : stepped(-range + 0.25, range + 1e-9, 0.25))
-			{
-				auto const current{beyond(at)};
-				if ((previous <= 0.0) != (current <= 0.0))
-				{
-					auto low{at - 0.25}, high{at};
-					auto const below{previous <= 0.0};
-					for (int i = 0; i < 60 && high - low > 1e-12; ++i)
-					{
-						auto const middle{0.5 * (low + high)};
-						if ((beyond(middle) <= 0.0) == below)
-							low = middle;
-						else
-							high = middle;
-					}
-					auto const station{0.5 * (low + high)};
-					if (false == found || std::abs(station) < std::abs(Station))
-						Station = station;
-					found = true;
-				}
-				previous = current;
-			}
-			if (found)
-				break;
-		}
-		return found;
-	};
-	auto const mix = [](world_vertex const &A, world_vertex const &B, double const Share) {
-		world_vertex result;
-		result.position = glm::mix(A.position, B.position, Share);
-		result.normal = glm::mix(A.normal, B.normal, static_cast<float>(Share));
-		result.texture = glm::mix(A.texture, B.texture, static_cast<float>(Share));
-		return result;
-	};
 	// the lines the surface bends along, the field sides of the heads, each from where it passes the one end of the piece to where it
 	// passes the other (the arc of a track is a hair from that chord over the length of a piece): the triangles cut along the whole of each,
 	// so an edge it crosses is split at the same point in the triangles either side of it
 	for (auto const &track : Surface.tracks)
 		for (auto const side : {-1, 1})
-		{
-			double first{0.0}, last{0.0};
-			if (false == passes(ends[0], track, side, first) || false == passes(ends[1], track, side, last))
-				continue;
-			if (std::abs(first) <= reach)
-				ends[0].stations.push_back(first);
-			if (std::abs(last) <= reach)
-				ends[1].stations.push_back(last);
-			auto const a{ends[0].point + ends[0].left * first}, b{ends[1].point + ends[1].left * last};
-			if (glm::length(b - a) < 1e-6)
-				continue;
-			auto const side_of = [&](world_vertex const &P) { return (b.x - a.x) * (P.position.z - a.y) - (b.y - a.y) * (P.position.x - a.x); };
-			std::vector<world_vertex> parts;
-			parts.reserve(Vertices.size() + Vertices.size() / 4);
-			for (std::size_t i = 0; i + 2 < Vertices.size(); i += 3)
-			{
-				std::vector<world_vertex> left, right;
-				for (int k = 0; k < 3; ++k)
-				{
-					auto const &current{Vertices[i + k]};
-					auto const &next{Vertices[i + (k + 1) % 3]};
-					auto const here{side_of(current)}, there{side_of(next)};
-					(here >= 0.0 ? left : right).push_back(current);
-					if ((here >= 0.0) != (there >= 0.0))
-					{
-						auto const crossing{mix(current, next, here / (here - there))};
-						left.push_back(crossing);
-						right.push_back(crossing);
-					}
-				}
-				for (auto const *polygon : {&left, &right})
-					for (std::size_t k = 1; k + 1 < polygon->size(); ++k)
-						parts.insert(parts.end(), {(*polygon)[0], (*polygon)[k], (*polygon)[k + 1]});
-			}
-			Vertices = std::move(parts);
-		}
+			split_at_heads(Vertices, ends, track, side, reach);
 	// the joints: every joint_spacing from the axis, the same points for the piece on the other side, whichever way it goes
 	for (auto &line : ends)
 	{
 		auto const count{static_cast<int>(std::ceil(reach / joint_spacing))};
 		for (int k = -count; k <= count; ++k)
 			line.stations.push_back(k * joint_spacing);
-		std::sort(line.stations.begin(), line.stations.end());
+		std::ranges::sort(line.stations);
 	}
 	std::vector<world_vertex> result;
 	result.reserve(Vertices.size());
 	for (std::size_t i = 0; i + 2 < Vertices.size(); i += 3)
 	{
-		std::array<world_vertex const *, 3> const corners{&Vertices[i], &Vertices[i + 1], &Vertices[i + 2]};
-		auto const normal{glm::cross(corners[1]->position - corners[0]->position, corners[2]->position - corners[0]->position)};
-		auto split{false};
+		auto const triangle{triangle_at(Vertices, i)};
 		// the surface only: lying flat enough, as cut_gaps() takes it
-		if (std::abs(normal.y) >= 0.5 * glm::length(normal))
-			for (auto const &line : ends)
-			{
-				for (int e = 0; e < 3 && false == split; ++e)
-				{
-					auto const &a{*corners[e]};
-					auto const &b{*corners[(e + 1) % 3]};
-					auto const &c{*corners[(e + 2) % 3]};
-					auto const offa{plan(a.position) - line.point}, offb{plan(b.position) - line.point};
-					// an edge along the end of the piece
-					if (std::abs(glm::dot(offa, line.tangent)) > 1e-5 || std::abs(glm::dot(offb, line.tangent)) > 1e-5)
-						continue;
-					auto const sa{glm::dot(offa, line.left)}, sb{glm::dot(offb, line.left)};
-					if (std::abs(sb - sa) < 1e-6)
-						continue;
-					std::vector<double> shares;
-					for (auto const station : line.stations)
-					{
-						auto const share{(station - sa) / (sb - sa)};
-						// not a sliver beside a corner
-						if (share * std::abs(sb - sa) > 1e-5 && (1.0 - share) * std::abs(sb - sa) > 1e-5)
-							shares.push_back(share);
-					}
-					if (shares.empty())
-						continue;
-					std::sort(shares.begin(), shares.end());
-					// a fan from the corner across the edge, wound as the triangle is
-					auto previous{a};
-					for (auto const share : shares)
-					{
-						auto const next{mix(a, b, share)};
-						result.insert(result.end(), {previous, next, c});
-						previous = next;
-					}
-					result.insert(result.end(), {previous, b, c});
-					split = true;
-				}
-				if (split)
-					break;
-			}
-		if (false == split)
-			result.insert(result.end(), {*corners[0], *corners[1], *corners[2]});
+		if (false == lies_flat(triangle[0], triangle[1], triangle[2]) || (false == add_split(result, triangle, ends[0]) && false == add_split(result, triangle, ends[1])))
+			result.insert(result.end(), triangle.begin(), triangle.end());
 	}
 	Vertices = std::move(result);
 }
@@ -683,10 +804,12 @@ void fit(segment_data &Path, crossing_surface const &Crossing)
 {
 	auto &start{Path.points[segment_data::point::start]};
 	auto &end{Path.points[segment_data::point::end]};
-	glm::dvec2 const a{start.x, start.z}, b{end.x, end.z};
+	glm::dvec2 const a{start.x, start.z};
+	glm::dvec2 const b{end.x, end.z};
 	if (glm::length(b - a) < 1e-3)
 		return;
-	double first{0.0}, last{0.0};
+	double first{0.0};
+	double last{0.0};
 	if (false == Crossing.at(a, first) || false == Crossing.at(b, last))
 		return;
 	auto const &control1{Path.points[segment_data::point::control1]};
@@ -705,7 +828,8 @@ void fit(segment_data &Path, crossing_surface const &Crossing)
 	auto const roll = [&](glm::dvec2 const &Point, glm::dvec2 const &Along) {
 		auto const forward{glm::normalize(Along)};
 		glm::dvec2 const left{forward.y, -forward.x};
-		double here{0.0}, there{0.0};
+		double here{0.0};
+		double there{0.0};
 		if (false == Crossing.at(Point - left * 0.02, here) || false == Crossing.at(Point + left * 0.02, there))
 			return 0.f;
 		return static_cast<float>(glm::degrees(std::atan((there - here) / 0.04)));
@@ -722,7 +846,7 @@ void weld(std::vector<world_vertex> &Vertices)
 double crossing_parameter(segment_data const &Axis, rail_track const &Track)
 {
 	auto const points{bezier(Axis)};
-	auto const lateral = [&](double const T) { return glm::dot(plan(bezier_point(points, T)) - plan(Track.point), Track.right()); };
+	auto const lateral = [&points, &Track](double const T) { return glm::dot(plan(bezier_point(points, T)) - plan(Track.point), Track.right()); };
 	int constexpr samples{64};
 	auto previous{lateral(0.0)};
 	auto best{-1.0};
@@ -733,23 +857,8 @@ double crossing_parameter(segment_data const &Axis, rail_track const &Track)
 		auto const current{lateral(t)};
 		if ((previous <= 0.0) != (current <= 0.0))
 		{
-			auto a{t - 1.0 / samples}, b{t};
-			auto fa{previous};
-			for (int k = 0; k < 40 && b - a > 1e-9; ++k)
-			{
-				auto const m{0.5 * (a + b)};
-				auto const fm{lateral(m)};
-				if ((fa <= 0.0) == (fm <= 0.0))
-				{
-					a = m;
-					fa = fm;
-				}
-				else
-					b = m;
-			}
-			auto const at{0.5 * (a + b)};
-			auto const d{glm::length(plan(bezier_point(points, at)) - plan(Track.point))};
-			if (d < bestdistance)
+			auto const at{passing(lateral, t - 1.0 / samples, t, previous <= 0.0, 40, 1e-9)};
+			if (auto const d{glm::length(plan(bezier_point(points, at)) - plan(Track.point))}; d < bestdistance)
 			{
 				bestdistance = d;
 				best = at;
@@ -767,34 +876,213 @@ double groove_top_width(double const Flangeway)
 	return Flangeway + groove_run * flangeway_gauge_depth(1.435) / groove_depth;
 }
 
+namespace
+{
+
+// a stretch of a track or a rail, along the track from its point
+struct stretch
+{
+	double from{0.0};
+	double to{0.0};
+};
+
+// the two triangles A B C and A C D of the corners into the list, wound to face the side given. Tile: how far the texture goes in the plan
+void add_quad(std::vector<world_vertex> &Into, std::array<glm::dvec3, 4> const &Corners, glm::dvec3 const &Facing, double const Tile)
+{
+	for (auto const &triangle : {std::array{Corners[0], Corners[1], Corners[2]}, std::array{Corners[0], Corners[2], Corners[3]}})
+	{
+		auto normal{glm::cross(triangle[1] - triangle[0], triangle[2] - triangle[0])};
+		if (glm::length(normal) < 1e-12)
+			continue;
+		normal = glm::normalize(normal);
+		auto const flip{glm::dot(normal, Facing) < 0.0};
+		if (flip)
+			normal = -normal;
+		auto const vertex = [&](glm::dvec3 const &P) {
+			world_vertex entry;
+			entry.position = P;
+			entry.normal = glm::vec3{normal};
+			entry.texture = glm::vec2{static_cast<float>(P.x / Tile), static_cast<float>(P.z / Tile)};
+			return entry;
+		};
+		Into.push_back(vertex(triangle[0]));
+		Into.push_back(vertex(flip ? triangle[2] : triangle[1]));
+		Into.push_back(vertex(flip ? triangle[1] : triangle[2]));
+	}
+}
+
+// a rail the road is cut along, across it from its gauge face, outwards positive: the top edge of the groove, the foot of its wall, its
+// bottom reaching a little under the head, the field side of the head
+struct cut_rail
+{
+	rail_track const &track;
+	int side{1};
+	double edge{0.0};
+	double foot{0.0};
+	double under{groove_tuck};
+	double field{0.0};
+	double piece_length{0.0}; // along a bend the strips go in pieces short enough to stay on the rail within 0.1 mm
+
+	glm::dvec3 corner(double const Along, double const Out, double const Drop) const
+	{
+		return head_top(track, side, Along, Out) - glm::dvec3{0.0, Drop, 0.0};
+	}
+	// the pieces the strips go in along a stretch of it
+	std::vector<stretch> pieces(stretch const &Whole) const
+	{
+		auto const count{std::max(1, static_cast<int>(std::ceil((Whole.to - Whole.from) / piece_length - 1e-9)))};
+		std::vector<stretch> result;
+		result.reserve(count);
+		for (int i = 0; i < count; ++i)
+			result.emplace_back(Whole.from + (Whole.to - Whole.from) * i / count, Whole.from + (Whole.to - Whole.from) * (i + 1) / count);
+		return result;
+	}
+};
+
+// whether the surface of a road piece lies at the heads of a track as far as it reaches over them (Reach either way along the track)
+bool lies_at_heads(segment_data const &Axis, double const Halfwidth, rail_track const &Track, double const Reach, crossing_surface const *Surface)
+{
+	// a piece laid over the crossing of the track (it follows the surface of the crossing, which has the track) lies at its heads: the
+	// plane of the heads where the axis crosses the track is off the heads of a curve by a millimetre or two along it at a skew
+	auto const laid{Surface != nullptr && has_track(Surface->tracks, Track)};
+	// the surface over the heads, along each rail as far as the piece reaches over it: in their plane. Often enough for a short piece
+	// to be looked at too, which a rail crosses over a few centimetres at a skew
+	auto const points{bezier(Axis)};
+	auto const chord{glm::length(plan(points[3] - points[0]))};
+	auto const often{std::clamp(0.25 * chord, 0.005, 0.1)};
+	auto over{false};
+	for (auto const side : {-1, 1})
+		for (auto const along : stepped(-Reach, Reach, often))
+		{
+			auto const head{head_top(Track, side, along, 0.5 * Track.head)};
+			double height{0.0};
+			if (false == height_on(Axis, Halfwidth, Surface, plan(head), height))
+				continue;
+			if (std::abs(head.y - height) > cut_tolerance)
+				return laid;
+			over = true;
+		}
+	return over;
+}
+
+// how far along the track the panels lying on it reach, beside its rails; to before from for none
+stretch panels_along(rail_track const &Track, std::vector<panel> const &Panels)
+{
+	stretch result{std::numeric_limits<double>::max(), -std::numeric_limits<double>::max()};
+	auto const add = [&](glm::dvec3 const &Corner) {
+		auto const offset{plan(Corner) - glm::dvec2{Track.point.x, Track.point.z}};
+		auto const along{glm::dot(offset, Track.along)};
+		if (auto const across{std::abs(glm::dot(offset, Track.right()))}; std::abs(along) > 30.0 || across > 0.5 * Track.gauge + Track.head + 1.0)
+			return;
+		result.from = std::min(result.from, along);
+		result.to = std::max(result.to, along);
+	};
+	for (auto const &entry : Panels)
+		for (auto const &triangle : entry.faces)
+			for (auto const &corner : triangle)
+				add(corner);
+	return result;
+}
+
+// the stretch of the rail the road lies over, Reach either way at most: where the top of the groove or the head is on its surface; to
+// before from for none
+stretch road_along(cut_rail const &Rail, segment_data const &Axis, double const Halfwidth, double const Reach)
+{
+	auto const on_road = [&](double const Along) {
+		double height{0.0};
+		return std::ranges::any_of(std::array{Rail.edge, 0.5 * (Rail.edge + Rail.under), Rail.field},
+		                           [&](double const Out) { return surface_at(Axis, Halfwidth, plan(Rail.corner(Along, Out, 0.0)), height); });
+	};
+	stretch result{Reach, -Reach};
+	for (auto const along : stepped(-Reach, Reach, 0.01))
+		if (on_road(along))
+		{
+			result.from = std::min(result.from, along);
+			result.to = std::max(result.to, along);
+		}
+	return result;
+}
+
+// the holes: the top of the groove and the head, the surface reaching half a millimetre under the field side of the head, so the chords
+// along a bend leave no slit beside it
+void add_holes(std::vector<std::vector<glm::dvec2>> &Into, cut_rail const &Rail, stretch const &Whole)
+{
+	for (auto const &[a, b] : Rail.pieces(Whole))
+		Into.push_back({plan(Rail.corner(a, Rail.edge, 0.0)), plan(Rail.corner(b, Rail.edge, 0.0)), plan(Rail.corner(b, Rail.field - 0.0005, 0.0)), plan(Rail.corner(a, Rail.field - 0.0005, 0.0))});
+}
+
+// the groove: its wall going down from the edge of the surface, its bottom closed, its ends closed
+void add_groove(std::vector<world_vertex> &Into, cut_rail const &Rail, stretch const &Whole, double const Tile)
+{
+	for (auto const &[a, b] : Rail.pieces(Whole))
+	{
+		glm::dvec2 right;
+		Rail.track.axis_at(0.5 * (a + b), right);
+		// the wall faces the rail and up, the bottom up
+		glm::dvec3 const towards{right.x * Rail.side, 1.0, right.y * Rail.side};
+		add_quad(Into, {Rail.corner(a, Rail.edge, 0.0), Rail.corner(b, Rail.edge, 0.0), Rail.corner(b, Rail.foot, groove_depth), Rail.corner(a, Rail.foot, groove_depth)}, towards, Tile);
+		add_quad(Into, {Rail.corner(a, Rail.foot, groove_depth), Rail.corner(b, Rail.foot, groove_depth), Rail.corner(b, Rail.under, groove_depth), Rail.corner(a, Rail.under, groove_depth)},
+		         glm::dvec3{0.0, 1.0, 0.0}, Tile);
+	}
+	for (auto const end : {Whole.from, Whole.to})
+	{
+		glm::dvec2 right;
+		Rail.track.axis_at(end, right);
+		glm::dvec2 const tangent{right.y, -right.x};
+		auto const outwards{end == Whole.from ? -1.0 : 1.0};
+		add_quad(Into, {Rail.corner(end, Rail.edge, 0.0), Rail.corner(end, Rail.foot, groove_depth), Rail.corner(end, Rail.under, groove_depth), Rail.corner(end, Rail.under, 0.0)},
+		         glm::dvec3{tangent.x * outwards, 0.0, tangent.y * outwards}, Tile);
+	}
+}
+
+// past the road: the strips beside the rail filled at the plane of the heads, inwards from the groove and outwards from the head, as far
+// as a panel might leave open there; the panels cut them where they lie
+void add_fills(std::vector<world_vertex> &Into, cut_rail const &Rail, stretch const &Past, double const Tile)
+{
+	if (Past.to - Past.from < 0.005)
+		return;
+	glm::dvec3 const up{0.0, 1.0, 0.0};
+	for (auto const &[a, b] : Rail.pieces(Past))
+	{
+		add_quad(Into, {Rail.corner(a, Rail.edge - 0.4, 0.0), Rail.corner(b, Rail.edge - 0.4, 0.0), Rail.corner(b, Rail.edge, 0.0), Rail.corner(a, Rail.edge, 0.0)}, up, Tile);
+		add_quad(Into, {Rail.corner(a, Rail.field, 0.0), Rail.corner(b, Rail.field, 0.0), Rail.corner(b, Rail.field + 0.4, 0.0), Rail.corner(a, Rail.field + 0.4, 0.0)}, up, Tile);
+	}
+}
+
+// what the piece gets along the rails of a track it crosses. Reach: how far along the track it may lie over them; Panels: how far the
+// panels lying on the track go
+void cut_along(road_cut &Into, segment_data const &Axis, double const Halfwidth, rail_track const &Track, double const Reach, stretch const &Panels, double const Tile)
+{
+	auto const flangeway{flangeway_width(Track.radius)};
+	auto const top{groove_top_width(flangeway)};
+	auto const bend{std::abs(Track.curvature)};
+	for (auto const &gap : rail_gaps(Track.gauge, Track.head, flangeway))
+	{
+		cut_rail const rail{.track = Track, .side = gap.side, .edge = -top, .foot = -(top - groove_run), .field = Track.head, .piece_length = bend > 1e-9 ? std::sqrt(0.0008 / bend) : 1e9};
+		auto road{road_along(rail, Axis, Halfwidth, Reach)};
+		if (road.to <= road.from)
+			continue;
+		// to the edge of the road, the last step of the scan past it
+		road.from -= 0.01;
+		road.to += 0.01;
+		// and past the road as far as the panels lie along the rail
+		auto whole{road};
+		if (Panels.to > Panels.from)
+			whole = {std::min(road.from, Panels.from - 0.02), std::max(road.to, Panels.to + 0.02)};
+		add_holes(Into.holes, rail, whole);
+		add_groove(Into.grooves, rail, whole, Tile);
+		add_fills(Into.fills, rail, {whole.from, road.from}, Tile);
+		add_fills(Into.fills, rail, {road.to, whole.to}, Tile);
+	}
+}
+
+} // namespace
+
 road_cut cut(segment_data const &Axis, double const Halfwidth, std::vector<rail_track> const &Tracks, float const Texturelength, std::vector<panel> const &Panels, crossing_surface const *Surface)
 {
 	road_cut result;
 	auto const points{bezier(Axis)};
 	auto const tile{Texturelength > 0.f ? static_cast<double>(Texturelength) : 4.0};
-	// two triangles A B C, A C D into the list, wound to face the side given
-	auto const face = [&](std::vector<world_vertex> &Into, glm::dvec3 const &A, glm::dvec3 const &B, glm::dvec3 const &C, glm::dvec3 const &D, glm::dvec3 const &Facing) {
-		for (auto const &triangle : {std::array<glm::dvec3, 3>{A, B, C}, std::array<glm::dvec3, 3>{A, C, D}})
-		{
-			auto normal{glm::cross(triangle[1] - triangle[0], triangle[2] - triangle[0])};
-			if (glm::length(normal) < 1e-12)
-				continue;
-			normal = glm::normalize(normal);
-			auto const flip{glm::dot(normal, Facing) < 0.0};
-			if (flip)
-				normal = -normal;
-			auto const vertex = [&](glm::dvec3 const &P) {
-				world_vertex entry;
-				entry.position = P;
-				entry.normal = glm::vec3{normal};
-				entry.texture = glm::vec2{static_cast<float>(P.x / tile), static_cast<float>(P.z / tile)};
-				return entry;
-			};
-			Into.push_back(vertex(triangle[0]));
-			Into.push_back(vertex(flip ? triangle[2] : triangle[1]));
-			Into.push_back(vertex(flip ? triangle[1] : triangle[2]));
-		}
-	};
 	for (std::size_t k = 0; k < Tracks.size(); ++k)
 	{
 		auto const &track{Tracks[k]};
@@ -810,136 +1098,85 @@ road_cut cut(segment_data const &Axis, double const Halfwidth, std::vector<rail_
 		if (sine < std::sin(glm::radians(15.0)))
 			continue;
 		auto const reach{Halfwidth / sine + 1.0};
-		// the surface over the heads, along each rail as far as the piece reaches over it: in their plane. Often enough for a short piece
-		// to be looked at too, which a rail crosses over a few centimetres at a skew
-		auto const chord{glm::length(plan(points[3] - points[0]))};
-		auto const often{std::clamp(0.25 * chord, 0.005, 0.1)};
-		auto lies{true};
-		auto samples{0};
-		for (auto const side : {-1, 1})
-			for (auto const along : stepped(-reach, reach, often))
-			{
-				if (false == lies)
-					break;
-				auto const head{head_top(track, side, along, 0.5 * track.head)};
-				double height{0.0};
-				if (false == height_on(Axis, Halfwidth, Surface, plan(head), height))
-					continue;
-				lies = std::abs(head.y - height) <= cut_tolerance;
-				++samples;
-			}
-		// a piece laid over the crossing of the track (it follows the surface of the crossing, which has the track) lies at its heads: the
-		// plane of the heads where the axis crosses the track is off the heads of a curve by a millimetre or two along it at a skew
-		if (Surface != nullptr && samples > 0 &&
-		    std::any_of(Surface->tracks.begin(), Surface->tracks.end(), [&](rail_track const &Other) { return Other.source == track.source && Other.path == track.path; }))
-			lies = true;
-		if (false == lies || samples == 0)
+		if (false == lies_at_heads(Axis, Halfwidth, track, reach, Surface))
 			continue;
 		result.tracks.push_back(k);
-		auto const flangeway{flangeway_width(track.radius)};
-		auto const top{groove_top_width(flangeway)};
-		// how far along the track the panels lying on it reach, beside its rails
-		double panelfrom{std::numeric_limits<double>::max()}, panelto{-std::numeric_limits<double>::max()};
-		for (auto const &entry : Panels)
-			for (auto const &triangle : entry.faces)
-				for (auto const &corner : triangle)
-				{
-					auto const offset{plan(corner) - glm::dvec2{track.point.x, track.point.z}};
-					auto const along{glm::dot(offset, track.along)};
-					auto const across{std::abs(glm::dot(offset, track.right()))};
-					if (std::abs(along) > 30.0 || across > 0.5 * track.gauge + track.head + 1.0)
-						continue;
-					panelfrom = std::min(panelfrom, along);
-					panelto = std::max(panelto, along);
-				}
-		// along a bend the strips go in pieces short enough to stay on the rail within 0.1 mm
-		auto const bend{std::abs(track.curvature)};
-		auto const piece_length{bend > 1e-9 ? std::sqrt(0.0008 / bend) : 1e9};
-		for (auto const &gap : rail_gaps(track.gauge, track.head, flangeway))
-		{
-			auto const side{gap.side};
-			// across the rail from its gauge face, outwards positive: the top edge of the groove, the foot of its wall, its bottom reaching
-			// a little under the head, the field side of the head
-			auto const edge{-top}, foot{-(top - groove_run)}, under{groove_tuck}, field{track.head};
-			auto const corner = [&](double const Along, double const Out, double const Drop) { return head_top(track, side, Along, Out) - glm::dvec3{0.0, Drop, 0.0}; };
-			// the stretch of the rail the road lies over: where the top of the groove or the head is on its surface
-			auto const on_road = [&](double const Along) {
-				double height{0.0};
-				for (auto const out : {edge, 0.5 * (edge + under), field})
-					if (surface_at(Axis, Halfwidth, plan(corner(Along, out, 0.0)), height))
-						return true;
-				return false;
-			};
-			auto low{reach}, high{-reach};
-			for (auto const along : stepped(-reach, reach, 0.01))
-				if (on_road(along))
-				{
-					low = std::min(low, along);
-					high = std::max(high, along);
-				}
-			if (high <= low)
-				continue;
-			// to the edge of the road, the last step of the scan past it
-			low -= 0.01;
-			high += 0.01;
-			// and past the road as far as the panels lie along the rail
-			auto const from{panelto > panelfrom ? std::min(low, panelfrom - 0.02) : low};
-			auto const to{panelto > panelfrom ? std::max(high, panelto + 0.02) : high};
-			auto const segments = [&](double const From, double const To) {
-				return std::max(1, static_cast<int>(std::ceil((To - From) / piece_length - 1e-9)));
-			};
-			// the hole: the top of the groove and the head, the surface reaching half a millimetre under the field side of the head, so
-			// the chords along a bend leave no slit beside it
-			{
-				auto const a0{from}, a1{to};
-				auto const count{segments(a0, a1)};
-				for (int i = 0; i < count; ++i)
-				{
-					auto const a{a0 + (a1 - a0) * i / count}, b{a0 + (a1 - a0) * (i + 1) / count};
-					result.holes.push_back({plan(corner(a, edge, 0.0)), plan(corner(b, edge, 0.0)), plan(corner(b, field - 0.0005, 0.0)), plan(corner(a, field - 0.0005, 0.0))});
-				}
-			}
-			// the groove: its wall going down from the edge of the surface, its bottom closed, its ends closed
-			{
-				auto const count{segments(from, to)};
-				for (int i = 0; i < count; ++i)
-				{
-					auto const a{from + (to - from) * i / count}, b{from + (to - from) * (i + 1) / count};
-					glm::dvec2 right;
-					track.axis_at(0.5 * (a + b), right);
-					// the wall faces the rail and up, the bottom up
-					glm::dvec3 const towards{right.x * side, 1.0, right.y * side};
-					face(result.grooves, corner(a, edge, 0.0), corner(b, edge, 0.0), corner(b, foot, groove_depth), corner(a, foot, groove_depth), towards);
-					face(result.grooves, corner(a, foot, groove_depth), corner(b, foot, groove_depth), corner(b, under, groove_depth), corner(a, under, groove_depth), glm::dvec3{0.0, 1.0, 0.0});
-				}
-				for (auto const end : {from, to})
-				{
-					glm::dvec2 right;
-					track.axis_at(end, right);
-					glm::dvec2 const tangent{right.y, -right.x};
-					auto const outwards{end == from ? -1.0 : 1.0};
-					face(result.grooves, corner(end, edge, 0.0), corner(end, foot, groove_depth), corner(end, under, groove_depth), corner(end, under, 0.0),
-					     glm::dvec3{tangent.x * outwards, 0.0, tangent.y * outwards});
-				}
-			}
-			// past the road: the strips beside the rail filled at the plane of the heads, inwards from the groove and outwards from the head, as
-			// far as a panel might leave open there; the panels cut them where they lie
-			for (auto const &[a0, a1] : {std::pair{from, low}, std::pair{high, to}})
-			{
-				if (a1 - a0 < 0.005)
-					continue;
-				auto const count{segments(a0, a1)};
-				for (int i = 0; i < count; ++i)
-				{
-					auto const a{a0 + (a1 - a0) * i / count}, b{a0 + (a1 - a0) * (i + 1) / count};
-					face(result.fills, corner(a, edge - 0.4, 0.0), corner(b, edge - 0.4, 0.0), corner(b, edge, 0.0), corner(a, edge, 0.0), glm::dvec3{0.0, 1.0, 0.0});
-					face(result.fills, corner(a, field, 0.0), corner(b, field, 0.0), corner(b, field + 0.4, 0.0), corner(a, field + 0.4, 0.0), glm::dvec3{0.0, 1.0, 0.0});
-				}
-			}
-		}
+		cut_along(result, Axis, Halfwidth, track, reach, panels_along(track, Panels), tile);
 	}
 	return result;
 }
+
+namespace
+{
+
+// a corner in the plan on a grid, to tell the shared ones
+using grid_point = std::pair<long long, long long>;
+// an edge between two of them, whichever way it goes
+using grid_edge = std::pair<grid_point, grid_point>;
+
+// Scale: how many lines of the grid to a metre
+grid_edge edge_between(glm::dvec3 const &A, glm::dvec3 const &B, double const Scale)
+{
+	auto const key = [&](glm::dvec3 const &P) { return grid_point{std::llround(P.x * Scale), std::llround(P.z * Scale)}; };
+	auto a{key(A)};
+	auto b{key(B)};
+	if (b < a)
+		std::swap(a, b);
+	return {a, b};
+}
+
+// a point of the plan on an edge of a panel
+bool along_cover(std::vector<std::vector<glm::dvec2>> const &Covers, glm::dvec2 const &P)
+{
+	for (auto const &cover : Covers)
+		for (std::size_t m = 0; m < cover.size(); ++m)
+		{
+			auto const &a{cover[m]};
+			auto const ab{cover[(m + 1) % cover.size()] - a};
+			auto const length2{glm::dot(ab, ab)};
+			if (length2 < 1e-12)
+				continue;
+			if (auto const t{std::clamp(glm::dot(P - a, ab) / length2, 0.0, 1.0)}; glm::length(P - (a + ab * t)) < 0.0005)
+				return true;
+		}
+	return false;
+}
+
+// an edge along a panel over any of its length: a corner of the panel on the edge, where the triangle beside wasn't cut at it (a T),
+// leaves the edge along the panel only from that corner on
+bool edge_along_cover(std::vector<std::vector<glm::dvec2>> const &Covers, glm::dvec2 const &A, glm::dvec2 const &B)
+{
+	for (int m = 0; m <= 8; ++m)
+		if (along_cover(Covers, glm::mix(A, B, m / 8.0)))
+			return true;
+	return false;
+}
+
+// the skirt hanging from the edge from A to B of a triangle, C its other corner
+void add_skirt(std::vector<world_vertex> &Into, world_vertex const &A, world_vertex const &B, world_vertex const &C, double const Depth)
+{
+	// facing away from the surface, towards the panel
+	auto const edge{plan(B.position) - plan(A.position)};
+	glm::dvec2 normal{-edge.y, edge.x};
+	if (glm::dot(normal, plan(C.position) - plan(A.position)) > 0.0)
+		normal = -normal;
+	if (glm::length(normal) < 1e-12)
+		return;
+	normal = glm::normalize(normal);
+	glm::dvec3 const facing{normal.x, 0.0, normal.y};
+	// its foot under the road, away from the panel: a ray slipping down a crack between the edge of the road and the edge of the
+	// panel, however thin, meets the side of the panel going one way and the skirt going the other
+	auto const foot{-facing * (0.4 * Depth) - glm::dvec3{0.0, Depth, 0.0}};
+	for (auto const &triangle : {std::array{A.position, B.position, B.position + foot}, std::array{A.position, B.position + foot, A.position + foot}})
+	{
+		auto const n{glm::cross(triangle[1] - triangle[0], triangle[2] - triangle[0])};
+		auto const flip{glm::dot(n, facing) < 0.0};
+		for (auto const m : {0, flip ? 2 : 1, flip ? 1 : 2})
+			Into.emplace_back(triangle[m], glm::vec3{facing}, A.texture);
+	}
+}
+
+} // namespace
 
 std::vector<world_vertex> skirts(std::vector<world_vertex> const &Surface, std::vector<std::vector<glm::dvec2>> const &Covers, double const Depth)
 {
@@ -947,70 +1184,18 @@ std::vector<world_vertex> skirts(std::vector<world_vertex> const &Surface, std::
 	if (Covers.empty())
 		return result;
 	// the edges of the surface used by one of its triangles alone
-	auto const key = [](glm::dvec3 const &P) { return std::pair<long long, long long>{std::llround(P.x * 20000.0), std::llround(P.z * 20000.0)}; };
-	std::map<std::pair<std::pair<long long, long long>, std::pair<long long, long long>>, int> edges;
+	double constexpr scale{20000.0};
+	std::map<grid_edge, int> edges;
 	for (std::size_t i = 0; i + 2 < Surface.size(); i += 3)
 		for (int k = 0; k < 3; ++k)
-		{
-			auto a{key(Surface[i + k].position)}, b{key(Surface[i + (k + 1) % 3].position)};
-			if (b < a)
-				std::swap(a, b);
-			++edges[{a, b}];
-		}
-	auto const along_cover = [&](glm::dvec2 const &P) {
-		for (auto const &cover : Covers)
-			for (std::size_t m = 0; m < cover.size(); ++m)
-			{
-				auto const &a{cover[m]};
-				auto const &b{cover[(m + 1) % cover.size()]};
-				auto const ab{b - a};
-				auto const length2{glm::dot(ab, ab)};
-				if (length2 < 1e-12)
-					continue;
-				auto const t{std::clamp(glm::dot(P - a, ab) / length2, 0.0, 1.0)};
-				if (glm::length(P - (a + ab * t)) < 0.0005)
-					return true;
-			}
-		return false;
-	};
-	glm::dvec3 const down{0.0, Depth, 0.0};
+			++edges[edge_between(Surface[i + k].position, Surface[i + (k + 1) % 3].position, scale)];
 	for (std::size_t i = 0; i + 2 < Surface.size(); i += 3)
 		for (int k = 0; k < 3; ++k)
 		{
 			auto const &a{Surface[i + k]};
 			auto const &b{Surface[i + (k + 1) % 3]};
-			auto const &c{Surface[i + (k + 2) % 3]};
-			auto ka{key(a.position)}, kb{key(b.position)};
-			if (kb < ka)
-				std::swap(ka, kb);
-			if (edges[{ka, kb}] != 1)
-				continue;
-			// along a panel over any of its length: a corner of the panel on the edge, where the triangle beside wasn't cut at it (a T),
-			// leaves the edge along the panel only from that corner on
-			auto along{false};
-			for (int m = 0; m <= 8 && false == along; ++m)
-				along = along_cover(glm::mix(plan(a.position), plan(b.position), m / 8.0));
-			if (false == along)
-				continue;
-			// facing away from the surface, towards the panel
-			auto const edge{plan(b.position) - plan(a.position)};
-			glm::dvec2 normal{-edge.y, edge.x};
-			if (glm::dot(normal, plan(c.position) - plan(a.position)) > 0.0)
-				normal = -normal;
-			if (glm::length(normal) < 1e-12)
-				continue;
-			normal = glm::normalize(normal);
-			glm::dvec3 const facing{normal.x, 0.0, normal.y};
-			// its foot under the road, away from the panel: a ray slipping down a crack between the edge of the road and the edge of the
-			// panel, however thin, meets the side of the panel going one way and the skirt going the other
-			auto const foot{-facing * (0.4 * Depth) - down};
-			for (auto const &triangle : {std::array<glm::dvec3, 3>{a.position, b.position, b.position + foot}, std::array<glm::dvec3, 3>{a.position, b.position + foot, a.position + foot}})
-			{
-				auto const n{glm::cross(triangle[1] - triangle[0], triangle[2] - triangle[0])};
-				auto const flip{glm::dot(n, facing) < 0.0};
-				for (int m : {0, flip ? 2 : 1, flip ? 1 : 2})
-					result.push_back({triangle[m], glm::vec3{facing}, a.texture});
-			}
+			if (edges[edge_between(a.position, b.position, scale)] == 1 && edge_along_cover(Covers, plan(a.position), plan(b.position)))
+				add_skirt(result, a, b, Surface[i + (k + 2) % 3], Depth);
 		}
 	return result;
 }
@@ -1022,16 +1207,21 @@ std::vector<std::array<glm::dvec3, 3>> rail_heads(rail_track const &Track, doubl
 	auto const step{bend > 1e-9 ? std::min(0.5, std::sqrt(0.008 / bend)) : 0.5};
 	auto const count{std::max(1, static_cast<int>(std::ceil((To - From) / step)))};
 	auto const quad = [&](glm::dvec3 const &A, glm::dvec3 const &B, glm::dvec3 const &C, glm::dvec3 const &D) {
-		result.push_back({A, B, C});
-		result.push_back({A, C, D});
+		std::array const first{A, B, C};
+		std::array const second{A, C, D};
+		result.push_back(first);
+		result.push_back(second);
 	};
 	glm::dvec3 const down{0.0, 0.05, 0.0};
 	for (auto const side : {-1, 1})
 		for (int i = 0; i < count; ++i)
 		{
-			auto const a{From + (To - From) * i / count}, b{From + (To - From) * (i + 1) / count};
-			auto const ga{head_top(Track, side, a, 0.0)}, gb{head_top(Track, side, b, 0.0)};
-			auto const fa{head_top(Track, side, a, Track.head)}, fb{head_top(Track, side, b, Track.head)};
+			auto const a{From + (To - From) * i / count};
+			auto const b{From + (To - From) * (i + 1) / count};
+			auto const ga{head_top(Track, side, a, 0.0)};
+			auto const gb{head_top(Track, side, b, 0.0)};
+			auto const fa{head_top(Track, side, a, Track.head)};
+			auto const fb{head_top(Track, side, b, Track.head)};
 			quad(ga, gb, fb, fa);
 			quad(ga, gb, gb - down, ga - down);
 			quad(fa, fb, fb - down, fa - down);
@@ -1081,336 +1271,424 @@ double ray_hit(glm::dvec3 const &Origin, glm::dvec3 const &Direction, std::array
 	return glm::dot(e2, q) * inverse;
 }
 
-} // namespace
-
-std::vector<defect> check(built_crossing const &Built, glm::dvec2 const &Low, glm::dvec2 const &High, double const Step, std::size_t const Most, std::size_t *Cracks)
+// what a triangle of a crossing as built is a part of; any: of whatever it is
+enum class part
 {
-	std::vector<defect> result;
-	auto const add = [&](glm::dvec3 const &Point, char const *Kind) {
-		if (result.size() < Most)
-			result.push_back({Point, Kind});
-	};
-	// the triangles by what they are, in the cells of a grid over the plan
-	enum kind : int
+	any,
+	road,
+	panel,
+	rail
+};
+
+// a crossing as built looked over with rays for what shows through it (check())
+class inspection
+{
+  public:
+	inspection(built_crossing const &Built, glm::dvec2 const &Low, glm::dvec2 const &High, double const Step, std::size_t const Most);
+	// straight down over the footprint of the road: something under each ray, and no road over a panel within its footprint
+	void straight_down();
+	// beside every edge of the surface of the road every centimetre, 3 mm off it: something under the ray, where it isn't the road
+	void beside_edges();
+	// at slants of 10 and 30 degrees along the roads and along the tracks, both ways, over the panels and the rails: each ray aimed just
+	// under the surface meets something before it gets deeper than a groove
+	void at_slants();
+	// down the middle of each flangeway every centimetre, along the road and the panels beside it: the bottom of the groove at its depth,
+	// nothing over it
+	void down_flangeways();
+	std::vector<defect> const &defects() const
 	{
-		road_kind,
-		panel_kind,
-		rail_kind
-	};
+		return m_defects;
+	}
+	std::size_t cracks() const
+	{
+		return m_cracks;
+	}
+
+  private:
 	struct entry
 	{
 		std::array<glm::dvec3, 3> triangle;
-		int kind;
+		part kind;
+		bool flat; // facing up: the top of a panel, not its bottom showing in a joint between two of them
 	};
-	std::vector<entry> all;
-	for (auto const &triangle : Built.road)
-		all.push_back({triangle, road_kind});
-	for (auto const &triangle : Built.panels)
-		all.push_back({triangle, panel_kind});
-	for (auto const &triangle : Built.rails)
-		all.push_back({triangle, rail_kind});
-	double constexpr cellsize{0.25};
-	auto const origin{Low - glm::dvec2{5.0}};
-	auto const columns{static_cast<int>(std::ceil((High.x - Low.x + 10.0) / cellsize)) + 1};
-	auto const rows{static_cast<int>(std::ceil((High.y - Low.y + 10.0) / cellsize)) + 1};
-	std::vector<std::vector<std::uint32_t>> cells(static_cast<std::size_t>(columns) * rows);
-	auto const column = [&](double const X) { return std::clamp(static_cast<int>(std::floor((X - origin.x) / cellsize)), 0, columns - 1); };
-	auto const row = [&](double const Z) { return std::clamp(static_cast<int>(std::floor((Z - origin.y) / cellsize)), 0, rows - 1); };
-	for (std::uint32_t i = 0; i < all.size(); ++i)
-	{
-		auto const &t{all[i].triangle};
-		auto const x0{std::min({t[0].x, t[1].x, t[2].x})}, x1{std::max({t[0].x, t[1].x, t[2].x})};
-		auto const z0{std::min({t[0].z, t[1].z, t[2].z})}, z1{std::max({t[0].z, t[1].z, t[2].z})};
-		if (x1 < origin.x || z1 < origin.y || x0 > origin.x + columns * cellsize || z0 > origin.y + rows * cellsize)
-			continue;
-		for (int r = row(z0); r <= row(z1); ++r)
-			for (int c = column(x0); c <= column(x1); ++c)
-				cells[static_cast<std::size_t>(r) * columns + c].push_back(i);
-	}
-	// the highest of the triangles of a kind (-1: any) over the point; Kind receives what it is
-	// the triangles lying flat, for the tops of the panels
-	std::vector<char> flat(all.size(), 0);
-	for (std::size_t i = 0; i < all.size(); ++i)
-	{
-		auto const &t{all[i].triangle};
-		auto const normal{glm::cross(t[1] - t[0], t[2] - t[0])};
-		// facing up: the top of a panel, not its bottom showing in a joint between two of them
-		flat[i] = normal.y >= 0.7 * glm::length(normal) ? 1 : 0;
-	}
-	auto const highest = [&](glm::dvec2 const &P, int const Of, double &Height, int *Kind = nullptr, bool const Flat = false) {
-		auto found{false};
-		for (auto const index : cells[static_cast<std::size_t>(row(P.y)) * columns + column(P.x)])
-		{
-			auto const &item{all[index]};
-			if (Of >= 0 && item.kind != Of)
-				continue;
-			if (Flat && flat[index] == 0)
-				continue;
-			double height{0.0};
-			if (height_in(item.triangle, P, height) && (false == found || height > Height))
-			{
-				Height = height;
-				found = true;
-				if (Kind != nullptr)
-					*Kind = item.kind;
-			}
-		}
-		return found;
-	};
-	// the footprint of the road: the pieces, with the boxes around them to skip the far ones fast
+	// a piece of the road, with the box around it to skip the far ones fast
 	struct piece
 	{
 		segment_data const *axis;
 		double halfwidth;
-		glm::dvec2 low, high;
+		box around;
 	};
-	std::vector<piece> pieces;
+	static double constexpr cellsize{0.25};
+	// how far before its target a ray at a slant starts
+	static double constexpr back{2.0};
+
+	void add_triangles(std::vector<std::array<glm::dvec3, 3>> const &Triangles, part const Kind);
+	void add_to_cells(std::uint32_t const Index);
+	void add_piece(segment_data const &Axis, double const Halfwidth);
+	void add(glm::dvec3 const &Point, char const *Kind);
+	int column(double const X) const
+	{
+		return std::clamp(static_cast<int>(std::floor((X - m_origin.x) / cellsize)), 0, m_columns - 1);
+	}
+	int row(double const Z) const
+	{
+		return std::clamp(static_cast<int>(std::floor((Z - m_origin.y) / cellsize)), 0, m_rows - 1);
+	}
+	// the highest of the triangles of a kind over the point; Kind receives what it is; Flat: of the ones lying flat alone
+	bool highest(glm::dvec2 const &P, part const Of, double &Height, part *Kind = nullptr, bool const Flat = false) const;
+	bool on_road(glm::dvec2 const &P) const;
+	bool crack(glm::dvec2 const &P);
+	bool within_panel(glm::dvec2 const &Point) const;
+	void look_down(glm::dvec2 const &Point);
+	void look_beside(glm::dvec2 const &Probe, double const Height);
+	std::vector<glm::dvec2> directions() const;
+	void look_slantwise(glm::dvec2 const &Point, std::vector<glm::dvec2> const &Directions);
+	void slant(glm::dvec3 const &Target, glm::dvec2 const &Along, double const Elevation);
+	bool meets(glm::dvec3 const &Target, glm::dvec3 const &Direction, double const Beyond) const;
+	bool meets_in(std::size_t const Cell, glm::dvec3 const &Origin, glm::dvec3 const &Direction, double const Length, std::vector<std::uint32_t> &Seen) const;
+	std::array<std::size_t, 9> cells_around(glm::dvec3 const &Point) const;
+	void look_into_flangeway(rail_track const &Track, int const Side, double const Along, double const Middle);
+
+	built_crossing const &m_built;
+	glm::dvec2 m_low;
+	glm::dvec2 m_high;
+	double m_step;
+	std::size_t m_most;
+	std::vector<entry> m_all; // the triangles by what they are
+	glm::dvec2 m_origin; // of the grid
+	int m_columns;
+	int m_rows;
+	std::vector<std::vector<std::uint32_t>> m_cells; // the triangles in the cells of the grid over the plan
+	std::vector<piece> m_pieces; // the footprint of the road
+	std::vector<defect> m_defects;
+	std::size_t m_cracks{0};
+};
+
+inspection::inspection(built_crossing const &Built, glm::dvec2 const &Low, glm::dvec2 const &High, double const Step, std::size_t const Most)
+    : m_built{Built}, m_low{Low}, m_high{High}, m_step{Step}, m_most{Most}, m_origin{Low - glm::dvec2{5.0}},
+      m_columns{static_cast<int>(std::ceil((High.x - Low.x + 10.0) / cellsize)) + 1}, m_rows{static_cast<int>(std::ceil((High.y - Low.y + 10.0) / cellsize)) + 1},
+      m_cells(static_cast<std::size_t>(m_columns) * m_rows)
+{
+	using enum part;
+	add_triangles(Built.road, road);
+	add_triangles(Built.panels, panel);
+	add_triangles(Built.rails, rail);
+	for (std::uint32_t i = 0; i < m_all.size(); ++i)
+		add_to_cells(i);
 	for (auto const &[axis, halfwidth] : Built.footprint)
+		add_piece(axis, halfwidth);
+}
+
+void inspection::add_triangles(std::vector<std::array<glm::dvec3, 3>> const &Triangles, part const Kind)
+{
+	for (auto const &triangle : Triangles)
+	{
+		auto const normal{glm::cross(triangle[1] - triangle[0], triangle[2] - triangle[0])};
+		m_all.emplace_back(triangle, Kind, normal.y >= 0.7 * glm::length(normal));
+	}
+}
+
+void inspection::add_to_cells(std::uint32_t const Index)
+{
+	box around;
+	for (auto const &corner : m_all[Index].triangle)
+		around.add(plan(corner));
+	if (around.high.x < m_origin.x || around.high.y < m_origin.y || around.low.x > m_origin.x + m_columns * cellsize || around.low.y > m_origin.y + m_rows * cellsize)
+		return;
+	for (int r = row(around.low.y); r <= row(around.high.y); ++r)
+		for (int c = column(around.low.x); c <= column(around.high.x); ++c)
+			m_cells[static_cast<std::size_t>(r) * m_columns + c].push_back(Index);
+}
+
+void inspection::add_piece(segment_data const &Axis, double const Halfwidth)
+{
+	box around;
+	for (auto const &point : bezier(Axis))
+		around.add(plan(point));
+	around.low -= glm::dvec2{Halfwidth + 0.1};
+	around.high += glm::dvec2{Halfwidth + 0.1};
+	// the road lays its cross-section turned by the roll: its edges come in by the cosine of it in the plan
+	auto const roll{glm::radians(static_cast<double>(std::max(std::abs(Axis.rolls[0]), std::abs(Axis.rolls[1]))))};
+	m_pieces.emplace_back(&Axis, Halfwidth * std::cos(roll), around);
+}
+
+void inspection::add(glm::dvec3 const &Point, char const *Kind)
+{
+	if (m_defects.size() < m_most)
+		m_defects.emplace_back(Point, Kind);
+}
+
+bool inspection::highest(glm::dvec2 const &P, part const Of, double &Height, part *Kind, bool const Flat) const
+{
+	auto found{false};
+	for (auto const index : m_cells[static_cast<std::size_t>(row(P.y)) * m_columns + column(P.x)])
+	{
+		auto const &item{m_all[index]};
+		if ((Of != part::any && item.kind != Of) || (Flat && false == item.flat))
+			continue;
+		double height{0.0};
+		if (false == height_in(item.triangle, P, height) || (found && height <= Height))
+			continue;
+		Height = height;
+		found = true;
+		if (Kind != nullptr)
+			*Kind = item.kind;
+	}
+	return found;
+}
+
+bool inspection::on_road(glm::dvec2 const &P) const
+{
+	return std::ranges::any_of(m_pieces, [&](piece const &Piece) {
+		auto const &[low, high]{Piece.around};
+		if (P.x < low.x || P.y < low.y || P.x > high.x || P.y > high.y)
+			return false;
+		double height{0.0};
+		return surface_at(*Piece.axis, Piece.halfwidth, P, height);
+	});
+}
+
+// a ray straight down at a point meeting nothing through a crack, not a hole: the corners of the road are welded to a grid of 0.01 mm
+// (road_node::create_shapes), and a corner the cuts along the rails and under the panels make on an edge of a triangle, which the
+// triangle beside it doesn't have (a T), goes a few micrometres off that edge with it, a line between them that much wide which a ray
+// right on it slips through. Something under the ray 0.02 mm aside both ways, across the line whichever way it goes (eight ways
+// tried: one of them is within 11 degrees of square to it)
+bool inspection::crack(glm::dvec2 const &P)
+{
+	double height{0.0};
+	for (int k = 0; k < 8; ++k)
+	{
+		auto const angle{k * glm::pi<double>() / 8.0};
+		glm::dvec2 const aside{std::cos(angle) * crack_width, std::sin(angle) * crack_width};
+		if (highest(P + aside, part::any, height) && highest(P - aside, part::any, height))
+		{
+			++m_cracks;
+			return true;
+		}
+	}
+	return false;
+}
+
+void inspection::straight_down()
+{
+	for (auto const x : stepped(m_low.x, m_high.x + 1e-9, m_step))
+		for (auto const z : stepped(m_low.y, m_high.y + 1e-9, m_step))
+			look_down({x, z});
+}
+
+// a millimetre within the top of a panel, not on its edge, where the road cut along it meets it to the rounding
+bool inspection::within_panel(glm::dvec2 const &Point) const
+{
+	return std::ranges::all_of(std::array{glm::dvec2{0.001, 0.0}, glm::dvec2{-0.001, 0.0}, glm::dvec2{0.0, 0.001}, glm::dvec2{0.0, -0.001}}, [&](glm::dvec2 const &Aside) {
+		double unused{0.0};
+		return highest(Point + Aside, part::panel, unused, nullptr, true);
+	});
+}
+
+void inspection::look_down(glm::dvec2 const &Point)
+{
+	// within the road by 2 mm: a point on its outer edge, or past its end within the rounding, has nothing under it rightly
+	if (std::ranges::any_of(std::array{glm::dvec2{0.0}, glm::dvec2{0.002, 0.0}, glm::dvec2{-0.002, 0.0}, glm::dvec2{0.0, 0.002}, glm::dvec2{0.0, -0.002}},
+	                        [&](glm::dvec2 const &Aside) { return false == on_road(Point + Aside); }))
+		return;
+	if (double height{0.0}; false == highest(Point, part::any, height))
+	{
+		if (false == crack(Point))
+			add({Point.x, 0.0, Point.y}, "hole");
+		return;
+	}
+	// the top of a panel: its faces lying flat, not the sides of its ends going down under the joint; of the road the faces lying
+	// flat as well, which would fight with it for the same pixels, not the steep wall of a groove going on under its edge
+	double panel{0.0};
+	double road{0.0};
+	if (within_panel(Point) && highest(Point, part::panel, panel, nullptr, true) && highest(Point, part::road, road, nullptr, true) && road > panel - 0.001)
+		add({Point.x, road, Point.y}, "over");
+}
+
+void inspection::beside_edges()
+{
+	double constexpr scale{2000.0};
+	std::map<grid_edge, int> edges;
+	for (auto const &triangle : m_built.road)
+		for (int i = 0; i < 3; ++i)
+			++edges[edge_between(triangle[i], triangle[(i + 1) % 3], scale)];
+	for (auto const &triangle : m_built.road)
+		for (int i = 0; i < 3; ++i)
+		{
+			auto const from{plan(triangle[i])};
+			auto const to{plan(triangle[(i + 1) % 3])};
+			auto const length{glm::length(to - from)};
+			if (edges[edge_between(triangle[i], triangle[(i + 1) % 3], scale)] != 1 || length < 0.002)
+				continue;
+			auto const along{(to - from) / length};
+			glm::dvec2 const normal{-along.y, along.x};
+			for (auto const s : stepped(0.005, length, 0.01))
+			{
+				look_beside(from + along * s + normal * -0.003, triangle[i].y);
+				look_beside(from + along * s + normal * 0.003, triangle[i].y);
+			}
+		}
+}
+
+void inspection::look_beside(glm::dvec2 const &Probe, double const Height)
+{
+	if (Probe.x < m_low.x || Probe.y < m_low.y || Probe.x > m_high.x || Probe.y > m_high.y || false == on_road(Probe))
+		return;
+	// a crack under 0.02 mm, as for the holes above: something under the ray 0.02 mm aside each way
+	if (double height{0.0}; false == highest(Probe, part::road, height) && false == highest(Probe, part::any, height) && false == crack(Probe))
+		add({Probe.x, Height, Probe.y}, "seam");
+}
+
+// along the roads and along the tracks, both ways, the ones differing by less than 5 degrees taken once
+std::vector<glm::dvec2> inspection::directions() const
+{
+	std::vector<glm::dvec2> result;
+	auto const add_both = [&](glm::dvec2 const &Direction) {
+		for (auto const &d : {Direction, -Direction})
+			if (std::ranges::none_of(result, [&](glm::dvec2 const &Other) { return glm::dot(Other, d) > std::cos(glm::radians(5.0)); }))
+				result.push_back(d);
+	};
+	for (auto const &[axis, halfwidth] : m_built.footprint)
 	{
 		auto const p{bezier(axis)};
-		glm::dvec2 low{std::numeric_limits<double>::max()}, high{-std::numeric_limits<double>::max()};
-		for (auto const &point : p)
-		{
-			low = glm::min(low, plan(point));
-			high = glm::max(high, plan(point));
-		}
-		// the road lays its cross-section turned by the roll: its edges come in by the cosine of it in the plan
-		auto const roll{glm::radians(static_cast<double>(std::max(std::abs(axis.rolls[0]), std::abs(axis.rolls[1]))))};
-		pieces.push_back({&axis, halfwidth * std::cos(roll), low - glm::dvec2{halfwidth + 0.1}, high + glm::dvec2{halfwidth + 0.1}});
+		if (auto const d{plan(p[3] - p[0])}; glm::length(d) > 1e-6)
+			add_both(glm::normalize(d));
 	}
-	auto const on_road = [&](glm::dvec2 const &P) {
-		for (auto const &entry : pieces)
+	for (auto const &track : m_built.tracks)
+		add_both(track.along);
+	return result;
+}
+
+void inspection::at_slants()
+{
+	box around;
+	for (auto const *list : {&m_built.panels, &m_built.rails})
+		for (auto const &triangle : *list)
+			for (auto const &corner : triangle)
+				around.add(plan(corner));
+	auto const low{glm::max(around.low - glm::dvec2{0.5}, m_low)};
+	auto const high{glm::min(around.high + glm::dvec2{0.5}, m_high)};
+	auto const distinct{directions()};
+	auto const step{std::max(m_step, 0.05)};
+	for (auto const x : stepped(low.x, high.x + 1e-9, step))
+		for (auto const z : stepped(low.y, high.y + 1e-9, step))
+			look_slantwise({x, z}, distinct);
+}
+
+void inspection::look_slantwise(glm::dvec2 const &Point, std::vector<glm::dvec2> const &Directions)
+{
+	double height{0.0};
+	if (false == on_road(Point) || false == highest(Point, part::any, height))
+		return;
+	for (auto const elevation : {10.0, 30.0})
+		for (auto const &d : Directions)
+			// from over the road: a ray from past its edge sees under it, as the ground does there
+			if (on_road(Point - d * 0.1))
+				slant({Point.x, height - 0.002, Point.y}, d, glm::radians(elevation));
+}
+
+void inspection::slant(glm::dvec3 const &Target, glm::dvec2 const &Along, double const Elevation)
+{
+	glm::dvec3 const direction{Along.x * std::cos(Elevation), -std::sin(Elevation), Along.y * std::cos(Elevation)};
+	auto const beyond{0.045 / std::sin(Elevation)};
+	if (meets(Target, direction, beyond))
+		return;
+	// through a crack under 0.02 mm (see crack() above), not a slit: the ray moved 0.02 mm along the road or the track it goes
+	// along, or aside, meets something; through a slit it doesn't, the slit wider than that. Moved so, the ray passes the
+	// surface 0.02 mm away, at the same height: a step at a joint lets it through as well
+	glm::dvec3 const along{Along.x, 0.0, Along.y};
+	glm::dvec3 const aside{-Along.y, 0.0, Along.x};
+	if (std::ranges::any_of(std::array{along, -along, aside, -aside}, [&](glm::dvec3 const &Shift) { return meets(Target + Shift * crack_width, direction, beyond); }))
+		++m_cracks;
+	else
+		add(Target, "slit");
+}
+
+// whether a ray going to the target meets a triangle, no further than Beyond past it
+bool inspection::meets(glm::dvec3 const &Target, glm::dvec3 const &Direction, double const Beyond) const
+{
+	auto const origin{Target - Direction * back};
+	// the cells along the ray in the plan
+	std::vector<std::uint32_t> seen;
+	std::vector<std::size_t> visited;
+	for (auto const s : stepped(0.0, back + Beyond + 0.1, 0.1))
+		for (auto const cell : cells_around(origin + Direction * s))
 		{
-			if (P.x < entry.low.x || P.y < entry.low.y || P.x > entry.high.x || P.y > entry.high.y)
+			if (std::ranges::find(visited, cell) != visited.end())
 				continue;
-			double height{0.0};
-			if (surface_at(*entry.axis, entry.halfwidth, P, height))
+			visited.push_back(cell);
+			if (meets_in(cell, origin, Direction, back + Beyond, seen))
 				return true;
 		}
-		return false;
-	};
-	// a ray straight down at a point meeting nothing through a crack, not a hole: the corners of the road are welded to a grid of 0.01 mm
-	// (road_node::create_shapes), and a corner the cuts along the rails and under the panels make on an edge of a triangle, which the
-	// triangle beside it doesn't have (a T), goes a few micrometres off that edge with it, a line between them that much wide which a ray
-	// right on it slips through. Something under the ray 0.02 mm aside both ways, across the line whichever way it goes (eight ways
-	// tried: one of them is within 11 degrees of square to it)
-	std::size_t cracks{0};
-	auto const crack = [&](glm::dvec2 const &P) {
-		double height{0.0};
-		for (int k = 0; k < 8; ++k)
-		{
-			auto const angle{k * glm::pi<double>() / 8.0};
-			glm::dvec2 const aside{std::cos(angle) * crack_width, std::sin(angle) * crack_width};
-			if (highest(P + aside, -1, height) && highest(P - aside, -1, height))
-			{
-				++cracks;
-				return true;
-			}
-		}
-		return false;
-	};
+	return false;
+}
 
-	// straight down over the footprint of the road: something under each ray, and no road over a panel within its footprint
-	for (auto const x : stepped(Low.x, High.x + 1e-9, Step))
-		for (auto const z : stepped(Low.y, High.y + 1e-9, Step))
+// the cells around a point along a ray, so a ray cutting the corner of a cell meets what's in it too
+std::array<std::size_t, 9> inspection::cells_around(glm::dvec3 const &Point) const
+{
+	std::array<std::size_t, 9> result{};
+	std::size_t filled{0};
+	for (int dr = -1; dr <= 1; ++dr)
+		for (int dc = -1; dc <= 1; ++dc)
 		{
-			glm::dvec2 const point{x, z};
-			// within the road by 2 mm: a point on its outer edge, or past its end within the rounding, has nothing under it rightly
-			if (false == on_road(point) || false == on_road(point + glm::dvec2{0.002, 0.0}) || false == on_road(point - glm::dvec2{0.002, 0.0}) ||
-			    false == on_road(point + glm::dvec2{0.0, 0.002}) || false == on_road(point - glm::dvec2{0.0, 0.002}))
-				continue;
-			double height{0.0};
-			if (false == highest(point, -1, height))
-			{
-				if (false == crack(point))
-					add({x, 0.0, z}, "hole");
-				continue;
-			}
-			// the top of a panel: its faces lying flat, not the sides of its ends going down under the joint; of the road the faces lying
-			// flat as well, which would fight with it for the same pixels, not the steep wall of a groove going on under its edge
-			// a millimetre within the top, not on its edge, where the road cut along it meets it to the rounding
-			double panel{0.0}, road{0.0}, unused{0.0};
-			auto const within{highest(point + glm::dvec2{0.001, 0.0}, panel_kind, unused, nullptr, true) && highest(point - glm::dvec2{0.001, 0.0}, panel_kind, unused, nullptr, true) &&
-			                  highest(point + glm::dvec2{0.0, 0.001}, panel_kind, unused, nullptr, true) && highest(point - glm::dvec2{0.0, 0.001}, panel_kind, unused, nullptr, true)};
-			if (within && highest(point, panel_kind, panel, nullptr, true) && highest(point, road_kind, road, nullptr, true) && road > panel - 0.001)
-				add({x, road, z}, "over");
+			auto const r{std::clamp(row(Point.z) + dr, 0, m_rows - 1)};
+			auto const c{std::clamp(column(Point.x) + dc, 0, m_columns - 1)};
+			result[filled] = static_cast<std::size_t>(r) * m_columns + c;
+			++filled;
 		}
+	return result;
+}
 
-	// beside every edge of the surface of the road every centimetre, 3 mm off it: something under the ray, where it isn't the road
+// whether a ray meets a triangle of a cell within Length, the ones seen left out
+bool inspection::meets_in(std::size_t const Cell, glm::dvec3 const &Origin, glm::dvec3 const &Direction, double const Length, std::vector<std::uint32_t> &Seen) const
+{
+	for (auto const index : m_cells[Cell])
 	{
-		std::map<std::pair<std::pair<long long, long long>, std::pair<long long, long long>>, int> edges;
-		auto const key = [](glm::dvec3 const &P) { return std::pair<long long, long long>{std::llround(P.x * 2000.0), std::llround(P.z * 2000.0)}; };
-		for (auto const &triangle : Built.road)
-			for (int i = 0; i < 3; ++i)
-			{
-				auto a{key(triangle[i])}, b{key(triangle[(i + 1) % 3])};
-				if (b < a)
-					std::swap(a, b);
-				++edges[{a, b}];
-			}
-		for (auto const &triangle : Built.road)
-			for (int i = 0; i < 3; ++i)
-			{
-				auto a{key(triangle[i])}, b{key(triangle[(i + 1) % 3])};
-				if (b < a)
-					std::swap(a, b);
-				if (edges[{a, b}] != 1)
-					continue;
-				auto const from{plan(triangle[i])}, to{plan(triangle[(i + 1) % 3])};
-				auto const length{glm::length(to - from)};
-				if (length < 0.002)
-					continue;
-				auto const along{(to - from) / length};
-				glm::dvec2 const normal{-along.y, along.x};
-				for (auto const s : stepped(0.005, length, 0.01))
-					for (auto const sign : {-1.0, 1.0})
-					{
-						auto const probe{from + along * s + normal * (0.003 * sign)};
-						if (probe.x < Low.x || probe.y < Low.y || probe.x > High.x || probe.y > High.y || false == on_road(probe))
-							continue;
-						double height{0.0};
-						if (highest(probe, road_kind, height))
-							continue;
-						if (false == highest(probe, -1, height))
-						{
-							// a crack under 0.02 mm, as for the holes above: something under the ray 0.02 mm aside each way
-							if (crack(probe))
-								continue;
-							add({probe.x, triangle[i].y, probe.y}, "seam");
-						}
-					}
-			}
+		if (std::ranges::find(Seen, index) != Seen.end())
+			continue;
+		Seen.push_back(index);
+		if (auto const t{ray_hit(Origin, Direction, m_all[index].triangle)}; t >= 0.0 && t <= Length)
+			return true;
 	}
+	return false;
+}
 
-	// at slants of 10 and 30 degrees along the roads and along the tracks, both ways, over the panels and the rails: each ray aimed just
-	// under the surface meets something before it gets deeper than a groove
+void inspection::down_flangeways()
+{
+	for (auto const &track : m_built.tracks)
 	{
-		std::vector<glm::dvec2> directions;
-		for (auto const &entry : Built.footprint)
-		{
-			auto const p{bezier(entry.first)};
-			auto const d{plan(p[3] - p[0])};
-			if (glm::length(d) > 1e-6)
-			{
-				directions.push_back(glm::normalize(d));
-				directions.push_back(-glm::normalize(d));
-			}
-		}
-		for (auto const &track : Built.tracks)
-		{
-			directions.push_back(track.along);
-			directions.push_back(-track.along);
-		}
-		// the directions differing by less than 5 degrees taken once
-		std::vector<glm::dvec2> distinct;
-		for (auto const &d : directions)
-			if (std::none_of(distinct.begin(), distinct.end(), [&](glm::dvec2 const &Other) { return glm::dot(Other, d) > std::cos(glm::radians(5.0)); }))
-				distinct.push_back(d);
-		glm::dvec2 low{std::numeric_limits<double>::max()}, high{-std::numeric_limits<double>::max()};
-		for (auto const *list : {&Built.panels, &Built.rails})
-			for (auto const &triangle : *list)
-				for (auto const &corner : triangle)
-				{
-					low = glm::min(low, plan(corner));
-					high = glm::max(high, plan(corner));
-				}
-		low = glm::max(low - glm::dvec2{0.5}, Low);
-		high = glm::min(high + glm::dvec2{0.5}, High);
-		auto const step{std::max(Step, 0.05)};
-		for (auto const x : stepped(low.x, high.x + 1e-9, step))
-			for (auto const z : stepped(low.y, high.y + 1e-9, step))
-			{
-				glm::dvec2 const point{x, z};
-				double height{0.0};
-				if (false == on_road(point) || false == highest(point, -1, height))
-					continue;
-				glm::dvec3 const target{x, height - 0.002, z};
-				for (auto const elevation : {10.0, 30.0})
-					for (auto const &d : distinct)
-					{
-						// from over the road: a ray from past its edge sees under it, as the ground does there
-						if (false == on_road(point - d * 0.1))
-							continue;
-						auto const e{glm::radians(elevation)};
-						glm::dvec3 const direction{d.x * std::cos(e), -std::sin(e), d.y * std::cos(e)};
-						auto const back{2.0};
-						auto const beyond{0.045 / std::sin(e)};
-						auto const meets = [&](glm::dvec3 const &Target) {
-							auto const origin{Target - direction * back};
-							// the cells along the ray in the plan
-							std::vector<std::uint32_t> seen;
-							// the cells around each point along it, so a ray cutting the corner of a cell meets what's in it too
-							std::vector<std::size_t> visited;
-							for (auto const s : stepped(0.0, back + beyond + 0.1, 0.1))
-							{
-								auto const p{origin + direction * s};
-								for (int dr = -1; dr <= 1; ++dr)
-									for (int dc = -1; dc <= 1; ++dc)
-									{
-										auto const r{std::clamp(row(p.z) + dr, 0, rows - 1)};
-										auto const c{std::clamp(column(p.x) + dc, 0, columns - 1)};
-										auto const cell{static_cast<std::size_t>(r) * columns + c};
-										if (std::find(visited.begin(), visited.end(), cell) != visited.end())
-											continue;
-										visited.push_back(cell);
-										for (auto const index : cells[cell])
-										{
-											if (std::find(seen.begin(), seen.end(), index) != seen.end())
-												continue;
-											seen.push_back(index);
-											auto const t{ray_hit(origin, direction, all[index].triangle)};
-											if (t >= 0.0 && t <= back + beyond)
-												return true;
-										}
-									}
-							}
-							return false;
-						};
-						if (meets(target))
-							continue;
-						// through a crack under 0.02 mm (see crack() above), not a slit: the ray moved 0.02 mm along the road or the track it goes
-						// along, or aside, meets something; through a slit it doesn't, the slit wider than that. Moved so, the ray passes the
-						// surface 0.02 mm away, at the same height: a step at a joint lets it through as well
-						glm::dvec3 const along{d.x, 0.0, d.y};
-						glm::dvec3 const aside{-d.y, 0.0, d.x};
-						auto through{false};
-						for (auto const &shift : {along, -along, aside, -aside})
-							if (meets(target + shift * crack_width))
-							{
-								through = true;
-								break;
-							}
-						if (through)
-							++cracks;
-						else
-							add(target, "slit");
-					}
-			}
-	}
-
-	// down the middle of each flangeway every centimetre, along the road and the panels beside it: the bottom of the groove at its depth,
-	// nothing over it
-	for (auto const &track : Built.tracks)
-	{
-		auto const flangeway{flangeway_width(track.radius)};
-		auto const top{groove_top_width(flangeway)};
+		auto const top{groove_top_width(flangeway_width(track.radius))};
 		auto const middle{0.5 * (-(top - groove_run) + groove_tuck)};
 		for (auto const side : {-1, 1})
 			for (auto const along : stepped(-20.0, 20.0, 0.01))
-			{
-				auto const centre{head_top(track, side, along, middle)};
-				double height{0.0};
-				auto const beside{highest(plan(head_top(track, side, along, -0.15)), panel_kind, height) || highest(plan(head_top(track, side, along, track.head + 0.15)), panel_kind, height)};
-				if (false == beside && false == on_road(plan(centre)))
-					continue;
-				int what{-1};
-				if (false == highest(plan(centre), -1, height, &what) || what != road_kind || std::abs(height - (centre.y - groove_depth)) > 0.002)
-					add({centre.x, centre.y, centre.z}, "flangeway");
-			}
+				look_into_flangeway(track, side, along, middle);
 	}
+}
+
+void inspection::look_into_flangeway(rail_track const &Track, int const Side, double const Along, double const Middle)
+{
+	using enum part;
+	auto const centre{head_top(Track, Side, Along, Middle)};
+	double height{0.0};
+	if (false == highest(plan(head_top(Track, Side, Along, -0.15)), panel, height) && false == highest(plan(head_top(Track, Side, Along, Track.head + 0.15)), panel, height) &&
+	    false == on_road(plan(centre)))
+		return;
+	if (auto what{any}; false == highest(plan(centre), any, height, &what) || what != road || std::abs(height - (centre.y - groove_depth)) > 0.002)
+		add({centre.x, centre.y, centre.z}, "flangeway");
+}
+
+} // namespace
+
+std::vector<defect> check(built_crossing const &Built, glm::dvec2 const &Low, glm::dvec2 const &High, double const Step, std::size_t const Most, std::size_t *Cracks)
+{
+	inspection looks{Built, Low, High, Step, Most};
+	looks.straight_down();
+	looks.beside_edges();
+	looks.at_slants();
+	looks.down_flangeways();
 	if (Cracks != nullptr)
-		*Cracks = cracks;
-	return result;
+		*Cracks = looks.cracks();
+	return looks.defects();
 }
 
 std::vector<std::vector<glm::dvec2>> gaps(segment_data const &Axis, double const Halfwidth, std::vector<rail_track> const &Tracks, std::vector<std::size_t> *Cut)
@@ -1423,17 +1701,18 @@ std::vector<std::vector<glm::dvec2>> gaps(segment_data const &Axis, double const
 
 std::vector<glm::dvec2> hull(std::vector<glm::dvec2> Points)
 {
-	std::sort(Points.begin(), Points.end(), [](glm::dvec2 const &A, glm::dvec2 const &B) { return A.x < B.x || (A.x == B.x && A.y < B.y); });
-	Points.erase(std::unique(Points.begin(), Points.end(), [](glm::dvec2 const &A, glm::dvec2 const &B) { return glm::length(A - B) < 1e-6; }), Points.end());
+	std::ranges::sort(Points, [](glm::dvec2 const &A, glm::dvec2 const &B) { return A.x < B.x || (A.x == B.x && A.y < B.y); });
+	auto const repeated{std::ranges::unique(Points, [](glm::dvec2 const &A, glm::dvec2 const &B) { return glm::length(A - B) < 1e-6; })};
+	Points.erase(repeated.begin(), repeated.end());
 	if (Points.size() < 3)
 		return Points;
 	std::vector<glm::dvec2> result(2 * Points.size());
 	std::size_t k{0};
-	for (std::size_t i = 0; i < Points.size(); ++i)
+	for (auto const &point : Points)
 	{
-		while (k >= 2 && plan_cross(result[k - 1] - result[k - 2], Points[i] - result[k - 2]) <= 0.0)
+		while (k >= 2 && plan_cross(result[k - 1] - result[k - 2], point - result[k - 2]) <= 0.0)
 			--k;
-		result[k++] = Points[i];
+		result[k++] = point;
 	}
 	for (std::size_t i = Points.size() - 1, t = k + 1; i-- > 0;)
 	{
@@ -1445,54 +1724,46 @@ std::vector<glm::dvec2> hull(std::vector<glm::dvec2> Points)
 	return result;
 }
 
+namespace
+{
+
+// whether the top of a panel lies at the surface of a road piece over their overlap: at it or up to 0.3 m over it, a slab, not something
+// standing on the road
+bool lies_on(panel const &Panel, std::vector<glm::dvec2> const &Overlap, segment_data const &Axis, double const Halfwidth, crossing_surface const *Surface)
+{
+	glm::dvec2 middle{0.0};
+	for (auto const &corner : Overlap)
+		middle += corner;
+	middle /= static_cast<double>(Overlap.size());
+	auto const covered = [&](glm::dvec2 const &Probe) {
+		double road{0.0};
+		double top{0.0};
+		return height_on(Axis, Halfwidth, Surface, Probe, road) && top_at(Panel, Probe, top) && top >= road - 0.02 && top <= road + 0.3;
+	};
+	return covered(middle) || std::ranges::any_of(Overlap, [&](glm::dvec2 const &Corner) { return covered(Corner + (middle - Corner) * 0.2); });
+}
+
+} // namespace
+
 std::vector<std::vector<glm::dvec2>> covers(segment_data const &Axis, double const Halfwidth, std::vector<panel> const &Panels, crossing_surface const *Surface)
 {
 	std::vector<std::vector<glm::dvec2>> result;
 	auto const outline{footprint(Axis, Halfwidth)};
-	glm::dvec2 low{std::numeric_limits<double>::max()}, high{-std::numeric_limits<double>::max()};
+	box around;
 	for (auto const &corner : outline)
-	{
-		low = glm::min(low, corner);
-		high = glm::max(high, corner);
-	}
+		around.add(corner);
 	for (auto const &entry : Panels)
 	{
 		if (entry.outline.size() < 3)
 			continue;
-		glm::dvec2 a{std::numeric_limits<double>::max()}, b{-std::numeric_limits<double>::max()};
+		box panelbox;
 		for (auto const &corner : entry.outline)
-		{
-			a = glm::min(a, corner);
-			b = glm::max(b, corner);
-		}
-		if (b.x < low.x || a.x > high.x || b.y < low.y || a.y > high.y)
+			panelbox.add(corner);
+		if (panelbox.apart(around))
 			continue;
 		// the part of the panel over the piece, however small: the corner of a panel at a skew reaches over the short piece next to the
 		// one the panel lies on mostly
-		auto const overlap{clip(outline, entry.outline)};
-		if (overlap.size() < 3 || std::abs(plan_area(overlap)) < 1e-8)
-			continue;
-		glm::dvec2 middle{0.0};
-		for (auto const &corner : overlap)
-			middle += corner;
-		middle /= static_cast<double>(overlap.size());
-		std::vector<glm::dvec2> probes{middle};
-		for (auto const &corner : overlap)
-			probes.push_back(corner + (middle - corner) * 0.2);
-		// lying at the surface there: the top of the panel at it or up to 0.3 m over it, a slab, not something standing on the road
-		auto covered{false};
-		for (auto const &probe : probes)
-		{
-			double road{0.0}, top{0.0};
-			if (false == height_on(Axis, Halfwidth, Surface, probe, road) || false == top_at(entry, probe, top))
-				continue;
-			if (top >= road - 0.02 && top <= road + 0.3)
-			{
-				covered = true;
-				break;
-			}
-		}
-		if (false == covered)
+		if (auto const overlap{clip(outline, entry.outline)}; overlap.size() < 3 || std::abs(plan_area(overlap)) < 1e-8 || false == lies_on(entry, overlap, Axis, Halfwidth, Surface))
 			continue;
 		if (entry.faces.empty())
 			result.push_back(entry.outline);
@@ -1503,120 +1774,100 @@ std::vector<std::vector<glm::dvec2>> covers(segment_data const &Axis, double con
 	return result;
 }
 
-void cut_gaps(std::vector<world_vertex> &Vertices, std::vector<std::vector<glm::dvec2>> const &Gaps, std::vector<world_vertex> *Bridges)
+namespace
 {
-	struct gap
-	{
-		std::vector<glm::dvec2> outline; // counterclockwise
-		glm::dvec2 low, high;
-	};
-	std::vector<gap> gaps;
-	for (auto const &outline : Gaps)
+
+struct gap
+{
+	std::vector<glm::dvec2> outline; // counterclockwise
+	box around;
+};
+
+std::vector<gap> gaps_of(std::vector<std::vector<glm::dvec2>> const &Outlines)
+{
+	std::vector<gap> result;
+	for (auto const &outline : Outlines)
 	{
 		if (outline.size() < 3)
 			continue;
 		gap entry;
 		entry.outline = outline;
-		double area{0.0};
-		for (std::size_t i = 0; i < outline.size(); ++i)
-		{
-			auto const &a{outline[i]};
-			auto const &b{outline[(i + 1) % outline.size()]};
-			area += a.x * b.y - b.x * a.y;
-		}
-		if (area < 0.0)
-			std::reverse(entry.outline.begin(), entry.outline.end());
-		entry.low = entry.high = outline.front();
+		if (plan_area(outline) < 0.0)
+			std::ranges::reverse(entry.outline);
 		for (auto const &point : outline)
-		{
-			entry.low = glm::min(entry.low, point);
-			entry.high = glm::max(entry.high, point);
-		}
-		gaps.push_back(std::move(entry));
+			entry.around.add(point);
+		result.push_back(std::move(entry));
 	}
+	return result;
+}
+
+// a sliver the rounding leaves along an edge of the gap isn't a part of the surface
+bool sliver(polygon const &Polygon)
+{
+	auto area{0.0};
+	for (std::size_t m = 0; m < Polygon.size(); ++m)
+	{
+		auto const &p{Polygon[m].position};
+		auto const &q{Polygon[(m + 1) % Polygon.size()].position};
+		area += p.x * q.z - q.x * p.z;
+	}
+	return Polygon.size() < 3 || std::abs(area) <= 2e-7;
+}
+
+// a polygon cut along the lines of the gap, the parts outside it put into Kept, the part within it as triangles into Bridges
+void cut_polygon(polygon Inside, gap const &Gap, std::vector<polygon> &Kept, std::vector<world_vertex> *Bridges)
+{
+	for (std::size_t e = 0; e < Gap.outline.size(); ++e)
+	{
+		if (Inside.size() < 3)
+			break;
+		auto parts{split_by_line(Inside, Gap.outline[e], Gap.outline[(e + 1) % Gap.outline.size()])};
+		if (false == sliver(parts.right))
+			Kept.push_back(std::move(parts.right));
+		Inside = std::move(parts.left);
+	}
+	// what's left inside all the lines is the gap: the surface bridging it, for the heights
+	if (Bridges != nullptr)
+		add_fan(*Bridges, Inside);
+}
+
+// what's left of a triangle of the surface with the gaps cut out of it
+std::vector<polygon> outside_gaps(std::span<world_vertex const> const Triangle, std::vector<gap> const &Gaps, std::vector<world_vertex> *Bridges)
+{
+	box around;
+	for (auto const &corner : Triangle)
+		around.add(plan(corner.position));
+	std::vector<polygon> pieces;
+	pieces.emplace_back(Triangle.begin(), Triangle.end());
+	for (auto const &entry : Gaps)
+	{
+		if (entry.around.apart(around))
+			continue;
+		std::vector<polygon> kept;
+		for (auto &piece : pieces)
+			cut_polygon(std::move(piece), entry, kept, Bridges);
+		pieces = std::move(kept);
+	}
+	return pieces;
+}
+
+} // namespace
+
+void cut_gaps(std::vector<world_vertex> &Vertices, std::vector<std::vector<glm::dvec2>> const &Gaps, std::vector<world_vertex> *Bridges)
+{
+	auto const gaps{gaps_of(Gaps)};
 	if (gaps.empty())
 		return;
-	using polygon = std::vector<world_vertex>;
-	// above 0 on the left of the line from A to B, which is inside a counterclockwise outline
-	auto const side = [](glm::dvec2 const &A, glm::dvec2 const &B, world_vertex const &P) { return (B.x - A.x) * (P.position.z - A.y) - (B.y - A.y) * (P.position.x - A.x); };
 	std::vector<world_vertex> result;
 	result.reserve(Vertices.size());
 	for (std::size_t i = 0; i + 2 < Vertices.size(); i += 3)
 	{
-		std::vector<polygon> pieces{{Vertices[i], Vertices[i + 1], Vertices[i + 2]}};
-		auto const normal{glm::cross(Vertices[i + 1].position - Vertices[i].position, Vertices[i + 2].position - Vertices[i].position)};
-		if (std::abs(normal.y) >= 0.5 * glm::length(normal))
-		{
-			glm::dvec2 low{Vertices[i].position.x, Vertices[i].position.z};
-			auto high{low};
-			for (int k = 1; k < 3; ++k)
-			{
-				glm::dvec2 const point{Vertices[i + k].position.x, Vertices[i + k].position.z};
-				low = glm::min(low, point);
-				high = glm::max(high, point);
-			}
-			for (auto const &entry : gaps)
-			{
-				if (entry.low.x > high.x || entry.high.x < low.x || entry.low.y > high.y || entry.high.y < low.y)
-					continue;
-				std::vector<polygon> kept;
-				for (auto const &piece : pieces)
-				{
-					auto inside{piece};
-					for (std::size_t e = 0; e < entry.outline.size() && inside.size() >= 3; ++e)
-					{
-						auto const &a{entry.outline[e]};
-						auto const &b{entry.outline[(e + 1) % entry.outline.size()]};
-						polygon in, out;
-						for (std::size_t k = 0; k < inside.size(); ++k)
-						{
-							auto const &current{inside[k]};
-							auto const &next{inside[(k + 1) % inside.size()]};
-							auto const here{side(a, b, current)};
-							auto const there{side(a, b, next)};
-							(here >= 0.0 ? in : out).push_back(current);
-							if ((here >= 0.0) != (there >= 0.0))
-							{
-								auto const share{here / (here - there)};
-								world_vertex crossing;
-								crossing.position = glm::mix(current.position, next.position, share);
-								crossing.normal = glm::mix(current.normal, next.normal, static_cast<float>(share));
-								crossing.texture = glm::mix(current.texture, next.texture, static_cast<float>(share));
-								in.push_back(crossing);
-								out.push_back(crossing);
-							}
-						}
-						// a sliver the rounding leaves along an edge of the gap isn't a part of the surface
-						auto area{0.0};
-						for (std::size_t m = 0; m < out.size(); ++m)
-						{
-							auto const &p{out[m].position};
-							auto const &q{out[(m + 1) % out.size()].position};
-							area += p.x * q.z - q.x * p.z;
-						}
-						if (out.size() >= 3 && std::abs(area) > 2e-7)
-							kept.push_back(std::move(out));
-						inside = std::move(in);
-					}
-					// what's left inside all the lines is the gap: the surface bridging it, for the heights
-					if (Bridges != nullptr && inside.size() >= 3)
-						for (std::size_t k = 1; k + 1 < inside.size(); ++k)
-						{
-							Bridges->push_back(inside[0]);
-							Bridges->push_back(inside[k]);
-							Bridges->push_back(inside[k + 1]);
-						}
-				}
-				pieces = std::move(kept);
-			}
-		}
-		for (auto const &piece : pieces)
-			for (std::size_t k = 1; k + 1 < piece.size(); ++k)
-			{
-				result.push_back(piece[0]);
-				result.push_back(piece[k]);
-				result.push_back(piece[k + 1]);
-			}
+		auto const triangle{triangle_at(Vertices, i)};
+		if (lies_flat(triangle[0], triangle[1], triangle[2]))
+			for (auto const &piece : outside_gaps(triangle, gaps, Bridges))
+				add_fan(result, piece);
+		else
+			result.insert(result.end(), triangle.begin(), triangle.end());
 	}
 	Vertices = std::move(result);
 }

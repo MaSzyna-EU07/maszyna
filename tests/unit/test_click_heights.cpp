@@ -19,9 +19,9 @@ TEST_CASE("a point clicked before the terrain came takes the height of the groun
 {
 	// the first point clicked on the empty place: its height a guess (0); the next ones on the terrain made meanwhile, at 94 m
 	std::vector<glm::dvec3> points{{0.0, 0.0, 0.0}, {0.0, 94.2, 30.0}, {0.0, 94.6, 130.0}};
-	std::vector<source> sources{source::none, source::ground, source::ground};
-	std::vector<double> ground{nothing, 95.0, 96.0};
-	auto const under = [&](std::size_t const Index) { return ground[Index]; };
+	std::vector sources{source::none, source::ground, source::ground};
+	std::vector ground{nothing, 95.0, 96.0};
+	auto const under = [&ground](std::size_t const Index) { return ground[Index]; };
 	// no ground under it yet: it waits as it is
 	CHECK(click_heights::settle(points, sources, under) == 0);
 	CHECK(points[0].y == 0.0);
@@ -44,10 +44,11 @@ TEST_CASE("a point clicked before the terrain came takes the height of the groun
 
 TEST_CASE("the points on a track and those of the ground are never read again")
 {
+	using enum click_heights::source;
 	std::vector<glm::dvec3> points{{0.0, 3.5, 0.0}, {0.0, 4.0, 100.0}, {0.0, 0.0, 200.0}};
-	std::vector<source> sources{source::fixed, source::ground, source::none};
+	std::vector sources{fixed, ground, none};
 	std::vector<std::size_t> asked;
-	auto const under = [&](std::size_t const Index) {
+	auto const under = [&asked](std::size_t const Index) {
 		asked.push_back(Index);
 		return 7.0;
 	};
@@ -62,16 +63,17 @@ TEST_CASE("the points on a track and those of the ground are never read again")
 
 TEST_CASE("the points laid level go along with the point of a guessed height they're level with")
 {
+	using enum click_heights::source;
 	// the heights laid level: the first point on the empty place, the next ones at its height
 	std::vector<glm::dvec3> points{{0.0, 0.0, 0.0}, {0.0, 0.0, 100.0}, {0.0, 0.0, 200.0}};
-	std::vector<source> sources{source::none, source::level, source::level};
+	std::vector sources{none, level, level};
 	auto const under = [](std::size_t const Index) { return Index == 0 ? 112.5 : 140.0; };
 	CHECK(click_heights::settle(points, sources, under) == 3);
 	for (auto const &point : points)
 		CHECK(point.y == doctest::Approx(112.5));
 	// level after a fixed one: stays with it
 	std::vector<glm::dvec3> joined{{0.0, 5.0, 0.0}, {0.0, 5.0, 100.0}};
-	std::vector<source> held{source::fixed, source::level};
+	std::vector held{fixed, level};
 	CHECK(click_heights::settle(joined, held, under) == 0);
 	CHECK(joined[1].y == 5.0);
 }
@@ -80,7 +82,7 @@ TEST_CASE("points beyond the sources known are kept")
 {
 	// the points a self-test put in by itself have no sources: nothing is read for them
 	std::vector<glm::dvec3> points{{0.0, 0.0, 0.0}, {0.0, 0.0, 100.0}};
-	std::vector<source> sources{source::none};
+	std::vector sources{source::none};
 	auto const under = [](std::size_t) { return 50.0; };
 	CHECK(click_heights::settle(points, sources, under) == 1);
 	CHECK(points[0].y == 50.0);
@@ -89,7 +91,7 @@ TEST_CASE("points beyond the sources known are kept")
 
 TEST_CASE("Enter waits for the terrain on its way under a point of a guessed height, a while at most")
 {
-	std::vector<source> sources{source::none, source::ground, source::ground};
+	std::vector sources{source::none, source::ground, source::ground};
 	auto const coming = [](std::size_t) { return true; };
 	auto const gone = [](std::size_t) { return false; };
 	// the terrain under the guessed point on its way: waited for
@@ -105,17 +107,17 @@ TEST_CASE("Enter waits for the terrain on its way under a point of a guessed hei
 	auto const under_second = [](std::size_t const Index) { return Index == 1; };
 	CHECK_FALSE(click_heights::waiting(sources, under_second));
 	// every point on the ground: nothing to wait for
-	std::vector<source> settled{source::ground, source::level, source::fixed};
+	std::vector settled{source::ground, source::level, source::fixed};
 	CHECK_FALSE(click_heights::waiting(settled, coming));
 }
 
 TEST_CASE("traced on the photo the line is fitted to the ground unless the heights were chosen, the bends keep the setting")
 {
-	using heights = editorSettings::lay_heights;
-	for (auto const setting : {heights::fitted, heights::points, heights::level})
+	using enum editorSettings::lay_heights;
+	for (auto const setting : {fitted, points, level})
 	{
 		// from the photo, nothing chosen in this run: the grade line fitted to the ground whatever the setting kept
-		CHECK(click_heights::heights_for(setting, true, false) == heights::fitted);
+		CHECK(click_heights::heights_for(setting, true, false) == fitted);
 		// chosen in this run: as chosen, from the photo too
 		CHECK(click_heights::heights_for(setting, true, true) == setting);
 		// the bends clicked: the setting, chosen or not

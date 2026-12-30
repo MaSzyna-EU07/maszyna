@@ -88,6 +88,7 @@ add_executable(${UNIT_TESTS_NAME}
 	# and the radius of a curve read from its plan
 	"${CMAKE_SOURCE_DIR}/editor/editorArcReading.cpp"
 	"${CMAKE_SOURCE_DIR}/environment/railsurface.cpp"
+	"${CMAKE_SOURCE_DIR}/environment/fieldpuddles.cpp"
 	"${CMAKE_SOURCE_DIR}/world/drawnsnow.cpp"
 	# and the ice on the water, as the frost of the weeks before makes it
 	"${CMAKE_SOURCE_DIR}/environment/waterice.cpp"
@@ -226,6 +227,7 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/vehicle/AirCoupler.cpp"
 	"${CMAKE_SOURCE_DIR}/rendering/common/locallights.cpp"
 	"${CMAKE_SOURCE_DIR}/rendering/common/skyocclusion.cpp"
+	"${CMAKE_SOURCE_DIR}/rendering/common/skyocclusiongatherer.cpp"
 	"${CMAKE_SOURCE_DIR}/rendering/common/skyocclusionworker.cpp"
 	# and the cascades of the sun shadows, with the cameras they're drawn from (test_shadow_fit.cpp)
 	"${CMAKE_SOURCE_DIR}/rendering/common/shadowfit.cpp"
@@ -447,6 +449,7 @@ add_executable(${TRACK_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/editor/layout/layoutTurnout.cpp"
 	"${CMAKE_SOURCE_DIR}/editor/layout/layoutGenerator.cpp"
 	"${CMAKE_SOURCE_DIR}/editor/layout/layoutConnection.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/layout/layoutHeights.cpp"
 	"${CMAKE_SOURCE_DIR}/editor/layout/layoutParallel.cpp"
 	# the old tracks taken over: their recognition, the anchors of the lineside objects (test_takeover_*.cpp)
 	"${CMAKE_SOURCE_DIR}/editor/layout/layoutRecognition.cpp"

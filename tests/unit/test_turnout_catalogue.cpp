@@ -11,8 +11,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <map>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -259,10 +261,10 @@ std::vector<crossing> const crossings{
     {"49E1-1:18,5", 32.409},  {"S42-1:2", 5.743},        {"S42-1:2,9008", 8.250},           {"S42-1:3,429", 9.681},  {"S42-1:3,43", 8.421},
     {"S42-1:4,44", 11.788},   {"S42-1:4,444 gauge 1524", 12.189}, {"S42-1:7", 12.932},      {"S42-1:9", 17.591},     {"S42-1:10", 19.192},
 };
-double ratio_of(std::string const &Name) {
+double ratio_of(std::string_view const Name) {
 	auto const at{Name.find("1:")};
-	auto number{Name.substr(at + 2)};
-	std::replace(number.begin(), number.end(), ',', '.');
+	std::string number{Name.substr(at + 2)};
+	std::ranges::replace(number, ',', '.');
 	return std::stod(number);
 }
 
@@ -370,7 +372,7 @@ TEST_CASE("turnout catalogue: every line of the data file is read, each type wit
 	}
 	CHECK(all.size() == switch_design::catalogue_entries().size());
 	CHECK(all.size() == switch_design::catalogue().size() + switch_design::slips().size());
-	std::map<std::string, int> names;
+	std::map<std::string, int, std::less<>> names;
 	for (auto const &entry : all) {
 		CAPTURE(entry.name);
 		CHECK(++names[entry.name] == 1);
@@ -436,8 +438,7 @@ TEST_CASE("turnout catalogue: each switch against Id-4 and ST-T1-A6, a, b, R, th
 		}
 		CHECK(entry.speed == switch_curve::basic_speed(sharpest));
 		// the bending of tab. 11.9: the basic switches of 60E1 and 49E1 of the radii it lists, none of the double and symmetric ones
-		auto const limit{switch_curve::bent_limit_of(entry.radius)};
-		if (limit.has_value() && entry.type == "Rz" && entry.rail != "S42") {
+		if (auto const limit{switch_curve::bent_limit_of(entry.radius)}; limit.has_value() && entry.type == "Rz" && entry.rail != "S42") {
 			CHECK(entry.bending == limit->main);
 			CHECK(entry.bending_exception == limit->main_exception);
 		} else {

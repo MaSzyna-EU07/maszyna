@@ -11,8 +11,11 @@
 #include "layout_fixture.h"
 
 #include <algorithm>
+#include <array>
 #include <map>
+#include <numbers>
 #include <set>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -22,7 +25,7 @@ using layout::line_id;
 using layout::node_id;
 using layout::turnout_id;
 
-double constexpr kPi{3.14159265358979323846};
+double constexpr kPi{std::numbers::pi};
 
 // a straight line along x, 1 km long, at 80 km/h
 layout::create_line straight_line(glm::dvec3 const &Start = {0.0, 100.0, 0.0}, double const Length = 1000.0) {
@@ -45,7 +48,8 @@ layout::create_line one_curve(double const Radius, double const Cant, norms::tra
 	curve.point = corner;
 	curve.radius = Radius;
 	curve.cant = Cant;
-	curve.transition_in = curve.transition_out = 70.0;
+	curve.transition_in = 70.0;
+	curve.transition_out = 70.0;
 	result.vertices = {curve};
 	result.category = line_class();
 	result.category.track = Track;
@@ -80,7 +84,7 @@ layout::turnout const &turnout_of(layout::model const &Model, layout::outcome co
 }
 
 bool says(std::vector<std::string> const &Reasons, std::string const &What) {
-	return std::ranges::any_of(Reasons, [&](std::string const &Reason) { return Reason.find(What) != std::string::npos; });
+	return std::ranges::any_of(Reasons, [&What](std::string_view const Reason) { return Reason.find(What) != std::string_view::npos; });
 }
 
 } // namespace
@@ -190,7 +194,7 @@ TEST_CASE("layout turnouts: bent into a curve by table 11.8, the angle of the fr
 		double velocity;
 	};
 	// Rz 60E1-500-1:12 in R 1200 m with 60 mm: outward 857.8 m, 60 km/h; inward 352.7 m, 60 by table 11.2
-	row const rows[]{{"Rz 60E1-500-1:12", 1200.0, 60.0, -1, -1200.0, 857.76, 60.0, -60.0}, {"Rz 60E1-500-1:12", 1200.0, 60.0, 1, 1200.0, 352.69, 60.0, -60.0}};
+	std::array const rows{row{"Rz 60E1-500-1:12", 1200.0, 60.0, -1, -1200.0, 857.76, 60.0, -60.0}, row{"Rz 60E1-500-1:12", 1200.0, 60.0, 1, 1200.0, 352.69, 60.0, -60.0}};
 	for (auto const &each : rows) {
 		CAPTURE(each.hand);
 		layout::model model;
@@ -531,7 +535,8 @@ TEST_CASE("layout commands: an old track breaking the norms is edited with no BL
 	layout::model laid{lenient};
 	auto line{one_curve(170.0, 60.0)};
 	line.category.vmax = 40.0;
-	line.vertices.front().transition_in = line.vertices.front().transition_out = 40.0;
+	line.vertices.front().transition_in = 40.0;
+	line.vertices.front().transition_out = 40.0;
 	auto const made{laid.execute(line)};
 	CAPTURE(reasons_of(made));
 	REQUIRE(made.done);
