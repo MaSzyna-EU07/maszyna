@@ -513,7 +513,7 @@ public:
     using memorycell_sequence = std::vector<TMemCell *>;
 // methods
     void
-	    launch_event(TEventLauncher *Launcher, bool local_only) const;
+	    launch_event(TEventLauncher const *Launcher, bool local_only) const;
     void
         enclose_area( scene::basic_node *Node );
 // members

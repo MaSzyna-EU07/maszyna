@@ -1892,13 +1892,13 @@ debug_panel::update_section_eventqueue( std::vector<text_line> &Output ) {
 
     // current event queue
     auto const time { Timer::GetTime() };
-    auto const *queuedevent { simulation::Events.begin() };
     auto const searchfilter { std::string( m_eventsearch.data() ) };
 
 	Output.emplace_back( "Delay:   Event:", Global.UITextColor );
 
-	while( queuedevent != nullptr
-	    && Output.size() < 30 ) {
+	for( auto const *queuedevent : simulation::Events.queued() ) {
+
+		if( Output.size() >= 30 ) { break; }
 
 		if( false == queuedevent->Ignored()
 		 && false == queuedevent->m_passive
@@ -1909,7 +1909,6 @@ debug_panel::update_section_eventqueue( std::vector<text_line> &Output ) {
 
             if( false == searchfilter.empty()
              && false == contains(label, searchfilter) ) {
-                queuedevent = queuedevent->m_next;
                 continue;
             }
 
@@ -1921,11 +1920,10 @@ debug_panel::update_section_eventqueue( std::vector<text_line> &Output ) {
 
             Output.emplace_back( textline, Global.UITextColor );
         }
-        queuedevent = queuedevent->m_next;
     }
     if( Output.size() == 1 ) {
         // event queue can be empty either because no event got through active filters, or because it is genuinely empty
-        Output.front().data = simulation::Events.begin() == nullptr ? "(no queued events)" : "(no matching events)";
+        Output.front().data = simulation::Events.queued().empty() ? "(no queued events)" : "(no matching events)";
     }
 }
 

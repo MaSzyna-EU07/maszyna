@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "simulation/simulationstateserializer.h"
 #include "simulation/scenariovalues.h"
+#include "simulation/sceneryexport.h"
 
 #include "utilities/Globals.h"
 #include "utilities/datanumber.h"
@@ -557,7 +558,7 @@ place_events( deserializer_state &Loading ) {
         if( false == launches_package_wide( *launcher ) ) {
             continue;
         }
-        for( auto const *event : { launcher->Event1, launcher->Event2 } ) {
+        for( auto const *event : { launcher->first_event(), launcher->second_event() } ) {
             if( auto const lookup { indexof.find( event ) }; lookup != indexof.end() ) {
                 launched.push_back( lookup->second );
             }
@@ -588,7 +589,7 @@ node_referred_names() {
         refer( cell->Track );
     }
     for( auto const *launcher : simulation::Events.launchers() ) {
-        refer( launcher->MemCell );
+        refer( launcher->memory_cell() );
     }
     for( auto const *track : simulation::Paths.sequence() ) {
         refer( track->m_friction.second );
@@ -717,9 +718,9 @@ bind_references( deserializer_state &Loading ) {
             continue;
         }
         auto const region { node_region( Loading, launcher ) };
-        bind_noted( Loading, region, event_region( Loading, launcher->Event1 ), "an event launcher", launcher->name() );
-        bind_noted( Loading, region, event_region( Loading, launcher->Event2 ), "an event launcher", launcher->name() );
-        bind_noted( Loading, region, node_region( Loading, launcher->MemCell ), "an event launcher", launcher->name() );
+        bind_noted( Loading, region, event_region( Loading, launcher->first_event() ), "an event launcher", launcher->name() );
+        bind_noted( Loading, region, event_region( Loading, launcher->second_event() ), "an event launcher", launcher->name() );
+        bind_noted( Loading, region, node_region( Loading, launcher->memory_cell() ), "an event launcher", launcher->name() );
     }
     for( auto const *cell : simulation::Memory.sequence() ) {
         auto const region { node_region( Loading, cell ) };
@@ -2119,7 +2120,7 @@ starting_regions( deserializer_state const &Loading ) {
     auto regions { regions_around_vehicles() };
     for( auto const *launcher : simulation::Events.launchers() ) {
         if( launches_package_wide( *launcher ) ) {
-            regions.push_back( node_region( Loading, launcher->MemCell ) );
+            regions.push_back( node_region( Loading, launcher->memory_cell() ) );
         }
     }
     for( auto const *event : simulation::Events.sequence() ) {
@@ -6698,7 +6699,7 @@ state_serializer::transform( glm::dvec3 Location, scene::scratch_data const &Scr
 }
 
 // stores class data in specified file, in legacy (text) format
-void
+std::string
 state_serializer::export_as_text(std::string const &Scenariofile) const {
 
     if( Scenariofile == "$.scn" ) {
@@ -6716,10 +6717,11 @@ state_serializer::export_as_text(std::string const &Scenariofile) const {
 	erase_extension( filename );
 	auto absfilename = Global.asCurrentSceneryPath + filename + "_export";
 
-	std::ofstream scmdirtyfile { absfilename + "_dirty.scm" };
+	// composed in memory: the files of the previous export give way only to whole ones (WriteExported())
+	std::ostringstream scmdirtyfile;
 	export_nodes_to_stream(scmdirtyfile, true);
 
-	std::ofstream scmfile { absfilename + ".scm" };
+	std::ostringstream scmfile;
 	export_nodes_to_stream(scmfile, false);
 
 	// sounds
@@ -6734,7 +6736,7 @@ state_serializer::export_as_text(std::string const &Scenariofile) const {
 
 	scmfile << "// modified objects\ninclude " << filename << "_export_dirty.scm\n";
 
-	std::ofstream ctrfile { absfilename + ".ctr" };
+	std::ostringstream ctrfile;
 	// a place far from the origin would lose centimetres to metres with the six digits a stream writes by default
 	ctrfile.precision( std::numeric_limits<double>::digits10 );
 	// mem cells
@@ -6754,7 +6756,15 @@ state_serializer::export_as_text(std::string const &Scenariofile) const {
 	// events
 	Events.export_as_text( ctrfile );
 
-    WriteLog( "Scenery data export done." );
+    std::array const files {
+        ExportedFile { absfilename + "_dirty.scm", &scmdirtyfile },
+        ExportedFile { absfilename + ".scm", &scmfile },
+        ExportedFile { absfilename + ".ctr", &ctrfile } };
+    auto failed { WriteExported( files ) };
+    if( failed.empty() ) {
+        WriteLog( "Scenery data export done." );
+    }
+    return failed;
 }
 
 namespace {
@@ -6990,7 +7000,7 @@ TEventLauncher *state_serializer::create_eventlauncher(const std::string &src, s
 	if (!launcher)
 		return nullptr;
 
-	launcher->Event1 = simulation::Events.FindEvent( launcher->asEvent1Name );
+	launcher->first_event( simulation::Events.FindEvent( launcher->first_event_name() ) );
 	launcher->location(position);
 	simulation::Events.insert(launcher);
 	simulation::Region->insert(launcher);

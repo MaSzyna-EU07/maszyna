@@ -538,9 +538,9 @@ thing_place place_of(TTractionPowerSource const &Source)
 
 thing_place place_of(TEventLauncher const &Launcher)
 {
-	thing_place place{std::format("{} {}", Launcher.asEvent1Name, Launcher.asEvent2Name)};
+	thing_place place{std::format("{} {}", Launcher.first_event_name(), Launcher.second_event_name())};
 	add_point(place, Launcher.location());
-	place.sizes = {Launcher.dRadius};
+	place.sizes = {Launcher.range_squared()};
 	return place;
 }
 
@@ -939,7 +939,7 @@ bool apply_track(record const &Entry)
 void capture_events(document &Document)
 {
 	auto const now{Timer::GetTime()};
-	for (auto const *queued{Events.begin()}; queued != nullptr; queued = queued->m_next)
+	for (auto const *queued : Events.queued())
 	{
 		auto &entry{Document.add("event", queued->m_name)};
 		if (auto const sibling{event_sibling(queued)}; sibling != 0)
