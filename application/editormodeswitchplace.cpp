@@ -977,7 +977,7 @@ std::vector<TTrack *> editor_mode::create_switch_set(editor_track::switch_templa
 		auto firstshape{Shape};
 		firstshape.length = glm::distance(Paths[0].points[segment_data::point::start], Paths[0].points[segment_data::point::end]);
 		auto secondshape{Shape};
-		secondshape.length = Shape.length - Shape.stagger;
+		secondshape.length = Shape.branched ? glm::distance(Paths[2].points[segment_data::point::start], Paths[2].points[segment_data::point::end]) : Shape.length - Shape.stagger;
 		auto *one{switch_of(firstshape, Paths, Name)};
 		auto *two{one != nullptr ? switch_of(secondshape, {Paths[2], Paths[3]}, Name + "b") : nullptr};
 		TTrack *link{nullptr};

@@ -576,7 +576,8 @@ bool editor_mode::apply_switch_template(TTrack &Switch, editor_track::switch_tem
 	Notes.clear();
 	auto const set{double_of(Switch)};
 	auto &first{set.has_value() ? *set->first : Switch};
-	if (first.m_paths.size() < 2 || Shape.twofold() != set.has_value())
+	// the second switch stays on the track of the first it goes on from
+	if (first.m_paths.size() < 2 || Shape.twofold() != set.has_value() || (set.has_value() && Shape.branched != set->branched()))
 		return false;
 	// the own limit of the main track, kept where it's lower than the speed of the diverging track of the new template
 	auto const limit{editor_track::path_velocity(first, 0)};
@@ -953,7 +954,9 @@ void editor_mode::render_switch_template(TTrack &Track, bool const Combo)
 	else if (Track.eType == tt_Switch)
 	{
 		known = switch_store::named(*first);
-		fits = [twofold{set.has_value()}](editor_track::switch_template const &Template) { return false == Template.double_slip && Template.twofold() == twofold; };
+		fits = [twofold{set.has_value()}, branched{set.has_value() && set->branched()}](editor_track::switch_template const &Template) {
+			return false == Template.double_slip && Template.twofold() == twofold && Template.branched == branched;
+		};
 		current = switch_template_index(*first);
 		if (rail.empty() && known.has_value() && known->rail != "-")
 			rail = known->rail;

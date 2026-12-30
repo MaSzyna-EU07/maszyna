@@ -78,7 +78,7 @@ std::optional<turnout_type> slip_type_of(switch_design::design const &Design)
 
 std::optional<turnout_type> type_of(switch_design::design const &Design, std::string *Why)
 {
-	auto const kind{kind_of_type(Design.type)};
+	auto const kind{Design.branched ? turnout_kind::branched : kind_of_type(Design.type)};
 	if (kind == turnout_kind::slip || kind == turnout_kind::crossing)
 		return slip_type_of(Design);
 	std::string error;
@@ -115,6 +115,15 @@ std::optional<turnout_type> type_of(switch_design::design const &Design, std::st
 		result.parts2 = Design.parts2.empty() || mirrored ? Design.parts : Design.parts2;
 		result.tip2 = shape.tip2 - shape.stagger;
 		result.opposite = Design.type != "Rpj";
+	}
+	if (kind == turnout_kind::branched)
+	{
+		// the inner one of the two diverging tracks, off the start as the outer one
+		result.stagger = shape.stagger;
+		result.lead2 = Design.lead;
+		result.entry2 = result.entry;
+		result.parts2 = Design.parts2;
+		result.tip2 = shape.tip2 - shape.stagger;
 	}
 	return result;
 }
@@ -508,7 +517,7 @@ std::string sign_change_of(network const &Network, line_id const Id, int const H
 	                   1.0 / toward, 1.0 / away);
 }
 
-// the type of the second switch of a double one, as an ordinary switch is laid
+// the type of the second switch of a double one, of the inner diverging track of a branched one, as an ordinary switch is laid
 turnout_type second_switch(turnout_type const &Type)
 {
 	auto result{Type};
@@ -565,6 +574,11 @@ bool check_layout(network const &Network, turnout const &Turnout, turnout_type c
 		          {Turnout.main2, Turnout.second, Turnout.main_end, direction},
 		          {Turnout.diverging, Turnout.start, Turnout.diverging_end, 1},
 		          {Turnout.diverging2, Turnout.second, Turnout.diverging2_end, 1}};
+		break;
+	case turnout_kind::branched:
+		tracks = {{Turnout.main, Turnout.start, Turnout.main_end, direction},
+		          {Turnout.diverging, Turnout.start, Turnout.diverging_end, 1},
+		          {Turnout.diverging2, Turnout.start, Turnout.diverging2_end, 1}};
 		break;
 	case turnout_kind::slip:
 		tracks = {{Turnout.main, Turnout.start, Turnout.main_end, direction}, {Turnout.crossing, Turnout.cross_start, Turnout.cross_end, 1}, {Turnout.diverging, Turnout.start, Turnout.cross_end, 1}};
@@ -660,7 +674,7 @@ std::vector<std::string> turnout_types()
 {
 	std::vector<std::string> result;
 	for (auto const &design : switch_design::catalogue_entries())
-		if (type_of(design, nullptr).has_value())
+		if (false == design.retired && type_of(design, nullptr).has_value())
 			result.push_back(design.name);
 	return result;
 }
@@ -671,9 +685,22 @@ turnout_kind kind_of(turnout const &Turnout)
 		return Turnout.diverging != line_id::none ? turnout_kind::slip : turnout_kind::crossing;
 	if (Turnout.second != node_id::none)
 		return turnout_kind::twofold;
+	if (Turnout.diverging2 != line_id::none)
+		return turnout_kind::branched;
 	auto const &entries{switch_design::catalogue_entries()};
 	auto const found{std::ranges::find_if(entries, [&](switch_design::design const &Each) { return Each.name == Turnout.type; })};
-	return found != entries.end() ? kind_of_type(found->type) : turnout_kind::ordinary;
+	if (found == entries.end())
+		return turnout_kind::ordinary;
+	return found->branched ? turnout_kind::branched : kind_of_type(found->type);
+}
+
+std::string type_as_laid(turnout const &Turnout)
+{
+	if (Turnout.second == node_id::none)
+		return Turnout.type;
+	auto const &entries{switch_design::catalogue_entries()};
+	auto const branched{std::ranges::any_of(entries, [&](switch_design::design const &Each) { return Each.branched && Each.name == Turnout.type; })};
+	return branched ? Turnout.type + " old" : Turnout.type;
 }
 
 std::string bent_refusal(network const &Network, turnout const &Turnout, turnout_type const &Type)
@@ -694,7 +721,7 @@ std::string bent_refusal(network const &Network, turnout const &Turnout, turnout
 	if (false == bent)
 		return {};
 	char const *what{"slip nor crossing"};
-	if (Type.kind == turnout_kind::twofold)
+	if (Type.kind == turnout_kind::twofold || Type.kind == turnout_kind::branched)
 		what = "double switch";
 	else if (Type.kind == turnout_kind::symmetric)
 		what = "symmetric switch";
@@ -847,6 +874,13 @@ laid_tracks lay_tracks(network const &Network, turnout const &Turnout, turnout_t
 		add(Turnout.diverging, Turnout.start, Turnout.diverging_end, lay_diverging(frame_of(Network, Turnout), Type, Turnout.hand));
 		add(Turnout.diverging2, Turnout.second, Turnout.diverging2_end, lay_diverging(second_frame_of(Network, Turnout), second_switch(Type), Type.opposite ? -Turnout.hand : Turnout.hand));
 		return result;
+	case turnout_kind::branched:
+	{
+		auto const frame{frame_of(Network, Turnout)};
+		add(Turnout.diverging, Turnout.start, Turnout.diverging_end, lay_diverging(frame, Type, Turnout.hand));
+		add(Turnout.diverging2, Turnout.start, Turnout.diverging2_end, lay_diverging(frame, second_switch(Type), Turnout.hand));
+		return result;
+	}
 	case turnout_kind::ordinary:
 	default:
 		add(Turnout.diverging, Turnout.start, Turnout.diverging_end, lay_diverging(frame_of(Network, Turnout), Type, Turnout.hand));

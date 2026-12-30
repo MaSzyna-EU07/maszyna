@@ -187,6 +187,40 @@ TEST_CASE("project file: the turnouts and their tracks written and read back, th
 	CHECK_FALSE(project::read(project::write(project)).project.has_value());
 }
 
+TEST_CASE("project file: a one-sided double switch laid with its second switch on the main track stays so, a new one has it on the diverging track") {
+	for (auto const *type : {"Rpj 49E1-190-1:9 old", "Rpj 49E1-190-1:9", "Rps 60E1-300-1:9"}) {
+		CAPTURE(type);
+		layout::model model;
+		layout::create_line straight;
+		straight.end = {1000.0, 0.0, 0.0};
+		straight.category = line_class();
+		REQUIRE(model.execute(straight).done);
+		auto const made{model.execute(layout::insert_turnout{model.state().lines().begin()->first, 300.0, type, 1, 1})};
+		REQUIRE(made.done);
+		auto network{model.state()};
+		if (std::string_view{type}.ends_with(" old")) {
+			// as the builds which offered it wrote it: under the name the new one has
+			layout::transaction change{network};
+			change.change(made.turnouts.front()).type = "Rpj 49E1-190-1:9";
+		}
+		project::document document;
+		document.network = network;
+		auto const read{project::read(project::write(document))};
+		CAPTURE(notes_of(read));
+		REQUIRE(read.project.has_value());
+		CHECK(read.notes.empty());
+		auto const &turnout{*read.project->network.find(made.turnouts.front())};
+		CHECK(turnout.type == type);
+		// laid as it was
+		for (auto const id : layout::tracks_of(turnout)) {
+			auto const &before{model.state().find(id)->solved};
+			auto const &after{read.project->network.find(id)->solved};
+			REQUIRE(after.valid());
+			CHECK(glm::distance(before.position(before.length), after.position(after.length)) < 1e-9);
+		}
+	}
+}
+
 TEST_CASE("project file: a newer schema is refused cleanly, and a file which isn't a project file or is broken") {
 	auto const project{document_of(edited_model())};
 	auto const bytes{project::write(project)};

@@ -429,7 +429,8 @@ void editor_mode::track_gizmo_take_double(TTrack const &Track)
 	auto const *other{&Track == set->first ? set->second : set->first};
 	if (false == editable(*set->link) || false == editable(*other) || track_gizmo_clustered(set->link))
 		return;
-	editor_track::point_ref const own{0, &Track == set->first ? editor_track::point_kind::end : editor_track::point_kind::start};
+	auto const first{&Track == set->first};
+	editor_track::point_ref const own{first && set->branched() ? 1 : 0, first ? editor_track::point_kind::end : editor_track::point_kind::start};
 	auto const position{editor_track::point_position(Track, own)};
 	for (auto const &connection : editor_track::connected_points(Track, position))
 	{

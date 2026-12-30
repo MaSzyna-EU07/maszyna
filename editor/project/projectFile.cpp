@@ -371,6 +371,7 @@ layout::turnout read_turnout(reader &In)
 	for (auto *value : {&result.chainage, &result.main_radius, &result.diverging_radius, &result.cant, &result.speed_main, &result.speed_diverging, &result.velocity})
 		*value = In.real("a value of a turnout");
 	result.movable = In.flag("the movable frog");
+	result.type = layout::type_as_laid(result);
 	return result;
 }
 
@@ -520,9 +521,13 @@ bool whole_turnout(layout::network const &Network, layout::turnout const &Turnou
 	if (false == std::ranges::all_of(tracks, [&](line_id const Track) { return Network.find(Track) != nullptr && Network.find(Track)->turnout == Turnout.id; }))
 		return false;
 	auto const slip{Turnout.crossing != line_id::none};
+	// where the second track it lays starts: of a slip its crossing track, of a double switch its second switch, or the start of it all
+	auto second{Turnout.second != node_id::none ? Turnout.second : Turnout.start};
+	if (slip)
+		second = Turnout.cross_start;
 	return held(Turnout.start) && held(Turnout.main_end) && held(Turnout.diverging_end) && held(Turnout.second) && held(Turnout.diverging2_end) && held(Turnout.cross_start) &&
 	       held(Turnout.cross_end) && between(Turnout.diverging, Turnout.start, slip ? Turnout.cross_end : Turnout.diverging_end) &&
-	       between(Turnout.diverging2, slip ? Turnout.cross_start : Turnout.second, Turnout.diverging2_end) && between(Turnout.crossing, Turnout.cross_start, Turnout.cross_end);
+	       between(Turnout.diverging2, second, Turnout.diverging2_end) && between(Turnout.crossing, Turnout.cross_start, Turnout.cross_end);
 }
 
 // what refers to what: the empty string, or what doesn't hold together

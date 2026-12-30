@@ -15,6 +15,8 @@
 #include <map>
 #include <string>
 #include <string_view>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -327,11 +329,135 @@ double table_11_2_spacing(double const Radius, double const Ratio) {
 TEST_CASE("turnout catalogue: the switches of the data file are the ones the editor had in its code, to the bit") {
 	auto const old{frozen::old_catalogue()};
 	auto const now{switch_design::catalogue()};
-	REQUIRE(now.size() == old.size());
-	for (std::size_t i = 0; i < old.size(); ++i) {
-		CAPTURE(old[i].name);
-		check_same(old[i], now[i]);
+	auto const &all{switch_design::catalogue_entries()};
+	std::size_t at{0};
+	std::size_t retired{0};
+	for (auto each : old) {
+		CAPTURE(each.name);
+		if (each.type == "Rpj" || each.type == "Rps") {
+			// no longer offered: the one-sided ones with the second switch on the main track, which Id-4 has on the diverging one, and Rps,
+			// of which it has no type. Known as they were, for the tracks laid of them
+			if (each.type == "Rpj") {
+				each.name += " old";
+			}
+			auto const kept{std::ranges::find_if(all, [&each](switch_design::design const &Entry) { return Entry.name == each.name; })};
+			REQUIRE(kept != all.end());
+			CHECK(kept->retired);
+			check_same(each, *kept);
+			++retired;
+			continue;
+		}
+		while (at < now.size() && now[at].branched) {
+			++at;
+		}
+		REQUIRE(at < now.size());
+		check_same(each, now[at]);
+		++at;
 	}
+	CHECK(retired == 5);
+	CHECK(std::ranges::count_if(now, [](switch_design::design const &Entry) { return Entry.branched; }) == 3);
+	CHECK(now.size() == old.size() - retired + 3);
+	CHECK(std::ranges::none_of(now, [](switch_design::design const &Entry) { return Entry.retired; }));
+}
+
+namespace {
+
+// where the path ends and which way
+std::pair<glm::dvec2, glm::dvec2> end_of(segment_data const &Path) {
+	auto const &last{Path.pieces.empty() ? Path : Path.pieces.back()};
+	auto const &to{last.points[segment_data::point::end]};
+	auto const &control{last.points[segment_data::point::control2]};
+	auto const way{glm::length(control) > 1e-9 ? -control : to - last.points[segment_data::point::start]};
+	return {{to.x, to.z}, glm::normalize(glm::dvec2{way.x, way.z})};
+}
+
+std::pair<glm::dvec2, glm::dvec2> start_of(segment_data const &Path) {
+	auto const &first{Path.pieces.empty() ? Path : Path.pieces.front()};
+	auto const &from{first.points[segment_data::point::start]};
+	auto const &control{first.points[segment_data::point::control1]};
+	auto const way{glm::length(control) > 1e-9 ? control : first.points[segment_data::point::end] - from};
+	return {{from.x, from.z}, glm::normalize(glm::dvec2{way.x, way.z})};
+}
+
+double cross_of(glm::dvec2 const &A, glm::dvec2 const &B) { return A.x * B.y - A.y * B.x; }
+
+// where the lines the two ends run along meet
+glm::dvec2 meeting(std::pair<glm::dvec2, glm::dvec2> const &A, std::pair<glm::dvec2, glm::dvec2> const &B) { return A.first + A.second * (cross_of(B.first - A.first, B.second) / cross_of(A.second, B.second)); }
+
+} // namespace
+
+TEST_CASE("turnout catalogue: a one-sided double switch has its second switch on the diverging track of the first, with the dimensions of Id-4") {
+	// tab. 8-2 no. 10, tab. 8-3 no. 25 and 17: to the centre of the first switch, from there to the one of the second, on to the ends of the
+	// diverging tracks, the main track, the angle of each switch
+	struct scheme {
+		char const *name;
+		double first;
+		double between;
+		double past;
+		double main;
+		double ratio;
+		double speed;
+	};
+	for (auto const &each : {scheme{"Rpj 49E1-190-1:9", 16.615, 8.936, 16.615, 33.230, 9.0, 190.0}, scheme{"Rpj S42-190/180-1:10", 13.111, 10.952, 19.192, 32.303, 10.0, 180.0},
+	                         scheme{"Rpj S42-140-1:9 industrial", 9.274, 9.263, 17.590, 26.864, 9.0, 140.0}}) {
+		CAPTURE(each.name);
+		auto const &all{switch_design::catalogue_entries()};
+		auto const found{std::ranges::find_if(all, [&each](switch_design::design const &Entry) { return Entry.name == each.name; })};
+		REQUIRE(found != all.end());
+		std::string error;
+		auto const shape{switch_design::build(*found, error)};
+		CAPTURE(error);
+		REQUIRE(shape.paths.size() == 5);
+		CHECK(shape.branched);
+		CHECK(shape.length == doctest::Approx(each.main));
+		CHECK(shape.a == doctest::Approx(each.first));
+		CHECK(shape.radius == doctest::Approx(each.speed));
+		CHECK(shape.ratio == doctest::Approx(each.ratio).epsilon(1e-5));
+		CHECK(found->speed == switch_curve::basic_speed(each.speed));
+		auto const &[main, common, inner, outer, link]{std::tie(shape.paths[0], shape.paths[1], shape.paths[2], shape.paths[3], shape.paths[4])};
+		// the main track straight and whole, the second switch going on from the diverging track with no break
+		CHECK(end_of(main).first.x == 0.0);
+		for (auto const &[before, after] : {std::pair{end_of(common), start_of(link)}, std::pair{end_of(link), start_of(inner)}, std::pair{end_of(link), start_of(outer)}}) {
+			CHECK(glm::distance(before.first, after.first) < 1e-6);
+			CHECK(std::abs(cross_of(before.second, after.second)) < 1e-6);
+		}
+		CHECK(glm::distance(start_of(common).first, glm::dvec2{0.0}) < 1e-9);
+		// the centres where the straights at the ends meet, as the schemes are drawn
+		auto const c1{meeting(end_of(inner), end_of(main))};
+		auto const c2{meeting(end_of(outer), end_of(inner))};
+		CHECK(std::abs(c1.x) < 1e-6);
+		CHECK(std::abs(c1.y - each.first) < 0.002);
+		CHECK(std::abs(glm::distance(c1, c2) - each.between) < 0.002);
+		CHECK(std::abs(glm::distance(c2, end_of(inner).first) - each.past) < 0.002);
+		CHECK(std::abs(glm::distance(c2, end_of(outer).first) - each.past) < 0.002);
+		CHECK(cross_of(end_of(outer).second, end_of(inner).second) == doctest::Approx(std::sin(std::atan(1.0 / each.ratio))).epsilon(1e-4));
+	}
+}
+
+TEST_CASE("turnout catalogue: a template of the user says where its second switch is, one written before has it on the main track") {
+	std::string const before{"switch Mine type Rpj rail 49E1 main 0.0000 stagger 5.2580 a 0.0000 b 0.0000 lead 0.0000 entry 0.0000 tip 0.0000 parts 2 21.0248 190.0000 190.0000 6.0920 0.0000 0.0000"};
+	auto const read{switch_design::read_designs(before)};
+	REQUIRE(read.size() == 1);
+	CHECK_FALSE(read.front().branched);
+	std::string error;
+	auto const shape{switch_design::build(read.front(), error)};
+	REQUIRE(shape.paths.size() == 5);
+	CHECK(shape.paths[2].points[segment_data::point::start] == glm::dvec3{0.0, 0.0, 5.258});
+	CHECK(switch_design::own_line(read.front()).find("second") == std::string::npos);
+	auto const &all{switch_design::catalogue_entries()};
+	auto copy{*std::ranges::find_if(all, [](switch_design::design const &Entry) { return Entry.name == "Rpj 49E1-190-1:9"; })};
+	auto const again{switch_design::read_designs(switch_design::own_line(copy))};
+	REQUIRE(again.size() == 1);
+	CHECK(again.front().branched);
+	check_same_parts(copy.parts2, again.front().parts2);
+	// the two diverging tracks have to run together up to the second switch, and the outer one to turn away further
+	copy.parts2.front().radius2 = 300.0;
+	copy.parts2.front().radius1 = 300.0;
+	CHECK(switch_design::build(copy, error).paths.empty());
+	CHECK_FALSE(error.empty());
+	copy.parts2 = copy.parts;
+	CHECK(switch_design::build(copy, error).paths.empty());
+	CHECK_FALSE(error.empty());
 }
 
 TEST_CASE("turnout catalogue: the slips and the crossings of the data file are the ones of the switch tool") {
@@ -371,7 +497,7 @@ TEST_CASE("turnout catalogue: every line of the data file is read, each type wit
 		CHECK(false);
 	}
 	CHECK(all.size() == switch_design::catalogue_entries().size());
-	CHECK(all.size() == switch_design::catalogue().size() + switch_design::slips().size());
+	CHECK(all.size() == switch_design::catalogue().size() + switch_design::slips().size() + static_cast<std::size_t>(std::ranges::count_if(all, &switch_design::design::retired)));
 	std::map<std::string, int, std::less<>> names;
 	for (auto const &entry : all) {
 		CAPTURE(entry.name);
@@ -383,6 +509,10 @@ TEST_CASE("turnout catalogue: every line of the data file is read, each type wit
 
 TEST_CASE("turnout catalogue: each switch against Id-4 and ST-T1-A6, a, b, R, the angle, the pre-blade stretch, the blade, the speed") {
 	for (auto const &entry : switch_design::catalogue()) {
+		// the one-sided double ones by their schemes above
+		if (entry.branched) {
+			continue;
+		}
 		CAPTURE(entry.name);
 		std::string error;
 		auto const shape{switch_design::build(entry, error)};

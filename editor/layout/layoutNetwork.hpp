@@ -126,6 +126,8 @@ struct turnout
 	line_id main2{line_id::none};
 	line_id diverging2{line_id::none};
 	node_id diverging2_end{node_id::none};
+	// one with its second switch on its diverging track ("branched") has no second: diverging2 is the inner one of its two diverging tracks,
+	// from the start to diverging2_end
 	// a slip or a crossing: the crossing track and the nodes at its ends; the diverging track of a slip runs from the start to cross_end,
 	// the second one of a double slip (diverging2) from cross_start to main_end
 	line_id crossing{line_id::none};
