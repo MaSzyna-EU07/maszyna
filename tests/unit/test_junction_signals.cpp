@@ -320,24 +320,25 @@ TEST_CASE("junction signals: a car found under the red light goes on when it's t
 }
 
 TEST_CASE("junction signals: a watch put back from a saved game lets the same vehicles go on") {
+	using enum Aspect;
 	// too close to stop as the light turned yellow, let go on, and braking for another car by the time the game is saved
 	junction_signals::Watch light;
-	light.Look(Aspect::yellow, 0.2, 10.0, 14.0, false);
-	light.Look(Aspect::red, 0.6, 6.0, 5.0, false);
+	light.Look(yellow, 0.2, 10.0, 14.0, false);
+	light.Look(red, 0.6, 6.0, 5.0, false);
 	REQUIRE(light.Passing());
 	junction_signals::Watch loaded;
 	loaded.Restore(light.Kept());
 	junction_signals::Watch anew;
 	for (auto *watch : {&light, &loaded, &anew}) {
-		watch->Look(Aspect::red, 0.2, 5.5, 2.0, false);
+		watch->Look(red, 0.2, 5.5, 2.0, false);
 	}
 	CHECK(loaded.Passing());
 	CHECK(loaded.Kept() == light.Kept());
 	// one which knows nothing of the look at the yellow light holds it
 	CHECK(anew.Closed());
 	// the time of the red light goes on too: standing, it's held once the other roads are let in
-	light.Look(Aspect::red, 1.3, 5.5, 0.0, false);
-	loaded.Look(Aspect::red, 1.3, 5.5, 0.0, false);
+	light.Look(red, 1.3, 5.5, 0.0, false);
+	loaded.Look(red, 1.3, 5.5, 0.0, false);
 	CHECK(light.Closed());
 	CHECK(loaded.Closed());
 }
