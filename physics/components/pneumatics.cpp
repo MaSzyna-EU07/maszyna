@@ -994,7 +994,7 @@ bool physics::Vehicle::WorkedFromOtherVehicle() const
 		while (coupler->Connected != nullptr && coupler->Connected != this && coupler->CouplingFlag.HasAll(Coupling::control))
 		{
 			auto const &other{*coupler->Connected};
-			auto const facing{static_cast<int>(coupler->ConnectedNr)};
+			auto const facing{coupler->ConnectedNr};
 			// the commands of a cab go out by the coupler behind it, see SendCtrlToNext()
 			if (other.cabMaster && (other.CabActive > 0 ? 1 : 0) == facing)
 				return true;
