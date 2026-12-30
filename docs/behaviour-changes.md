@@ -1665,6 +1665,16 @@ existing data.
 - **Vulkan: the colour pass draws the walk of the scene its depth pass recorded** (#914), as the OpenGL renderer does:
   `gfx.depthprepass.replay` (`yes` by default) now applies to both renderers; `no` walks the scene twice, as before. Notices:
   nothing but the time of the frame.
+- **Vulkan: roads just over the ground no longer vanish away from the camera** (#1477). With the depth
+  of the scene drawn before its colour (`gfx.ssr`, `gfx.postfx.ao.lighting`, `gfx.contactshadows` or `gfx.depthprepass.scene`),
+  roads, lines and crossings a few centimetres over the terrain were lost under it from some 80 to 130 m on, a crossing laid
+  over the ballast of a track even from close by, and stickers a millimetre off a body drawn with `colored` as well. They are
+  drawn now as they are without that depth. The OpenGL renderer never had this fault. Notices: everyone who plays with the
+  Vulkan renderer and one of these settings. Needs: nothing; there is no switch, as it's a fix.
+- **Water drawn opaque keeps its colour with `gfx.water.realistic yes`** (#1477), in both renderers. With
+  the same depth drawn before the colour it came out as a pale mirror, as it took itself for its bottom. The water materials
+  shipped with the game are blended, and look as before. Notices: authors of water materials with an opaque texture. Needs:
+  nothing.
 - **`gfx.shadow.smallcasters`** (#914, new, 0 by default, off): models smaller than this many texels of a cascade cast
   no sun shadow in it.
 - **Fixed: the steel ropes of the new catenary didn't age with its fittings** (#1050): the ropes of the tensioning devices, the steel cords of
