@@ -939,7 +939,7 @@ bool apply_track(record const &Entry)
 void capture_events(document &Document)
 {
 	auto const now{Timer::GetTime()};
-	for (auto const *queued{Events.begin()}; queued != nullptr; queued = queued->m_next)
+	for (auto const *queued : Events.queued())
 	{
 		auto &entry{Document.add("event", queued->m_name)};
 		if (auto const sibling{event_sibling(queued)}; sibling != 0)

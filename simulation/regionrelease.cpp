@@ -220,7 +220,7 @@ std::string refusal_of_outside_launcher(object_sets const &Sets, TEventLauncher 
 
 std::string refusal_of_events(object_sets const &Sets)
 {
-	for (auto const *queued{Events.begin()}; queued != nullptr; queued = queued->m_next)
+	for (auto const *queued : Events.queued())
 	{
 		if (Sets.events.contains(queued) || Sets.refers(*queued))
 			return std::format("the event \"{}\" in the queue is of it or acts on it", queued->m_name);
