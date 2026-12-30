@@ -1333,6 +1333,26 @@ std::array<float, 3> readFloats(world_source_binary::FieldReader &fields) {
 	return numbers;
 }
 
+// the files of the map, its layers, the region files and the stamps of the files, each a list with its count ahead
+void readPackageLists(world_source_binary::FieldReader &fields, package_lines &Lines) {
+	for (auto count{fields.U32()}; count > 0 && false == fields.Failed(); --count)
+		Lines.files.emplace_back(fields.Text());
+	for (auto count{fields.U32()}; count > 0 && false == fields.Failed(); --count)
+		Lines.layers.emplace_back(fields.Text());
+	for (auto count{fields.U32()}; count > 0 && false == fields.Failed(); --count) {
+		auto const surroundings{fields.U8() != 0};
+		auto const region{fields.U64()};
+		Lines.regions.push_back(surroundings ? surroundings_file_name(region, true) : region_file_name(region, true));
+	}
+	for (auto count{fields.U32()}; count > 0 && false == fields.Failed(); --count) {
+		world_logic_cache::file_stamp stamp;
+		stamp.size = fields.U64();
+		stamp.time = fields.U64();
+		stamp.content = fields.U64();
+		Lines.stamps.push_back(stamp);
+	}
+}
+
 // the package file of the binary form read into the lines. returns the empty string on success, the reason why it can't be read
 // otherwise
 std::string readPackageFields(std::string_view const Bytes, package_lines &Lines) {
@@ -1359,22 +1379,7 @@ std::string readPackageFields(std::string_view const Bytes, package_lines &Lines
 		Lines.scale = scale;
 	Lines.key = fields.U64();
 	Lines.standsFor = fields.Text();
-	for (auto count{fields.U32()}; count > 0 && false == fields.Failed(); --count)
-		Lines.files.emplace_back(fields.Text());
-	for (auto count{fields.U32()}; count > 0 && false == fields.Failed(); --count)
-		Lines.layers.emplace_back(fields.Text());
-	for (auto count{fields.U32()}; count > 0 && false == fields.Failed(); --count) {
-		auto const surroundings{fields.U8() != 0};
-		auto const region{fields.U64()};
-		Lines.regions.push_back(surroundings ? surroundings_file_name(region, true) : region_file_name(region, true));
-	}
-	for (auto count{fields.U32()}; count > 0 && false == fields.Failed(); --count) {
-		world_logic_cache::file_stamp stamp;
-		stamp.size = fields.U64();
-		stamp.time = fields.U64();
-		stamp.content = fields.U64();
-		Lines.stamps.push_back(stamp);
-	}
+	readPackageLists(fields, Lines);
 	// of version 7: the text it stands for as the records of its include directives, after the fields of version 5
 	if (fileVersion >= world_source_binary::record_version && false == fields.Done() && false == fields.Failed()) {
 		std::vector<world_source_record::Record> includes;
@@ -2170,24 +2175,34 @@ bool ScenarioText(std::string const &sceneryFolder, std::string_view const scena
 	return false == stored.empty() && ReadStoredFile(onDisk(stored), bytes);
 }
 
+namespace {
+
+// the scenario whose stored file it is, relative to the folder of the stored files; empty for any other file
+std::string scenarioStoredIn(std::filesystem::directory_entry const &entry) {
+	std::string name;
+	try {
+		name = entry.path().filename().generic_string();
+	}
+	catch (std::system_error const &) {
+		// a name the code page of the system can't hold
+		return {};
+	}
+	std::error_code error;
+	if (false == name.ends_with(".scn.eu07") || name.starts_with('$') || false == entry.is_regular_file(error))
+		return {};
+	return name.substr(0, name.size() - binary_extension.size());
+}
+
+} // namespace
+
 std::vector<std::string> StoredOnlyScenarios(std::string const &sceneryFolder, disk_path const &onDisk) {
-	constexpr std::string_view extension{".scn.eu07"};
 	std::vector<std::string> scenarios;
 	std::error_code error;
 	std::filesystem::directory_iterator entry{onDisk(sceneryFolder + "source/files"), std::filesystem::directory_options::skip_permission_denied, error};
-	for (; entry != std::filesystem::directory_iterator{}; entry.increment(error)) {
-		std::string name;
-		try {
-			name = entry->path().filename().generic_string();
-		}
-		catch (std::system_error const &) {
-			// a name the code page of the system can't hold
-			continue;
-		}
-		if (false == name.ends_with(extension) || name.starts_with('$') || false == entry->is_regular_file(error))
-			continue;
-		if (auto scenario{name.substr(0, name.size() - binary_extension.size())}; true == StoredOnly(sceneryFolder, scenario, onDisk))
+	while (entry != std::filesystem::directory_iterator{}) {
+		if (auto scenario{scenarioStoredIn(*entry)}; false == scenario.empty() && true == StoredOnly(sceneryFolder, scenario, onDisk))
 			scenarios.push_back(std::move(scenario));
+		entry.increment(error);
 	}
 	std::ranges::sort(scenarios);
 	return scenarios;
@@ -2478,6 +2493,42 @@ void addCategories(std::vector<world_source_record::Piece> const &pieces, std::m
 	}
 }
 
+// the pieces of the runs of a region file, and what they hold
+struct RegionPieces {
+	std::vector<std::vector<world_source_record::Piece>> runs;
+	bool instances{false};
+	bool records{false};
+};
+
+// the pieces of the runs of the package given by their indices: those given to it as they are, the others made of the text. Keep: also
+// the statements of the texts are made records, whatever the settings of the write. Categories: those of the models are added
+RegionPieces regionPieces(package const &Package, std::vector<std::size_t> const &Indices, bool const Keep, std::map<std::string, budget_category::Category, std::less<>> &Categories) {
+	RegionPieces result;
+	result.runs.reserve(Indices.size());
+	for (auto const index : Indices) {
+		auto const &part{Package.runs[index]};
+		// those given are written as they are
+		auto &pieces{result.runs.emplace_back(part.pieces.empty() ? world_source_record::Pieces(part.text, part.layer) : part.pieces)};
+		if (Keep && part.pieces.empty())
+			pieces = recordsOfText(std::move(pieces), part.layer);
+		if (part.pieces.empty())
+			keepPieces(part.kept, pieces);
+		addCategories(pieces, Categories);
+		result.instances = result.instances || std::ranges::any_of(pieces, [](world_source_record::Piece const &piece) { return piece.instance.has_value(); });
+		result.records = result.records || std::ranges::any_of(pieces, [](world_source_record::Piece const &piece) { return piece.record.has_value(); });
+	}
+	return result;
+}
+
+// the version a region file of the pieces is written in
+std::uint32_t piecedVersion(RegionPieces const &Pieces, bool const Newest) {
+	auto needed{Pieces.records ? world_source_record::record_version : world_source_binary::prefab_version};
+	// the instance records with typed values, of version 8
+	if (Pieces.instances)
+		needed = world_source_binary::prefab_record_version;
+	return Newest ? std::max(needed, world_source_binary::NewestVersion(world_source_binary::region_type)) : needed;
+}
+
 // the fields of a region file of the binary form: the region (or the tile of the surroundings) and its runs, each its place in the
 // order of the package, the file of the map it was read from and its text. where the load makes the definitions of the templates
 // (world_source_prefab::Maker()) or the records (world_source_record::Making()) and a run holds the directive of one or a statement
@@ -2497,29 +2548,10 @@ std::string regionFields(package const &Package, std::uint64_t const Region, boo
 	head.U64(indices.size());
 	// a package of records before keeps them whatever the settings of the save (an editor's save with world.binary.standalone off)
 	if (auto const keepRecords{(Package.newest || Version >= world_source_record::record_version) && false == world_source_record::Making()}; world_source_prefab::Maker() != nullptr || world_source_record::Making() || keepRecords) {
-		std::vector<std::vector<world_source_record::Piece>> pieces(indices.size());
-		auto instances{false};
-		auto records{false};
-		for (std::size_t run = 0; run < indices.size(); ++run) {
-			auto const &part{Package.runs[indices[run]]};
-			// those given are written as they are
-			pieces[run] = part.pieces.empty() ? world_source_record::Pieces(part.text, part.layer) : part.pieces;
-			if (keepRecords && part.pieces.empty())
-				pieces[run] = recordsOfText(std::move(pieces[run]), part.layer);
-			if (part.pieces.empty())
-				keepPieces(part.kept, pieces[run]);
-			addCategories(pieces[run], Categories);
-			instances = instances || std::ranges::any_of(pieces[run], [](world_source_record::Piece const &part) { return part.instance.has_value(); });
-			records = records || std::ranges::any_of(pieces[run], [](world_source_record::Piece const &part) { return part.record.has_value(); });
-		}
-		if (instances || records || Package.newest) {
-			// the instance records with typed values, of version 8
-			auto needed{records ? world_source_record::record_version : world_source_binary::prefab_version};
-			if (instances)
-				needed = world_source_binary::prefab_record_version;
-			auto const version{Package.newest ? std::max(needed, world_source_binary::NewestVersion(world_source_binary::region_type)) : needed};
+		if (auto const pieces{regionPieces(Package, indices, keepRecords, Categories)}; pieces.instances || pieces.records || Package.newest) {
+			auto const version{piecedVersion(pieces, Package.newest)};
 			Version = std::max(Version, version);
-			return piecedRegionFields(Package, indices, pieces, head, version);
+			return piecedRegionFields(Package, indices, pieces.runs, head, version);
 		}
 	}
 	// the fields of each run ahead of its text, all made first: the parts view them
