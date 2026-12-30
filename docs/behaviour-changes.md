@@ -1781,6 +1781,15 @@ existing data.
   colour of both. The grass of the terrain has it. The crops, the young winter
   cereals among them, and the kinds which follow the seasons by less than half don't. Notices: players.
   Needs: nothing; `gfx.grass.winter no` brings the old colours back.
+- **The grass can be drawn as a sward** (`gfx.grass.natural yes`, off by default): thin bowed blades in tufts, taller and lower by the
+  patch and lying one way in patches, flowering stems with loose heads, some blades dead, dark under it. It brings
+  `gfx.grass.light` and `gfx.grass.far` with it; the crops are drawn as before. A kind of grass in `terrain.yaml` may give
+  `stems`, `stem_height` and `dead`; the ones which don't have them worked out, and a release without the setting passes over
+  the keys. Notices: whoever turns it on. Needs: nothing.
+- **The trees of TreeGenX can be lit as leaves are** (`treegenx.leaflight yes`, off by default, with `treegenx.translucency yes`). The
+  colour of their leaves and bark was taken twice, from the texture and from the material of the model, so an oak was nearly black
+  and a maple garish; with the setting it's taken once, and the leaves let the light from behind them through. Notices: whoever
+  turns it on. Needs: nothing, the models stay as they are.
 - **The game no longer puts the new grass into the older sceneries by itself.** `gfx.grass.ground` put blades on every nearly
   level surface whose material had grass in its name, where the author of the scenery had put none, and `gfx.grass.classic` drew
   the tufts of the author as blades near the camera. Notices: whoever had them on; the scenery looks as its author made it.
@@ -1789,6 +1798,9 @@ existing data.
 
 ## Editor
 
+- **Grasses of the line side among the presets, and the stems of a kind in its panel.** F4 Terrain, Grass: eight more kinds to add
+  (lush grass, brome, dry fescue, reed grass, broad-leaved grass, a mown path, goldenrod, yellow herbs), and for a chosen grass
+  its flowering stems, their heads and its dead blades, drawn with `gfx.grass.natural`. Notices: scenery authors. Needs: nothing.
 - **Bays for the buses beside a road, with shelters.** In F4 Roads a selected piece has a section "Bus bays": a bay is added on the
   left or on the right of the road, or on both, with its place, length, depth and the lengths of the ways in and out. The edge of
   the surface goes around it with its kerb, sidewalk, shoulder and bank, a safety barrier on that side is broken along the bay, and

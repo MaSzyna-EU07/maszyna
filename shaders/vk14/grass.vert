@@ -81,6 +81,13 @@ void read_kind(int kind)
 	}
 }
 
+// the shares of the blades and of the stems of all the kinds (gfx.grass.natural), in the light of each
+void read_shares()
+{
+	for (int i = 0; i < 4; ++i)
+		grass_light[i] = texelFetch(grass_kinds, ivec2(i, 7), 0);
+}
+
 #define VERTEX_ID gl_VertexIndex
 #define INSTANCE_ID gl_InstanceIndex
 

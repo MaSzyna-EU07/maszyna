@@ -319,6 +319,12 @@ bool matte = false;
 
 // the share of the sun a leaf lets through (mat_leaves): seen against the sun, it glows with the light coming through it
 float translucency = 0.0;
+// treegenx.leaflight (gl::scene_ubs::vegetation y): what a leaf lets through of the light which falls on its other side, against
+// what it reflects of the light on this one
+// and what of the colours of the textures of the trees, made for being darkened twice, the leaves and the bark reflect
+const vec3 LEAF_REFLECTANCE = vec3(0.40, 0.36, 0.24);
+const float BARK_REFLECTANCE = 0.6;
+const float LEAF_TRANSMITTANCE = 0.5;
 // how narrow the glow is round the direction of the sun: a power of the cosine of the angle from it
 const float LEAF_TRANSLUCENCY_FOCUS = 2.0;
 // the share of the light through the leaves the shadow of the crown holds back
@@ -1140,7 +1146,12 @@ void snow_foliage_from(sampler2D tex, vec2 uv)
 vec3 shade_surface(vec3 fragcolor, vec3 fragnormal, vec3 texturecolor, float reflectivity, float specularity, float shadowtone, bool sunless)
 {
     // Diffuse colour is applied once, to the albedo; the light terms below are not scaled by it again
-    texturecolor *= material_diffuse();
+    // the models of the trees of TreeGenX give the colour of their textures as that of the material too: with treegenx.leaflight
+    // it's taken once, or the dark species turn black and the light ones garish
+    if ((vegetation.y < 0.5) || (swaying < 0.5))
+        texturecolor *= material_diffuse();
+    else
+        texturecolor *= (translucency > 0.0) ? LEAF_REFLECTANCE : vec3(BARK_REFLECTANCE);
     // a lit script screen drawn as a display shows the image of its script, whatever light falls on it
     if (display_surface)
         return screen_display_color(texturecolor * emission);
@@ -1191,7 +1202,10 @@ vec3 shade_surface(vec3 fragcolor, vec3 fragnormal, vec3 texturecolor, float ref
         // more than the rest, the cab around (its probe) lights them instead
         if (cab_interior < 0.5)
 #endif
-        fragcolor = add_sky_ambient(fragcolor, fragnormal);
+        {
+            vec3 behind = (vegetation.y > 0.5 && translucency > 0.0) ? add_sky_ambient(fragcolor, -fragnormal) * LEAF_TRANSMITTANCE : vec3(0.0);
+            fragcolor = add_sky_ambient(fragcolor, fragnormal) + behind;
+        }
 #ifndef NO_WEATHERING
         float weathered = (param[2].w > 0.0 ? clamp(param[2].w * UserData.x, 0.0, 1.0) : 0.0);
         float tinted = (param[2].w < 0.0 ? clamp(-param[2].w * UserData.x, 0.0, 1.0) : 0.0);
@@ -1444,6 +1458,9 @@ vec3 shade_surface(vec3 fragcolor, vec3 fragnormal, vec3 texturecolor, float ref
         fragcolor += sunlight * (sun_NdotL * (1.0 - (1.0 - shadowtone) * shadow));
     // the sun through a leaf, the more the nearer the sun is behind it as seen. the leaves seen against the sun are on the far
     // side of the crown, in its shadow, which the light still comes through: the shadow holds back only a share of it
+    // and spread evenly over the side away from it, as it comes out of a leaf whichever way it is seen
+    if (!sunless && translucency > 0.0 && vegetation.y > 0.5)
+        fragcolor += sunlight * (LEAF_TRANSMITTANCE * max(dot(-fragnormal, light_dir), 0.0) * (1.0 - shadow));
     if (!sunless && translucency > 0.0)
         fragcolor += sunlight * (translucency * pow(max(dot(-view_dir, light_dir), 0.0), LEAF_TRANSLUCENCY_FOCUS)
                                  * (1.0 - LEAF_TRANSLUCENCY_SHADOW * shadow));
