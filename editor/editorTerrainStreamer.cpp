@@ -1767,8 +1767,7 @@ void terrain_streamer::note_origin(heightmap::chunk_data &Data, glm::dvec2 const
 	}
 	// a chunk beside only has the edge it shares changed, and is of what it was
 	auto const low{Data.corner()};
-	auto const high{low + glm::dvec2{heightmap::chunk_size}};
-	if (low.x < Min.x || low.y < Min.y || high.x > Max.x || high.y > Max.y)
+	if (auto const high{low + glm::dvec2{heightmap::chunk_size}}; low.x < Min.x || low.y < Min.y || high.x > Max.x || high.y > Max.y)
 		return;
 	Data.origin = m_origin;
 	Data.by_hand = false;

@@ -12,6 +12,7 @@ http:
 #include "editor/editorFormat.hpp"
 #include "editor/editorGeometry.hpp"
 #include "editor/layout/layoutElements.hpp"
+#include "utilities/functionref.h"
 #include "utilities/translation.h"
 
 #include <algorithm>
@@ -56,10 +57,20 @@ local_point transition_point(transition_shape const Shape, double const Length, 
 	return layout::clothoid_point(Length, Radius, Parameter);
 }
 
+// a piece of a compound curve of which the curvature changes evenly, or stays the same
+struct CompoundSegment
+{
+	// the curvature at the start and at the end
+	double from{0.0};
+	double to{0.0};
+	double length{0.0};
+	double cantFrom{0.0};
+	double cantTo{0.0};
+};
+
 struct compound_curve
 {
-	// the curvature at the start and at the end, the length, the cant at the start and at the end
-	std::vector<std::array<double, 5>> segments;
+	std::vector<CompoundSegment> segments;
 	local_point end;
 	double shortened{1.0};
 };
@@ -95,24 +106,24 @@ compound_curve build_compound(double const Deflection, std::vector<compound_arc>
 	double total{0.0};
 	for (auto const &arc : Arcs)
 		total += std::max(0.0, arc.share);
-	std::vector<std::array<double, 5>> segments{{Ends.from, curvatures.front(), Lengthin * f, Ends.from_cant, cant(0)}};
+	std::vector<CompoundSegment> segments{{Ends.from, curvatures.front(), Lengthin * f, Ends.from_cant, cant(0)}};
 	for (std::size_t i = 0; i < Arcs.size(); ++i)
 	{
 		if (i > 0)
-			segments.push_back({curvatures[i - 1], curvatures[i], std::max(0.0, Arcs[i].transition) * f, cant(i - 1), cant(i)});
+			segments.emplace_back(curvatures[i - 1], curvatures[i], std::max(0.0, Arcs[i].transition) * f, cant(i - 1), cant(i));
 		auto const share{total > 0.0 ? std::max(0.0, Arcs[i].share) / total : 1.0 / static_cast<double>(Arcs.size())};
-		segments.push_back({curvatures[i], curvatures[i], share * arcs / curvatures[i], cant(i), cant(i)});
+		segments.emplace_back(curvatures[i], curvatures[i], share * arcs / curvatures[i], cant(i), cant(i));
 	}
-	segments.push_back({curvatures.back(), Ends.to, Lengthout * f, cant(Arcs.size() - 1), Ends.to_cant});
+	segments.emplace_back(curvatures.back(), Ends.to, Lengthout * f, cant(Arcs.size() - 1), Ends.to_cant);
 	double x{0.0};
 	double y{0.0};
 	double heading{0.0};
 	for (auto const &segment : segments)
 	{
-		if (segment[2] < 1e-6)
+		if (segment.length < 1e-6)
 			continue;
 		result.segments.push_back(segment);
-		auto const local{spiral_point(segment[0], segment[1], segment[2], segment[2])};
+		auto const local{spiral_point(segment.from, segment.to, segment.length, segment.length)};
 		x += local.x * std::cos(heading) - local.y * std::sin(heading);
 		y += local.x * std::sin(heading) + local.y * std::cos(heading);
 		heading += local.angle;
@@ -1309,7 +1320,7 @@ class LineLayer
 		checkTransitionsBetween(K, report, shape.shortened);
 	}
 	// the segments of a compound curve from its start on, returns where they end
-	glm::dvec2 pushSegments(std::size_t const K, VertexTurn const &Turn, std::vector<std::array<double, 5>> const &Segments, glm::dvec2 const &Curvestart)
+	glm::dvec2 pushSegments(std::size_t const K, VertexTurn const &Turn, std::vector<CompoundSegment> const &Segments, glm::dvec2 const &Curvestart)
 	{
 		glm::dvec2 origin{Curvestart};
 		glm::dvec2 heading{Turn.in};
@@ -1319,18 +1330,18 @@ class LineLayer
 			piece.kind = element_kind::spiral;
 			piece.vertex = static_cast<int>(K);
 			piece.turn = Turn.side;
-			piece.cant = std::max(segment[3], segment[4]);
-			piece.cant_start = segment[3];
-			piece.cant_end = segment[4];
-			piece.curvature_start = segment[0];
-			piece.curvature_end = segment[1];
-			piece.radius = std::max(segment[0], segment[1]) > 0.0 ? 1.0 / std::max(segment[0], segment[1]) : 0.0;
-			piece.length = segment[2];
+			piece.cant = std::max(segment.cantFrom, segment.cantTo);
+			piece.cant_start = segment.cantFrom;
+			piece.cant_end = segment.cantTo;
+			piece.curvature_start = segment.from;
+			piece.curvature_end = segment.to;
+			piece.radius = std::max(segment.from, segment.to) > 0.0 ? 1.0 / std::max(segment.from, segment.to) : 0.0;
+			piece.length = segment.length;
 			piece.origin = origin;
 			piece.direction = heading;
 			piece.normal = perpendicular(heading) * static_cast<double>(Turn.side);
 			push(piece);
-			auto const local{spiral_point(segment[0], segment[1], segment[2], segment[2])};
+			auto const local{spiral_point(segment.from, segment.to, segment.length, segment.length)};
 			origin += heading * local.x + piece.normal * local.y;
 			heading = turned(heading, Turn.side * local.angle);
 		}
@@ -3071,7 +3082,7 @@ struct FittedRadii
 	double rms(std::size_t const Points) const { return std::sqrt(cost / static_cast<double>(Points)); }
 };
 
-double costOf(residuals_of const &Residuals, std::vector<double> const &Parameters)
+double costOf(function_ref<bool(std::vector<double> const &, std::vector<double> &)> const Residuals, std::vector<double> const &Parameters)
 {
 	std::vector<double> values;
 	return Residuals(Parameters, values) ? squares(values) : std::numeric_limits<double>::max();
@@ -4352,11 +4363,11 @@ bool compound_residuals(design const &Trial, std::vector<glm::dvec2> const &Poin
 	for (auto const &segment : shape.segments)
 	{
 		auto const normal{perpendicular(heading) * static_cast<double>(side)};
-		auto const steps{std::max(1, static_cast<int>(std::ceil(segment[2] * scale / 4.0)))};
+		auto const steps{std::max(1, static_cast<int>(std::ceil(segment.length * scale / 4.0)))};
 		local_point local;
 		for (int i = 1; i <= steps; ++i)
 		{
-			local = spiral_point(segment[0], segment[1], segment[2], segment[2] * i / steps);
+			local = spiral_point(segment.from, segment.to, segment.length, segment.length * i / steps);
 			line.push_back(begin + (origin + heading * local.x + normal * local.y) * scale);
 		}
 		origin += heading * local.x + normal * local.y;
@@ -4757,9 +4768,10 @@ void cutLongest(std::vector<compound_arc> &Arcs)
 	for (auto arc{Arcs.begin()}; arc != Arcs.end(); ++arc)
 		if (arc->share * arc->radius > longest->share * longest->radius)
 			longest = arc;
-	auto const cut{*longest};
-	*longest = {cut.radius * 0.9, cut.transition, cut.share * 0.5};
-	Arcs.emplace(std::next(longest), cut.radius * 1.1, 0.0, cut.share * 0.5);
+	auto const radius{longest->radius};
+	auto const share{longest->share * 0.5};
+	*longest = {radius * 0.9, longest->transition, share};
+	Arcs.emplace(std::next(longest), radius * 1.1, 0.0, share);
 }
 
 // the curvature at each point of the circle through it and the points either side, at the chainage of the point on the line
@@ -5202,6 +5214,14 @@ struct GoingShape
 	double straight{0.0};
 };
 
+// a piece of a shape: the curvature at its start and at its end, and its length
+struct GoingSegment
+{
+	double from{0.0};
+	double to{0.0};
+	double length{0.0};
+};
+
 // where a shape ends, heading which way
 struct GoingEnd
 {
@@ -5242,17 +5262,17 @@ class GoingOnFitter
 
   private:
 	static double curvatureOf(double const Logarithm) { return 1.0 / std::exp(std::clamp(Logarithm, std::log(kTraceRadiusMin), std::log(kTraceRadiusMax))); }
-	std::vector<std::array<double, 3>> segmentsOf(GoingShape const &Shape) const
+	std::vector<GoingSegment> segmentsOf(GoingShape const &Shape) const
 	{
-		std::vector<std::array<double, 3>> segments{{from, Shape.curvatures.front(), Shape.in}};
+		std::vector<GoingSegment> segments{{from, Shape.curvatures.front(), Shape.in}};
 		for (std::size_t i = 0; i < Shape.curvatures.size(); ++i)
 		{
 			if (i > 0)
-				segments.push_back({Shape.curvatures[i - 1], Shape.curvatures[i], Shape.between[i - 1]});
-			segments.push_back({Shape.curvatures[i], Shape.curvatures[i], Shape.arcs[i]});
+				segments.emplace_back(Shape.curvatures[i - 1], Shape.curvatures[i], Shape.between[i - 1]);
+			segments.emplace_back(Shape.curvatures[i], Shape.curvatures[i], Shape.arcs[i]);
 		}
-		segments.push_back({Shape.curvatures.back(), 0.0, Shape.out});
-		segments.push_back({0.0, 0.0, Shape.straight});
+		segments.emplace_back(Shape.curvatures.back(), 0.0, Shape.out);
+		segments.emplace_back(0.0, 0.0, Shape.straight);
 		return segments;
 	}
 	double turnOf(GoingShape const &Shape) const

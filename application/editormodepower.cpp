@@ -41,6 +41,7 @@ http://mozilla.org/MPL/2.0/.
 #include <initializer_list>
 #include <numbers>
 #include <set>
+#include <span>
 #include <string>
 #include <utility>
 
@@ -329,8 +330,10 @@ power_editor::pole_choice power_editor::first_choice(page const Page)
 
 bool power_editor::take_wires_of(powerline::LatticePole const &Tower)
 {
-	auto const by_hand{std::pair{m_choice.conductor_by_hand, m_choice.earth_by_hand}};
-	auto const before{std::pair{m_choice.conductor, m_choice.earth_wire}};
+	auto const conductorByHand{m_choice.conductor_by_hand};
+	auto const earthByHand{m_choice.earth_by_hand};
+	auto const conductorBefore{m_choice.conductor};
+	auto const earthWireBefore{m_choice.earth_wire};
 	if (m_choice.wires_voltage != Tower.voltage)
 	{
 		// those chosen for a line of another voltage aren't for this one
@@ -343,7 +346,7 @@ bool power_editor::take_wires_of(powerline::LatticePole const &Tower)
 		m_choice.conductor = index_of(wires, Tower.phaseWire);
 	if (false == m_choice.earth_by_hand)
 		m_choice.earth_wire = index_of(wires, Tower.earthWire);
-	return (by_hand.first && before.first != m_choice.conductor) || (by_hand.second && before.second != m_choice.earth_wire);
+	return (conductorByHand && conductorBefore != m_choice.conductor) || (earthByHand && earthWireBefore != m_choice.earth_wire);
 }
 
 bool power_editor::take_tower(int const Index)
@@ -772,7 +775,7 @@ std::optional<powerline::LowSpan> lower_of(std::optional<powerline::LowSpan> con
 	return One;
 }
 
-void add_warning(std::string &Warnings, std::string const &Warning)
+void add_warning(std::string &Warnings, std::string_view const Warning)
 {
 	if (false == Warnings.empty())
 		Warnings += ". ";
@@ -824,7 +827,7 @@ std::vector<double> feet_of(std::vector<powerline::LinePoint> const &Points)
 
 // the lines of the Run gone on to the next pole over their Ends; Tied: tied off at the pole they end at now; Tower: the next
 // pole, when it's a tower
-std::vector<span_wire> run_wires(std::vector<powerline_node *> const &Run, std::vector<powerline::SpanEnd> const &Ends, bool const Tied, powerline::LatticePole const *Tower)
+std::vector<span_wire> run_wires(std::span<powerline_node *const> const Run, std::vector<powerline::SpanEnd> const &Ends, bool const Tied, powerline::LatticePole const *Tower)
 {
 	std::vector<span_wire> wires;
 	for (auto const *line : Run)
@@ -947,8 +950,7 @@ power_editor::span_verdict power_editor::check_span(span_target const &Target) c
 	if (lowered.has_value())
 		add_warning(verdict.warning, format(STR_C("With this span the one of %.1f m hung before comes down to %.2f m over the ground, which is too low: higher poles there, or spans nearer to each other in length"), lowered->length, lowered->height));
 	// the run comes to the pole before from the one before that; where it starts, another line may go on from there
-	auto const backs{m_run_poles.size() > 1 ? std::vector{m_run_poles[m_run_poles.size() - 2]->Definition().position} : ways_from(before, m_run)};
-	if (wants_tension_tower(before, backs, Target.foot))
+	if (auto const backs{m_run_poles.size() > 1 ? std::vector{m_run_poles[m_run_poles.size() - 2]->Definition().position} : ways_from(before, m_run)}; wants_tension_tower(before, backs, Target.foot))
 		add_warning(verdict.warning, STR("The tower before only holds the conductors up: at the end of a line and where it turns stands a tension tower (type M)"));
 	return verdict;
 }
@@ -1387,11 +1389,12 @@ void power_editor::choose_page(page const Page)
 
 power_editor::page power_editor::page_of(powerline::PoleSpec const &Spec) const
 {
+	using enum page;
 	if (Spec.family == powerline::PoleFamily::lattice)
-		return page::high;
+		return high;
 	if (Spec.fitting == powerline::Fitting::crossarm)
-		return page::medium;
-	return m_page == page::high || Spec.fitting == powerline::Fitting::clamp ? page::low : m_page;
+		return medium;
+	return m_page == high || Spec.fitting == powerline::Fitting::clamp ? low : m_page;
 }
 
 void power_editor::choose_tool(tool const Tool)
@@ -2302,11 +2305,12 @@ bool power_editor::selftest_choice(std::string_view const Command, std::istrings
 	{
 		std::string name;
 		Words >> name;
-		auto chosen{page::low};
+		using enum page;
+		auto chosen{low};
 		if (name == "medium")
-			chosen = page::medium;
+			chosen = medium;
 		else if (name == "high")
-			chosen = page::high;
+			chosen = high;
 		choose_page(chosen);
 		WriteLog(format("SELFTEST powerpage: %s", name.c_str()));
 		return true;

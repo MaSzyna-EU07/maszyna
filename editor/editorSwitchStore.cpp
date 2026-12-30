@@ -43,7 +43,9 @@ struct store
 	std::vector<record> base; // as they were before the changes not yet in the undo history
 	bool changed{false};
 	bool loaded{false};
-} g_store;
+};
+
+store g_store;
 
 // the lines and their format: editor_records::read_switches() and switch_lines()
 

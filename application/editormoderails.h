@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include "utilities/functionref.h"
 #include "application/editortool.h"
 #include "editor/editorAlignment.hpp"
 #include "editor/editorRailData.hpp"
@@ -18,7 +19,6 @@ http://mozilla.org/MPL/2.0/.
 
 #include <array>
 #include <cstddef>
-#include <functional>
 #include <optional>
 #include <string>
 #include <utility>
@@ -94,8 +94,8 @@ class RailMapTool final : public editor_tool
 	void createPaths(LinePlan const &Plan, std::vector<segment_data> const &Pieces, std::size_t Track, std::size_t First, std::vector<TTrack *> &Created) const;
 	std::size_t layPlan(LinePlan const &Plan, std::vector<TTrack *> &Created, std::size_t &Missed) const;
 	void layTracks();
-	using LinePen = std::function<void(std::vector<glm::dvec2> const &, unsigned int, float)>; // draws a line on the ground
-	void drawPlan(LinePen const &Line, LinePlan const &Plan) const;
+	using LinePen = function_ref<void(std::vector<glm::dvec2> const &, unsigned int, float)>; // draws a line on the ground
+	void drawPlan(LinePen Line, LinePlan const &Plan) const;
 	void renderLines();
 	void renderPlans();
 	void renderSettings();
