@@ -136,31 +136,46 @@ TEST_CASE("Dragon: the limit of the E6MST leaves a braking under it as it is, wi
 	}
 }
 
+namespace {
+
+// the least and the most force of a pull [kN]
+struct pull_range {
+	double least{1.0e9};
+	double most{0.0};
+};
+
+// a minute at full power at the speed: the force of its last quarter. the voltage at the pantograph falls with the current of the step
+// before, as TTractionPowerSource::CurrentGet() has it
+pull_range pull(HeldLocomotive &Rig, double const Speed, double const Resistance) {
+	auto &cab{Rig.cab()};
+	pull_range range;
+	auto voltage{3300.0};
+	for (int step = 0; step < 6000; ++step) {
+		// the driver notches up in ten seconds or so
+		if (step < 1500 && step % 25 == 0) {
+			cab.IncMainCtrl(1);
+		}
+		Rig.hold(Speed, test::heldStep, voltage);
+		voltage = 3300.0 / (1.0 + Resistance * cab.CatenaryCurrent() / voltage);
+		if (step > 4500) {
+			range.least = std::min(range.least, Rig.force());
+			range.most = std::max(range.most, Rig.force());
+		}
+	}
+	return range;
+}
+
+} // namespace
+
 TEST_CASE("Dragon: the E6MST pulls steadily far from the substation") {
-	// the voltage at the pantograph falls with the current of the step before, as TTractionPowerSource::CurrentGet() has it
 	for (auto const resistance : {0.4, 0.6, 0.8, 1.0}) {
 		for (auto const speed : {60.0, 90.0}) {
 			CAPTURE(resistance);
 			CAPTURE(speed);
 			HeldLocomotive rig{definition::source(e6mst)};
-			auto &cab{rig.cab()};
 			rig.hold(speed, 5.0);
-			auto voltage{3300.0};
-			auto least{1.0e9};
-			auto most{0.0};
-			for (int step = 0; step < 6000; ++step) {
-				// the driver notches up in ten seconds or so
-				if (step < 1500 && step % 25 == 0) {
-					cab.IncMainCtrl(1);
-				}
-				rig.hold(speed, test::heldStep, voltage);
-				voltage = 3300.0 / (1.0 + resistance * cab.CatenaryCurrent() / voltage);
-				if (step > 4500) {
-					least = std::min(least, rig.force());
-					most = std::max(most, rig.force());
-				}
-			}
-			CHECK(cab.lineBreaker.IsClosed());
+			auto const [least, most]{pull(rig, speed, resistance)};
+			CHECK(rig.cab().lineBreaker.IsClosed());
 			CHECK(least > 50.0);
 			CHECK(most - least < 0.02 * most);
 		}
@@ -255,7 +270,7 @@ TEST_CASE("Dragon: the E6MST releases by its manual") {
 	auto from{0.0};
 	auto to{0.0};
 	auto highest{0.0};
-	rig.hold(0.0, 30.0, test::catenary_3kv, [&] {
+	rig.hold(0.0, 30.0, test::catenary_3kv, [&cab, &time, &from, &to, &highest] {
 		time += 0.01;
 		auto const pressure{cab.brakePipe.Pressure()};
 		from = pressure < 3.5 ? time : from;
@@ -270,7 +285,7 @@ TEST_CASE("Dragon: the E6MST releases by its manual") {
 TEST_CASE("Dragon: the compressors of the E6MST") {
 	HeldLocomotive rig{definition::source(e6mst)};
 	auto &cab{rig.cab()};
-	auto const start{[&](double const Pressure) {
+	auto const start{[&cab, &rig](double const Pressure) {
 		cab.air.Fill(Pressure * cab.air.config.mainReservoirVolume);
 		rig.hold(0.0, 5.0);
 		REQUIRE(cab.air.compressor.IsRunning());
@@ -385,19 +400,17 @@ TEST_CASE("Dragon: the train brake and an emergency braking are the same with th
 	}};
 	for (auto const *path : {e6act, e6mst}) {
 		for (auto const inverters : {6, 3}) {
-			for (auto const limit : {false, true}) {
-				for (auto const position : {bh_FB, bh_EB}) {
-					CAPTURE(path);
-					CAPTURE(inverters);
-					CAPTURE(limit);
-					CAPTURE(position);
-					auto const [force, cylinders]{braked(path, inverters, limit, position, false)};
-					auto const [blendedforce, blendedcylinders]{braked(path, inverters, limit, position, true)};
-					CHECK(blendedforce == doctest::Approx(force).epsilon(0.001));
-					CHECK(blendedcylinders == doctest::Approx(cylinders).epsilon(0.001));
-					// an emergency braking by the air alone
-					CHECK((blendedforce < 1.0) == (position == bh_EB));
-				}
+			for (auto const &[limit, position] : {std::pair{false, bh_FB}, std::pair{false, bh_EB}, std::pair{true, bh_FB}, std::pair{true, bh_EB}}) {
+				CAPTURE(path);
+				CAPTURE(inverters);
+				CAPTURE(limit);
+				CAPTURE(position);
+				auto const [force, cylinders]{braked(path, inverters, limit, position, false)};
+				auto const [blendedforce, blendedcylinders]{braked(path, inverters, limit, position, true)};
+				CHECK(blendedforce == doctest::Approx(force).epsilon(0.001));
+				CHECK(blendedcylinders == doctest::Approx(cylinders).epsilon(0.001));
+				// an emergency braking by the air alone
+				CHECK((blendedforce < 1.0) == (position == bh_EB));
 			}
 		}
 	}

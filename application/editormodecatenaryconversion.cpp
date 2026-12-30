@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editormodecatenary.h"
 #include "application/editorprojection.h"
 #include "application/editormodeshared.h"
+#include "application/uistyle.h"
 #include "editor/editorFormat.hpp"
 #include "utilities/globalsession.h"
 #include "utilities/Logs.h"
@@ -277,7 +278,7 @@ void catenary_editor::render_catenary_conversion_item(Item const &Entry)
 	else
 		ImGui::TextDisabled("%s", format(STR_C("%s, at byte %zu;  x %.1f  z %.1f"), Entry.source.file.c_str(), Entry.source.begin, Entry.at[0], Entry.at[2]).c_str());
 	for (auto const &doubt : Entry.doubts)
-		ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", doubt.c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.75f, 0.3f, 1.0f)), "%s", doubt.c_str());
 	if (Entry.kind == ItemKind::suspension)
 	{
 		auto const *bend{Entry.curve ? STR_C("curve") : STR_C("straight")};
@@ -287,7 +288,7 @@ void catenary_editor::render_catenary_conversion_item(Item const &Entry)
 	if (Entry.line.has_value() && *Entry.line < state.result->lines.size())
 		ImGui::TextWrapped("%s", state.result->lines[*Entry.line].c_str());
 	for (auto const &warning : state.warnings)
-		ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.4f, 1.0f), "%s", warning.c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.55f, 0.4f, 1.0f)), "%s", warning.c_str());
 	if (Entry.kind != ItemKind::chain && Entry.kind != ItemKind::substation)
 		render_catenary_conversion_choices(Entry);
 }
@@ -318,7 +319,7 @@ void catenary_editor::render_catenary_conversion_groups()
 	auto const &result{*state.result};
 	ImGui::SeparatorText(STR_C("Doubts"));
 	if (result.problems.empty())
-		ImGui::TextColored(ImVec4(0.4f, 0.9f, 0.5f, 1.0f), "%s", STR_C("None: everything was converted as the table says"));
+		ImGui::TextColored(ui_style::Ink(ImVec4(0.4f, 0.9f, 0.5f, 1.0f)), "%s", STR_C("None: everything was converted as the table says"));
 	ImGui::BeginChild("conversion_groups", ImVec2(0.0f, 160.0f), ImGuiChildFlags_Borders);
 	for (auto const &[text, count] : result.problems)
 		if (ImGui::Selectable(format("%6d  %s", count, text.c_str()).c_str(), state.group == text))
@@ -372,12 +373,12 @@ void catenary_editor::render_catenary_conversion_summary()
 		}
 	}
 	if (state.changed && state.result.has_value())
-		ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", STR_C("The choices changed: analyse again to see them"));
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.75f, 0.3f, 1.0f)), "%s", STR_C("The choices changed: analyse again to see them"));
 	if (false == state.result.has_value())
 		return;
 	auto const &result{*state.result};
 	if (false == result.error.empty())
-		ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", format(STR_C("The analysis failed: %s"), result.error.c_str()).c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.45f, 0.35f, 1.0f)), "%s", format(STR_C("The analysis failed: %s"), result.error.c_str()).c_str());
 	ImGui::TextUnformatted(format(STR_C("%zu old spans, %zu pole includes in %zu files; %zu entries, %zu spans taken out"), result.spans, result.poles, result.files,
 	    result.lines.size(), result.convertedSpans).c_str());
 	if (false == state.overrides.empty())

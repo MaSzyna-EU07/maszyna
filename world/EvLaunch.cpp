@@ -118,22 +118,22 @@ bool TEventLauncher::Load(cParser *parser)
 
 void TEventLauncher::Load( launcher_words::Definition const &definition )
 {
-    dRadius = definition.radius; // promień działania
-    if (dRadius > 0.0)
-        dRadius *= dRadius; // do kwadratu, pod warunkiem, że nie jest ujemne
+    m_range = definition.radius; // promień działania
+    if (m_range > 0.0)
+        m_range *= m_range; // do kwadratu, pod warunkiem, że nie jest ujemne
     if (definition.key != "none") { // klawisz sterujący
         iKey = activation_key( definition.key );
     }
     DeltaTime = definition.time;
-    asEvent1Name = definition.event1; // pierwszy event
-    asEvent2Name = definition.event2; // drugi event, none where there isn't one
+    m_first.name = definition.event1; // pierwszy event
+    m_second.name = definition.event2; // drugi event, none where there isn't one
     if (definition.condition)
     { // obsługa wyzwalania warunkowego
         load_condition( definition );
     }
     if (definition.trainTriggered)
     {
-        train_triggered = true;
+        m_traintriggered = true;
     }
 
     set_activation_time();
@@ -142,12 +142,12 @@ void TEventLauncher::Load( launcher_words::Definition const &definition )
 // the memory cell, the text and the values the launcher checks before it's set off
 void TEventLauncher::load_condition( launcher_words::Definition const &Definition ) {
 
-    asMemCellName = Definition.cell;
-    szText = Definition.text;
-    if (szText != "*") //*=nie brać command pod uwagę
-        iCheckMask |= basic_event::flags::text;
-    fVal1 = load_condition_value( Definition.value1, basic_event::flags::value1 );
-    fVal2 = load_condition_value( Definition.value2, basic_event::flags::value2 );
+    m_condition.cell = Definition.cell;
+    m_condition.text = Definition.text;
+    if (m_condition.text != "*") //*=nie brać command pod uwagę
+        m_condition.mask |= basic_event::flags::text;
+    m_condition.value1 = load_condition_value( Definition.value1, basic_event::flags::value1 );
+    m_condition.value2 = load_condition_value( Definition.value2, basic_event::flags::value2 );
 }
 
 // a value of the condition, marked by its flag as one to check
@@ -155,7 +155,7 @@ double TEventLauncher::load_condition_value( std::string const &Word, int const 
 
     if (Word == "*") //*=nie brać wartości pod uwagę
         return 0;
-    iCheckMask |= Flag;
+    m_condition.mask |= Flag;
     return atof(Word.c_str());
 }
 
@@ -176,8 +176,8 @@ void TEventLauncher::set_activation_time() {
         }
 
         WriteLog(
-            std::format( "EventLauncher at {}:{:02} ({}{})", iHour, iMinute, asEvent1Name,
-                asEvent2Name != "none" ? " / " + asEvent2Name : std::string {} ) ); // wyświetlenie czasu
+            std::format( "EventLauncher at {}:{:02} ({}{})", iHour, iMinute, m_first.name,
+                m_second.name != "none" ? " / " + m_second.name : std::string {} ) ); // wyświetlenie czasu
     }
 }
 
@@ -238,19 +238,19 @@ bool TEventLauncher::check_conditions() const {
 
     auto bCond { true };
 
-    if( iCheckMask != 0
-     && MemCell != nullptr ) {
+    if( m_condition.mask != 0
+     && m_cell != nullptr ) {
         // sprawdzanie warunku na komórce pamięci
-        bCond = MemCell->Compare( szText, fVal1, fVal2, iCheckMask );
+        bCond = m_cell->Compare( m_condition.text, m_condition.value1, m_condition.value2, m_condition.mask );
     }
 
-    return bCond; // sprawdzanie dRadius w Ground.cpp
+    return bCond; // the range is checked by whoever asks (basic_cell, event_manager)
 }
 
 // sprawdzenie, czy jest globalnym wyzwalaczem czasu
 bool TEventLauncher::IsGlobal() const {
 
-    return DeltaTime == 0 && iHour >= 0 && iMinute >= 0 && dRadius < 0.0; // bez ograniczenia zasięgu
+    return DeltaTime == 0 && iHour >= 0 && iMinute >= 0 && m_range < 0.0; // bez ograniczenia zasięgu
 }
 
 bool TEventLauncher::IsRadioActivated() const {
@@ -262,7 +262,7 @@ bool TEventLauncher::IsRadioActivated() const {
 float
 TEventLauncher::radius_() const {
 
-    return static_cast<float>(std::sqrt( dRadius ));
+    return static_cast<float>(std::sqrt( m_range ));
 }
 
 // export() subclass details, sends basic content of the class in legacy (text) format to provided stream
@@ -277,7 +277,7 @@ TEventLauncher::export_as_text_( std::ostream &Output ) const {
     }
     // activation radius
     Output
-        << ( dRadius > 0 ? std::sqrt( dRadius ) : dRadius ) << ' ';
+        << ( m_range > 0 ? std::sqrt( m_range ) : m_range ) << ' ';
     // activation key
     Output << activation_key_token( iKey ) << ' ';
     // activation interval or hour
@@ -296,18 +296,18 @@ TEventLauncher::export_as_text_( std::ostream &Output ) const {
         }
     }
     // associated event(s)
-    Output << ( asEvent1Name.empty() ? "none" : asEvent1Name ) << ' ';
-    Output << ( asEvent2Name.empty() ? "none" : asEvent2Name ) << ' ';
-    if( false == asMemCellName.empty() ) {
+    Output << ( m_first.name.empty() ? "none" : m_first.name ) << ' ';
+    Output << ( m_second.name.empty() ? "none" : m_second.name ) << ' ';
+    if( false == m_condition.cell.empty() ) {
         // conditional event
         Output
             << "condition "
-            << asMemCellName << ' '
-            << szText << ' '
-            << ( ( iCheckMask & basic_event::flags::value1 ) != 0 ? std::to_string( fVal1 ) : "*" ) << ' '
-            << ( ( iCheckMask & basic_event::flags::value2 ) != 0 ? std::to_string( fVal2 ) : "*" ) << ' ';
+            << m_condition.cell << ' '
+            << m_condition.text << ' '
+            << ( ( m_condition.mask & basic_event::flags::value1 ) != 0 ? std::to_string( m_condition.value1 ) : "*" ) << ' '
+            << ( ( m_condition.mask & basic_event::flags::value2 ) != 0 ? std::to_string( m_condition.value2 ) : "*" ) << ' ';
     }
-    if( train_triggered ) {
+    if( m_traintriggered ) {
         Output << "traintriggered ";
     }
     // footer

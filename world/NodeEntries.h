@@ -61,14 +61,15 @@ inline constexpr std::array<Property, 22> JunctionProperties{
     Property{"signs", ""},       Property{"lights", "f"}};
 
 // the properties of a road (node ... road <path> ... endroad), their values as road_node::import_from() takes them
-inline constexpr std::array<Property, 28> RoadProperties{
+inline constexpr std::array<Property, 29> RoadProperties{
     Property{"lanes", "ii"},        Property{"lanesto", "ii"},      Property{"width", "f"},          Property{"velocity", "f"},
     Property{"taper", "ff"},        Property{"lane", "wwf"},        Property{"change", "www"},       Property{"surface", "w"},
     Property{"surfacetype", "w"},   Property{"texlength", "f"},     Property{"texangle", "f"},       Property{"side", "wwfw"},
     Property{"kerb", "f"},          Property{"slope", "ff"},        Property{"markings", "w"},       Property{"friction", "f"},
     Property{"environment", "w"},   Property{"weight", "f"},        Property{"median", "wffw"},      Property{"medianround", "ff"},
     Property{"kerbs", "wfw"},       Property{"bank", "wffff"},      Property{"bankmaterial", "w"},   Property{"roundabout", ""},
-    Property{"rough", "ff"},        Property{"barrier", "w"},       Property{"busbay", "w"},        Property{"bridge", "w"}};
+    Property{"rough", "ff"},        Property{"barrier", "w"},       Property{"busbay", "w"},        Property{"bridge", "w"},
+    Property{"crossing", ""}};
 
 // the members of an entry of a record which hold the values, past the property, the first: so many doubles, then floats, whole numbers
 // and words, each value of a property in the next member of its kind

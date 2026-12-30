@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorNmt.hpp"
 #include "application/editormodeshared.h"
 #include "application/editorprojection.h"
+#include "application/uistyle.h"
 #include "editor/editorFormat.hpp"
 #include "editor/editorGeometry.hpp"
 #include "editor/editorProfile.hpp"
@@ -831,7 +832,7 @@ void joints_tool::render_options()
 	if (state.issues.empty())
 		return;
 	if (state.history != m_history.history_revision())
-		ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", STR_C("The scenery changed since the check"));
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.75f, 0.3f, 1.0f)), "%s", STR_C("The scenery changed since the check"));
 	auto const listed{render_filter()};
 	bool const chosen{state.selected >= 0 && state.selected < static_cast<int>(state.issues.size())};
 	auto const details{chosen ? ImGui::GetFrameHeightWithSpacing() + ImGui::GetTextLineHeightWithSpacing() * 2.0f : 0.0f};

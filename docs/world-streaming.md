@@ -290,8 +290,9 @@ of far sections whole is a later step.
 
 ## How it meets the rest
 
-- **`world.regions`.** Independent: the logic loads by the vehicles, the image by the camera. The ground of the logic is read from the
-  block whatever is drawn (`StoredGround()`), as now, and its cache per section stays (small; an LRU is a later step).
+- **`world.regions`.** Independent: the image loads by the camera, the logic by the vehicles and, outside a network session and the test
+  mode, by the regions around the camera as well, on its own and 8192 m at a time. The ground of the logic is read from the block
+  whatever is drawn (`StoredGround()`), as now, and its cache per section stays (small; an LRU is a later step).
 - **The far terrain (`gfx.terrain.far`)** draws beyond the sections drawn, and in place of a section within the draw range whose shapes
   or geometry are still on their way (S3, S4), in the colour pass of the main view on the plane; elsewhere such a section is a hole till
   they come. The start loads its ring before the first frame (`geometry_streamer::finish()` on the loading screen) and the ring keeps

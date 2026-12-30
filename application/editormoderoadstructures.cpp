@@ -1545,5 +1545,5 @@ void RoadTool::renderStructureOptions(road_node *Road)
 	item_tooltip(STR_C("Deletes the model files of structures in the folder of this scenery which no model in it uses any more. "
 	                   "The files of the structures Ctrl+Z or Ctrl+Y can still bring back stay"));
 	if (false == tool.structure_note.empty())
-		ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "%s", tool.structure_note.c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.8f, 0.3f, 1.0f)), "%s", tool.structure_note.c_str());
 }

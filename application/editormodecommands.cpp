@@ -207,6 +207,8 @@ bool editor_mode::command_on(editor_commands::command const Id) const
 		return EditorSettings.context_card();
 	case orthophoto_settings:
 		return external_data_open();
+	case project_setup:
+		return m_setup_window;
 	case tutorial:
 		return m_first_steps_open;
 	case editor_settings:
@@ -414,6 +416,10 @@ bool editor_mode::run_command(editor_commands::command const Id)
 		return true;
 	case orthophoto_settings:
 		open_external_data();
+		return true;
+	case project_setup:
+		m_setup_edit = setup_now();
+		m_setup_window = false == m_setup_window;
 		return true;
 	case drop_instances:
 		drop_model_instances();

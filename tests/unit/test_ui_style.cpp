@@ -7,6 +7,7 @@
 #include <array>
 #include <format>
 #include <fstream>
+#include <cmath>
 #include <sstream>
 #include <string>
 
@@ -176,4 +177,23 @@ TEST_CASE("ui style: the accents of the work modes, brighter on the dark panels"
 	CHECK_FALSE(ui_style::Rounded(ui_style::amber));
 	CHECK(ui_style::Rounded(ui_style::light));
 	CHECK(ui_style::Rounded(ui_style::dark));
+}
+
+TEST_CASE("ui style: a text in a colour of the dark panels is darkened to be read on the light ones alone")
+{
+	auto const luminance = [](ImVec4 const &of) { return 0.2126f * std::pow(of.x, 2.2f) + 0.7152f * std::pow(of.y, 2.2f) + 0.0722f * std::pow(of.z, 2.2f); };
+	ImVec4 const yellow{1.0f, 0.83f, 0.3f, 1.0f};
+	ImVec4 const navy{0.05f, 0.1f, 0.3f, 1.0f};
+	ImGui::CreateContext();
+	for (auto const palette : {ui_style::green, ui_style::amber, ui_style::light, ui_style::dark})
+	{
+		ui_style::SetColours(palette, -1, 1.0f);
+		CAPTURE(palette);
+		auto const ink{ui_style::Ink(yellow)};
+		CHECK((ink.x == yellow.x) == (palette != ui_style::light));
+		CHECK(ui_style::Ink(navy).x == navy.x);
+		if (palette == ui_style::light)
+			CHECK((luminance(ImGui::GetStyle().Colors[ImGuiCol_WindowBg]) + 0.05f) / (luminance(ink) + 0.05f) >= 4.49f);
+	}
+	ImGui::DestroyContext();
 }

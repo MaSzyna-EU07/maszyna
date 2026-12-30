@@ -132,6 +132,12 @@ state_manager::update_regions( double const Deltatime ) {
     m_serializer->update_regions( Deltatime );
 }
 
+void
+state_manager::UpdateCameraRegions( glm::dvec3 const &Camera, double const RealTime ) {
+
+    m_serializer->UpdateCameraRegions( Camera, RealTime );
+}
+
 std::optional<std::vector<std::vector<std::uint64_t>>> const &
 state_manager::late_regions() const {
 
@@ -934,7 +940,7 @@ void state_manager::delete_eventlauncher(TEventLauncher *launcher) const {
 	if (launcher == nullptr) {
 		return;
 	}
-	launcher->dRadius = 0.0f; // disable it
+	launcher->disable();
 }
 
 // passes specified sound to all vehicles within range as a radio message broadcasted on specified channel

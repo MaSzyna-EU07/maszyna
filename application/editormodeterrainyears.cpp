@@ -35,7 +35,7 @@ void TerrainModelTool::updateDownload()
 {
 	photos.area_download(EditorSettings.downloads().photos);
 	updateYears();
-	auto const wanted{EditorSettings.downloads().terrain ? photos.area() : std::vector<glm::dvec2>{}};
+	auto const wanted{IsWanted() ? photos.area() : std::vector<glm::dvec2>{}};
 	if (wanted != prefetched)
 	{
 		// the sheets of the folder of the scenery known first: what they cover isn't downloaded
@@ -61,7 +61,7 @@ editor_download::report TerrainModelTool::Download() const
 {
 	auto const progress{nmt.prefetched()};
 	auto const &config{photos.settings()};
-	editor_download::circumstances const around{editor_nmt::can_download(), EditorSettings.downloads().terrain, config.north != 0.0 || config.east != 0.0, false == photos.area().empty()};
+	editor_download::circumstances const around{editor_nmt::can_download(), IsWanted(), config.north != 0.0 || config.east != 0.0, false == photos.area().empty()};
 	return {editor_download::condition_of(around, progress), progress};
 }
 

@@ -72,7 +72,7 @@ void render_insert_spans_toggle(bool &Insert)
 {
 	auto const lit{Insert};
 	if (lit)
-		ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.75f, 0.3f, 1.0f));
+		ImGui::PushStyleColor(ImGuiCol_Text, ui_style::Ink(ImVec4(1.0f, 0.75f, 0.3f, 1.0f)));
 	ImGui::Checkbox(STR_C("Into spans"), &Insert);
 	if (lit)
 		ImGui::PopStyleColor();
@@ -9481,12 +9481,12 @@ void catenary_editor::render_earthing_section(std::size_t const index)
 	{
 		// a reinforcing feeder: its rope by the name
 		ImGui::SameLine();
-		ImGui::TextColored(ImVec4(0.5f, 0.8f, 1.0f, 1.0f), "%s", format(STR_C("feeder %s"), earthing->line.c_str()).c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(0.5f, 0.8f, 1.0f, 1.0f)), "%s", format(STR_C("feeder %s"), earthing->line.c_str()).c_str());
 	}
 	if (length > 3500.0)
 	{
 		ImGui::SameLine();
-		ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.2f, 1.0f), "%s", STR_C("longer than 3.5 km"));
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.6f, 0.2f, 1.0f)), "%s", STR_C("longer than 3.5 km"));
 	}
 	if (earthing->section())
 		render_earthing_section_ends(index, *earthing, poles, innerFeeder);
@@ -10016,7 +10016,7 @@ void outlet_state_ui(std::string const &Key)
 				text = STR("locked");
 			else if (state.shorted)
 				text = STR("short, retrying");
-			ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.3f, 1.0f), "%s", text.c_str());
+			ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.35f, 0.3f, 1.0f)), "%s", text.c_str());
 		}
 		else
 			ImGui::TextDisabled("%s", format("%.0f A", state.current).c_str());
@@ -10725,7 +10725,7 @@ void catenary_editor::render_disconnector_placement(std::size_t const Index, cat
 {
 	// "from" and "to" at the same point bridge the section insulator at it (the user 2026-12-13), without one nothing
 	if (Data.from_chain == Data.to_chain && Data.from_point == Data.to_point && false == catenary_chain_insulator_at(catenary_disconnector_file(Index), Data.from_chain, Data.from_point))
-		ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", STR_C("\"from\" and \"to\" are the same point: this disconnector bridges nothing"));
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.75f, 0.3f, 1.0f)), "%s", STR_C("\"from\" and \"to\" are the same point: this disconnector bridges nothing"));
 	// where the leads clamp onto the wires (the user 2026-12-13): moved along the span like the connections between sections,
 	// negative - in the span on the other side of the pole, up to the length of the span (at a section insulator, short of it)
 	if (false == Data.card.empty())
@@ -10919,7 +10919,7 @@ void catenary_editor::render_new_disconnector()
 	auto const across{false == item.feeder && item.to_chain == item.from_chain && item.to_point == item.from_point && false == item.from_point.empty()};
 	if (across && false == catenary_chain_insulator_at(file, item.from_chain, item.from_point))
 	{
-		ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.3f, 1.0f), "%s", STR_C("No section insulator at this point: a disconnector from it to itself would do nothing"));
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.4f, 0.3f, 1.0f)), "%s", STR_C("No section insulator at this point: a disconnector from it to itself would do nothing"));
 		ready = false;
 	}
 	ImGui::BeginDisabled(false == ready);
@@ -11207,7 +11207,7 @@ void catenary_editor::render_catenary_connections_ui()
 	}
 	if (tool.connection_pick)
 	{
-		ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.3f, 1.0f), "%s", STR_C("LMB the span of the other chain where the connection goes (Esc gives up)"));
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.85f, 0.3f, 1.0f)), "%s", STR_C("LMB the span of the other chain where the connection goes (Esc gives up)"));
 		if (ImGui::Button(STR_C("Give up (Esc)##connection")))
 			tool.connection_pick = false;
 	}
@@ -11582,7 +11582,7 @@ bool catenary_editor::render_catenary_lines_ui()
 bool catenary_editor::render_chain_head(catenary::chain const &chain)
 {
 	auto const &tool{m_catenary};
-	ImGui::TextColored(ImVec4(0.3f, 0.85f, 1.0f, 1.0f), "%s", format(STR_C("Chain %s: %zu poles, %zu spans; changes apply to all of them"), chain.name.c_str(), chain.suspensions.size(), chain.suspensions.size() - 1).c_str());
+	ImGui::TextColored(ui_style::Ink(ImVec4(0.3f, 0.85f, 1.0f, 1.0f)), "%s", format(STR_C("Chain %s: %zu poles, %zu spans; changes apply to all of them"), chain.name.c_str(), chain.suspensions.size(), chain.suspensions.size() - 1).c_str());
 	render_catenary_chain_name();
 	if (ImGui::Button(STR_C("Remove the whole chain")))
 	{
@@ -11698,7 +11698,7 @@ void catenary_editor::render_chain_contacts(catenary::chain const &chain)
 	auto const wrong{contacts > 0 ? chain_wrong_contacts(contacts) : std::size_t{0}};
 	if (wrong == 0)
 		return;
-	ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.3f, 1.0f), "%s", format(contacts == 1 ? STR_C("%zu poles with arms for two contact wires, the network has one") : STR_C("%zu poles with arms for one contact wire, the network has two"), wrong).c_str());
+	ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.35f, 0.3f, 1.0f)), "%s", format(contacts == 1 ? STR_C("%zu poles with arms for two contact wires, the network has one") : STR_C("%zu poles with arms for one contact wire, the network has two"), wrong).c_str());
 	if (ImGui::Button(STR_C("Executions of the chain to its network")))
 	{
 		auto const count{catenary_chain_contacts_fix(static_cast<std::size_t>(tool.chain_selected), ++tool.group)};
@@ -11770,7 +11770,7 @@ bool catenary_editor::render_chain_span(catenary::chain const &chain)
 	if (auto const &list{chain.suspensions}; tool.span_selected >= 0 && static_cast<std::size_t>(tool.span_selected) + 1 < list.size())
 	{
 		auto const k{static_cast<std::size_t>(tool.span_selected)};
-		ImGui::TextColored(ImVec4(0.3f, 0.85f, 1.0f, 1.0f), "%s", format(STR_C("Span %s - %s"), list[k].c_str(), list[k + 1].c_str()).c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(0.3f, 0.85f, 1.0f, 1.0f)), "%s", format(STR_C("Span %s - %s"), list[k].c_str(), list[k + 1].c_str()).c_str());
 		ImGui::SameLine();
 		if (ImGui::Button(STR_C("Remove the wires of the span")))
 		{
@@ -11964,7 +11964,7 @@ bool catenary_editor::render_overlap(std::size_t const Chain, catenary::chain co
 	for (auto const index : overlap.crossing)
 		if (auto const *data{catenary_scene_get(index)}; data != nullptr)
 			crossing += (crossing.empty() ? "" : ", ") + data->name;
-	ImGui::TextColored(overlap.connected ? ImVec4(0.4f, 0.9f, 0.4f, 1.0f) : ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s",
+	ImGui::TextColored(ui_style::Ink(overlap.connected ? ImVec4(0.4f, 0.9f, 0.4f, 1.0f) : ImVec4(1.0f, 0.75f, 0.3f, 1.0f)), "%s",
 	                   format(overlap.connected ? STR_C("Tension overlap with %s: %zu shared spans, connected (connectors 0640)") : STR_C("Tension overlap with %s: %zu shared spans, insulated"),
 	                          other->name.c_str(), overlap.spans.size()).c_str());
 	if (false == crossing.empty())
@@ -12554,7 +12554,7 @@ void catenary_editor::render_anchor_title(std::size_t const index, catenary::anc
 	auto const picked{tool.anchor_selected == static_cast<int>(index)};
 	// the colours of the start and the end marked in the view (draw_chain_ends): green the start, red the end
 	auto const marked{start ? ImVec4(0.47f, 1.0f, 0.55f, 1.0f) : ImVec4(1.0f, 0.47f, 0.47f, 1.0f)};
-	ImGui::TextColored(picked ? ImVec4(1.0f, 0.85f, 0.2f, 1.0f) : marked, "%s",
+	ImGui::TextColored(ui_style::Ink(picked ? ImVec4(1.0f, 0.85f, 0.2f, 1.0f) : marked), "%s",
 	                   (format(start ? STR_C("Start: anchor %s") : STR_C("End: anchor %s"), anchor->name.c_str()) + anchor_wires(contact, separate)
 	                    + (picked ? "  " + STR("(selected in the view)") : std::string{})).c_str());
 	if (picked && tool.anchor_scroll)
@@ -12613,9 +12613,9 @@ void catenary_editor::render_anchor_place(std::size_t const index, catenary::anc
 		if (false == data.file.empty())
 			ImGui::TextDisabled("%s", format(STR_C("in catenary file %s"), data.file.c_str()).c_str());
 		if (auto const state{catenary_anchor_pole_state(index)}; state == catenary_anchor_pole::no_file)
-			ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.3f, 1.0f), "%s", format(STR_C("Catenary file %s isn't in the scenery: the anchor has no pole"), data.file.c_str()).c_str());
+			ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.35f, 0.3f, 1.0f)), "%s", format(STR_C("Catenary file %s isn't in the scenery: the anchor has no pole"), data.file.c_str()).c_str());
 		else if (state == catenary_anchor_pole::missing)
-			ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.3f, 1.0f), "%s", STR_C("The pole of the anchor isn't there: move the anchor onto another pole"));
+			ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.35f, 0.3f, 1.0f)), "%s", STR_C("The pole of the anchor isn't there: move the anchor onto another pole"));
 	};
 	if (false == data.on.empty())
 	{
@@ -12997,7 +12997,7 @@ void catenary_editor::render_anchor_result(std::size_t const index) const
 			ImGui::TextDisabled("%s", format(STR_C("%.1f deg C: pulley %.2f m from the pole, weights %.2f m over the rails; %d weights, messenger %.0f daN, contact wires %.0f daN"),
 			                                   Global.AirTemperature, result->b, result->s, result->weights, result->messenger_tension, result->contact_tension).c_str());
 		for (auto const &warning : result->warnings)
-			ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.2f, 1.0f), "%s", warning.c_str());
+			ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.6f, 0.2f, 1.0f)), "%s", warning.c_str());
 	}
 }
 
@@ -13692,7 +13692,7 @@ namespace
 // said before the first click: the chosen cards don't go into the chain with a network of that many contact wires
 void catalog_misfit_text(int const wires)
 {
-	ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.35f, 0.3f, 1.0f));
+	ImGui::PushStyleColor(ImGuiCol_Text, ui_style::Ink(ImVec4(1.0f, 0.35f, 0.3f, 1.0f)));
 	ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 480.0f * Global.ui_scale);
 	ImGui::TextUnformatted(wires == 2 ? STR_C("Doesn't go in here: these cards hold ONE contact wire, the network of the chain has TWO. Take another group, or a chain with a network of one wire (without 2C in its name)")
 	                                  : STR_C("Doesn't go in here: these cards hold TWO contact wires, the network of the chain has ONE. Take another group, or a chain with a network of two wires (2C in its name)"));
@@ -13828,7 +13828,7 @@ void catenary_editor::render_catenary_chain_issues() const
 		ImGui::TextDisabled("%s", format(STR_C("%.0f m of the chain, no remarks of Iet-107"), report.length).c_str());
 	else
 	{
-		ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.2f, 1.0f), "%s", format(STR_C("%.0f m of the chain, %zu remarks of Iet-107 (the list on the Wires page)"), report.length, report.issues.size()).c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.6f, 0.2f, 1.0f)), "%s", format(STR_C("%.0f m of the chain, %zu remarks of Iet-107 (the list on the Wires page)"), report.length, report.issues.size()).c_str());
 		if (ImGui::IsItemHovered())
 		{
 			std::string list;
@@ -13890,10 +13890,10 @@ void catenary_editor::render_catenary_chain_state()
 	auto const *chain{tool.chain >= 0 ? catenary_chain_get(static_cast<std::size_t>(tool.chain)) : nullptr};
 	auto const lastname{last->name.empty() ? std::string{"-"} : last->name};
 	if (chain != nullptr)
-		ImGui::TextColored(colour, "%s", format(tool.append ? STR_C("Next pole: a span from %s, at the end of chain %s (%zu poles)") : STR_C("Next pole: a span from %s, at the start of chain %s (%zu poles)"),
+		ImGui::TextColored(ui_style::Ink(colour), "%s", format(tool.append ? STR_C("Next pole: a span from %s, at the end of chain %s (%zu poles)") : STR_C("Next pole: a span from %s, at the start of chain %s (%zu poles)"),
 		                                        lastname.c_str(), chain->name.c_str(), chain->suspensions.size()).c_str());
 	else
-		ImGui::TextColored(colour, "%s", format(STR_C("Next pole: a new chain from %s"), lastname.c_str()).c_str());
+		ImGui::TextColored(ui_style::Ink(colour), "%s", format(STR_C("Next pole: a new chain from %s"), lastname.c_str()).c_str());
 	if (chain != nullptr && tool.zigzag)
 	{
 		// the chain being built against Iet-107, as it grows
@@ -14009,7 +14009,7 @@ void catenary_editor::render_catenary_wires_ui()
 	else
 	{
 		ImGui::SeparatorText(STR_C("Selected pole"));
-		ImGui::TextColored(ImVec4(0.3f, 0.85f, 1.0f, 1.0f), "%s", format(STR_C("Pole %s"), data->name.empty() ? "-" : data->name.c_str()).c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(0.3f, 0.85f, 1.0f, 1.0f)), "%s", format(STR_C("Pole %s"), data->name.empty() ? "-" : data->name.c_str()).c_str());
 		if (ImGui::Button(tool.connect_from >= 0 ? STR_C("Stop hanging the wires") : STR_C("Hang the wires to another pole")))
 			catenary_hang_toggle();
 		command_key_tooltip("Joins this pole with the poles clicked after it: it goes on the chain at its end, a new chain of the two, or two chains become one", editor_commands::command::catenary_hang);
@@ -14128,7 +14128,7 @@ void catenary_editor::render_zigzag_next()
 	if (auto const *last{tool.last >= 0 ? catenary_scene_get(static_cast<std::size_t>(tool.last)) : nullptr}; last != nullptr && last->has_at)
 	{
 		auto const name{last->name.empty() ? std::string{"-"} : last->name};
-		ImGui::TextColored(tool.zigzag_flip ? ImVec4(1.0f, 0.85f, 0.2f, 1.0f) : ImVec4(0.3f, 0.85f, 1.0f, 1.0f), "%s",
+		ImGui::TextColored(ui_style::Ink(tool.zigzag_flip ? ImVec4(1.0f, 0.85f, 0.2f, 1.0f) : ImVec4(0.3f, 0.85f, 1.0f, 1.0f)), "%s",
 		                   format(tool.zigzag_flip ? STR_C("Next pole: the wires on the same side of the track as at %s (a swap)") : STR_C("Next pole: the wires on the other side of the track than at %s"), name.c_str()).c_str());
 	}
 	else
@@ -14295,9 +14295,9 @@ void catenary_editor::render_catenary_chain_report(std::size_t const Chain)
 	ImGui::Checkbox(STR_C("Staggers in the view"), &CatenaryView.staggers);
 	item_tooltip("The stagger of the wires at each pole of the selected chain written by it in the view, in m");
 	if (report.issues.empty())
-		ImGui::TextColored(ImVec4(0.4f, 0.9f, 0.5f, 1.0f), "%s", STR_C("No remarks"));
+		ImGui::TextColored(ui_style::Ink(ImVec4(0.4f, 0.9f, 0.5f, 1.0f)), "%s", STR_C("No remarks"));
 	else
-		ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", format(STR_C("%zu remarks on this chain"), report.issues.size()).c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.75f, 0.3f, 1.0f)), "%s", format(STR_C("%zu remarks on this chain"), report.issues.size()).c_str());
 	ImGui::SameLine();
 	if (ImGui::SmallButton(tool.remarks_window ? STR_C("Close the remarks") : STR_C("Remarks of the scenery")))
 		tool.remarks_window = false == tool.remarks_window;
@@ -14436,7 +14436,7 @@ void catenary_editor::render_catenary_remarks_window()
 		}
 	}
 	if (shown == 0)
-		ImGui::TextColored(ImVec4(0.4f, 0.9f, 0.5f, 1.0f), "%s", STR_C("No remarks"));
+		ImGui::TextColored(ui_style::Ink(ImVec4(0.4f, 0.9f, 0.5f, 1.0f)), "%s", STR_C("No remarks"));
 	// the muted rules, to be heard again
 	if (false == EditorSettings.catenary_muted().empty() && ImGui::CollapsingHeader(STR_C("Muted rules")))
 	{
@@ -14667,7 +14667,7 @@ void catenary_editor::render_catenary_move_ui()
 	ImGui::PopItemWidth();
 	auto const plan{catenary_scene_move(index, tool.move_file, false)};
 	if (plan.on_disk)
-		ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.3f, 1.0f), "%s", STR_C("This file is on the disk, but the scenery doesn't include it: it would be written over"));
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.4f, 0.3f, 1.0f)), "%s", STR_C("This file is on the disk, but the scenery doesn't include it: it would be written over"));
 	if (plan.total() == 0)
 		ImGui::BeginDisabled();
 	if (ImGui::Button(STR_C("Move the chain to this file")))
@@ -14716,7 +14716,7 @@ bool catenary_editor::render_cantilever_selected_head()
 		tool.selected = -1;
 		return false;
 	}
-	ImGui::TextColored(ImVec4(0.3f, 0.85f, 1.0f, 1.0f), "%s", format(STR_C("Selected pole (%s): changes apply to it at once"), catenary_scene_file_of(static_cast<std::size_t>(tool.selected)).c_str()).c_str());
+	ImGui::TextColored(ui_style::Ink(ImVec4(0.3f, 0.85f, 1.0f, 1.0f)), "%s", format(STR_C("Selected pole (%s): changes apply to it at once"), catenary_scene_file_of(static_cast<std::size_t>(tool.selected)).c_str()).c_str());
 	if (ImGui::Button(STR_C("Done")))
 	{
 		tool.selected = -1;
@@ -14738,7 +14738,7 @@ bool catenary_editor::render_cantilever_selected_head()
 	auto const *spot{catenary_spot_of(static_cast<std::size_t>(tool.selected))};
 	ImGui::Text("%s", format(STR_C("Card %d execution %d, A = %.2f m, %zu parts"), data->card, data->execution, spot != nullptr ? spot->reach : 0.0, catenary_scene_parts(static_cast<std::size_t>(tool.selected))).c_str());
 	if (false == tool.probe_good)
-		ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.3f, 1.0f), "%s", STR_C("The cantilever doesn't assemble:"));
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.4f, 0.3f, 1.0f)), "%s", STR_C("The cantilever doesn't assemble:"));
 	for (auto const &warning : tool.probe.warnings)
 		ImGui::TextWrapped("- %s", warning.c_str());
 	// arms for another count of contact wires than the network of its chain has (Jan 2026-11-07: a remark, nothing changes by itself)
@@ -14757,7 +14757,7 @@ void catenary_editor::render_cantilever_execution_fix()
 	auto const holds{contacts > 0 ? pole_holds(*data) : 0};
 	if (holds <= 0 || holds == contacts)
 		return;
-	ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.3f, 1.0f), "%s", holds == 1 ? STR_C("Execution with arms for one contact wire, the network of the chain has two") : STR_C("Execution with arms for two contact wires, the network of the chain has one"));
+	ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.35f, 0.3f, 1.0f)), "%s", holds == 1 ? STR_C("Execution with arms for one contact wire, the network of the chain has two") : STR_C("Execution with arms for two contact wires, the network of the chain has one"));
 	auto const execution{execution_for(*data, contacts)};
 	if (execution > 0)
 	{
@@ -14986,7 +14986,7 @@ bool catenary_editor::render_cantilever_stagger()
 	{
 		auto const curve{track_curve(*spot) && spot->inward != 0};
 		if (tool.stagger > zigzag_limit(curve) + 0.005f)
-			ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.2f, 1.0f), "%s", format(STR_C("Up to %.2f m is allowed here"), zigzag_limit(curve)).c_str());
+			ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.6f, 0.2f, 1.0f)), "%s", format(STR_C("Up to %.2f m is allowed here"), zigzag_limit(curve)).c_str());
 	}
 	if (toward_checkbox(STR_C("Wires towards the pole"), tool.toward, catenary_forced_toward(), catenary_forced_toward_text()))
 	{
@@ -15130,7 +15130,7 @@ void catenary_editor::render_cantilever_file_section()
 			ImGui::SetTooltip("%s", STR_C("The catenary file follows the active layer again"));
 	}
 	if (tool.file[0] != '\0' && false == file_takes_entries(tool.file))
-		ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.3f, 1.0f), "%s", file_refusal(tool.file).c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.4f, 0.3f, 1.0f)), "%s", file_refusal(tool.file).c_str());
 	// where it ends up: straight in the file of a layer, or a catenary file of its own and the layer whose file includes it
 	render_cantilever_file_target();
 	render_catenary_chain_state();
@@ -15243,9 +15243,9 @@ void catenary_editor::render_cantilever_chain_remarks(int const chain) const
 	auto const &report{catenary_chain_report(static_cast<std::size_t>(chain))};
 	auto const own{std::ranges::count_if(report.issues, [&](chain_issue const &Issue) { return Issue.pole == static_cast<std::size_t>(tool.selected); })};
 	if (report.issues.empty())
-		ImGui::TextColored(ImVec4(0.4f, 0.9f, 0.5f, 1.0f), "%s", STR_C("Iet-107: no remarks to the chain"));
+		ImGui::TextColored(ui_style::Ink(ImVec4(0.4f, 0.9f, 0.5f, 1.0f)), "%s", STR_C("Iet-107: no remarks to the chain"));
 	else
-		ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.2f, 1.0f), "%s", format(STR_C("Iet-107: %zu remarks to the chain, %d at this pole (the list on the Wires page)"), report.issues.size(), static_cast<int>(own)).c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.6f, 0.2f, 1.0f)), "%s", format(STR_C("Iet-107: %zu remarks to the chain, %d at this pole (the list on the Wires page)"), report.issues.size(), static_cast<int>(own)).c_str());
 	for (auto const &issue : report.issues)
 		if (issue.pole == static_cast<std::size_t>(tool.selected))
 			ImGui::TextWrapped("- %s", issue.text.c_str());
@@ -15424,9 +15424,9 @@ void catenary_editor::render_cantilever_nested_check(std::size_t const selected)
 		tool.nested_text = nested_problem(*outerdata, *innerdata);
 	}
 	if (auto const &problem{tool.nested_text}; problem.empty())
-		ImGui::TextColored(ImVec4(0.4f, 0.9f, 0.5f, 1.0f), "%s", STR_C("The inner one fits inside the outer one"));
+		ImGui::TextColored(ui_style::Ink(ImVec4(0.4f, 0.9f, 0.5f, 1.0f)), "%s", STR_C("The inner one fits inside the outer one"));
 	else
-		ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.2f, 1.0f), "%s", problem.c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.6f, 0.2f, 1.0f)), "%s", problem.c_str());
 	if (ImGui::SmallButton(STR_C("Fit inside")))
 	{
 		++tool.group;
@@ -17622,7 +17622,7 @@ void catenary_editor::render_catenary_gantry_selected(bool const Semi)
 	auto const *gantry{tool.gantry_selected >= 0 ? catenary_gantry_get(static_cast<std::size_t>(tool.gantry_selected)) : nullptr};
 	if (gantry == nullptr || catalog == nullptr)
 		return;
-	ImGui::TextColored(ImVec4(0.3f, 0.85f, 1.0f, 1.0f), "%s", format(STR_C("Gantry %s, beam %s: the cantilevers go on drops on it"), gantry->name.c_str(), gantry->beam.c_str()).c_str());
+	ImGui::TextColored(ui_style::Ink(ImVec4(0.3f, 0.85f, 1.0f, 1.0f)), "%s", format(STR_C("Gantry %s, beam %s: the cantilevers go on drops on it"), gantry->name.c_str(), gantry->beam.c_str()).c_str());
 	render_gantry_beam_mount(gantry, catalog);
 	if (Semi)
 		render_catenary_semi_retype();
@@ -17920,7 +17920,7 @@ void catenary_editor::render_catenary_middle_button(std::size_t const Chain)
 		ImGui::TextDisabled("%s", STR_C("No pole selected"));
 		return;
 	}
-	ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.2f, 1.0f), "%s", format(STR_C("Selected pole: %s"), pole->name.c_str()).c_str());
+	ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.85f, 0.2f, 1.0f)), "%s", format(STR_C("Selected pole: %s"), pole->name.c_str()).c_str());
 	// the inner poles only, as in the list of the middle anchor; the members are of the same file as the chain
 	auto const members{catenary_chain_members(Chain)};
 	if (auto const found{std::ranges::find(members, static_cast<std::size_t>(tool.selected))}; found == members.end() || found == members.begin() || found + 1 == members.end())
@@ -17955,7 +17955,7 @@ void catenary_editor::render_catenary_anchors_page()
 		item_tooltip("A pole which stands in no chain gets one of its own: the wires go from an anchor over its cantilever to another anchor, as in the throat of a station. Both anchor poles are put 24 m from it along the track; each can then be moved onto an existing pole");
 		return;
 	}
-	ImGui::TextColored(ImVec4(0.3f, 0.85f, 1.0f, 1.0f), "%s", format(STR_C("Chain %s"), chain->name.c_str()).c_str());
+	ImGui::TextColored(ui_style::Ink(ImVec4(0.3f, 0.85f, 1.0f, 1.0f)), "%s", format(STR_C("Chain %s"), chain->name.c_str()).c_str());
 	render_catenary_middle_button(static_cast<std::size_t>(tool.chain_selected));
 	render_catenary_anchor_ui(static_cast<std::size_t>(tool.chain_selected));
 }
@@ -20442,7 +20442,7 @@ void catenary_editor::render_catenary_page_hint()
 	auto &tool{m_catenary};
 	if (tool.page_hint < 0 || tool.page_hint == tool.page)
 		return;
-	ImGui::TextColored(ImVec4(0.3f, 0.85f, 1.0f, 1.0f), "%s", format(STR_C("What was clicked is edited on the page %s"), page_name(tool.page_hint)).c_str());
+	ImGui::TextColored(ui_style::Ink(ImVec4(0.3f, 0.85f, 1.0f, 1.0f)), "%s", format(STR_C("What was clicked is edited on the page %s"), page_name(tool.page_hint)).c_str());
 	ImGui::SameLine();
 	if (ImGui::SmallButton(STR_C("Go there")))
 	{

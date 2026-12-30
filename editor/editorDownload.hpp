@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -73,6 +74,30 @@ class queue
 				++count(phase::waiting);
 		forgive();
 		m_error.clear();
+		++m_generation;
+	}
+	// the area grown or shrunk: what's known of the squares which stay is kept, with the time of the next try of the ones which failed
+	void resize(std::vector<square> const &Squares)
+	{
+		std::set<square> const wanted(Squares.begin(), Squares.end());
+		if (std::ranges::none_of(m_squares, [&wanted](auto const &Known) { return wanted.contains(Known.first); }))
+		{
+			set(Squares);
+			return;
+		}
+		auto known{std::exchange(m_squares, {})};
+		m_counts = {};
+		for (auto const &key : wanted)
+		{
+			auto &entry{m_squares[key]};
+			if (auto const found{known.find(key)}; found != known.end())
+				entry = found->second;
+			// what's being fetched is given up with the area before, and asked for again
+			if (entry.where == phase::running)
+				entry.where = phase::waiting;
+			++count(entry.where);
+		}
+		find_retry();
 		++m_generation;
 	}
 	std::uint32_t generation() const

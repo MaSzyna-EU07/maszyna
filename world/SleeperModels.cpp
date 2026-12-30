@@ -10,7 +10,9 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 
 #include "world/TrackSleepers.h"
+#include "world/SleeperLayout.h"
 #include "world/SleeperRules.h"
+#include "world/SleeperWorker.h"
 #include "world/Track.h"
 #include "model/Model3d.h"
 #include "model/MdlMngr.h"
@@ -278,7 +280,7 @@ beam_model const *plain_model() {
     return find_model( Global.Sleepers3DPlain, Global.Sleepers3DPlainSkin, Global.Sleepers3DPlainSeat );
 }
 
-beam_model const *timber_model( TTrack const &Track ) {
+beam_model const *own_timber_model( TTrack const &Track ) {
 
     if( false == Track.m_timber_model_name.empty() ) {
         if( auto const *model { find_model( Track.m_timber_model_name, Track.m_timber_skin_name, -1.f ) }; model != nullptr ) {
@@ -286,6 +288,51 @@ beam_model const *timber_model( TTrack const &Track ) {
         }
     }
     return timber_model();
+}
+
+namespace {
+
+// the tracks whose timbers the tracks go on with, found for one version of the layout
+struct known_panels {
+    std::mutex mutex;
+    std::uint64_t version { 0 };
+    std::map<TTrack const *, TTrack const *> panels;
+};
+
+TTrack const *known_panel( TTrack const &Track ) {
+
+    static known_panels known;
+    auto const version { layout_version() };
+    {
+        std::scoped_lock const lock { known.mutex };
+        if( known.version != version ) {
+            known.version = version;
+            known.panels.clear();
+        }
+        if( auto const found { known.panels.find( &Track ) }; found != known.panels.end() ) {
+            return found->second;
+        }
+    }
+    auto const *panel { panel_by( Track ) };
+    std::scoped_lock const lock { known.mutex };
+    if( known.version == version ) {
+        known.panels[ &Track ] = panel;
+    }
+    return panel;
+}
+
+} // namespace
+
+beam_model const *timber_model( TTrack const &Track ) {
+
+    if( auto const *model { own_timber_model( Track ) }; model != nullptr ) {
+        return model;
+    }
+    if( false == Track.m_sleeper_enabled || Track.m_sleeper_model_name.empty() ) {
+        return nullptr;
+    }
+    auto const *panel { known_panel( Track ) };
+    return ( panel != nullptr ? own_timber_model( *panel ) : nullptr );
 }
 
 beam_model const *timber_model( TTrack const &Track, std::vector<beam> const &Beams ) {

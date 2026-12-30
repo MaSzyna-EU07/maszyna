@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "application/editormode.h"
+#include "editor/editorRecords.hpp"
 #include "application/editormodeterrainmodel.h"
 #include "application/editorprojection.h"
 #include "application/editorgestures.h"
@@ -32,6 +33,7 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <cstdio>
 #include <limits>
 #include <map>
@@ -156,85 +158,7 @@ bool sampled_chainage(std::vector<editor_track::route_sample> const &Samples, gl
 
 }
 
-// a kept design begun with the ends of its route; none when they can't be read
-std::optional<editor_mode::stored_profile> editor_mode::profile_read_start(std::istringstream &line, scene::layer_context const &context, scene::layer_handle const layer)
-{
-	stored_profile entry;
-	entry.layer = layer;
-	glm::dvec3 start;
-	glm::dvec3 end;
-	glm::dvec3 middle;
-	line >> entry.length >> start.x >> start.y >> start.z >> end.x >> end.y >> end.z >> middle.x >> middle.y >> middle.z;
-	if (line.fail())
-		return std::nullopt;
-	entry.start = context.to_world(start);
-	entry.end = context.to_world(end);
-	entry.middle = context.to_world(middle);
-	return entry;
-}
-
-// a line of a kept design after its first one
-void editor_mode::profile_read_line(std::istringstream &line, std::string_view const keyword, scene::layer_context const &context, stored_profile &entry)
-{
-	auto const height = [&context](double const Local) { return context.to_world({0.0, Local, 0.0}).y; };
-	std::string word;
-	if (keyword == "speed")
-	{
-		int start{1};
-		int end{1};
-		line >> entry.line.speed >> word >> entry.origin >> word >> start >> end;
-		entry.line.join_start = (start != 0);
-		entry.line.join_end = (end != 0);
-	}
-	else if (keyword == "norms")
-	{
-		auto &norms{entry.line.norms};
-		line >> norms.grade_max >> norms.grade_switch_max >> norms.radius_factor >> norms.radius_min >> norms.curve_threshold >> norms.element_min >> norms.fixed_tolerance;
-	}
-	else if (keyword == "departure")
-		line >> entry.departure;
-	else if (keyword == "point")
-	{
-		profile::pvi point;
-		int automatic{0};
-		line >> point.chainage >> point.elevation >> point.radius >> automatic;
-		if (line.fail())
-			return;
-		point.elevation = height(point.elevation);
-		point.automatic = (automatic != 0);
-		entry.line.points.push_back(point);
-	}
-}
-
-// a line of the layer with a kept design; current: the design being read
-void editor_mode::profile_read_text(std::string const &text, scene::layer_context const &context, scene::layer_handle const layer, std::optional<stored_profile> &current)
-{
-	std::istringstream line{text};
-	std::string keyword;
-	line >> keyword;
-	if (keyword == "profile")
-	{
-		current = profile_read_start(line, context, layer);
-		return;
-	}
-	if (false == current.has_value())
-		return;
-	auto &entry{*current};
-	profile_read_line(line, keyword, context, entry);
-	if (keyword == "end")
-	{
-		if (entry.line.points.size() >= 2 && entry.length > 0.0)
-			m_profiles.push_back(entry);
-		current.reset();
-	}
-}
-
-// format of the lines, coordinates in the space of the file:
-//   profile <route length> <start x y z> <end x y z> <middle x y z>
-//   speed <km/h> origin <chainage of the start> join <start 0/1> <end 0/1>
-//   norms <grade max> <grade over switches max> <k of R >= k*V^2> <R min> <change needing a curve> <constant grade min> <fixed tolerance>
-//   point <chainage> <elevation> <vertical curve R> <automatic R 0/1>
-//   end
+// the lines and their format: editor_records::read_profiles() and profile_lines()
 void editor_mode::profile_library_load()
 {
 	if (m_profiles_loaded)
@@ -242,12 +166,8 @@ void editor_mode::profile_library_load()
 	m_profiles_loaded = true;
 	m_profiles.clear();
 	for (auto const layer : scene::Layers.marked_layers(kProfileMark))
-	{
-		auto const &context{scene::Layers.layer(layer).context_insert()};
-		std::optional<stored_profile> current;
-		for (auto const &text : scene::Layers.marked(layer, kProfileMark))
-			profile_read_text(text, context, layer, current);
-	}
+		for (auto &entry : editor_records::read_profiles(scene::Layers.marked(layer, kProfileMark), scene::Layers.layer(layer).context_insert(), layer))
+			m_profiles.push_back(std::move(entry));
 	if (false == m_profiles.empty())
 		WriteLog(std::format("Editor: {} vertical profile design(s) read from the scenery", m_profiles.size()), logtype::generic);
 }
@@ -255,29 +175,9 @@ void editor_mode::profile_library_load()
 // the lines of the grade lines kept in the layer
 std::vector<std::string> editor_mode::profile_library_lines(scene::layer_handle const layer) const
 {
-	auto const &context{scene::Layers.layer(layer).context_insert()};
-	auto const local = [&context](glm::dvec3 const &Point) {
-		auto const point{context.to_local(Point)};
-		return format("%.4f %.4f %.4f", point.x, point.y, point.z);
-	};
-	std::vector<std::string> lines;
-	for (auto const &entry : m_profiles)
-	{
-		if (entry.layer != layer)
-			continue;
-		if (lines.empty())
-			lines.emplace_back("# vertical profiles (grade lines) designed in the track editor, the simulation skips these lines");
-		lines.push_back(format("profile %.4f ", entry.length) + local(entry.start) + ' ' + local(entry.end) + ' ' + local(entry.middle));
-		lines.push_back(format("speed %.1f origin %.4f join %d %d", entry.line.speed, entry.origin, entry.line.join_start ? 1 : 0, entry.line.join_end ? 1 : 0));
-		auto const &norms{entry.line.norms};
-		lines.push_back(format("norms %.4f %.4f %.4f %.1f %.4f %.2f %.4f", norms.grade_max, norms.grade_switch_max, norms.radius_factor, norms.radius_min, norms.curve_threshold, norms.element_min, norms.fixed_tolerance));
-		if (entry.departure >= 0.0)
-			lines.push_back(format("departure %.4f", entry.departure));
-		for (auto const &point : entry.line.points)
-			lines.push_back(format("point %.4f %.4f %.1f %d", point.chainage, context.to_local({0.0, point.elevation, 0.0}).y, point.radius, point.automatic ? 1 : 0));
-		lines.emplace_back("end");
-	}
-	return lines;
+	std::vector<stored_profile> profiles;
+	std::ranges::copy_if(m_profiles, std::back_inserter(profiles), [layer](stored_profile const &Entry) { return Entry.layer == layer; });
+	return editor_records::profile_lines(profiles, scene::Layers.layer(layer).context_insert());
 }
 
 void editor_mode::profile_library_mark(std::vector<scene::layer_handle> Layers) const
@@ -333,21 +233,8 @@ void editor_mode::fitted_load()
 	m_fitted_loaded = true;
 	m_fitted.clear();
 	for (auto const layer : scene::Layers.marked_layers(kFittedMark))
-		for (auto const &text : scene::Layers.marked(layer, kFittedMark))
-		{
-			std::istringstream line{text};
-			std::string keyword;
-			std::string name;
-			std::string shape;
-			std::string kind;
-			line >> keyword >> name >> shape;
-			if (keyword == "fitted" && false == line.fail())
-			{
-				line >> kind;
-				auto const value{std::strtoull(shape.c_str(), nullptr, 16)};
-				m_fitted[{name, value}] = {layer, value, kind == "hand"};
-			}
-		}
+		for (auto const &fitted : editor_records::read_fitted(scene::Layers.marked(layer, kFittedMark)))
+			m_fitted[{fitted.name, fitted.shape}] = {layer, fitted.shape, fitted.hand};
 }
 
 namespace
@@ -371,16 +258,11 @@ scene::layer_handle fitted_layer(TTrack const &track)
 // the marks of the layer written again; standing: the tracks there are, with their shapes
 void editor_mode::fitted_mark_layer(scene::layer_handle const layer, std::set<std::pair<std::string, std::uint64_t>> const &standing) const
 {
-	std::vector<std::string> lines;
+	std::vector<editor_records::fitted_track> tracks;
 	for (auto const &[key, mark] : m_fitted)
-	{
-		if (mark.layer != layer || false == standing.contains(key))
-			continue;
-		if (lines.empty())
-			lines.emplace_back("# the tracks whose grade line was fitted in the track editor, with their shape then; the simulation skips these lines");
-		lines.push_back(format("fitted %s %016llx%s", key.first.c_str(), static_cast<unsigned long long>(mark.shape), mark.hand ? " hand" : ""));
-	}
-	scene::Layers.mark(layer, kFittedMark, std::move(lines));
+		if (mark.layer == layer && standing.contains(key))
+			tracks.emplace_back(key.first, mark.shape, mark.hand);
+	scene::Layers.mark(layer, kFittedMark, editor_records::fitted_lines(tracks));
 }
 
 void editor_mode::fitted_set(std::span<TTrack *const> const Tracks, bool const Hand)
@@ -1060,6 +942,8 @@ void editor_mode::profile_open(TTrack *From, TTrack *To)
 	auto &state{m_profile};
 	state.open = true;
 	state.status.clear();
+	// what was wrong with the route opened before isn't of this one
+	state.error.clear();
 	editor_track::route route;
 	if (false == editor_track::find_route(From, To, route, state.error))
 		return;
@@ -1068,6 +952,9 @@ void editor_mode::profile_open(TTrack *From, TTrack *To)
 
 void editor_mode::profile_open_run(TTrack &Track)
 {
+	// a line of the model: its whole line
+	if (model_profile_open(Track))
+		return;
 	auto &state{m_profile};
 	state.open = true;
 	state.status.clear();
@@ -1155,6 +1042,8 @@ void editor_mode::profile_take(editor_track::route Route, TTrack *From, TTrack *
 				state.origin = *km;
 		}
 	}
+	// a line of the model: its grade line as the model has it
+	model_profile_load();
 	profile_fit_view();
 }
 
@@ -1356,7 +1245,7 @@ void editor_mode::profile_recognize()
 	auto const read = [&](profile::recognition const &Options) {
 		state.line = profile::recognize(chainages, elevations, grades, Options);
 		state.line.norms = norms;
-		state.line.speed = editor_track::route_speed(state.route);
+		state.line.speed = editor_track::route_speed(state.route, setup_now().speed);
 		state.selected = -1;
 		profile_check();
 	};
@@ -1385,7 +1274,7 @@ void editor_mode::profile_fit_ground()
 		return;
 	}
 	auto settings{state.line};
-	settings.speed = editor_track::route_speed(state.route);
+	settings.speed = editor_track::route_speed(state.route, setup_now().speed);
 	// the grade line is the rail top: it's fitted so the formation under it, not the rails, follows the ground
 	auto ground{state.terrain};
 	for (std::size_t i = 0; i < ground.size() && i < state.beds.size(); ++i)
@@ -2084,6 +1973,9 @@ void editor_mode::profile_apply(bool const Terrain, std::vector<profile::departu
 	state.error.clear();
 	if (state.route.spans.empty() || state.line.points.size() < 2)
 		return;
+	// a line of the model: its grade line set by its command, the model the judge of it: refused with the reasons, or one step
+	if (model_profile_apply())
+		return;
 	auto const edits{m_track_edits};
 	if (state.changed && false == state.fitting ? errors_in_change(state.issues, state.line, state.line_read, state.samples) : has_errors(state.issues))
 	{
@@ -2267,12 +2159,13 @@ void editor_mode::render_profile_body()
 {
 	auto &state{m_profile};
 	profile_follow_selection();
-	step_heading(1, STR_C("Route"));
+	if (false == state.route.spans.empty())
+		step_heading(1, STR_C("Route"));
 	render_profile_source();
 	if (state.route.spans.empty())
 	{
 		if (false == state.error.empty())
-			ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.3f, 1.0f), "%s", state.error.c_str());
+			ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.4f, 0.3f, 1.0f)), "%s", state.error.c_str());
 		return;
 	}
 	ImGui::TextWrapped(STR_P("%zu path, %.2f m: %s ... %s", "%zu paths, %.2f m: %s ... %s", state.route.spans.size()), state.route.spans.size(), state.route.length, state.route.spans.front().track->name().c_str(), state.route.spans.back().track->name().c_str());
@@ -2455,7 +2348,7 @@ void editor_mode::render_profile_header()
 			ImGui::SetTooltip("%s", STR_C("The track lies on the grade line already"));
 	}
 	if (false == state.error.empty())
-		ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.3f, 1.0f), "%s", state.error.c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.4f, 0.3f, 1.0f)), "%s", state.error.c_str());
 }
 
 void editor_mode::render_profile_empty()
@@ -2509,13 +2402,12 @@ void editor_mode::render_profile_empty()
 	if (false == state.error.empty())
 	{
 		ImGui::SetCursorScreenPos(ImVec2(textleft, ImGui::GetCursorScreenPos().y));
-		ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.3f, 1.0f), "%s", state.error.c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.4f, 0.3f, 1.0f)), "%s", state.error.c_str());
 	}
 }
 
 void editor_mode::render_profile_source()
 {
-	gesture_rows({{"LMB on a track", "its whole line"}, {"Shift+LMB on more tracks", "the route between the outermost ones"}, {"Shift+drag a box", "the route over the tracks in it"}});
 	profile_library_load();
 	if (m_profiles.empty())
 		return;
@@ -2555,7 +2447,7 @@ void editor_mode::render_profile_findings() const
 	if (errors + warnings > 0)
 		ImGui::TextDisabled("%s", STR_C("The list of them: Remarks in the strip under the view"));
 	else
-		ImGui::TextColored(ImVec4(0.4f, 0.9f, 0.4f, 1.0f), "%s", STR_C("The grade line meets the limits"));
+		ImGui::TextColored(ui_style::Ink(ImVec4(0.4f, 0.9f, 0.4f, 1.0f)), "%s", STR_C("The grade line meets the limits"));
 	ImGui::PopTextWrapPos();
 }
 
@@ -2646,7 +2538,7 @@ void editor_mode::render_profile_issues()
 	auto &state{m_profile};
 	ImGui::BeginChild("##profileissues", ImVec2(0.0f, 0.0f), false);
 	if (state.issues.empty())
-		ImGui::TextColored(ImVec4(0.4f, 0.9f, 0.4f, 1.0f), "%s", STR_C("The grade line meets the limits"));
+		ImGui::TextColored(ui_style::Ink(ImVec4(0.4f, 0.9f, 0.4f, 1.0f)), "%s", STR_C("The grade line meets the limits"));
 	else
 		ImGui::TextDisabled("%s", STR_C("LMB on a remark shows its place"));
 	for (std::size_t i = 0; i < state.issues.size(); ++i)
@@ -2669,7 +2561,7 @@ void editor_mode::render_profile_issues()
 	if (false == state.status.empty())
 		ImGui::TextWrapped("%s", state.status.c_str());
 	if (false == state.error.empty())
-		ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.3f, 1.0f), "%s", state.error.c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.4f, 0.3f, 1.0f)), "%s", state.error.c_str());
 	ImGui::EndChild();
 }
 
@@ -3690,18 +3582,18 @@ void editor_mode::profile_canvas_tooltip() const
 	auto const existing{editor_track::sampled_elevation(samples, state.hover)};
 	ImGui::BeginTooltip();
 	ImGui::Text(STR_C("km %s"), profile::format_chainage(state.hover + state.origin).c_str());
-	ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kGradeLine), STR_C("Grade line %.3f m, %+.2f per mille"), designed, profile::grade(state.line, state.hover) * 1000.0);
-	ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kTrack), STR_C("Track %.3f m (%+.3f), %+.2f per mille"), existing, existing - designed, editor_track::sampled_grade(samples, state.hover) * 1000.0);
+	ImGui::TextColored(ui_style::Ink(ImGui::ColorConvertU32ToFloat4(kGradeLine)), STR_C("Grade line %.3f m, %+.2f per mille"), designed, profile::grade(state.line, state.hover) * 1000.0);
+	ImGui::TextColored(ui_style::Ink(ImGui::ColorConvertU32ToFloat4(kTrack)), STR_C("Track %.3f m (%+.3f), %+.2f per mille"), existing, existing - designed, editor_track::sampled_grade(samples, state.hover) * 1000.0);
 	auto const next{std::ranges::lower_bound(samples, state.hover, {}, &editor_track::route_sample::chainage)};
 	auto const index{static_cast<std::size_t>(std::distance(samples.begin(), std::min(next, std::prev(samples.end()))))};
 	if (index < state.terrain.size() && false == std::isnan(state.terrain[index]))
 	{
 		auto const formation{designed - (index < state.beds.size() ? state.beds[index] : 0.0)};
-		ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kFormation), STR_C("Formation %.3f m, %.2f m under the rail top"), formation, designed - formation);
-		ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kTerrain), STR_C("Terrain %.3f m, %s %.2f m"), state.terrain[index], formation > state.terrain[index] ? STR_C("fill") : STR_C("cut"), std::abs(formation - state.terrain[index]));
+		ImGui::TextColored(ui_style::Ink(ImGui::ColorConvertU32ToFloat4(kFormation)), STR_C("Formation %.3f m, %.2f m under the rail top"), formation, designed - formation);
+		ImGui::TextColored(ui_style::Ink(ImGui::ColorConvertU32ToFloat4(kTerrain)), STR_C("Terrain %.3f m, %s %.2f m"), state.terrain[index], formation > state.terrain[index] ? STR_C("fill") : STR_C("cut"), std::abs(formation - state.terrain[index]));
 	}
 	if (state.show_model && index < state.model.size() && false == std::isnan(state.model[index]))
-		ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kModel), STR_C("Terrain model %.3f m, the grade line %+.2f m from it"), state.model[index], designed - state.model[index]);
+		ImGui::TextColored(ui_style::Ink(ImGui::ColorConvertU32ToFloat4(kModel)), STR_C("Terrain model %.3f m, the grade line %+.2f m from it"), state.model[index], designed - state.model[index]);
 	auto const &span{state.route.spans[samples[index].span]};
 	ImGui::TextDisabled("%s%s", span.track->name().c_str(), span.track->eType != tt_Normal ? STR_C(" (switch, tilted as a whole with its branch)") : "");
 	ImGui::EndTooltip();

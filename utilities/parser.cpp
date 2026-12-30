@@ -125,34 +125,39 @@ struct parser_tape_recorder
 namespace
 {
 // the recorder of the outermost parser reading a token on this thread, if any
-thread_local parser_tape_recorder *active_recorder { nullptr };
+parser_tape_recorder *&active_recorder()
+{
+	thread_local parser_tape_recorder *recorder{nullptr};
+	return recorder;
+}
 
 // notes a side effect of an include in the recording being made, if any
 void record_side_effect(parser_tape::entry_kind const Kind)
 {
-	if (active_recorder != nullptr)
+	if (auto const *recorder{active_recorder()}; recorder != nullptr)
 	{
-		active_recorder->tape->side_effect(Kind);
+		recorder->tape->side_effect(Kind);
 	}
 }
 
 // a file the scenery depends on, into the list of files of the tape being recorded
 void record_file(std::string const &Name)
 {
-	if (active_recorder != nullptr)
+	if (auto const *recorder{active_recorder()}; recorder != nullptr)
 	{
-		active_recorder->tape->file(Name);
+		recorder->tape->file(Name);
 	}
 }
 
 // an include opened, in the recording being made, if any; true if it went in
 bool record_include(std::string_view const Parent, std::string_view const File, parser_tape::include_entry const &Entry)
 {
-	if (active_recorder == nullptr)
+	auto const *recorder{active_recorder()};
+	if (recorder == nullptr)
 	{
 		return false;
 	}
-	active_recorder->tape->include(Parent, File, Entry);
+	recorder->tape->include(Parent, File, Entry);
 	return true;
 }
 
@@ -160,13 +165,13 @@ bool record_include(std::string_view const Parent, std::string_view const File, 
 class recorder_scope
 {
   public:
-	explicit recorder_scope(parser_tape_recorder *Recorder) { active_recorder = Recorder; }
-	~recorder_scope() { active_recorder = m_previous; }
+	explicit recorder_scope(parser_tape_recorder *Recorder) { active_recorder() = Recorder; }
+	~recorder_scope() { active_recorder() = m_previous; }
 	recorder_scope(recorder_scope const &) = delete;
 	recorder_scope &operator=(recorder_scope const &) = delete;
 
   private:
-	parser_tape_recorder *m_previous{active_recorder};
+	parser_tape_recorder *m_previous{active_recorder()};
 };
 } // namespace
 

@@ -150,7 +150,7 @@ void checkLines(std::string const &Statement) {
 class model_options {
 public:
 	explicit model_options(model_words::record_values &Into) : values{Into} {}
-	void Model(std::string const &Name, std::string const &Skin) {
+	void Model(std::string_view const Name, std::string_view const Skin) {
 		values.model = Name;
 		values.skin = Skin;
 	}

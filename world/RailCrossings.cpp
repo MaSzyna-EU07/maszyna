@@ -104,10 +104,11 @@ double check_length( double const Slope ) {
     return std::clamp( 0.5 / Slope, 3.6, 9.0 );
 }
 
-// the rails of the track are cut where they cross other rails: plain tracks and switches; frogs no in eu07.ini turns it off
+// the rails of the track are cut where they cross other rails: plain tracks and switches; frogs no in eu07.ini turns it off,
+// but for the editor, which shows them always
 bool cut_rails( TTrack const &Track ) {
 
-    return Global.Frogs
+    return ( Global.Frogs || Global.editor_session )
         && ( Track.iCategoryFlag & 15 ) == 1
         && Track.m_material1 != null_handle
         && false == Track.m_editorremoved

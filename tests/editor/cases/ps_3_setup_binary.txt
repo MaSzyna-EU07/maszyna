@@ -1,0 +1,17 @@
+# The assumptions of the project without the editing on the model: written into the file of the tracks with
+# the scenery, made then where there was none, and none of them in the text of the scenery; read back from there
+#> binary
+wait 5
+expect modelkept absent
+setup speed 120 traffic passenger
+save
+wait 5
+expect modelkept present
+expect setupmark absent
+quit
+#> reopen
+wait 5
+expect setup speed 120
+expect setup traffic passenger
+expect setupmark absent
+quit

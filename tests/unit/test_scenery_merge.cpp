@@ -33,7 +33,7 @@ std::string track(std::string const &name, glm::dvec3 const &from, glm::dvec3 co
 }
 
 // a scenery of the binary format alone: its one map in a package, its scenario stored
-void makeScenery(test::scratch_folder const &folder, std::string const &name, std::string const &marks, std::string const &map, std::string const &scenario, std::map<std::string, budget_category::Category, std::less<>> const &categories = {}) {
+void makeScenery(test::scratch_folder const &folder, std::string const &name, std::string const &marks, std::string const &map, std::string const &scenario, std::map<std::string, budget_category::Category, std::less<>> const &categories = {}, std::string const &model = {}) {
 	world_source_checks::Register();
 	world_source_record::MakeRecords(true);
 	world_source::package package;
@@ -43,6 +43,7 @@ void makeScenery(test::scratch_folder const &folder, std::string const &name, st
 	package.stamps.emplace_back();
 	package.runs.push_back({0, "rotate 0 0 0\n" + map, false, package.file});
 	package.categories = categories;
+	package.model = model;
 	package.binary = true;
 	package.newest = true;
 	auto const stored{world_source::PackageFolder(folder.path(), package)};
@@ -254,6 +255,23 @@ TEST_CASE("the budget categories of the models of both go into the new scenery, 
 	world_source::package made;
 	REQUIRE(world_source::ReadPackage(folder.path() + runs.front().folder, made).empty());
 	CHECK(made.categories == std::map<std::string, budget_category::Category, std::less<>>{{"wspolny", tree}, {"wlasny", person}, {"inny", fence}});
+}
+
+TEST_CASE("the model of the tracks doesn't go into the new scenery, which is said of the scenery that has one") {
+	test::scratch_folder const folder{"merge_model"};
+	makeScenery(folder, "a", "//$g PUWG1992 500 500\n", track("t1", {0, 1, 0}, {0, 1, 100}), scenarioTail);
+	makeScenery(folder, "b", "//$g PUWG1992 490 520\n", track("t2", {0, 1, 0}, {0, 1, 100}), scenarioTail, {}, "a model");
+	auto const base{read(folder, "a.scn")};
+	auto const added{read(folder, "b.scn")};
+	for (auto const turn : {0.0, 90.0}) {
+		Options options;
+		options.placement = {{10000.0, 0.0, 20000.0}, turn};
+		options.result = "joined.scn";
+		Report report;
+		REQUIRE(scenery_merge::Check(base, added, options, report).empty());
+		REQUIRE(report.warnings.size() == 1);
+		CHECK(report.warnings.front().Text().starts_with("the tracks of \"b.scn\" go into the new scenery without their model"));
+	}
 }
 
 TEST_CASE("the ground of a scenery stays where the other one has a track but no ground of its own") {

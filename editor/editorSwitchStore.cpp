@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorFormat.hpp"
 #include "editor/editorGeometry.hpp"
 #include "editor/editorAlignmentStore.hpp"
+#include "editor/editorRecords.hpp"
 
 #include "world/Track.h"
 #include "simulation/simulation.h"
@@ -20,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <format>
 #include <cmath>
+#include <iterator>
 #include <cstdlib>
 #include <set>
 #include <sstream>
@@ -43,18 +45,7 @@ struct store
 	bool loaded{false};
 } g_store;
 
-// format of the lines, coordinates in the space of the file:
-//   <switch|slip|crossing|double> <name> <type> <rail> <R> <n of 1:n> <hand L|R|-> <a> <b> <R of the main track, + right, - left, 0 straight>
-//     parts <count> <names>... shape <main end along, across> <diverging end along, across> start <x y z> dir <x z>
-//     km <km|-> number <label|-> source <designed|measured> [middle <R in the middle of the slip curves of a double slip>]
-std::string word(std::string const &Text)
-{
-	if (Text.empty())
-		return "-";
-	auto result{Text};
-	std::ranges::replace(result, ' ', '_');
-	return result;
-}
+// the lines and their format: editor_records::read_switches() and switch_lines()
 
 glm::dvec2 direction_of(TTrack const &Track)
 {
@@ -106,121 +97,9 @@ void mark(scene::layer_handle const Layer)
 {
 	if (false == scene::Layers.valid(Layer))
 		return;
-	auto const &context{scene::Layers.layer(Layer).context_insert()};
-	std::vector<std::string> lines;
-	for (auto const &entry : g_store.records)
-	{
-		if (entry.layer != Layer)
-			continue;
-		if (lines.empty())
-			lines.emplace_back("# switches placed in the track editor, the simulation skips these lines");
-		auto const start{context.to_local(entry.start)};
-		auto const ahead{context.to_local(entry.start + glm::dvec3{entry.direction.x, 0.0, entry.direction.y})};
-		auto direction{plan_of(ahead - start)};
-		direction = glm::length(direction) > 1e-12 ? glm::normalize(direction) : entry.direction;
-		auto text{format("%s %s %s %s %.3f %.3f %c %.3f %.3f %.3f parts %zu", entry.kind.c_str(), word(entry.name).c_str(), word(entry.type).c_str(), word(entry.rail).c_str(), entry.radius, entry.ratio, entry.hand, entry.a, entry.b, entry.main_radius,
-		                 entry.parts.size())};
-		for (auto const &part : entry.parts)
-			text += ' ' + word(part);
-		if (entry.shaped)
-			text += format(" shape %.4f %.4f %.4f %.4f", entry.shape.x, entry.shape.y, entry.shape.z, entry.shape.w);
-		text += format(" start %.4f %.4f %.4f dir %.9f %.9f km ", start.x, start.y, start.z, direction.x, direction.y);
-		text += entry.km.has_value() ? format("%.3f", *entry.km / 1000.0) : std::string{"-"};
-		text += " number " + word(entry.number) + " source " + word(entry.source);
-		if (entry.middle > 0.0)
-			text += format(" middle %.3f", entry.middle);
-		if (entry.lift != 0.0 || entry.lift_end != 0.0)
-		{
-			auto const from{context.to_local(entry.lift_from)};
-			auto const to{context.to_local(entry.lift_to)};
-			text += format(" lift %.4f %.4f %.4f %.4f %.4f %.4f %.4f ramp %.3f", entry.lift, from.x, from.y, from.z, to.x, to.y, to.z, entry.ramp);
-			if (entry.lift_end != entry.lift)
-				text += format(" liftend %.4f", entry.lift_end);
-		}
-		lines.push_back(text);
-	}
-	scene::Layers.mark(Layer, kMark, std::move(lines));
-}
-
-// the switch of a line up to the names of its parts; false when the line isn't one of a switch
-bool readDesign(std::istringstream &Line, record &Entry)
-{
-	std::string keyword;
-	std::string hand;
-	std::size_t count{0};
-	Line >> Entry.kind;
-	if (Entry.kind != "switch" && Entry.kind != "slip" && Entry.kind != "crossing" && Entry.kind != "double" && Entry.kind != "connection")
-		return false;
-	Line >> Entry.name >> Entry.type >> Entry.rail >> Entry.radius >> Entry.ratio >> hand >> Entry.a >> Entry.b >> Entry.main_radius >> keyword >> count;
-	if (Line.fail() || keyword != "parts" || count == 0 || count > 64)
-		return false;
-	Entry.hand = hand.empty() ? '-' : hand.front();
-	Entry.parts.resize(count);
-	for (auto &part : Entry.parts)
-		Line >> part;
-	return true;
-}
-
-// what may follow the source of the record: the middle of a double slip, the outer track lifted
-void readExtras(std::istringstream &Line, scene::layer_context const &Context, record &Entry)
-{
-	std::string keyword;
-	while (Line >> keyword)
-	{
-		if (keyword == "middle")
-			Line >> Entry.middle;
-		else if (keyword == "lift")
-		{
-			glm::dvec3 from{0.0};
-			glm::dvec3 to{0.0};
-			Line >> Entry.lift >> from.x >> from.y >> from.z >> to.x >> to.y >> to.z >> keyword >> Entry.ramp;
-			Entry.lift_end = Entry.lift;
-			Entry.lift_from = Context.to_world(from);
-			Entry.lift_to = Context.to_world(to);
-		}
-		else if (keyword == "liftend")
-			Line >> Entry.lift_end;
-	}
-}
-
-std::optional<double> readKm(std::string const &Km)
-{
-	if (Km == "-")
-		return std::nullopt;
-	char *end{nullptr};
-	if (auto const value{std::strtod(Km.c_str(), &end)}; end != Km.c_str() && *end == '\0' && std::isfinite(value))
-		return value * 1000.0;
-	return std::nullopt;
-}
-
-std::optional<record> readRecord(std::string const &Text, scene::layer_handle const Layer, scene::layer_context const &Context)
-{
-	std::istringstream line{Text};
-	record entry;
-	entry.layer = Layer;
-	if (false == readDesign(line, entry))
-		return std::nullopt;
-	std::string keyword;
-	std::string km;
-	glm::dvec3 start{0.0};
-	glm::dvec3 ahead{0.0};
-	glm::dvec2 direction{0.0, 1.0};
-	line >> keyword;
-	if (keyword == "shape")
-	{
-		line >> entry.shape.x >> entry.shape.y >> entry.shape.z >> entry.shape.w >> keyword;
-		entry.shaped = true;
-	}
-	line >> start.x >> start.y >> start.z >> keyword >> direction.x >> direction.y >> keyword >> km >> keyword >> entry.number >> keyword >> entry.source;
-	if (line.fail())
-		return std::nullopt;
-	readExtras(line, Context, entry);
-	entry.start = Context.to_world(start);
-	ahead = Context.to_world(start + glm::dvec3{direction.x, 0.0, direction.y});
-	entry.direction = plan_of(ahead - entry.start);
-	entry.direction = glm::length(entry.direction) > 1e-12 ? glm::normalize(entry.direction) : glm::dvec2{0.0, 1.0};
-	entry.km = readKm(km);
-	return entry;
+	std::vector<record> records;
+	std::ranges::copy_if(g_store.records, std::back_inserter(records), [Layer](record const &Entry) { return Entry.layer == Layer; });
+	scene::Layers.mark(Layer, kMark, editor_records::switch_lines(records, scene::Layers.layer(Layer).context_insert()));
 }
 
 } // namespace
@@ -240,12 +119,8 @@ void load()
 	g_store.loaded = true;
 	g_store.records.clear();
 	for (auto const layer : scene::Layers.marked_layers(kMark))
-	{
-		auto const &context{scene::Layers.layer(layer).context_insert()};
-		for (auto const &text : scene::Layers.marked(layer, kMark))
-			if (auto entry{readRecord(text, layer, context)})
-				g_store.records.push_back(std::move(*entry));
-	}
+		for (auto &entry : editor_records::read_switches(scene::Layers.marked(layer, kMark), scene::Layers.layer(layer).context_insert(), layer))
+			g_store.records.push_back(std::move(entry));
 	g_store.base = g_store.records;
 	g_store.changed = false;
 	if (false == g_store.records.empty())

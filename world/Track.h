@@ -441,6 +441,9 @@ public:
 
 	void create_geometry( gfx::geometrybank_handle const &Bank ); // wypełnianie VBO
 	void rebuild_geometry( gfx::geometrybank_handle const &Bank );
+    // whether the sleepers of the model of the track are laid with the timbers of a switch beside it, told anew after a track about it
+    // changed; only for a track with its geometry made, the others tell it as it's made
+    void settle_sleepers();
 	void create_map_geometry(std::vector<gfx::basic_vertex> &Bank, const gfx::geometrybank_handle Extra);
 	void get_map_active_paths(map_colored_paths &handles) const;
     void get_map_paths_for_state(map_colored_paths &handles, int state) const;

@@ -53,6 +53,8 @@ void editor_mode::place_photos(glm::dvec2 const &Point)
 	auto config{m_orthophoto.settings()};
 	config.north = Point.y;
 	config.east = Point.x;
+	// another place than //$g of the scenery file gives: kept so in //$o, which //$g doesn't override when the scenery is opened again
+	config.aligned = m_georeference && (config.north != m_georeference_origin.x || config.east != m_georeference_origin.y);
 	m_orthophoto.settings(config);
 	m_orthophoto_origin_edit = {config.north, config.east};
 	save_orthophoto_settings();
@@ -309,7 +311,7 @@ void editor_mode::render_outside_area_hint()
 	if (ImGui::Begin("##outsidearea", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoDocking))
 	{
 		ImGui::AlignTextToFramePadding();
-		ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.35f, 1.0f), "%s", STR_C("The camera is outside the area: no photos and no terrain model here"));
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.8f, 0.35f, 1.0f)), "%s", STR_C("The camera is outside the area: no photos and no terrain model here"));
 		ImGui::SameLine();
 		if (external_data_open())
 		{

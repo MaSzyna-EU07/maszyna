@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 
 #include "imgui/imgui.h"
+#include "application/uistyle.h"
 #include "utilities/translation.h"
 
 ImU32 const kGestureLit{IM_COL32(90, 175, 255, 255)};
@@ -277,7 +278,7 @@ inline void gesture_rows(std::vector<std::pair<char const *, char const *>> cons
 			auto const left{ImGui::GetCursorPosX()};
 			auto const *keys{STR_C(Rows[i].first)};
 			auto const room{ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(keys).x - ImGui::GetStyle().ItemSpacing.x};
-			ImGui::TextColored(ImVec4(1.0f, 0.83f, 0.3f, 1.0f), "%s", keys);
+			ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.83f, 0.3f, 1.0f)), "%s", keys);
 			if (room >= font * 9.0f)
 				ImGui::SameLine();
 			else

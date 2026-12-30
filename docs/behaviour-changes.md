@@ -986,6 +986,11 @@ existing data.
   is let go of while a Lua script of the scenery runs. The log gets the lines
   `Logic regions: N let go of (world.regions), ...` and `Logic regions: N kept (world.regions), as ...`. On the
   synthetic Poland the physicslog stays the same bit for bit, and memory stays bounded however far the train goes.
+- **`world.regions yes`: the regions around the camera load too** (off by default). Before, only those around the vehicles did, so
+  a free camera flown some 8 km away from the train came to ground with no tracks, wires, signals or models on it, from the second
+  load of a scenery on. The regions within one of the camera's now load as well, also while the game is paused, and stay as long as
+  the camera is there (`world.regions.release`). Not in a network session nor in the test mode. Notices: whoever flies the camera
+  around large sceneries. Needs: nothing.
 - **`world.regions yes`** (off by default) now gives the vehicles and the events engines of their own for `Random()`,
   seeded from the run's seed and the frame and keyed by their names, as a test run without the assets already did; a
   vehicle or a trainset loading draws from one keyed by the name of its vehicle. Before, a consist standing with no
@@ -1490,6 +1495,10 @@ existing data.
   each was a single pixel. Notices: players on OpenGL, by larger points of the far lights. Needs: nothing.
 - **The rear headlights follow the gradient** (#1353). On a gradient the lights of the rear cab shone above the track or
   into the ground. Notices: players at night on steep lines. Needs: nothing.
+- **No snow is drawn on the vehicles** (#1558). With `gfx.snow` it lay on the roofs of the wagons, the locomotives and the cars,
+  and in a wind stuck to their walls in white streaks, which looked bad. Both renderers leave it out, on their loads too; the
+  snow on the glasses of the cab stays, and so does the wet (`gfx.wetsurfaces`). A vehicle put in the scenery as a model of its
+  own still takes the snow. Notices: players with `gfx.snow`. Needs: nothing.
 - **Tracks buried in the snow stay buried** (#1353). With `gfx.snow` and `physics.snow` the rails showed for up to a
   second about once a minute. Notices: players in deep snow. Needs: nothing.
 - **The snow on the tracks lies right up to the wheels** (#1564). With `gfx.snow` and `physics.snow` it was drawn gone up
@@ -1738,6 +1747,11 @@ existing data.
   leaves it out of new switches, which the releases before this one draw without a frog.
   Notices: everyone, all switches and crossings of tracks look different; where a scenery has a model of its own of a frog,
   the two overlap. Needs: nothing.
+- **Shared timbers go on past the end of a switch** (#678). A plain track with sleeper models of its own, up to 20 m past a switch or a
+  crossing with a model of timbers (`timbermodel`), takes these timbers where its sleepers would meet the ones of the track beside
+  it; before, only a track with the model of timbers set on it did, and the sleepers of the others ran into each other. The ballast
+  under such timbers lies at least 6 cm under the foot of the rail, also in the switch itself; before, on a track with sleeper models
+  of its own it covered them unless its shift was set by hand. Notices: sceneries with `timbermodel` on their switches. Needs: nothing.
 - **The grass is brown and muddy green in winter, with some lush blades in it** (#1563). From the late autumn till the early
   spring (it comes in over October and November and goes in the last third of March) four blades in five are brown or, where they dried out
   less, a muddy green, and every fifth is a lush green; before, all of them turned the dry colour of their kind. Dry
@@ -1852,6 +1866,23 @@ existing data.
   once more there. The photos are only read, and nothing goes into the scenery files. Needs: a scenery with its origin in PUWG 1992, photos in JPEG with the place
   (GPS) in them: those without it are left out, and the window names them. A direction told
   from the magnetic north is turned by an approximate declination for Poland, good to about a degree.
+- **The rework of the track editor** (#678). New in the scenery editor: tracks laid through points in bends or in a curve, a station
+  traced from the photo, a report of the norms, the assumptions of a project (norms, speed, rail), and, with "Editing on the model"
+  turned on in the settings (off by default), lines edited as a whole. The model of the lines is kept in the binary file of the
+  world source its tracks are in; a scenery of text has none. A file with a model, the panels of level crossings (`@cbp/`) and an own
+  switch template with `frog movable` can't be read by the builds before this; they are written only where these are used.
+- **A road the editor lays over a level crossing is cut along the rails** (#678). Such a piece has the new word `crossing` in its
+  `node ... road`: only a piece with it has its surface cut at the rails and under the crossing panels, and its lanes led over the
+  heads of the rails. The roads of the sceneries made before have no such word and stay as they were, looks and lanes. The builds
+  before this log an unknown property of the road and draw it whole. Notices: nobody until a crossing is laid. Needs: nothing.
+- **New optional words in the comments the editor keeps its data in** (#678): `aligned` at the end of `//$o` (the photo was set
+  onto the scenery by hand) and the line `//$j setup ...` (the norms, speed and rail of the project) in a scenery of the wizard.
+  Older builds pass over them.
+- **The editor shows the frogs made from the rails always** (#678), also with `frogs no` in the `eu07.ini` of the user, and the
+  movable nose of a switch can be set. The game goes by `frogs`. Notices: those who edit with `frogs no`: switches and tracks
+  crossing on the level are drawn with their rails cut. Needs: nothing.
+- **A new scenery of the wizard is in the binary format** (#678): `scenery/source/files/<name>.scn.eu07` with its index, no `.scn`.
+  Notices: whoever looked for the text file, which File / "Export to .scn" gives. Needs: nothing; older builds don't open it.
 - **The editor: the orthophoto is on ~ again, the power lines are on F8, F10 and F11 are free, and the window has its own
   buttons.** ~ turns the orthophoto on and off (Ctrl+Shift+~, downloading first, is unchanged), the field of work of the power
   lines is F8 where it was Ctrl+Shift+F7, and the keys of "Quit" (F10) and "Leave the editor" (F11) are gone: the two

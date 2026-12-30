@@ -557,7 +557,7 @@ place_events( deserializer_state &Loading ) {
         if( false == launches_package_wide( *launcher ) ) {
             continue;
         }
-        for( auto const *event : { launcher->Event1, launcher->Event2 } ) {
+        for( auto const *event : { launcher->first_event(), launcher->second_event() } ) {
             if( auto const lookup { indexof.find( event ) }; lookup != indexof.end() ) {
                 launched.push_back( lookup->second );
             }
@@ -588,7 +588,7 @@ node_referred_names() {
         refer( cell->Track );
     }
     for( auto const *launcher : simulation::Events.launchers() ) {
-        refer( launcher->MemCell );
+        refer( launcher->memory_cell() );
     }
     for( auto const *track : simulation::Paths.sequence() ) {
         refer( track->m_friction.second );
@@ -717,9 +717,9 @@ bind_references( deserializer_state &Loading ) {
             continue;
         }
         auto const region { node_region( Loading, launcher ) };
-        bind_noted( Loading, region, event_region( Loading, launcher->Event1 ), "an event launcher", launcher->name() );
-        bind_noted( Loading, region, event_region( Loading, launcher->Event2 ), "an event launcher", launcher->name() );
-        bind_noted( Loading, region, node_region( Loading, launcher->MemCell ), "an event launcher", launcher->name() );
+        bind_noted( Loading, region, event_region( Loading, launcher->first_event() ), "an event launcher", launcher->name() );
+        bind_noted( Loading, region, event_region( Loading, launcher->second_event() ), "an event launcher", launcher->name() );
+        bind_noted( Loading, region, node_region( Loading, launcher->memory_cell() ), "an event launcher", launcher->name() );
     }
     for( auto const *cell : simulation::Memory.sequence() ) {
         auto const region { node_region( Loading, cell ) };
@@ -1960,13 +1960,17 @@ write_package( deserializer_state &Loading, world_source::package &Package, worl
         WriteLog( "World source: no package for the includes of " + Package.file + ", which is outside the folder of the sceneries" );
         return;
     }
-    if( world_source::package existing; true == Global.world_binary_standalone && true == world_source::read_header( FileOnDiskToWrite( folder ), existing ) && true == world_source::Standalone( existing ) ) {
+    world_source::package existing;
+    auto const before { world_source::read_header( FileOnDiskToWrite( folder ), existing ) };
+    if( true == Global.world_binary_standalone && true == before && true == world_source::Standalone( existing ) ) {
         // the package is the source of its map (stage E3), and a load without the files of the map can't make it anew
         WriteLog( std::format( R"(World source: "{}" is the source of its map, whose files aren't there; it isn't made anew)", folder ) );
         return;
     }
     // in the binary form where the package is to stand for its map with the files of the map gone (stage E3), in the text one otherwise
-    Package.binary = Global.world_binary_standalone;
+    // the model of its tracks, which only the editor makes, stays with it, and only the binary form holds one
+    if( true == before ) { Package.model = std::move( existing.model ); }
+    Package.binary = Global.world_binary_standalone || false == Package.model.empty();
     world_source::write_counts written;
     if( auto const failure { world_source::write( FileOnDiskToWrite( folder ), Package, &written ) }; false == failure.empty() ) {
         ErrorLog( std::format( R"(Bad world source: "{}" couldn't be written: {})", folder, failure ) );
@@ -2115,7 +2119,7 @@ starting_regions( deserializer_state const &Loading ) {
     auto regions { regions_around_vehicles() };
     for( auto const *launcher : simulation::Events.launchers() ) {
         if( launches_package_wide( *launcher ) ) {
-            regions.push_back( node_region( Loading, launcher->MemCell ) );
+            regions.push_back( node_region( Loading, launcher->memory_cell() ) );
         }
     }
     for( auto const *event : simulation::Events.sequence() ) {
@@ -3304,6 +3308,27 @@ state_serializer::update_regions( double const Deltatime ) {
         load_regions( missing );
     }
     release_regions();
+}
+
+void
+state_serializer::UpdateCameraRegions( glm::dvec3 const &Camera, double const RealTime ) {
+
+    if( m_regions.state == nullptr ) {
+        return;
+    }
+    m_regions.sinceCameraCheck += RealTime;
+    if( m_regions.sinceCameraCheck < 1.0 ) {
+        return;
+    }
+    m_regions.sinceCameraCheck = 0.0;
+    auto const around { world_logic_cache::with_bound_regions( m_regions.state->replaytable, RegionsAround( Camera ) ) };
+    if( auto const waiting { waiting_among( around ) }; false == waiting.empty() ) {
+        load_regions( waiting );
+    }
+    auto const now { Timer::GetTime() };
+    for( auto const region : around ) {
+        m_regionseen[ region ] = now;
+    }
 }
 
 namespace {
@@ -6965,7 +6990,7 @@ TEventLauncher *state_serializer::create_eventlauncher(const std::string &src, s
 	if (!launcher)
 		return nullptr;
 
-	launcher->Event1 = simulation::Events.FindEvent( launcher->asEvent1Name );
+	launcher->first_event( simulation::Events.FindEvent( launcher->first_event_name() ) );
 	launcher->location(position);
 	simulation::Events.insert(launcher);
 	simulation::Region->insert(launcher);

@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editormodeshared.h"
 #include "application/editormodetrackshared.h"
 #include "application/editorprojection.h"
+#include "application/uistyle.h"
 #include "editor/editorFormat.hpp"
 #include "editor/editorGeometry.hpp"
 #include "editor/editorGroundFollow.hpp"
@@ -657,7 +658,7 @@ void RailMapTool::renderPlans()
 		ImGui::TableNextColumn();
 		if (false == shape.valid)
 		{
-			ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "%s", plan.design.error.c_str());
+			ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.4f, 0.4f, 1.0f)), "%s", plan.design.error.c_str());
 			continue;
 		}
 		ImGui::Text("%.0f", shape.length);
