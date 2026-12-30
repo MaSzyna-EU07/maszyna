@@ -5,6 +5,7 @@
 #include "drive.h"
 #include "physics/brakes.h"
 #include "physics/derailment.h"
+#include "physics/roadmotion.h"
 #include "real_vehicles.h"
 #include "simulation/simulationsnapshot.h"
 #include "simulation/simulationsnapshotmover.h"
@@ -1035,4 +1036,122 @@ TEST_CASE("snapshot: the motion of a vehicle off the track, put on another one, 
 		wrong[1] = 0.5;
 		CHECK_FALSE(third.state(wrong));
 	}
+}
+
+namespace {
+
+// a bus the light model of the road vehicles (physics.roadsimple) takes, on its way up to 50 km/h
+void run_bus(vehicle &Bus)
+{
+	Bus->SetRoadSimple(true);
+	Bus->SetRoadDemand({50.0 / 3.6, 1.0, true}, 1);
+	Bus.run(4.0);
+	REQUIRE(Bus->RoadSimple());
+	REQUIRE(Bus.speed() > 5.0);
+	REQUIRE(Bus.speed() < 45.0);
+}
+
+// the entry without the light model, as the snapshots written before it was kept have it
+snapshot::record without_road_simple(snapshot::record Entry)
+{
+	Entry.settle();
+	std::erase_if(Entry.fields, [](auto const &field) { return field.first.starts_with("road"); });
+	return Entry;
+}
+
+} // namespace
+
+TEST_CASE("snapshot: a road vehicle of the light model goes on as the one it was saved from")
+{
+	auto const definition{definition::fiz("road/man/nl293")};
+	vehicle first{definition, 0.0, "bus", 1};
+	run_bus(first);
+	auto const saved{through_text(state_of(first.physics()))};
+
+	vehicle second{definition, 0.0, "bus", 1};
+	(void)snapshot::take_refusals();
+	snapshot::apply_mover(second.physics(), saved);
+	CHECK(snapshot::take_refusals().empty());
+	auto const restored{state_of(second.physics())};
+	CHECK_MESSAGE(restored == saved, differences(saved, restored));
+	CHECK(second->RoadSimple());
+	CHECK(second->RoadWay() == 1);
+	CHECK(second->RoadDemand().speed == first->RoadDemand().speed);
+	CHECK(second->RoadDemand().acceleration == first->RoadDemand().acceleration);
+	CHECK(second->RoadDemand().power);
+	// with no new decision of the driver, both go by what it asked for before
+	for (auto step{0}; step < 20; ++step)
+	{
+		first.run(0.5);
+		second.run(0.5);
+		CHECK(second->V() == first->V());
+		CHECK(second->AccS() == first->AccS());
+	}
+	CHECK(second.speed() > 45.0);
+}
+
+TEST_CASE("snapshot: the limits of the light model are those it took the vehicle with")
+{
+	auto const definition{definition::fiz("road/man/nl293")};
+	vehicle first{definition, 0.0, "bus", 1};
+	run_bus(first);
+	auto entry{state_of(first.physics())};
+	entry.set_numbers("roadlimits", std::vector{1.5, 2.5, 20.0, 6.0, 20.0});
+	vehicle second{definition, 0.0, "bus", 1};
+	snapshot::apply_mover(second.physics(), through_text(entry));
+	CHECK(second->RoadLimits().acceleration == 1.5);
+	CHECK(second->RoadLimits().drive == 2.5);
+	CHECK(second->RoadLimits().power == 20.0);
+	CHECK(second->RoadLimits().braking == 6.0);
+	CHECK(second->RoadLimits().speed == 20.0);
+}
+
+TEST_CASE("snapshot: an older entry without the light model of a road vehicle loads as before")
+{
+	auto const definition{definition::fiz("road/man/nl293")};
+	vehicle first{definition, 0.0, "bus", 1};
+	run_bus(first);
+	auto const older{through_text(without_road_simple(state_of(first.physics())))};
+	REQUIRE_FALSE(older.has("roadsimple"));
+
+	vehicle second{definition, 0.0, "bus", 1};
+	(void)snapshot::take_refusals();
+	snapshot::apply_mover(second.physics(), older);
+	CHECK(snapshot::take_refusals().empty());
+	CHECK(second->V() == first->V());
+	// by the forces, until its driver decides again
+	CHECK_FALSE(second->RoadSimple());
+	CHECK(second->RoadWay() == 0);
+	CHECK(second->RoadDemand().speed == 0.0);
+	CHECK_FALSE(second->RoadDemand().power);
+}
+
+TEST_CASE("snapshot: a damaged light model of a road vehicle is refused")
+{
+	auto const definition{definition::fiz("road/man/nl293")};
+	vehicle first{definition, 0.0, "bus", 1};
+	run_bus(first);
+	auto entry{state_of(first.physics())};
+	entry.set("roadway", 7).set("roadacc", 1e30);
+	entry.set_numbers("roaddemand", std::vector{-3.0, 1.0, 1.0});
+	entry.set_numbers("roadlimits", std::vector{1.0, 1.0, 1e30, 1.0, 1.0});
+
+	vehicle second{definition, 0.0, "bus", 1};
+	(void)snapshot::take_refusals();
+	snapshot::apply_mover(second.physics(), through_text(entry));
+	CHECK(snapshot::take_refusals().size() == 4);
+	CHECK(second->RoadSimple());
+	CHECK(second->RoadWay() == 0);
+	CHECK(second->RoadDemand().speed == 0.0);
+	// the limits of its mass then
+	auto const limits{road_motion::LimitsOf(second->TotalMass(), second->Vmax())};
+	CHECK(second->RoadLimits().power == limits.power);
+	CHECK(second->RoadLimits().speed == limits.speed);
+}
+
+TEST_CASE("snapshot: a rail vehicle keeps nothing of the light model of the road vehicles")
+{
+	vehicle locomotive{definition::fiz("4e_v1/4e"), 0.0, "test", 1};
+	auto const entry{state_of(locomotive.physics())};
+	CHECK(std::ranges::none_of(through_text(entry).fields, [](auto const &field) { return field.first.starts_with("road"); }));
 }
