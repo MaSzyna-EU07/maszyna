@@ -1854,7 +1854,7 @@ struct StraightLine
 	// the path of the track which goes on along the line from the joint, -1 for none
 	int pathFrom(TTrack const *Other, glm::dvec3 const &Joint) const;
 	// adds the paths going on along the line from the first one, out of its end or out of its start
-	void extend(StraightMembers &Members, TTrack *First, int const Firstpath, bool const Forward) const;
+	void extend(StraightMembers &Members, TTrack const *First, int const Firstpath, bool const Forward) const;
 	// the paths and the ends of the straight, its length and grade
 	void measure(StraightMembers const &Members, editor_track::straight &Result) const;
 };
@@ -1881,7 +1881,7 @@ int StraightLine::pathFrom(TTrack const *Other, glm::dvec3 const &Joint) const
 	return -1;
 }
 
-void StraightLine::extend(StraightMembers &Members, TTrack *First, int const Firstpath, bool const Forward) const
+void StraightLine::extend(StraightMembers &Members, TTrack const *First, int const Firstpath, bool const Forward) const
 {
 	TTrack const *current{First};
 	int path{Firstpath};
@@ -4027,7 +4027,7 @@ void editor_track::move_straights(std::vector<straight> const &Lines, std::vecto
 	for (auto const &line : Lines)
 		for (auto *track : line.tracks)
 			add_unique(members, track);
-	auto const member = [&](TTrack const *Track) { return std::ranges::find(members, Track) != members.end(); };
+	auto const member = [&members](TTrack const *Track) { return std::ranges::find(members, Track) != members.end(); };
 	for (std::size_t i = 0; i < Lines.size() && i < Ends.size(); ++i)
 		move_straight(Lines[i], Ends[i].first, Ends[i].second, member);
 }

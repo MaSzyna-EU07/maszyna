@@ -172,7 +172,7 @@ public:
 	void terrain_model_offset(std::string const &Scenery, double Offset, bool Fitted);
 	// the year of the terrain model chosen for the scenery (editor_sheets::survey::name); empty: the model of the service
 	std::string terrain_survey(std::string const &Scenery) const;
-	void terrain_survey(std::string const &Scenery, std::string const &Name);
+	void terrain_survey(std::string const &Scenery, std::string_view Name);
 	bool track_tools_more() const { return m_track_tools_more; }
 	void track_tools_more(bool Show) { m_track_tools_more = Show; }
 	// the step the gizmo turns by while Ctrl is held, in degrees; 0 turns it freely

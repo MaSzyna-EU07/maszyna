@@ -126,18 +126,18 @@ inline bool gesture_is_key(std::string const &Word)
 }
 
 // the words joined by "+"
-inline std::vector<std::string> gesture_parts(std::string const &Word)
+inline std::vector<std::string> gesture_parts(std::string_view const Word)
 {
 	std::vector<std::string> parts;
 	std::size_t from{0};
 	auto plus{Word.find('+', from)};
-	while (plus != std::string::npos && plus > from)
+	while (plus != std::string_view::npos && plus > from)
 	{
-		parts.push_back(Word.substr(from, plus - from));
+		parts.emplace_back(Word.substr(from, plus - from));
 		from = plus + 1;
 		plus = Word.find('+', from);
 	}
-	parts.push_back(Word.substr(from));
+	parts.emplace_back(Word.substr(from));
 	return parts;
 }
 
