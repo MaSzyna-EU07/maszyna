@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <map>
 #include <regex>
+#include <string_view>
 
 namespace catenary::conversion {
 
@@ -50,11 +51,11 @@ std::optional<int> parameterNumber(std::string_view const Text)
 	return value;
 }
 
-void readModels(std::string const &Body, Template &Info)
+void readModels(std::string_view const Body, Template &Info)
 {
 	static std::regex const node{R"(node\s+\S+\s+\S+\s+\S+\s+model\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+))", std::regex::icase};
 	static std::regex const support{"(sts|stb|zwis|kotwa)"};
-	for (auto match{std::sregex_iterator(Body.begin(), Body.end(), node)}; match != std::sregex_iterator{}; ++match)
+	for (auto match{std::cregex_iterator(Body.data(), Body.data() + Body.size(), node)}; match != std::cregex_iterator{}; ++match)
 	{
 		auto const model{lower((*match)[5].str())};
 		if (auto const first{(*match)[1].str()}; false == Info.width.has_value() && lower(first).starts_with("(p") && first.size() > 3)

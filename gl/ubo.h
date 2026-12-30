@@ -435,8 +435,10 @@ namespace gl
         float alpha_mult;
         float shadow_tone;
         // 1 for the parts of the occupied cab, which the probe of the cab lights and reflects (gl::scene_ubs::cab_probe_box), 2 for the
-        // low poly interiors of the vehicles (gl::scene_ubs::env_params), VEHICLE_OUTSIDE for the rest of a vehicle, which the shaders
-        // lay no snow on (light_common.glsl)
+        // low poly interiors of the vehicles (gl::scene_ubs::env_params). BURIED_RAILS for the rails of a track the snow lying on it
+        // hides, which the shaders lay the snow over past the maps of the drifts (snow.glsl). VEHICLE_OUTSIDE for the rest of a vehicle,
+        // which the shaders lay no snow on (light_common.glsl)
+        static constexpr float BURIED_RAILS{-1.f};
         static constexpr float VEHICLE_OUTSIDE{-2.f};
         float cab_interior{0.f};
         // the part of a numbered light the draw is of, for the instanced draws of the models with lights (gfx.instancedlights):

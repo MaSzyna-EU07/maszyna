@@ -145,7 +145,7 @@ basic_event::ConditionTest readTest(Fields &values, bool &refused) {
 		break;
 	case probability:
 	case propability:
-		read.kind = test_kind::probability;
+		read.kind = test_kind::withChance;
 		break;
 	case memCompare:
 		read.kind = test_kind::memCompare;

@@ -2918,6 +2918,32 @@ bool scene_walk::farTrack(TTrack const &track) const
 	return glm::length(track.location() - m_renderpass.pass_camera.position()) > cuts_range * Global.ZoomFactor + track.radius();
 }
 
+// tells the shaders whether the geometry drawn next, of rails or not, is hidden by the snow lying on their track (snow.glsl)
+void scene_walk::markBuriedRails( TTrack const &track, bool const rails, material_handle &Batchmaterial )
+{
+	auto const buried{rails && Global.physics_snow && (false == EditorModeFlag) && ((track.iCategoryFlag & 1) != 0) && (track.eEnvironment != e_tunnel) && railsBuried(track)};
+	auto const mark{buried ? gl::model_ubs::BURIED_RAILS : 0.f};
+	if (mark == model_ubs.cab_interior)
+		return;
+	flushPathBatch(Batchmaterial);
+	model_ubs.cab_interior = mark;
+}
+
+bool scene_walk::railsBuried( TTrack const &track ) const
+{
+	auto const &passages{track.snow_passages()};
+	auto const length{track.Length()};
+	auto const seen{[this, &track, length](double const Distance) {
+		// near the camera the maps of the drifts have the snow of each place, whatever the mark
+		double constexpr mapped{60.0};
+		auto const place{track.CurrentSegment()->FastGetPoint(Distance / length)};
+		if ((Global.gfx_skyvisibility > 0) && (glm::length(place - m_renderpass.pass_camera.position()) < mapped))
+			return false;
+		return m_renderpass.pass_camera.visible(scene::bounding_area{place, 5.f});
+	}};
+	return gfx::RailsBuried(length, (passages.from <= passages.to) && (length > 0.0), [&track](double const Distance) { return track.snow_at(Distance); }, seen);
+}
+
 // a track of the first pass of the tracks, material 1
 void scene_walk::renderPathFirst( TTrack *track, material_handle &Batchmaterial )
 {
@@ -2938,6 +2964,7 @@ void scene_walk::renderPathFirst( TTrack *track, material_handle &Batchmaterial 
 	case rendermode::color:
 	case rendermode::reflections:
 	{
+		markBuriedRails(*track, true, Batchmaterial);
 		auto &rails{track->DrawnGeometry(false, farTrack(*track))};
 		if (track_environment(track) != e_flat)
 		{
@@ -3007,6 +3034,8 @@ void scene_walk::renderPathSecond( TTrack *track, material_handle &Batchmaterial
 	case rendermode::color:
 	case rendermode::reflections:
 	{
+		// of a switch the rails of its other way, of the rest the bed
+		markBuriedRails(*track, track->eType == tt_Switch, Batchmaterial);
 		auto &rails{track->DrawnGeometry(true, farTrack(*track))};
 		if (track_environment(track) != e_flat)
 		{
@@ -3120,6 +3149,7 @@ void scene_walk::renderPathCuts( TTrack *track, material_handle &Batchmaterial )
 	{
 		return;
 	}
+	markBuriedRails(*track, true, Batchmaterial);
 	std::vector<std::pair<material_handle, TTrack::geometryhandle_sequence *>> parts{{track->m_materialcut1, &track->GeometryCut1}, {track->m_materialcut2, &track->GeometryCut2}};
 	if (track->has_joint_geometry())
 		parts.emplace_back(track->m_material1, &track->GeometryJoints);
@@ -3190,6 +3220,7 @@ void scene_walk::Render(scene::basic_cell::path_sequence::const_iterator First, 
 		renderPathSecond(*first, batchmaterial);
 	}
 	flushPathBatch(batchmaterial);
+	model_ubs.cab_interior = 0.f; // markBuriedRails()
 
 	// third pass, material 3
 	for (auto first{First}; first != Last; ++first)
@@ -3206,6 +3237,7 @@ void scene_walk::Render(scene::basic_cell::path_sequence::const_iterator First, 
 			renderPathCuts(*first, batchmaterial);
 		}
 		flushPathBatch(batchmaterial);
+		model_ubs.cab_interior = 0.f;
 	}
 
 	// fourth pass: per-track sleeper models (sleepermodel optional directive).

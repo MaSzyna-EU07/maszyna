@@ -681,6 +681,15 @@ existing data.
 
 ## Physics and scenery
 
+- **With `physics.snow` the snow on the track holds a train back all the way through it** (#1553), and with
+  `physics.weather.adhesion` takes the grip of its leading vehicle all the way too. The axles looked for the snow at the
+  very place they had just cleared, so they met it only in the first frame on a track and now and then. Up to the heads of
+  the rails the snow holds back little; 20 cm over them, at 72 km/h, some 40 kN when it is new (150 kg/m3) and 70 kN when it has
+  settled (280 kg/m3). With `physics.weather.brakes` the snow the leading vehicle throws up ices its brakes all the way as
+  well, so they grip less. None lies in a tunnel. A train which stood for over 30 s and goes back over a track it hadn't
+  left meets the snow there again. Notices: players with `physics.snow yes`, by heavier trains, longer starts and wheelslip
+  in deep snow, and longer braking. Needs: `physics.snow yes` (off by default), for the grip and the brakes
+  `physics.weather yes` too.
 - **The full braking position of the Elf asks for all of the ED and EP braking at once** (#1540, eu07/maszyna#738), with
   the brake pipe left charged. The brakes worked so already, but the demand behind them went up with time as in the
   ordinary braking position: the driver's aid showed it, and back in the holding position the braking fell to what the
@@ -1445,6 +1454,14 @@ existing data.
   axle is a little quieter; no sound up to 50 km/h. See `docs/rail-singing.md`. Notices: everyone, on every scenery, from
   50 km/h. Needs: nothing; the sound is made in code. `sound.railsinging no` turns it off and the simulator sounds as before
   it; the keys `sound.railsinging.volume`, `.range`, `.full`, `.decay` and `.nearboost` are read and do nothing.
+- **The wheels clatter axle by axle, at the joints and gaps of switches and double slips** (#575), on by default. Each
+  axle counts the rails of the track under itself, so the axles behind the centre no longer clatter all at once where the
+  rail length changes, as at every switch. On a switch or a double slip the clatter falls on its joints with the other
+  tracks and on the gaps of its frogs and crossings, besides the joints `gfx.railjoints` gives it; a double slip laid as
+  four parts `X_a` … `X_d` is taken as one, with the short tracks leading to it, and has no clatter where they meet
+  its parts, unless the track there is one without clatter. Inside a vehicle its far axles are heard louder against the near ones, and all of them together as loud
+  as before. Notices: everyone, on every scenery, at switches and in the cab. Needs: nothing. `sound.switchclatter no`
+  brings back the old clatter on the track and `sound.clatterinside no` the old loudness inside.
 - **A caption goes away at its own end when sounds overlap** (#1191, eu07/maszyna#606). A caption which came later and ended
   sooner stayed on the screen until the earlier one ended. Notices: players with the captions on. Needs: nothing.
 
@@ -1468,6 +1485,12 @@ existing data.
 - **OpenGL: with a second window on another monitor (`extraviewport`) the smoke, the rain and the snow are worked out on
   the processor** (#1353), as those of the graphics card broke the picture of the main window. Notices: players with a
   second window, by simpler smoke, rain and snow. Needs: nothing.
+- **Rails buried in the snow are white as far as they are seen** (#1559). With `gfx.snow` and `physics.snow` the rails of a
+  track under more than 17 cm of snow stood out as dark lines past the drawn drifts (some 130 m from the camera, 65 m at the
+  low level of `gfx.skyvisibility`), and everywhere without them. A track the trains cleared shows its rails as before; of a
+  long one a train is on, the part in view decides, and with both parts in view the rails stay dark. Under a roof or a
+  bridge whose track isn't a tunnel they are white too past the drifts. The snow lies over the rust and the tints of the
+  materials as well (`weathering`), which darkened it. Not in the editor. Notices: players in deep snow. Needs: nothing.
 - **A submodel `SmokeSource_...` written with capitals gives its smoke** (#1353). Notices: authors and players of models
   which had none for that. Needs: nothing.
 - **A large texture of an odd width isn't skewed when it is reduced** (#1353) to the size limit. Notices: whoever has
