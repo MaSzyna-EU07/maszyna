@@ -14,7 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 
 #include "rendering/common/skyocclusion.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
 #include "vehicle/DynObj.h"
@@ -139,7 +139,7 @@ void cab_probe::setup_drawing(gl::scene_ubs &Scene, std::vector<gfx::local_light
 			continue;
 		}
 		auto const &light{Lights[idx]};
-		// as the light buffer has it (Write_Local_Light()): the shading takes the light to end at 1 / sqrt(quadratic)
+		// as the light buffer has it (gfx::WriteLocalLight()): the shading takes the light to end at 1 / sqrt(quadratic)
 		Scene.cab_probe_lamp[idx] = glm::vec4{light.local - m_center, 1.f / sq(std::max(light.source.range, 0.01f))};
 		Scene.cab_probe_lamp_cone[idx] = glm::vec4{light.local_direction, light.source.cos_outer};
 		Scene.cab_probe_lamp_shape[idx] = glm::vec4{light.source.cos_inner, (light.source.soft_falloff ? -light.source.radius : light.source.radius), 0.f, 0.f};
@@ -206,7 +206,7 @@ glm::dmat4 cab_probe::model_to_probe() const
 	return glm::translate(glm::dmat4{1.0}, -glm::dvec3{m_center});
 }
 
-void cab_probe::setup_scene(gl::scene_ubs &Scene, TDynamicObject const *Vehicle, glm::dvec3 const &Camera, glm::mat3 const &View) const
+void cab_probe::setup_scene(gl::scene_ubs &Scene, TDynamicObject const *Vehicle, glm::dvec3 const &Camera, glm::mat3 const &View, bool const Lamplit) const
 {
 	if (false == ready(Vehicle))
 	{
@@ -220,7 +220,8 @@ void cab_probe::setup_scene(gl::scene_ubs &Scene, TDynamicObject const *Vehicle,
 	Scene.cab_probe_view = glm::mat4{toprobe};
 	Scene.cab_probe_box = glm::vec4{m_extent, 1.f};
 	auto const levels{std::floor(std::log2(static_cast<float>(std::max(m_size, 1))))};
-	Scene.cab_probe_params = glm::vec4{Global.gfx_cabprobe_bounce, Global.gfx_cabprobe_reflections ? 1.f : 0.f, levels, 0.f};
+	auto const lampinambient{(Vehicle->InteriorLightLevel > 0.f) && (false == Lamplit)};
+	Scene.cab_probe_params = glm::vec4{Global.gfx_cabprobe_bounce, Global.gfx_cabprobe_reflections ? 1.f : 0.f, levels, lampinambient ? 1.f : 0.f};
 }
 
 void cab_probe::clear_scene(gl::scene_ubs &Scene)

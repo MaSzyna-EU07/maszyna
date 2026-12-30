@@ -1,0 +1,20 @@
+as made
+  plain###plain at ( 60 60 ) size ( 32 35 ) flags 4128 drawn 1
+  plain###plain at ( 60 60 ) size ( 254 65 ) flags 4128 drawn 1
+  plain###plain at ( 60 60 ) size ( 254 65 ) flags 4128 drawn 1
+with a title
+  plain###plain at ( 60 60 ) size ( 254 65 ) flags 4128 drawn 1
+  plain###plain at ( 60 60 ) size ( 254 65 ) flags 4128 drawn 1
+  plain###plain at ( 60 60 ) size ( 254 65 ) flags 4128 drawn 1
+closed
+  plain###plain at ( 60 60 ) size ( 254 65 ) flags 4128 drawn 0
+  plain###plain at ( 60 60 ) size ( 254 65 ) flags 4128 drawn 0
+  plain###plain at ( 60 60 ) size ( 254 65 ) flags 4128 drawn 0
+placed, of a size, without the title
+  placed###placed at ( 30 40 ) size ( 300 200 ) flags 4131 drawn 1
+  placed###placed at ( 30 40 ) size ( 300 200 ) flags 4131 drawn 1
+  placed###placed at ( 30 40 ) size ( 300 200 ) flags 4131 drawn 1
+between two sizes, with flags of its own
+  limited###limited at ( 60 60 ) size ( 200 100 ) flags 4 drawn 1
+  limited###limited at ( 60 60 ) size ( 200 100 ) flags 4 drawn 1
+  limited###limited at ( 60 60 ) size ( 200 100 ) flags 4 drawn 1

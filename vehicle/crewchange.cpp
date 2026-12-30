@@ -85,7 +85,7 @@ void add_driver(TDynamicObject &Vehicle, int const Cab) {
 // a coupler broken under force or in a collision (physics::Vehicle::damage_coupler()) parts the train and leaves
 // the vehicles parted from it in the driver's charge, as uncoupling (TDynamicObject::Dettach()) doesn't
 void remove_driver(TDynamicObject &Vehicle) {
-	auto *leaving{Vehicle.Mechanik};
+	auto const *leaving{Vehicle.Mechanik};
 	auto &occupied{*Vehicle.physics};
 	auto &controlling{*Vehicle.FindPowered()->physics};
 	if (leaving->primary()) {

@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <format>
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <chrono>
 #include <cmath>
@@ -40,6 +41,8 @@ double constexpr kCentralMeridian{19.0};
 glm::dvec2 const kPolandLow{140000.0, 120000.0};
 glm::dvec2 const kPolandHigh{890000.0, 800000.0};
 std::string const kMapService{"https://mapy.geoportal.gov.pl/wss/ext/OSM/BaseMap/service"};
+// the orthophoto of GUGiK, the service the photos under the scenery in the editor come from
+std::string const kPhotoService{"https://mapy.geoportal.gov.pl/wss/service/PZGIK/ORTO/WMS/StandardResolution"};
 // the layer of editor/foreign_sources.txt drawn instead, when the file has it: OpenStreetMap of the whole world, so the
 // neighbours (and Finland) are on the map too. without it the map of geoportal.gov.pl
 std::string const kForeignLayer{"osm"};
@@ -147,6 +150,71 @@ void drawHint(ImDrawList &Drawlist, ImVec2 const &Origin, glm::vec2 const &Size,
 	Drawlist.AddText(at, IM_COL32(255, 255, 255, 250), Hint.c_str());
 }
 
+// a text on a plate, its right edge and its top at the point
+void drawNote(ImDrawList &Drawlist, ImVec2 const &At, char const *Text)
+{
+	auto const size{ImGui::CalcTextSize(Text)};
+	auto const left{At.x - size.x};
+	Drawlist.AddRectFilled(ImVec2(left - 4.f, At.y - 2.f), ImVec2(At.x + 4.f, At.y + size.y + 2.f), IM_COL32(0, 0, 0, 170), 4.f);
+	Drawlist.AddText(ImVec2(left, At.y), IM_COL32(255, 255, 255, 240), Text);
+}
+
+// the switch of the map and the photos in the top right corner of the map, a part for each
+struct LayerSwitch
+{
+	static constexpr float pad{4.f};
+	std::array<char const *, 2> labels{STR_C("Map"), STR_C("Photos")};
+	std::array<ImVec2, 2> low{};
+	std::array<ImVec2, 2> high{};
+
+	LayerSwitch(ImVec2 const &Origin, glm::vec2 const &Size)
+	{
+		auto right{Origin.x + Size.x - 6.f};
+		for (int i = 1; i >= 0; --i)
+		{
+			auto const text{ImGui::CalcTextSize(labels[i])};
+			high[i] = ImVec2(right, Origin.y + 6.f + text.y + 2.f * pad);
+			low[i] = ImVec2(right - text.x - 4.f * pad, Origin.y + 6.f);
+			right = low[i].x - 2.f;
+		}
+	}
+	bool over(int const Part, glm::vec2 const &Mouse) const { return Mouse.x >= low[Part].x && Mouse.x < high[Part].x && Mouse.y >= low[Part].y && Mouse.y < high[Part].y; }
+	bool over(glm::vec2 const &Mouse) const { return over(0, Mouse) || over(1, Mouse); }
+	// in the colours of the interface, the layer chosen lit as a button pressed
+	void draw(ImDrawList &Drawlist, glm::vec2 const &Mouse, bool const Hovered, bool const Photos) const
+	{
+		for (int i = 0; i < 2; ++i)
+		{
+			auto colour{ImGuiCol_PopupBg};
+			if ((i == 1) == Photos)
+				colour = ImGuiCol_ButtonActive;
+			else if (Hovered && over(i, Mouse))
+				colour = ImGuiCol_ButtonHovered;
+			Drawlist.AddRectFilled(low[i], high[i], ImGui::GetColorU32(ImGuiCol_PopupBg), 4.f);
+			Drawlist.AddRectFilled(low[i], high[i], ImGui::GetColorU32(colour), 4.f);
+			Drawlist.AddText(ImVec2(low[i].x + 2.f * pad, low[i].y + pad), ImGui::GetColorU32(ImGuiCol_Text), labels[i]);
+		}
+	}
+};
+
+// the pixels of the image file, four bytes each, the north edge in the first row; false when it isn't an image
+bool decode_image(std::vector<std::uint8_t> const &Data, int &Width, int &Height, std::vector<std::uint8_t> &Pixels)
+{
+	int width{0};
+	int height{0};
+	int components{0};
+	// the texture loader turns the stb flip on for the whole process only once it loads its first texture: this thread
+	// keeps the north edge in the first row whatever it is by then
+	stbi_set_flip_vertically_on_load_thread(0);
+	auto *pixels{stbi_load_from_memory(Data.data(), static_cast<int>(Data.size()), &width, &height, &components, 4)};
+	if (pixels == nullptr)
+		return false;
+	Width = width;
+	Height = height;
+	Pixels.assign(pixels, pixels + static_cast<std::size_t>(width) * height * 4);
+	stbi_image_free(pixels);
+	return true;
+}
 } // namespace
 
 namespace editor_geo
@@ -234,6 +302,14 @@ void editor_map::release()
 	m_texture = 0;
 }
 
+void editor_map::photos(bool const Photos)
+{
+	if (Photos == m_photos)
+		return;
+	m_photos = Photos;
+	m_dirty = true;
+}
+
 void editor_map::pick(glm::dvec2 const &Point)
 {
 	m_point = Point;
@@ -268,7 +344,25 @@ ImVec2 editor_map::screenAt(glm::dvec2 const &World, glm::vec2 const &Middle) co
 	return ImVec2(Middle.x + static_cast<float>((World.x - m_centre.x) / m_scale), Middle.y - static_cast<float>((World.y - m_centre.y) / m_scale));
 }
 
-// the wheel zooms the map about the cursor, a drag moves it
+std::optional<std::size_t> editor_map::cornerAt(MapView const &View) const
+{
+	std::optional<std::size_t> found;
+	if (false == m_corners || m_outline_closed)
+		return found;
+	auto best{10.f}; // pixels
+	for (std::size_t i = 0; i < m_outline.size(); ++i)
+	{
+		auto const at{screenAt(m_outline[i], View.middle)};
+		if (auto const away{glm::length(glm::vec2{at.x, at.y} - View.mouse)}; away < best)
+		{
+			best = away;
+			found = i;
+		}
+	}
+	return found;
+}
+
+// the wheel zooms the map about the cursor, a drag moves it, or the corner of the outline it began at
 void editor_map::navigate(MapView const &View, bool const Active)
 {
 	auto const &io{ImGui::GetIO()};
@@ -286,12 +380,21 @@ void editor_map::navigate(MapView const &View, bool const Active)
 	{
 		m_pressed = mouse;
 		m_dragging = false;
+		m_shift = false;
+		m_grabbed = cornerAt(View);
 	}
 	if (Active)
 	{
+		// held at any time of the click: it may be let go a moment before the button
+		m_shift = m_shift || io.KeyShift;
 		if (glm::length(mouse - m_pressed) > 4.f)
 			m_dragging = true;
-		if (m_dragging && (io.MouseDelta.x != 0.f || io.MouseDelta.y != 0.f))
+		if (m_dragging && m_grabbed.has_value() && *m_grabbed < m_outline.size())
+		{
+			m_corner_change = corner_change{*m_grabbed, worldAt(mouse, middle), false};
+			m_outline[*m_grabbed] = m_corner_change->to;
+		}
+		else if (m_dragging && (io.MouseDelta.x != 0.f || io.MouseDelta.y != 0.f))
 		{
 			m_centre.x -= io.MouseDelta.x * m_scale;
 			m_centre.y += io.MouseDelta.y * m_scale;
@@ -309,9 +412,11 @@ void editor_map::drawOutline(ImDrawList &Drawlist, MapView const &View) const
 		points.push_back(screenAt(point, View.middle));
 	auto const edge{IM_COL32(0, 120, 215, 255)};
 	auto const closed{m_outline_closed && points.size() >= 3};
-	if (closed)
+	// with corners which can be moved the area is seen whole as it's drawn
+	auto const whole{closed || (m_corners && points.size() >= 3)};
+	if (whole)
 		Drawlist.AddConcavePolyFilled(points.data(), static_cast<int>(points.size()), IM_COL32(0, 120, 215, 50));
-	Drawlist.AddPolyline(points.data(), static_cast<int>(points.size()), edge, closed ? ImDrawFlags_Closed : ImDrawFlags_None, 2.5f);
+	Drawlist.AddPolyline(points.data(), static_cast<int>(points.size()), edge, whole ? ImDrawFlags_Closed : ImDrawFlags_None, 2.5f);
 	if (false == m_outline_closed)
 	{
 		for (auto const &point : points)
@@ -343,6 +448,7 @@ bool editor_map::render(glm::vec2 const &Size)
 {
 	upload();
 	m_size = Size;
+	m_corner_change.reset();
 	auto const origin{ImGui::GetCursorScreenPos()};
 	if (false == m_fitted)
 	{
@@ -355,7 +461,17 @@ bool editor_map::render(glm::vec2 const &Size)
 	auto const &io{ImGui::GetIO()};
 	MapView const seen{{io.MousePos.x, io.MousePos.y}, {origin.x + Size.x * 0.5f, origin.y + Size.y * 0.5f}, ImGui::IsItemHovered()};
 	navigate(seen, active);
-	auto const clicked{ImGui::IsItemDeactivated() && false == m_dragging};
+	auto const released{ImGui::IsItemDeactivated() && false == m_dragging};
+	if (released && m_grabbed.has_value() && (m_shift || io.KeyShift))
+		m_corner_change = corner_change{*m_grabbed, {}, true};
+	// a click on the switch of the layers isn't a click on the map
+	LayerSwitch const layers{origin, Size};
+	auto clicked{released && false == m_grabbed.has_value()};
+	if (clicked && layers.over(seen.mouse))
+	{
+		photos(layers.over(1, seen.mouse));
+		clicked = false;
+	}
 	if (clicked)
 	{
 		m_clicked = worldAt(seen.mouse, seen.middle);
@@ -375,6 +491,15 @@ bool editor_map::render(glm::vec2 const &Size)
 		drawOutline(*drawlist, seen);
 	if (m_picked)
 		drawMark(*drawlist, screenAt(m_point, seen.middle));
+	// the switch, the layer shown lit; the photos asked for but the map zoomed out too far for them told under it
+	layers.draw(*drawlist, seen.mouse, seen.hovered, m_photos);
+	if (seen.hovered && layers.over(seen.mouse))
+		ImGui::SetTooltip("%s", STR_C("The aerial photos of geoportal.gov.pl, the same as under the scenery in the editor, once the map is zoomed in"));
+	if (m_photos && m_scale > photo_scale)
+		drawNote(*drawlist, ImVec2(layers.high[1].x - 4.f, layers.high[1].y + 4.f), STR_C("Zoom in for the photos"));
+	// the photos shown: whose they are, in the corner under them, as the base map has it in its picture
+	if (photos_shown())
+		drawNote(*drawlist, ImVec2(origin.x + Size.x - 8.f, origin.y + Size.y - ImGui::GetTextLineHeight() - 6.f), STR_C("Imagery: GUGiK, geoportal.gov.pl"));
 	if (auto const line{statusLine(seen)}; false == line.empty())
 		drawInfo(*drawlist, origin, line);
 	if (false == m_hint.empty())
@@ -388,7 +513,10 @@ void editor_map::request(glm::vec2 const &Size)
 	m_dirty = false;
 	auto width{std::clamp(static_cast<int>(Size.x), 64, 2048)};
 	auto height{std::clamp(static_cast<int>(Size.y), 64, 2048)};
-	auto const foreign{foreign_map()};
+	// zoomed in the photos, as the orthophoto of the editor gives them, where there are any; further out the map, the photos of a whole
+	// region aren't read
+	auto const photo{m_photos && m_scale <= photo_scale && editor_geo::in_poland(m_centre)};
+	auto const foreign{false == photo && foreign_map()};
 	// the layers of the foreign sources come as squares: one covering the whole map
 	if (foreign)
 	{
@@ -406,7 +534,7 @@ void editor_map::request(glm::vec2 const &Size)
 			result.high = high;
 			editor_http::client client;
 			editor_foreign::area const area{low.x, low.y, high.x, high.y};
-			if (auto const cache{std::filesystem::path{editor_orthophoto::cache_directory()} / "foreign"}; false == editor_foreign::layer(client, kForeignLayer, area, width, result.pixels, cache, result.error, []() { return false; }, true))
+			if (auto const cache{std::filesystem::path{editor_orthophoto::cache_directory()} / "foreign"}; false == editor_foreign::layer(client, kForeignLayer, {area, width, result.pixels}, cache, result.error, []() { return false; }, true))
 			{
 				result.pixels.clear();
 				if (result.error.empty())
@@ -421,32 +549,19 @@ void editor_map::request(glm::vec2 const &Size)
 		return;
 	}
 	auto const bbox{std::format("{:.1f},{:.1f},{:.1f},{:.1f}", low.x, low.y, high.x, high.y)};
-	auto const url{std::format("{}?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=osm&STYLES=&SRS=EPSG:2180&BBOX={}&WIDTH={}&HEIGHT={}&FORMAT=image/png", kMapService, bbox, width, height)};
-	start(std::packaged_task<image()>{[url, low, high, closing = &m_closing, client = &m_client]() {
+	auto const url{std::format("{}?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS={}&STYLES=&SRS=EPSG:2180&BBOX={}&WIDTH={}&HEIGHT={}&FORMAT=image/{}", photo ? kPhotoService : kMapService, photo ? "Raster" : "osm", bbox, width, height, photo ? "jpeg" : "png")};
+	start(std::packaged_task<image()>{[url, low, high, photo, closing = &m_closing, client = &m_client]() {
 		image result;
 		result.low = low;
 		result.high = high;
+		result.photo = photo;
 		std::vector<std::uint8_t> data;
 		if (*client == nullptr)
 			*client = std::make_unique<editor_http::client>();
 		if (false == (*client)->get(url, data, result.error, [closing]() { return closing->load(); }))
 			return result;
-		int w{0};
-		int h{0};
-		int components{0};
-		// the texture loader turns the stb flip on for the whole process only once it loads its first texture: this thread
-		// keeps the north edge in the first row whatever it is by then
-		stbi_set_flip_vertically_on_load_thread(0);
-		auto *pixels{stbi_load_from_memory(data.data(), static_cast<int>(data.size()), &w, &h, &components, 4)};
-		if (pixels == nullptr)
-		{
+		if (false == decode_image(data, result.width, result.height, result.pixels))
 			result.error = STR("The map service sent no image");
-			return result;
-		}
-		result.width = w;
-		result.height = h;
-		result.pixels.assign(pixels, pixels + static_cast<std::size_t>(w) * h * 4);
-		stbi_image_free(pixels);
 		return result;
 	}});
 }
@@ -477,6 +592,7 @@ void editor_map::upload()
 	m_texture = renderer != nullptr ? renderer->Create_Image(result.pixels.data(), result.width, result.height, options) : 0;
 	m_image_low = result.low;
 	m_image_high = result.high;
+	m_image_photo = result.photo;
 }
 
 std::string editor_map::credit()

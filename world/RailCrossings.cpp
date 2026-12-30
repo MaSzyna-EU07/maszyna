@@ -11,9 +11,10 @@ http://mozilla.org/MPL/2.0/.
 
 #include "world/TrackRails.h"
 #include "world/TrackFeatures.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "simulation/simulation.h"
 #include "scene/scene.h"
+#include "world/RailClatter.h"
 
 using namespace track_rails;
 
@@ -103,16 +104,16 @@ double check_length( double const Slope ) {
     return std::clamp( 0.5 / Slope, 3.6, 9.0 );
 }
 
-// the rails of the track are cut where they cross other rails: plain tracks, and switches whose frog is made from the rails;
-// frogs in eu07.ini turns it on
+// the rails of the track are cut where they cross other rails: plain tracks and switches; frogs no in eu07.ini turns it off,
+// but for the editor, which shows them always
 bool cut_rails( TTrack const &Track ) {
 
-    return Global.Frogs
+    return ( Global.Frogs || Global.editor_session )
         && ( Track.iCategoryFlag & 15 ) == 1
         && Track.m_material1 != null_handle
         && false == Track.m_editorremoved
         && ( Track.eType == tt_Normal ? Track.Segment != nullptr :
-             Track.eType == tt_Switch && Track.SwitchExtension && Track.SwitchExtension->m_frogs && Track.SwitchExtension->Segments[ 0 ] && Track.SwitchExtension->Segments[ 1 ] );
+             Track.eType == tt_Switch && Track.SwitchExtension && Track.SwitchExtension->Segments[ 0 ] && Track.SwitchExtension->Segments[ 1 ] );
 }
 
 // a track with rails laid, cut or whole
@@ -634,6 +635,48 @@ void add_neighbour_crossings( TTrack const &Track, std::vector<rail_crossing> &R
     }
 }
 
+// the shape of a blade of the switch not known yet; false when there's none
+bool find_blade( TTrack const &Track ) {
+
+    if( Track.eType != tt_Switch ) {
+        return false;
+    }
+    for( int path = 0; path < 2; ++path ) {
+        if( false == memo_of( Track ).blades[ path ].has_value() ) {
+            Track.blade( path );
+            return true;
+        }
+    }
+    return false;
+}
+
+// a piece of the crossings of the track with the tracks around it (own_crossings()): the blades of those first, one at a time
+bool find_own_crossings( TTrack const &Track ) {
+
+    if( false == cut_rails( Track ) || memo_of( Track ).own.has_value() ) {
+        return false;
+    }
+    if( auto const others { nearby_rails( Track ) };
+        std::ranges::any_of( others, []( TTrack const *Other ) { return find_blade( *Other ); } ) ) {
+        return true;
+    }
+    Track.rail_crossings( false );
+    return true;
+}
+
+// a piece of the crossings of the tracks going on from the ends of the track (add_neighbour_crossings())
+bool find_neighbour_crossings( TTrack const &Track ) {
+
+    for( int path = 0; path < path_count( Track ); ++path ) {
+        for( int end = 0; end < 2; ++end ) {
+            if( auto const *neighbour { path_neighbour( Track, path, end ) }; neighbour != nullptr && find_own_crossings( *neighbour ) ) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 struct planned_check {
     double from { 0.0 };
     double to { 0.0 };
@@ -1091,6 +1134,24 @@ void blade_bends( switch_blade &Blade ) {
 
 } // namespace
 
+bool track_rails::FindCrossingsStep( TTrack const &Track ) {
+
+    if( simulation::Region == nullptr ) {
+        return false;
+    }
+    if( find_blade( Track ) ) {
+        return true;
+    }
+    if( false == cut_rails( Track ) || memo_of( Track ).checks.has_value() ) {
+        return false;
+    }
+    if( find_own_crossings( Track ) || find_neighbour_crossings( Track ) ) {
+        return true;
+    }
+    rail_checks( Track );
+    return true;
+}
+
 std::vector<track_rails::rail_crossing> TTrack::rail_crossings( bool const Joined ) const {
 
     if( false == cut_rails( *this ) || simulation::Region == nullptr ) {
@@ -1277,4 +1338,225 @@ track_rails::switch_blade const &TTrack::blade( int const Path ) const {
     blade_bends( result );
     result.valid = true;
     return result;
+}
+
+// the clatter of the wheels on the joints and gaps of switches and double slips, found from the paths of the tracks alone
+namespace {
+
+// the most tracks a double slip is looked for in: its four parts, the plain tracks between them and those leading to them
+constexpr std::size_t slipGroupSize { 16 };
+// a plain track this short leading to a part of a double slip is a part of it too: it carries the acute frog, and the joint is at its far
+// end. A double slip 1:9 is laid as parts of 8.8 m, plain tracks of 3.4 m between them and of 6.1 m leading to them, 33.2 m in all
+constexpr double slipLeadLength { 15.0 };
+// a double slip has four parts; a switch of a name like theirs on its own is a plain switch
+constexpr std::size_t slipParts { 4 };
+
+// a rail of a path in plan, its gauge line every quarter of a metre along the path
+rail_clatter::Rail clatterRail( TTrack const &track, int const path, double const side ) {
+
+    rail_clatter::Rail rail;
+    auto const &segment { path_segment( track, path ) };
+    auto const length { segment.GetLength() };
+    auto const halfWidth { 0.5 * std::abs( track.fTrackWidth ) };
+    auto const count { std::max( 1, static_cast<int>( std::ceil( length / 0.25 ) ) ) };
+    for( int i = 0; i <= count; ++i ) {
+        auto const distance { length * i / count };
+        glm::dvec3 point;
+        glm::dvec3 across;
+        segment.plan_frame( distance, point, across );
+        auto const gauge { point + across * ( side * halfWidth ) };
+        rail.points.emplace_back( gauge.x, gauge.z );
+        rail.distances.push_back( distance );
+    }
+    return rail;
+}
+
+// the base of the name of a part of a double slip, without the letter of the part
+std::string slipBase( TTrack const &track ) {
+
+    auto const &name { track.name() };
+    return name.substr( 0, name.size() - 1 );
+}
+
+bool slipPart( TTrack const *track, std::string_view const base ) {
+
+    return track != nullptr && track->DoubleSlip() && slipBase( *track ) == base;
+}
+
+// the parts of double slips the plain track is joined to, at its Point1 and its Point2
+std::array<TTrack const *, 2> slipEnds( TTrack const &track ) {
+
+    return {
+        ( track.trPrev != nullptr && track.trPrev->DoubleSlip() ? track.trPrev : nullptr ),
+        ( track.trNext != nullptr && track.trNext->DoubleSlip() ? track.trNext : nullptr ) };
+}
+
+// a short plain track joined to the parts of one double slip, at one end or both: it carries an acute frog of the slip, or lies between
+// its parts. One joining the parts of two slips belongs to neither
+bool slipLead( TTrack const *track ) {
+
+    if( track == nullptr || track->eType != tt_Normal || track->Segment == nullptr || track->Length() > slipLeadLength ) {
+        return false;
+    }
+    auto const [ atStart, atEnd ] { slipEnds( *track ) };
+    if( atStart == nullptr || atEnd == nullptr ) {
+        return atStart != nullptr || atEnd != nullptr;
+    }
+    return slipBase( *atStart ) == slipBase( *atEnd );
+}
+
+// the tracks joined to the Track at the ends of its paths, which make the group of a double slip with it
+std::vector<TTrack const *> slipNeighbours( TTrack const &track, std::string_view const base ) {
+
+    std::vector<TTrack const *> neighbours;
+    for( int path = 0; path < path_count( track ); ++path ) {
+        for( int end = 0; end < 2; ++end ) {
+            if( auto const *other { path_neighbour( track, path, end ) }; slipPart( other, base ) || slipLead( other ) ) {
+                neighbours.push_back( other );
+            }
+        }
+    }
+    return neighbours;
+}
+
+// the tracks of the double slip the Part belongs to: the parts of the same name and the short plain tracks between them and leading to
+// them. Just the Part, where there aren't four parts of the name joined together
+std::vector<TTrack const *> slipGroup( TTrack const &part ) {
+
+    auto const base { slipBase( part ) };
+    auto group { rail_clatter::SlipWalk( &part, slipGroupSize,
+        [ &base ]( TTrack const *track ) { return slipNeighbours( *track, base ); },
+        [ &base ]( TTrack const *track ) { return slipPart( track, base ); } ) };
+    if( auto const parts { std::ranges::count_if( group, [ &base ]( TTrack const *track ) { return slipPart( track, base ); } ) };
+        static_cast<std::size_t>( parts ) < slipParts ) {
+        return { &part };
+    }
+    return group;
+}
+
+// whether the End of the Path of the Track is joined to the OtherEnd of the OtherPath of the Other, so that the rails run on there
+bool railsRunOn( TTrack const &track, int const path, int const end, TTrack const &other, int const otherPath, int const otherEnd ) {
+
+    // the ends of the two paths of a part of a double slip are 0.2 m apart
+    constexpr double joinReach { 0.1 };
+    auto const endPoint = []( TSegment const &segment, int const at ) { return at == 0 ? segment.FastGetPoint_0() : segment.FastGetPoint_1(); };
+    return path_neighbour( track, path, end ) == &other
+        && glm::distance( endPoint( path_segment( track, path ), end ), endPoint( path_segment( other, otherPath ), otherEnd ) ) < joinReach;
+}
+
+// a rail of the OtherPath of the Other as it can cross those of the Path of the Track: without the ends where it's their continuation
+rail_clatter::Rail crossingRail( TTrack const &track, int const path, TTrack const &other, int const otherPath, double const side ) {
+
+    auto rail { clatterRail( other, otherPath, side ) };
+    for( int const otherEnd : { 0, 1 } ) {
+        if( railsRunOn( track, path, 0, other, otherPath, otherEnd ) || railsRunOn( track, path, 1, other, otherPath, otherEnd ) ) {
+            rail_clatter::CutJoinedEnd( rail, otherEnd );
+        }
+    }
+    return rail;
+}
+
+// the gaps along the Path of the Track, where the rails of the other paths of the Tracks cross its own
+std::vector<double> crossedGaps( TTrack const &track, int const path, std::vector<TTrack const *> const &tracks ) {
+
+    std::array const ours { clatterRail( track, path, -1.0 ), clatterRail( track, path, 1.0 ) };
+    std::vector<rail_clatter::Rail> others;
+    for( auto const *other : tracks ) {
+        for( int otherPath = 0; otherPath < path_count( *other ); ++otherPath ) {
+            if( other == &track && otherPath == path ) {
+                continue;
+            }
+            others.push_back( crossingRail( track, path, *other, otherPath, -1.0 ) );
+            others.push_back( crossingRail( track, path, *other, otherPath, 1.0 ) );
+        }
+    }
+    return rail_clatter::PathGaps( ours, others );
+}
+
+// the tracks whose rails make the gaps of a track, and whether they're the group the track is part of
+struct ClatterSet {
+    std::vector<TTrack const *> tracks;
+    bool grouped { false };
+};
+
+ClatterSet plainClatterSet( TTrack const &track ) {
+
+    auto const [ atStart, atEnd ] { slipEnds( track ) };
+    auto const *part { atStart != nullptr ? atStart : atEnd };
+    if( part == nullptr ) {
+        return {};
+    }
+    if( slipLead( &track ) ) {
+        auto group { slipGroup( *part ) };
+        if( std::ranges::find( group, &track ) == group.end() ) {
+            return {};
+        }
+        return { std::move( group ), true };
+    }
+    if( atStart == nullptr || atEnd == nullptr ) {
+        return {};
+    }
+    // a track between two double slips belongs to neither, but carries the acute frogs of both
+    auto tracks { slipGroup( *atStart ) };
+    std::ranges::copy( slipGroup( *atEnd ), std::back_inserter( tracks ) );
+    return { std::move( tracks ), false };
+}
+
+ClatterSet clatterSet( TTrack const &track ) {
+
+    if( track.eType == tt_Switch ) {
+        if( track.SwitchExtension == nullptr || track.SwitchExtension->Segments[ 0 ] == nullptr || track.SwitchExtension->Segments[ 1 ] == nullptr ) {
+            return {};
+        }
+        if( track.DoubleSlip() ) {
+            return { slipGroup( track ), true };
+        }
+        return { { &track }, true };
+    }
+    if( track.eType != tt_Normal || track.Segment == nullptr ) {
+        return {};
+    }
+    return plainClatterSet( track );
+}
+
+} // namespace
+
+void TTrack::settleClatter() {
+
+    clatter = {};
+    clatter.stamp = s_layoutstamp;
+    auto const set { clatterSet( *this ) };
+    if( set.tracks.empty() ) {
+        return;
+    }
+    if( set.grouped ) {
+        // the parts of a double slip differ by their letters, while its plain tracks are often unnamed
+        clatter.group = rail_clatter::Representative(
+            std::span<TTrack const *const>( set.tracks ),
+            []( TTrack const *track ) { return track->eType == tt_Switch; },
+            []( TTrack const *track ) { return track->name(); } );
+        // a movable nose closes the flangeway of the frog of a plain switch
+        if( set.tracks.size() == 1 && SwitchExtension != nullptr && SwitchExtension->m_movablenose ) {
+            return;
+        }
+    }
+    for( int path = 0; path < track_rails::path_count( *this ); ++path ) {
+        clatter.gaps[ static_cast<std::size_t>( path ) ] = crossedGaps( *this, path, set.tracks );
+    }
+}
+
+TTrack const *TTrack::ClatterGroup() {
+
+    if( clatter.stamp != s_layoutstamp ) {
+        settleClatter();
+    }
+    return clatter.group;
+}
+
+std::vector<double> const &TTrack::ClatterGaps( int const path ) {
+
+    if( clatter.stamp != s_layoutstamp ) {
+        settleClatter();
+    }
+    return clatter.gaps[ static_cast<std::size_t>( std::clamp( path, 0, 1 ) ) ];
 }

@@ -10,6 +10,7 @@ http:
 
 #include "stdafx.h"
 #include "application/editormode.h"
+#include "application/editormodemodel.h"
 #include "application/editoruilayer.h"
 #include "application/editorprojection.h"
 #include "application/editormodeshared.h"
@@ -19,7 +20,7 @@ http:
 #include "editor/editorGeometry.hpp"
 #include "editor/editorIncludeInfo.hpp"
 
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "rendering/renderer.h"
 #include "world/Track.h"
 #include "world/TrackFeatures.h"
@@ -567,7 +568,7 @@ void editor_mode::render_straight_ui()
 	if (line.tracks.empty())
 	{
 		if (false == state.status.empty())
-			ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), "%s", state.status.c_str());
+			ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.7f, 0.2f, 1.0f)), "%s", state.status.c_str());
 		return;
 	}
 	metric_tiles({{format("%.2f m", line.length), STR_C("length"), ImGui::GetColorU32(ImGuiCol_Text)},
@@ -581,10 +582,10 @@ void editor_mode::render_straight_ui()
 	if (state.tool != 0)
 		render_straight_curves();
 	if (false == state.status.empty())
-		ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), "%s", state.status.c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.7f, 0.2f, 1.0f)), "%s", state.status.c_str());
 	if (false == state.set.empty())
 	{
-		ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.15f, 1.0f), STR_C("Group: %zu straights move together"), state.set.size());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.6f, 0.15f, 1.0f)), STR_C("Group: %zu straights move together"), state.set.size());
 		ImGui::SameLine();
 		if (ImGui::SmallButton(STR_C("Clear")))
 			state.set.clear();
@@ -875,6 +876,9 @@ void editor_mode::cancel_track_tools()
 		m_route_dragging = false;
 		m_route.design = m_route_drag_from;
 		route_update();
+		// the line the model would lay and its text by the mouse go with the drag
+		if (m_model != nullptr)
+			m_model->preview = {};
 	}
 	if (m_point_drag.active)
 	{
@@ -1113,7 +1117,7 @@ void editor_mode::reshape_design(double const Radius)
 	}
 }
 
-void editor_mode::straight_reshape(editor_track::straight const &Line, double const From, double const To, std::function<glm::dvec3(glm::dvec3 const &)> const &Tail, double const Radius)
+void editor_mode::straight_reshape(editor_track::straight const &Line, double const From, double const To, function_ref<glm::dvec3(glm::dvec3 const &)> const Tail, double const Radius)
 {
 	auto &state{m_straights};
 	state.status.clear();
@@ -1308,7 +1312,7 @@ void editor_mode::toggle_straight_set(TTrack &Track)
 	if (line.tracks.empty())
 		return;
 	if (in_straight_set(line))
-		std::erase_if(state.set, [&](editor_track::straight const &Member) { return std::ranges::any_of(line.tracks, [&](TTrack const *Other) { return std::ranges::find(Member.tracks, Other) != Member.tracks.end(); }); });
+		std::erase_if(state.set, [&line](editor_track::straight const &Member) { return std::ranges::any_of(line.tracks, [&Member](TTrack const *Other) { return std::ranges::find(Member.tracks, Other) != Member.tracks.end(); }); });
 	else
 		state.set.push_back(line);
 	m_node = &Track;

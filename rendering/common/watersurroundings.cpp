@@ -23,7 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/renderer.h"
 #include "scene/heightmapterrain.h"
 #include "scene/scene.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 
 namespace
 {
@@ -210,7 +210,7 @@ void water_surroundings::gather_terrain(glm::dvec2 const &Low, glm::dvec2 const 
 		}
 		auto const point = [&body](std::uint32_t const Index) {
 			auto const &place{body.outline[Index]};
-			return glm::dvec3{place.x, body.level, place.y};
+			return glm::dvec3{place.x, body.level_at(Index), place.y};
 		};
 		auto const &indices{known.indices};
 		for (std::size_t i = 0; i + 2 < indices.size(); i += 3)

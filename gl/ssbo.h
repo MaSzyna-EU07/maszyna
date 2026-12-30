@@ -22,6 +22,8 @@ namespace gl
 		~ssbo();
 
 		void bind_base() const;
+		// the same buffer at another point as well, for a block which sees its data as another type
+		void bind_base(GLuint Index) const;
 		// the same buffer as the uniform block of Index, for data a compute pass writes and the shading reads uniformly
 		// (std140 and std430 lay it out alike, e.g. vec4 arrays). glBindBuffersBase, like bind_base()
 		void bind_uniform(GLuint Index) const;

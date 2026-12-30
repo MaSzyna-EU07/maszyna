@@ -23,12 +23,15 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/transparenthash.h"
 #include "world/Segment.h"
 #include "world/RailLayout.h"
+#include "world/RailJoints.h"
+#include "world/SwitchJoint.h"
 #include "world/TrackSleepers.h"
 #include "world/TrackBedJoint.h"
 #include "world/TrackBlend.h"
 #include "world/TrackBuckle.h"
 #include "world/TrackUneven.h"
 #include "world/trackpassages.h"
+#include "world/drawnsnow.h"
 #include "model/material.h"
 #include "scene/scenenode.h"
 #include "utilities/Names.h"
@@ -41,6 +44,10 @@ class basic_cell;
 }
 namespace bufferstop {
 struct installation;
+}
+namespace track_reading {
+struct Attribute;
+struct Statement;
 }
 
 enum TTrackType {
@@ -109,12 +116,12 @@ class TSwitchExtension
         struct
         { // zmienne dla skrzyżowania
             int iRoads; // ile dróg się spotyka?
-            glm::vec3 *vPoints; // tablica wierzchołków nawierzchni, generowana przez pobocze
-            bool bPoints; // czy utworzone?
         };
     };
+    std::vector<glm::vec3> vPoints; // skrzyżowanie: tablica wierzchołków nawierzchni, generowana przez pobocze
+    bool bPoints { false }; // skrzyżowanie: czy utworzone?
     bool bMovement = false; // czy w trakcie animacji
-    scene::basic_cell *pOwner = nullptr; // TODO: convert this to observer pattern
+    scene::basic_cell *pOwner = nullptr; // GE#715: convert this to observer pattern
     TTrack *pNextAnim = nullptr; // następny tor do animowania
     basic_event *evPlus = nullptr;
     basic_event *evMinus = nullptr; // zdarzenia sygnalizacji rozprucia
@@ -129,7 +136,7 @@ class TSwitchExtension
 	glm::dvec3 vTrans; // docelowa translacja przesuwnicy
     material_handle m_material3 = 0; // texture of auto generated switch trackbed
     gfx::geometry_handle Geometry3; // geometry of auto generated switch trackbed
-    bool m_frogs { false }; // the frog and check rails are made from the rails, for switches with no model of them in their includes
+    bool m_frogs { false }; // the key frogs: the blades are shaped with frogs no in eu07.ini too; the frog and check rails need no key
     bool m_movablenose { false }; // the nose of the frog moves over to the rail of the track set, closing its flangeway; no check rails
     double m_bladeheel { 0.0 }; // where the moving blades end along the paths, as the template of the switch gives it; 0: as long as the flangeway needs
     double m_bladethrow { 0.0 }; // how far the tips of the blades move over; 0: the usual throw
@@ -217,12 +224,12 @@ public:
     float fTexSlope = 0.9f;
 
     glm::dvec3 m_origin;
-    // TODO: store material names as strings, for lossless serialization and export
     material_handle m_material1 = 0; // tekstura szyn albo nawierzchni
     material_handle m_material2 = 0; // tekstura automatycznej podsypki albo pobocza
-    // the names the scenery gave materials 1 and 2, kept while the material couldn't be loaded (its handle is null) so that the
-    // export writes them back rather than none; the editor empties one as it sets the material
-    std::array<std::string, 2> unloadedMaterials;
+    // the names the scenery or the editor gave materials 1 and 2 and the trackbed of a switch, for the export to write them back as
+    // they were: the name of a loaded material has no traits in it, and one which couldn't be loaded has no name. empty for none, and
+    // for a trackbed taken from the track beside
+    std::array<std::string, 3> materialNames;
     std::pair<std::string, int> m_profile1 {}; // profile of geometry chunks textured with texture 1
     // sets the rail profile by its name, as railprofile does; empty: none, the default shape
     void rail_profile( std::string const &Name );
@@ -231,6 +238,7 @@ public:
     geometryhandle_sequence Geometry2; // geometry chunks textured with texture 2
     material_handle m_materialcut1 = 0; // matte variant of texture 1, for the cut faces of rails
     material_handle m_materialcut2 = 0; // matte variant of texture 2, for the cut faces of rails of the other switch path
+    geometryhandle_sequence GeometryJoints; // of the rail joints near the camera (has_joint_geometry())
     geometryhandle_sequence GeometryCut1; // cut faces of rails textured with texture 1, the blade tip first for a switch
     geometryhandle_sequence GeometryCut2; // cut faces of rails textured with texture 2, the blade tip first
     struct tread_geometry {
@@ -240,6 +248,11 @@ public:
         geometryhandle_sequence cuts;
     };
     std::vector<tread_geometry> GeometryTreads;
+    // the rails of each texture left uncut, drawn far from the camera in place of the ones cut at the crossings, which take several times
+    // the vertices; with the chunks of Geometry1 and Geometry2 cut nowhere among them. empty where none of the rails is cut
+    std::array<geometryhandle_sequence, 2> GeometryFar;
+    // what's drawn with texture 1, or 2
+    geometryhandle_sequence &DrawnGeometry( bool const Second, bool const Far );
 
     std::vector<segment_data> m_paths; // source data for owned paths
     bool m_editorremoved { false };
@@ -249,6 +262,7 @@ public:
     std::array<std::array<std::vector<glm::dvec2>, 2>, 2> m_railguards; // the guard rails inside its rails at the crossings at wide angles, from and to along the path, as its geometry was made
     scene::basic_node *m_road { nullptr }; // road or road junction which generated this path. such path is one-way, and isn't saved nor edited on its own
     std::array<float, 3> m_routeweights { 0.f, 0.f, 0.f }; // odds of each route through a crossroads being picked by a driver, by the number of the route. all zero: even odds
+    int m_busroute { 0 }; // of a fork of a lane beside a bay for the buses: the number of the route into the bay, which only the buses take; its path is the one of that number too, counted from 1, see road_node::create_fork(). 0: not such a fork
 	int iterate_stamp = 0;
 
     // sleepermodel optional parameter -------------------------------------------------
@@ -327,6 +341,8 @@ public:
     std::array<TGroundNode *, 2> nFouling = { nullptr, nullptr }; // współrzędne ukresu albo oporu kozła
 
     explicit TTrack( scene::node_data const &Nodedata );
+    TTrack( TTrack const & ) = delete;
+    TTrack &operator=( TTrack const & ) = delete;
     virtual ~TTrack();
 
     void Init();
@@ -380,6 +396,8 @@ public:
     // picks one of the routes through a crossroads for a driver heading for it. the routes are numbered from 1
     int RouteDraw() const;
     void Load(cParser *parser, glm::dvec3 const &pOrigin);
+    // the track made of the words of its statement as read (track_reading::Read()), from the text or from its record alike
+    void Load(track_reading::Statement const &statement, glm::dvec3 const &pOrigin);
     void init_segments( bool const Initial );
     // whether a path is drawn as a straight, told by its first control vector alone
     static bool straightened( glm::dvec3 const &P1, glm::dvec3 const &Cp1, glm::dvec3 const &P2 );
@@ -419,6 +437,9 @@ public:
 
 	void create_geometry( gfx::geometrybank_handle const &Bank ); // wypełnianie VBO
 	void rebuild_geometry( gfx::geometrybank_handle const &Bank );
+    // whether the sleepers of the model of the track are laid with the timbers of a switch beside it, told anew after a track about it
+    // changed; only for a track with its geometry made, the others tell it as it's made
+    void settle_sleepers();
 	void create_map_geometry(std::vector<gfx::basic_vertex> &Bank, const gfx::geometrybank_handle Extra);
 	void get_map_active_paths(map_colored_paths &handles) const;
     void get_map_paths_for_state(map_colored_paths &handles, int state) const;
@@ -463,6 +484,21 @@ public:
     double snow_at( double const Distance, double const Slack = 1.0 ) const;
     // a vehicle goes over the place at Distance: it pushes the snow lying there away
     void snow_cleared( double const Distance );
+    // the same snow as it is drawn: gone where the wheels went, which stand before and behind the axles of the physics (the pivots of
+    // the bogies), until more comes
+    double snow_drawn( double const Distance ) const;
+    // wheels went over the track from First to Last
+    void snow_driven( double const First, double const Last );
+    DrawnSnow const &drawn_snow() const {
+        return m_snowdrawn; }
+    void drawn_snow( DrawnSnow const &Snow ) {
+        m_snowdrawn = Snow; }
+    // whether wheels cleared something of the snow drawn on the track since snow_drives() was Drives
+    bool snow_driven_since( std::uint32_t const Drives ) const {
+        return m_snowdrive > Drives; }
+    // goes up each time wheels cleared something of the snow drawn on any of the tracks
+    static std::uint32_t snow_drives() {
+        return m_snowdrives; }
     // the wheels of a vehicle go over the place at Distance: they take off a part of what lies on the heads of the rails
     // (physics/weatherphysics.h)
     void wheels_passed( double const Distance );
@@ -472,7 +508,8 @@ public:
     track_snow const &snow_passages() const {
         return m_snow; }
     void snow_passages( track_snow const &Snow ) {
-        m_snow = Snow; }
+        m_snow = Snow;
+        m_snowdrawn.Restore( Snow ); }
     track_wheels const &wheel_passages() const {
         return m_wheels; }
     void wheel_passages( track_wheels const &Wheels ) {
@@ -519,6 +556,21 @@ public:
     double joint_dip( double const Distance ); // m
     // distance from the rail joint behind; negative: the track has no joints that dip
     double rail_phase( double const Distance );
+    // the same for a track whose joints are drawn too (gfx.railjoints), dipping or not
+    double joint_phase( double const Distance );
+    // whether the track is a jointed one with its joints drawn: a plain rail track whose sound distance is a length of rails
+    bool has_rail_joints() const;
+    // the volume of the clatter over the joints by their gap of the moment, as a factor; 1 on a track without joints drawn
+    double joint_clatter() const;
+    // whether the track is a switch with joints of its own (SwitchJoint)
+    bool has_switch_joints() const;
+    // the nearest of them along the Path of the switch, or at the ends of the switches the track is joined to, for the place at the distance along the track
+    SwitchJoint joint_of_switch( double const Distance, int const Path = 0 ) const;
+    // whether the meshes of the joints near the camera, in texture 1, were kept for the track in the last update
+    bool has_joint_geometry() const;
+    // makes the meshes of the rail joints near the camera, by the temperature of the rails now: a part of them at a time, the
+    // nearest first
+    static void update_rail_joints( glm::dvec3 const &Camera );
     // whether the rail joints are elsewhere than the geometry of the track has them
     bool rail_joints_moved();
     // a reading of the tracks on a thread of its own (the shape of the track under the vehicles taken ahead, see
@@ -544,6 +596,11 @@ public:
     // the uneven tracks whose values go by the switches among the given: all the switches joined to those, and the tracks they meet
     static std::vector<TTrack *> switch_followers( std::vector<TTrack *> const &Tracks );
     bool DoubleSlip() const;
+    // the switch or double slip the track is part of, for the clatter of the wheels: one of its tracks standing for all of them;
+    // nullptr for a plain track on its own. Its rail joints are where it meets other tracks, none within a double slip
+    TTrack const *ClatterGroup();
+    // where along the path the wheels run over a gap in the rails: the frog of a switch, the frogs and crossings of a double slip
+    std::vector<double> const &ClatterGaps( int const path );
     static void fetch_default_profiles();
 	std::string tooltip() const override;
 
@@ -552,18 +609,39 @@ private:
     using profiles_array = std::vector<gfx::vertex_array>;
     using profiles_map = std::unordered_map<std::string, int, transparent_string_hash, std::equal_to<>>;
     track_snow m_snow;
+    DrawnSnow m_snowdrawn;
+    std::uint32_t m_snowdrive { 0 }; // snow_drives() as wheels last cleared something of it
+    inline static std::uint32_t m_snowdrives { 0 };
     track_wheels m_wheels;
 // methods
     // radius() subclass details, calculates node's bounding radius
     float radius_() const override;
-    // serialize() subclass details, sends content of the subclass to provided stream
-    void serialize_( std::ostream &Output ) const override;
-    // deserialize() subclass details, restores content of the subclass from provided stream
-    void deserialize_( std::istream &Input ) override;
     // export() subclass details, sends basic content of the class in legacy (text) format to provided stream
     void export_as_text_( std::ostream &Output ) const override;
+    // the parts of Load(): the kind of the track, its materials and its attributes by what they're of
+    void loadKind( track_reading::Statement const &statement );
+    void loadMaterials( track_reading::Statement const &statement );
+    void loadStraightVelocity( track_reading::Attribute const &attribute );
+    bool loadRunningAttribute( track_reading::Attribute const &attribute );
+    bool loadSwitchAttribute( track_reading::Attribute const &attribute );
+    bool loadRailAttribute( track_reading::Attribute const &attribute );
+    bool loadMakeupAttribute( track_reading::Attribute const &attribute, glm::dvec3 const &origin );
+    void loadBlend( track_reading::Attribute const &attribute );
+    void loadSleeperModel( track_reading::Attribute const &attribute );
+    void loadPieces( track_reading::Attribute const &attribute, glm::dvec3 const &origin );
+    // init_segments() for a plain track or a turntable, and for a switch or a crossroads
+    void initPlainSegment();
+    void initSwitchSegments( bool const initial );
     // the keyword the track is written with, by its type and for a plain one by what runs on it
     char const *type_keyword() const;
+    // Switch() for a switch, for a turntable: State 0 locks it and joins the tracks it stands at, 1 releases it to turn
+    void throw_switch( int const Path, float const Speed, float const Delay );
+    void set_turntable( int const State );
+    // RaAnimate() for a switch and for a turntable, returns: whether the animation goes on
+    bool animate_switch();
+    bool animate_turntable();
+    // lays the blades of the switch again, where they moved over to
+    void relay_blades() const;
     // locates specified profile in the profile database, potentially loading it from a file
     static std::pair<std::string, int> fetch_track_rail_profile( std::string const &Profile );
     // loads content of specified file and converts it into a vertex array: the profile of the name: its text, or where that isn't there its file of the binary form (world/RailProfileFile.h)
@@ -592,6 +670,29 @@ private:
         int stamp { -1 };
     };
     void settle_rail_run();
+    // the place on the run of the rails, settled first
+    double run_phase( double const Distance );
+    // whether the rails run on into the track joined
+    bool same_rail_run( TTrack const &Other ) const;
+    // cuts the strip of a rail at its joints and keeps where they are, for a rail whose strip starts at the distance From
+    // cuts the strip of a rigid rail of the path of a switch: one starting where the blade of the path ends there, From, and both rails of
+    // the path at every sound distance past it
+    void cut_switch_joints( gfx::vertex_array &Strip, std::size_t const Ring, double const Texturelength, double const From, int const Path, int const Side );
+    void cut_rail_joints( gfx::vertex_array &Strip, std::size_t const Ring, double const Texturelength, double const From, int const Side );
+    // a joint of a rail as it's drawn
+    struct laid_joint {
+        rail_joints::site site;
+        bool mirrored { false }; // of the left rail
+        glm::dvec3 place { 0.0 }; // in the world
+        std::size_t slot { 0 }; // its mesh among those shared by the joints, from 1; 0: none
+        double gap { 0.0 }; // the mesh was made with
+    };
+    struct joint_updater;
+    // the ends of the rails and the fishplates
+    gfx::vertex_array joint_mesh( laid_joint const &Joint, double const Gap ) const;
+    std::vector<glm::vec2> rail_outline( std::size_t const Points ) const;
+    std::vector<laid_joint> m_joints;
+    unsigned int m_jointstamp { 0 }; // the update the meshes of the joints were last kept by
     rail_run m_railrun;
     rail_run m_drawnrun; // as the geometry has it; stamp -1: it has no joints that dip
     // the value along each path of a switch: the lowest of that path in the switches joined, 0 next to a track with none.
@@ -602,6 +703,14 @@ private:
         int stamp { -1 };
     };
     switch_stray m_switchstray;
+    // ClatterGroup and ClatterGaps, worked out once per layout
+    struct ClatterLayout {
+        TTrack const *group { nullptr };
+        std::array<std::vector<double>, 2> gaps;
+        int stamp { -1 };
+    };
+    ClatterLayout clatter;
+    void settleClatter();
     track_buckle::shape m_buckle;
     std::array<std::shared_ptr<bufferstop::installation>, 2> m_bufferstops;
     // the buckling by the temperature: the passes of the trains over the track, and the pass which will buckle it as its head leaves
@@ -656,6 +765,28 @@ private:
     int blade_side( int const Path ) const;
     material_handle shared_tread( int const Path, TTrack const &Other, int const Otherpath ) const;
     void loft_blade( int const Path, gfx::vertex_array const &Rail, gfx::vertex_array const &Blade, float const Texturelength, gfx::vertex_array &Vertices ) const;
+    // the meshes of create_geometry(), by what runs on the track and by their parts
+    struct GeometryJob;
+    struct RailJob;
+    void createTrackGeometry( GeometryJob const &job );
+    void keepRailLayout( track_rails::rail_layout const &layout );
+    void createBallastGeometry( GeometryJob const &job );
+    void createPlainRails( RailJob const &rails );
+    void keepRail( int const path, bool const cut, gfx::geometry_handle const &chunk );
+    void dropUselessFar();
+    void createPlainRail( RailJob const &rails, int const side, float const texturelength, gfx::vertex_array &vertices );
+    void createSwitchRails( RailJob const &rails );
+    void createFixedRail( RailJob const &rails, int const path, gfx::vertex_array const &profile, int const side, float const texturelength );
+    void createWholeRail( RailJob const &rails, int const path, gfx::vertex_array const &profile, int const side, float const texturelength );
+    void createJointRail( GeometryJob const &job, int const path, gfx::vertex_array const &rail, float const texturelength, gfx::vertex_array &vertices );
+    void loftStrip( GeometryJob const &job, gfx::vertex_array const &profile, float const texturelength, geometryhandle_sequence &geometry ) const;
+    void createRoadGeometry( GeometryJob const &job );
+    void createCrossroadsGeometry( GeometryJob const &job );
+    // points: where the edge of the surface goes on being written to, null where it's known
+    void createCrossroadsVerges( GeometryJob const &job, gfx::vertex_array const &road, glm::vec3 *&points );
+    void loftCrossroadsVerge( GeometryJob const &job, int const index, gfx::vertex_array const &profile, float const texturelength, glm::vec3 *&points );
+    void createCrossroadsSurface( GeometryJob const &job, glm::dvec3 const &oxz, double const sina0, double const cosa0, int const pointcount );
+    void createRiverGeometry( GeometryJob const &job );
 // members
     static profiles_array m_profiles; // shared database of path element profiles
     static profiles_map m_profilesmap;
@@ -679,6 +810,9 @@ public:
     // loads anew. the tracks are the caller's to delete. returns: them
     std::vector<TTrack *>
         release( std::unordered_set<TTrack const *> const &Released );
+    // no turntable turns with the model any more, which is about to be destroyed (one deleted in the editor)
+    void
+        forget( TAnimModel const *Model ) const;
     // world.regions: binds the isolated section with its events and its memory cell again, once the region of the logic which held
     // them loaded anew
     static

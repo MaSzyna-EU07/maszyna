@@ -16,6 +16,7 @@
 #include <fstream>
 #include <iterator>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -339,7 +340,7 @@ TEST_CASE("a record of a statement over many lines keeps its lines where they ma
 	auto const lineOf{[](std::string_view const Text) { return std::ranges::count(Text.substr(0, Text.find("FirstInit")), '\n'); }};
 	CHECK(lineOf(again) == lineOf(text));
 	CHECK(again.starts_with("// ahead\n// the fog\natmo 0 0 0\n"));
-	// a /* */ on a line of the words goes ahead of the statement on its line; one over two lines, whose line end isn't there to take,
+	// a block comment on a line of the words goes ahead of the statement on its line; one over two lines, whose line end isn't there to take,
 	// keeps the statement text
 	world_source_record::Record record;
 	std::vector<std::uint32_t> lineEnds;
@@ -382,6 +383,28 @@ TEST_CASE("the stored scenario holds the statements of the scenario as records, 
 	auto const original{world_source::LfLineEnds(scenario)};
 	INFO(text);
 	CHECK(std::ranges::count(text, '\n') == std::ranges::count(original, '\n'));
+	// each statement on the line it was written on, which the log names (cParser::Place()): a line which opens with a word opens with
+	// the same one in the text written
+	auto const lines{[](std::string_view const Text) {
+		std::vector<std::string> result;
+		for (auto const line : std::views::split(Text, '\n')) {
+			std::string_view const whole{line.begin(), line.end()};
+			auto const start{whole.find_first_not_of(" \t")};
+			auto const word{start == std::string_view::npos ? std::string_view{} : whole.substr(start)};
+			result.emplace_back(word.substr(0, word.find_first_of(" \t\r")));
+		}
+		return result;
+	}};
+	auto const written{lines(text)};
+	auto const originalLines{lines(original)};
+	REQUIRE(written.size() == originalLines.size());
+	for (std::size_t line = 0; line < written.size(); ++line) {
+		if (written[line].empty() || written[line].starts_with("//"))
+			continue;
+		auto const lineNumber{line + 1};
+		INFO(lineNumber);
+		CHECK(written[line] == originalLines[line]);
+	}
 	// the starters read the same of it
 	auto const fromRecords{scenario_index::ReadText(text, "main.scn")};
 	auto const fromText{scenario_index::ReadText(original, "main.scn")};
@@ -526,9 +549,9 @@ TEST_CASE("the index of a scenario is a file of the binary form of fields, read 
 	stored.lastLine = 2;
 	stored.name = "a";
 	stored.track = "b";
-	auto const path{folder.path("source/main.scenario.eu07")};
+	std::filesystem::path const path{folder.path("source/main.scenario.eu07")};
 	REQUIRE(scenario_index::Write(path, index).empty());
-	auto const bytes{bytes_of(path)};
+	auto const bytes{bytes_of(path.string())};
 	CHECK(world_source_binary::IsKind(bytes, world_source_binary::index_type));
 	scenario_index::Index read;
 	REQUIRE(scenario_index::Read(path, read).empty());

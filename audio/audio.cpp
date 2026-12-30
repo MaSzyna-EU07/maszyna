@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include <sndfile.h>
 
 #include "audio/audio.h"
+#include "audio/wavebytes.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/filesopenedahead.h"
@@ -99,6 +100,12 @@ ALuint upload_sound( decoded_sound const &Sound ) {
 }
 
 } // namespace
+
+std::string WaveOfFile( std::string const &File ) {
+
+	auto const sound { decode_sound( File ) };
+	return WaveBytes( sound.samples, sound.rate );
+}
 
 openal_buffer::openal_buffer( std::string const &Filename ) :
     name( Filename ) {
@@ -227,10 +234,10 @@ void
 openal_buffer::fetch_caption() {
 
     std::string captionfilename { name };
-    captionfilename.erase( captionfilename.rfind( '.' ) ); // obcięcie rozszerzenia
-    captionfilename += "-" + Global.asLang + ".txt"; // już może być w różnych językach
+    captionfilename.erase( captionfilename.rfind( '.' ) ); // cut the extension off
+    captionfilename += "-" + Global.asLang + ".txt"; // can be in various languages
     if( auto const casedfilename { FileCased( captionfilename ) }; false == casedfilename.empty() ) {
-        // wczytanie
+        // read it
         std::ifstream inputfile( casedfilename );
         caption.assign( std::istreambuf_iterator<char>( inputfile ), std::istreambuf_iterator<char>() );
     }

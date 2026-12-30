@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <atomic>
 #include <format>
+#include <iterator>
 #include <unordered_map>
 #include <utility>
 
@@ -71,6 +72,13 @@ std::atomic<cParser::stored_file_reader> &storedFiles()
 	return reader;
 }
 
+// its check (cParser::StoredThere()), set with it
+std::atomic<cParser::stored_file_check> &storedChecks()
+{
+	static std::atomic<cParser::stored_file_check> check{nullptr};
+	return check;
+}
+
 bool readWholeFile(std::filesystem::path const &Name, std::string &Buffer)
 {
 	std::ifstream file(Name, std::ios_base::binary);
@@ -117,34 +125,39 @@ struct parser_tape_recorder
 namespace
 {
 // the recorder of the outermost parser reading a token on this thread, if any
-thread_local parser_tape_recorder *active_recorder { nullptr };
+parser_tape_recorder *&active_recorder()
+{
+	thread_local parser_tape_recorder *recorder{nullptr};
+	return recorder;
+}
 
 // notes a side effect of an include in the recording being made, if any
 void record_side_effect(parser_tape::entry_kind const Kind)
 {
-	if (active_recorder != nullptr)
+	if (auto const *recorder{active_recorder()}; recorder != nullptr)
 	{
-		active_recorder->tape->side_effect(Kind);
+		recorder->tape->side_effect(Kind);
 	}
 }
 
 // a file the scenery depends on, into the list of files of the tape being recorded
 void record_file(std::string const &Name)
 {
-	if (active_recorder != nullptr)
+	if (auto const *recorder{active_recorder()}; recorder != nullptr)
 	{
-		active_recorder->tape->file(Name);
+		recorder->tape->file(Name);
 	}
 }
 
 // an include opened, in the recording being made, if any; true if it went in
 bool record_include(std::string_view const Parent, std::string_view const File, parser_tape::include_entry const &Entry)
 {
-	if (active_recorder == nullptr)
+	auto const *recorder{active_recorder()};
+	if (recorder == nullptr)
 	{
 		return false;
 	}
-	active_recorder->tape->include(Parent, File, Entry);
+	recorder->tape->include(Parent, File, Entry);
 	return true;
 }
 
@@ -152,13 +165,13 @@ bool record_include(std::string_view const Parent, std::string_view const File, 
 class recorder_scope
 {
   public:
-	explicit recorder_scope(parser_tape_recorder *Recorder) { active_recorder = Recorder; }
-	~recorder_scope() { active_recorder = m_previous; }
+	explicit recorder_scope(parser_tape_recorder *Recorder) { active_recorder() = Recorder; }
+	~recorder_scope() { active_recorder() = m_previous; }
 	recorder_scope(recorder_scope const &) = delete;
 	recorder_scope &operator=(recorder_scope const &) = delete;
 
   private:
-	parser_tape_recorder *m_previous{active_recorder};
+	parser_tape_recorder *m_previous{active_recorder()};
 };
 } // namespace
 
@@ -256,8 +269,9 @@ bool cParser::ReadingAhead()
 	return reading_ahead();
 }
 
-void cParser::ReadStoredFiles(stored_file_reader const Reader)
+void cParser::ReadStoredFiles(stored_file_reader const Reader, stored_file_check const Check)
 {
+	storedChecks() = Check;
 	storedFiles() = Reader;
 }
 
@@ -265,6 +279,14 @@ bool cParser::ReadStored(std::string const &Name, std::string &Bytes)
 {
 	auto const stored{storedFiles().load()};
 	return stored != nullptr && stored(Name, Bytes);
+}
+
+bool cParser::StoredThere(std::string const &Name)
+{
+	if (auto const check{storedChecks().load()}; check != nullptr)
+		return check(Name);
+	std::string bytes;
+	return ReadStored(Name, bytes);
 }
 
 // destructor
@@ -634,16 +656,19 @@ void cParser::substituteParameters(std::string& token, bool ToLower) {
 		}
 
 		pos = insertPos + repl.size(); // continue after inserted text
-		if (cut) break;
+		if (cut) return;
 	}
 }
 
 void cParser::skipIncludeBlock() {
 	// mimic original: while token != "end" readToken(true)
 	std::string t;
+	std::streamoff last{-1};
 	do {
+		last = mTokenBegin;
 		readToken(t, true);
 	} while (t != "end" && !t.empty());
+	mOpenParameter = t.empty() ? last : -1;
 }
 
 // leaves the include of a terrain file out where the terrain comes from elsewhere; true if it did
@@ -772,25 +797,94 @@ bool cParser::includeAllowed(std::string_view const includefile) const {
 	return DataPathAllowed(mPath, includefile);
 }
 
-// whether one more include is opened: not one of a file which includes itself, nor any past the limits. told of once for each file the
-// loader reads
-bool cParser::includeTaken(std::string_view const includefile) {
+cParser::includes_count &cParser::includesCount() {
 	if (mIncludes == nullptr)
 	{
 		mIncludes = std::make_shared<includes_count>();
 	}
+	return *mIncludes;
+}
+
+cParser::random_set_scope::random_set_scope(cParser &Parser) : m_parser{Parser}
+{
+	if (auto &includes{m_parser.includesCount()}; ++includes.sets == 1)
+	{
+		includes.firstSetFile = m_parser.fullName();
+		includes.firstSetLine = m_parser.Line();
+	}
+}
+
+cParser::random_set_scope::~random_set_scope()
+{
+	--m_parser.mIncludes->sets;
+}
+
+bool cParser::random_set_scope::taken() const
+{
+	auto &includes{*m_parser.mIncludes};
+	if (includes.sets <= world_source_limits::most_open_sets)
+	{
+		return true;
+	}
+	if (false == std::exchange(includes.setsTold, true))
+	{
+		ErrorLog(std::format(R"(Bad random set: the sets from line {} of the file "{}" on have no "]", some of them aren't read as sets)", includes.firstSetLine, includes.firstSetFile));
+	}
+	return false;
+}
+
+// counts an include directive among those being read for the time of its reading
+class cParser::directive_scope
+{
+  public:
+	explicit directive_scope(cParser &Parser) : m_parser{Parser}
+	{
+		if (auto &includes{m_parser.includesCount()}; ++includes.directives == 1)
+		{
+			includes.firstDirective = &m_parser;
+			includes.firstLine = m_parser.mLine;
+		}
+	}
+	~directive_scope() { --m_parser.mIncludes->directives; }
+	directive_scope(directive_scope const &) = delete;
+	directive_scope &operator=(directive_scope const &) = delete;
+
+  private:
+	cParser &m_parser;
+};
+
+// whether the include directive just counted is read as one: the parameters of an include go up to its end, so where ends are missing
+// the directives after it are read inside one another. past the limit they're words like any others. told of once for each file the
+// loader reads
+bool cParser::directiveTaken() const {
+	auto &includes{*mIncludes};
+	if (includes.directives <= world_source_limits::most_open_directives)
+	{
+		return true;
+	}
+	if (false == std::exchange(includes.endsTold, true))
+	{
+		ErrorLog(std::format(R"(Bad include: the includes from line {} of the file "{}" on have no end, some of them aren't opened)", includes.firstLine, includes.firstDirective->mName));
+	}
+	return false;
+}
+
+// whether one more include is opened: not one of a file which includes itself, nor any past the limits. told of once for each file the
+// loader reads
+bool cParser::includeTaken(std::string_view const includefile) {
 	using namespace world_source_limits;
+	auto &includes{includesCount()};
 	if (mIncludeDepth >= most_include_depth)
 	{
-		if (false == std::exchange(mIncludes->deepTold, true))
+		if (false == std::exchange(includes.deepTold, true))
 		{
 			ErrorLog(std::format(R"(Bad include: "{}" is included {} files deep in "{}", it isn't opened. does a file include itself?)", includefile, mIncludeDepth, mName));
 		}
 		return false;
 	}
-	if (++mIncludes->opened > most_includes)
+	if (++includes.opened > most_includes)
 	{
-		if (false == std::exchange(mIncludes->manyTold, true))
+		if (false == std::exchange(includes.manyTold, true))
 		{
 			ErrorLog(std::format("Bad include: more than {} files are included, \"{}\" and those after it aren't opened", most_includes, includefile));
 		}
@@ -875,6 +969,7 @@ bool cParser::substituteInclude(std::string includefile)
 	mIncludeParser->mName = mPath + mIncludeParser->mFile;
 	mIncludeParser->mIncludes = mIncludes;
 	mIncludeParser->mIncludeDepth = mIncludeDepth + 1;
+	mIncludeParser->mRunPlaces = std::move(substitute->places);
 	// the includes the text keeps (the templates) are rewritten as those of the files it stands for would be
 	mIncludeParser->mRewrite = mRewrite;
 	mIncludeParser->autoclear(m_autoclear);
@@ -894,10 +989,42 @@ scene::include_site cParser::include_site() const
 	return site;
 }
 
+// tells of an include without its end which took the lines after it for its parameters, up to the end of the file or to an end of
+// something else, with another include on the way. one in the last line takes nothing
+void cParser::tellMissingEnd(std::streamoff const From, std::size_t const Line)
+{
+	auto const last{std::exchange(mOpenParameter, -1)};
+	// for the include this one stands in the parameters of, if there is one
+	if (std::exchange(mIncludeInside, true))
+	{
+		ErrorLog(std::format(R"(Bad include: the one in line {} of the file "{}" has no end ahead of the next include, what follows it is read as its parameters)", Line, mName));
+		return;
+	}
+	if (last <= From || mPosition < mSize || static_cast<std::size_t>(last) > mBuffer.size())
+	{
+		return;
+	}
+	if (std::string_view{mBuffer}.substr(static_cast<std::size_t>(From), static_cast<std::size_t>(last - From)).find('\n') != std::string_view::npos)
+	{
+		ErrorLog(std::format(R"(Bad include: the one in line {} of the file "{}" has no end, the rest of the file is read as its parameters)", Line, mName));
+	}
+}
+
 bool cParser::handleIncludeIfPresent(std::string_view const token, bool ToLower, const char* Break) {
+	if (false == token.starts_with("include")) {
+		return false;
+	}
+	directive_scope const directive{*this};
+	if (false == directiveTaken()) {
+		return false;
+	}
 	// token-mode include: token == "include"
 	if (expandIncludes && token == "include") {
 		mIncludeBegin = mTokenBegin;
+		mIncludeLine = mLine;
+		auto const begin{mTokenBegin};
+		auto const line{mLine};
+		mIncludeInside = false;
 		std::string includefile;
 		if (allowRandomIncludes)
 			includefile = deserialize_random_set(*this);
@@ -906,6 +1033,7 @@ bool cParser::handleIncludeIfPresent(std::string_view const token, bool ToLower,
 
 		if (false == substituteInclude(includefile))
 			startIncludeFromParser(*this, ToLower, std::move(includefile));
+		tellMissingEnd(begin, line);
 
 		// the caller reads the next token in place of the directive
 		return true;
@@ -1134,12 +1262,15 @@ std::vector<std::string> cParser::readParameters(cParser &Input)
 
 	std::vector<std::string> includeparameters;
 	std::string parameter;
+	auto last{Input.mTokenBegin};
 	Input.readToken(parameter, false); // w parametrach nie zmniejszamy
 	while (parameter.empty() == false && parameter != "end")
 	{
+		last = Input.mTokenBegin;
 		includeparameters.emplace_back(parameter);
 		Input.readToken(parameter, false);
 	}
+	Input.mOpenParameter = parameter.empty() ? last : -1;
 	return includeparameters;
 }
 
@@ -1328,13 +1459,61 @@ std::size_t cParser::Line() const
 	}
 }
 
+namespace
+{
+
+// the place of the line of the text of a package by the places of its runs (cParser::Place())
+std::string packagePlace(std::string const &Package, std::vector<include_substitute::run_place> const &Places, std::size_t const Line)
+{
+	// the last run which starts on the line or before
+	auto const after{std::ranges::upper_bound(Places, Line, std::ranges::less{}, &include_substitute::run_place::line)};
+	if (after == Places.begin())
+	{
+		return std::format(R"(file "{}" (line {}))", Package, Line);
+	}
+	auto const &run{*std::prev(after)};
+	auto const line{run.regionLine + (Line - run.line)};
+	if (run.file.empty())
+	{
+		return std::format(R"(file "{}/{}" (line {}))", Package, run.region, line);
+	}
+	return std::format(R"(file "{}" in "{}/{}" (line {}))", run.file, Package, run.region, line);
+}
+
+} // namespace
+
+std::string cParser::Place(std::size_t const Line) const
+{
+	// the innermost parser, and the innermost of those on the way to it which read the text of a package
+	auto const *inner{this};
+	cParser const *package{mRunPlaces.empty() ? nullptr : this};
+	while (inner->m_replay == nullptr && inner->mIncludeParser)
+	{
+		inner = inner->mIncludeParser.get();
+		if (false == inner->mRunPlaces.empty())
+		{
+			package = inner;
+		}
+	}
+	if (package == nullptr)
+	{
+		return std::format(R"(file "{}" (line {}))", Name(), Line);
+	}
+	if (package == inner)
+	{
+		return packagePlace(package->mName, package->mRunPlaces, Line);
+	}
+	return std::format(R"(file "{}" (line {}), included from {})", inner->fullName(), Line, packagePlace(package->mName, package->mRunPlaces, package->mIncludeLine));
+}
+
 int cParser::LineMain() const
 {
 	if (m_replay != nullptr)
 	{
 		return replayState().line_main;
 	}
-	return mIncludeParser ? -1 : static_cast<int>(mLine);
+	// the text of a package (its runs placed) isn't the scenario: no line of it is one of the scenario's
+	return (mIncludeParser || false == mRunPlaces.empty()) ? -1 : static_cast<int>(mLine);
 }
 
 std::streamoff cParser::TokenBegin() const

@@ -27,6 +27,7 @@ ANNOUNCED = {'s1': 1, 's2': 2, 's3': 2, 's4': 2, 's5': 2, 'sbls2': 2, 's6': 3, '
 LEFT_TRACK = re.compile(r'\(p1\)_?w24')
 # the parameter which tells whether a main signal is an entry or an exit one: no template and no placement of the game data has it
 PLACE = 9
+PLACE_ROW = '//$e   - {id: %d, role: text, label: Place, default: none}\n' % PLACE
 # what a signal has made for it besides the events of its aspects
 MADE = ('(p1)_sem_info', '(p1)_sem_distinfo', '(p1)_wyg_sz', '(p1)_w24', '(p1)_w24off')
 
@@ -125,6 +126,10 @@ class Template:
                 raise Refused('%s has a condition' % short)
             elif words is not None:
                 self.read_leaf(short, words)
+        self.announce(short, told)
+
+    def announce(self, short, told):
+        """The parameters of the signals told of the aspect (told: each with its number)"""
         for parameter, number in told:
             expected = int(short[2]) if self.head[0] in ('distant', 'repeater') and short[2:3].isdigit() else ANNOUNCED.get(short, 1)
             if number != expected:
@@ -252,7 +257,7 @@ class Template:
         if left & gone:
             raise Refused('events over more than one line')
         kept = sorted(left)
-        cells = [found for found in re.finditer(r'(?im)^[ \t]*node\s+\S+\s+\S+\s+\S+\s+memcell\s[^\n]*?endmemcell[^\n]*\n?', text)]
+        cells = list(re.finditer(r'(?im)^[ \t]*node\s+\S+\s+\S+\s+\S+\s+memcell\s[^\n]*?endmemcell[^\n]*\n?', text))
         if cells:
             text = text[:cells[0].start()] + text[cells[0].end():]
         end = re.search(r'(?im)^[ \t]*endorigin[^\n]*\n?', text)
@@ -260,7 +265,20 @@ class Template:
             raise Refused('no endorigin')
         note = '//(p%d): entry - semafor wjazdowy albo drogowskazowy, exit - wyjazdowy\n' % PLACE if self.head[0] == 'main' else ''
         text = text[:end.end()].rstrip('\n') + '\n\n' + note + statement + '\n' + comments_gone(text[end.end():])
+        if self.head[0] == 'main':
+            text = described(text)
         return text, kept
+
+
+def described(text):
+    """The parameter of the place added to the description, which the editor fills in; it lists only a template with every parameter
+    up to the last one described, so those left out before it are described as unused"""
+    rows = list(re.finditer(r'(?m)^//\$e   - \{id: (\d+),[^\n]*\n', text))
+    if not rows:
+        return text
+    known = {int(row[1]) for row in rows}
+    unused = ''.join('//$e   - {id: %d, role: free, label: Unused, default: none}\n' % at for at in range(max(known) + 1, PLACE))
+    return text[:rows[-1].end()] + unused + PLACE_ROW + text[rows[-1].end():]
 
 
 def comments_gone(text):
@@ -281,14 +299,20 @@ def under(folder, name):
     return path
 
 
-def used_parts(root, files, placed_by):
-    """Of each template: the parts of names after that of the signal which anything outside of the signal templates uses"""
-    used, wanted = collections.defaultdict(set), collections.defaultdict(set)
+def wanted_events(files, placed_by):
+    """The templates and the parts of names each name of an event of a signal placed is made of"""
+    wanted = collections.defaultdict(set)
     for _, signals in files.values():
         for template, words in signals:
             if words and template in placed_by:
                 for event in placed_by[template]:
                     wanted[words[0] + event].add((template, event))
+    return wanted
+
+
+def used_parts(root, files, placed_by):
+    """Of each template: the parts of names after that of the signal which anything outside of the signal templates uses"""
+    used, wanted = collections.defaultdict(set), wanted_events(files, placed_by)
     for name in files:
         if templates.family(name):
             continue

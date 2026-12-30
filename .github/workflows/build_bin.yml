@@ -28,6 +28,7 @@ env:
   CONFIG_WIN: RelWithDebInfo
   CONFIG_LINUX: Release
   CONFIG_MACOS: Release
+  SIGNPATH_ORGANIZATION: ed1d4a84-0634-488e-b229-4c2f6a6220e4
 
 
 jobs:
@@ -65,6 +66,7 @@ jobs:
       variants: ${{ steps.decide.outputs.variants }}
       noavx2: ${{ steps.decide.outputs.noavx2 }}
       macos: ${{ steps.decide.outputs.macos }}
+      sign: ${{ steps.decide.outputs.sign }}
     steps:
       - name: Decide from the event and the changed files
         id: decide
@@ -78,6 +80,7 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           BASE_REF: ${{ github.base_ref }}
+          SIGNING_POLICY: ${{ vars.SIGNPATH_SIGNING_POLICY }}
         run: |
           avx2='{"name":"AVX2","suffix":"avx2","cmake_flags":"-DENABLE_AVX2=ON -DWITH_TREEGEN=ON","tests":true}'
           noavx2='{"name":"No AVX2","suffix":"noavx2","cmake_flags":"-DENABLE_AVX2=OFF -DWITH_TESTS=OFF","tests":false}'
@@ -98,6 +101,15 @@ jobs:
             echo "macos=true" >> "$GITHUB_OUTPUT"
           else
             echo "macos=false" >> "$GITHUB_OUTPUT"
+          fi
+          # the Windows binaries are signed (docs/code-signing.md) for master and manual runs only: the subscription
+          # has a yearly quota, which the pushes to staging would use up, and every release signature is approved by hand
+          if [ -n "$SIGNING_POLICY" ] \
+            && { [ "$EVENT_NAME" = workflow_dispatch ] \
+              || { [ "$EVENT_NAME" = push ] && [ "$REF" = refs/heads/master ]; }; }; then
+            echo "sign=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "sign=false" >> "$GITHUB_OUTPUT"
           fi
           build() { echo "$1"; echo "build=true" >> "$GITHUB_OUTPUT"; exit 0; }
           case "$EVENT_NAME" in
@@ -166,6 +178,9 @@ jobs:
     outputs:
       ccache-key-avx2: ${{ steps.ccache-saved.outputs.avx2 }}
       ccache-key-noavx2: ${{ steps.ccache-saved.outputs.noavx2 }}
+      # the artifact with the binaries to sign, one output per variant, for the job sign
+      to-sign-avx2: ${{ matrix.variant.suffix == 'avx2' && steps.to-sign.outputs.artifact-id || '' }}
+      to-sign-noavx2: ${{ matrix.variant.suffix == 'noavx2' && steps.to-sign.outputs.artifact-id || '' }}
     concurrency:
       group: ${{ github.workflow }}-windows-${{ matrix.variant.suffix }}-${{ github.event_name }}-${{ github.ref == 'refs/heads/master' && github.sha || github.ref }}
       cancel-in-progress: true
@@ -753,6 +768,22 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      # what SignPath gets: our own binaries, not the DLLs of others, and not the whole download, as the quota counts
+      # the bytes sent too
+      - name: Upload the binaries to sign
+        id: to-sign
+        if: needs.changes.outputs.sign == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: maszyna-windows-x64-to-sign-${{ matrix.variant.suffix }}
+          path: |
+            build/bin/${{ env.CONFIG_WIN }}/eu07-x64_*.exe
+            build/bin/${{ env.CONFIG_WIN }}/eu07_starter.exe
+            build/bin/${{ env.CONFIG_WIN }}/eu07-package.exe
+            build/bin/${{ env.CONFIG_WIN }}/eu07_wer.dll
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Upload Windows debug symbols
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -761,6 +792,79 @@ jobs:
             build/pdb/${{ env.CONFIG_WIN }}/*.pdb
             build/bin/${{ env.CONFIG_WIN }}/*.map
           if-no-files-found: warn
+          retention-days: 14
+
+
+  # ============================================================
+  # Signing of the Windows binaries (SignPath)
+  # ============================================================
+
+  # docs/code-signing.md. The variable SIGNPATH_SIGNING_POLICY of the repository turns it on: with `test-signing` the
+  # signed binaries are only an artifact of the run, with `release-signing` they go into the public download. A failed
+  # signing fails neither the check `Build binaries` nor the download, which then has the unsigned binaries.
+  sign:
+    name: Sign the Windows binaries / ${{ matrix.variant.name }}
+    needs: [changes, windows]
+    if: needs.changes.outputs.sign == 'true'
+    runs-on: windows-2022
+    # the release policy waits for the approval of a person, an hour at most. the test policy has none and is done within a
+    # minute, so a stalled request doesn't hold the public download, which waits for this job, for long
+    timeout-minutes: ${{ vars.SIGNPATH_SIGNING_POLICY == 'release-signing' && 75 || 10 }}
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: ${{ fromJSON(needs.changes.outputs.variants) }}
+    steps:
+      - name: Download the unsigned binaries
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: maszyna-windows-x64-to-sign-${{ matrix.variant.suffix }}
+          path: unsigned
+
+      - name: Read the version
+        id: version
+        run: |
+          $version = (Get-Item unsigned/eu07-x64_*.exe).VersionInfo.ProductVersion
+          if (-not $version) { throw "The game has no product version" }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Sign with SignPath
+        uses: SignPath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ env.SIGNPATH_ORGANIZATION }}
+          project-slug: maszyna
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY }}
+          artifact-configuration-slug: windows
+          github-artifact-id: ${{ matrix.variant.suffix == 'avx2' && needs.windows.outputs.to-sign-avx2 || needs.windows.outputs.to-sign-noavx2 }}
+          parameters: |
+            version: ${{ toJSON(steps.version.outputs.version) }}
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed
+
+      # the root of the test certificate is not trusted here, so its signatures are never Valid
+      - name: Check the signatures
+        env:
+          POLICY: ${{ vars.SIGNPATH_SIGNING_POLICY }}
+        run: |
+          foreach ($file in Get-ChildItem unsigned -File) {
+            $signature = Get-AuthenticodeSignature (Join-Path signed $file.Name)
+            "$($file.Name): $($signature.Status), $($signature.SignerCertificate.Subject)"
+            if (-not $signature.SignerCertificate -or $signature.Status -eq 'HashMismatch' -or
+                ($env:POLICY -eq 'release-signing' -and $signature.Status -ne 'Valid')) {
+              throw "$($file.Name) has no good signature: $($signature.StatusMessage)"
+            }
+          }
+
+      - name: Upload the signed binaries
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: maszyna-windows-x64-signed-${{ matrix.variant.suffix }}
+          path: signed/
+          if-no-files-found: error
           retention-days: 14
 
 
@@ -1343,9 +1447,9 @@ jobs:
 
   publish:
     name: Publish public download
-    needs: [changes, windows, linux, macos]
-    # a failed or skipped macos job leaves out only the macOS download. Only branches publish: a manual run on a tag
-    # has no release of its own.
+    needs: [changes, windows, sign, linux, macos]
+    # a failed or skipped macos job leaves out only the macOS download, and without the job sign the Windows binaries
+    # are unsigned. Only branches publish: a manual run on a tag has no release of its own.
     if: ${{ !cancelled() && github.event_name != 'pull_request' && github.event_name != 'merge_group' && startsWith(github.ref, 'refs/heads/') && needs.windows.result == 'success' && needs.linux.result == 'success' }}
     runs-on: ubuntu-24.04
     permissions:
@@ -1370,6 +1474,21 @@ jobs:
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: maszyna-windows-x64-noavx2-${{ env.CONFIG_WIN }}
+          path: dist/maszyna-windows-x64-noavx2
+
+      # over the unsigned ones; those of the test certificate stay out of the public download
+      - name: Take the signed Windows binaries (AVX2)
+        if: needs.sign.result == 'success' && vars.SIGNPATH_SIGNING_POLICY == 'release-signing'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: maszyna-windows-x64-signed-avx2
+          path: dist/maszyna-windows-x64
+
+      - name: Take the signed Windows binaries (no AVX2)
+        if: needs.sign.result == 'success' && vars.SIGNPATH_SIGNING_POLICY == 'release-signing' && needs.changes.outputs.noavx2 == 'true'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: maszyna-windows-x64-signed-noavx2
           path: dist/maszyna-windows-x64-noavx2
 
       - name: Download Linux build (AVX2)
@@ -1484,6 +1603,24 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           tag="$TAG"
+
+          # an older build can get here last, as when the approval of its signing took longer: the release of a newer commit
+          # of the branch stays. One of a commit which is on the branch no more (a force push) is replaced
+          compare() {
+            local base="$1" head="$2"
+            gh api "repos/$GH_REPO/compare/$base...$head" --jq .status 2>/dev/null || true
+          }
+          published="$(gh release view "$tag" --json targetCommitish --jq .targetCommitish 2>/dev/null || true)"
+          if [ -n "$published" ] && [ "$(compare "$SHA" "$published")" = ahead ]; then
+            case "$(compare "$published" "$BRANCH")" in
+              ahead|identical)
+                echo "::notice::The release $tag holds a newer commit of the branch ($published), this build is not published."
+                exit 0
+                ;;
+              *) ;;
+            esac
+          fi
+
           checks="SHA-256 checksums: ${{ github.server_url }}/${{ github.repository }}/releases/download/$tag/SHA256SUMS."
           if [ "$ATTESTED" = success ]; then
             checks+=" That a file was built here from this branch: \`gh attestation verify <file> --repo $GH_REPO --source-ref refs/heads/$BRANCH\`"

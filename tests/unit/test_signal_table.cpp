@@ -131,6 +131,8 @@ TEST_CASE("a signal lights only the models it names, each with its part, and tel
 	REQUIRE(signals.Add(placed("a", "0 0 0 0 kind main lamps zpcpb")));
 	REQUIRE(signals.Add(placed("b", "0 0 0 0 kind main lamps zpcpb traits lefttrack model lamps head model lefttrack w24 model lamps missing")));
 	signals.ShowAll();
+	// the models a load may not leave to the streaming, there or not
+	CHECK(signals.Models() == std::vector<std::string>{"head", "w24", "missing"});
 	auto const missing{signals.Missing()};
 	REQUIRE(missing.size() == 1);
 	CHECK(missing.front().first == "b");

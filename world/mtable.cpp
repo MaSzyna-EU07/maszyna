@@ -11,7 +11,8 @@ http://mozilla.org/MPL/2.0/.
 #include "world/mtable.h"
 #include "world/timetablejson.h"
 #include "world/timetablestart.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
+#include "simulation/scenarioshift.h"
 #include "simulation/simulationtime.h"
 #include "utilities/dictionary.h"
 #include "utilities/Logs.h"
@@ -263,7 +264,7 @@ void TTrainParameters::NewName(std::string_view NewTrainName)
     Relation2 = "";
     RelationLabel1 = "";
     RelationLabel2 = "";
-    sourceText.clear();
+    source = {};
     for (auto &tableline : TimeTable)
     {
         tableline = TMTableLine();
@@ -342,6 +343,10 @@ bool loadTimetableJson(TTrainParameters &train, std::string const &scnpath)
 // of the timetable gives. returns the conversion error, 0 when there is none
 int loadTimetable(TTrainParameters &train, std::string const &scnpath, double vmax)
 {
+    // the name comes from the data: one leading out of the folder of the simulator isn't looked for
+    if (false == DataPathAllowed(scnpath, train.TrainName))
+        return -8;
+
     if (loadTimetableJson(train, scnpath))
         return 0;
 
@@ -394,6 +399,8 @@ bool TTrainParameters::LoadTTfile(std::string const &scnpath, int iPlus, double 
 // wczytanie pliku-tabeli z rozkładem przesuniętym o (fPlus); (vMax) nie ma znaczenia
 {
     int conversionerror = 0;
+    source.file = TrainName; // the file may give the train another name
+    source.shift = iPlus;
     if (TrainName == "")
     { // jeśli pusty rozkład
         // UpdateVelocity(StationCount,vMax); //ograniczenie do prędkości startowej
@@ -402,7 +409,7 @@ bool TTrainParameters::LoadTTfile(std::string const &scnpath, int iPlus, double 
     {
         conversionerror = loadTimetable( *this, scnpath, vmax );
     }
-    sourceText.clear();
+    source.text.clear();
     return finishLoading( conversionerror, iPlus );
 }
 
@@ -412,8 +419,9 @@ int TTrainParameters::LoadTTtext(std::string_view const text, int const shift)
     data.TrainName = TrainName;
     auto const conversionError{read_timetable_text(text, data)};
     takeTimetable(*this, data);
-    sourceText = text;
-    sourceShift = shift;
+    source.text = text;
+    source.file.clear();
+    source.shift = shift;
     finishLoading(conversionError, shift);
     return conversionError;
 }
@@ -429,7 +437,7 @@ bool TTrainParameters::finishLoading(int const conversionError, int const shift)
     //
     load_sounds();
     // potentially offset table times
-    if( auto const timeoffset { static_cast<int>( Global.ScenarioTimeOffset * 60 ) + shift }; timeoffset != 0 ) // jeżeli jest przesunięcie rozkładu
+    if( auto const timeoffset { scenario_shift::Minutes( Global.ScenarioTimeOffset ) + shift }; timeoffset != 0 ) // jeżeli jest przesunięcie rozkładu
     {
         if( card ) {
             card = timetable::MovedInTime( *card, timeoffset );

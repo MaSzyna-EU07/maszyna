@@ -11,6 +11,7 @@
 #include "world_source_records.h"
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cstdint>
 #include <filesystem>
@@ -20,6 +21,8 @@
 #include <optional>
 #include <regex>
 #include <set>
+#include <span>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -280,7 +283,7 @@ TEST_CASE("a region file of version 7 holds the same fields on any machine, read
 	// a build of version 6 refuses it as a newer version than it reads, as this one refuses the next
 	auto newer{region.packed};
 	newer[8] = static_cast<char>(world_source_binary::version + 1);
-	CHECK(world_source_binary::Unpack(newer, world_source_binary::region_type, region.fields).find("newer than this build reads (8)") != std::string::npos);
+	CHECK(world_source_binary::Unpack(newer, world_source_binary::region_type, region.fields).find(std::format("newer than this build reads ({})", world_source_binary::version)) != std::string::npos);
 }
 
 TEST_CASE("a package asked for in the newest version is of it whole, the regions an older version left too, and reads to the same words") {
@@ -617,4 +620,114 @@ TEST_CASE("every word the loader begins a statement with is one the scan knows, 
 	CHECK(world_source_record::LoaderReads("include"));
 	CHECK(world_source_record::LoaderReads("cond"));
 	CHECK_FALSE(world_source_record::LoaderReads("endevent"));
+}
+
+namespace {
+
+// whether the fields (of a group too) came in with a layout of the type no later than its own, those added later optional
+bool layoutsHold(std::span<world_source_record::Field const> const fields, std::uint32_t const version) {
+	return std::ranges::all_of(fields, [version](world_source_record::Field const &field) {
+		return field.since >= 1 && field.since <= version && (field.since == 1 || field.optional) && layoutsHold(field.Group(), version);
+	});
+}
+
+} // namespace
+
+TEST_CASE("a record of an older layout of its type is read without the fields added later") {
+	using namespace world_source_record;
+	// a type of two layouts: the second added a count, and a mark to the members of its group
+	static constexpr std::array members{MakeField("word", FieldKind::text, "a word"), Since(MakeField("mark", FieldKind::flag, "a mark"), 2)};
+	static constexpr std::array fields{MakeField("name", FieldKind::text, "a name"), Since(MakeField("count", FieldKind::integer, "a count"), 2),
+		                                   Listed(Grouping("pairs", members, "pairs"))};
+	world_source_binary::FieldWriter older;
+	older.U8(0);
+	older.Text("a");
+	older.U32(1);
+	older.U8(0);
+	older.Text("b");
+	auto const &olderBytes{older.Bytes()};
+	world_source_binary::FieldWriter newer;
+	newer.U8(0);
+	newer.Text("a");
+	newer.U8(1);
+	newer.U8(0);
+	newer.U64(5);
+	newer.U32(1);
+	newer.U8(0);
+	newer.Text("b");
+	newer.U8(1);
+	newer.U8(0);
+	newer.U8(1);
+	auto const &newerBytes{newer.Bytes()};
+
+	std::vector<Value> values;
+	REQUIRE(ReadValues(olderBytes, fields, 1, values));
+	REQUIRE(values.size() == 3);
+	CHECK(std::get<std::string>(values[0].items.at(0)) == "a");
+	CHECK_FALSE(values[1].present);
+	REQUIRE(values[2].groups.size() == 1);
+	CHECK(std::get<std::string>(values[2].groups[0][0].items.at(0)) == "b");
+	CHECK_FALSE(values[2].groups[0][1].present);
+
+	REQUIRE(ReadValues(newerBytes, fields, 2, values));
+	REQUIRE(values[1].present);
+	CHECK(std::get<std::int64_t>(values[1].items.at(0)) == 5);
+	REQUIRE(values[2].groups[0][1].present);
+	CHECK(std::get<std::int64_t>(values[2].groups[0][1].items.at(0)) == 1);
+
+	// the bytes of one layout aren't read as the other
+	CHECK_FALSE(ReadValues(olderBytes, fields, 2, values));
+	CHECK_FALSE(ReadValues(newerBytes, fields, 1, values));
+}
+
+TEST_CASE("the fields of every type came in with a layout no later than its own, those added later optional") {
+	for (auto const *type : world_source_record::Types()) {
+		INFO(type->name);
+		for (auto const &form : type->forms)
+			CHECK(layoutsHold(form.fields, type->version));
+	}
+}
+
+TEST_CASE("every kind of a node the loader reads has its end word known to the scan, and a type of records") {
+	// the kinds state_serializer::deserialize_node() reads, from the table of its readers in the source, and the kinds
+	// of the points of the roads (roadpoint_node::is_keyword())
+	auto const root{std::filesystem::path{EU07_UNIT_TESTS_DATA} / ".." / ".." / ".."};
+	auto const read{[](std::filesystem::path const &file) {
+		std::ifstream stream{file, std::ios::binary};
+		REQUIRE(stream.good());
+		return std::string{std::istreambuf_iterator<char>{stream}, std::istreambuf_iterator<char>{}};
+	}};
+	auto const text{read(root / "simulation" / "simulationstateserializer.cpp")};
+	auto const begin{text.find("state_serializer::deserialize_node( cParser")};
+	REQUIRE(begin != std::string::npos);
+	auto const body{text.substr(begin, text.find("\n}", begin) - begin)};
+	std::set<std::string, std::less<>> kinds;
+	std::regex const kind{R"re(\{ "([a-z_]+)", &state_serializer::read_)re"};
+	for (std::sregex_iterator found{body.begin(), body.end(), kind}, end; found != end; ++found)
+		kinds.insert((*found)[1].str());
+	auto const points{read(root / "world" / "RoadPoint.cpp")};
+	auto const keyword{points.find("roadpoint_node::is_keyword(")};
+	REQUIRE(keyword != std::string::npos);
+	auto const test{points.substr(keyword, points.find('}', keyword) - keyword)};
+	std::regex const point{R"re(Type == "([a-z_]+)")re"};
+	for (std::sregex_iterator found{test.begin(), test.end(), point}, end; found != end; ++found)
+		kinds.insert((*found)[1].str());
+	REQUIRE(kinds.size() > 25);
+	CHECK(kinds.contains("sweep"));
+	CHECK(kinds.contains("crosswalk"));
+	auto const typed{[](std::string_view const node) {
+		return std::ranges::any_of(world_source_record::Types(), [node](world_source_record::Type const *type) {
+			std::istringstream words{std::string{type->node}};
+			for (std::string word; words >> word;) {
+				if (word == node)
+					return true;
+			}
+			return false;
+		});
+	}};
+	for (auto const &node : kinds) {
+		INFO(node);
+		CHECK_FALSE(world_source_prefab::NodeEnd(node).empty());
+		CHECK(typed(node));
+	}
 }

@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "doctest.h"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <numbers>
@@ -95,6 +96,27 @@ TEST_CASE("steam tables: superheating lifts the volume and the enthalpy of the s
 	CHECK(hot.enthalpy > line.vapour_enthalpy + 1.9e5);
 }
 
+TEST_CASE("steam tables: hot steam is found again from its energy and volume, however hot it is")
+{
+	// steam shut in and compressed in a cylinder gets hotter than any the superheater gives
+	for (auto const pressure : {1.0e5, 5.0e5, 15.0e5})
+	{
+		for (auto const superheat : {100.0, 325.0, 335.0, 450.0, 570.0, 800.0})
+		{
+			CAPTURE(pressure);
+			CAPTURE(superheat);
+			auto const temperature{saturation_temperature(pressure) + superheat};
+			auto const steam{superheated_steam(pressure, temperature)};
+			auto const found{state_from_energy_and_volume(steam.energy, steam.volume)};
+			CHECK(found.pressure == doctest::Approx(pressure).epsilon(1.0e-6));
+			CHECK(found.temperature == doctest::Approx(temperature).epsilon(1.0e-6));
+			CHECK(found.dryness == 1.0);
+		}
+	}
+	// at the pressure of the atmosphere such steam is all but an ideal gas
+	CHECK(superheated_steam(1.0e5, 900.0).volume == doctest::Approx(461.526 * 900.0 / 1.0e5).epsilon(1.0e-3));
+}
+
 TEST_CASE("valve gear: the cutoff found for the weigh shaft is the one asked for, and the gear reverses")
 {
 	parameters const data;
@@ -152,6 +174,38 @@ TEST_CASE("engine: with the regulator shut the engine takes air and brakes the w
 	auto const idle{run_engine(50.0, 0.0)};
 	CHECK(idle.regulator_flow == 0.0);
 	CHECK(idle.torque < 0.0);
+}
+
+TEST_CASE("locomotive: coasting fast, or with the gear against the motion, the steam shut in the cylinders gives numbers")
+{
+	struct drive_state
+	{
+		double speed; // km/h
+		double regulator;
+		double reverser;
+	};
+	for (auto const &state : {drive_state{110.0, 0.0, 0.0}, drive_state{110.0, 0.0, 0.3}, drive_state{30.0, 0.3, -0.5}, drive_state{30.0, 0.3, -0.8}})
+	{
+		CAPTURE(state.speed);
+		CAPTURE(state.reverser);
+		locomotive machine;
+		locomotive_controls controls;
+		controls.regulator = state.regulator;
+		controls.reverser = state.reverser;
+		auto const omega{state.speed / 3.6 / (parameters{}.wheel_diameter / 2.0)};
+		auto finite{true};
+		auto torque{0.0};
+		for (auto step{0}; step < 400; ++step)
+		{
+			auto const output{machine.step(0.01, omega, controls, {})};
+			finite = finite && std::isfinite(output.torque) && std::isfinite(output.chest_pressure) && std::isfinite(output.steam_temperature) &&
+			         std::ranges::all_of(output.chamber_pressures, [](double const Pressure) { return std::isfinite(Pressure); });
+			torque += output.torque / 400.0;
+		}
+		CHECK(finite);
+		// and the engine brakes the wheels
+		CHECK(torque < 0.0);
+	}
 }
 
 TEST_CASE("boiler: the fire, the draught and the heat exchange agree with the steady state of the reference model")
@@ -242,7 +296,7 @@ TEST_CASE("boiler: the safety valves open at the working pressure and shut again
 	}};
 	boiler valves{data};
 	auto const working{data.boiler.working_pressure};
-	auto const shut{working - data.boiler.safety_valve_blowdown};
+	auto const shut{working - data.boiler.safety_valves.blowdown};
 	// under the working pressure they stay shut
 	CHECK(blowing(valves, working - 0.2e5) == 0.0);
 	CHECK_FALSE(valves.safety_valves_open);
@@ -407,14 +461,19 @@ TEST_CASE("engine: a time step that isn't a positive number leaves the engine as
 	input.steam_enthalpy = steam.vapour_enthalpy;
 	input.superheater_temperature = 640.0;
 	input.smokebox_pressure = 1.0e5;
+	engine_output before;
 	for (auto step{0}; step < 20; ++step)
 	{
-		drive.step(0.01, 8.0, input);
+		before = drive.step(0.01, 8.0, input);
 	}
-	auto const crank{drive.crank};
-	auto const chest{drive.chest.mass};
-	auto const chamber{drive.chambers[0].energy};
-	auto const wall{drive.wall_temperature[0]};
+	// one like it, which gets none of the steps below
+	engine untouched{drive};
+	auto const as_before{[&before](engine_output const &Output) {
+		CHECK(Output.crank == before.crank);
+		CHECK(Output.chest_pressure == before.chest_pressure);
+		CHECK((Output.chamber_pressures == before.chamber_pressures));
+		CHECK((Output.wall_temperatures == before.wall_temperatures));
+	}};
 	for (auto const bad : {0.0, -0.01, std::numeric_limits<double>::quiet_NaN(), -std::numeric_limits<double>::infinity()})
 	{
 		auto const output{drive.step(bad, 8.0, input)};
@@ -423,19 +482,33 @@ TEST_CASE("engine: a time step that isn't a positive number leaves the engine as
 		CHECK(output.regulator_flow == 0.0);
 		CHECK(std::isfinite(output.chest_pressure));
 		CHECK(output.nozzle_velocity == 0.0);
+		as_before(output);
 	}
 	// the wheels at a velocity that isn't a number: the same
-	CHECK(drive.step(0.01, std::numeric_limits<double>::quiet_NaN(), input).torque == 0.0);
-	CHECK(drive.step(0.01, std::numeric_limits<double>::infinity(), input).torque == 0.0);
-	CHECK(drive.crank == crank);
-	CHECK(drive.chest.mass == chest);
-	CHECK(drive.chambers[0].energy == chamber);
-	CHECK(drive.wall_temperature[0] == wall);
-	// and it goes on from there as if nothing happened
-	auto const after{drive.step(0.01, 8.0, input)};
+	for (auto const bad : {std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()})
+	{
+		auto const output{drive.step(0.01, bad, input)};
+		CHECK(output.torque == 0.0);
+		as_before(output);
+	}
+	// and it goes on from there as if nothing happened: to the bit as the one which got no such step, so nothing in it changed,
+	// what the figures of a step don't show (the masses, the energies, the cylinder castings) among it
+	auto after{drive.step(0.01, 8.0, input)};
 	CHECK(std::isfinite(after.torque));
 	CHECK(after.torque > 0.0);
-	CHECK(drive.crank != crank);
+	CHECK(after.crank != before.crank);
+	auto expected{untouched.step(0.01, 8.0, input)};
+	for (auto step{0}; step < 20; ++step)
+	{
+		CHECK(after.torque == expected.torque);
+		CHECK(after.crank == expected.crank);
+		CHECK(after.chest_pressure == expected.chest_pressure);
+		CHECK(after.exhaust.pressure == expected.exhaust.pressure);
+		CHECK((after.chamber_pressures == expected.chamber_pressures));
+		CHECK((after.wall_temperatures == expected.wall_temperatures));
+		after = drive.step(0.01, 8.0, input);
+		expected = untouched.step(0.01, 8.0, input);
+	}
 }
 
 TEST_CASE("engine: a step far too long, or wheels far too fast, is cut to what a call can work through")
@@ -458,7 +531,7 @@ TEST_CASE("engine: a step far too long, or wheels far too fast, is cut to what a
 	auto const second{other.step(1.0, 5.0, input)};
 	CHECK(std::isfinite(hour.torque));
 	CHECK(hour.torque == second.torque);
-	CHECK(drive.crank == other.crank);
+	CHECK(hour.crank == second.crank);
 	// a billion radians a second would be a billion substeps and an int overflown: the wheels turn at the limit instead
 	auto const fast{drive.step(0.001, 1.0e9, input)};
 	CHECK(std::isfinite(fast.torque));

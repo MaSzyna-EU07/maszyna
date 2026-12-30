@@ -11,7 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/stringhash.h"
 #include "editor/editorIncludeInfo.hpp"
 
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
 #include "utilities/parser.h"
@@ -31,6 +31,7 @@ http://mozilla.org/MPL/2.0/.
 #include <set>
 #include <sstream>
 #include <string_view>
+#include <system_error>
 #include <thread>
 #include <tuple>
 #include <unordered_map>
@@ -635,6 +636,24 @@ bool switch_bed(std::string const &File)
 	return true;
 }
 
+namespace
+{
+
+// the speed of the signal itself of the aspects of Ie-1, as signal_speeds() gives it
+constexpr std::array<std::pair<std::string_view, int>, 17> aspect_speeds{{{"S2", -1}, {"S3", -1}, {"S4", -1}, {"S5", -1}, {"S6", 100}, {"S7", 100}, {"S8", 100}, {"S9", 100}, {"S10", 40}, {"S11", 40}, {"S12", 40}, {"S13", 40},
+                                                                          {"S10a", 60}, {"S11a", 60}, {"S12a", 60}, {"S13a", 60}, {"Sz", 40}}};
+
+void add_aspect_speeds(include_info const &Info, std::vector<int> &Speeds)
+{
+	if (Info.signal_kind != "main" && Info.signal_kind != "block" && Info.signal_kind != "substitute")
+		return;
+	for (auto const &[aspect, speed] : aspect_speeds)
+		if (std::ranges::any_of(Info.signal_aspects, [aspect](auto const &Shown) { return Shown.first == aspect; }) && std::ranges::find(Speeds, speed) == Speeds.end())
+			Speeds.push_back(speed);
+}
+
+} // namespace
+
 bool signal_speeds(std::string const &File, std::vector<int> &Speeds)
 {
 	Speeds.clear();
@@ -665,6 +684,13 @@ bool signal_speeds(std::string const &File, std::vector<int> &Speeds)
 		{
 			Speeds.push_back(own);
 		}
+	}
+	if (std::ranges::find(tokens, "endsignal") != tokens.end())
+	{
+		// the template of a signal by what it means (docs/signalling.md) writes no commands: the speeds are those of its aspects
+		include_info info;
+		if (std::string error; parse(text, info, error))
+			add_aspect_speeds(info, Speeds);
 	}
 	std::ranges::sort(Speeds);
 	return true;
@@ -1028,7 +1054,7 @@ std::vector<found_template> find_templates(std::filesystem::path const &Root, st
 		{
 			name = ToLower(file->path().lexically_relative(Root).generic_string());
 		}
-		catch (std::exception const &)
+		catch (std::system_error const &)
 		{
 			// the name can't be expressed in the encoding the scenery files use, so nothing can include the file anyway
 			continue;

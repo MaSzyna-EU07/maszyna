@@ -195,13 +195,16 @@ renderer.
 
 - Of the `rendering/opengl*` files only `openglcamera.*` and `openglmatrixstack.*` are left beside the new renderers. The shared
   `rendering/renderer.*`, `geometrybank.*`, `particles.*` and the like are used by both.
-- The shaders are in `shaders/ogl46/` and `shaders/vk14/`. `shaders/README.md` says how their SPIR-V is built.
+- The shaders both renderers compile are in `shaders/common/`, those of one of them in `shaders/ogl46/` and `shaders/vk14/`. A file
+  is looked for in `common/` first, so a name is never in `common/` and in the directory of a renderer, and a file never moves back
+  from `common/`. `shaders/README.md` says how a common shader declares its bindings and how the SPIR-V is built.
 - Both renderers offer the same features, as far as their APIs and the hardware allow. A feature the player sees (an effect, a new
-  kind of thing drawn, an `eu07.ini` setting of the picture) goes into both, with its shaders in both trees, in the same PR. What
-  doesn't depend on the API goes into `rendering/common/`, so that both use one copy of it. Where one renderer can't have it (DLSS
-  frame generation, MetalFX, ray queries), or its part is left for a later PR, the comment of the setting in `utilities/Globals.h`
-  and the PR say which renderer has it and why, and the gap goes on the list of #1005. An optimisation of one API that doesn't
-  change the picture (`gfx.vulkan.*`, persistently mapped buffers) needn't be mirrored.
+  kind of thing drawn, an `eu07.ini` setting of the picture) goes into both, with its shaders in `shaders/common/` (the parts
+  which differ in both directories), in the same PR. What doesn't depend on the API goes into `rendering/common/`, so that both
+  use one copy of it. Where one renderer can't have it (DLSS frame generation, MetalFX, ray queries), or its part is left for a
+  later PR, the comment of the setting in `utilities/Globals.h` and the PR say which renderer has it and why, and the gap goes on
+  the list of #1005. An optimisation of one API that doesn't change the picture (`gfx.vulkan.*`, persistently mapped buffers)
+  needn't be mirrored.
 - `master` keeps the old renderers until `staging` goes into it. A renderer change goes to `staging`, like any other change.
 
 ## Building, testing and running
@@ -279,7 +282,9 @@ picker (`launcher_mode`), not StarterNG.
   node (comments, unknown tokens) than it did before.
 - A new feature that changes what the simulator does or shows with existing sceneries and vehicles can be turned off in
   `eu07.ini`, and turned off, the simulator behaves as it did before the feature. Editor tools and new optional entries of a
-  format are covered by the points above. The key is parsed in `utilities/Globals.cpp` (`global_settings::ConfigParse*`) and
+  format are covered by the points above. The settings come in layers (`utilities/globalsession.h` says how): a new one goes to the
+  highest layer it can, and a file includes the lowest one which has what it reads. The key is parsed in `utilities/Globals.cpp` (`global_settings::ConfigParse*`;
+  a key of one value is a row of a table there: `graphicsSettings`, `gfxSettings`, `limitedNumbers`...) and
   written by `global_settings::export_as_text`, which puts the settings in the log at start. `eu07.ini` is read from the user's
   profile (`user_config_path`), and from the game folder only when the profile has none; test the switch in the file that is
   actually read.

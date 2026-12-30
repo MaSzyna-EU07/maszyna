@@ -18,10 +18,11 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14drawhelpers.h"
 #include "rendering/common/walksync.h"
 #include "rendering/common/shadersource.h"
+#include "rendering/common/depthbias.h"
 #include "rendering/common/texturealpha.h"
 #include "model/AnimModel.h"
 #include "model/Model3d.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "utilities/Logs.h"
 
 #include <algorithm>
@@ -189,7 +190,7 @@ template <class Counts, class Callables> void drawPrepassClass(Counts &Total, pr
 template <class Commands, class State> void holdDepthBias(Commands &commands, State &Draw)
 {
 	commands->set_depth_bias_enable(VK_TRUE);
-	commands->set_depth_bias(-1.f, 0.f, -1.f);
+	commands->set_depth_bias(gfx::prepassBias.constant, 0.f, gfx::prepassBias.slope);
 	Draw.biasHeld = true;
 }
 
@@ -239,8 +240,8 @@ void buildOcclusion(Context &ctx, Commands const &commands, Targets const &Views
 {
 	auto &scene{ctx.scene};
 	vk14::barriers(commands, {vk14::use_of(*Views.depth, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, compute_stage, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT)});
-	if (scene.cull.hiz.build(commands, ctx.device.handle(), ctx.memory, ctx.deletions, ctx.uploads.current_value(), Views.depth->view(), ctx.sampling.clamp_nearest, static_cast<int>(Views.extent.width),
-	                         static_cast<int>(Views.extent.height)))
+	if (scene.cull.hiz.build(commands, ctx.device.handle(), ctx.memory, ctx.deletions, ctx.uploads.current_value(),
+	                         {Views.depth->view(), ctx.sampling.clamp_nearest, glm::ivec2{Views.extent.width, Views.extent.height}}))
 	{
 		Occlusion = scene.cull.hiz.occlusion(ctx.sampling.clamp_nearest, Projection);
 		scene.cull.hiz.made_in(Mainview ? ctx.framecount : vk14::hiz_pyramid::no_frame, Projection * glm::mat4{glm::mat3{Modelview}});
@@ -521,7 +522,7 @@ void vulkan14_renderer::resume_rendering()
 		// the bias of the depth pass of the scene (render_scene_depth()) and of the depth drawn inside the colour pass
 		// (draw_indirect_depth())
 		commands->set_depth_bias_enable(VK_TRUE);
-		commands->set_depth_bias(-1.f, 0.f, -1.f);
+		commands->set_depth_bias(gfx::prepassBias.constant, 0.f, gfx::prepassBias.slope);
 	}
 }
 
@@ -1085,14 +1086,14 @@ bool vulkan14_renderer::shadow_fit(viewport_config const &Viewport, std::array<f
 		if (cull.shadowfit)
 		{
 			// takes in what came back
-			cull.shadowfit.latest(ctx.completed());
+			cull.shadowfit.take_newest(ctx.completed());
 		}
 		else
 		{
 			unavailable = "no compute passes";
 		}
 	}
-	return cull.shadowfit.fit(m_framestamp, m_colorpass.pass_camera, unavailable, Splits, Areas, m_shadowfitstate);
+	return cull.shadowfit.fit(m_framestamp, m_colorpass.pass_camera, unavailable, Splits, Areas, sunCascades.State());
 }
 
 void vulkan14_renderer::measure_shadow_fit(std::size_t const Viewport)
@@ -1123,6 +1124,6 @@ void vulkan14_renderer::measure_shadow_fit(std::size_t const Viewport)
 	gfx::shadow_fit::view const view{m_colorpass.pass_camera.position(), m_colorpass.pass_camera.projection(), glm::mat3{m_colorpass.pass_camera.modelview()},
 	                                 gfx::shadow_fit::light_rotation(m_sunlight.direction), gfx::shadow_fit::fixed_splits().back()};
 	ctx.passes.begin_pass("sun shadows fitted to the depth");
-	cull.shadowfit.measure(commands, targets.depth->view(), ctx.sampling.clamp_nearest, static_cast<int>(targets.extent.width), static_cast<int>(targets.extent.height), view, m_framestamp, ctx.slot, ctx.timelinevalue + 1);
+	cull.shadowfit.measure(commands, {targets.depth->view(), ctx.sampling.clamp_nearest, glm::ivec2{targets.extent.width, targets.extent.height}}, view, m_framestamp, ctx.slot, ctx.timelinevalue + 1);
 	ctx.passes.end_pass();
 }

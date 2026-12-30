@@ -13,9 +13,9 @@
 #include <format>
 #include <utility>
 
-std::atomic<global_settings *> global_settings_detail::instance{nullptr}; // NOSONAR(cpp:S5421): set once, when the settings are made, so it can't be const
+std::atomic<GlobalSession *> global_settings_detail::instance{nullptr}; // NOSONAR(cpp:S5421): set once, when the settings are made, so it can't be const
 
-global_settings &global_settings_detail::make()
+GlobalSession &global_settings_detail::make()
 {
 	static global_settings settings;
 	instance.store(&settings, std::memory_order_release); // NOSONAR(cpp:S8417): release publishes the made settings to the acquire load of GetGlobalSettings()

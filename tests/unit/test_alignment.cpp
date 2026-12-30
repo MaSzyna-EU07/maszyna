@@ -2,6 +2,7 @@
 #include "doctest.h"
 #include "editor/editorAlignment.hpp"
 
+#include <optional>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -793,6 +794,28 @@ TEST_CASE("alignment: a curve laid into a curved free end ends at it with its cu
 	CHECK(std::none_of(line.warnings.begin(), line.warnings.end(), [](std::string_view const Warning) { return Warning.find("adjoining track at the end") != std::string::npos; }));
 }
 
+namespace {
+double path_length(segment_data const &Path) { return glm::distance(Path.points[segment_data::point::start], Path.points[segment_data::point::end]); }
+
+// the first of the paths the simulation would take for one of no length: under 5 cm, or with points which aren't numbers
+std::optional<std::size_t> piece_of_no_length(std::vector<segment_data> const &Paths) {
+	for (std::size_t i = 0; i < Paths.size(); ++i) {
+		auto const &points{Paths[i].points};
+		auto const length{path_length(Paths[i])};
+		if (auto const finite{std::isfinite(length) && std::isfinite(points[segment_data::point::control1].x) && std::isfinite(points[segment_data::point::control2].x)}; false == finite || length < 0.05)
+			return i;
+	}
+	return std::nullopt;
+}
+
+std::string arcs_text(alignment::vertex const &Vertex) {
+	std::string text;
+	for (auto const &arc : Vertex.arcs)
+		text += std::format(" [R {:f} L {:f} share {:f}]", arc.radius, arc.transition, arc.share);
+	return text;
+}
+} // namespace
+
 TEST_CASE("alignment: the pieces of a compound curve are never of no length, whatever its arcs and transitions") {
 	std::mt19937 random{20261025}; // NOSONAR: seeded on purpose, so that the test draws the same curves each run; nothing secret is drawn
 	auto const uniform = [&](double const Low, double const High) { return std::uniform_real_distribution<double>(Low, High)(random); };
@@ -826,20 +849,13 @@ TEST_CASE("alignment: the pieces of a compound curve are never of no length, wha
 			joints.emplace_back(at.position.x, at.position.z);
 		}
 		std::vector<std::size_t> intervals;
-		for (auto const &paths : {alignment::pieces_at(line, design, count, joints, intervals), alignment::pieces(line, design, count)})
-			for (std::size_t i = 0; i < paths.size(); ++i) {
-				auto const &path{paths[i]};
-				auto const length{glm::distance(path.points[segment_data::point::start], path.points[segment_data::point::end])};
-				// the simulation takes a path under 5 cm for one of no length
-				if (auto const finite{std::isfinite(length) && std::isfinite(path.points[segment_data::point::control1].x) && std::isfinite(path.points[segment_data::point::control2].x)}; finite && length >= 0.05)
-					continue;
-				++bad;
-				std::string arcs;
-				for (auto const &arc : vertex.arcs)
-					arcs += std::format(" [R {:f} L {:f} share {:f}]", arc.radius, arc.transition, arc.share);
-				MESSAGE("piece " << i << " of " << paths.size() << ": " << length << " m; R " << vertex.radius << " L " << vertex.transition_in << " / " << vertex.transition_out << " cant " << vertex.cant << " share " << vertex.share << arcs << ", count " << count << ", pieces " << design.transition_pieces << " angle " << design.arc_piece_angle);
-				break;
-			}
+		for (auto const &paths : {alignment::pieces_at(line, design, count, joints, intervals), alignment::pieces(line, design, count)}) {
+			auto const wrong{piece_of_no_length(paths)};
+			if (false == wrong.has_value())
+				continue;
+			++bad;
+			MESSAGE("piece " << *wrong << " of " << paths.size() << ": " << path_length(paths[*wrong]) << " m; R " << vertex.radius << " L " << vertex.transition_in << " / " << vertex.transition_out << " cant " << vertex.cant << " share " << vertex.share << arcs_text(vertex) << ", count " << count << ", pieces " << design.transition_pieces << " angle " << design.arc_piece_angle);
+		}
 	}
 	MESSAGE(valid << " valid designs");
 	CHECK(bad == 0);
@@ -1302,4 +1318,57 @@ TEST_CASE("alignment: a track laid on to a point thousands of kilometres away is
 	auto const closer{alignment::lay_on(request)};
 	REQUIRE(closer.has_value());
 	CHECK(closer->pieces.size() >= 29);
+}
+
+TEST_CASE("alignment: the cant ramp the norms ask for, which a track laid on from a canted joint takes its cant off along") {
+	alignment::limits const norms;
+	// no change, no ramp
+	CHECK(alignment::cant_ramp_length(100.0, 0.0, norms) == doctest::Approx(0.0));
+	// 120 mm at 100 km/h: along the track 0.12 * 10 * 100 = 120 m, longer than in time (100 * 120 / (3.6 * 35) = 95.2 m). The lay tool
+	// used to take any cant off at a fixed 1.5 mm a metre, over 80 m here, whatever the speed and the norms
+	CHECK(alignment::cant_ramp_length(100.0, 120.0, norms) == doctest::Approx(120.0));
+	// the cant taken off or put on alike
+	CHECK(alignment::cant_ramp_length(100.0, -120.0, norms) == doctest::Approx(120.0));
+	// slower, shorter: 0.12 * 10 * 40 = 48 m, to whole 5 m
+	CHECK(alignment::cant_ramp_length(40.0, 120.0, norms) == doctest::Approx(50.0));
+	// the norms of the route tool count: a gentler factor leaves the time the longer, 95.2 m to 100 m
+	auto gentle{norms};
+	gentle.ramp_factor = 5.0;
+	CHECK(alignment::cant_ramp_length(100.0, 120.0, gentle) == doctest::Approx(100.0));
+	// the ramp is never shorter at a higher speed
+	double previous{0.0};
+	for (int step{0}; step <= 18; ++step) {
+		auto const speed{20.0 + 10.0 * step};
+		auto const length{alignment::cant_ramp_length(speed, 80.0, norms)};
+		CHECK(length >= previous);
+		previous = length;
+	}
+}
+
+TEST_CASE("alignment: a curve laid slower than the design is checked at its own speed, its cant and transitions asked at it") {
+	// R 300 m on a line of 120 km/h: the norms ask for more than it has; at 70 km/h, as it's laid, they're met
+	auto design{straights({600.0, 600.0}, {50.0 * pi / 180.0}, 120.0)};
+	auto &vertex{design.vertices.front()};
+	vertex.radius = 300.0;
+	auto const slower{alignment::recommend(70.0, 300.0, design.norms)};
+	vertex.cant = slower.cant;
+	vertex.transition_in = slower.transition;
+	vertex.transition_out = slower.transition;
+	auto const fast{alignment::compute(design)};
+	REQUIRE(fast.valid);
+	REQUIRE(fast.curves.size() == 1);
+	CHECK_FALSE(alignment::meets_norms(fast.curves.front(), design));
+	CHECK_FALSE(fast.warnings.empty());
+	vertex.speed = 70.0;
+	CHECK(alignment::curve_speed(design, vertex) == 70.0);
+	auto const slow{alignment::compute(design)};
+	REQUIRE(slow.valid);
+	CHECK(slow.curves.front().speed == 70.0);
+	CHECK(alignment::meets_norms(slow.curves.front(), design));
+	CHECK(slow.warnings.empty());
+	// the geometry is the same, only the speed it's checked at differs
+	CHECK(slow.length == doctest::Approx(fast.length));
+	// a speed above the design's is the design's
+	vertex.speed = 160.0;
+	CHECK(alignment::curve_speed(design, vertex) == 120.0);
 }

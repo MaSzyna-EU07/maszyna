@@ -18,7 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14compute.h"
 #include "rendering/vulkan14/vulkan14geometry.h"
 #include "model/skinning.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "utilities/Logs.h"
 
 #include <cstring>
@@ -151,8 +151,12 @@ bool vulkan14_renderer::Skin_Geometry(gfx::geometry_handle const &Geometry, std:
 	}
 	std::memcpy(slice.data, Palette.data(), static_cast<std::size_t>(palettesize));
 	auto const count{static_cast<std::uint32_t>(Source->rest.size())};
+	// with the ray tracing the builds of its structures and the shading of what the rays hit read the vertices too
+	auto *const raytracing{ctx.scene.raytracing.get()};
+	VkPipelineStageFlags2 const raystages{raytracing != nullptr ? VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT : VK_PIPELINE_STAGE_2_NONE};
+	VkAccessFlags2 const rayaccess{raytracing != nullptr ? VK_ACCESS_2_SHADER_READ_BIT : VK_ACCESS_2_NONE};
 	// the vertices are written over what the uploads copied there and what the draws of the frames sent before read
-	vk14::memory_barrier(m_commands, VK_PIPELINE_STAGE_2_TRANSFER_BIT | VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT | VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT,
+	vk14::memory_barrier(m_commands, VK_PIPELINE_STAGE_2_TRANSFER_BIT | VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT | raystages, VK_ACCESS_2_TRANSFER_WRITE_BIT | VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT | rayaccess,
 	                     VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
 	skin_constants const constants{glm::uvec4{count, chunk.vertexfirst, static_cast<std::uint32_t>(Palette.size()), 0u}};
 	state.kernel.dispatch(m_commands,
@@ -160,8 +164,12 @@ bool vulkan14_renderer::Skin_Geometry(gfx::geometry_handle const &Geometry, std:
 	                       vk14::buffer_descriptor(chunk.vertices, 0, VK_WHOLE_SIZE)},
 	                      constants, (count + skin_group_size - 1) / skin_group_size);
 	// read by the draws of the frame
-	vk14::memory_barrier(m_commands, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT,
-	                     VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT);
+	vk14::memory_barrier(m_commands, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT | raystages,
+	                     VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT | rayaccess);
+	if (raytracing != nullptr)
+	{
+		raytracing->NoteMoved(static_cast<std::uint64_t>(Geometry));
+	}
 	if (false == state.reported)
 	{
 		state.reported = true;

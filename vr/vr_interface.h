@@ -5,6 +5,8 @@
 #include "model/Texture.h"
 
 #include <cstdint>
+#include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -25,10 +27,11 @@ struct vr_vulkan_device
 class vr_interface
 {
 public:
-    enum eye_e {
+    enum class eye_e : std::size_t {
         eye_left,
         eye_right
     };
+    using enum eye_e;
 
     virtual viewport_proj_config get_proj_config(eye_e) = 0;
     virtual TModel3d* get_hiddenarea_mesh(eye_e) = 0;
@@ -62,7 +65,7 @@ public:
 class vr_interface_factory
 {
 public:
-    using create_method = std::unique_ptr<vr_interface>(*)();
+    using create_method = std::function<std::unique_ptr<vr_interface>()>;
 
     bool register_backend(const std::string &backend, create_method func);
     std::unique_ptr<vr_interface> create(const std::string &name);
@@ -71,5 +74,4 @@ public:
 
 private:
     std::unordered_map<std::string, create_method, string_hash, std::equal_to<>> backends;
-    static vr_interface_factory *instance;
 };

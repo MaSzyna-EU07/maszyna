@@ -1,0 +1,74 @@
+#version 460 core
+#define STAGE_COMPUTE 1
+#define LAYOUT_COMPUTE 1
+#include "bindings.glsl"
+// smooths the ambient occlusion of gtao_main.comp: the average of the 4x4 pixels around each one, which takes out the
+// repeating 4x4 pattern of the slices, with the pixels at a clearly different distance left out so the occlusion does
+// not leak across the edges of objects. one invocation per pixel of the half size target; the distances and the occlusion
+// around the pixels of a group are read once for all of them
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+// the depth at full resolution, for its size alone
+layout(KERNEL_BINDING(0, 0)) uniform sampler2D depth_tex;
+layout(KERNEL_BINDING(1, 1)) uniform sampler2D ao_tex;
+layout(KERNEL_BINDING(2, 0), r8) writeonly uniform image2D ao_target;
+// the depth of the pixels of the half size target (gtao_depth.comp)
+layout(KERNEL_BINDING(3, 2)) uniform sampler2D half_depth_tex;
+
+KERNEL_CONSTANTS_BEGIN
+KERNEL_CONSTANT(0, mat4, inv_projection)
+KERNEL_CONSTANTS_END
+
+// relative difference of the distance at which a neighbour stops counting
+const float DEPTH_TOLERANCE = 0.05;
+
+// the pixels of the group and those around them: two before, one after
+const int WINDOW = 8 + 3;
+shared float distances[WINDOW * WINDOW];
+shared float occlusions[WINDOW * WINDOW];
+
+float view_distance(ivec2 texel)
+{
+	ivec2 full_size = textureSize(depth_tex, 0);
+	float depth = texelFetch(half_depth_tex, texel, 0).r;
+	if (depth <= 0.0)
+		return 1e30;
+	vec2 uv = (vec2(texel * 2) + 0.5) / vec2(full_size);
+	vec4 position = inv_projection * vec4(uv * 2.0 - 1.0, depth, 1.0);
+	return length(position.xyz / position.w);
+}
+
+void main()
+{
+	ivec2 size = imageSize(ao_target);
+	ivec2 first = ivec2(gl_WorkGroupID.xy) * 8 - 2;
+	for (int i = int(gl_LocalInvocationIndex); i < WINDOW * WINDOW; i += 64)
+	{
+		ivec2 windowtexel = clamp(first + ivec2(i % WINDOW, i / WINDOW), ivec2(0), size - 1);
+		distances[i] = view_distance(windowtexel);
+		occlusions[i] = texelFetch(ao_tex, windowtexel, 0).r;
+	}
+	barrier();
+
+	ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
+	if (texel.x >= size.x || texel.y >= size.y)
+		return;
+
+	ivec2 corner = ivec2(gl_LocalInvocationID.xy);
+	float distance = distances[(corner.y + 2) * WINDOW + corner.x + 2];
+	float sum = 0.0;
+	float weights = 0.0;
+	for (int y = 0; y < 4; ++y)
+	{
+		for (int x = 0; x < 4; ++x)
+		{
+			int neighbour = (corner.y + y) * WINDOW + corner.x + x;
+			float weight = clamp(1.0 - abs(distances[neighbour] - distance) / (DEPTH_TOLERANCE * distance), 0.0, 1.0);
+			sum += occlusions[neighbour] * weight;
+			weights += weight;
+		}
+	}
+	// the pixel itself is in the window with the full weight, so weights >= 1
+	imageStore(ao_target, texel, vec4(sum / weights));
+}

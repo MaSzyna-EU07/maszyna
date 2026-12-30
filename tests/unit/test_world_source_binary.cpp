@@ -100,6 +100,35 @@ TEST_CASE("the same fields pack to the same bytes, however they are split and ho
 	CHECK(fields == text);
 }
 
+TEST_CASE("the model of the tracks goes after the fields of a package file or a stored scenario, which read as without it") {
+	using namespace world_source_binary;
+	std::string const text{sceneryText(5000)};
+	std::string const model{"the \0 model", 11};
+	std::string fields;
+	std::string found{"left from before"};
+	std::uint32_t inner{0};
+	for (auto const type : {package_type, scenario_type}) {
+		auto const bytes{PackWithModel(type, {text}, record_version, model)};
+		CHECK(HeaderVersion(bytes, type) == model_version);
+		REQUIRE(Unpack(bytes, type, fields, &inner, &found).empty());
+		CHECK(fields == text);
+		CHECK(inner == record_version);
+		CHECK(found == model);
+		REQUIRE(Unpack(bytes, type, fields).empty());
+		CHECK(fields == text);
+		// none: the bytes as they were before there was a model
+		auto const plain{PackWithModel(type, {text}, record_version, {})};
+		CHECK(plain == Pack(type, {text}, record_version));
+		REQUIRE(Unpack(plain, type, fields, &inner, &found).empty());
+		CHECK(found.empty());
+	}
+	// in no other kind of a file, with no newer fields inside, and none longer than the file
+	CHECK_FALSE(Unpack(PackWithModel(region_type, {text}, record_version, model), region_type, fields).empty());
+	CHECK_FALSE(Unpack(PackWithModel(package_type, {text}, version + 1, model), package_type, fields).empty());
+	CHECK_FALSE(Unpack(Pack(package_type, {"short"}, model_version), package_type, fields).empty());
+	CHECK_FALSE(Unpack(Pack(package_type, {std::string(12, '\xff')}, model_version), package_type, fields).empty());
+}
+
 TEST_CASE("a file of the binary form of another kind, of a newer version or broken isn't read") {
 	auto const bytes{world_source_binary::Pack(world_source_binary::region_type, {sceneryText(5000)})};
 	std::string fields;

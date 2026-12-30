@@ -35,5 +35,8 @@ std::shared_ptr<cluster_beams> lay_out( std::span<TTrack const * const> const Tr
 // how far the paths of the switch stand off one plane where they share the timbers of its panel, and where along the diverging
 // path; the switch itself is out of shape for its timbers where it's more than the tolerance
 std::pair<double, double> panel_off_plane( TTrack const &Track );
+// the track with a model of timbers of its own nearest to where the sleepers of the plain track meet those of another track, as the switch
+// the two go apart behind; null where they meet none, or that track is further than panel_run
+TTrack const *panel_by( TTrack const &Track );
 
 } // namespace track_sleepers

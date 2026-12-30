@@ -1,0 +1,42 @@
+{
+  "description": "An EU07 at each end of six coaches, the rear one driven from the front one (flag 7), and one track with `overhead 0`, 94 m, shorter than the way between their pantographs, on the way out of Stacja1 (docs/signalling.md): the section holds until the rear pantographs are past it. With only the track under the head and the ones ahead looked at, the AI took power again as the head left the section, and the rear EU07 came to it under current.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_timetable.scn",
+  "vars": {
+    "consist": [
+      "node -1 0 {{vehicle}} dynamic pkp\\4e_v1 4e-004 4e 0 headdriver 7 0 enddynamic",
+      "node -1 0 {{vehicle}}_c1 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 7 0 enddynamic",
+      "node -1 0 {{vehicle}}_c2 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 7 0 enddynamic",
+      "node -1 0 {{vehicle}}_c3 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 7 0 enddynamic",
+      "node -1 0 {{vehicle}}_c4 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 7 0 enddynamic",
+      "node -1 0 {{vehicle}}_c5 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 7 0 enddynamic",
+      "node -1 0 {{vehicle}}_c6 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 7 0 enddynamic",
+      "node -1 0 {{vehicle}}_r dynamic pkp\\4e_v1 4e-004 4e 0 nobody 0 0 enddynamic"
+    ]
+  },
+  "track_events": {
+    "tdo_n157": "overhead 0"
+  },
+  "duration": 240,
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "starts",
+      "min_speed": 20,
+      "within": 150
+    },
+    {
+      "type": "traction",
+      "from_distance": 560,
+      "to_distance": 580,
+      "reaches": 20
+    },
+    {
+      "type": "traction",
+      "from_distance": 765,
+      "to_distance": 1000,
+      "at_most": 1
+    }
+  ]
+}

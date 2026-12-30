@@ -72,24 +72,23 @@ void motiontelemetry::update()
 	if (!t)
 		return;
 
-	double dt = Timer::GetDeltaTime();
-
 	glm::dvec3 frontvector = t->Dynamic()->VectorFront();
 	glm::dvec3 up = t->Dynamic()->VectorUp();
 	glm::dvec3 leftvector = t->Dynamic()->VectorLeft();
 
 	glm::dvec3 pos = t->Dynamic()->GetPosition();
-	glm::dvec3 vel = (pos - last_pos) / dt;
-	glm::dvec3 acc = (vel - last_vel) / dt;
+	glm::dmat3 frame{1.0};
 	if (auto const &body{world_geometry::current_body()}; body.curved())
 	{
 		// on a curved body (world.planet) the motion is told in the local axes at the vehicle, y up there, as the world has it on the plane
-		auto const frame{world_geometry::local_frame(body, pos)};
+		frame = world_geometry::local_frame(body, pos);
 		frontvector = frame * frontvector;
 		up = frame * up;
 		leftvector = frame * leftvector;
-		acc = frame * acc;
 	}
+	// sent every updatetime, so over the time since the last sample rather than over the last frame alone
+	auto const motion{samples.add(Timer::GetTime(), t->Dynamic(), pos, atan2(frontvector.x, -frontvector.z))};
+	glm::dvec3 const acc{frame * motion.acceleration};
 
 	glm::dvec3 local_acc;
 
@@ -140,19 +139,14 @@ void motiontelemetry::update()
 	glm::dvec3 rot(asin(-frontvector.y), atan2(frontvector.x, frontvector.z), asin(sinroll));
 
 	double velocity = t->Occupied()->V();
-	double yaw_vel = (rot.y - last_yaw) / dt;
-
-	last_yaw = rot.y;
-	last_pos = pos;
-	last_vel = vel;
 
     if (t->Occupied()->CabActive < 0)
 	{
 		velocity *= -1;
 		local_acc.x *= -1;
 		local_acc.z *= -1;
-		yaw_vel *= -1;
-		rot *= -1;
+		// pitch and roll change their side, the heading is the opposite one, and a turn to the left is one from either end
+		rot = glm::dvec3(-rot.x, std::remainder(rot.y + glm::pi<double>(), glm::two_pi<double>()), -rot.z);
 	}
 
 	std::array<float, 12> buffer{};
@@ -164,7 +158,7 @@ void motiontelemetry::update()
 	buffer[5] = static_cast<float>(glm::degrees(rot.x));
 	buffer[6] = static_cast<float>(glm::degrees(rot.z));
 	buffer[7] = static_cast<float>(glm::degrees(rot.y));
-	buffer[8] = static_cast<float>(yaw_vel);
+	buffer[8] = static_cast<float>(motion.yawSpeed);
 	buffer[9] = 1.0f;
 
 	if (send(sock, reinterpret_cast<char const *>(buffer.data()), sizeof(buffer), 0) == -1)

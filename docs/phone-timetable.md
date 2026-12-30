@@ -9,7 +9,7 @@ internet. The one thing a phone sends to the game is a touch of a screen of the 
 - The server goes on until the simulator closes, the window closed or not. In the editor it still answers, with the last data,
   and takes no touches.
 - Only peers with private, link-local or loopback IPv4 addresses are answered. Plain http: for a home network.
-- Addresses answered: `/`, `/rozklad` and `/ekran` (the page), `/events` (the stream of changes), `/screen/<number>.jpg`,
+- Addresses answered: `/`, `/rozklad` and `/ekran` (the page), `/events` (the stream of changes), `/screen/<number>.jpg`, `/sound/<number>.wav`,
   `/api/timetable.json` (for other programs, encrypted as the rest) and `POST /touch`. Everything else is 404, without the
   token 403, with another method 405.
 - "Keep screen on" (on by default, from the first touch) plays a second of silent black video in a loop: an http page has
@@ -38,12 +38,31 @@ as JPEG. A script may draw several monitors on one texture: the meshes of the ca
 phone gets each monitor as a choice of its own. A swipe goes to the next one; a tap beside the picture, or "Full screen", shows
 it alone.
 
-A tap on the picture is a click on that place of the screen in the cab: the script gets it in `touches`, as from the mouse. It
-does something only where the script of the screen reads them. Controls of the cab next to a screen, or behind it, aren't
-pressed. In the player of an iPhone ("Full screen" there) the picture is for viewing only.
+A tap on the picture is a click on that place of the screen in the cab: the script gets it in `touches`, as from the mouse. The
+control of the cab which lies over the image there (up to 2 cm in front of it), as the buttons of the screens of the Impuls do, is
+clicked instead: pressed and let go at once, so one to be held does only what a short press does. A screen which is a control itself,
+as the cover of a book, is worked the same way. Controls next to the image aren't on the phone and can't be pressed. In the
+player of an iPhone ("Full screen" there) the picture is for viewing only.
 
 The screens of a cab are drawn only while the camera is in it. With the camera outside, the page says so and takes no touches.
 In a pause a touch is let go too, and its mark is red.
+
+## The radio of the cab
+
+At the display of a radiotelephone the page has a button "Radio sound". From its touch on, the messages of the radio and the signal
+of the radio-stop play on the phone, and are silent on the computer; everything else stays there. What is heard is what the cab
+would have: the radio on, its channel, its volume. The lamp of the radio and the texts of the messages stay as they were.
+
+- The computer plays the radio again when the button is switched off, the phone shows something else, its connection is closed
+  (one which went out of the network without a word: after about 20 seconds), or the phone can't play a sound.
+- Every device with the button on plays, so two of them in a room are heard twice.
+- A browser lets a page sound only after a touch, so the button has to be touched after every opening of the page.
+- A display is known as one of a radiotelephone by the name of its script: with `koliber`, `pyrylandia` or `radiotelefon` in it.
+  A display which shows the radio among other things doesn't have the button.
+- A message which is a set of chunks plays on the computer only, as does the
+  broadcast receiver (`fmradio`).
+- The sounds are sent as wav files (`/sound/<number>.wav`), encrypted as the rest. `&radio=1` in the address of the stream
+  is what makes the computer silent: who has the token can do it too.
 
 ## Who gets in
 

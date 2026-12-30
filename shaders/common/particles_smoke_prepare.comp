@@ -1,0 +1,68 @@
+#version 460 core
+#define STAGE_COMPUTE 1
+#define LAYOUT_COMPUTE 1
+#define PARTICLE_COMMAND_BINDING 3
+#define PARTICLE_OUTPUT_BINDING 4
+#include "bindings.glsl"
+// the smoke of the gpu (gfx::gpu_particles), in every colour pass which draws it: a thread per place of the storage. the
+// living particles the view sees are lit (particle_light.glsl) and added to the draw (particles_smoke.vert)
+
+#include "common.glsl"
+#include "weather_common.glsl"
+#include "particle_light.glsl"
+#include "particle_common.glsl"
+
+layout(local_size_x = PARTICLE_GROUP_SIZE) in;
+
+layout(std430, KERNEL_BINDING(0, PARTICLE_SSBO_BINDING)) readonly buffer particle_ssbo
+{
+	smoke_particle_s particles[];
+};
+layout(std430, KERNEL_BINDING(1, PARTICLE_SOURCE_SSBO_BINDING)) readonly buffer particle_source_ssbo
+{
+	smoke_source_s sources[];
+};
+layout(std430, KERNEL_BINDING(2, PARTICLE_OWNER_SSBO_BINDING)) readonly buffer particle_owner_ssbo
+{
+	uint owners[];
+};
+
+KERNEL_CONSTANTS_BEGIN
+KERNEL_CONSTANT(0, uint, places)
+// xyz: the origin of the particles less the camera, metres along the world axes
+KERNEL_CONSTANT(1, vec3, origin)
+// the world axes around the camera to the view space of the pass
+KERNEL_CONSTANT(2, mat4, view)
+// x: 1 when the smoke is lit by the lights of the pass, y: how much it scatters the light onwards, z: places for the draws
+KERNEL_CONSTANT(3, vec4, options)
+// planes of the view (world axes around the camera): a point is inside when dot(xyz, point) + w >= 0
+KERNEL_CONSTANT(4, vec4, planes[5])
+// xyz: the wind the last update moved the particles with, m/s; w unused
+KERNEL_CONSTANT(9, vec4, wind)
+KERNEL_CONSTANTS_END
+
+void main()
+{
+	uint place = gl_GlobalInvocationID.x;
+	if (place >= places)
+		return;
+	smoke_particle_s particle = particles[place];
+	if (particle.state.x <= 0.0)
+		return;
+	vec3 world = particle.position.xyz + origin;
+	float size = particle.velocity.w;
+	// the corners of the billboard turned anyhow
+	if (false == particle_visible(planes, world, size * 0.7072))
+		return;
+	smoke_source_s source = sources[owners[place]];
+	vec3 color = source.oldcolor.rgb;
+	if (options.x > 0.5)
+		color = source.color.rgb * particle_light((view * vec4(world, 1.0)).xyz, world, options.y) * max(source.color.w, 0.0);
+	float opacity = clamp(particle.state.x, 0.0, 1.0);
+	// showing up after the birth (smoke_source::fade_in())
+	if (source.settling.w > 0.0)
+		opacity *= smoothstep(0.0, source.settling.w, particle.state.y);
+	// how fast it goes, for the velocities of the pixels: as particles_smoke_simulate.comp moves it
+	vec3 velocity = to_world(source, particle.velocity.xyz + 0.1 * particle.state.y * wind.xyz);
+	particle_emit(world, size, vec4(particle.position.w, velocity), color, opacity, uint(options.z));
+}

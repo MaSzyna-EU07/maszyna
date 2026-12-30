@@ -1,0 +1,3 @@
+// added by tests/scenarios/run.py to td.scn, whose own trainsets were removed: a camera whose definition isn't closed with
+// "endcamera". it takes the rest of the scenery, FirstInit too, so the case has no trainset
+camera 0.0 60.0 0.0 0.0 0.0 0.0

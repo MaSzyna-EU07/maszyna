@@ -14,7 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorGeometry.hpp"
 #include "editor/editorSettings.hpp"
 
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "rendering/renderer.h"
 #include "world/Track.h"
 
@@ -196,9 +196,9 @@ void editor_mode::track_gizmo_spill(TTrack &Track, std::size_t const Pieces)
 		for (auto piece = first; piece != first + Pieces; ++piece)
 			if (piece != keep)
 				rest.push_back(*piece);
-		auto const kept{*keep};
-		Track.m_paths.erase(first, first + Pieces);
-		Track.m_paths.insert(Track.m_paths.begin() + drag.path, kept);
+		if (keep != first)
+			*first = *keep;
+		Track.m_paths.erase(first + 1, first + Pieces);
 		if (drag.point.valid())
 			m_track_point = drag.point;
 	}
@@ -380,7 +380,7 @@ void editor_mode::track_gizmo_take_switch_joints(TTrack const &Track, bool const
 	}
 }
 
-editor_mode::track_gizmo_drag::switch_joint editor_mode::track_gizmo_link(TTrack const &Track, editor_track::point_ref const &Own, std::pair<TTrack *, editor_track::point_ref> const &Connection, std::function<bool(TTrack const *)> const &Movable)
+editor_mode::track_gizmo_drag::switch_joint editor_mode::track_gizmo_link(TTrack const &Track, editor_track::point_ref const &Own, std::pair<TTrack *, editor_track::point_ref> const &Connection, function_ref<bool(TTrack const *)> const Movable)
 {
 	track_gizmo_drag::switch_joint link{Connection.first, Own, Connection.second, editor_track::point_position(Track, Own), editor_track::outward(Track, Own), editor_track::joint_roll(Track, Own)};
 	std::vector members{Connection.first};
@@ -405,7 +405,7 @@ editor_mode::track_gizmo_drag::switch_joint editor_mode::track_gizmo_link(TTrack
 	return link;
 }
 
-void editor_mode::track_gizmo_take_switches(TTrack &Track)
+void editor_mode::track_gizmo_take_switches(TTrack const &Track)
 {
 	auto &drag{m_track_gizmo_drag};
 	auto const movable = [this, &Track](TTrack const *Other) { return Other != &Track && Other->eType == tt_Switch && Other->m_paths.size() == 2 && editable(*Other) && false == track_gizmo_clustered(Other); };
@@ -421,7 +421,7 @@ void editor_mode::track_gizmo_take_switches(TTrack &Track)
 				drag.switches.push_back(track_gizmo_link(Track, own, connection, movable));
 }
 
-void editor_mode::track_gizmo_take_double(TTrack &Track)
+void editor_mode::track_gizmo_take_double(TTrack const &Track)
 {
 	auto const set{double_of(Track)};
 	if (false == set.has_value() || Track.eType != tt_Switch)
@@ -713,7 +713,8 @@ void editor_mode::track_gizmo_moved_point(TTrack &Track, glm::dvec3 const &Posit
 void editor_mode::render_track_gizmo()
 {
 	auto *track = selected_track();
-	if (track == nullptr || false == editable(*track))
+	// a track of a line of the model is edited through the line, not moved by hand
+	if (track == nullptr || false == editable(*track) || model_track(track) != nullptr)
 	{
 		m_track_gizmo_using = false;
 		return;

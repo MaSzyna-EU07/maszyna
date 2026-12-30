@@ -1,7 +1,7 @@
 #include "stdafx.h"
 #include "openxr_imp.h"
 #include "utilities/Logs.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "rendering/renderer.h"
 #include "simulation/simulation.h"
 #include "vehicle/Train.h"
@@ -10,7 +10,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstring>
 #include <format>
 #include <ranges>
 #include <string_view>
@@ -28,6 +27,12 @@ glm::mat4 matrixOf(XrPosef const &Pose)
 {
     auto const rotation{glm::mat4_cast(glm::quat{Pose.orientation.w, Pose.orientation.x, Pose.orientation.y, Pose.orientation.z})};
     return glm::translate(glm::mat4{1.f}, glm::vec3{Pose.position.x, Pose.position.y, Pose.position.z}) * rotation;
+}
+
+// Text into a field of a structure of OpenXR, cut to what it takes
+template <std::size_t Size_> void putText(char (&Field)[Size_], std::string_view const Text)
+{
+    Field[Text.copy(Field, Size_ - 1)] = '\0';
 }
 
 bool finite(XrPosef const &Pose)
@@ -136,7 +141,7 @@ bool vr_openxr::createInstance()
         ErrorLog("openxr: no runtime is set as the active one on this computer");
         return false;
     }
-    std::vector<XrExtensionProperties> available(count, XrExtensionProperties{XR_TYPE_EXTENSION_PROPERTIES});
+    std::vector available(count, XrExtensionProperties{XR_TYPE_EXTENSION_PROPERTIES});
     if (false == check(xrEnumerateInstanceExtensionProperties(nullptr, count, &count, available.data()), "the list of extensions"))
         return false;
 
@@ -148,18 +153,18 @@ bool vr_openxr::createInstance()
         return found;
     };
 #ifdef XR_USE_GRAPHICS_API_OPENGL
-    openglEnabled = enable(XR_KHR_OPENGL_ENABLE_EXTENSION_NAME);
+    offered.opengl = enable(XR_KHR_OPENGL_ENABLE_EXTENSION_NAME);
 #endif
 #ifdef XR_USE_GRAPHICS_API_VULKAN
-    vulkanEnabled = enable(XR_KHR_VULKAN_ENABLE_EXTENSION_NAME);
+    offered.vulkan = enable(XR_KHR_VULKAN_ENABLE_EXTENSION_NAME);
 #endif
-    visibilityMask = enable(XR_KHR_VISIBILITY_MASK_EXTENSION_NAME);
-    handTracking = enable(XR_EXT_HAND_TRACKING_EXTENSION_NAME);
-    handSource = handTracking && enable(XR_EXT_HAND_TRACKING_DATA_SOURCE_EXTENSION_NAME);
+    offered.visibilityMask = enable(XR_KHR_VISIBILITY_MASK_EXTENSION_NAME);
+    offered.handTracking = enable(XR_EXT_HAND_TRACKING_EXTENSION_NAME);
+    offered.handSource = offered.handTracking && enable(XR_EXT_HAND_TRACKING_DATA_SOURCE_EXTENSION_NAME);
 
     XrInstanceCreateInfo info{XR_TYPE_INSTANCE_CREATE_INFO};
-    std::strcpy(info.applicationInfo.applicationName, "MaSzyna");
-    std::strcpy(info.applicationInfo.engineName, "eu07");
+    putText(info.applicationInfo.applicationName, "MaSzyna");
+    putText(info.applicationInfo.engineName, "eu07");
     info.applicationInfo.apiVersion = XR_API_VERSION_1_0;
     info.enabledExtensionCount = static_cast<std::uint32_t>(extensions.size());
     info.enabledExtensionNames = extensions.data();
@@ -176,15 +181,23 @@ bool vr_openxr::createInstance()
     return true;
 }
 
-void vr_openxr::suggestBindings(char const *Profile, std::vector<std::pair<XrAction, char const *>> const &Bindings) const
+void vr_openxr::suggestBindings(char const *Profile, std::vector<std::pair<XrAction, char const *>> const &Buttons) const
 {
     std::vector<XrActionSuggestedBinding> suggested;
-    for (auto const &[action, path] : Bindings)
-    {
+    auto const suggest = [this, &suggested](XrAction const Action, char const *Path) {
         auto &binding{suggested.emplace_back()};
-        binding.action = action;
-        xrStringToPath(instance, path, &binding.binding);
-    }
+        binding.action = Action;
+        xrStringToPath(instance, Path, &binding.binding);
+    };
+    // where it points, where it's held and its vibration: the same on every controller
+    suggest(actions.aim, "/user/hand/left/input/aim/pose");
+    suggest(actions.aim, "/user/hand/right/input/aim/pose");
+    suggest(actions.grip, "/user/hand/left/input/grip/pose");
+    suggest(actions.grip, "/user/hand/right/input/grip/pose");
+    suggest(actions.buzz, "/user/hand/left/output/haptic");
+    suggest(actions.buzz, "/user/hand/right/output/haptic");
+    for (auto const &[action, path] : Buttons)
+        suggest(action, path);
     XrInteractionProfileSuggestedBinding info{XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING};
     xrStringToPath(instance, Profile, &info.interactionProfile);
     info.countSuggestedBindings = static_cast<std::uint32_t>(suggested.size());
@@ -199,75 +212,58 @@ bool vr_openxr::createActions()
     std::array const hands{controllers[0].hand, controllers[1].hand};
 
     XrActionSetCreateInfo setinfo{XR_TYPE_ACTION_SET_CREATE_INFO};
-    std::strcpy(setinfo.actionSetName, "main");
-    std::strcpy(setinfo.localizedActionSetName, "Main");
-    if (false == check(xrCreateActionSet(instance, &setinfo, &actionSet), "the set of actions"))
+    putText(setinfo.actionSetName, "main");
+    putText(setinfo.localizedActionSetName, "Main");
+    if (false == check(xrCreateActionSet(instance, &setinfo, &actions.set), "the set of actions"))
         return false;
 
     auto const make = [this, &hands](char const *Name, char const *Description, XrActionType const Type, XrAction &Action) {
         XrActionCreateInfo info{XR_TYPE_ACTION_CREATE_INFO};
-        std::strcpy(info.actionName, Name);
-        std::strcpy(info.localizedActionName, Description);
+        putText(info.actionName, Name);
+        putText(info.localizedActionName, Description);
         info.actionType = Type;
         info.countSubactionPaths = static_cast<std::uint32_t>(hands.size());
         info.subactionPaths = hands.data();
-        return check(xrCreateAction(actionSet, &info, &Action), Name);
+        return check(xrCreateAction(actions.set, &info, &Action), Name);
     };
-    if ((false == make("primary", "Primary action", XR_ACTION_TYPE_BOOLEAN_INPUT, primaryAction)) || (false == make("secondary", "Secondary action", XR_ACTION_TYPE_BOOLEAN_INPUT, secondaryAction)) ||
-        (false == make("aim", "Pointer", XR_ACTION_TYPE_POSE_INPUT, aimAction)) || (false == make("grip", "Hand", XR_ACTION_TYPE_POSE_INPUT, gripAction)) ||
-        (false == make("squeeze", "Hold a lever", XR_ACTION_TYPE_FLOAT_INPUT, squeezeAction)) || (false == make("trigger", "Close the index finger", XR_ACTION_TYPE_FLOAT_INPUT, triggerAction)) ||
-        (false == make("buzz", "Vibration", XR_ACTION_TYPE_VIBRATION_OUTPUT, buzzAction)))
+    if ((false == make("primary", "Primary action", XR_ACTION_TYPE_BOOLEAN_INPUT, actions.primary)) || (false == make("secondary", "Secondary action", XR_ACTION_TYPE_BOOLEAN_INPUT, actions.secondary)) ||
+        (false == make("aim", "Pointer", XR_ACTION_TYPE_POSE_INPUT, actions.aim)) || (false == make("grip", "Hand", XR_ACTION_TYPE_POSE_INPUT, actions.grip)) ||
+        (false == make("squeeze", "Hold a lever", XR_ACTION_TYPE_FLOAT_INPUT, actions.squeeze)) || (false == make("trigger", "Close the index finger", XR_ACTION_TYPE_FLOAT_INPUT, actions.trigger)) ||
+        (false == make("buzz", "Vibration", XR_ACTION_TYPE_VIBRATION_OUTPUT, actions.buzz)))
         return false;
 
-    std::pair const leftaim{aimAction, "/user/hand/left/input/aim/pose"};
-    std::pair const rightaim{aimAction, "/user/hand/right/input/aim/pose"};
     suggestBindings("/interaction_profiles/khr/simple_controller",
-                    {leftaim, rightaim,
-                     {gripAction, "/user/hand/left/input/grip/pose"}, {gripAction, "/user/hand/right/input/grip/pose"},
-                     {buzzAction, "/user/hand/left/output/haptic"}, {buzzAction, "/user/hand/right/output/haptic"},
-                     {primaryAction, "/user/hand/left/input/select/click"}, {primaryAction, "/user/hand/right/input/select/click"},
-                     {secondaryAction, "/user/hand/left/input/menu/click"}, {secondaryAction, "/user/hand/right/input/menu/click"}});
+                    {{actions.primary, "/user/hand/left/input/select/click"}, {actions.primary, "/user/hand/right/input/select/click"},
+                     {actions.secondary, "/user/hand/left/input/menu/click"}, {actions.secondary, "/user/hand/right/input/menu/click"}});
     suggestBindings("/interaction_profiles/oculus/touch_controller",
-                    {leftaim, rightaim,
-                     {gripAction, "/user/hand/left/input/grip/pose"}, {gripAction, "/user/hand/right/input/grip/pose"},
-                     {buzzAction, "/user/hand/left/output/haptic"}, {buzzAction, "/user/hand/right/output/haptic"},
-                     {squeezeAction, "/user/hand/left/input/squeeze/value"}, {squeezeAction, "/user/hand/right/input/squeeze/value"},
-                     {triggerAction, "/user/hand/left/input/trigger/value"}, {triggerAction, "/user/hand/right/input/trigger/value"},
-                     {primaryAction, "/user/hand/left/input/trigger/value"}, {primaryAction, "/user/hand/right/input/trigger/value"},
-                     {primaryAction, "/user/hand/left/input/x/click"}, {primaryAction, "/user/hand/right/input/a/click"},
-                     {secondaryAction, "/user/hand/left/input/y/click"}, {secondaryAction, "/user/hand/right/input/b/click"}});
+                    {{actions.squeeze, "/user/hand/left/input/squeeze/value"}, {actions.squeeze, "/user/hand/right/input/squeeze/value"},
+                     {actions.trigger, "/user/hand/left/input/trigger/value"}, {actions.trigger, "/user/hand/right/input/trigger/value"},
+                     {actions.primary, "/user/hand/left/input/trigger/value"}, {actions.primary, "/user/hand/right/input/trigger/value"},
+                     {actions.primary, "/user/hand/left/input/x/click"}, {actions.primary, "/user/hand/right/input/a/click"},
+                     {actions.secondary, "/user/hand/left/input/y/click"}, {actions.secondary, "/user/hand/right/input/b/click"}});
     suggestBindings("/interaction_profiles/valve/index_controller",
-                    {leftaim, rightaim,
-                     {gripAction, "/user/hand/left/input/grip/pose"}, {gripAction, "/user/hand/right/input/grip/pose"},
-                     {buzzAction, "/user/hand/left/output/haptic"}, {buzzAction, "/user/hand/right/output/haptic"},
-                     {squeezeAction, "/user/hand/left/input/squeeze/value"}, {squeezeAction, "/user/hand/right/input/squeeze/value"},
-                     {triggerAction, "/user/hand/left/input/trigger/value"}, {triggerAction, "/user/hand/right/input/trigger/value"},
-                     {primaryAction, "/user/hand/left/input/trigger/click"}, {primaryAction, "/user/hand/right/input/trigger/click"},
-                     {primaryAction, "/user/hand/left/input/a/click"}, {primaryAction, "/user/hand/right/input/a/click"},
-                     {secondaryAction, "/user/hand/left/input/b/click"}, {secondaryAction, "/user/hand/right/input/b/click"}});
+                    {{actions.squeeze, "/user/hand/left/input/squeeze/value"}, {actions.squeeze, "/user/hand/right/input/squeeze/value"},
+                     {actions.trigger, "/user/hand/left/input/trigger/value"}, {actions.trigger, "/user/hand/right/input/trigger/value"},
+                     {actions.primary, "/user/hand/left/input/trigger/click"}, {actions.primary, "/user/hand/right/input/trigger/click"},
+                     {actions.primary, "/user/hand/left/input/a/click"}, {actions.primary, "/user/hand/right/input/a/click"},
+                     {actions.secondary, "/user/hand/left/input/b/click"}, {actions.secondary, "/user/hand/right/input/b/click"}});
     suggestBindings("/interaction_profiles/htc/vive_controller",
-                    {leftaim, rightaim,
-                     {gripAction, "/user/hand/left/input/grip/pose"}, {gripAction, "/user/hand/right/input/grip/pose"},
-                     {buzzAction, "/user/hand/left/output/haptic"}, {buzzAction, "/user/hand/right/output/haptic"},
-                     {squeezeAction, "/user/hand/left/input/squeeze/click"}, {squeezeAction, "/user/hand/right/input/squeeze/click"},
-                     {triggerAction, "/user/hand/left/input/trigger/value"}, {triggerAction, "/user/hand/right/input/trigger/value"},
-                     {primaryAction, "/user/hand/left/input/trigger/click"}, {primaryAction, "/user/hand/right/input/trigger/click"},
-                     {secondaryAction, "/user/hand/left/input/trackpad/click"}, {secondaryAction, "/user/hand/right/input/trackpad/click"}});
+                    {{actions.squeeze, "/user/hand/left/input/squeeze/click"}, {actions.squeeze, "/user/hand/right/input/squeeze/click"},
+                     {actions.trigger, "/user/hand/left/input/trigger/value"}, {actions.trigger, "/user/hand/right/input/trigger/value"},
+                     {actions.primary, "/user/hand/left/input/trigger/click"}, {actions.primary, "/user/hand/right/input/trigger/click"},
+                     {actions.secondary, "/user/hand/left/input/trackpad/click"}, {actions.secondary, "/user/hand/right/input/trackpad/click"}});
     suggestBindings("/interaction_profiles/microsoft/motion_controller",
-                    {leftaim, rightaim,
-                     {gripAction, "/user/hand/left/input/grip/pose"}, {gripAction, "/user/hand/right/input/grip/pose"},
-                     {buzzAction, "/user/hand/left/output/haptic"}, {buzzAction, "/user/hand/right/output/haptic"},
-                     {squeezeAction, "/user/hand/left/input/squeeze/click"}, {squeezeAction, "/user/hand/right/input/squeeze/click"},
-                     {triggerAction, "/user/hand/left/input/trigger/value"}, {triggerAction, "/user/hand/right/input/trigger/value"},
-                     {primaryAction, "/user/hand/left/input/trigger/value"}, {primaryAction, "/user/hand/right/input/trigger/value"},
-                     {secondaryAction, "/user/hand/left/input/trackpad/click"}, {secondaryAction, "/user/hand/right/input/trackpad/click"}});
+                    {{actions.squeeze, "/user/hand/left/input/squeeze/click"}, {actions.squeeze, "/user/hand/right/input/squeeze/click"},
+                     {actions.trigger, "/user/hand/left/input/trigger/value"}, {actions.trigger, "/user/hand/right/input/trigger/value"},
+                     {actions.primary, "/user/hand/left/input/trigger/value"}, {actions.primary, "/user/hand/right/input/trigger/value"},
+                     {actions.secondary, "/user/hand/left/input/trackpad/click"}, {actions.secondary, "/user/hand/right/input/trackpad/click"}});
     return true;
 }
 
 bool vr_openxr::StartOpenGL()
 {
 #ifdef XR_USE_GRAPHICS_API_OPENGL
-    if (false == openglEnabled)
+    if (false == offered.opengl)
     {
         ErrorLog("openxr: the runtime doesn't take the images of opengl, use gfxrenderer vulkan");
         return false;
@@ -289,7 +285,7 @@ bool vr_openxr::StartOpenGL()
 std::vector<std::string> vr_openxr::VulkanInstanceExtensions()
 {
 #ifdef XR_USE_GRAPHICS_API_VULKAN
-    if (false == vulkanEnabled)
+    if (false == offered.vulkan)
         return {};
     auto const ask{load<PFN_xrGetVulkanInstanceExtensionsKHR>("xrGetVulkanInstanceExtensionsKHR")};
     std::uint32_t size{0};
@@ -307,7 +303,7 @@ VkPhysicalDevice_T *vr_openxr::VulkanDevice(VkInstance_T *Instance)
 {
     VkPhysicalDevice_T *device{nullptr};
 #ifdef XR_USE_GRAPHICS_API_VULKAN
-    if (false == vulkanEnabled)
+    if (false == offered.vulkan)
         return nullptr;
     if (auto const ask{load<PFN_xrGetVulkanGraphicsDeviceKHR>("xrGetVulkanGraphicsDeviceKHR")}; (ask == nullptr) || (false == check(ask(instance, system, Instance, &device), "the gpu of the headset")))
         return nullptr;
@@ -318,7 +314,7 @@ VkPhysicalDevice_T *vr_openxr::VulkanDevice(VkInstance_T *Instance)
 std::vector<std::string> vr_openxr::VulkanDeviceExtensions()
 {
 #ifdef XR_USE_GRAPHICS_API_VULKAN
-    if (false == vulkanEnabled)
+    if (false == offered.vulkan)
         return {};
     auto const ask{load<PFN_xrGetVulkanDeviceExtensionsKHR>("xrGetVulkanDeviceExtensionsKHR")};
     std::uint32_t size{0};
@@ -335,7 +331,7 @@ std::vector<std::string> vr_openxr::VulkanDeviceExtensions()
 bool vr_openxr::StartVulkan(vr_vulkan_device const &Device)
 {
 #ifdef XR_USE_GRAPHICS_API_VULKAN
-    if (false == vulkanEnabled)
+    if (false == offered.vulkan)
     {
         ErrorLog("openxr: the runtime doesn't take the images of vulkan, use gfxrenderer default");
         return false;
@@ -366,16 +362,16 @@ bool vr_openxr::startSession(void const *Binding, std::vector<std::int64_t> cons
 
     XrSessionActionSetsAttachInfo attach{XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO};
     attach.countActionSets = 1;
-    attach.actionSets = &actionSet;
+    attach.actionSets = &actions.set;
     check(xrAttachSessionActionSets(session, &attach), "the buttons of the controllers");
     for (auto &controller : controllers)
     {
         XrActionSpaceCreateInfo aim{XR_TYPE_ACTION_SPACE_CREATE_INFO};
-        aim.action = aimAction;
+        aim.action = actions.aim;
         aim.subactionPath = controller.hand;
         aim.poseInActionSpace = identityPose;
         check(xrCreateActionSpace(session, &aim, &controller.aim), "the pointer of a controller");
-        aim.action = gripAction;
+        aim.action = actions.grip;
         check(xrCreateActionSpace(session, &aim, &controller.grip), "the place of a controller");
     }
     createTrackers();
@@ -421,7 +417,7 @@ bool vr_openxr::createSwapchain(eye_state &Eye, std::int64_t const Format) const
 #ifdef XR_USE_GRAPHICS_API_VULKAN
     if (usesVulkan)
     {
-        std::vector<XrSwapchainImageVulkanKHR> images(count, XrSwapchainImageVulkanKHR{XR_TYPE_SWAPCHAIN_IMAGE_VULKAN_KHR});
+        std::vector images(count, XrSwapchainImageVulkanKHR{XR_TYPE_SWAPCHAIN_IMAGE_VULKAN_KHR});
         if (false == check(xrEnumerateSwapchainImages(Eye.swapchain, count, &count, reinterpret_cast<XrSwapchainImageBaseHeader *>(images.data())), "the images of an eye"))
             return false;
         for (auto const &image : images)
@@ -446,12 +442,12 @@ glm::ivec2 vr_openxr::get_target_size()
 
 glm::mat3 vr_openxr::WindowView(float const Aspect)
 {
-    auto const &view{views[eye_left]};
+    auto const &view{views[static_cast<std::size_t>(eye_left)]};
     if (false == windowKnowsEye)
     {
-        window.Eye({std::tan(view.fov.angleLeft), std::tan(view.fov.angleDown), std::tan(view.fov.angleRight), std::tan(view.fov.angleUp)}, eyes[eye_left].hiddenTriangles);
+        window.Eye({std::tan(view.fov.angleLeft), std::tan(view.fov.angleDown), std::tan(view.fov.angleRight), std::tan(view.fov.angleUp)}, eyes[static_cast<std::size_t>(eye_left)].hiddenTriangles);
         // the headset may not have told yet how wide the eyes see
-        windowKnowsEye = viewsLocated;
+        windowKnowsEye = progress.viewsLocated;
     }
     auto const now{std::chrono::steady_clock::now()};
     std::chrono::duration<float> const passed{now - std::exchange(windowShown, now)};
@@ -461,7 +457,7 @@ glm::mat3 vr_openxr::WindowView(float const Aspect)
 
 viewport_proj_config vr_openxr::get_proj_config(eye_e const Eye)
 {
-    auto const &view{views[Eye]};
+    auto const &view{views[static_cast<std::size_t>(Eye)]};
     // the eye in the axes of the head
     auto const eye{glm::inverse(headPose) * matrixOf(view.pose)};
     auto const left{std::tan(view.fov.angleLeft)};
@@ -483,7 +479,7 @@ std::unique_ptr<TModel3d> vr_openxr::createHiddenArea(eye_e const Eye)
     if (ask == nullptr)
         return nullptr;
     XrVisibilityMaskKHR mask{XR_TYPE_VISIBILITY_MASK_KHR};
-    if ((false == check(ask(session, stereo, Eye, XR_VISIBILITY_MASK_TYPE_HIDDEN_TRIANGLE_MESH_KHR, &mask), "the hidden area of an eye")) || (mask.indexCountOutput == 0))
+    if ((false == check(ask(session, stereo, static_cast<std::uint32_t>(Eye), XR_VISIBILITY_MASK_TYPE_HIDDEN_TRIANGLE_MESH_KHR, &mask), "the hidden area of an eye")) || (mask.indexCountOutput == 0))
         return nullptr;
     std::vector<XrVector2f> points(mask.vertexCountOutput);
     std::vector<std::uint32_t> indices(mask.indexCountOutput);
@@ -491,16 +487,16 @@ std::unique_ptr<TModel3d> vr_openxr::createHiddenArea(eye_e const Eye)
     mask.vertices = points.data();
     mask.indexCapacityInput = mask.indexCountOutput;
     mask.indices = indices.data();
-    if (false == check(ask(session, stereo, Eye, XR_VISIBILITY_MASK_TYPE_HIDDEN_TRIANGLE_MESH_KHR, &mask), "the hidden area of an eye"))
+    if (false == check(ask(session, stereo, static_cast<std::uint32_t>(Eye), XR_VISIBILITY_MASK_TYPE_HIDDEN_TRIANGLE_MESH_KHR, &mask), "the hidden area of an eye"))
         return nullptr;
 
     // the points are on the plane a metre ahead of the eye, the renderers take them in the image: from 0 to 1, from the left and up
-    auto const &fov{views[Eye].fov};
+    auto const &fov{views[static_cast<std::size_t>(Eye)].fov};
     glm::vec2 const low{std::tan(fov.angleLeft), std::tan(fov.angleDown)};
     glm::vec2 const high{std::tan(fov.angleRight), std::tan(fov.angleUp)};
     gfx::vertex_array vertices;
     vertices.reserve(indices.size());
-    auto &triangles{eyes[Eye].hiddenTriangles};
+    auto &triangles{eyes[static_cast<std::size_t>(Eye)].hiddenTriangles};
     for (auto const index : indices)
     {
         auto const &place{triangles.emplace_back((glm::vec2{points[index].x, points[index].y} - low) / (high - low))};
@@ -515,9 +511,9 @@ std::unique_ptr<TModel3d> vr_openxr::createHiddenArea(eye_e const Eye)
 
 TModel3d *vr_openxr::get_hiddenarea_mesh(eye_e const Eye)
 {
-    auto &eye{eyes[Eye]};
+    auto &eye{eyes[static_cast<std::size_t>(Eye)]};
     // made once the headset told how wide the eyes see
-    if (visibilityMask && viewsLocated && (false == eye.hiddenAreaMade))
+    if (offered.visibilityMask && progress.viewsLocated && (false == eye.hiddenAreaMade))
     {
         eye.hiddenAreaMade = true;
         eye.hiddenTriangles.clear();
@@ -535,20 +531,20 @@ void vr_openxr::changeState(XrSessionState const State)
     {
         XrSessionBeginInfo info{XR_TYPE_SESSION_BEGIN_INFO};
         info.primaryViewConfigurationType = stereo;
-        running = check(xrBeginSession(session, &info), "the start of the session");
+        progress.running = check(xrBeginSession(session, &info), "the start of the session");
         break;
     }
     case XR_SESSION_STATE_STOPPING:
-        running = false;
+        progress.running = false;
         check(xrEndSession(session), "the end of the session");
         break;
     case XR_SESSION_STATE_EXITING:
         // the drive, or what's edited, isn't lost with the headset
-        running = false;
+        progress.running = false;
         WriteLog("openxr: the headset ended the session, the game goes on in the window");
         break;
     case XR_SESSION_STATE_LOSS_PENDING:
-        running = false;
+        progress.running = false;
         ErrorLog("openxr: the connection to the headset was lost, the game goes on in the window");
         break;
     default:
@@ -591,13 +587,13 @@ void vr_openxr::locateViews()
     located.fill(XrView{XR_TYPE_VIEW});
     std::uint32_t count{0};
     XrSpaceLocation headlocation{XR_TYPE_SPACE_LOCATION};
-    constexpr XrViewStateFlags valid{XR_VIEW_STATE_ORIENTATION_VALID_BIT | XR_VIEW_STATE_POSITION_VALID_BIT};
     // without the tracking the views stay where they were
-    if (XR_FAILED(xrLocateViews(session, &info, &state, 2, &count, located.data())) || ((state.viewStateFlags & valid) != valid) ||
+    if (constexpr XrViewStateFlags valid{XR_VIEW_STATE_ORIENTATION_VALID_BIT | XR_VIEW_STATE_POSITION_VALID_BIT};
+        XR_FAILED(xrLocateViews(session, &info, &state, 2, &count, located.data())) || ((state.viewStateFlags & valid) != valid) ||
         XR_FAILED(xrLocateSpace(head, world, frame.predictedDisplayTime, &headlocation)) || (false == tracks(headlocation)) || (false == std::ranges::all_of(located, sees)))
         return;
     views = located;
-    viewsLocated = true;
+    progress.viewsLocated = true;
     headPose = matrixOf(headlocation.pose);
     Global.viewport_move = glm::vec3(headPose[3]);
     Global.viewport_rotate = glm::mat3(headPose);
@@ -605,7 +601,7 @@ void vr_openxr::locateViews()
 
 void vr_openxr::updateControllers()
 {
-    XrActiveActionSet const active{actionSet, XR_NULL_PATH};
+    XrActiveActionSet const active{actions.set, XR_NULL_PATH};
     XrActionsSyncInfo sync{XR_TYPE_ACTIONS_SYNC_INFO};
     sync.countActiveActionSets = 1;
     sync.activeActionSets = &active;
@@ -634,15 +630,15 @@ float vr_openxr::squeezed(XrAction const Action, XrPath const Hand, bool &Active
 // where the runtime follows the fingers, of a bare hand or of one on a controller
 void vr_openxr::createTrackers()
 {
-    if (false == handTracking)
+    if (false == offered.handTracking)
         return;
     XrSystemHandTrackingPropertiesEXT hands{XR_TYPE_SYSTEM_HAND_TRACKING_PROPERTIES_EXT};
     XrSystemProperties properties{XR_TYPE_SYSTEM_PROPERTIES, &hands};
     auto const create{load<PFN_xrCreateHandTrackerEXT>("xrCreateHandTrackerEXT")};
-    locateHandJoints = load<PFN_xrLocateHandJointsEXT>("xrLocateHandJointsEXT");
-    if ((create == nullptr) || (locateHandJoints == nullptr) || XR_FAILED(xrGetSystemProperties(instance, system, &properties)) || (hands.supportsHandTracking != XR_TRUE))
+    offered.locateHandJoints = load<PFN_xrLocateHandJointsEXT>("xrLocateHandJointsEXT");
+    if ((create == nullptr) || (offered.locateHandJoints == nullptr) || XR_FAILED(xrGetSystemProperties(instance, system, &properties)) || (hands.supportsHandTracking != XR_TRUE))
     {
-        handTracking = false;
+        offered.handTracking = false;
         return;
     }
     for (auto &controller : controllers)
@@ -655,7 +651,7 @@ void vr_openxr::createTrackers()
         XrHandTrackingDataSourceInfoEXT source{XR_TYPE_HAND_TRACKING_DATA_SOURCE_INFO_EXT};
         source.requestedDataSourceCount = static_cast<std::uint32_t>(sources.size());
         source.requestedDataSources = sources.data();
-        if (handSource)
+        if (offered.handSource)
             info.next = &source;
         check(create(session, &info, &controller.tracker), "following the fingers");
     }
@@ -663,7 +659,7 @@ void vr_openxr::createTrackers()
 
 bool vr_openxr::locateJoints(controller const &Controller, hand_joints &Joints, bool &Bare) const
 {
-    if ((false == handTracking) || (Controller.tracker == XR_NULL_HANDLE))
+    if ((false == offered.handTracking) || (Controller.tracker == XR_NULL_HANDLE))
         return false;
     XrHandJointsLocateInfoEXT info{XR_TYPE_HAND_JOINTS_LOCATE_INFO_EXT};
     info.baseSpace = world;
@@ -672,18 +668,18 @@ bool vr_openxr::locateJoints(controller const &Controller, hand_joints &Joints, 
     std::array<XrHandJointLocationEXT, hand_joint::count> places{};
     XrHandJointLocationsEXT located{XR_TYPE_HAND_JOINT_LOCATIONS_EXT};
     XrHandTrackingDataSourceStateEXT source{XR_TYPE_HAND_TRACKING_DATA_SOURCE_STATE_EXT};
-    if (handSource)
+    if (offered.handSource)
         located.next = &source;
     located.jointCount = static_cast<std::uint32_t>(places.size());
     located.jointLocations = places.data();
-    if (XR_FAILED(locateHandJoints(Controller.tracker, &info, &located)) || (located.isActive != XR_TRUE) || (false == std::ranges::all_of(places, tracks<XrHandJointLocationEXT>)))
+    if (XR_FAILED(offered.locateHandJoints(Controller.tracker, &info, &located)) || (located.isActive != XR_TRUE) || (false == std::ranges::all_of(places, tracks<XrHandJointLocationEXT>)))
         return false;
     for (std::size_t i = 0; i < places.size(); ++i)
     {
         auto const &position{places[i].pose.position};
         Joints[i] = glm::vec3{position.x, position.y, position.z};
     }
-    if (handSource && (source.isActive == XR_TRUE))
+    if (offered.handSource && (source.isActive == XR_TRUE))
         Bare = source.dataSource == XR_HAND_TRACKING_DATA_SOURCE_UNOBSTRUCTED_EXT;
     return true;
 }
@@ -717,8 +713,8 @@ void vr_openxr::updateHand(controller &Controller, hand_joints &Joints) const
 
     bool squeezes{false};
     bool triggers{false};
-    auto const squeeze{squeezed(squeezeAction, Controller.hand, squeezes)};
-    Controller.trigger = squeezed(triggerAction, Controller.hand, triggers);
+    auto const squeeze{squeezed(actions.squeeze, Controller.hand, squeezes)};
+    Controller.trigger = squeezed(actions.trigger, Controller.hand, triggers);
     hand.closed = ((squeezes && (false == Controller.bare)) || (false == seen)) ? squeeze : HandClosed(Joints);
     // where the thumb and the index finger meet, and how far they did: a bare hand shows it, one on a controller holds as half closed
     // fingers would, and pinches with the trigger
@@ -792,7 +788,7 @@ void vr_openxr::buzz(controller const &Controller) const
     if (Controller.atCab.buzz <= 0.f)
         return;
     XrHapticActionInfo info{XR_TYPE_HAPTIC_ACTION_INFO};
-    info.action = buzzAction;
+    info.action = actions.buzz;
     info.subactionPath = Controller.hand;
     XrHapticVibration vibration{XR_TYPE_HAPTIC_VIBRATION};
     vibration.amplitude = Controller.atCab.buzz;
@@ -867,7 +863,7 @@ bool vr_openxr::buttonHeld(controller const &Controller, bool const Primary, boo
         return Primary && Controller.clicks;
     }
     XrActionStateGetInfo info{XR_TYPE_ACTION_STATE_GET_INFO};
-    info.action = Primary ? primaryAction : secondaryAction;
+    info.action = Primary ? actions.primary : actions.secondary;
     info.subactionPath = Controller.hand;
     XrActionStateBoolean state{XR_TYPE_ACTION_STATE_BOOLEAN};
     auto const held{XR_SUCCEEDED(xrGetActionStateBoolean(session, &info, &state)) && (state.isActive == XR_TRUE) && (state.currentState == XR_TRUE)};
@@ -878,13 +874,13 @@ bool vr_openxr::buttonHeld(controller const &Controller, bool const Primary, boo
 void vr_openxr::updateButtons()
 {
     bool pressed{false};
-    if (activeCommand != user_command::none)
+    if (pointing.command != user_command::none)
     {
-        if (false == buttonHeld(controllers[activeHand], activePrimary, pressed))
+        if (false == buttonHeld(controllers[pointing.hand], pointing.primary, pressed))
         {
             command_relay const relay;
-            relay.post(activeCommand, 0, 0, GLFW_RELEASE, 0);
-            activeCommand = user_command::none;
+            relay.post(pointing.command, 0, 0, GLFW_RELEASE, 0);
+            pointing.command = user_command::none;
         }
         return;
     }
@@ -907,20 +903,20 @@ void vr_openxr::updateButtons()
 
 void vr_openxr::pressButton(std::size_t const Hand, bool const Primary)
 {
-    activeHand = Hand;
-    activePrimary = Primary;
+    pointing.hand = Hand;
+    pointing.primary = Primary;
     GfxRenderer->Pick_Control_Callback([this, Primary](TSubModel const *control, glm::vec2 const pos) {
         // the answer may come once the headset is off
-        if ((activeCommand != user_command::none) || (control == nullptr) || (false == running))
+        if ((pointing.command != user_command::none) || (control == nullptr) || (false == progress.running))
             return;
         if (control->screen_touch_list)
             control->screen_touch_list->emplace_back(pos);
         auto const bindings{CabBindings(simulation::Train->GetLabel(control))};
-        activeCommand = Primary ? bindings.primary : bindings.secondary;
-        if (activeCommand == user_command::none)
+        pointing.command = Primary ? bindings.primary : bindings.secondary;
+        if (pointing.command == user_command::none)
             return;
         command_relay const relay;
-        relay.post(activeCommand, 0, 0, GLFW_PRESS, 0);
+        relay.post(pointing.command, 0, 0, GLFW_PRESS, 0);
     });
 }
 
@@ -928,11 +924,11 @@ void vr_openxr::pressButton(std::size_t const Hand, bool const Primary)
 void vr_openxr::leaveHands()
 {
     cabHands.Release();
-    if (activeCommand != user_command::none)
+    if (pointing.command != user_command::none)
     {
         command_relay const relay;
-        relay.post(activeCommand, 0, 0, GLFW_RELEASE, 0);
-        activeCommand = user_command::none;
+        relay.post(pointing.command, 0, 0, GLFW_RELEASE, 0);
+        pointing.command = user_command::none;
     }
     Global.viewport_move = glm::vec3{0.f};
     Global.viewport_rotate = glm::mat3{1.f};
@@ -942,9 +938,9 @@ void vr_openxr::begin_frame()
 {
     // a frame which didn't get to its end
     finish_frame();
-    auto const ran{running};
+    auto const ran{progress.running};
     pollEvents();
-    if (false == running)
+    if (false == progress.running)
     {
         if (ran)
             leaveHands();
@@ -953,7 +949,7 @@ void vr_openxr::begin_frame()
     frame = XrFrameState{XR_TYPE_FRAME_STATE};
     if (false == check(xrWaitFrame(session, nullptr, &frame), "waiting for a frame"))
         return;
-    frameBegun = check(xrBeginFrame(session, nullptr), "the start of a frame");
+    progress.frameBegun = check(xrBeginFrame(session, nullptr), "the start of a frame");
     locateViews();
     updateControllers();
     updateHands();
@@ -962,7 +958,7 @@ void vr_openxr::begin_frame()
 
 bool vr_openxr::acquireImage(eye_state &Eye) const
 {
-    if ((false == frameBegun) || (frame.shouldRender != XR_TRUE) || Eye.acquired)
+    if ((false == progress.frameBegun) || (frame.shouldRender != XR_TRUE) || Eye.acquired)
         return false;
     if (false == check(xrAcquireSwapchainImage(Eye.swapchain, nullptr, &Eye.image), "the next image of an eye"))
         return false;
@@ -974,7 +970,7 @@ bool vr_openxr::acquireImage(eye_state &Eye) const
 
 void vr_openxr::submit(eye_e const Eye, unsigned int const Framebuffer)
 {
-    auto &eye{eyes[Eye]};
+    auto &eye{eyes[static_cast<std::size_t>(Eye)]};
     if (false == acquireImage(eye))
         return;
     GLuint target{0};
@@ -987,7 +983,7 @@ void vr_openxr::submit(eye_e const Eye, unsigned int const Framebuffer)
 
 std::uint64_t vr_openxr::VulkanTarget(eye_e const Eye)
 {
-    auto &eye{eyes[Eye]};
+    auto &eye{eyes[static_cast<std::size_t>(Eye)]};
     return acquireImage(eye) ? eye.images[eye.image] : 0;
 }
 
@@ -1000,9 +996,9 @@ void vr_openxr::finish_frame()
             check(xrReleaseSwapchainImage(eye.swapchain, nullptr), "handing over the image of an eye");
         eye.acquired = false;
     }
-    if (false == frameBegun)
+    if (false == progress.frameBegun)
         return;
-    frameBegun = false;
+    progress.frameBegun = false;
 
     std::array<XrCompositionLayerProjectionView, 2> shown{};
     for (std::size_t i = 0; i < shown.size(); ++i)
@@ -1022,7 +1018,7 @@ void vr_openxr::finish_frame()
     XrFrameEndInfo end{XR_TYPE_FRAME_END_INFO};
     end.displayTime = frame.predictedDisplayTime;
     end.environmentBlendMode = XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
-    end.layerCount = (drawn && viewsLocated) ? 1 : 0;
+    end.layerCount = (drawn && progress.viewsLocated) ? 1 : 0;
     end.layers = layers.data();
     check(xrEndFrame(session, &end), "the end of a frame");
 }
@@ -1032,12 +1028,11 @@ std::vector<TModel3d *> vr_openxr::get_render_models()
     std::vector<TModel3d *> models;
     for (auto const &controller : controllers)
     {
-        if (false == running)
+        if (false == progress.running)
             continue;
         // the hand is enough to see where it is: the pointer shows only while the trigger is pulled or a bare hand aims, before a control is
         // pressed, and not at a lever. without a hand drawn it's all there is
-        constexpr float aiming{0.05f};
-        if (controller.tracked && ((false == controller.held.tracked) || (((controller.trigger > aiming) || controller.aims) && (false == controller.atCab.atLever))))
+        if (constexpr float aiming{0.05f}; controller.tracked && ((false == controller.held.tracked) || (((controller.trigger > aiming) || controller.aims) && (false == controller.atCab.atLever))))
             models.push_back(controller.pointer.get());
         if (controller.held.tracked && (controller.model != nullptr))
             models.push_back(controller.model->Model());
@@ -1047,7 +1042,7 @@ std::vector<TModel3d *> vr_openxr::get_render_models()
 
 glm::mat4 vr_openxr::get_pick_transform()
 {
-    return controllers[activeHand].pose;
+    return controllers[pointing.hand].pose;
 }
 
 bool const vr_openxr::registered = vr_interface_factory::get_instance()->register_backend("openxr", vr_openxr::create_func);

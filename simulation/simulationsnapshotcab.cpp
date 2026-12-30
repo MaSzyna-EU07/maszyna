@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "simulation/simulationsnapshotcab.h"
 
+#include <algorithm>
 #include <format>
 
 namespace simulation::snapshot {
@@ -41,6 +42,32 @@ cab_state read_cab(record const &Entry, cab_state Now)
 	if (auto dial{0.f}; Entry.get("fmdial", dial, 0.f, 100.f))
 		Now.fm_dial = dial;
 	return Now;
+}
+
+bool driven_by_ai(document const &Document, std::string_view const Vehicle)
+{
+	auto const drivers{Document.of("driver")};
+	auto const driver{std::ranges::find_if(drivers, [Vehicle](record const *Driver) { return Driver->name == Vehicle; })};
+	// not read with get(): a value which is neither is told of once, as the driver is put back
+	return driver != drivers.end() && (*driver)->text("ai") == "1";
+}
+
+void set_free_camera(record &Entry, free_camera const &Camera)
+{
+	Entry.set("x", Camera.position.x).set("y", Camera.position.y).set("z", Camera.position.z);
+	Entry.set("pitch", Camera.angle.x).set("yaw", Camera.angle.y).set("roll", Camera.angle.z);
+}
+
+std::optional<free_camera> read_free_camera(document const &Document)
+{
+	auto const entries{Document.of("camera")};
+	if (entries.empty())
+		return std::nullopt;
+	auto const &entry{*entries.front()};
+	free_camera camera;
+	auto const placed{entry.get("x", camera.position.x) && entry.get("y", camera.position.y) && entry.get("z", camera.position.z)};
+	auto const turned{entry.get("pitch", camera.angle.x) && entry.get("yaw", camera.angle.y) && entry.get("roll", camera.angle.z)};
+	return placed && turned ? std::optional{camera} : std::nullopt;
 }
 
 } // namespace simulation::snapshot

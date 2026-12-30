@@ -201,7 +201,7 @@ openal_source::update( double const Deltatime, glm::vec3 const &Listenervelocity
         sound_change = false;
         ::alGetSourcei( id, AL_BUFFERS_PROCESSED, &sound_index );
         // for multipart sounds trim away processed buffers until only one remains, the last one may be set to looping by the controller
-        // TBD, TODO: instead of change flag move processed buffer ids to separate queue, for accurate tracking of longer buffer sequences
+        // TBD, GE#668: instead of change flag move processed buffer ids to separate queue, for accurate tracking of longer buffer sequences
         ALuint discard;
         while( sound_index > 0
             && sounds.size() > 1 ) {
@@ -278,8 +278,10 @@ openal_source::sync_with( sound_properties const &State ) {
     auto const gain {
         State.gain
         * State.soundproofing
+        * State.rolloffTrim
         * categoryVolume( State.category ) };
     if( State.gain != properties.gain
+     || State.rolloffTrim != properties.rolloffTrim
      || State.soundproofing_stamp != properties.soundproofing_stamp
      || audio::event_volume_change ) {
         // gain value has changed
@@ -289,6 +291,7 @@ openal_source::sync_with( sound_properties const &State ) {
                 sound_range :
                 5 ) }; // range of -1 means sound of unlimited range, positioned at the listener
         ::alSourcef( id, AL_REFERENCE_DISTANCE, audibleRange * ( 1.f / 16.f ) * State.soundproofing );
+        ::alSourcef( id, AL_ROLLOFF_FACTOR, State.rolloff );
         renderer.soundproofing_filter( id, State.soundproofing_hf );
     }
     if( sound_range != -1 ) {
@@ -332,7 +335,7 @@ openal_source::range( float const Range ) {
             Range :
             5 ) }; // range of -1 means sound of unlimited range, positioned at the listener
     ::alSourcef( id, AL_REFERENCE_DISTANCE, hearingRange * ( 1.f / 16.f ) );
-    ::alSourcef( id, AL_ROLLOFF_FACTOR, 1.75f );
+    ::alSourcef( id, AL_ROLLOFF_FACTOR, EU07_SOUND_ROLLOFF );
 }
 
 // sets modifier applied to the pitch of sounds emitted by the source
@@ -775,7 +778,7 @@ openal_renderer::fetch_source() {
     if( newsource.id == audio::null_resource ) {
         // if we still don't have a working source, see if we can sacrifice an already active one
         // under presumption it's more important to play new sounds than keep the old ones going
-        // TBD, TODO: for better results we could use range and/or position for the new sound
+        // TBD, GE#668: for better results we could use range and/or position for the new sound
         // to better weight whether the new sound is really more important
         auto leastimportantsource { std::end( m_sources ) };
         auto leastimportantweight { std::numeric_limits<float>::max() };

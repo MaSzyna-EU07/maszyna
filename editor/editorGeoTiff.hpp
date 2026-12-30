@@ -37,15 +37,14 @@ class tiff_bytes
 	{
 		if (At + 2 > m_data.size())
 			return 0;
-		return m_little ? m_data[At] | (static_cast<std::uint32_t>(m_data[At + 1]) << 8) : (static_cast<std::uint32_t>(m_data[At]) << 8) | m_data[At + 1];
+		return m_little ? byte(At) | (byte(At + 1) << 8) : (byte(At) << 8) | byte(At + 1);
 	}
 
 	std::uint32_t u32(std::size_t const At) const
 	{
 		if (At + 4 > m_data.size())
 			return 0;
-		return m_little ? m_data[At] | (static_cast<std::uint32_t>(m_data[At + 1]) << 8) | (static_cast<std::uint32_t>(m_data[At + 2]) << 16) | (static_cast<std::uint32_t>(m_data[At + 3]) << 24) :
-		                  (static_cast<std::uint32_t>(m_data[At]) << 24) | (static_cast<std::uint32_t>(m_data[At + 1]) << 16) | (static_cast<std::uint32_t>(m_data[At + 2]) << 8) | m_data[At + 3];
+		return m_little ? byte(At) | (byte(At + 1) << 8) | (byte(At + 2) << 16) | (byte(At + 3) << 24) : (byte(At) << 24) | (byte(At + 1) << 16) | (byte(At + 2) << 8) | byte(At + 3);
 	}
 
 	double f64(std::size_t const At) const
@@ -61,6 +60,9 @@ class tiff_bytes
 	}
 
   private:
+	// a byte of the file, within it
+	std::uint32_t byte(std::size_t const At) const { return m_data[At]; }
+
 	std::vector<std::uint8_t> const &m_data;
 	bool m_little{m_data.size() >= 2 && m_data[0] == 'I' && m_data[1] == 'I'};
 };
@@ -195,6 +197,59 @@ bool read(std::vector<std::uint8_t> const &Data, Square &Out, float const Missin
 	Out.east = tags.real(33922, 3) - tags.real(33922, 0) * Out.pixel;
 	Out.north = tags.real(33922, 4) + tags.real(33922, 1) * Out.pixel;
 	return Out.pixel > 0.0;
+}
+
+// the part of the raster of Size x Size pixels from the column and the row, as a file read() reads: the one the service gives for
+// that part alone. The part has to lie within the raster
+template <typename Square>
+std::vector<std::uint8_t> write(Square const &From, int const Column, int const Row, int const Size)
+{
+	std::uint32_t constexpr entries{10};
+	std::uint32_t constexpr ifd{8};
+	std::uint32_t constexpr scale{ifd + 2 + entries * 12 + 4};
+	std::uint32_t constexpr tie{scale + 3 * 8};
+	std::uint32_t constexpr pixels{tie + 6 * 8};
+	auto const bytes{static_cast<std::uint32_t>(Size) * static_cast<std::uint32_t>(Size) * 4};
+	std::vector<std::uint8_t> out;
+	out.reserve(pixels + bytes);
+	auto const put = [&out](std::uint64_t const Value, int const Bytes) {
+		for (int i = 0; i < Bytes; ++i)
+			out.push_back(static_cast<std::uint8_t>(Value >> (8 * i)));
+	};
+	auto const real = [&put](double const Value) {
+		put(std::bit_cast<std::uint64_t>(Value), 8);
+	};
+	// type 3: a 16-bit number, 4: a 32-bit one, 12: doubles, elsewhere in the file
+	auto const entry = [&put](std::uint32_t const Tag, std::uint32_t const Type, std::uint32_t const Count, std::uint32_t const Value) {
+		put(Tag, 2);
+		put(Type, 2);
+		put(Count, 4);
+		put(Value, 4);
+	};
+	out.push_back('I');
+	out.push_back('I');
+	put(42, 2);
+	put(ifd, 4);
+	put(entries, 2);
+	entry(256, 4, 1, static_cast<std::uint32_t>(Size));
+	entry(257, 4, 1, static_cast<std::uint32_t>(Size));
+	entry(258, 3, 1, 32);
+	entry(259, 3, 1, 1); // not compressed
+	entry(273, 4, 1, pixels);
+	entry(278, 4, 1, static_cast<std::uint32_t>(Size)); // one strip
+	entry(279, 4, 1, bytes);
+	entry(339, 3, 1, 3); // floats
+	entry(33550, 12, 3, scale);
+	entry(33922, 12, 6, tie);
+	put(0, 4);
+	for (double const value : {From.pixel, From.pixel, 0.0})
+		real(value);
+	for (double const value : {0.0, 0.0, 0.0, From.east + Column * From.pixel, From.north - Row * From.pixel, 0.0})
+		real(value);
+	for (int row = Row; row < Row + Size; ++row)
+		for (int column = Column; column < Column + Size; ++column)
+			put(std::bit_cast<std::uint32_t>(From.heights[static_cast<std::size_t>(row) * From.width + column]), 4);
+	return out;
 }
 
 } // namespace editor_geotiff

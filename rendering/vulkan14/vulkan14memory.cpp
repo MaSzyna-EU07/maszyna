@@ -20,6 +20,8 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <format>
 #include <functional>
+#include <memory>
+#include <utility>
 
 namespace vk14
 {
@@ -44,18 +46,22 @@ struct entry
 	std::chrono::steady_clock::time_point freed{};
 };
 
-std::atomic<bool> g_enabled{false};
-std::mutex g_mutex;
-// by the handle of the buffer or the image
-std::unordered_map<std::uint64_t, entry> g_live;
-// the last ones let go, the oldest first
-std::deque<entry> g_freed;
+struct registry
+{
+	std::atomic<bool> enabled{false};
+	std::mutex mutex;
+	// by the handle of the buffer or the image
+	std::unordered_map<std::uint64_t, entry> live;
+	// the last ones let go, the oldest first
+	std::deque<entry> freed;
+};
+registry g_registry; // no static of a function: the resources let go at the end of the program are noted as well
 std::size_t constexpr freed_kept{16384};
 
 void add(std::uint64_t const Handle, entry &&Entry)
 {
-	std::scoped_lock lock(g_mutex);
-	g_live[Handle] = std::move(Entry);
+	std::scoped_lock lock(g_registry.mutex);
+	g_registry.live[Handle] = std::move(Entry);
 }
 
 // called by the destructors of buffers and images, so it lets no exception out: the registry only serves the report after
@@ -64,18 +70,18 @@ void remove(std::uint64_t const Handle) noexcept
 {
 	try
 	{
-		std::scoped_lock lock(g_mutex);
-		auto const lookup{g_live.find(Handle)};
-		if (lookup == g_live.end())
+		std::scoped_lock lock(g_registry.mutex);
+		auto const lookup{g_registry.live.find(Handle)};
+		if (lookup == g_registry.live.end())
 		{
 			return;
 		}
 		lookup->second.freed = std::chrono::steady_clock::now();
-		g_freed.push_back(std::move(lookup->second));
-		g_live.erase(lookup);
-		if (g_freed.size() > freed_kept)
+		g_registry.freed.push_back(std::move(lookup->second));
+		g_registry.live.erase(lookup);
+		if (g_registry.freed.size() > freed_kept)
 		{
-			g_freed.pop_front();
+			g_registry.freed.pop_front();
 		}
 	}
 	catch (std::exception const &)
@@ -159,7 +165,7 @@ std::string label(entry const &Item, VkDeviceAddress const Address)
 std::size_t noteHolders(address_report &Report, address_neighbours &Neighbours)
 {
 	std::size_t holders{0};
-	for (auto const &[handle, item] : g_live)
+	for (auto const &[handle, item] : g_registry.live)
 	{
 		auto const address{placed(item, Report.blocks)};
 		if (address == 0)
@@ -184,7 +190,7 @@ std::size_t noteHolders(address_report &Report, address_neighbours &Neighbours)
 std::size_t noteFreed(address_report &Report)
 {
 	std::size_t freed{0};
-	for (auto it = g_freed.rbegin(); it != g_freed.rend(); ++it)
+	for (auto it = g_registry.freed.rbegin(); it != g_registry.freed.rend(); ++it)
 	{
 		if (freed >= 4)
 			break;
@@ -204,7 +210,7 @@ void noteDedicated(address_report &Report)
 {
 	std::string recent;
 	std::size_t count{0};
-	for (auto it = g_freed.rbegin(); it != g_freed.rend(); ++it)
+	for (auto it = g_registry.freed.rbegin(); it != g_registry.freed.rend(); ++it)
 	{
 		auto const ago{std::chrono::duration<double, std::milli>(Report.now - it->freed).count()};
 		if (ago > 5000.0)
@@ -221,7 +227,7 @@ void noteDedicated(address_report &Report)
 		}
 	}
 	std::size_t live{0};
-	for (auto const &[handle, item] : g_live)
+	for (auto const &[handle, item] : g_registry.live)
 	{
 		live += (item.dedicated ? 1 : 0);
 	}
@@ -238,7 +244,7 @@ void noteWrapped(address_report &Report, VkDeviceAddress const wrap)
 	entry const *next{nullptr};
 	VkDeviceAddress holderstart{0};
 	VkDeviceAddress nextstart{0};
-	for (auto const &[handle, item] : g_live)
+	for (auto const &[handle, item] : g_registry.live)
 	{
 		auto const address{placed(item, Report.blocks)};
 		if (address == 0)
@@ -271,27 +277,27 @@ void noteWrapped(address_report &Report, VkDeviceAddress const wrap)
 
 void enable(bool const Enabled)
 {
-	std::scoped_lock lock(g_mutex);
-	g_enabled = Enabled;
-	g_live.clear();
-	g_freed.clear();
+	std::scoped_lock lock(g_registry.mutex);
+	g_registry.enabled = Enabled;
+	g_registry.live.clear();
+	g_registry.freed.clear();
 }
 
 bool enabled()
 {
-	return g_enabled;
+	return g_registry.enabled;
 }
 
 std::string describe(VkDeviceAddress const Lower, VkDeviceAddress const Upper)
 {
-	if (false == g_enabled)
+	if (false == g_registry.enabled)
 	{
 		return {};
 	}
-	std::scoped_lock lock(g_mutex);
+	std::scoped_lock lock(g_registry.mutex);
 	// the addresses of the blocks of memory, from the buffers in them: an image is at the address of its block and its offset
 	block_addresses blocks;
-	for (auto const &[handle, item] : g_live)
+	for (auto const &[handle, item] : g_registry.live)
 	{
 		if ((item.address != 0) && (item.memory != VK_NULL_HANDLE) && (item.address >= item.offset))
 		{
@@ -429,6 +435,13 @@ bool allocator::create(instance const &Instance, device const &Device, std::stri
 	{
 		m_deviceheaps[i] = ((memory.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) != 0);
 	}
+	for (std::uint32_t i = 0; i < m_heapcount; ++i)
+	{
+		if (m_deviceheaps[i] && ((false == m_deviceheaps[largestHeap]) || (memory.memoryHeaps[i].size > memory.memoryHeaps[largestHeap].size)))
+		{
+			largestHeap = i;
+		}
+	}
 	deviceTypes.assign(memory.memoryTypeCount, false);
 	for (std::uint32_t i = 0; i < memory.memoryTypeCount; ++i)
 	{
@@ -493,6 +506,22 @@ MemoryHeaps allocator::Heaps() const
 		result.allocations += budgets[i].statistics.allocationBytes;
 	}
 	return result;
+}
+
+gfx::DeviceMemory allocator::LargestHeap() const
+{
+	if (m_allocator == VK_NULL_HANDLE)
+	{
+		return {};
+	}
+	// a new frame for the allocator, which has it ask the driver again: otherwise it only counts its own allocations for a while, and
+	// what the other programs take isn't seen
+	vmaSetCurrentFrameIndex(m_allocator, ++budgetQueries);
+	std::vector<VmaBudget> budgets(m_heapcount);
+	vmaGetHeapBudgets(m_allocator, budgets.data());
+	auto const &heap{budgets[largestHeap]};
+	auto const freeInBlocks{heap.statistics.blockBytes - std::min(heap.statistics.allocationBytes, heap.statistics.blockBytes)};
+	return {heap.usage - std::min(freeInBlocks, heap.usage), heap.budget};
 }
 
 std::vector<MemoryUse> allocator::Uses() const
@@ -604,7 +633,8 @@ bool buffer::create(allocator const &Allocator, VkDeviceSize Size, VkBufferUsage
 		// every other buffer has its address, so the report of a lost device can tell which one the gpu went wrong in
 		info.usage |= VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
 	}
-	if (!VK14_VERIFY(vmaCreateBuffer(Allocator.handle(), &info, &allocation, &m_buffer, &m_allocation, &allocated)))
+	result = vmaCreateBuffer(Allocator.handle(), &info, &allocation, &m_buffer, &m_allocation, &allocated);
+	if (false == verify_result(result, "vmaCreateBuffer"))
 	{
 		m_buffer = VK_NULL_HANDLE;
 		m_allocation = VK_NULL_HANDLE;
@@ -727,7 +757,8 @@ bool image::create(allocator const &Allocator, image_desc const &Desc, std::stri
 	VmaAllocationCreateInfo allocation{};
 	allocation.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
 	VmaAllocationInfo allocated{};
-	if (!VK14_VERIFY(vmaCreateImage(Allocator.handle(), &info, &allocation, &m_image, &m_allocation, &allocated)))
+	result = vmaCreateImage(Allocator.handle(), &info, &allocation, &m_image, &m_allocation, &allocated);
+	if (false == verify_result(result, "vmaCreateImage"))
 	{
 		m_image = VK_NULL_HANDLE;
 		m_allocation = VK_NULL_HANDLE;
@@ -754,7 +785,8 @@ bool image::create(allocator const &Allocator, image_desc const &Desc, std::stri
 	viewinfo.format = Desc.format;
 	viewinfo.components = Desc.components;
 	viewinfo.subresourceRange = {aspect(), 0, info.mipLevels, 0, info.arrayLayers};
-	if (!VK14_VERIFY(vkCreateImageView(m_device, &viewinfo, nullptr, &m_view)))
+	result = vkCreateImageView(m_device, &viewinfo, nullptr, &m_view);
+	if (false == verify_result(result, "vkCreateImageView"))
 	{
 		m_view = VK_NULL_HANDLE;
 		destroy();
@@ -878,11 +910,20 @@ void deletion_queue::flush()
 
 // frame ring
 
+namespace
+{
+// how large the part of a frame may grow (frame_ring::Grow())
+constexpr VkDeviceSize largestPart{64 * 1024 * 1024};
+} // namespace
+
 bool frame_ring::create(allocator const &Allocator, VkDeviceSize SizePerFrame, std::uint32_t Frames, VkBufferUsageFlags Usage, std::string const &Name, VkDeviceSize Tail, bool const Shared)
 {
 	m_sizeperframe = SizePerFrame;
 	m_base = 0;
 	m_used = 0;
+	description = {Frames, Usage, Name, Tail, Shared};
+	overflowed = false;
+	sizeLimit = std::max(SizePerFrame, largestPart);
 	return m_buffer.create(Allocator, SizePerFrame * Frames + Tail, Usage, memory_kind::upload, Name, Shared) && (m_buffer.mapped() != nullptr);
 }
 
@@ -891,6 +932,30 @@ void frame_ring::destroy()
 	m_buffer.destroy();
 	m_sizeperframe = 0;
 	m_used = 0;
+}
+
+bool frame_ring::Grow(allocator const &Allocator, deletion_queue &Deletions, std::uint64_t const Value)
+{
+	std::scoped_lock lock(m_mutex);
+	if ((false == std::exchange(overflowed, false)) || (m_sizeperframe >= sizeLimit))
+	{
+		return false;
+	}
+	auto const size{std::min(m_sizeperframe * 2, sizeLimit)};
+	buffer larger;
+	if ((false == larger.create(Allocator, size * description.frames + description.tail, description.usage, memory_kind::upload, description.name, description.shared)) || (larger.mapped() == nullptr))
+	{
+		log_warning(std::format("the ring of the {} stays at {} a frame: no memory for a larger one", description.name, memory_size_string(m_sizeperframe)));
+		sizeLimit = m_sizeperframe;
+		return false;
+	}
+	log_info(std::format("the ring of the {} was too small for a frame: {} instead of {} from now on", description.name, memory_size_string(size), memory_size_string(m_sizeperframe)));
+	Deletions.push(Value, [old = std::make_shared<buffer>(std::move(m_buffer))]() { /* the frames sent before still read it */ });
+	m_buffer = std::move(larger);
+	m_sizeperframe = size;
+	m_base = 0;
+	m_used = 0;
+	return true;
 }
 
 void frame_ring::begin_frame(std::uint32_t Frame)
@@ -907,6 +972,7 @@ ring_slice frame_ring::allocate(VkDeviceSize Size, VkDeviceSize Alignment)
 	auto const offset{(m_used + alignment - 1) / alignment * alignment};
 	if ((m_buffer.mapped() == nullptr) || (offset + Size > m_sizeperframe))
 	{
+		overflowed = true;
 		return {};
 	}
 	m_used = offset + Size;

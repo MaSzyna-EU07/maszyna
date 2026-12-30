@@ -3,7 +3,7 @@
 #
 # Checks every shader of shaders/ogl46 against GLSL 4.60 (compute stage included) with glslang, after the same
 # preprocessing the game does, and as SPIR-V for OpenGL as glslc compiles the binaries of shaders/ogl46bin; the shaders of
-# shaders/vk14 as SPIR-V for Vulkan (ci_shadervalidator). No graphics card is needed.
+# shaders/vk14 as SPIR-V for Vulkan (ci_shadervalidator), and those of shaders/common both ways. No graphics card is needed.
 
 name: Shaders
 

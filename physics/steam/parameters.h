@@ -23,6 +23,14 @@ http://mozilla.org/MPL/2.0/.
 namespace steam::detailed
 {
 
+struct safety_valve_parameters
+{
+	int count{2}; // drawing 3.57
+	double seat{0.0888}; // m, drawing 4.20
+	double spring{651000.0}; // N/m, 930 kG in 14 mm, drawing 4.20
+	double blowdown{0.5e5}; // assumed, a pop valve
+};
+
 struct boiler_parameters
 {
 	double working_pressure{14.71e5}; // gauge, 15 at, drawings 19.01 and 4.20
@@ -40,10 +48,7 @@ struct boiler_parameters
 	double tube_bore{0.055};
 	int flues{38}; // drawing 2.16
 	double flue_bore{0.135};
-	int safety_valves{2}; // drawing 3.57
-	double safety_valve_seat{0.0888}; // m, drawing 4.20
-	double safety_valve_spring{651000.0}; // N/m, 930 kG in 14 mm, drawing 4.20
-	double safety_valve_blowdown{0.5e5}; // assumed, a pop valve
+	safety_valve_parameters safety_valves;
 	double lagging_transmittance{2.2}; // W/(m² K), assumed
 	double lagging_surface{62.0}; // m², assumed
 };

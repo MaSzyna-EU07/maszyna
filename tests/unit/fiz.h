@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -16,7 +17,7 @@ namespace test::fiz {
 struct section {
 	std::string_view name;
 	char separator;
-	unsigned list{0}; // the bit of the list its rows go to, none for a section of values only
+	std::uint64_t list{0}; // the bit of the list its rows go to, none for a section of values only
 	char const *end{nullptr}; // the line closing the rows
 };
 

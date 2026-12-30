@@ -40,7 +40,8 @@ Copyright (C) 2007-2014 Maciej Cierniak
 
 
 
-// GE#671: This shouldn't be in Globals?
+// the modes the program is in now, which change as it runs, so they stand apart from the settings of Globals. eu07.ini gives
+// two of them the value they start with (freefly, debugmode)
 bool DebugModeFlag = false;
 bool FreeFlyModeFlag = false;
 bool EditorModeFlag = false;
@@ -314,26 +315,6 @@ std::optional<std::uint32_t> seed_given(std::string const &Text)
 	return seed_of(Text);
 }
 
-std::string generate_uuid_v4()
-{
-	std::uniform_int_distribution dist(0, 255);
-
-	std::array<std::byte, 16> bytes;
-	for (auto &b : bytes)
-		b = static_cast<std::byte>(dist(Global.random_engine));
-
-	// UUID v4 (RFC 4122)
-	bytes[6] = bytes[6] & std::byte{0x0F} | std::byte{0x40};
-	bytes[8] = bytes[8] & std::byte{0x3F} | std::byte{0x80};
-
-	return std::format("{:02x}{:02x}{:02x}{:02x}-"
-	                   "{:02x}{:02x}-"
-	                   "{:02x}{:02x}-"
-	                   "{:02x}{:02x}-"
-	                   "{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
-	                   std::to_integer<unsigned>(bytes[0]), std::to_integer<unsigned>(bytes[1]), std::to_integer<unsigned>(bytes[2]), std::to_integer<unsigned>(bytes[3]), std::to_integer<unsigned>(bytes[4]), std::to_integer<unsigned>(bytes[5]), std::to_integer<unsigned>(bytes[6]), std::to_integer<unsigned>(bytes[7]), std::to_integer<unsigned>(bytes[8]), std::to_integer<unsigned>(bytes[9]), std::to_integer<unsigned>(bytes[10]), std::to_integer<unsigned>(bytes[11]), std::to_integer<unsigned>(bytes[12]), std::to_integer<unsigned>(bytes[13]), std::to_integer<unsigned>(bytes[14]), std::to_integer<unsigned>(bytes[15]));
-}
-
 double LocalRandom(double a, double b)
 {
 	if (b < a) { std::swap(a, b); } // std::uniform_real_distribution requires a <= b (inverted bounds are UB)
@@ -344,14 +325,6 @@ double LocalRandom(double a, double b)
 bool FuzzyLogic(double Test, double Threshold, double Probability)
 {
 	if (Test > Threshold && !DebugModeFlag)
-		return Random() < Probability * Threshold * 1.0 / Test /*im wiekszy Test tym wieksza szansa*/;
-	else
-		return false;
-}
-
-bool FuzzyLogicAI(double Test, double Threshold, double Probability)
-{
-	if (Test > Threshold)
 		return Random() < Probability * Threshold * 1.0 / Test /*im wiekszy Test tym wieksza szansa*/;
 	else
 		return false;
@@ -756,11 +729,26 @@ template <> bool extract_value(bool &Variable, std::string const &Key, std::stri
 
 namespace load_cache {
 namespace {
-std::mutex lock;
-// read without the lock first: with the cache off (normal play) a file read or an existence check doesn't wait on it
-std::atomic<bool> active{false};
-std::unordered_map<std::string, std::shared_ptr<std::string const>, string_hash, std::equal_to<>> files;
-std::unordered_map<std::string, bool, string_hash, std::equal_to<>> existing;
+// what the load read and looked for so far
+struct cache
+{
+	std::mutex lock;
+	// read without the lock first: with the cache off (normal play) a file read or an existence check doesn't wait on it
+	std::atomic<bool> active{false};
+	std::unordered_map<std::string, std::shared_ptr<std::string const>, string_hash, std::equal_to<>> files;
+	std::unordered_map<std::string, bool, string_hash, std::equal_to<>> existing;
+#ifdef _WIN32
+	// the names in a folder of the assets, in lowercase: one listing of the folder answers whether any of its files exists, where a
+	// look at the disk for each name took ~0.1 ms (the sounds of a vehicle are looked for in five formats, in its folder and the
+	// common one)
+	std::unordered_map<std::string, std::unordered_set<std::string, string_hash, std::equal_to<>>, string_hash, std::equal_to<>> folders;
+#endif
+};
+cache &kept()
+{
+	static cache instance;
+	return instance;
+}
 
 // the name with its ASCII letters in lowercase and / between its folders, as Windows finds it in any case
 std::string asciiLowered(std::string_view const Name)
@@ -786,8 +774,8 @@ constexpr std::array written_kinds{std::string_view{".ng3d"}, std::string_view{"
 // or of a kind they write
 bool written(std::string_view const Name)
 {
-	auto const inFolder{[Name](std::string_view const Folder) { return Name.starts_with(Folder) || Name == Folder.substr(0, Folder.size() - 1); }};
-	if (std::ranges::any_of(written_folders, inFolder) || std::ranges::any_of(written_kinds, [Name](std::string_view const Kind) { return Name.ends_with(Kind); }))
+	if (auto const inFolder{[Name](std::string_view const Folder) { return Name.starts_with(Folder) || Name == Folder.substr(0, Folder.size() - 1); }};
+	    std::ranges::any_of(written_folders, inFolder) || std::ranges::any_of(written_kinds, [Name](std::string_view const Kind) { return Name.ends_with(Kind); }))
 		return true;
 	// TModel3d::Init() writes the binary copy of a text model where convertmodels has its first bit
 	return (Global.iConvertModels & 1) != 0 && Name.ends_with(".e3d");
@@ -800,10 +788,6 @@ bool answered(std::string_view const Name)
 }
 
 #ifdef _WIN32
-// the names in a folder of the assets, in lowercase: one listing of the folder answers whether any of its files exists, where a look
-// at the disk for each name took ~0.1 ms (the sounds of a vehicle are looked for in five formats, in its folder and the common one)
-std::unordered_map<std::string, std::unordered_set<std::string, string_hash, std::equal_to<>>, string_hash, std::equal_to<>> folders;
-
 // whether a name the cache answers for is one the listing of its folder answers for too: of ASCII only (Windows folds the case of
 // other letters by rules of its own), without a part of a path the listing wouldn't match (.., a drive, a folder at the end)
 bool listable(std::string_view const Name)
@@ -819,7 +803,7 @@ bool listable(std::string_view const Name)
 // nothing listable() lets through can match them
 std::unordered_set<std::string, string_hash, std::equal_to<>> const &listing(std::string const &Folder)
 {
-	auto const [entry, fresh]{folders.try_emplace(Folder)};
+	auto const [entry, fresh]{kept().folders.try_emplace(Folder)};
 	if (false == fresh)
 		return entry->second;
 	std::error_code error;
@@ -843,6 +827,12 @@ std::optional<bool> listed(std::string const &name)
 	auto const slash{name.rfind('/')};
 	return listing(name.substr(0, slash)).contains(std::string_view{name}.substr(slash + 1));
 }
+#else
+// the case of the names matters here, so the listing answers for none
+std::optional<bool> listed(std::string_view /*name*/)
+{
+	return std::nullopt;
+}
 #endif
 } // namespace
 
@@ -853,67 +843,68 @@ bool ForLoad()
 
 void enable(bool const Enable)
 {
-	std::scoped_lock guard{lock};
-	active = Enable;
-	files.clear();
-	existing.clear();
+	auto &cached{kept()};
+	std::scoped_lock guard{cached.lock};
+	cached.active = Enable;
+	cached.files.clear();
+	cached.existing.clear();
 #ifdef _WIN32
-	folders.clear();
+	cached.folders.clear();
 #endif
 }
 
 bool enabled()
 {
-	return active;
+	return kept().active;
 }
 
 std::shared_ptr<std::string const> file(std::string const &Name)
 {
-	if (false == active)
+	auto &cached{kept()};
+	if (false == cached.active)
 		return {};
-	std::scoped_lock guard{lock};
-	if (false == active)
+	std::scoped_lock guard{cached.lock};
+	if (false == cached.active)
 		return {};
-	auto const found{files.find(Name)};
-	return found != files.end() ? found->second : nullptr;
+	auto const found{cached.files.find(Name)};
+	return found != cached.files.end() ? found->second : nullptr;
 }
 
 void keep_file(std::string const &Name, std::string const &Content)
 {
-	if (false == active || Content.size() > kept_file_size || written(asciiLowered(Name)))
+	auto &cached{kept()};
+	if (false == cached.active || Content.size() > kept_file_size || written(asciiLowered(Name)))
 		return;
-	auto kept{std::make_shared<std::string const>(Content)};
-	std::scoped_lock guard{lock};
-	if (active)
-		files.insert_or_assign(Name, std::move(kept));
+	auto content{std::make_shared<std::string const>(Content)};
+	std::scoped_lock guard{cached.lock};
+	if (cached.active)
+		cached.files.insert_or_assign(Name, std::move(content));
 }
 
 std::optional<bool> exists(std::string const &Name)
 {
-	if (false == active)
+	auto &cached{kept()};
+	if (false == cached.active)
 		return std::nullopt;
 	auto const name{asciiLowered(Name)};
 	if (false == answered(name))
 		return std::nullopt;
-	std::scoped_lock guard{lock};
-	if (false == active)
+	std::scoped_lock guard{cached.lock};
+	if (false == cached.active)
 		return std::nullopt;
-	if (auto const found{existing.find(Name)}; found != existing.end())
+	if (auto const found{cached.existing.find(Name)}; found != cached.existing.end())
 		return found->second;
-#ifdef _WIN32
 	return listed(name);
-#else
-	return std::nullopt;
-#endif
 }
 
 void keep_exists(std::string const &Name, bool const Exists)
 {
-	if (false == active || false == answered(asciiLowered(Name)))
+	auto &cached{kept()};
+	if (false == cached.active || false == answered(asciiLowered(Name)))
 		return;
-	std::scoped_lock guard{lock};
-	if (active)
-		existing.insert_or_assign(Name, Exists);
+	std::scoped_lock guard{cached.lock};
+	if (cached.active)
+		cached.existing.insert_or_assign(Name, Exists);
 }
 } // namespace load_cache
 
@@ -970,8 +961,6 @@ struct cased_folder
 	std::unordered_map<std::string, std::string, string_hash, std::equal_to<>> names;
 };
 
-std::mutex cased_mutex;
-std::unordered_map<std::string, cased_folder, string_hash, std::equal_to<>> cased_folders;
 // a folder by the name it's given with (parts split by '/', a '/' at the end): as it's named on the disk, or missing in any case
 // since the time given
 struct cased_path
@@ -980,7 +969,18 @@ struct cased_path
 	bool missing{false};
 	std::chrono::steady_clock::time_point checked{};
 };
-std::unordered_map<std::string, cased_path, string_hash, std::equal_to<>> cased_paths;
+// the folders read and the names of folders found so far
+struct cased_names
+{
+	std::mutex mutex;
+	std::unordered_map<std::string, cased_folder, string_hash, std::equal_to<>> folders;
+	std::unordered_map<std::string, cased_path, string_hash, std::equal_to<>> paths;
+};
+cased_names &found_cased()
+{
+	static cased_names kept;
+	return kept;
+}
 // transparent hasher, so the names can be looked up with any string type without a temporary std::string
 struct cased_hash
 {
@@ -1014,12 +1014,12 @@ void read_cased_folder(cased_folder &Cached, std::filesystem::path const &Folder
 // the name in the folder matching the one given in any case, empty when there's none. the folder is read again once it was
 // changed, as the editor writes files while it runs, the time of the change looked at once a second at most, which keeps a
 // missing file as cheap as a single check; a name missing from a folder changed shortly before it was read is looked for again,
-// the time of the change being as coarse as the clock of the file system. to be called with cased_mutex held
+// the time of the change being as coarse as the clock of the file system. to be called with the mutex of found_cased() held
 std::string cased_name(std::string const &Folder, std::string const &Name)
 {
 	std::filesystem::path const folder{Folder.empty() ? std::string{"."} : Folder};
 	std::error_code error;
-	auto &cached{cased_folders[Folder]};
+	auto &cached{found_cased().folders[Folder]};
 	auto const now{std::chrono::steady_clock::now()};
 	auto changed{cached.changed};
 	if ((false == cached.read) || (now - cached.checked >= std::chrono::seconds{1}))
@@ -1028,8 +1028,8 @@ std::string cased_name(std::string const &Folder, std::string const &Name)
 		if (error)
 		{
 			// a folder found before may have been renamed or removed since
-			cased_folders.erase(Folder);
-			cased_paths.clear();
+			found_cased().folders.erase(Folder);
+			found_cased().paths.clear();
 			return {};
 		}
 		cached.checked = now;
@@ -1051,7 +1051,7 @@ std::string cased_name(std::string const &Folder, std::string const &Name)
 // Cased; false when it's missing
 bool keep_cased_path(std::string const &Folder, std::string_view const Name, std::chrono::steady_clock::time_point const Now, std::string &Cased)
 {
-	auto &path{cased_paths[Folder]};
+	auto &path{found_cased().paths[Folder]};
 	path.name = Name;
 	path.missing = Name.empty();
 	path.checked = Now;
@@ -1061,7 +1061,7 @@ bool keep_cased_path(std::string const &Folder, std::string_view const Name, std
 
 // the folder as it's named on the disk into Cased, from the one given with '/' between its parts and at its end ("" the current
 // folder); false when it's missing in any case. the folders found are kept, and the missing ones for a second, so a file missing
-// costs a check of its folder alone. to be called with cased_mutex held
+// costs a check of its folder alone. to be called with the mutex of found_cased() held
 bool cased_folder_path(std::string const &Folder, std::string &Cased)
 {
 	if (Folder.empty() || (Folder == "/"))
@@ -1070,7 +1070,7 @@ bool cased_folder_path(std::string const &Folder, std::string &Cased)
 		return true;
 	}
 	auto const now{std::chrono::steady_clock::now()};
-	if (auto const found{cased_paths.find(Folder)}; found != cased_paths.end())
+	if (auto const found{found_cased().paths.find(Folder)}; found != found_cased().paths.end())
 	{
 		if (false == found->second.missing)
 		{
@@ -1164,7 +1164,7 @@ std::string file_cased(std::filesystem::path const &Filename, [[maybe_unused]] b
 	std::string cased;
 	auto const asked{folder + file};
 	{
-		std::scoped_lock const lock{cased_mutex};
+		std::scoped_lock const lock{found_cased().mutex};
 		if (false == cased_folder_path(folder, cased))
 			return {};
 		auto const name{((file == ".") || (file == "..")) ? file : cased_name(cased, file)};
@@ -1179,7 +1179,7 @@ std::string file_cased(std::filesystem::path const &Filename, [[maybe_unused]] b
 		// counted once it's known to be there, and written to the log outside of the lock
 		bool first{false};
 		{
-			std::scoped_lock const lock{cased_mutex};
+			std::scoped_lock const lock{found_cased().mutex};
 			first = cased_reported().insert(asked).second;
 		}
 		// the parser asks for the names in lowercase, so these are mostly the files not named in lowercase on the disk. as they load
@@ -1319,7 +1319,7 @@ std::size_t FilesInAnotherCase()
 #ifdef _WIN32
 	return 0;
 #else
-	std::scoped_lock const lock{cased_mutex};
+	std::scoped_lock const lock{found_cased().mutex};
 	return cased_reported().size();
 #endif
 }
@@ -1472,17 +1472,6 @@ std::pair<std::string, std::string> DataFileExists(std::vector<std::string> cons
 	return FileExists(allowed, Extensions);
 }
 
-// returns time of last modification for specified file
-std::time_t last_modified(std::string const &Filename)
-{
-	std::string fn = Filename;
-	struct stat filestat;
-	if (::stat(fn.c_str(), &filestat) == 0)
-		return filestat.st_mtime;
-	else
-		return 0;
-}
-
 std::tm local_tm(std::time_t Time)
 {
 	std::tm tm{};
@@ -1575,8 +1564,6 @@ bool contains(std::string_view const String, char Character)
 }
 
 // helper, restores content of a 3d vector from provided input stream
-// GE#671: review and clean up the helper routines, there's likely some redundant ones
-
 glm::dvec3 LoadPoint(cParser &Input)
 {
 	// pobranie współrzędnych punktu
@@ -1589,34 +1576,42 @@ glm::dvec3 LoadPoint(cParser &Input)
 // extracts a group of tokens from provided data stream, returns one of them picked randomly
 std::string deserialize_random_set(cParser &Input, char const *Break)
 {
+	auto tokens{deserialize_shuffled_set(Input, Break)};
+	// an empty set shouldn't ever get here but, eh
+	return tokens.empty() ? std::string{} : std::move(tokens.front());
+}
+
+// extracts a group of tokens from provided data stream, returns all of them, the one picked randomly first
+std::vector<std::string> deserialize_shuffled_set(cParser &Input, char const *Break)
+{
 
 	auto token{Input.getToken<std::string>(true, Break)};
 	std::ranges::replace(token, '\\', '/');
 	if (token != "[")
 	{
 		// simple case, single token
-		return token;
+		return {token};
 	}
 	// if instead of a single token we've encountered '[' this marks a beginning of a random set
-	// we retrieve all entries, then return a random one
+	// we retrieve all entries, then put them in a random order
 	std::vector<std::string> tokens;
-	while ((token = deserialize_random_set(Input, Break)) != "" && token != "]")
+	// the set counts as open until all of its entries are read
+	if (cParser::random_set_scope const set{Input}; set.taken())
 	{
-		tokens.emplace_back(token);
-	}
-	if (false == tokens.empty())
-	{
-		// scenery random set: must replay from the shared run seed, not a security concern. a thread reading ahead of the load
-		// leaves the engine to the load, which draws the same sets
-		if (false == cParser::ReadingAhead())
-			std::shuffle(std::begin(tokens), std::end(tokens), Global.random_engine); // NOSONAR
-		return tokens.front();
+		for (token = deserialize_random_set(Input, Break); false == token.empty() && token != "]"; token = deserialize_random_set(Input, Break))
+		{
+			tokens.emplace_back(token);
+		}
 	}
 	else
 	{
-		// shouldn't ever get here but, eh
-		return "";
+		return {token};
 	}
+	// scenery random set: must replay from the shared run seed, not a security concern. a thread reading ahead of the load
+	// leaves the engine to the load, which draws the same sets
+	if (false == tokens.empty() && false == cParser::ReadingAhead())
+		std::shuffle(std::begin(tokens), std::end(tokens), Global.random_engine); // NOSONAR
+	return tokens;
 }
 
 // returns hash of provided string, combined with provided seed

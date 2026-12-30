@@ -35,15 +35,10 @@ powergridsource_table Powergrid; // NOSONAR(cpp:S5421) the engine's extern globa
 std::unique_ptr<gfx_renderer> GfxRenderer; // NOSONAR(cpp:S5421) the engine's extern global, declared in the headers; it can't be const
 
 void world_environment::compute_weather() const { /* no weather is computed here */ }
-float cSun::getAngle() const { return 0.f; }
 
-// the parts of the environment the weather sits in (simulation/simulationenvironment.h): made without a sky, a sun, a moon or sounds
+// the parts of the environment the weather sits in (simulation/simulationenvironment.h): made without a sky or sounds
 CSkyDome::CSkyDome(int const Tesselation) : m_tesselation(Tesselation) {}
 CSkyDome::~CSkyDome() = default;
-cSun::cSun() = default;
-cSun::~cSun() = default;
-cMoon::cMoon() = default;
-cMoon::~cMoon() = default;
 basic_precipitation::~basic_precipitation() = default;
 sound_source::sound_source(sound_placement const, float const) {}
 sound_source::~sound_source() = default;
@@ -51,7 +46,8 @@ sound_source::~sound_source() = default;
 // where the editor keeps the origin of the aerial photos of a scenery: nowhere, as no scenery is loaded
 namespace editor_geo {
 glm::dvec2 to_degrees(glm::dvec2 const &Point) { return Point; }
-bool in_poland(glm::dvec2 const &) { return true; }
+// the box of PUWG 1992 of the game (kPolandLow and kPolandHigh of editor/editorGeoMap.cpp), easting then northing
+bool in_poland(glm::dvec2 const &Point) { return Point.x >= 140'000.0 && Point.x <= 890'000.0 && Point.y >= 120'000.0 && Point.y <= 800'000.0; }
 } // namespace editor_geo
 
 // the nodes of the scene and the power sources, made of nothing but what the scenery says of any node
@@ -73,6 +69,4 @@ std::tuple<TTraction *, int> scene::basic_region::find_traction(glm::dvec3 const
 // the catenary spans of the new network, which a span of the old one never has here (the rest of them in catenary_scene_world.cpp)
 bool catenary_power_voltage(TTraction const &, double, double, double &) { return false; }
 bool catenary_span_lines(TTraction const &, std::vector<gfx::basic_vertex> &) { return false; }
-void TTractionPowerSource::deserialize_(std::istream &) { /* not reached by these tests */ }
-void TTractionPowerSource::serialize_(std::ostream &) const { /* not reached by these tests */ }
 void TTractionPowerSource::export_as_text_(std::ostream &) const { /* not reached by these tests */ }

@@ -29,6 +29,7 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 
 #include "utilities/Logs.h"
+#include "utilities/functionref.h"
 #include "utilities/parsertape.h"
 #include "utilities/utilities.h"
 #include "utilities/workerpool.h"
@@ -36,8 +37,10 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldsourcelimits.h"
 #include "world/worldsourcepaths.h"
 #include "world/worldsourceprefab.h"
+#include "world/worldsourceprefabrecords.h"
 #include "world/worldsourcerecord.h"
 #include "world/worldsourcescenario.h"
+#include "world/worldsourcescenery.h"
 #include "world/worldtiles.h"
 
 namespace world_source {
@@ -1212,6 +1215,10 @@ struct package_lines {
 	// of the binary form, whose package file holds the text the package stands for
 	bool binary{false};
 	std::string standsFor;
+	// package::model
+	std::string model;
+	// of version 9
+	std::map<std::string, budget_category::Category, std::less<>> categories;
 };
 
 // the rotation line, or that of the origin or of the scale ahead of the run: three numbers, each the shortest decimal which reads back
@@ -1331,7 +1338,7 @@ std::array<float, 3> readFloats(world_source_binary::FieldReader &fields) {
 std::string readPackageFields(std::string_view const Bytes, package_lines &Lines) {
 	std::string unpacked;
 	std::uint32_t fileVersion{0};
-	if (auto const failure{world_source_binary::Unpack(Bytes, world_source_binary::package_type, unpacked, &fileVersion)}; false == failure.empty())
+	if (auto const failure{world_source_binary::Unpack(Bytes, world_source_binary::package_type, unpacked, &fileVersion, &Lines.model)}; false == failure.empty())
 		return failure;
 	world_source_binary::FieldReader fields{unpacked};
 	if (fields.U8() != 0)
@@ -1375,7 +1382,15 @@ std::string readPackageFields(std::string_view const Bytes, package_lines &Lines
 			if (auto const failure{world_source_record::Read(fields, includes.emplace_back())}; false == failure.empty())
 				return failure;
 		}
-		Lines.standsFor = world_source_scenario::IncludesText(includes);
+		// of version 9 there is a count of them whether the text is records or not
+		if (false == includes.empty())
+			Lines.standsFor = world_source_scenario::IncludesText(includes);
+	}
+	if (fileVersion >= world_source_binary::category_version) {
+		for (auto count{fields.U32()}; count > 0 && false == fields.Failed(); --count) {
+			std::string model{fields.Text()};
+			Lines.categories.insert_or_assign(std::move(model), static_cast<budget_category::Category>(fields.U8()));
+		}
 	}
 	return fields.Done() ? std::string{} : std::string{"its fields are broken"};
 }
@@ -1447,6 +1462,8 @@ void headerOf(package_lines const &Lines, package &Header) {
 	Header.scale = Lines.scale;
 	Header.key = Lines.key;
 	Header.layers = Lines.layers;
+	Header.model = Lines.model;
+	Header.categories = Lines.categories;
 }
 
 // the header of the package in the folder, from its package file (whose lines go to Lines) and the text it stands for
@@ -1486,12 +1503,12 @@ std::string split(std::string_view const Tape, std::vector<std::string> const &F
 	return {};
 }
 
-std::string folder_name(std::string const &Sceneryfolder, std::string const &File) {
-	if (Sceneryfolder.empty() || false == File.starts_with(Sceneryfolder) || File.find("..") != std::string::npos)
+std::string folder_name(std::string_view const Sceneryfolder, std::string_view const File) {
+	if (Sceneryfolder.empty() || false == File.starts_with(Sceneryfolder) || File.find("..") != std::string_view::npos)
 		return {};
 	auto stem{File.substr(Sceneryfolder.size())};
-	if (auto const dot{stem.find_last_of('.')}; dot != std::string::npos && stem.find_first_of("/\\", dot) == std::string::npos)
-		stem.erase(dot);
+	if (auto const dot{stem.find_last_of('.')}; dot != std::string_view::npos && stem.find_first_of("/\\", dot) == std::string_view::npos)
+		stem = stem.substr(0, dot);
 	return std::format("{}source/{}.eu07", Sceneryfolder, stem);
 }
 
@@ -1628,33 +1645,93 @@ namespace {
 
 // the piece of a stored file of version 7 which is a record with the line ends inside its statement as it was written (Make()): its
 // fields, then their count and their places, as the record parts of a stored scenario have them. a record on one line is a
-// world_source_record::record_piece
+// world_source_record::record_piece. of version 8: an instance record of an include directive of a template with typed values, as a
+// stored scenario has it (stored_part::instance), whose directive it gives back byte for byte
 constexpr std::uint8_t record_lines_piece{3};
+constexpr std::uint8_t instance_piece{4};
 
-// the pieces of a file of statements (the files of the maps, the templates, the catenary and the terrain files) as records, its line
-// ends as "\n", where Records makes them: empty where it doesn't, or the file holds no statement of a
-// type of records
-std::vector<world_source_record::Piece> stored_records(std::string_view const name, std::string_view const bytes, StoredRecords const records) {
-	if (records == StoredRecords::none)
+// the pieces of a stored file, and whether they need version 8: instance records, or the records of a template with its parameters as
+// slots
+struct stored_pieces {
+	std::vector<world_source_record::Piece> pieces;
+	bool newer{false};
+};
+
+// a template (its parameters (pN) in it) as the body of its definition: its statements of the types of records as records with the
+// parameters as slots, where the game reads them with any value as it reads the template, the rest text with its (pN). empty where its
+// definition can't be made (a template it includes has none) or the body holds no record
+std::vector<world_source_record::Piece> template_records(std::string const &text) {
+	if (text.find("(p") == std::string::npos)
 		return {};
-	auto pieces{world_source_record::RecordPieces(LfLineEnds(bytes), name, world_source_record::TextEnd::file)};
-	if (std::ranges::any_of(pieces, [](world_source_record::Piece const &piece) { return piece.record.has_value(); }))
-		return pieces;
-	pieces.clear();
-	// in the newest version all the same: its bytes as they are, one text
-	if (records == StoredRecords::newest)
-		pieces.emplace_back(std::string{bytes}, std::nullopt, std::nullopt);
-	return pieces;
+	world_source_prefab::Definition definition;
+	if (false == world_source_prefab::MakeDefinition(text, world_source_prefab::Maker(), definition).empty() || definition.parameters == 0)
+		return {};
+	auto body{world_source_prefab_records::MakeBody(definition)};
+	if (std::ranges::none_of(body.pieces, [](world_source_record::Piece const &piece) { return piece.record.has_value(); }))
+		return {};
+	return std::move(body.pieces);
 }
 
-// the text of the pieces of a stored file of version 7: each a text (0) or a record (world_source_record::record_piece, or
-// record_lines_piece with its line ends), made again of its fields as a load reads them (read_statement_record())
-std::string stored_pieces_text(world_source_binary::FieldReader &reader, std::string &content) {
-	content.clear();
+// the pieces of a text which isn't a template: where the definitions are made (world_source_prefab::Maker()), its include directives of
+// templates which their definitions give back byte for byte as instance records, as in a stored scenario; the rest as records
+void add_statement_pieces(std::string_view const name, std::string const &text, stored_pieces &stored) {
+	std::vector<world_source_prefab::Piece> parts;
+	if (world_source_prefab::Maker() != nullptr)
+		parts = world_source_prefab::Pieces(text);
+	if (std::ranges::none_of(parts, [](world_source_prefab::Piece const &part) { return part.instance.has_value(); })) {
+		stored.pieces = world_source_record::RecordPieces(text, name, world_source_record::TextEnd::file);
+		return;
+	}
+	for (std::size_t index = 0; index < parts.size(); ++index) {
+		auto &part{parts[index]};
+		if (part.instance.has_value()) {
+			stored.pieces.push_back({{}, std::move(part.instance), std::nullopt});
+			stored.newer = true;
+			continue;
+		}
+		auto const end{index + 1 == parts.size() ? world_source_record::TextEnd::file : world_source_record::TextEnd::part};
+		auto const start{index == 0 ? world_source_record::TextStart::file : world_source_record::TextStart::part};
+		std::ranges::move(world_source_record::RecordPieces(part.text, name, end, start), std::back_inserter(stored.pieces));
+	}
+}
+
+// the pieces of a file of statements (the files of the maps, the templates, the catenary and the terrain files) as records, its line
+// ends as "\n", where Records makes them: empty where it doesn't, or the file holds no statement of a type of records
+stored_pieces stored_records(std::string_view const name, std::string_view const bytes, StoredRecords const records) {
+	stored_pieces stored;
+	if (records == StoredRecords::none)
+		return stored;
+	auto const text{LfLineEnds(bytes)};
+	if (auto pieces{template_records(text)}; false == pieces.empty()) {
+		stored.pieces = std::move(pieces);
+		stored.newer = true;
+		return stored;
+	}
+	add_statement_pieces(name, text, stored);
+	if (std::ranges::any_of(stored.pieces, [](world_source_record::Piece const &piece) { return piece.record.has_value() || piece.instance.has_value(); }))
+		return stored;
+	stored = {};
+	// in the newest version all the same: its bytes as they are, one text
+	if (records == StoredRecords::newest)
+		stored.pieces.emplace_back(std::string{bytes}, std::nullopt, std::nullopt);
+	return stored;
+}
+
+// the pieces of a stored file of version 7 and on: each a text (0), a record (world_source_record::record_piece, or record_lines_piece
+// with its line ends), made again of its fields as a load reads them (read_statement_record()), or an instance record (version 8)
+std::string read_stored_pieces(world_source_binary::FieldReader &reader, std::vector<world_source_record::Piece> &pieces) {
+	pieces.clear();
 	for (auto count{reader.U64()}; count > 0 && false == reader.Failed(); --count) {
 		auto const kind{reader.U8()};
 		if (kind == 0) {
-			content += reader.Text();
+			pieces.emplace_back(std::string{reader.Text()}, std::nullopt, std::nullopt);
+			continue;
+		}
+		if (kind == instance_piece) {
+			world_source_prefab::Instance instance;
+			if (false == world_source_prefab::Read(reader, instance, true))
+				return "an instance record of it can't be read";
+			pieces.emplace_back(std::string{}, std::move(instance), std::nullopt);
 			continue;
 		}
 		world_source_record::Record record;
@@ -1669,13 +1746,39 @@ std::string stored_pieces_text(world_source_binary::FieldReader &reader, std::st
 		}
 		if (false == world_source_record::LineEndsFit(lineEnds))
 			return "the line ends of a record aren't in their order";
-		content += world_source_record::Statement(record, lineEnds);
+		pieces.emplace_back(std::string{}, std::nullopt, std::move(record), std::move(lineEnds));
 	}
 	return reader.Done() ? std::string{} : std::string{"its fields are broken"};
 }
 
-// a piece of a stored file of version 7: a text, a record, or a record with the line ends inside its statement
+// the text of the pieces of a stored file of version 7 and on, its records as their statements; the parser reads the template of an
+// instance record from the definition it names, as it does those of the packages
+std::string stored_pieces_text(world_source_binary::FieldReader &reader, std::string &content) {
+	content.clear();
+	std::vector<world_source_record::Piece> pieces;
+	if (auto failure{read_stored_pieces(reader, pieces)}; false == failure.empty())
+		return failure;
+	for (auto const &piece : pieces) {
+		if (piece.instance.has_value()) {
+			world_source_prefab::Note(piece.instance->file, piece.instance->definition);
+			content += world_source_prefab::Directive(*piece.instance);
+		}
+		else if (piece.record.has_value())
+			content += world_source_record::Statement(*piece.record, piece.lineEnds);
+		else
+			content += piece.text;
+	}
+	return {};
+}
+
+// a piece of a stored file of version 7: a text, a record, or a record with the line ends inside its statement; of version 8 an
+// instance record
 void write_stored_piece(world_source_binary::FieldWriter &head, world_source_record::Piece const &piece) {
+	if (piece.instance.has_value()) {
+		head.U8(instance_piece);
+		world_source_prefab::Write(head, *piece.instance, true);
+		return;
+	}
 	if (false == piece.record.has_value()) {
 		head.U8(0);
 		head.Text(piece.text);
@@ -1692,22 +1795,27 @@ void write_stored_piece(world_source_binary::FieldWriter &head, world_source_rec
 
 } // namespace
 
-std::string StoreFile(std::string const &path, std::string_view const name, std::string_view const bytes, write_counts &counts, StoredRecords const records) {
+std::string StoreFile(std::string const &path, std::string_view const name, std::string_view const bytes, write_counts &counts, StoredRecords const records,
+                      std::optional<std::string_view> const model) {
+	auto const kept{model.has_value() ? std::string{*model} : StoredModel(path)};
 	// its name, and its bytes as they are, the line ends of the checkout included, as the packages copy them; a file of version 7 its
 	// pieces, the statements of the types of records as records
 	world_source_binary::FieldWriter head;
 	head.Text(name);
-	if (auto const pieces{stored_records(name, bytes, records)}; false == pieces.empty()) {
-		head.U64(pieces.size());
-		for (auto const &piece : pieces)
+	if (auto const stored{stored_records(name, bytes, records)}; false == stored.pieces.empty()) {
+		head.U64(stored.pieces.size());
+		for (auto const &piece : stored.pieces)
 			write_stored_piece(head, piece);
-		auto const packed{world_source_binary::Pack(world_source_binary::file_type, {head.Bytes()}, world_source_binary::record_version)};
+		// version 8 where it holds what version 8 brought, or where the newest version is asked for; 7 otherwise
+		auto const newest{stored.newer || records == StoredRecords::newest};
+		auto const packed{world_source_binary::PackWithModel(world_source_binary::file_type, {head.Bytes()},
+		                                                     newest ? world_source_binary::NewestVersion(world_source_binary::file_type) : world_source_binary::record_version, kept)};
 		if (packed.empty())
 			return std::format("the file \"{}\" can't be packed", path);
 		return StorePacked(path, packed, counts);
 	}
 	head.U64(bytes.size());
-	auto const packed{world_source_binary::Pack(world_source_binary::file_type, {head.Bytes(), bytes})};
+	auto const packed{world_source_binary::PackWithModel(world_source_binary::file_type, {head.Bytes(), bytes}, world_source_binary::first_version, kept)};
 	if (packed.empty())
 		return std::format("the file \"{}\" can't be packed", path);
 	return StorePacked(path, packed, counts);
@@ -1742,6 +1850,18 @@ std::string UnpackStoredFile(std::string_view const packed, std::string &name, s
 			*records = version >= world_source_binary::record_version ? StoredRecords::made : StoredRecords::none;
 	}
 	return failure;
+}
+
+std::string StoredFilePieces(std::string_view const packed, std::uint32_t &version, std::vector<world_source_record::Piece> &pieces) {
+	std::string fields;
+	if (auto failure{world_source_binary::Unpack(packed, world_source_binary::file_type, fields, &version)}; false == failure.empty())
+		return failure;
+	world_source_binary::FieldReader reader{fields};
+	static_cast<void>(reader.Text());
+	if (version >= world_source_binary::record_version)
+		return read_stored_pieces(reader, pieces);
+	pieces = {{std::string{reader.Text()}, std::nullopt, std::nullopt}};
+	return reader.Done() ? std::string{} : std::string{"its fields are broken"};
 }
 
 void LogNewerVersion(std::string_view const what, std::string_view const name, std::optional<std::uint32_t> const was, std::uint32_t const type) {
@@ -1819,10 +1939,20 @@ std::optional<std::string> storedRecord(std::string_view const Fields) {
 	return world_source_record::Statement(record, lineEnds);
 }
 
+// the text a package of a stored scenario stands for, read once however many times the package is named; null where it can't be read
+std::string const *packageText(std::map<std::string, std::string, std::less<>> &Packages, std::string const &Folder, std::string_view const Name) {
+	if (auto const known{Packages.find(Name)}; known != Packages.end())
+		return &known->second;
+	package header;
+	if (false == world_source_paths::Inside(Name) || false == read_header(std::format("{}{}", Folder, Name), header))
+		return nullptr;
+	return &Packages.try_emplace(std::string{Name}, LfLineEnds(header.stands_for)).first->second;
+}
+
 // the parts of a stored scenario (Path: its stored file on the disk), a package as the text it stands for, read from the folder of the
 // sceneries the stored file is in. Part: what's done with each, its kind, the part (the text, or the folder of the package) and the text
 // the package stands for
-std::string stored_scenario_parts(std::string const &Path, std::string_view const Fields, std::function<void(stored_part, std::string_view, std::string const &)> const &Part) {
+std::string stored_scenario_parts(std::string const &Path, std::string_view const Fields, function_ref<void(stored_part, std::string_view, std::string const &)> const Part) {
 	world_source_binary::FieldReader reader{Fields};
 	auto const name{reader.Text()};
 	auto path{Path};
@@ -1859,15 +1989,13 @@ std::string stored_scenario_parts(std::string const &Path, std::string_view cons
 			Part(kind, world_source_prefab::Directive(instance), {});
 			continue;
 		}
-		auto known{packages.find(value)};
-		if (package header; kind == stored_part::package && known == packages.end() && world_source_paths::Inside(value) && read_header(folder + std::string{value}, header))
-			known = packages.try_emplace(std::string{value}, LfLineEnds(header.stands_for)).first;
-		if (kind != stored_part::package || known == packages.end())
+		auto const *text{kind == stored_part::package ? packageText(packages, folder, value) : nullptr};
+		if (text == nullptr)
 			return std::format(R"(its package "{}" can't be read)", value);
-		size += known->second.size();
+		size += text->size();
 		if (size > world_source_limits::most_scenario_text)
 			return "its text is longer than the game takes of a scenario";
-		Part(kind, value, known->second);
+		Part(kind, value, *text);
 	}
 	return reader.Done() ? std::string{} : std::string{"its fields are broken"};
 }
@@ -1880,7 +2008,7 @@ std::string stored_scenario_text(std::string const &Path, std::string_view const
 }
 
 // the file of the folder of the sceneries is there
-bool on_disk(std::string const &File, disk_path const &OnDisk) {
+bool on_disk(std::string const &File, function_ref<std::string(std::string const &)> const OnDisk) {
 	std::error_code error;
 	return std::filesystem::exists(OnDisk(File), error);
 }
@@ -1959,7 +2087,7 @@ struct scenario_parts {
 } // namespace
 
 std::string StoreScenario(std::string const &path, std::string_view const name, std::string_view const bytes, std::vector<stored_run> const &runs, write_counts &counts,
-                          StoredRecords const records) {
+                          StoredRecords const records, std::optional<std::string_view> const model) {
 	auto const text{LfLineEnds(bytes)};
 	std::vector<std::string> texts;
 	for (auto const &run : runs)
@@ -1984,10 +2112,27 @@ std::string StoreScenario(std::string const &path, std::string_view const name, 
 	auto version{parts.records ? world_source_binary::record_version : world_source_binary::first_version};
 	if (parts.instances || records == StoredRecords::newest)
 		version = world_source_binary::NewestVersion(world_source_binary::scenario_type);
-	auto const packed{world_source_binary::Pack(world_source_binary::scenario_type, {head.Bytes(), parts.fields.Bytes()}, version)};
+	auto const kept{model.has_value() ? std::string{*model} : StoredModel(path)};
+	auto const packed{world_source_binary::PackWithModel(world_source_binary::scenario_type, {head.Bytes(), parts.fields.Bytes()}, version, kept)};
 	if (packed.empty())
 		return std::format("the scenario \"{}\" can't be packed", path);
 	return StorePacked(path, packed, counts);
+}
+
+std::string StoredModel(std::string const &path) {
+	using namespace world_source_binary;
+	std::filesystem::path const file{path};
+	for (auto const type : {scenario_type, file_type}) {
+		// the header alone of the files without one
+		if (FileHeaderVersion(file, type) != model_version)
+			continue;
+		std::string packed;
+		std::string fields;
+		std::string model;
+		if (read_file(file, packed) && Unpack(packed, type, fields, nullptr, &model).empty())
+			return model;
+	}
+	return {};
 }
 
 std::string StoredScenarioRuns(std::string const &path, std::vector<stored_run> &runs) {
@@ -2050,6 +2195,22 @@ std::vector<std::string> StoredOnlyScenarios(std::string const &sceneryFolder, d
 
 namespace {
 
+// a piece of a run of a region file: its text, or a record or an instance record read past
+std::string regionPieceText(world_source_binary::FieldReader &reader, std::vector<std::string> &texts) {
+	auto const kind{reader.U8()};
+	if (kind == 0) {
+		texts.emplace_back(reader.Text());
+		return {};
+	}
+	if (kind == world_source_record::record_piece) {
+		world_source_record::Record record;
+		return read_statement_record(reader, record);
+	}
+	if (world_source_prefab::Instance instance; (kind != 1 && kind != world_source_prefab::typed_instance_piece) || false == world_source_prefab::Read(reader, instance, kind == world_source_prefab::typed_instance_piece))
+		return "its fields are broken";
+	return {};
+}
+
 // the pieces of text of the runs of the fields of a region file of the version (all of a run's text before version 6), its records and
 // instance records read past
 std::string regionTexts(std::string_view const fields, std::uint32_t const version, std::vector<std::string> &texts) {
@@ -2064,26 +2225,15 @@ std::string regionTexts(std::string_view const fields, std::uint32_t const versi
 			continue;
 		}
 		for (auto pieces{reader.U64()}; pieces > 0 && false == reader.Failed(); --pieces) {
-			auto const kind{reader.U8()};
-			if (kind == 0) {
-				texts.emplace_back(reader.Text());
-				continue;
-			}
-			if (kind == world_source_record::record_piece) {
-				world_source_record::Record record;
-				if (auto failure{read_statement_record(reader, record)}; false == failure.empty())
-					return failure;
-				continue;
-			}
-			world_source_prefab::Instance instance;
-			if ((kind != 1 && kind != world_source_prefab::typed_instance_piece) || false == world_source_prefab::Read(reader, instance, kind == world_source_prefab::typed_instance_piece))
-				return "its fields are broken";
+			if (auto failure{regionPieceText(reader, texts)}; false == failure.empty())
+				return failure;
 		}
 	}
 	return reader.Done() ? std::string{} : std::string{"its fields are broken"};
 }
 
-// the pieces of text of the fields of a stored file of the version (all of its text before version 7), its records read past
+// the pieces of text of the fields of a stored file of the version (all of its text before version 7), its records and instance records
+// read past
 std::string storedTexts(std::string_view const fields, std::uint32_t const version, std::vector<std::string> &texts) {
 	world_source_binary::FieldReader reader{fields};
 	static_cast<void>(reader.Text());
@@ -2095,6 +2245,11 @@ std::string storedTexts(std::string_view const fields, std::uint32_t const versi
 		auto const kind{reader.U8()};
 		if (kind == 0) {
 			texts.emplace_back(reader.Text());
+			continue;
+		}
+		if (kind == instance_piece) {
+			if (world_source_prefab::Instance instance; false == world_source_prefab::Read(reader, instance, true))
+				return "an instance record of it can't be read";
 			continue;
 		}
 		world_source_record::Record record;
@@ -2142,10 +2297,7 @@ std::string HeldTexts(std::string_view const packed, std::vector<std::string> &t
 	return scenarioTexts(fields, texts);
 }
 
-bool ReadStoredFile(std::string const &path, std::string &bytes) {
-	std::string packed;
-	if (false == read_file(std::filesystem::path{path}, packed))
-		return false;
+std::string StoredText(std::string const &path, std::string_view const packed, std::string &bytes) {
 	std::string fields;
 	std::string content;
 	std::uint32_t version{0};
@@ -2154,12 +2306,21 @@ bool ReadStoredFile(std::string const &path, std::string &bytes) {
 		failure = stored_file_text(fields, version, content);
 	else if (world_source_binary::Unpack(packed, world_source_binary::scenario_type, fields).empty())
 		failure = stored_scenario_text(path, fields, content);
-	if (false == failure.empty()) {
+	if (failure.empty())
+		bytes = std::move(content);
+	return failure;
+}
+
+bool ReadStoredFile(std::string const &path, std::string &bytes) {
+	std::string packed;
+	if (false == read_file(std::filesystem::path{path}, packed))
+		return false;
+	if (auto const failure{StoredText(path, packed, bytes)}; false == failure.empty()) {
 		ErrorLog(std::format(R"(Bad world source: the stored file "{}" can't be read: {})", path, failure));
 		return false;
 	}
-	bytes = std::move(content);
 	return true;
+
 }
 
 std::string region_text(package const &Package, std::uint64_t const Region, bool const Surroundings) {
@@ -2180,6 +2341,8 @@ namespace {
 struct marked_run {
 	std::string_view text;
 	std::string_view layer;
+	// run::kept
+	std::vector<std::string> kept{};
 };
 
 // the runs of the text of a region file, by their places in the order of the package, added to runs. returns the empty string on
@@ -2285,13 +2448,44 @@ std::vector<world_source_record::Piece> recordsOfText(std::vector<world_source_r
 	return result;
 }
 
+// the marks of the statements kept (run::kept) put on the pieces made of the text of the run, each on one piece of its statement
+void keepPieces(std::vector<std::string> const &kept, std::vector<world_source_record::Piece> &pieces) {
+	std::multiset<std::string, std::less<>> left{kept.begin(), kept.end()};
+	for (auto piece{pieces.begin()}; piece != pieces.end(); ++piece) {
+		if (left.empty())
+			break;
+		if (false == piece->instance.has_value() && (false == piece->record.has_value() || piece->record->type != world_source_scenery::model_tag))
+			continue;
+		auto const statement{left.find(piece->instance.has_value() ? world_source_prefab::Directive(*piece->instance) : world_source_record::Statement(*piece->record))};
+		if (statement == left.end())
+			continue;
+		left.erase(statement);
+		if (piece->instance.has_value())
+			piece->instance->keep = true;
+		else
+			world_source_scenery::Keep(*piece->record);
+	}
+}
+
+// the budget categories of the models the records among the pieces name, where their names tell one, added to those held
+void addCategories(std::vector<world_source_record::Piece> const &pieces, std::map<std::string, budget_category::Category, std::less<>> &categories) {
+	for (auto const &piece : pieces) {
+		auto const model{piece.record.has_value() ? world_source_scenery::ModelName(*piece.record) : std::nullopt};
+		if (false == model.has_value())
+			continue;
+		if (auto const category{budget_category::CategoryOf(*model)}; category != budget_category::Category::none)
+			categories.try_emplace(budget_category::ModelKey(*model), category);
+	}
+}
+
 // the fields of a region file of the binary form: the region (or the tile of the surroundings) and its runs, each its place in the
 // order of the package, the file of the map it was read from and its text. where the load makes the definitions of the templates
 // (world_source_prefab::Maker()) or the records (world_source_record::Making()) and a run holds the directive of one or a statement
 // of a type of records, of version 6 (instance records only) or 7 with the runs as their pieces; Version is raised to it then. a
 // package of version 7 before (Version) keeps its records, whatever the settings of the write, and one asked for in the newest version
-// (package::newest) is of version 7 with or without them
-std::string regionFields(package const &Package, std::uint64_t const Region, bool const Surroundings, std::uint32_t &Version) {
+// (package::newest) is of version 7 with or without them. Categories: those of the models of its records are added (package::categories)
+std::string regionFields(package const &Package, std::uint64_t const Region, bool const Surroundings, std::uint32_t &Version,
+                         std::map<std::string, budget_category::Category, std::less<>> &Categories) {
 	std::vector<std::size_t> indices;
 	for (std::size_t index = 0; index < Package.runs.size(); ++index) {
 		if (Package.runs[index].region == Region && Package.runs[index].surroundings == Surroundings)
@@ -2312,6 +2506,9 @@ std::string regionFields(package const &Package, std::uint64_t const Region, boo
 			pieces[run] = part.pieces.empty() ? world_source_record::Pieces(part.text, part.layer) : part.pieces;
 			if (keepRecords && part.pieces.empty())
 				pieces[run] = recordsOfText(std::move(pieces[run]), part.layer);
+			if (part.pieces.empty())
+				keepPieces(part.kept, pieces[run]);
+			addCategories(pieces[run], Categories);
 			instances = instances || std::ranges::any_of(pieces[run], [](world_source_record::Piece const &part) { return part.instance.has_value(); });
 			records = records || std::ranges::any_of(pieces[run], [](world_source_record::Piece const &part) { return part.record.has_value(); });
 		}
@@ -2380,8 +2577,7 @@ std::string readRegionPiece(world_source_binary::FieldReader &fields, world_sour
 	}
 	if (kind == world_source_record::record_piece)
 		return read_statement_record(fields, piece.record.emplace());
-	auto const typed{kind == world_source_prefab::typed_instance_piece};
-	if ((kind != 1 && false == typed) || false == world_source_prefab::Read(fields, piece.instance.emplace(), typed))
+	if (auto const typed{kind == world_source_prefab::typed_instance_piece}; (kind != 1 && false == typed) || false == world_source_prefab::Read(fields, piece.instance.emplace(), typed))
 		return "its fields are broken";
 	return {};
 }
@@ -2395,8 +2591,28 @@ std::string prefabRegionRuns(std::string &content, std::map<std::size_t, marked_
 		std::size_t index{0};
 		std::string layer;
 		std::string text;
+		std::vector<std::string> kept;
 	};
 	std::vector<read_run> read;
+	// the text of a piece put to its run
+	auto const take{[](read_run &run, world_source_record::Piece const &piece) {
+		if (piece.record.has_value()) {
+			// a record of version 7: its statement made again of its fields
+			auto const statement{world_source_record::Statement(*piece.record)};
+			run.text += statement;
+			if (world_source_scenery::Kept(*piece.record))
+				run.kept.push_back(statement);
+		}
+		else if (piece.instance.has_value()) {
+			world_source_prefab::Note(piece.instance->file, piece.instance->definition);
+			auto const directive{world_source_prefab::Directive(*piece.instance)};
+			run.text += directive;
+			if (piece.instance->keep)
+				run.kept.push_back(directive);
+		}
+		else
+			run.text += piece.text;
+	}};
 	{
 		world_source_binary::FieldReader fields{content};
 		where.first = fields.U8() != 0;
@@ -2409,15 +2625,7 @@ std::string prefabRegionRuns(std::string &content, std::map<std::size_t, marked_
 				world_source_record::Piece piece;
 				if (auto failure{readRegionPiece(fields, piece)}; false == failure.empty())
 					return failure;
-				if (piece.record.has_value())
-					// a record of version 7: its statement made again of its fields
-					run.text += world_source_record::Statement(*piece.record);
-				else if (piece.instance.has_value()) {
-					world_source_prefab::Note(piece.instance->file, piece.instance->definition);
-					run.text += world_source_prefab::Directive(*piece.instance);
-				}
-				else
-					run.text += piece.text;
+				take(run, piece);
 			}
 			read.push_back(std::move(run));
 		}
@@ -2434,11 +2642,11 @@ std::string prefabRegionRuns(std::string &content, std::map<std::size_t, marked_
 		content += run.text;
 	}
 	std::size_t position{0};
-	for (auto const &run : read) {
+	for (auto &run : read) {
 		std::string_view const layer{content.data() + position, run.layer.size()};
 		std::string_view const text{content.data() + position + run.layer.size(), run.text.size()};
 		position += run.layer.size() + run.text.size();
-		if (false == runs.try_emplace(run.index, text, layer).second)
+		if (false == runs.try_emplace(run.index, text, layer, std::move(run.kept)).second)
 			return std::format("the run {} is in the package twice", run.index);
 	}
 	return {};
@@ -2586,15 +2794,21 @@ std::string packageText(package const &written, std::vector<std::string> const &
 	return text;
 }
 
+// what the package file says of its regions: the version the package needs at least, and the budget categories of its models
+struct package_findings {
+	std::uint32_t version{0};
+	std::map<std::string, budget_category::Category, std::less<>> categories;
+};
+
 // writes the file of the region into its path. returns the empty string on success, the reason of the failure otherwise
-std::string writeRegion(std::filesystem::path const &path, package const &written, std::pair<bool, std::uint64_t> const &place, std::uint32_t &version,
+std::string writeRegion(std::filesystem::path const &path, package const &written, std::pair<bool, std::uint64_t> const &place, package_findings &findings,
                         std::set<std::filesystem::path> &files, write_counts &counts) {
 	auto const &[surroundings, region]{place};
 	std::vector<std::string> marks;
 	std::string packed;
 	file_parts parts;
 	if (written.binary) {
-		packed = regionFields(written, region, surroundings, version);
+		packed = regionFields(written, region, surroundings, findings.version, findings.categories);
 		if (packed.empty())
 			return std::format("the file \"{}\" can't be packed", path.string());
 		parts.emplace_back(packed);
@@ -2609,7 +2823,7 @@ std::string writeRegion(std::filesystem::path const &path, package const &writte
 // writes the files of the regions, or of those of onlyRegions where given: the others are kept. returns the empty string on success,
 // the reason of the failure otherwise
 std::string writeRegions(std::filesystem::path const &folder, package const &written, std::set<std::pair<bool, std::uint64_t>> const &regions,
-                         std::set<std::pair<bool, std::uint64_t>> const *onlyRegions, std::uint32_t &version, std::set<std::filesystem::path> &files,
+                         std::set<std::pair<bool, std::uint64_t>> const *onlyRegions, package_findings &findings, std::set<std::filesystem::path> &files,
                          write_counts &counts) {
 	auto const newest{written.binary && written.newest};
 	for (auto const &place : regions) {
@@ -2619,7 +2833,7 @@ std::string writeRegions(std::filesystem::path const &folder, package const &wri
 			++counts.kept;
 			continue;
 		}
-		if (auto const failure{writeRegion(path, written, place, version, files, counts)}; false == failure.empty())
+		if (auto const failure{writeRegion(path, written, place, findings, files, counts)}; false == failure.empty())
 			return failure;
 	}
 	return {};
@@ -2627,7 +2841,8 @@ std::string writeRegions(std::filesystem::path const &folder, package const &wri
 
 // the package file in the binary form, empty when it can't be packed
 std::string packedPackage(package const &written, std::string const &standsFor, std::vector<std::string> const &layers,
-                          std::set<std::pair<bool, std::uint64_t>> const &regions, std::uint32_t version) {
+                          std::set<std::pair<bool, std::uint64_t>> const &regions, package_findings const &findings) {
+	auto version{findings.version};
 	// the text it stands for as the records of its include directives where they give it back byte for byte (version 7), after the
 	// fields of version 5, which hold it empty then
 	std::vector<world_source_record::Record> includes;
@@ -2641,7 +2856,20 @@ std::string packedPackage(package const &written, std::string const &standsFor, 
 			world_source_record::Write(records, include);
 		fields += records.Bytes();
 	}
-	return world_source_binary::Pack(world_source_binary::package_type, {fields}, version);
+	if (false == findings.categories.empty() || version >= world_source_binary::category_version) {
+		// of version 9: the count of the records there whether the text is records or not, then the budget categories of the models
+		version = std::max(version, world_source_binary::category_version);
+		world_source_binary::FieldWriter added;
+		if (false == asRecords)
+			added.U32(0);
+		added.U32(static_cast<std::uint32_t>(findings.categories.size()));
+		for (auto const &[model, category] : findings.categories) {
+			added.Text(model);
+			added.U8(static_cast<std::uint8_t>(category));
+		}
+		fields += added.Bytes();
+	}
+	return world_source_binary::PackWithModel(world_source_binary::package_type, {fields}, version, written.model);
 }
 
 } // namespace
@@ -2657,7 +2885,7 @@ std::string write(std::string const &Folder, package const &Package, write_count
 	package earlier;
 	package_lines earlierLines;
 	auto const hasEarlier{read_header_lines(Folder, earlier, earlierLines)};
-	auto fileVersion{versionBefore(Package, hasEarlier && onlyRegions != nullptr ? earlierLines.version : 0)};
+	package_findings findings{versionBefore(Package, hasEarlier && onlyRegions != nullptr ? earlierLines.version : 0), Package.categories};
 	// the package file of an earlier package goes first: a write cut short leaves no package file, rather than the old one over a mix
 	// of the old and the new files. it stays when only some of the regions are written and the package has the regions it lists: the
 	// old one over them is then a package the save hadn't reached yet, which the editor saving into it (world/worldsourceeditor.h)
@@ -2679,7 +2907,7 @@ std::string write(std::string const &Folder, package const &Package, write_count
 		regions.emplace(part.surroundings, part.region);
 	auto const layers{runLayers(Package)};
 	auto text{packageText(Package, layers)};
-	if (auto const failure{writeRegions(folder, Package, regions, onlyRegions, fileVersion, files, counts)}; false == failure.empty())
+	if (auto const failure{writeRegions(folder, Package, regions, onlyRegions, findings, files, counts)}; false == failure.empty())
 		return failure;
 	// the files of the regions the package no longer has, of the other form, and of writes cut short, so none of them is left to be
 	// read with the others
@@ -2689,7 +2917,7 @@ std::string write(std::string const &Folder, package const &Package, write_count
 	for (auto const &stamp : Package.stamps)
 		text += std::format("stamp {:x} {:x} {:x}\n", stamp.size, stamp.time, stamp.content);
 	if (binary) {
-		text = packedPackage(Package, standsFor, layers, regions, fileVersion);
+		text = packedPackage(Package, standsFor, layers, regions, findings);
 		if (text.empty())
 			return std::format("the file \"{}\" can't be packed", (folder / package_file).string());
 	}
@@ -2719,20 +2947,53 @@ std::optional<package> earlier_package(std::string const &Folder, world_logic_ca
 	return header;
 }
 
-std::string read(std::string const &Folder, std::string &Text) {
+std::string read(std::string const &Folder, std::string &Text, std::vector<include_substitute::run_place> &Places) {
 	package_lines lines;
 	if (false == read_package_file(Folder, lines))
 		return "no package file of this version";
 	std::vector<std::string> texts(lines.regions.size());
 	std::map<std::size_t, marked_run> runs;
+	// of each run its region file, the line its text starts on in the text of that file, as RegionFileText() writes it, and the lines
+	// it ends
+	struct run_lines {
+		std::size_t region{0};
+		std::size_t line{0};
+		std::size_t ends{0};
+	};
+	std::map<std::size_t, run_lines> regionLines;
 	for (std::size_t index = 0; index < lines.regions.size(); ++index) {
 		if (false == read_file(std::filesystem::path{Folder} / lines.regions[index], texts[index]))
 			return std::format("the region file \"{}\" can't be read", lines.regions[index]);
 		std::pair<bool, std::uint64_t> where;
-		if (auto const failure{fileRuns(texts[index], lines.binary, runs, where)}; false == failure.empty())
+		std::map<std::size_t, marked_run> fileRunsRead;
+		if (auto const failure{fileRuns(texts[index], lines.binary, fileRunsRead, where)}; false == failure.empty())
 			return failure;
+		std::size_t line{1};
+		for (auto const &[number, marked] : fileRunsRead) {
+			if (false == runs.try_emplace(number, marked).second)
+				return std::format("the run {} is in the package twice", number);
+			// the text after the line of its mark
+			auto const ends{static_cast<std::size_t>(std::ranges::count(marked.text, '\n'))};
+			regionLines.try_emplace(number, index, line + 1, ends);
+			line += 1 + ends;
+		}
 	}
-	return joinRuns(runs, Text);
+	if (auto const failure{joinRuns(runs, Text)}; false == failure.empty())
+		return failure;
+	Places.clear();
+	Places.reserve(runs.size());
+	std::size_t line{1};
+	for (auto const &[number, marked] : runs) {
+		auto const &run{regionLines.at(number)};
+		Places.emplace_back(line, std::string{marked.layer}, lines.regions[run.region], run.line);
+		line += run.ends;
+	}
+	return {};
+}
+
+std::string read(std::string const &Folder, std::string &Text) {
+	std::vector<include_substitute::run_place> places;
+	return read(Folder, Text, places);
 }
 
 std::string ReadPackage(std::string const &folder, package &result) {
@@ -2763,7 +3024,7 @@ std::string ReadPackage(std::string const &folder, package &result) {
 			auto const [place, added]{places.try_emplace(number)};
 			if (false == added)
 				return std::format("the run {} is in the package twice", number);
-			place->second = {region, std::string{marked.text}, surroundings, std::string{marked.layer}};
+			place->second = {region, std::string{marked.text}, surroundings, std::string{marked.layer}, {}, marked.kept};
 		}
 	}
 	header.runs.reserve(places.size());
@@ -2843,7 +3104,8 @@ refusal refuse(std::string const &folder, package const &header, bool const stan
 } // namespace
 
 std::optional<include_substitute> substitute(std::string const &Sceneryfolder, std::string const &File, std::string_view const Text, world_logic_cache::context const &Ahead,
-                                             world_logic_cache::load_settings const &Settings, bool const AbsentMaps) {
+                                             world_logic_cache::load_settings const &Settings, bool const AbsentMaps,
+                                             std::function<bool(std::string const &Folder)> const &Records) {
 	// the packages of the file, of other scenarios too, which include the map with other directives: the one which stands for the
 	// most of the text and can be read there. a package of fewer of its includes may stand for a part of it too, but would leave the
 	// rest to files which may not be there. if there is none, the log says why the last one looked at can't
@@ -2863,12 +3125,18 @@ std::optional<include_substitute> substitute(std::string const &Sceneryfolder, s
 		if (AbsentMaps && Standalone(header))
 			WriteLog(std::format(R"(World source: the files of the map of the package "{}" aren't there, the package is their source)", folder));
 		include_substitute result;
-		if (auto const failure{read(folder, result.text)}; false == failure.empty()) {
+		result.length = length;
+		result.name = folder.substr(Sceneryfolder.size());
+		for (auto const &[model, category] : header.categories)
+			budget_category::NoteModel(model, category);
+		if (Records && Records(folder)) {
+			WriteLog(std::format(R"(World source: the includes from "{}" on are loaded from the records of the package "{}")", File, folder));
+			return result;
+		}
+		if (auto const failure{read(folder, result.text, result.places)}; false == failure.empty()) {
 			refused = {std::format(R"(Bad world source: "{}" couldn't be read: {})", folder, failure), true};
 			continue;
 		}
-		result.length = length;
-		result.name = folder.substr(Sceneryfolder.size());
 		WriteLog(std::format(R"(World source: the includes from "{}" on are read from the package "{}", {} bytes)", File, folder, result.text.size()));
 		return result;
 	}

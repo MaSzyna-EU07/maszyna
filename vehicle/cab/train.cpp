@@ -356,6 +356,8 @@ std::shared_ptr<dictionary_source> TTrain::GetTrainState(dictionary_source const
 	dict->insert("genset_fuel_capacity", genset.fuel_capacity);
 	dict->insert("genset_fault", static_cast<int>(genset.fault));
 	dict->insert("traction_mode", controlled->GensetSelected() ? 1 : 0);
+	dict->insert("line_current_limit", controlled->inductionMotor.lineCurrentLimiter.Setting());
+	dict->insert("supply_voltage_nominal", controlled->SupplySystemsFitted().NominalVoltage());
 
 	// induction motor state data
 	std::array<char const *, 10> const TXTT{"fd", "fdt", "fdb", "pd", "pdt", "pdb", "itothv", "1", "2", "3"};
@@ -451,6 +453,22 @@ void TTrain::SetRadioChannel(int const Channel)
 	Dynamic()->Mechanik->SetRadioChannel(Channel);
 }
 
+double TTrain::EngineVoltage() const
+{
+	if (controlled->brakes.electrodynamic.on)
+	{
+		// under the dynamic brake the gauge shows a reading made of the current of the motors
+		return std::abs(controlled->Im * 5);
+	}
+	auto const &circuit = controlled->RList[controlled->MainCtrlActualPos];
+	if (circuit.Mn <= 0 || std::abs(controlled->Im) <= 0)
+	{
+		return 0.0;
+	}
+	int const x = controlled->TrainType() == train_type::et42 && controlled->Imax == controlled->ImaxHi() ? 1 : 2;
+	return x * (std::abs(controlled->EngineVoltage) - circuit.R * std::abs(controlled->Im)) / circuit.Mn;
+}
+
 TTrain::state_t TTrain::get_state() const
 {
 	using enum VehicleSide;
@@ -483,6 +501,7 @@ TTrain::state_t TTrain::get_state() const
 	    static_cast<float>(pantographUnit->pantographAir.Pressure()),
 	    fHVoltage,
 	    {fHCurrent[controlled->TrainType() == train_type::emu ? 0 : 1], fHCurrent[2], fHCurrent[3]},
+	    static_cast<float>(EngineVoltage()),
 	    ggLVoltage.GetValue(),
 	    occupied->DistCounter(),
 	    static_cast<std::uint8_t>(RadioChannel()),
@@ -824,6 +843,15 @@ void seatDriver(TDynamicObject &Vehicle)
 		Vehicle.Controller = Humandriver;
 	}
 }
+
+// whether the AI drives the train the vehicle is in, from this vehicle or from another one. the player walking through such a train
+// leaves it the cab it drives from: the one they come to may face the other way, and taken over it would turn the motors of the whole
+// train round
+bool isDrivenByAi(TDynamicObject const &Vehicle)
+{
+	auto const isAi{[](TController const *Driver) { return Driver != nullptr && Driver->AIControllFlag(); }};
+	return isAi(Vehicle.ctOwner) || isAi(Vehicle.Mechanik);
+}
 } // namespace
 
 void TTrain::MoveToVehicle(TDynamicObject *target)
@@ -843,7 +871,7 @@ void TTrain::MoveToVehicle(TDynamicObject *target)
 			leaveManualCab(*this, target);
 
 			target_train->Occupied()->brakes.pipeLimiterPressure = target_train->Occupied()->brakePipe.Pressure();
-			target_train->Occupied()->CabActivisationAuto(true); // załączenie rozrządu (wirtualne kabiny)
+			target_train->Occupied()->CabActivisationAuto(false == isDrivenByAi(*target_train->Dynamic())); // załączenie rozrządu (wirtualne kabiny)
 			seatDriver(*target_train->Dynamic());
 		}
 		else
@@ -884,7 +912,7 @@ void TTrain::MoveToVehicle(TDynamicObject *target)
 			seatDriver(*Dynamic());
 
 			Occupied()->brakes.pipeLimiterPressure = Occupied()->brakePipe.Pressure();
-			Occupied()->CabActivisationAuto(true); // załączenie rozrządu (wirtualne kabiny)
+			Occupied()->CabActivisationAuto(false == isDrivenByAi(*Dynamic())); // załączenie rozrządu (wirtualne kabiny)
 		}
 		else
 		{
@@ -897,7 +925,8 @@ void TTrain::MoveToVehicle(TDynamicObject *target)
 		{
 			auto const filename{Occupied()->TypeName + ".mmd"};
 			LoadMMediaFile(filename);
-			initializeCabOrFallback(Occupied()->CabActive, filename);
+			// the cab the player is in, which isn't the active one when the AI drives
+			initializeCabOrFallback(Occupied()->CabOccupied(), filename);
 		}
 
 		Dynamic()->ABuSetModelShake({}); // zerowanie przesunięcia przed powrotem?
@@ -945,19 +974,18 @@ void TTrain::radio_message(sound_source const *Message, int const Channel)
 		return;
 	}
 	// NOTE: we initiate playback of all sounds in range, in case the user switches on the radio or tunes to the right channel mid-play
-	m_radiomessages.emplace_back(Channel, std::make_shared<sound_source>(m_radiosound));
+	auto const &message{m_radiomessages.emplace_back(Channel, std::make_shared<sound_source>(m_radiosound), ++radioSoundId, audio::renderer.time())};
 	// assign sound to the template and play it
-	auto &message = *m_radiomessages.back().second.get();
-	auto const radioenabled{occupied->RadioPowered()};
-	auto const volume{true == radioenabled && Dynamic()->Mechanik != nullptr && Channel == RadioChannel() ? 1.0 : 0.0};
-	message.copy_sounds(*Message).gain(static_cast<float>(volume)).play();
+	message.sound->copy_sounds(*Message);
+	message.sound->gain(radioVolumeHere(message, 1.f)).play();
 }
 
 uint16_t TTrain::id()
 {
 	if (vid == 0)
 	{
-		vid = ++simulation::prev_train_id;
+		static std::uint16_t last_id{0}; // given to the train which asked for one before
+		vid = ++last_id;
 		WriteLog(std::format("net: assigning id {} to vehicle {}", vid, Dynamic()->name()), logtype::net);
 	}
 	return vid;

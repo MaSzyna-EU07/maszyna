@@ -32,6 +32,7 @@ http://mozilla.org/MPL/2.0/.
 #include <glm/glm.hpp>
 
 #include "editor/editorStructure.hpp"
+#include "utilities/functionref.h"
 
 namespace crossing
 {
@@ -145,7 +146,7 @@ struct ground_cell
 // structure at the line's height, over the terrain (Ground) by Bump at most on the way, coming down into it and Sink under it at
 // its outer edge, so it ends in the terrain on a line of its own, never a straight edge. Reach as wide as the cells cut out round
 // the holes and more: the earth covers them, the edges of the cut never seen
-std::vector<glm::dvec3> skirt(std::vector<skirt_line> const &Lines, std::function<double(glm::dvec2 const &)> const &Ground, double Reach, double Bump = 0.18, double Sink = 0.08);
+std::vector<glm::dvec3> skirt(std::vector<skirt_line> const &Lines, function_ref<double(glm::dvec2 const &)> Ground, double Reach, double Bump = 0.18, double Sink = 0.08);
 // the height of the earth at a share (0 on the structure, 1 at the outer edge) of the way across: Start over the terrain at the
 // structure, Ground the terrain under the point
 double skirt_height(double Share, double Start, double Ground_at_start, double Ground, double Bump, double Sink);

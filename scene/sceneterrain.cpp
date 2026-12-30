@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "scene/sceneterrain.h"
 
+#include "scene/diffusetexture.h"
 #include "scene/scene.h"
 #include "rendering/renderer.h"
 #include "rendering/nullrenderer.h"
@@ -63,9 +64,6 @@ further into section-wide pieces depends on the materials, which are known only 
 
 namespace scene
 {
-
-// defined along with the scenery loader code which filters out legacy switch trackbeds
-extern std::vector<std::string> switchtrackbedtextures;
 
 // data shared by the pieces of a binary terrain file put to use
 struct terrain_source
@@ -355,17 +353,15 @@ terrain_source::material fetch_material(std::string const &Name)
 	terrain_source::material material;
 	material.handle = GfxRenderer->Fetch_Material(Name);
 	// the appearance is determined from the assigned diffuse texture, the same way it's done for the geometry loaded from text
-	auto const texturehandle = material.handle != null_handle ? GfxRenderer->Material(material.handle)->GetTexture(0) : null_handle;
-	auto const &texture = texturehandle ? GfxRenderer->Texture(texturehandle) : *ITexture::null_texture();
-	material.clamps = texturehandle ? contains(texture.get_traits(), 's') : false;
-	material.clampt = texturehandle ? contains(texture.get_traits(), 't') : false;
-	material.translucent = (texturehandle != null_handle) && contains(texture.get_name(), '@') && (true == texture.get_has_alpha());
+	auto const texture{DiffuseTextureOf(material.handle)};
+	material.clamps = texture.clampS;
+	material.clampt = texture.clampT;
+	material.translucent = texture.translucent;
 	if (Global.CreateSwitchTrackbeds)
 	{
 		// geometry with blacklisted texture, part of old switch trackbed
 		auto const materialname{GfxRenderer->Material(material.handle)->GetName()};
-		material.skip =
-		    std::ranges::any_of(switchtrackbedtextures, [&](std::string const &Texture) { return contains(materialname, Texture); });
+		material.skip = OldSwitchTrackbedTexture(materialname);
 	}
 	return material;
 }

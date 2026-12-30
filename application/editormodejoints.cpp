@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorNmt.hpp"
 #include "application/editormodeshared.h"
 #include "application/editorprojection.h"
+#include "application/uistyle.h"
 #include "editor/editorFormat.hpp"
 #include "editor/editorGeometry.hpp"
 #include "editor/editorProfile.hpp"
@@ -468,14 +469,20 @@ void joints_tool::tracks_committed(std::vector<TTrack *> const &Tracks)
 namespace
 {
 
+// the tracks joined to the track at the position put to the ones checked
+void add_joined_at(TTrack const &Track, glm::dvec3 const &Position, std::set<TTrack *> &Checked)
+{
+	for (auto const &[neighbour, neighbourEnd] : editor_track::connected_points(Track, Position))
+		if (rail(*neighbour))
+			Checked.insert(neighbour);
+}
+
 // the tracks joined at the ends of the paths of the track put to the ones checked
 void add_joined_tracks(TTrack const &Track, std::set<TTrack *> &Checked)
 {
 	for (auto const &path : Track.m_paths)
 		for (auto const index : {segment_data::point::start, segment_data::point::end})
-			for (auto const &[neighbour, neighbourEnd] : editor_track::connected_points(Track, path.points[index]))
-				if (rail(*neighbour))
-					Checked.insert(neighbour);
+			add_joined_at(Track, path.points[index], Checked);
 }
 
 } // namespace
@@ -531,7 +538,7 @@ void joints_tool::update()
 		++counts[static_cast<int>(issue.type)];
 	state.status = format(STR_C("%zu paths checked: %d gaps, %d steps, %d kinks, %d cant jumps, %d grade breaks"), state.queue.size(), counts[0], counts[1], counts[2], counts[3], counts[4]);
 	if (state.model_check && state.model_unplaced)
-		state.status += STR_C(", the terrain model left out: the scenery isn't placed on the map (the orthophoto settings)");
+		state.status += STR_C(", the terrain model left out: the scenery isn't placed on the map (External data in GeoTools)");
 	else if (state.model_check)
 		state.status += format(STR_C(", %d paths off the terrain model"), counts[5]);
 	if (state.free_ends)
@@ -825,7 +832,7 @@ void joints_tool::render_options()
 	if (state.issues.empty())
 		return;
 	if (state.history != m_history.history_revision())
-		ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", STR_C("The scenery changed since the check"));
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.75f, 0.3f, 1.0f)), "%s", STR_C("The scenery changed since the check"));
 	auto const listed{render_filter()};
 	bool const chosen{state.selected >= 0 && state.selected < static_cast<int>(state.issues.size())};
 	auto const details{chosen ? ImGui::GetFrameHeightWithSpacing() + ImGui::GetTextLineHeightWithSpacing() * 2.0f : 0.0f};

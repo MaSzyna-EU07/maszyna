@@ -26,7 +26,8 @@ namespace gl
         postfx = 3,
         extraeffects = 4,
         output_gamma = 5,
-        count = 6
+        simpleShading = 6,
+        count = 7
     };
 
     // a shader of shaders/ogl46/: the SPIR-V binary of shaders/ogl46bin/ when there's an up to date one (gfx.shaders.binaries),
@@ -43,10 +44,20 @@ namespace gl
         using defaultparam_e = gfx::shader_param_default;
         using param_entry = gfx::shader_param_entry;
 
-        gfx::shader_texture_conf texture_conf;
-        gfx::shader_param_conf param_conf;
-        std::string name;
-
+        // the textures and the parameters the materials give it (#pragma texture, #pragma param of its source)
+        gfx::shader_texture_conf const &texture_conf() const
+        {
+            return m_texture_conf;
+        }
+        gfx::shader_param_conf const &param_conf() const
+        {
+            return m_param_conf;
+        }
+        // its file
+        std::string const &name() const
+        {
+            return m_name;
+        }
         // whether the shader was loaded from a SPIR-V binary
         bool is_binary() const
         {
@@ -69,6 +80,9 @@ namespace gl
         bool load_binary(gfx::shader_source const &Source);
         GLuint compile_source(gfx::shader_source const &Source) const;
 
+        gfx::shader_texture_conf m_texture_conf;
+        gfx::shader_param_conf m_param_conf;
+        std::string m_name;
         GLenum m_type{0};
         std::string m_defines;
         bool m_binary{false};

@@ -184,6 +184,33 @@ TEST_CASE("events edited, added and deleted are saved into their runs, and the g
 	CHECK(set->check.names == std::vector<std::string>{"cell_a"});
 }
 
+TEST_CASE("a new event which names a model of the surroundings goes into the logic, which is read at the start") {
+	EventsScratch folder{"surroundings"};
+	world_source::package package;
+	package.file = "scenery/sample/map.scm";
+	package.stands_for = "include sample/map.scm end\n";
+	package.runs.emplace_back(region, "node -1 0 cell_a memcell 10 0 20 text 1 2 none endmemcell\n", false, "scenery/sample/map.scm");
+	package.runs.emplace_back(region, "node 500 0 lamp_a model 10 0 20 0 lamp.t3d none endmodel\n", true, "scenery/sample/map.scm");
+	package.files = {"scenery/sample/map.scm"};
+	package.stamps = {{100, 0x1d000000, 0x1111}};
+	package.binary = true;
+	auto const path{folder.path / "map.0a0b0c0d.eu07"};
+	REQUIRE(world_source::write(path.string(), package).empty());
+
+	package_tool::Document document;
+	REQUIRE(document.Open(path / "package.eu07") == "");
+	std::vector<std::string> warnings;
+	std::size_t added{0};
+	REQUIRE(document.AddEvent("event ev_lamp lights 0 lamp_a 1 endevent", warnings, added) == "");
+	CHECK(warnings.empty());
+	CHECK(document.Events().Events()[added].source == 0);
+	REQUIRE(document.Save() == "");
+	world_source::package read;
+	REQUIRE(world_source::ReadPackage(path.string(), read).empty());
+	CHECK(read.runs[0].text.find("ev_lamp") != std::string::npos);
+	CHECK(read.runs[1].text.find("ev_lamp") == std::string::npos);
+}
+
 TEST_CASE("the statements the game would hang on or read past are refused") {
 	// a word too many or mistyped after the values of an updatevalues: the game skips it now, and says so, where it never ended before
 	CHECK(package_tool::CheckEvent("event e updatevalues 0 cell_a text 1 2 3 endevent").refusal.find("unknown word \"3\"") != std::string::npos);

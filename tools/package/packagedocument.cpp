@@ -9,6 +9,8 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "tools/package/packagedocument.h"
+#include "tools/package/packagenames.h"
+#include "tools/package/packagescript.h"
 
 #include <algorithm>
 #include <array>
@@ -22,13 +24,14 @@ http://mozilla.org/MPL/2.0/.
 #include <ranges>
 #include <set>
 #include <system_error>
+#include <unordered_map>
 #include <utility>
 
 #include "utilities/parser.h"
 #include "utilities/utilities.h"
 #include "world/scenarioindex.h"
-#include "world/worldsourcechecks.h"
 #include "world/worldsourcebinary.h"
+#include "world/worldsourcechecks.h"
 #include "world/worldsourcepaths.h"
 #include "world/worldsourceprefab.h"
 #include "world/worldsourceprefabrecords.h"
@@ -239,7 +242,7 @@ bool samePackageFile(std::string_view const left, std::string_view const right) 
 	auto const &a{one.header};
 	auto const &b{other.header};
 	return one.version == other.version && one.runs == other.runs && one.regions == other.regions && a.binary == b.binary && a.files == b.files && a.stamps == b.stamps
-	       && a.source == b.source && a.rotation == b.rotation && a.origin == b.origin && a.scale == b.scale && a.layers == b.layers
+	       && a.source == b.source && a.rotation == b.rotation && a.origin == b.origin && a.scale == b.scale && a.layers == b.layers && a.categories == b.categories
 	       && world_source::LfLineEnds(a.stands_for) == world_source::LfLineEnds(b.stands_for);
 }
 
@@ -248,7 +251,7 @@ bool samePackage(world_source::package const &a, world_source::package const &b)
 	// the texts of the runs, whose pieces are read beside them for one of the two only
 	auto const sameRun{[](world_source::run const &one, world_source::run const &other) { return one.region == other.region && one.surroundings == other.surroundings && one.layer == other.layer && one.text == other.text; }};
 	return a.binary == b.binary && std::ranges::equal(a.runs, b.runs, sameRun) && a.files == b.files && a.stamps == b.stamps && a.source == b.source && a.rotation == b.rotation && a.origin == b.origin
-	       && a.scale == b.scale && a.layers == b.layers && a.stands_for == b.stands_for;
+	       && a.scale == b.scale && a.layers == b.layers && a.categories == b.categories && a.stands_for == b.stands_for;
 }
 
 // the bytes of the file, none if it isn't there
@@ -327,7 +330,8 @@ std::optional<std::uint64_t> notedDefinition(std::string const &file) {
 
 // the writes of a package of version 6 or 7 make its instance records and its records again, as the load which wrote it made them:
 // of the templates whose definitions the records of the package named (world_source_prefab::Noted()), and of the statements of the
-// types of records where the package has records. a package of an older version is written as it was
+// types of records where the package has records. a package of an older version is written as it was. the same for a stored file of
+// version 8 (Document::m_storedVersion); one older is written as it was, without them
 class PiecedWrites {
 public:
 	explicit PiecedWrites(int const version) {
@@ -356,6 +360,72 @@ private:
 constexpr int recordWrites{static_cast<int>(world_source_binary::record_version)};
 
 } // namespace
+
+bool HoldsStatements(std::string_view const name) {
+	auto const extension{world_source_record::Lowered(name.substr(std::min(name.rfind('.'), name.size())))};
+	return extension == ".scn" || extension == ".scm" || extension == ".ctr" || extension == ".inc";
+}
+
+namespace {
+
+// a line without its end, and whether it ends in "\r\n"
+struct EndedLine {
+	std::string_view text;
+	bool carriage{false};
+};
+
+// the lines of the text; the last one is what follows the last line end, and may be empty
+std::vector<EndedLine> endedLines(std::string_view const text) {
+	std::vector<EndedLine> lines;
+	std::size_t begin{0};
+	auto end{text.find('\n')};
+	while (end != std::string_view::npos) {
+		auto const carriage{end > begin && text[end - 1] == '\r'};
+		lines.emplace_back(text.substr(begin, end - begin - (carriage ? 1 : 0)), carriage);
+		begin = end + 1;
+		end = text.find('\n', begin);
+	}
+	lines.emplace_back(text.substr(begin), false);
+	return lines;
+}
+
+} // namespace
+
+std::string WithLineEndsOf(std::string_view const original, std::string_view const text) {
+	auto const before{endedLines(original)};
+	auto now{endedLines(text)};
+	auto const both{static_cast<std::size_t>(std::ranges::count(before, true, &EndedLine::carriage))};
+	if (both == 0)
+		return std::string{text};
+	// the lines ahead of the edit and those after it are the ones which were there, one by one
+	auto const shorter{std::min(before.size(), now.size())};
+	std::size_t first{0};
+	for (; first < shorter && now[first].text == before[first].text; ++first)
+		now[first].carriage = before[first].carriage;
+	std::size_t last{0};
+	for (; last < shorter - first && now[now.size() - 1 - last].text == before[before.size() - 1 - last].text; ++last)
+		now[now.size() - 1 - last].carriage = before[before.size() - 1 - last].carriage;
+	// between them a line which was there gets the end it had, where all like it had the same
+	std::unordered_map<std::string_view, std::optional<bool>> ends;
+	for (auto index{first}; index + last < before.size(); ++index) {
+		auto const [line, added]{ends.try_emplace(before[index].text, before[index].carriage)};
+		if (false == added && line->second != before[index].carriage)
+			line->second.reset();
+	}
+	auto const usual{both * 2 >= before.size() - 1};
+	for (auto index{first}; index + last < now.size(); ++index) {
+		auto const known{ends.find(now[index].text)};
+		now[index].carriage = known == ends.end() ? usual : known->second.value_or(usual);
+	}
+	std::string result;
+	result.reserve(text.size() + now.size());
+	for (std::size_t index = 0; index < now.size(); ++index) {
+		result += now[index].text;
+		if (index + 1 < now.size())
+			result += now[index].carriage ? "\r\n" : "\n";
+	}
+	return result;
+}
 
 bool GameReads(std::string_view const text) {
 	cParser words{std::string{text}, cParser::buffer_TEXT};
@@ -497,7 +567,7 @@ std::string Document::open(fs::path const &path) {
 		return {};
 	}
 	m_kind = FileKind::text;
-	m_readOnly = "not a file of the source of the world format this tool writes";
+	m_readOnly = "a text file, which can only be viewed";
 	return {};
 }
 
@@ -507,38 +577,20 @@ std::string Document::openBinary(std::string const &bytes) {
 	if (type == world_source_binary::package_type)
 		return openPackage(m_path.parent_path(), m_path, {});
 	if (type == world_source_binary::region_type) {
-		m_kind = FileKind::region;
-		m_readOnly = "a region file away from its package: open the package file of its folder to edit it";
-		if (auto const failure{world_source::ReadRegionFile(bytes, m_regionFile)}; false == failure.empty()) {
-			m_problem = std::format("the region file can't be read: {}", failure);
-			m_nodes.emplace_back(NodeType::header, 0, PathText(m_path.filename()), 0);
-			return {};
-		}
-		m_nodes.emplace_back(NodeType::regionFile, 0, PathText(m_path.filename()), 0);
-		for (std::size_t run = 0; run < m_regionFile.runs.size(); ++run) {
-			auto const &part{m_regionFile.runs[run]};
-			m_nodes.emplace_back(NodeType::run, 1, std::format("run {}  {}  ({})", part.index, shown(part.layer), sizeText(part.text.size())), run);
-		}
+		openRegionFile(bytes);
 		return {};
 	}
 	if (type == world_source_binary::index_type) {
-		// shown and edited in its text form, written back in the binary one
-		m_kind = FileKind::scenarioIndex;
-		m_fileBytes = bytes;
-		m_nodes.emplace_back(NodeType::file, 0, PathText(m_path.filename()), 0);
-		scenario_index::Index index;
-		if (auto const failure{scenario_index::Decode(bytes, index)}; false == failure.empty()) {
-			m_readOnly = std::format("the index can't be read: {}", failure);
-			return {};
-		}
-		m_bytes = scenario_index::Text(index);
-		if (scenario_index::Bytes(index) != bytes)
-			m_readOnly = "the index isn't as the writer of this build writes it, so a save would change more than the edit";
+		openScenarioIndex(bytes);
 		return {};
 	}
 	if (type == world_source_binary::file_type) {
 		m_kind = FileKind::stored;
 		m_fileBytes = bytes;
+		if (std::string fields; false == world_source_binary::Unpack(bytes, world_source_binary::file_type, fields, &m_storedVersion).empty())
+			m_storedVersion = 0;
+		// the definitions its instance records name, not those of a package read before
+		world_source_prefab::Forget();
 		if (auto const failure{world_source::UnpackStoredFile(bytes, m_storedName, m_bytes, &m_storedRecords)}; false == failure.empty()) {
 			m_problem = std::format("the stored file can't be read: {}", failure);
 			m_readOnly = m_problem;
@@ -560,9 +612,12 @@ std::string Document::openBinary(std::string const &bytes) {
 		world_source::write_counts counts;
 		auto const copy{temporary.Path() / "stored.eu07"};
 		std::string written;
-		if (auto const failure{world_source::StoreFile(native(copy), m_storedName, m_bytes, counts, m_storedRecords)}; false == failure.empty() || false == readBytes(copy, written)
+		PiecedWrites const pieced{storedWrites()};
+		// one which keeps records is of the newest version though it may hold none (a file whose every statement has a fault)
+		auto const records{m_storedRecords == world_source::StoredRecords::made ? world_source::StoredRecords::newest : m_storedRecords};
+		if (auto const failure{world_source::StoreFile(native(copy), m_storedName, m_bytes, counts, records)}; false == failure.empty() || false == readBytes(copy, written)
 		    || false == sameContent(bytes, written, world_source_binary::file_type))
-			m_readOnly = "the stored file isn't as the writer of this build writes it, so a save would change more than the edit";
+			m_readOnly = storedNotWritten();
 		return {};
 	}
 	if (type == world_source_prefab::definition_type) {
@@ -581,6 +636,38 @@ std::string Document::openBinary(std::string const &bytes) {
 	m_readOnly = "a file of the binary form of a kind this tool doesn't show";
 	m_nodes.emplace_back(NodeType::header, 0, PathText(m_path.filename()), 0);
 	return {};
+}
+
+void Document::openRegionFile(std::string const &bytes) {
+	m_kind = FileKind::region;
+	m_readOnly = "a region file away from its package: open the package file of its folder to edit it";
+	if (auto const failure{world_source::ReadRegionFile(bytes, m_regionFile)}; false == failure.empty()) {
+		m_problem = std::format("the region file can't be read: {}", failure);
+		m_nodes.emplace_back(NodeType::header, 0, PathText(m_path.filename()), 0);
+		return;
+	}
+	m_nodes.emplace_back(NodeType::regionFile, 0, PathText(m_path.filename()), 0);
+	for (std::size_t run = 0; run < m_regionFile.runs.size(); ++run) {
+		auto const &part{m_regionFile.runs[run]};
+		m_nodes.emplace_back(NodeType::run, 1, std::format("run {}  {}  ({})", part.index, shown(part.layer), sizeText(part.text.size())), run);
+	}
+}
+
+// shown and edited in its text form, written back in the binary one
+void Document::openScenarioIndex(std::string const &bytes) {
+	m_kind = FileKind::scenarioIndex;
+	m_fileBytes = bytes;
+	m_nodes.emplace_back(NodeType::file, 0, PathText(m_path.filename()), 0);
+	scenario_index::Index index;
+	std::uint32_t layout{0};
+	if (auto const failure{scenario_index::Decode(bytes, index, &layout)}; false == failure.empty()) {
+		m_readOnly = std::format("the index can't be read: {}", failure);
+		return;
+	}
+	m_bytes = scenario_index::Text(index);
+	// one of an earlier layout is saved in the current one
+	if (layout == scenario_index::layoutVersion && scenario_index::Bytes(index) != bytes)
+		m_readOnly = "the index isn't as the writer of this build writes it, so a save would change more than the edit";
 }
 
 void Document::openRailProfile(std::string const &bytes) {
@@ -611,21 +698,31 @@ std::vector<rail_profile::Point> Document::ProfilePoints() const {
 
 void Document::openPrefab(std::string const &bytes) {
 	m_kind = FileKind::prefab;
-	m_readOnly = "a definition of a prefab is made by the load of the game from its template, and named by its bytes";
+	m_fileBytes = bytes;
 	m_nodes.emplace_back(NodeType::header, 0, PathText(m_path.filename()), 0);
 	// its name is the one its file has in the store, which the bytes are checked against
 	std::uint64_t name{0};
 	auto const stem{PathText(m_path.stem())};
 	if (auto const [end, error]{std::from_chars(stem.data(), stem.data() + stem.size(), name, 16)}; error != std::errc{} || end != stem.data() + stem.size() || stem.size() != 16) {
+		m_readOnly = "a definition of a prefab is named by its bytes";
 		m_problem = "the name of the file isn't that of a definition (16 hexadecimal digits), which its bytes are checked against";
 		return;
 	}
 	world_source_prefab::Definition definition;
 	if (auto const failure{world_source_prefab::Unpack(bytes, name, definition)}; false == failure.empty()) {
+		m_readOnly = "a definition of a prefab is named by its bytes";
 		m_problem = std::format("the definition can't be read: {}", failure);
 		return;
 	}
 	m_bytes = world_source_prefab_records::TextOf(definition);
+	auto body{world_source_prefab_records::BodyOf(definition)};
+	m_declared = std::move(body.parameters);
+	m_definitionPieces = std::move(body.pieces);
+	// the templates it includes, for the definition made of an edit
+	m_nested = definition.nested;
+	noteNested();
+	if (SceneryFolder().empty())
+		m_readOnly = "the definition isn't in the store of the prefabs of a folder of sceneries, which an edited one is written into";
 	m_nodes.emplace_back(NodeType::file, 1, "the template", 0);
 	m_firstNode = 1;
 	m_prefabFacts = std::format("parameters: {}, in {} places\nstatements: {}\n", definition.parameters, definition.places.size(), definition.statements.size());
@@ -674,18 +771,13 @@ std::string Document::openPackage(fs::path const &folder, fs::path const &packag
 		m_readOnly = m_problem;
 		return {};
 	}
-	auto const binary{m_package.binary};
-	std::map<std::pair<bool, std::uint64_t>, std::size_t> places;
-	for (std::size_t index = 0; index < m_package.runs.size(); ++index) {
-		auto const &part{m_package.runs[index]};
-		auto const [place, added]{places.try_emplace({part.surroundings, part.region}, m_regions.size())};
-		if (added) {
-			auto const name{part.surroundings ? world_source::surroundings_file_name(part.region, binary) : world_source::region_file_name(part.region, binary)};
-			m_regions.emplace_back(name, part.surroundings, part.region, std::vector<std::size_t>{}, std::nullopt);
-			if (std::string head; binary && readBytes(folder / name, head))
-				m_regions.back().binary = ReadBinaryHeader(head);
+	groupRegions(folder);
+	if (m_packageFile.version >= static_cast<int>(world_source_binary::prefab_version) && false == HoldsRecords()) {
+		if (auto const failure{readDefinitions()}; false == failure.empty()) {
+			m_problem = std::format("the package can't be read whole: {}", failure);
+			m_readOnly = m_problem;
+			return {};
 		}
-		m_regions[place->second].runs.push_back(index);
 	}
 	auto const selectedName{selected.empty() ? std::string{} : std::format("{}/{}", PathText(selected.parent_path().filename()), PathText(selected.filename()))};
 	for (std::size_t region = 0; region < m_regions.size(); ++region) {
@@ -702,22 +794,42 @@ std::string Document::openPackage(fs::path const &folder, fs::path const &packag
 	// a package of an older version is written whole anyway, in the newest one
 	if (Outdated())
 		return {};
+	if (auto reason{writtenOtherwise(folder, bytes)}; false == reason.empty())
+		m_readOnly = std::move(reason);
+	return {};
+}
+
+void Document::groupRegions(fs::path const &folder) {
+	auto const binary{m_package.binary};
+	std::map<std::pair<bool, std::uint64_t>, std::size_t> places;
+	for (std::size_t index = 0; index < m_package.runs.size(); ++index) {
+		auto const &part{m_package.runs[index]};
+		auto const [place, added]{places.try_emplace({part.surroundings, part.region}, m_regions.size())};
+		if (added) {
+			auto const name{part.surroundings ? world_source::surroundings_file_name(part.region, binary) : world_source::region_file_name(part.region, binary)};
+			m_regions.emplace_back(name, part.surroundings, part.region, std::vector<std::size_t>{}, std::nullopt);
+			if (std::string head; binary && readBytes(folder / name, head))
+				m_regions.back().binary = ReadBinaryHeader(head);
+		}
+		m_regions[place->second].runs.push_back(index);
+	}
+}
+
+std::string Document::writtenOtherwise(fs::path const &folder, std::string const &bytes) {
 	// the writer of this build writes the package file of the package as it is, so that a save changes only what was edited
 	TemporaryFolder temporary;
-	if (temporary.Path().empty()) {
-		m_readOnly = "no temporary folder can be made, which the check that this build writes the package the same needs";
-		return {};
-	}
+	if (temporary.Path().empty())
+		return "no temporary folder can be made, which the check that this build writes the package the same needs";
 	std::error_code error;
 	fs::copy_file(folder / packageFileName, temporary.Path() / packageFileName, error);
-	if (false == binary && !error)
+	if (false == m_package.binary && !error)
 		fs::copy_file(folder / standsForFileName, temporary.Path() / standsForFileName, error);
 	std::set<std::pair<bool, std::uint64_t>> const none;
 	PiecedWrites const pieced{m_packageFile.version};
 	m_package.newest = true;
 	if (std::string written; error || false == world_source::write(native(temporary.Path()), m_package, nullptr, &none).empty() || false == readBytes(temporary.Path() / packageFileName, written)
 	    || false == samePackageFile(bytes, written))
-		m_readOnly = "the package file isn't as the writer of this build writes it, so a save would change more than the edit";
+		return "the package file isn't as the writer of this build writes it, so a save would change more than the edit";
 	return {};
 }
 
@@ -835,8 +947,10 @@ std::string Document::Edit(Node const &node, std::string_view const text) {
 	}
 	m_refusedEdits.erase({node.type, node.index});
 	if (node.type == NodeType::run) {
-		if (HoldsRecords())
+		if (HoldsRecords()) {
+			world_source_prefab::OnlyDefinitions const own{ownDefinitions()};
 			setPieces(node.index, piecesOf(bytes, m_package.runs[node.index].layer));
+		}
 		else
 			setRun(node.index, std::move(bytes));
 		return {};
@@ -868,6 +982,9 @@ std::string Document::editedBytes(std::string_view const original, std::string_v
 }
 
 void Document::Revert() {
+	for (auto const &[file, definition] : m_repointed)
+		world_source_prefab::Unnote(file, definition);
+	m_repointed.clear();
 	m_runEdits.clear();
 	m_pieceEdits.clear();
 	m_events.reset();
@@ -875,6 +992,7 @@ void Document::Revert() {
 	m_prefabs.reset();
 	m_fileEdit.reset();
 	m_refusedEdits.clear();
+	m_originalTexts.reset();
 }
 
 std::string Document::checkRunEdits() const {
@@ -953,6 +1071,35 @@ std::string Document::StoredRegion(std::size_t const region, world_source::Store
 	return world_source::ReadStoredRegion(bytes, result);
 }
 
+void Document::keepDefinition(world_source_record::Piece const &piece) {
+	if (piece.instance.has_value())
+		m_definitions.try_emplace(world_source_prefab::NotedName(piece.instance->file), piece.instance->definition);
+}
+
+std::string Document::readDefinitions() {
+	for (std::size_t region = 0; region < m_regions.size(); ++region) {
+		world_source::StoredRegion stored;
+		if (auto const failure{StoredRegion(region, stored)}; false == failure.empty())
+			return failure;
+		for (auto const &run : stored.runs)
+			std::ranges::for_each(run.pieces, [this](auto const &piece) { keepDefinition(piece.piece); });
+	}
+	return {};
+}
+
+void Document::takePieces(world_source::StoredRunPieces &run, std::vector<world_source_record::Piece> &pieces) {
+	for (auto &piece : run.pieces) {
+		keepDefinition(piece.piece);
+		// a text which holds statements of types of records, of an earlier version or an older build: as the save writes it
+		if (piece.piece.record.has_value() || piece.piece.instance.has_value() || false == GameReads(piece.piece.text)) {
+			pieces.push_back(std::move(piece.piece));
+			continue;
+		}
+		auto made{piecesOf(piece.piece.text, run.layer, &m_made)};
+		std::ranges::move(made, std::back_inserter(pieces));
+	}
+}
+
 std::string Document::readPieces() {
 	if (m_kind != FileKind::package || false == HoldsRecords())
 		return {};
@@ -966,16 +1113,7 @@ std::string Document::readPieces() {
 		for (auto &run : stored.runs) {
 			if (run.index >= m_package.runs.size())
 				return std::format("the run {} is missing", run.index);
-			auto &pieces{m_package.runs[run.index].pieces};
-			for (auto &piece : run.pieces) {
-				// a text which holds statements of types of records, of an earlier version or an older build: as the save writes it
-				if (piece.piece.record.has_value() || piece.piece.instance.has_value() || false == GameReads(piece.piece.text)) {
-					pieces.push_back(std::move(piece.piece));
-					continue;
-				}
-				auto made{piecesOf(piece.piece.text, run.layer, &m_made)};
-				std::ranges::move(made, std::back_inserter(pieces));
-			}
+			takePieces(run, m_package.runs[run.index].pieces);
 		}
 	}
 	for (std::size_t index = 0; index < m_package.runs.size(); ++index) {
@@ -1025,6 +1163,9 @@ std::string Document::Save() {
 std::string Document::saveChanges() {
 	if (false == m_readOnly.empty())
 		return m_readOnly;
+	// no statement goes into a file of the binary form as text
+	if (auto const texts{NewTexts()}; false == texts.empty())
+		return std::format("{} entries are to be put right first, as they can't be saved as objects: {}", texts.size(), texts.front());
 	if (auto const failure{changedOnDisk()}; false == failure.empty())
 		return failure;
 	// the notes of the objects a package of an earlier version is made into: those of its opening, or of this write
@@ -1050,6 +1191,8 @@ std::string Document::saveChanges() {
 		return {};
 	}
 	saved.m_backedUp = std::move(m_backedUp);
+	saved.m_stored = std::move(m_stored);
+	saved.m_templateName = std::move(m_templateName);
 	*this = std::move(saved);
 	m_notes = std::move(notes);
 	return {};
@@ -1058,6 +1201,24 @@ std::string Document::saveChanges() {
 void Document::noteRepointed() const {
 	for (auto const &[file, definition] : m_repointed)
 		world_source_prefab::Note(file, definition);
+}
+
+void Document::noteNested() const {
+	world_source_prefab::Forget();
+	for (auto const &nested : m_nested)
+		world_source_prefab::Note(nested.file, nested.definition);
+}
+
+std::map<std::string, std::uint64_t, std::less<>> Document::ownDefinitions() const {
+	auto definitions{m_definitions};
+	for (auto const &[file, definition] : m_repointed)
+		definitions.try_emplace(world_source_prefab::NotedName(file), definition);
+	return definitions;
+}
+
+std::string Document::StoreDefinition(world_source_prefab_records::Body const &body, std::uint64_t &name) const {
+	world_source_prefab::OnlyDefinitions const own{ownDefinitions()};
+	return package_tool::StoreDefinition(SceneryFolder(), body, name);
 }
 
 std::string Document::changedOnDisk() const {
@@ -1113,9 +1274,23 @@ std::string Document::saveFile() {
 		return saveIndex();
 	case railProfile:
 		return saveRailProfile();
+	case prefab:
+		return saveDefinition();
 	default:
 		return "this file isn't written by this tool";
 	}
+}
+
+std::vector<std::pair<fs::path, std::optional<std::string>>> Document::replacedFiles(bool const whole, std::set<std::pair<bool, std::uint64_t>> const &regions) const {
+	std::vector<std::pair<fs::path, std::optional<std::string>>> replaced{{m_folder / packageFileName, bytesIfThere(m_folder / packageFileName)}};
+	if (whole && fs::exists(m_folder / standsForFileName))
+		replaced.emplace_back(m_folder / standsForFileName, bytesIfThere(m_folder / standsForFileName));
+	for (auto const &entry : m_regions) {
+		auto const older{false == entry.binary.has_value() || entry.binary->version < world_source_binary::NewestVersion(world_source_binary::region_type)};
+		if (older || whole || regions.contains({entry.surroundings, entry.region}))
+			replaced.emplace_back(m_folder / fs::path{entry.name}, bytesIfThere(m_folder / fs::path{entry.name}));
+	}
+	return replaced;
 }
 
 std::string Document::savePackage() {
@@ -1138,14 +1313,7 @@ std::string Document::savePackage() {
 	edited.key = 0;
 	// the bytes of the files the write replaces, takes away or makes, to put back if it fails; the first of them in this session kept
 	// beside the folder
-	std::vector<std::pair<fs::path, std::optional<std::string>>> replaced{{m_folder / packageFileName, bytesIfThere(m_folder / packageFileName)}};
-	if (whole && fs::exists(m_folder / standsForFileName))
-		replaced.emplace_back(m_folder / standsForFileName, bytesIfThere(m_folder / standsForFileName));
-	for (auto const &entry : m_regions) {
-		auto const older{false == entry.binary.has_value() || entry.binary->version < world_source_binary::NewestVersion(world_source_binary::region_type)};
-		if (older || whole || regions.contains({entry.surroundings, entry.region}))
-			replaced.emplace_back(m_folder / fs::path{entry.name}, bytesIfThere(m_folder / fs::path{entry.name}));
-	}
+	auto replaced{replacedFiles(whole, regions)};
 	// a package of an older version goes into a folder of its own, which no later save writes over: older builds read that one alone
 	auto backups{m_folder};
 	if (whole)
@@ -1190,13 +1358,500 @@ std::string Document::restoredAfter(std::string const &failure, std::vector<std:
 	return std::format("{}; the files can't all be put back{} (the first copies of this session are beside the file)", failure, unrestored);
 }
 
+int Document::storedWrites() const {
+	return m_storedVersion >= world_source_binary::prefab_record_version ? static_cast<int>(m_storedVersion) : 0;
+}
+
+void Document::noteStored() const {
+	if (storedWrites() == 0)
+		return;
+	world_source_prefab::Forget();
+	std::string name;
+	std::string bytes;
+	static_cast<void>(world_source::UnpackStoredFile(m_fileBytes, name, bytes));
+}
+
+std::string Document::storedNotWritten() const {
+	// a template of version 8 which includes another: its body is made with the definition of that one, which only a record read names
+	if (m_storedVersion >= world_source_binary::prefab_record_version && m_bytes.find("(p") != std::string::npos) {
+		world_source_prefab::Definition definition;
+		if (auto const failure{world_source_prefab::MakeDefinition(world_source::LfLineEnds(m_bytes), &notedDefinition, definition)}; false == failure.empty())
+			return std::format("the stored file is a template whose definition can't be made without those of the templates it includes, which "
+			                   "no record read names ({}), so a save couldn't write it as the compile did",
+			                   failure);
+	}
+	return "the stored file isn't as the writer of this build writes it, so a save would change more than the edit";
+}
+
 std::string Document::saveStored() {
 	if (auto const failure{backUpOnce(m_path, fileBackup(), m_fileBytes)}; false == failure.empty())
 		return failure;
+	// the statements as records whatever version the file was of; a template as it was, with its parameters as text
+	auto const statements{HoldsStatements(m_storedName) && false == world_source_record::Lowered(m_storedName).ends_with(".inc")};
+	auto const records{statements ? world_source::StoredRecords::newest : m_storedRecords};
 	world_source::write_counts counts;
-	if (auto const failure{world_source::StoreFile(native(m_path), m_storedName, *m_fileEdit, counts, m_storedRecords)}; false == failure.empty())
+	noteStored();
+	PiecedWrites const pieced{storedWrites()};
+	if (auto const failure{world_source::StoreFile(native(m_path), m_storedName, *m_fileEdit, counts, records)}; false == failure.empty())
 		return restoredAfter(failure, {{m_path, m_fileBytes}});
 	return {};
+}
+
+std::string Document::saveDefinition() {
+	// a definition is named by its bytes: the edit is another one, and this one stays for what uses it
+	world_source_prefab_records::Body body;
+	noteNested();
+	if (auto const failure{BodyOfText(*m_fileEdit, m_declared, body)}; false == failure.empty())
+		return std::format("no definition can be made of it: {}", failure);
+	auto const file{TemplateName()};
+	std::uint64_t name{0};
+	if (auto failure{package_tool::StoreDefinition(SceneryFolder(), body, name)}; false == failure.empty())
+		return failure;
+	// it goes by the name of the one before until something uses it by its own (NameTemplate()); so what uses the one before is asked
+	// about after each save until then
+	std::uint64_t opened{0};
+	auto const stem{PathText(m_path.stem())};
+	std::from_chars(stem.data(), stem.data() + stem.size(), opened, 16);
+	m_stored = StoredTemplate{file, name, m_stored.has_value() ? m_stored->before : opened};
+	m_templateName = file;
+	m_path = m_path.parent_path() / std::format("{:016x}.eu07", name);
+	return {};
+}
+
+namespace {
+
+// the instances of the package which are of the template
+std::vector<std::size_t> instancesOf(Document const &document, std::string_view const file) {
+	std::vector<std::size_t> uses;
+	auto const wanted{world_source_record::Lowered(file)};
+	auto const &instances{document.Prefabs().Instances()};
+	for (std::size_t instance = 0; instance < instances.size(); ++instance) {
+		if (world_source_record::Lowered(instances[instance].file) == wanted)
+			uses.push_back(instance);
+	}
+	return uses;
+}
+
+} // namespace
+
+RepointedUses RepointUses(std::string_view const file, std::string_view const name, std::uint64_t const definition, std::vector<fs::path> const &packages) {
+	RepointedUses result;
+	for (auto const &folder : packages) {
+		Document document;
+		auto failure{document.Open(folder / "package.eu07")};
+		std::vector<std::size_t> uses;
+		if (failure.empty()) {
+			uses = instancesOf(document, file);
+			failure = document.RepointInstances(uses, definition, name);
+		}
+		if (failure.empty())
+			failure = document.Save();
+		if (false == failure.empty()) {
+			result.failures.push_back(std::format("{}: {}", PathText(folder.filename()), failure));
+			result.failed.push_back(folder);
+			continue;
+		}
+		result.notes.Add(document.Notes());
+		result.instances += uses.size();
+		++result.packages;
+	}
+	return result;
+}
+
+namespace {
+
+// the words of the statement with one space between them, as a statement moved or laid out anew is still the same
+std::string wordsOf(Script const &script, ScriptPart const &part) {
+	std::string words;
+	for (std::size_t word = 0; word < part.words.size(); ++word)
+		words += std::format("{}{}", word == 0 ? "" : " ", script.Word(part, word));
+	return words;
+}
+
+// what a file has records of: a map of everything; a stored file has none of an include, which stays a text there, and a stored
+// template of a version before 8 none of a statement with a parameter
+enum class RecordsOf { map, storedFile, storedTemplate };
+
+bool staysText(Script const &script, ScriptPart const &part, RecordsOf const records) {
+	if (records == RecordsOf::map || part.shape != ScriptShape::whole)
+		return false;
+	if (world_source_record::Lowered(script.Word(part, 0)) == "include")
+		return true;
+	return records == RecordsOf::storedTemplate && std::string_view{script.Text()}.substr(part.begin, part.end - part.begin).find("(p") != std::string_view::npos;
+}
+
+// the statements which are text among the pieces though there are records of such, sorted
+std::vector<std::string> textsOf(std::vector<world_source_record::Piece> const &pieces, RecordsOf const records) {
+	std::vector<std::string> texts;
+	for (auto const &piece : pieces) {
+		if (piece.record.has_value() || piece.instance.has_value() || false == GameReads(piece.text))
+			continue;
+		Script script;
+		script.SetText(piece.text);
+		for (auto const &part : script.Parts()) {
+			if (false == part.words.empty() && false == staysText(script, part, records))
+				texts.push_back(wordsOf(script, part));
+		}
+	}
+	std::ranges::sort(texts);
+	return texts;
+}
+
+bool isTemplate(std::string_view const name) {
+	return world_source_record::Lowered(name).ends_with(".inc");
+}
+
+RecordsOf recordsOf(std::string_view const storedName) {
+	return isTemplate(storedName) ? RecordsOf::storedTemplate : RecordsOf::storedFile;
+}
+
+std::vector<world_source_record::Piece> storedPieces(std::string const &bytes, std::string const &name) {
+	auto text{bytes};
+	std::erase(text, '\r');
+	auto pieces{world_source_record::RecordPieces(text, name, world_source_record::TextEnd::file)};
+	static_cast<void>(world_source_record::TakeCensus());
+	return pieces;
+}
+
+// the statements which stay text in a stored file: those of its pieces, and the words which begin none (a keyword mistyped), which the
+// pieces have as a comment (world_source_record::RecordPieces()) and the game would read no more. of a template of version 8 (Slots) those
+// of the body of its definition, whose records have the parameters too
+std::vector<std::string> storedTexts(std::string const &bytes, std::string const &name, bool const slots) {
+	std::vector<std::string> texts;
+	if (world_source_prefab::Definition definition; slots && isTemplate(name) && world_source_prefab::MakeDefinition(world_source::LfLineEnds(bytes), &notedDefinition, definition).empty()) {
+		texts = textsOf(world_source_prefab_records::MakeBody(definition).pieces, RecordsOf::storedFile);
+		static_cast<void>(world_source_record::TakeCensus());
+	}
+	else
+		texts = textsOf(storedPieces(bytes, name), recordsOf(name));
+	Script script;
+	script.SetText(bytes);
+	for (auto const &part : script.Parts()) {
+		if (part.shape == ScriptShape::loose && false == part.words.empty())
+			texts.push_back(wordsOf(script, part));
+	}
+	std::ranges::sort(texts);
+	// a piece may have such words as text too
+	auto const twice{std::ranges::unique(texts)};
+	texts.erase(twice.begin(), twice.end());
+	return texts;
+}
+
+} // namespace
+
+std::vector<std::string> NewTextsOf(std::vector<world_source_record::Piece> const &before, std::vector<world_source_record::Piece> const &now) {
+	std::vector<std::string> added;
+	std::ranges::set_difference(textsOf(now, RecordsOf::map), textsOf(before, RecordsOf::map), std::back_inserter(added));
+	return added;
+}
+
+std::vector<std::string> const &Document::originalTexts() const {
+	if (m_originalTexts.has_value())
+		return *m_originalTexts;
+	std::vector<std::string> texts;
+	if (m_kind == FileKind::stored) {
+		noteStored();
+		texts = storedTexts(m_bytes, m_storedName, storedWrites() != 0);
+	}
+	else if (m_kind == FileKind::prefab)
+		texts = textsOf(m_definitionPieces, RecordsOf::map);
+	else if (m_kind == FileKind::package) {
+		// of a package of texts those of the runs edited alone: the others would all have to be read for them
+		for (std::size_t index = 0; index < m_package.runs.size(); ++index) {
+			auto const &run{m_package.runs[index]};
+			if (run.pieces.empty() && false == m_runEdits.contains(index))
+				continue;
+			std::ranges::move(textsOf(run.pieces.empty() ? piecesOf(run.text, run.layer) : run.pieces, RecordsOf::map), std::back_inserter(texts));
+		}
+		std::ranges::sort(texts);
+	}
+	return m_originalTexts.emplace(std::move(texts));
+}
+
+bool Document::WasText(std::string_view const statement) const {
+	Script script;
+	script.SetText(std::string{statement});
+	return false == script.Parts().empty() && std::ranges::binary_search(originalTexts(), wordsOf(script, script.Parts().front()));
+}
+
+std::vector<std::string> Document::NewTexts() const {
+	std::vector<std::string> texts;
+	if (m_kind == FileKind::stored && m_fileEdit.has_value() && HoldsStatements(m_storedName)) {
+		noteStored();
+		texts = storedTexts(*m_fileEdit, m_storedName, storedWrites() != 0);
+	}
+	else if (m_kind == FileKind::package) {
+		for (auto const &[index, text] : m_runEdits)
+			std::ranges::move(textsOf(HoldsRecords() ? runPieces(index) : piecesOf(text, m_package.runs[index].layer), RecordsOf::map), std::back_inserter(texts));
+		std::ranges::sort(texts);
+	}
+	else if (m_kind == FileKind::prefab && m_fileEdit.has_value()) {
+		noteNested();
+		if (world_source_prefab_records::Body body; BodyOfText(*m_fileEdit, m_declared, body).empty())
+			texts = textsOf(body.pieces, RecordsOf::map);
+	}
+	std::vector<std::string> added;
+	std::ranges::set_difference(texts, originalTexts(), std::back_inserter(added));
+	return added;
+}
+
+std::string ConversionRefusal(fs::path const &file) {
+	auto const extension{world_source_record::Lowered(PathText(file.extension()))};
+	if (extension == ".scn")
+		return "A scenario is converted by the game, with all of its scenery.";
+	if (extension == ".inc")
+		return "A template is converted by the game, with the scenery which uses it.";
+	return extension == ".ctr" || extension == ".scm" ? std::string{} : std::string{"Only the files of a scenery can be converted."};
+}
+
+fs::path StoredFileOf(fs::path const &file) {
+	for (auto folder{file.parent_path()}; folder.has_relative_path() && folder != folder.parent_path(); folder = folder.parent_path()) {
+		if (world_source_record::Lowered(PathText(folder.filename())) != "scenery")
+			continue;
+		auto stored{folder / "source" / "files" / file.lexically_relative(folder)};
+		stored += ".eu07";
+		return stored;
+	}
+	return {};
+}
+
+std::string ConvertTextFile(fs::path const &file, fs::path &stored) {
+	if (auto refusal{ConversionRefusal(file)}; false == refusal.empty())
+		return refusal;
+	stored = StoredFileOf(file);
+	if (stored.empty())
+		return "The file isn't in a folder of sceneries (scenery), where its converted file would go.";
+	std::string bytes;
+	if (false == readBytes(file, bytes))
+		return std::format("\"{}\" can't be read", PathText(file));
+	if (auto const before{bytesIfThere(stored)}; before.has_value()) {
+		// a copy of its own for each one replaced: <file>.bak, .bak2, ...
+		auto backup{withBak(stored)};
+		auto number{2};
+		while (bytesIfThere(backup).has_value()) {
+			backup = withBak(stored);
+			backup += std::to_string(number);
+			++number;
+		}
+		if (false == WriteFileWhole(backup, *before))
+			return std::format("\"{}\" can't be written", PathText(backup));
+	}
+	// the name the scenarios include it by
+	auto name{PathText(stored.lexically_relative(stored.parent_path()))};
+	for (auto folder{stored.parent_path()}; folder.filename() != "files"; folder = folder.parent_path())
+		name = PathText(folder.filename()) + "/" + name;
+	name.resize(name.size() - std::string_view{".eu07"}.size());
+	world_source::write_counts counts;
+	return world_source::StoreFile(native(stored), name, bytes, counts, world_source::StoredRecords::newest);
+}
+
+std::vector<std::size_t> Document::RegionRuns(std::size_t const region) const {
+	if (m_kind != FileKind::region)
+		return m_regions[region].runs;
+	std::vector<std::size_t> runs;
+	for (auto const &node : m_nodes) {
+		if (node.type == NodeType::run)
+			runs.push_back(node.index);
+	}
+	return runs;
+}
+
+std::string Document::RegionReadOnly(std::size_t const region) const {
+	for (auto const run : RegionRuns(region)) {
+		if (auto reason{runReadOnly(run)}; false == reason.empty())
+			return reason;
+	}
+	return {};
+}
+
+std::vector<ScriptRun> Document::RegionScript(std::size_t const region) const {
+	std::vector<ScriptRun> runs;
+	auto const all{RegionRuns(region)};
+	for (auto const &node : m_nodes) {
+		if (node.type != NodeType::run || std::ranges::find(all, node.index) == all.end())
+			continue;
+		auto text{NodeText(node)};
+		std::erase(text, '\r');
+		auto const layer{m_kind == FileKind::region ? m_regionFile.runs[node.index].layer : m_package.runs[node.index].layer};
+		// the layer goes by the name of the map file it was read from, without its extension
+		auto file{layer.substr(layer.find_last_of('/') + 1)};
+		file.resize(std::min(file.rfind('.'), file.size()));
+		runs.emplace_back(layer.empty() ? std::format("the scenario, part {}", node.index) : std::format("from the layer {}, part {}", shown(file), node.index), std::move(text));
+	}
+	return runs;
+}
+
+std::string Document::EditRegionScript(std::size_t const region, std::vector<std::string> const &texts) {
+	auto const all{RegionRuns(region)};
+	if (texts.size() != all.size())
+		return "a heading of a part of the map is missing";
+	std::size_t run{0};
+	for (auto const &node : m_nodes) {
+		if (node.type != NodeType::run || std::ranges::find(all, node.index) == all.end())
+			continue;
+		auto const &text{texts[run++]};
+		auto const now{NodeText(node)};
+		auto shown{now};
+		std::erase(shown, '\r');
+		if (shown == text) {
+			// what was refused of it before is taken back
+			m_refusedEdits.erase({node.type, node.index});
+			continue;
+		}
+		if (auto failure{Edit(node, WithLineEndsOf(now, text))}; false == failure.empty())
+			return failure;
+	}
+	return {};
+}
+
+std::size_t Document::shownLength(std::size_t const run, std::size_t const place) const {
+	std::string_view const text{runText(run)};
+	auto ahead{std::string{text.substr(0, place)}};
+	if (false == IsDataUtf8(text))
+		ahead = Cp1250ToUtf8(ahead);
+	return ahead.size() - static_cast<std::size_t>(std::ranges::count(ahead, '\r'));
+}
+
+std::size_t Document::ScriptPlace(std::size_t const record) const {
+	auto const &entry{Records().Records()[record]};
+	return shownLength(entry.source, entry.end - std::min<std::size_t>(entry.end, 1));
+}
+
+std::optional<std::size_t> Document::RecordAt(std::size_t const run, std::size_t const place) const {
+	auto const &records{Records().Records()};
+	auto const ofRun{std::ranges::equal_range(records, run, {}, &RecordEntry::source)};
+	// the first one which ends past the place
+	auto const found{std::ranges::partition_point(ofRun, [this, run, place](RecordEntry const &entry) { return shownLength(run, entry.end) <= place; })};
+	if (found == ofRun.end() || shownLength(run, found->begin) > place)
+		return std::nullopt;
+	return static_cast<std::size_t>(std::to_address(found) - records.data());
+}
+
+fs::path Document::SceneryFolderOfScript() const {
+	return SceneryFolderOfFile(m_kind == FileKind::package ? m_folder / "package.eu07" : m_path);
+}
+
+std::string Document::SceneryFile() const {
+	using enum FileKind;
+	auto const folder{SceneryFolderOfScript()};
+	if (folder.empty())
+		return {};
+	if (m_kind == stored)
+		return m_storedName;
+	if (m_kind == text)
+		return PathText(m_path.lexically_relative(folder));
+	if (m_kind != package)
+		return {};
+	// as the game names it, from its own folder
+	auto file{m_package.file};
+	std::ranges::replace(file, '\\', '/');
+	auto const root{file.find('/')};
+	std::string_view const name{file};
+	return world_source_record::Lowered(name.substr(0, root)) == "scenery" ? shown(name.substr(root + 1)) : shown(name);
+}
+
+TemplateNames Document::TakenTemplateNames() const {
+	auto names{ReadTemplateNames(SceneryFolder())};
+	for (auto const &[file, definition] : m_repointed)
+		names[world_source_record::Lowered(file)].push_back(definition);
+	return names;
+}
+
+namespace {
+
+// the name a definition of the store has for the one it includes; none where the file isn't a definition
+std::optional<std::string> nameInDefinition(std::string const &bytes, fs::path const &file, std::uint64_t const name, bool &isDefinition) {
+	std::uint64_t other{0};
+	auto const stem{PathText(file.stem())};
+	world_source_prefab::Definition definition;
+	isDefinition = std::from_chars(stem.data(), stem.data() + stem.size(), other, 16).ec == std::errc{} && world_source_prefab::Unpack(bytes, other, definition).empty();
+	if (false == isDefinition)
+		return std::nullopt;
+	auto const nested{std::ranges::find(definition.nested, name, &world_source_prefab::Nested::definition)};
+	return nested != definition.nested.end() ? std::optional{shown(nested->file)} : std::nullopt;
+}
+
+// the name the text of a stored file or a scenario includes the template by
+std::optional<std::string> nameInText(fs::path const &file, fs::path const &sceneries, std::uint64_t const name) {
+	std::string text;
+	if (false == world_source::ReadStoredFile(native(file), text))
+		return std::nullopt;
+	EventSource const source{.text = text};
+	for (auto const &instance : ScanInstances({source})) {
+		if (FindTemplate(sceneries, instance.file).name == name)
+			return shown(instance.file);
+	}
+	return std::nullopt;
+}
+
+// the name an instance of a region has the template by
+std::optional<std::string> nameInRegion(world_source::StoredRegion const &region, std::uint64_t const name) {
+	for (auto const &run : region.runs) {
+		for (auto const &piece : run.pieces) {
+			if (piece.piece.instance.has_value() && piece.piece.instance->definition == name)
+				return shown(piece.piece.instance->file);
+		}
+	}
+	return std::nullopt;
+}
+
+// the name a file of the sceneries has for the template, whose definition is in the store
+std::optional<std::string> nameInFile(std::string const &bytes, fs::path const &file, fs::path const &store, std::uint64_t const name) {
+	// a definition names those its text includes
+	if (file.parent_path() == store) {
+		auto isDefinition{false};
+		if (auto found{nameInDefinition(bytes, file, name, isDefinition)}; isDefinition)
+			return found;
+	}
+	if (world_source::StoredRegion region; world_source::ReadStoredRegion(bytes, region).empty())
+		return nameInRegion(region, name);
+	return nameInText(file, store.parent_path().parent_path(), name);
+}
+// the same of an entry of their folder; none for a folder and for a file which has no names of templates
+std::optional<std::string> nameInEntry(fs::directory_entry const &entry, fs::path const &store, std::uint64_t const name) {
+	auto const &file{entry.path()};
+	// the region of the number 0 has the name of the file of a package too, in the folder logic/
+	auto const isPackageFile{file.filename() == "package.eu07" && file.parent_path().filename() != "logic"};
+	std::error_code error;
+	std::string bytes;
+	if (isPackageFile || false == entry.is_regular_file(error) || file.extension() != ".eu07" || false == readBytes(file, bytes))
+		return std::nullopt;
+	return nameInFile(bytes, file, store, name);
+}
+
+} // namespace
+
+std::string Document::TemplateName() const {
+	if (false == m_templateName.empty())
+		return m_templateName;
+	std::uint64_t name{0};
+	if (auto const stem{PathText(m_path.stem())}; m_kind != FileKind::prefab || std::from_chars(stem.data(), stem.data() + stem.size(), name, 16).ec != std::errc{})
+		return {};
+	// the store is <sceneries>/source/prefabs/, the packages are beside it
+	std::error_code error;
+	fs::recursive_directory_iterator entry{m_path.parent_path().parent_path(), fs::directory_options::skip_permission_denied, error};
+	while (false == static_cast<bool>(error) && entry != fs::recursive_directory_iterator{}) {
+		if (auto const found{nameInEntry(*entry, m_path.parent_path(), name)}; found.has_value())
+			return *found;
+		entry.increment(error);
+	}
+	return {};
+}
+
+bool Document::HoldsScript() const {
+	using enum FileKind;
+	return m_problem.empty() && (m_kind == prefab || (m_kind == text && HoldsStatements(PathText(m_path.filename()))) || (m_kind == stored && HoldsStatements(m_storedName)));
+}
+
+std::string Document::ScriptText() const {
+	auto text{NodeText(m_nodes.back())};
+	std::erase(text, '\r');
+	return text;
+}
+
+std::string Document::EditScript(std::string_view const text) {
+	auto const original{IsDataUtf8(m_bytes) ? m_bytes : Cp1250ToUtf8(m_bytes)};
+	return Edit(m_nodes.back(), WithLineEndsOf(original, text));
 }
 
 std::string Document::saveIndex() {

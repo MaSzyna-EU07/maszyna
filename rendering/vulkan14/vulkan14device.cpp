@@ -11,7 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14device.h"
 #include "rendering/vulkan14/vulkan14instance.h"
 #include "rendering/vulkan14/vulkan14memory.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 
 #include <cstring>
 #include <format>
@@ -324,7 +324,7 @@ void device::addExtensions(std::vector<std::string> const &Wanted, std::vector<c
 		extensions.push_back("VK_KHR_portability_subset");
 	}
 	// the allocator keeps to the budget of the memory heaps where the driver tells it
-	m_memory_budget = m_capabilities.ext_memory_budget;
+	m_memory_budget = m_capabilities.extensions.memory_budget;
 	if (m_memory_budget)
 	{
 		extensions.push_back(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
@@ -461,13 +461,11 @@ bool device::create(instance const &Instance, std::string &Reason, std::vector<s
 	feature_chain enabled;
 	build_enabled_features(m_queried, enabled);
 
+	// no queue of the transfer family: the uploads go with the commands of the frame which draws what they bring
 	std::vector families{m_families.graphics};
-	for (auto const family : {m_families.compute, m_families.transfer})
+	if (m_families.compute != m_families.graphics)
 	{
-		if (std::ranges::find(families, family) == families.end())
-		{
-			families.push_back(family);
-		}
+		families.push_back(m_families.compute);
 	}
 	float const priority{1.f};
 	std::vector<VkDeviceQueueCreateInfo> queues;
@@ -507,7 +505,7 @@ bool device::create(instance const &Instance, std::string &Reason, std::vector<s
 	acceleration.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR;
 	VkPhysicalDeviceRayQueryFeaturesKHR rayquery{};
 	rayquery.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR;
-	m_raytracing = Global.gfx_raytracing && m_capabilities.ray_query;
+	m_raytracing = Global.gfx_raytracing && m_capabilities.rays.query;
 	if (m_raytracing)
 	{
 		extensions.push_back(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME);
@@ -566,7 +564,6 @@ bool device::create(instance const &Instance, std::string &Reason, std::vector<s
 
 	vkGetDeviceQueue(m_device, m_families.graphics, 0, &m_graphics_queue);
 	vkGetDeviceQueue(m_device, m_families.compute, 0, &m_compute_queue);
-	vkGetDeviceQueue(m_device, m_families.transfer, 0, &m_transfer_queue);
 
 	Instance.set_object_name(m_device, VK_OBJECT_TYPE_DEVICE, reinterpret_cast<std::uint64_t>(m_device), "eu07 device");
 	Instance.set_object_name(m_device, VK_OBJECT_TYPE_QUEUE, reinterpret_cast<std::uint64_t>(m_graphics_queue), "graphics queue");
@@ -642,7 +639,6 @@ void device::destroy()
 	}
 	m_graphics_queue = VK_NULL_HANDLE;
 	m_compute_queue = VK_NULL_HANDLE;
-	m_transfer_queue = VK_NULL_HANDLE;
 }
 
 } // namespace vk14

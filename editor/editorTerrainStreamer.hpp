@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include <glm/glm.hpp>
 
 #include "editor/editorTerrain.hpp"
+#include "utilities/functionref.h"
 #include "world/worldimport.h"
 
 struct world_vertex;
@@ -76,6 +77,8 @@ class terrain_streamer
 	bool height_at(double X, double Z, double &Height) const;
 	// the same, the chunk read from its file first if it isn't in memory
 	bool height_at(double X, double Z, double &Height, bool Load);
+	// height of the ground there under what the modifiers shape, the chunk read from its file first if it isn't in memory
+	bool ground_at(double X, double Z, double &Height);
 	// the first point of the ground along the ray from the origin, within the reach; false if it meets none
 	bool raycast(glm::dvec3 const &Origin, glm::dvec3 const &Direction, double Reach, glm::dvec3 &Hit) const;
 	// triangles of the full grid of the chunks in memory overlapping the rectangle (x, z)
@@ -113,10 +116,14 @@ class terrain_streamer
 	// returns false if there's a chunk already
 	bool add_chunk(int Cx, int Cz, float Spacing, float Height, std::uint16_t Layer = 0);
 	// a chunk at (Cx, Cz), heights given for each grid point by Height (from its world position)
-	bool add_chunk(int Cx, int Cz, float Spacing, std::function<float(double X, double Z)> const &Height, std::uint16_t Layer = 0);
+	bool add_chunk(int Cx, int Cz, float Spacing, function_ref<float(double X, double Z)> Height, std::uint16_t Layer = 0);
 	// a chunk made elsewhere, at the place its key says; its layers are indices of the palette
 	bool add_chunk(std::shared_ptr<heightmap::chunk_data> Data);
 	void remove_chunk(int Cx, int Cz);
+	// what's shaped from now on is made of the terrain model of the name (heightmap::chunk_data::origin) rather than by hand; empty: by
+	// hand again
+	void shaping_origin(std::string_view const Origin) { m_origin = Origin; }
+	void origin(chunk_key const &Key, std::string_view const Origin);
 	// changes the point spacing of the chunk at (Cx, Cz), heights resampled; Paint: paint samples along a side less one
 	// the chunk gets, 0 keeps the ones it has. returns: true if the chunk changed
 	bool spacing(int Cx, int Cz, float Spacing, int Paint = 0);
@@ -130,7 +137,7 @@ class terrain_streamer
 	// gives every grid point within the rectangle to Shaper, with its world position and height; Shaper returns true if it
 	// changed the height. where the modifiers shape the ground the change is a touch-up kept over them (see touch_up()),
 	// elsewhere it changes the ground under them
-	bool reshape(glm::dvec2 const &Min, glm::dvec2 const &Max, std::function<bool(double X, double Z, float &Height)> const &Shaper);
+	bool reshape(glm::dvec2 const &Min, glm::dvec2 const &Max, function_ref<bool(double X, double Z, float &Height)> Shaper);
 	// true: the brushes shape the terrain as it's seen, also where the modifiers (tracks) shape it, the changes kept there
 	// as touch-ups over the modifiers; false: the brushes shape only the ground under the modifiers, which keep their shape
 	void touch_up(bool const State) { m_touchup = State; }
@@ -178,16 +185,22 @@ class terrain_streamer
 	bool grass(std::vector<glm::dvec2> const &Outline, std::uint16_t Kind, bool Erase);
 	// the grass of the kind Kind grown (or all grass taken away, Erase) within the rectangle as Amount gives it for its place;
 	// the chunks are loaded where needed
-	bool grass_where(glm::dvec2 const &Min, glm::dvec2 const &Max, std::uint16_t Kind, bool Erase, std::function<double(double X, double Z)> const &Amount)
+	bool grass_where(glm::dvec2 const &Min, glm::dvec2 const &Max, std::uint16_t Kind, bool Erase, function_ref<double(double X, double Z)> Amount)
 	{
 		return grass_area(Min, Max, Kind, Erase, true, Amount);
 	}
 	// the material of the palette entry Layer painted within the rectangle, Amount (0..1) of the way at each paint sample as
 	// Amount gives it for its place; the chunks are loaded where needed
-	bool paint_where(glm::dvec2 const &Min, glm::dvec2 const &Max, std::uint16_t Layer, std::function<double(double X, double Z)> const &Amount)
+	bool paint_where(glm::dvec2 const &Min, glm::dvec2 const &Max, std::uint16_t Layer, function_ref<double(double X, double Z)> Amount)
 	{
 		return paint_area(Min, Max, Layer, true, Amount);
 	}
+	// the same two for the samples of one chunk alone, with none of the chunks beside, which have the samples of the shared edge too:
+	// for what is laid chunk by chunk
+	bool PaintChunk(chunk_key const &Key, std::uint16_t Layer, function_ref<double(double X, double Z)> Amount);
+	bool GrassChunk(chunk_key const &Key, std::uint16_t Kind, bool Erase, function_ref<double(double X, double Z)> Amount);
+	// the textures and the grass of the chunk as those of the data given, which is a copy of the chunk with these two changed
+	void CoverChunk(chunk_key const &Key, heightmap::chunk_ptr Data);
 	// the grass palette
 	std::vector<heightmap::grass_def> const &grass_kinds() const { return m_manifest.grass; }
 	// adds a kind to the grass palette; returns: its index
@@ -251,8 +264,13 @@ class terrain_streamer
 	// puts the terrain back in the state recorded. returns: the state it replaced, to go forward again
 	change restore(change const &Change);
 
-	// writes the description and the changed pack files. returns: true on success, Error describing the failure
+	// writes the description and the changed pack files. returns: true on success, Error describing the failure. A description which
+	// couldn't be read whole is left as it is, with the packs: what's known of it here would take the place of all of it
 	bool save(std::string *Error = nullptr);
+	// why the description in the file couldn't be read whole as the terrain was opened, empty if it was
+	std::string const &description_error() const { return m_manifesterror; }
+	// the save leaves the terrain alone: such a description is still there
+	bool save_refused() const;
 
   private:
 	// where a piece of the terrain made in the axes of the scenery goes into the world: as it is on the plane; on a scenery put onto a
@@ -359,10 +377,10 @@ class terrain_streamer
 	void remesh(chunk_key const &Here, chunk_key const &There, int const Radius, glm::dvec3 const &Camera);
 	// the parts of reshape() for one chunk: the ground (or the terrain, without the modifiers' touch-ups) shaped, or the terrain
 	// as it's seen, the change a touch-up where a modifier shapes it; false when nothing changed
-	bool reshape_ground(editor_terrain &Chunk, glm::dvec2 const &Min, glm::dvec2 const &Max, std::function<bool(double X, double Z, float &Height)> const &Shaper);
-	bool reshape_seen(editor_terrain &Chunk, glm::dvec2 const &Min, glm::dvec2 const &Max, std::function<bool(double X, double Z, float &Height)> const &Shaper);
+	bool reshape_ground(editor_terrain &Chunk, glm::dvec2 const &Min, glm::dvec2 const &Max, function_ref<bool(double X, double Z, float &Height)> Shaper);
+	bool reshape_seen(editor_terrain &Chunk, glm::dvec2 const &Min, glm::dvec2 const &Max, function_ref<bool(double X, double Z, float &Height)> Shaper);
 	// the part of paint_area() for one chunk; false when nothing was painted
-	bool paint_chunk(editor_terrain &Chunk, glm::dvec2 const &Min, glm::dvec2 const &Max, std::uint16_t const Layer, std::function<double(double X, double Z)> const &Amount);
+	bool paint_chunk(editor_terrain &Chunk, glm::dvec2 const &Min, glm::dvec2 const &Max, std::uint16_t const Layer, function_ref<double(double X, double Z)> Amount);
 	// the parts of apply_modifiers() for a chunk: the shapes of the modifiers reaching the rectangle, none when no modifier
 	// reaches the chunk Low - High at all; the heights of the chunk without the modifiers, when none reaches it any more
 	std::optional<std::vector<heightmap::modifier_shape>> modifiers_reaching(glm::dvec2 const &Low, glm::dvec2 const &High, glm::dvec2 const &Min, glm::dvec2 const &Max, std::vector<std::pair<glm::dvec2, glm::dvec2>> const &Bounds) const;
@@ -383,7 +401,7 @@ class terrain_streamer
 	// the grass of the chunk for the ground beyond the reach of the blades (gfx.grass.far), handed to its material
 	void updateFarGrass(editor_terrain &Chunk) const;
 	// the far grass of every chunk is given anew: the grass palette changed, or the far grass was turned on or off
-	void forgetFarGrass();
+	void forgetFarGrass() const;
 	// puts the current material of the chunk in its shape
 	void upload_shape_material(editor_terrain &Chunk) const;
 	// takes the chunk out of the scene, its geometry slot and material given back
@@ -395,20 +413,22 @@ class terrain_streamer
 	material_handle palette_material(std::uint16_t const Layer);
 	// paints the material of the palette entry Layer over the paint samples within the rectangle, Amount (0..1) of the way
 	// at each, as Amount gives it for the place of the sample. Load: chunks not in memory are loaded
-	bool paint_area(glm::dvec2 const &Min, glm::dvec2 const &Max, std::uint16_t Layer, bool Load, std::function<double(double X, double Z)> const &Amount);
+	bool paint_area(glm::dvec2 const &Min, glm::dvec2 const &Max, std::uint16_t Layer, bool Load, function_ref<double(double X, double Z)> Amount);
 	// cuts (Cut true) or closes the holes at the hole samples within the rectangle where Inside says so. Load: chunks not in
 	// memory are loaded
 	// Mark: the value of a hole sample, 255 of the holes cut by hand, kFieldHole of the fields; with Mark other than 255 only
 	// the samples of that mark are closed, and a hole already there isn't marked over; with 255 the holes of the fields are left
 	// as they are
-	bool cut_area(glm::dvec2 const &Min, glm::dvec2 const &Max, bool Cut, bool Load, std::function<bool(double X, double Z)> const &Inside,
+	bool cut_area(glm::dvec2 const &Min, glm::dvec2 const &Max, bool Cut, bool Load, function_ref<bool(double X, double Z)> Inside,
 	              std::uint8_t Mark = 255);
 	static std::uint8_t constexpr kFieldHole{254};
 	// the hole samples of a chunk cut or closed as cut_area() does it; true when it changed
-	bool cutChunk(editor_terrain &Chunk, glm::dvec2 const &Min, glm::dvec2 const &Max, bool Cut, std::function<bool(double X, double Z)> const &Inside, std::uint8_t Mark);
+	bool cutChunk(editor_terrain &Chunk, glm::dvec2 const &Min, glm::dvec2 const &Max, bool Cut, function_ref<bool(double X, double Z)> Inside, std::uint8_t Mark);
 	// grows the kind Kind of the grass palette (or takes all grass away, Erase) over the grass samples within the rectangle,
 	// Amount (0..1) of the way at each
-	bool grass_area(glm::dvec2 const &Min, glm::dvec2 const &Max, std::uint16_t Kind, bool Erase, bool Load, std::function<double(double X, double Z)> const &Amount);
+	bool grass_area(glm::dvec2 const &Min, glm::dvec2 const &Max, std::uint16_t Kind, bool Erase, bool Load, function_ref<double(double X, double Z)> Amount);
+	// the part of it for one chunk; false when nothing changed
+	bool grassChunk(editor_terrain &Chunk, glm::dvec2 const &Min, glm::dvec2 const &Max, std::uint16_t Kind, bool Erase, function_ref<double(double X, double Z)> Amount);
 	// hands the renderer the grass of the chunks near the camera
 	void publish_grass(glm::dvec3 const &Camera) const;
 	// the grass of the chunk as the renderer takes it
@@ -425,6 +445,9 @@ class terrain_streamer
 	glm::dvec3 scenery_camera(glm::dvec3 const &Eye) const;
 	// chunk loaded right away from its pack file, for editing far from the camera
 	editor_terrain *load_now(chunk_key const &Key);
+	// the ground of the chunk shaped within the rectangle: who did it
+	void note_origin(heightmap::chunk_data &Data, glm::dvec2 const &Min, glm::dvec2 const &Max) const;
+	std::string m_origin;
 	// chunks in memory or in the files overlapping the rectangle, loaded if needed
 	std::vector<editor_terrain *> chunks_in(glm::dvec2 const &Min, glm::dvec2 const &Max, bool const Load);
 	// leads the heights of the chunk from its base heights through the modifiers, within the rectangle
@@ -454,6 +477,7 @@ class terrain_streamer
 	std::string m_directory;
 	heightmap::manifest m_manifest;
 	bool m_manifestchanged{false};
+	std::string m_manifesterror; // why the description in the file couldn't be read whole: it isn't written over then
 	float m_detail{120.f};
 	bool m_touchup{true};
 	int m_radius{2};

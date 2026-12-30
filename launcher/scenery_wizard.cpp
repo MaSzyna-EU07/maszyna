@@ -10,16 +10,20 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "launcher/scenery_wizard.h"
 #include "application/application.h"
+#include "application/editorsetupui.h"
 #include "editor/editorFormat.hpp"
 #include "editor/editorGeoMap.hpp"
 #include "editor/editorGeometry.hpp"
 #include "editor/editorOrthophoto.hpp"
 #include "editor/editorPlaces.hpp"
-#include "utilities/Globals.h"
+#include "editor/project/projectFile.hpp"
+#include "utilities/globalsession.h"
 #include "utilities/Logs.h"
 #include "utilities/translation.h"
 #include "rendering/renderer.h"
 #include "utilities/utilities.h"
+#include "world/scenarioindex.h"
+#include "world/worldsource.h"
 
 #include <algorithm>
 #include <array>
@@ -29,8 +33,8 @@ http://mozilla.org/MPL/2.0/.
 #include <ctime>
 #include <filesystem>
 #include <format>
-#include <fstream>
 #include <optional>
+#include <sstream>
 #include <string_view>
 
 namespace
@@ -242,7 +246,7 @@ void ui::scenerywizard_panel::render_form()
 	std::ranges::transform(name, name.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
 	auto const path{Global.asCurrentSceneryPath + name + ".scn"};
 	auto const named{valid_name(name)};
-	auto const exists{named && std::filesystem::exists(path)};
+	auto const exists{named && (std::filesystem::exists(path) || std::filesystem::exists(world_source::StoredFileName(Global.asCurrentSceneryPath, path)))};
 	if (name.empty())
 		ImGui::TextDisabled("%s", STR_C("scenery/<name>.scn"));
 	else if (false == named)
@@ -259,6 +263,7 @@ void ui::scenerywizard_panel::render_form()
 		render_place();
 		render_range();
 	}
+	render_setup(m_realistic ? 4 : 2);
 
 	ImGui::Spacing();
 	ImGui::Separator();
@@ -273,7 +278,10 @@ void ui::scenerywizard_panel::render_form()
 		wrapped(error_colour, m_status);
 
 	ImGui::Spacing();
-	if (auto const credit{editor_map::credit()}; credit.empty())
+	// whose the picture of the map is: the photos of GUGiK zoomed in, the base map further out
+	if (m_map.photos_shown())
+		wrapped_disabled(STR("Imagery: GUGiK, geoportal.gov.pl"));
+	else if (auto const credit{editor_map::credit()}; credit.empty())
 		wrapped_disabled(STR("Map: (c) OpenStreetMap contributors, served by geoportal.gov.pl"));
 	else
 		wrapped_disabled(format(STR_C("Map: %s"), credit.c_str()));
@@ -392,6 +400,69 @@ void ui::scenerywizard_panel::go_to_town(editor_places::place const &Place)
 	m_town_listed = false;
 }
 
+// the sizes of the square around the centre
+void ui::scenerywizard_panel::render_square_sides()
+{
+	for (auto const side : sides)
+	{
+		if (side != sides.front())
+			ImGui::SameLine();
+		if (ImGui::RadioButton(format(STR_C("%d x %d km##side"), side, side).c_str(), m_side == side))
+		{
+			m_side = side;
+			if (m_map.picked())
+				show_range();
+		}
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip(STR_C("%d km from edge to edge, the centre of the scenery in its middle, %.1f km from each edge"), side, side * 0.5);
+	}
+}
+
+// the area drawn on the map: its corners, and the buttons which end the drawing
+void ui::scenerywizard_panel::render_drawing()
+{
+	if (m_drawing)
+	{
+		ImGui::Text(STR_C("%zu corners"), m_drawn.size());
+		ImGui::BeginDisabled(m_drawn.size() < 3);
+		if (ImGui::Button(STR_C("Done")))
+			stop_drawing(true);
+		ImGui::EndDisabled();
+		ImGui::SameLine();
+		ImGui::BeginDisabled(m_drawn.empty());
+		if (ImGui::Button(STR_C("Undo the corner")))
+			m_drawn.pop_back();
+		ImGui::EndDisabled();
+		ImGui::SameLine();
+		if (ImGui::Button(STR_C("Cancel")))
+			stop_drawing(false);
+		ImGui::TextDisabled("%s", STR_C("Enter: done, Backspace: undo the corner, Esc: cancel"));
+	}
+	else if (ImGui::Button(STR_C("Draw again")))
+		start_drawing();
+}
+
+// how large the range is, and what is wrong with it
+void ui::scenerywizard_panel::render_range_told() const
+{
+	auto const area{range()};
+	if (area.empty())
+		return;
+	auto const squareKilometres{geometry::polygon_area(area) / 1.0e6};
+	auto const tiles{geometry::squares_in(area, editor_orthophoto::tile_size).size()};
+	ImGui::TextDisabled(STR_C("About %.1f sq km, %zu photos of 256 x 256 m"), squareKilometres, tiles);
+	// while it's drawn the area isn't whole yet: what it holds is told once it's done
+	if (m_drawing)
+		return;
+	if (geometry::polygon_crosses_itself(area))
+		wrapped(error_colour, STR("The edges of the area cross each other: draw it again, clicking the corners in turn around it"));
+	if (m_map.picked() && false == geometry::point_in_polygon(area, m_map.point()))
+		wrapped(warning_colour, STR("The centre of the scenery is outside the area: there will be no photos under it"));
+	if (squareKilometres > large_range)
+		wrapped(warning_colour, STR("A large area: the download takes long and needs a lot of disk space. It goes on in the background, the editor can be used meanwhile."));
+	wrapped_disabled(STR("It can be changed later in the editor: GeoTools (F10), External data"));
+}
+
 void ui::scenerywizard_panel::render_range()
 {
 	ImGui::SeparatorText(STR_C("3. Range of the aerial photos"));
@@ -412,19 +483,7 @@ void ui::scenerywizard_panel::render_range()
 	if (m_shape == range_shape::square)
 	{
 		ImGui::Indent();
-		for (auto const side : sides)
-		{
-			if (side != sides.front())
-				ImGui::SameLine();
-			if (ImGui::RadioButton(format(STR_C("%d x %d km##side"), side, side).c_str(), m_side == side))
-			{
-				m_side = side;
-				if (m_map.picked())
-					show_range();
-			}
-			if (ImGui::IsItemHovered())
-				ImGui::SetTooltip(STR_C("%d km from edge to edge, the centre of the scenery in its middle, %.1f km from each edge"), side, side * 0.5);
-		}
+		render_square_sides();
 		ImGui::Unindent();
 	}
 	if (ImGui::RadioButton(STR_C("My own area, drawn on the map"), m_shape == range_shape::drawn) && m_shape != range_shape::drawn)
@@ -439,45 +498,19 @@ void ui::scenerywizard_panel::render_range()
 	if (m_shape == range_shape::drawn)
 	{
 		ImGui::Indent();
-		if (m_drawing)
-		{
-			ImGui::Text(STR_C("%zu corners"), m_drawn.size());
-			ImGui::BeginDisabled(m_drawn.size() < 3);
-			if (ImGui::Button(STR_C("Done")))
-				stop_drawing(true);
-			ImGui::EndDisabled();
-			ImGui::SameLine();
-			ImGui::BeginDisabled(m_drawn.empty());
-			if (ImGui::Button(STR_C("Undo the corner")))
-				m_drawn.pop_back();
-			ImGui::EndDisabled();
-			ImGui::SameLine();
-			if (ImGui::Button(STR_C("Cancel")))
-				stop_drawing(false);
-			ImGui::TextDisabled("%s", STR_C("Enter: done, Backspace: undo the corner, Esc: cancel"));
-		}
-		else if (ImGui::Button(STR_C("Draw again")))
-			start_drawing();
+		render_drawing();
 		ImGui::Unindent();
 	}
 	ImGui::EndDisabled();
 
-	auto const area{range()};
-	if (area.empty())
-		return;
-	auto const squareKilometres{geometry::polygon_area(area) / 1.0e6};
-	auto const tiles{geometry::squares_in(area, editor_orthophoto::tile_size).size()};
-	ImGui::TextDisabled(STR_C("About %.1f sq km, %zu photos of 256 x 256 m"), squareKilometres, tiles);
-	// while it's drawn the area isn't whole yet: what it holds is told once it's done
-	if (m_drawing)
-		return;
-	if (geometry::polygon_crosses_itself(area))
-		wrapped(error_colour, STR("The edges of the area cross each other: draw it again, clicking the corners in turn around it"));
-	if (m_map.picked() && false == geometry::point_in_polygon(area, m_map.point()))
-		wrapped(warning_colour, STR("The centre of the scenery is outside the area: there will be no photos under it"));
-	if (squareKilometres > large_range)
-		wrapped(warning_colour, STR("A large area: the download takes long and needs a lot of disk space. It goes on in the background, the editor can be used meanwhile."));
-	wrapped_disabled(STR("It can be changed later in the editor: Map > Orthophoto settings... > Download area"));
+	render_range_told();
+}
+
+void ui::scenerywizard_panel::render_setup(int const Step)
+{
+	ImGui::SeparatorText(format(STR_C("%d. Norms"), Step).c_str());
+	wrapped_disabled(STR("A curve these norms don't allow at this speed can't be laid. They can be changed in the editor, in Norms on the top bar"));
+	setup_ui::fields("wizard", m_setup);
 }
 
 bool ui::scenerywizard_panel::create_scenery()
@@ -485,12 +518,7 @@ bool ui::scenerywizard_panel::create_scenery()
 	std::string name{m_filename.data()};
 	std::ranges::transform(name, name.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
 	auto const file{name + ".scn"};
-	std::ofstream output(Global.asCurrentSceneryPath + file, std::ios::binary);
-	if (false == output.is_open())
-	{
-		m_status = STR("The file can't be written");
-		return false;
-	}
+	std::ostringstream output;
 	auto const now{std::time(nullptr)};
 	std::tm const local{local_tm(now)};
 	auto const date{std::format("{:04}-{:02}-{:02}", local.tm_year + 1900, local.tm_mon + 1, local.tm_mday)};
@@ -499,25 +527,36 @@ bool ui::scenerywizard_panel::create_scenery()
 	if (m_realistic)
 	{
 		// the orthophoto on; it's shown as the settings of the editor have it, its origin is the one of //$g
-		output << reference << "\r\n";
-		output << "//$o " << editor_orthophoto::mark(editor_orthophoto::config{}, true, false) << "\r\n";
+		output << reference << "\n";
+		output << "//$o " << editor_orthophoto::mark(editor_orthophoto::config{}, true, false) << "\n";
 		// the range of the photos, the download area of the editor
 		for (auto const &line : editor_orthophoto::area_lines(area))
-			output << "//$z " << line << "\r\n";
+			output << "//$z " << line << "\n";
 	}
 	else
 		reference = "fictional";
 	if (m_title[0] != '\0')
-		output << "// " << m_title.data() << "\r\n";
-	output << "// created in the editor " << date << "\r\n\r\n";
-	output << "atmo 0.423 0.702 1.0 25000 25000 0.70 0.80 0.9 0 endatmo\r\n";
-	output << "time 12:00 5:00 20:00 endtime\r\n\r\n";
-	output << "FirstInit\r\n";
-	output.close();
+		output << "// " << m_title.data() << "\n";
+	output << "// created in the editor " << date << "\n\n";
+	output << "atmo 0.423 0.702 1.0 25000 25000 0.70 0.80 0.9 0 endatmo\n";
+	output << "time 12:00 5:00 20:00 endtime\n\n";
+	output << "FirstInit\n";
+	// in the binary format from the start (a stored scenario), with what's drawn, the norms the tracks are laid to, in the model of its
+	// tracks: a fictional scenery has them as any other
+	project::document model;
+	model.setup = m_setup;
+	model.network.areas.scenery = m_setup.profile;
+	if (auto const failure{scenario_index::StoreNew(Global.asCurrentSceneryPath, file, output.str(), project::write(model))}; false == failure.empty())
+	{
+		m_status = STR("The file can't be written");
+		WriteLog("Scenery wizard: " + file + " not created: " + failure);
+		return false;
+	}
 	if (m_realistic)
 		WriteLog(format("Scenery wizard: created %s at %s, the range of the photos %zu points, %.1f km2", file.c_str(), reference.c_str(), area.size(), geometry::polygon_area(area) / 1.0e6));
 	else
 		WriteLog("Scenery wizard: created " + file + ", fictional");
+	WriteLog("Scenery wizard: the assumptions of the project: " + project_setup::record(m_setup));
 
 	Global.SceneryFile = file;
 	Global.local_start_vehicle = "ghostview";

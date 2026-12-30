@@ -12,7 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "physics/vehicle.h"
 #include "physics/oerlikonest.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
 #include "utilities/parser.h"
@@ -45,6 +45,14 @@ enum class GovernorTable
 	closed,
 	partLoad, // DieselPartLoad:
 	fillSteps, // DieselFillSteps:
+};
+
+// the curve of an induction motor drive being read (DriveCurve in drivecurve.h)
+enum class DriveCurveTable
+{
+	closed,
+	brakingForce, // EDFList:
+	powerByVoltage, // PvsU:
 };
 
 // the tables of a diesel engine being read
@@ -94,6 +102,7 @@ struct FizTables
 	bool startLIGHTSLIST{false};
 	bool startCOMPRESSORLIST{false};
 	int LISTLINE{0};
+	DriveCurveTable driveCurve{DriveCurveTable::closed};
 	DieselTables diesel;
 	GeneratorTables generator;
 	CircuitTables circuit;
@@ -738,6 +747,41 @@ bool physics::Vehicle::readGovernorTableRow(std::string const &line)
 	return read;
 }
 
+// a curve of an induction motor drive opened by the line: one given again replaces the one before; returns whether the line
+// opens one
+bool physics::Vehicle::openDriveCurve(std::string const &line)
+{
+	auto &reading{fizTables()};
+	auto const power{issection("PvsU:", line)};
+	if (false == power && false == issection("EDFList:", line))
+	{
+		return false;
+	}
+	reading.startBPT = false;
+	reading.LISTLINE = 0;
+	reading.driveCurve = power ? DriveCurveTable::powerByVoltage : DriveCurveTable::brakingForce;
+	(power ? inductionMotor.traction.powerByVoltage : inductionMotor.braking.forceBySpeed).Clear();
+	return true;
+}
+
+// a row of the curve being read (DriveCurveTable)
+bool physics::Vehicle::readDriveCurveRow(std::string const &line)
+{
+	auto &reading{fizTables()};
+	++reading.LISTLINE;
+	// a row of EDFList: the speed [km/h], the most force of the electrodynamic brake [kN]; of PvsU: the voltage of the line
+	// [V], the share of the power, from 0 to 1
+	auto const power{reading.driveCurve == DriveCurveTable::powerByVoltage};
+	auto const most{power ? 1.0 : std::numeric_limits<double>::max()};
+	if (auto const numbers{rowNumbers(line)}; numbers.size() >= 2 && numbers[0] >= 0.0 && numbers[1] >= 0.0 && numbers[1] <= most)
+	{
+		(power ? inductionMotor.traction.powerByVoltage : inductionMotor.braking.forceBySpeed).Add(numbers[0], numbers[1]);
+		return true;
+	}
+	WriteLog(std::format("Read {}: line {} left out, its numbers are missing or out of range", power ? "PvsU" : "EDFList", reading.LISTLINE));
+	return false;
+}
+
 bool physics::Vehicle::readLightsList(std::string const &Input)
 {
 
@@ -912,6 +956,12 @@ bool physics::Vehicle::LoadFIZ_Text(std::string const &Text)
 bool physics::Vehicle::LoadFIZ_Parse(cParser &fizparser)
 {
 	fizTables() = {};
+	// read again, a key left out keeps its value: the one of Power: and Engine:, not the one of the system it runs on
+	if (supplySystems.Base())
+	{
+		setSupplyValues(*supplySystems.Base());
+	}
+	supplySystems = {};
 
 	ConversionError = 0;
 
@@ -952,6 +1002,11 @@ bool physics::Vehicle::LoadFIZ_Parse(cParser &fizparser)
 		}
 		LoadFIZ_TableRow(inputline);
 	} // while line
+	if (supplySystems.Fitted() && EngineType != TEngineType::ElectricInductionMotor)
+	{
+		WriteLog("SupplySystem1: .. SupplySystem4: ignored: only a vehicle with EngineType=ElectricInductionMotor has them");
+		supplySystems = {};
+	}
 	loadFizCircuit(fizlines);
 	// Operacje na zebranych parametrach - przypisywanie do wlasciwych zmiennych i ustawianie
 	// zaleznosci
@@ -1027,6 +1082,12 @@ bool physics::Vehicle::LoadFIZ_TableEnd(std::string const &inputline) const
 	{
 		reading.startBPT = false;
 		reading.diesel.startPMAXLIST = false;
+		return true;
+	}
+	if (issection("END-EDF", inputline) || issection("END-PVU", inputline))
+	{
+		reading.startBPT = false;
+		reading.driveCurve = DriveCurveTable::closed;
 		return true;
 	}
 	if (issection("endff", inputline))
@@ -1346,6 +1407,29 @@ bool physics::Vehicle::LoadFIZ_ControlSection(std::string const &inputline, std:
 		return true;
 	}
 
+	if (issection("EimEDLevel:", inputline))
+	{
+
+		reading.startBPT = false;
+		reading.LISTLINE = 0;
+		fizlines.try_emplace("EimEDLevel", inputline);
+		LoadFIZ_EimEDLevel(inputline);
+		return true;
+	}
+
+	for (auto number = 1; number <= 4; ++number)
+	{
+		if (auto const section{std::format("SupplySystem{}", number)}; issection(section + ":", inputline))
+		{
+
+			reading.startBPT = false;
+			reading.LISTLINE = 0;
+			fizlines.try_emplace(section, inputline);
+			LoadFIZ_SupplySystem(number, inputline);
+			return true;
+		}
+	}
+
 	if (issection("DCEMUED:", inputline))
 	{
 
@@ -1450,6 +1534,57 @@ bool physics::Vehicle::LoadFIZ_ControlSection(std::string const &inputline, std:
 	return false;
 }
 
+namespace
+{
+
+// a table of the generator opened by the line; returns whether the line opens one
+bool openGeneratorTable(std::string const &line)
+{
+	auto &reading{fizTables()};
+	if (issection("WWList:", line))
+	{
+		reading.startBPT = false;
+		reading.generator.startWWLIST = true;
+		reading.LISTLINE = 0;
+		return true;
+	}
+
+	if (issection("WWListEmergency:", line))
+	{
+		reading.startBPT = false;
+		reading.generator.startWWLISTEMERGENCY = true;
+		reading.LISTLINE = 0;
+		return true;
+	}
+
+	if (issection("DEGenUI:", line))
+	{
+		reading.startBPT = false;
+		reading.generator.startDEGENUI = true;
+		reading.LISTLINE = 0;
+		return true;
+	}
+
+	if (issection("DEGenUIEmergency:", line))
+	{
+		reading.startBPT = false;
+		reading.generator.startDEGENUIEMERGENCY = true;
+		reading.LISTLINE = 0;
+		return true;
+	}
+
+	if (issection("DEGenUIShunt:", line))
+	{
+		reading.startBPT = false;
+		reading.generator.startDEGENUISHUNT = true;
+		reading.LISTLINE = 0;
+		return true;
+	}
+	return false;
+}
+
+} // namespace
+
 // a section of the definition opening a table, kept in fizlines by its name; returns whether the line is one
 bool physics::Vehicle::LoadFIZ_TableSection(std::string const &inputline, std::map<std::string, std::string, std::less<>> &fizlines)
 {
@@ -1529,6 +1664,11 @@ bool physics::Vehicle::LoadFIZ_TableSection(std::string const &inputline, std::m
 		return true;
 	}
 
+	if (openDriveCurve(inputline))
+	{
+		return true;
+	}
+
 	if (issection("V2NList:", inputline))
 	{
 		reading.startBPT = false;
@@ -1556,45 +1696,8 @@ bool physics::Vehicle::LoadFIZ_TableSection(std::string const &inputline, std::m
 		return true;
 	}
 
-	if (issection("WWList:", inputline))
+	if (openGeneratorTable(inputline))
 	{
-		reading.startBPT = false;
-		reading.generator.startWWLIST = true;
-		reading.LISTLINE = 0;
-
-		return true;
-	}
-
-	if (issection("WWListEmergency:", inputline))
-	{
-		reading.startBPT = false;
-		reading.generator.startWWLISTEMERGENCY = true;
-		reading.LISTLINE = 0;
-
-		return true;
-	}
-
-	if (issection("DEGenUI:", inputline))
-	{
-		reading.startBPT = false;
-		reading.generator.startDEGENUI = true;
-		reading.LISTLINE = 0;
-		return true;
-	}
-
-	if (issection("DEGenUIEmergency:", inputline))
-	{
-		reading.startBPT = false;
-		reading.generator.startDEGENUIEMERGENCY = true;
-		reading.LISTLINE = 0;
-		return true;
-	}
-
-	if (issection("DEGenUIShunt:", inputline))
-	{
-		reading.startBPT = false;
-		reading.generator.startDEGENUISHUNT = true;
-		reading.LISTLINE = 0;
 		return true;
 	}
 
@@ -1712,6 +1815,11 @@ void physics::Vehicle::LoadFIZ_TableRow(std::string const &inputline)
 	if (true == reading.diesel.startPMAXLIST)
 	{
 		readPmaxList(inputline);
+		return;
+	}
+	if (reading.driveCurve != DriveCurveTable::closed)
+	{
+		readDriveCurveRow(inputline);
 		return;
 	}
 	if (true == reading.startFFLIST)

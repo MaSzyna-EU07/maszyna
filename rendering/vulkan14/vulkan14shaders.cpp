@@ -14,7 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14bindings.h"
 #include "rendering/common/localshadows.h"
 #include "gl/ubo.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
 #include "utilities/crashdump.h"
@@ -24,10 +24,12 @@ http://mozilla.org/MPL/2.0/.
 #include <SPIRV/GlslangToSpv.h>
 
 #include <chrono>
+#include <cstddef>
 #include <cstring>
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <span>
 #include <sstream>
 #include <thread>
 
@@ -116,19 +118,20 @@ std::vector<std::uint32_t> read_spirv(std::string const &Path)
 }
 
 // written beside and moved into place, so a program reading the cache at the same time doesn't get half of the file
-void write_file(std::string const &Path, void const *Data, std::size_t const Size)
+void write_file(std::filesystem::path const &Path, std::span<std::byte const> const Data)
 {
 	std::error_code error;
-	std::filesystem::create_directories(std::filesystem::path(Path).parent_path(), error);
+	std::filesystem::create_directories(Path.parent_path(), error);
 	// a temporary file of each thread: two of them may write the same file of the cache at once
-	std::filesystem::path const temporary{std::format("{}.tmp{}", Path, std::hash<std::thread::id>{}(std::this_thread::get_id()))};
+	auto temporary{Path};
+	temporary += std::format(".tmp{}", std::hash<std::thread::id>{}(std::this_thread::get_id()));
 	{
 		std::ofstream file(temporary, std::ios::binary | std::ios::trunc);
 		if (false == file.is_open())
 		{
 			return;
 		}
-		file.write(static_cast<char const *>(Data), static_cast<std::streamsize>(Size));
+		file.write(static_cast<char const *>(static_cast<void const *>(Data.data())), static_cast<std::streamsize>(Data.size()));
 		// closed before it's looked at: what's still in the buffer of the stream is written then, and may not fit on the disk
 		file.close();
 		if (file.fail())
@@ -150,19 +153,18 @@ std::string hex(std::uint64_t const Value)
 }
 
 // fnv-1a 64 over more data
-void hash_bytes(std::uint64_t &Hash, void const *Data, std::size_t const Size)
+void hash_bytes(std::uint64_t &Hash, std::span<std::byte const> const Data)
 {
-	auto const *bytes{static_cast<std::uint8_t const *>(Data)};
-	for (std::size_t i = 0; i < Size; ++i)
+	for (auto const byte : Data)
 	{
-		Hash ^= bytes[i];
+		Hash ^= std::to_integer<std::uint64_t>(byte);
 		Hash *= 1099511628211ULL;
 	}
 }
 
 template <typename Type_> void hash_value(std::uint64_t &Hash, Type_ const &Value)
 {
-	hash_bytes(Hash, &Value, sizeof(Value));
+	hash_bytes(Hash, std::as_bytes(std::span{&Value, 1}));
 }
 
 // a pipeline made under the guard against the driver crashing on it (pipeline_library::makeGuarded()): the call alone, nothing with
@@ -224,7 +226,7 @@ std::uint64_t guardedCode(pipeline_desc const &desc)
 	std::uint64_t hash{14695981039346656037ULL};
 	for (auto const &stage : desc.stages)
 	{
-		hash_bytes(hash, stage->spirv.data(), stage->spirv.size() * sizeof(std::uint32_t));
+		hash_bytes(hash, std::as_bytes(std::span{stage->spirv}));
 	}
 	hashState(hash, desc);
 	return hash;
@@ -263,6 +265,14 @@ bool shader_library::init(std::string const &Preamble, std::string &Reason)
 	auto const version{glslang::GetVersion()};
 	m_compilerversion = std::format("glslang {}.{}.{} vulkan1.4 spirv1.6", version.major, version.minor, version.patch);
 	m_cachedir = user_cache_dir("shaders");
+	if (auto const missing{gfx::MissingCommonShadersNote(gfx::shader_api::vulkan14)}; false == missing.empty())
+	{
+		ErrorLog("vulkan: shaders: " + missing, logtype::shader);
+	}
+	if (auto const unused{gfx::UnusedShadersNote(gfx::shader_api::vulkan14)}; false == unused.empty())
+	{
+		log_info("shaders: " + unused);
+	}
 
 	m_binaries = Global.gfx_shader_binaries;
 	if (m_binaries && (Preamble.find("#define REFLECTION_RAYS") != std::string::npos))
@@ -347,11 +357,11 @@ std::shared_ptr<shader_code const> shader_library::get(std::string const &Name, 
 	{
 		if (false == code->source.has_source)
 		{
-			throw gfx::shader_exception("cannot read shader: " + gfx::shader_source_dir(gfx::shader_api::vulkan14) + Name);
+			throw gfx::shader_exception(gfx::MissingShaderMessage(gfx::shader_api::vulkan14, Name));
 		}
 		std::uint64_t hash{14695981039346656037ULL};
-		hash_bytes(hash, code->source.text.data(), code->source.text.size());
-		hash_bytes(hash, m_compilerversion.data(), m_compilerversion.size());
+		hash_bytes(hash, std::as_bytes(std::span{code->source.text}));
+		hash_bytes(hash, std::as_bytes(std::span{m_compilerversion}));
 		auto const cachepath{m_cachedir + Name + (code->source.variant.empty() ? "" : "." + code->source.variant) + "." + hex(hash) + ".spv"};
 		code->spirv = read_spirv(cachepath);
 		if (false == code->spirv.empty())
@@ -363,7 +373,7 @@ std::shared_ptr<shader_code const> shader_library::get(std::string const &Name, 
 			crashdump::ActivityScope const compiling{crashdump::Activity::shader, Name};
 			code->spirv = compile(code->source);
 			code->origin = "compiled";
-			write_file(cachepath, code->spirv.data(), code->spirv.size() * sizeof(std::uint32_t));
+			write_file(cachepath, std::as_bytes(std::span{code->spirv}));
 		}
 	}
 	// the text isn't needed any more
@@ -555,7 +565,7 @@ void pipeline_library::save() const
 	// the cache grew between the two calls (another thread made a pipeline): what fits is a cache of its own
 	if (auto const result{vkGetPipelineCacheData(device, m_cache, &size, data.data())}; (result == VK_SUCCESS) || (result == VK_INCOMPLETE))
 	{
-		write_file(m_cachepath, data.data(), size);
+		write_file(m_cachepath, std::as_bytes(std::span{data}.first(size)));
 	}
 }
 
@@ -875,7 +885,7 @@ VkPipeline pipeline_library::compute(std::shared_ptr<shader_code const> const &S
 	{
 		// the program to the guard: the code and the constants, so a changed shader is tried again with a driver which crashed on it
 		std::uint64_t code{14695981039346656037ULL};
-		hash_bytes(code, Shader->spirv.data(), Shader->spirv.size() * sizeof(std::uint32_t));
+		hash_bytes(code, std::as_bytes(std::span{Shader->spirv}));
 		for (auto const value : Specialization)
 		{
 			hash_value(code, value);
@@ -1023,6 +1033,7 @@ std::string binding_preamble(bool const Raytracing)
 	define("SPEC_MOTIONBLUR_ENABLED", SPEC_MOTIONBLUR_ENABLED);
 	define("SPEC_POSTFX_ENABLED", SPEC_POSTFX_ENABLED);
 	define("SPEC_EXTRAEFFECTS_ENABLED", SPEC_EXTRAEFFECTS_ENABLED);
+	define("SPEC_SIMPLE_SHADING", SPEC_SIMPLE_SHADING);
 	define("SPEC_COUNT", SPEC_COUNT);
 	// the constants of the game the blocks of the shaders are sized by, the same as for the opengl renderer (gl/ubo.h)
 	define("MAX_LIGHTS", static_cast<unsigned int>(gl::MAX_LIGHTS), "U");
@@ -1073,6 +1084,20 @@ std::string binding_preamble(bool const Raytracing)
 	define("WATER_GROUP_SIZE", gl::WATER_GROUP_SIZE);
 	define("WATER_LAYER_TEXELS", gl::WATER_LAYER_TEXELS);
 	define("WATER_LAYER_BANDS", gl::WATER_LAYER_BANDS);
+	define("WATER_HEADER_VECTOR", gl::WATER_HEADER_VECTOR, "U");
+	define("WATER_DROPS_VECTOR", gl::WATER_DROPS_VECTOR, "U");
+	define("WATER_AXES_VECTOR", gl::WATER_AXES_VECTOR, "U");
+	define("WATER_BLADES_VECTOR", gl::WATER_BLADES_VECTOR, "U");
+	define("WATER_EXTRA_VECTOR", gl::WATER_EXTRA_VECTOR, "U");
+	define("WATER_COUNTS_WORD", gl::WATER_COUNTS_WORD, "U");
+	define("WATER_STATE_WORD", gl::WATER_STATE_WORD, "U");
+	define("WATER_TARGET_WORD", gl::WATER_TARGET_WORD, "U");
+	define("WATER_GATHER_WORD", gl::WATER_GATHER_WORD, "U");
+	define("WATER_CELLS_WORD", gl::WATER_CELLS_WORD, "U");
+	define("WATER_TRAIL_WORD", gl::WATER_TRAIL_WORD, "U");
+	define("WATER_SNOW_WORD", gl::WATER_SNOW_WORD, "U");
+	define("WATER_LAYER_INFO_WORD", gl::WATER_LAYER_INFO_WORD, "U");
+	define("WATER_LAYER_WORD", gl::WATER_LAYER_WORD, "U");
 	define("CAB_PROBE_SH_SIZE", static_cast<unsigned int>(gl::CAB_PROBE_SH_SIZE));
 	define("CAB_PROBE_SH_GROUP_SIZE", static_cast<unsigned int>(gl::CAB_PROBE_SH_GROUP_SIZE));
 	return preamble;

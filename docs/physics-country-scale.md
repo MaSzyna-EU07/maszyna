@@ -16,14 +16,14 @@ in `docs/vehicle-architecture.md`):
   start of the batch plus 10× the distance run since (`physics::Vehicle::CouplerForce`).
 - **Sleep** (`PhysicActivation`): standing vehicles without a cab. An AI-driven locomotive, EMUs and DMUs never sleep
   (`is_multiple_unit()` in `ComputeTotalForce`). Sleeping vehicles still look for the wire and their neighbours in every batch. Since
-  `staging`: a sleeping vehicle wakes when its brakes changed while asleep (`brakes_changed_asleep()`), and `physics.sleepheld` (off
+  `staging`: a sleeping vehicle wakes when its brakes changed while asleep (`brakes_changed_asleep()`), and `physics.sleepheld` (on
   by default) lets vehicles standing still and held by their brakes sleep (`accelerating()`), waking them on a change of the local,
   hand or spring brake (`wake_for_brake()`). `physics.pipewake` (0, that is off, by default) wakes a neighbour only on a pressure
   change of more than that many bar rather than on any flow along the pipe (`pipe_wakes()` in `GetDVc`).
-- **`physics.roadlod`** (off by default): road vehicles farther than 1 km from the camera, with nobody inside, take one physics step
+- **`physics.roadlod`** (on by default): road vehicles farther than 1 km from the camera, with nobody inside, take one physics step
   per frame instead of each 10 ms step. Not in a network session and not with `fullphysics` off. This depends on the camera,
   which the rule above forbids, so it is on the list to fix before streaming (below).
-- **`physics.roadsimple`** (off by default): a road vehicle the AI drives with nobody in it, going alone (nothing coupled, nothing
+- **`physics.roadsimple`** (on by default): a road vehicle the AI drives with nobody in it, going alone (nothing coupled, nothing
   within touching distance), goes by a light model (`physics/roadmotion.h`): its speed changes by what its driver asks for, within
   limits from its mass and top speed (the power for a kilogram and the speeding up from standing of a car and of a bus), and by the
   slope, the resistance of the full model and the wind, in every step; its engine, brakes, couplers and circuits aren't stepped. A person
@@ -94,7 +94,7 @@ that it isn't a stage of its own any more:
 - The force steps (`UpdateForce()`, `FastUpdate()`) run in groups of vehicles acting on each other
   (`vehicle_table::update_steps_parallel()`), the groups being the islands of the earlier design.
 - The air exchange through the hoses goes a cluster of trains at a time on the pool.
-- With `physics.parallelchecks` (off by default) so do the checks of every vehicle that find the few with something to do: those
+- With `physics.parallelchecks` (on by default) so do the checks of every vehicle that find the few with something to do: those
   off the track, the pairs at the switches and the crossings, the derailments to tell and the buffer stops ahead
   (`vehicle/dynamic/parallelchecks.h`). Each check changes nothing but its own vehicle, and what they find is taken in the order
   of the table, so the results are those of one thread.
@@ -132,8 +132,8 @@ that it isn't a stage of its own any more:
   animation has to go with the simulation time in the logic, and the renderer only shows it.
 - `vehicle_table::update_coupler_physics` picks the consists relative to the local player's train (`simulation::Train`). In a network
   game it has to work relative to the trains of all players.
-- **`physics.roadlod`** picks the road vehicles that go by one step per frame by their distance from the camera. It is off by default
-  and never in a network session, but with streaming the camera mustn't decide what the simulation does. Either the criterion moves to
+- **`physics.roadlod`** picks the road vehicles that go by one step per frame by their distance from the camera. It is on by default,
+  but never in a network session; still, with streaming the camera mustn't decide what the simulation does. Either the criterion moves to
   the positions of the players' trains, as for F0–F2, or the rule above gets a stated exception for road vehicles, which are a
   cosmetic layer in the target design.
 
@@ -142,7 +142,7 @@ single-player game too, so they belong to P0 as well:
 
 - **`train_table::updateAsync`** (with `async.trainThreads > 0`) changes the simulation state from parallel threads without an order,
   draws from the shared engine included. To be replaced by islands and phase B.
-- **`TTrain::id()`** is assigned lazily and without a lock (`++prev_train_id`), so the numbers of consists can differ between runs.
+- **`TTrain::id()`** is assigned lazily and without a lock (`++last_id`), so the numbers of consists can differ between runs.
   The number has to be made when the consist is made.
 - **The state of the Ctrl key** (`Global.ctrlState`) decides in `TTrain::Update` about the return of the master controller in every
   train, not only in the player's.

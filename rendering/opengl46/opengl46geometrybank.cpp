@@ -11,7 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/opengl46/opengl46geometrybank.h"
 
 #include "utilities/Logs.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "gl/shader.h"
 
 #include <algorithm>
@@ -194,20 +194,20 @@ void opengl46_vaogeometrybank::setup_buffer()
     // if there's no buffer, we'll have to make one
     // NOTE: this isn't exactly optimal in terms of ensuring the gfx card doesn't stall waiting for the data
     // may be better to initiate upload earlier (during update phase) and trust this effort won't go to waste
-    if( true == m_chunks.empty() ) { return; }
+    if( true == chunks().empty() ) { return; }
 
     // the compact layout when every chunk of the bank is of it (an EU07M model, the shapes of a section); otherwise its chunks go as
-    // basic_vertex
-    m_compact = CompactUsable() && std::ranges::all_of( m_chunks, []( geometry_chunk const &Chunk ) { return Chunk.compact(); } );
+    // basic_vertex. a chunk emptied (geometry_bank::erase(), the shapes of a tile let go of) is of either
+    m_compact = CompactUsable() && std::ranges::all_of( chunks(), []( geometry_chunk const &Chunk ) { return Chunk.compact() || Chunk.vertices.empty(); } );
     if( false == m_compact ) {
-        for( auto &chunk : m_chunks ) {
+        for( auto &chunk : chunks() ) {
             make_plain( chunk );
         }
     }
 
     std::size_t vertexcount{ 0 };
     std::size_t indexcount{ 0 };
-    auto chunkiterator = m_chunks.cbegin();
+    auto chunkiterator = chunks().cbegin();
 	bool has_userdata{ false };
     for( auto &chunkrecord : m_chunkrecords ) {
         // fill records for all chunks, based on the chunk data
@@ -270,7 +270,6 @@ void opengl46_vaogeometrybank::setup_buffer()
     // ...and geometry buffer
 	m_vertexbuffer.emplace();
     // NOTE: we're using static_draw since it's generally true for all we have implemented at the moment
-    // GE#702: allow to specify usage hint at the object creation, and pass it here
 	auto const vertex_size { vertex_stride() + ( has_userdata ? sizeof( gfx::vertex_userdata ) : 0 ) };
     m_vertexbuffer->allocate( gl::buffer::targets::ARRAY_BUFFER, static_cast<int>(vertexcount * vertex_size), GL_STATIC_DRAW );
     if( ::glGetError() == GL_OUT_OF_MEMORY ) {

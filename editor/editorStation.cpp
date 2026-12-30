@@ -481,7 +481,7 @@ std::optional<double> switchKm(TTrack const &Switch, glm::dvec3 const &Start)
 
 using KmMarks = std::vector<std::pair<double, double>>; // the chainage and the km, in m
 
-KmMarks kmMarks(layout const &Layout, std::vector<TTrack *> const &Switches)
+KmMarks kmMarks(layout const &Layout, std::span<TTrack *const> const Switches)
 {
 	KmMarks marks;
 	for (auto const *track : Switches)
@@ -637,7 +637,7 @@ std::vector<std::pair<std::size_t, glm::dvec2>> leavingLines(layout const &Layou
 }
 
 // the run from the line on along the main paths of the switches is the other main track
-void takeSecond(layout &Layout, std::vector<TTrack *> const &Line, std::unordered_set<TTrack const *> const &Axis, std::unordered_set<TTrack const *> const &Switches, double const Approach)
+void takeSecond(layout &Layout, std::span<TTrack *const> const Line, std::unordered_set<TTrack const *> const &Axis, std::unordered_set<TTrack const *> const &Switches, double const Approach)
 {
 	// the run goes in from the end of the line at the station
 	auto &first{*Line.front()};
@@ -977,6 +977,14 @@ class Generalizer
 		}
 	}
 
+	// the points of the path which lie along the axis
+	void samplePath(std::size_t const Path, std::vector<glm::dvec2> &Samples) const
+	{
+		for (std::size_t i = 0; i < paths[Path].schematic.size(); ++i)
+			if (along[Path][i])
+				Samples.push_back(paths[Path].schematic[i]);
+	}
+
 	// of each run the points along the axis, by the chainage: the middle offset of them
 	void sampleRuns()
 	{
@@ -986,9 +994,7 @@ class Generalizer
 		for (std::size_t r = 0; r < runs.size(); ++r)
 		{
 			for (auto const p : runs[r].paths)
-				for (std::size_t i = 0; i < paths[p].schematic.size(); ++i)
-					if (along[p][i])
-						samples[r].push_back(paths[p].schematic[i]);
+				samplePath(p, samples[r]);
 			if (samples[r].empty())
 				continue;
 			level[r] = 1;
@@ -1630,7 +1636,7 @@ void gatherCircuit(circuit &Entry, std::vector<glm::dvec3> const &Joints, std::u
 }
 
 // the unit the first of the tracks which belongs to one is a part of, -1 for none
-int unitOf(std::vector<TTrack *> const &Tracks, std::unordered_map<TTrack const *, std::size_t> const &Units)
+int unitOf(std::span<TTrack *const> const Tracks, std::unordered_map<TTrack const *, std::size_t> const &Units)
 {
 	for (auto const *track : Tracks)
 		if (auto const found{Units.find(track)}; found != Units.end())
@@ -1975,7 +1981,7 @@ struct track_end
 	bool free{false};
 };
 
-std::vector<track_end> ends_out(std::vector<TTrack *> const &Tracks)
+std::vector<track_end> ends_out(std::span<TTrack *const> const Tracks)
 {
 	std::unordered_set<TTrack const *> const own(Tracks.begin(), Tracks.end());
 	std::vector<track_end> result;
@@ -2210,7 +2216,7 @@ class SignalPlacer
 	}
 
 	// the signal by the end of a station track: an exit one of the name, else a shunting one
-	void placeAt(track_end const &End, bool const Exit, std::string const &Name)
+	void placeAt(track_end const &End, bool const Exit, std::string_view const Name)
 	{
 		if (End.track == nullptr || End.free)
 			return;
@@ -2849,7 +2855,7 @@ class TrackWalk
 					own.push_back(part);
 	}
 
-	std::vector<TTrack *> const &tracks() const
+	std::span<TTrack *const> tracks() const
 	{
 		return own;
 	}

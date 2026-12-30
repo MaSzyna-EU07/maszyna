@@ -105,10 +105,10 @@ TEST_CASE("driving aid: the Elf leaves out the local brake it has no control of,
 	CHECK_FALSE(idle.show_local_brake);
 	CHECK_FALSE(idle.ed_percent.has_value());
 
-	// the controller at its lowest braking position: the demand ramps towards full braking
+	// the controller at its lowest position, full braking
 	elf->SetMainCtrlPos(0);
 	elf.run(2.0, line);
-	REQUIRE(elf->EimicReal() < -0.1);
+	REQUIRE(elf->EimicReal() == doctest::Approx(-1.0));
 	auto const braking{read(elf, elf_cab)};
 	REQUIRE(braking.ed_percent.has_value());
 	CHECK(*braking.ed_percent == std::lround(-100.0 * elf->EimicReal()));

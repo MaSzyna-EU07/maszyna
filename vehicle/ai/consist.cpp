@@ -17,7 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "vehicle/Driver.h"
 #include "physics/vehicle.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsimulation.h"
 #include "utilities/translation.h"
 #include "utilities/Logs.h"
 #include "utilities/physicslog.h"
@@ -399,7 +399,8 @@ bool TController::CheckVehicles(DriverOrders user)
                     p->physics->BatterySwitch( true );
                     // enable heating and converter in carriages with can be heated
                     if( p->physics->trainHeating.config.power > 0 ) {
-                        p->physics->trainHeating.Allow(true);
+                        // unless the genset can't feed it
+                        p->physics->trainHeating.Allow(false == m_gensettakeover.HeatingOff());
                         p->physics->ConverterSwitch( true, range_t::local );
                         hasheaters = true;
                         isheatingcoupled |= p->is_connected( pVehicle, Coupling::heating );
@@ -476,23 +477,7 @@ bool TController::CheckVehicles(DriverOrders user)
             // enable door locks
             cue_action( driver_hint::consistdoorlockson );
             // potentially enable train heating
-            {
-                auto const ispassengertrain { IsPassengerTrain && iVehicles - ControlledEnginesCount > 0 };
-                // a coach without the line, at the end or further on, leaves those before it heated (eu07/maszyna#590)
-                auto const isheatingcouplingactive { ControlledEnginesCount == 1 ? isheatingcoupled : true };
-                auto const isheatingneeded {
-                    is_emu() || is_dmu()
-                 || ( OrderCurrentGet().HasAny(DriverOrder::obeyTrain | DriverOrder::bank)
-                   && isheatingcouplingactive
-                   && ispassengertrain
-                   && hasheaters ) };
-                if( mvControlling->trainHeating.IsAllowed() != isheatingneeded ) {
-                    cue_action(
-                        isheatingneeded ?
-                            driver_hint::consistheatingon :
-                            driver_hint::consistheatingoff );
-                }
-            }
+            switch_engine_heating( hasheaters, isheatingcoupled );
         }
 
         if( user == DriverOrder::connect
@@ -504,6 +489,29 @@ bool TController::CheckVehicles(DriverOrders user)
     // the limits the AI keeps to on the curves without one are the ones its vehicles take, a changed consist takes others
     limitCurves();
     return true;
+}
+
+// the heating the engine feeds the train with, or its own in a multiple unit, on where the train needs it. Heaters: there's a
+// coach with heaters in the train, Coupled: the heating line of the engine gets to one
+void TController::switch_engine_heating( bool const Heaters, bool const Coupled ) {
+
+    auto const ispassengertrain { IsPassengerTrain && iVehicles - ControlledEnginesCount > 0 };
+    // a coach without the line, at the end or further on, leaves those before it heated (eu07/maszyna#590)
+    auto const isheatingcouplingactive { ControlledEnginesCount == 1 ? Coupled : true };
+    // nor where the driver has switched it off for the genset to have something left for the traction
+    auto const isheatingneeded {
+        false == m_gensettakeover.HeatingOff()
+     && ( is_emu() || is_dmu()
+       || ( OrderCurrentGet().HasAny(DriverOrder::obeyTrain | DriverOrder::bank)
+         && isheatingcouplingactive
+         && ispassengertrain
+         && Heaters ) ) };
+    if( mvControlling->trainHeating.IsAllowed() != isheatingneeded ) {
+        cue_action(
+            isheatingneeded ?
+                driver_hint::consistheatingon :
+                driver_hint::consistheatingoff );
+    }
 }
 
 void TController::Lights(int head, int rear)
@@ -638,33 +646,6 @@ void TController::sync_consist_reversers() {
     }
 }
 
-void TController::MoveTo(TDynamicObject *to)
-{ // przesunięcie AI do innego pojazdu (przy zmianie kabiny)
-    if( to->Mechanik != nullptr
-     && to->Mechanik != this ) {
-        // ai controller thunderdome, there can be only one
-        if( to->Mechanik->aiControlled ) {
-            if( to->Mechanik->primary() ) {
-                // take over boss duties
-                primary( true );
-            }
-            SafeDelete( to->Mechanik );
-        }
-        else {
-            // can't quite delete a human
-            if( aiControlled ) {
-                delete this;
-            }
-            return;
-        }
-    }
-    pVehicle->Mechanik = nullptr;
-    pVehicle = to;
-    ControllingSet(); // utworzenie połączenia do sterowanego pojazdu
-    pVehicle->Mechanik = this;
-
-};
-
 void TController::ControllingSet()
 { // znajduje człon do sterowania w EZT będzie to silnikowy
     // problematyczne jest sterowanie z członu biernego, dlatego damy AI silnikowy
@@ -762,10 +743,15 @@ TController::determine_consist_state() {
         }
         if( wasready ) {
             // Ra: odluźnianie przeładowanych lokomotyw, ciągniętych na zimno - prowizorka...
-            if( bp >= 0.4 && (aiControlled || Global.AITrainman && occupied->Vel < EU07_AI_NOMOVEMENT && !is_emu() && !is_dmu()) && BrakeCtrlPosition == gbh_RP // jest pozycja jazdy
+            if( (aiControlled || Global.AITrainman && occupied->Vel < EU07_AI_NOMOVEMENT && !is_emu() && !is_dmu()) && BrakeCtrlPosition == gbh_RP // jest pozycja jazdy
 			    && false == TestFlag(vehicle->brakes.distributor->GetBrakeStatus(), b_dmg) // brake isn't broken
-			    && vehicle->brakePipe.Pressure() - occupied->brakes.driverValve->GetRP() > -0.1 // jeśli ciśnienie jak dla jazdy
-			    && vehicle->brakes.distributor->GetCRP() > vehicle->brakePipe.Pressure() + 0.12 ) { // wg UIC określone sztywno na 0.04
+			    && brake_releaser::holds_overcharged( {
+			        .cylinder_pressure = bp,
+			        .electrodynamic_pressure = vehicle->brakes.distributor->GetEDBCP(),
+			        .pipe_pressure = vehicle->brakePipe.Pressure(),
+			        .valve_pressure = occupied->brakes.driverValve->GetRP(),
+			        .control_pressure = vehicle->brakes.distributor->GetCRP(),
+			        .electrodynamic_brake = vehicle->brakes.electrodynamic.on } ) ) {
 				// za dużo w zbiorniku
 				// indywidualne luzowanko
 				vehicle->BrakeReleaser(1);

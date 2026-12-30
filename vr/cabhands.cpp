@@ -3,7 +3,7 @@
 #include "model/Model3d.h"
 #include "rendering/renderer.h"
 #include "simulation/simulation.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/Timer.h"
 #include "utilities/utilities.h"
 #include "vehicle/Train.h"
@@ -185,12 +185,12 @@ void cab_hands::listControls()
 
 void cab_hands::listControl(TGauge const &Gauge, cab_binding const &Binding)
 {
-    auto const listed{std::ranges::any_of(graspables, [&Gauge](graspable const &Entry) { return Entry.lever.gauge == &Gauge; })};
-    if (listed || (partOf(Gauge) == nullptr))
+    if (auto const listed{std::ranges::any_of(graspables, [&Gauge](graspable const &Entry) { return Entry.lever.gauge == &Gauge; })};
+        listed || (partOf(Gauge) == nullptr))
         return;
     auto const &shape{shapeOf(Gauge)};
     auto const frame{frameOf(Gauge)};
-    pushables.push_back(pushable{&Gauge, Binding, frame, glm::vec3{frame * glm::vec4{shape.centre, 1.f}}, shape.radius * scaleOf(frame)});
+    pushables.emplace_back(&Gauge, Binding, frame, glm::vec3{frame * glm::vec4{shape.centre, 1.f}}, shape.radius * scaleOf(frame));
     if (Gauge.is_push() || (false == (Gauge.turns() || longSlide(Gauge))))
         return;
     // a knob goes a position at a time, a switch or a blind there and back by the same command
@@ -224,7 +224,7 @@ void cab_hands::listScreens()
     if ((parts.size() == screens.size()) && std::ranges::equal(parts, screens, {}, &TSubModel::screen_touch_list, &screen::touches))
         return;
     screens.clear();
-    for (auto *part : parts)
+    for (auto const *part : parts)
     {
         auto const &geometry{part->m_geometry.handle};
         if (geometry == null_handle)
@@ -640,15 +640,15 @@ std::optional<cab_hands::screen_touch> cab_hands::screenAt(std::size_t const Par
             auto const &places{screen.places};
             auto const inwards{-glm::normalize(hand_push::Outwards(first, next, last))};
             constexpr float tapDepth{0.002f}; // m
-            found.emplace(screen_touch{screen.touches, Part, places[corner] * (1.f - second - third) + places[corner + 1] * second + places[corner + 2] * third,
-                                       hand_push::way{Place, inwards, false, tapDepth}});
+            found.emplace(screen.touches, Part, places[corner] * (1.f - second - third) + places[corner + 1] * second + places[corner + 2] * third,
+                          hand_push::way{Place, inwards, false, tapDepth});
         }
     }
     return found;
 }
 
 // a finger at a screen: true when there's one. a tap is a touch, the finger has to go away before the next one
-bool cab_hands::updateScreen(hand_state &Hand, hand_parts const &Before, hand_parts const &Parts, hand_shape const Shape, state &Output)
+bool cab_hands::updateScreen(hand_state &Hand, hand_parts const &Before, hand_parts const &Parts, hand_shape const Shape, state &Output) const
 {
     for (std::size_t i = 0; (i < tipCount * samples) && (false == Hand.onScreen.has_value()); ++i)
     {
@@ -683,10 +683,12 @@ void cab_hands::updatePush(hand_state &Hand, hand const &Input, state &Output)
     if (false == Hand.pushed.has_value())
     {
         auto found{false};
-        for (std::size_t i = 0; (i < parts.size() * samples) && (false == found); ++i)
+        for (std::size_t i = 0; i < parts.size() * samples; ++i)
         {
             auto const part{i / samples};
             found = pushes(part, Input.shape) && touches(Hand, part, onWay(before[part], parts[part], i % samples));
+            if (found)
+                break;
         }
         if (false == found)
             return;

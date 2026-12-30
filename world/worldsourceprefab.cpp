@@ -42,7 +42,7 @@ std::unordered_map<std::string_view, std::string_view> const &node_ends() {
 	    {"triangles", "endtri"}, {"triangle_strip", "endtri"}, {"triangle_fan", "endtri"}, {"lines", "endline"}, {"line_strip", "endline"}, {"line_loop", "endline"},
 	    {"memcell", "endmemcell"}, {"signal", "endsignal"}, {"eventlauncher", "end"}, {"sound", "endsound"}, {"powerline", "endpowerline"}, {"powerpole", "endpowerpole"},
 	    {"suspension", "endsuspension"}, {"chain", "endchain"}, {"gantry", "endgantry"}, {"anchor", "endanchor"}, {"earthing", "endearthing"},
-	    {"disconnector", "enddisconnector"}, {"substation", "endsubstation"}};
+	    {"disconnector", "enddisconnector"}, {"substation", "endsubstation"}, {"sweep", "endsweep"}, {"trackpoint", "endtrackpoint"}};
 	return ends;
 }
 
@@ -352,6 +352,12 @@ struct noted_files {
 	std::map<std::string, std::vector<std::uint64_t>, std::less<>> definitions;
 	std::set<std::string, std::less<>> logged;
 };
+// the definitions Noted() gives alone on this thread (OnlyDefinitions), none for those noted
+std::map<std::string, std::uint64_t, std::less<>> const *&only_definitions() {
+	thread_local std::map<std::string, std::uint64_t, std::less<>> const *definitions{nullptr};
+	return definitions;
+}
+
 std::mutex &noted_lock() {
 	static std::mutex lock;
 	return lock;
@@ -432,6 +438,10 @@ std::uint64_t Name(Definition const &definition) {
 	}
 	if (false == definition.declared.empty())
 		name = world_logic_cache::fnv1a(declarationFields(definition.declared), name);
+	if (definition.category.has_value()) {
+		std::array const bytes{'c', static_cast<char>(*definition.category)};
+		name = world_logic_cache::fnv1a(std::string_view{bytes.data(), bytes.size()}, name);
+	}
 	return name;
 }
 
@@ -469,8 +479,9 @@ void Write(world_source_binary::FieldWriter &fields, Instance const &instance, b
 		census().texts += instance.parameters.size() - numbers;
 	}
 	fields.Text(instance.marks);
-	// what separates the words, only where it isn't one space each; and the traction
-	fields.U8(static_cast<std::uint8_t>((instance.separators.empty() ? 0 : 1) | (instance.traction ? 2 : 0)));
+	// what separates the words, only where it isn't one space each; the traction; and the mark which keeps it, which a build before it
+	// reads past
+	fields.U8(static_cast<std::uint8_t>((instance.separators.empty() ? 0 : 1) | (instance.traction ? 2 : 0) | (instance.keep ? 4 : 0)));
 	for (auto const &separator : instance.separators)
 		fields.Text(separator);
 }
@@ -491,6 +502,7 @@ bool Read(world_source_binary::FieldReader &fields, Instance &instance, bool con
 	instance.marks = fields.Text();
 	std::uint32_t const flags{fields.U8()};
 	instance.traction = (flags & 2) != 0;
+	instance.keep = (flags & 4) != 0;
 	if ((flags & 1) != 0) {
 		// one between the words: include, the file, each parameter, end
 		for (std::size_t word = 0; word < instance.parameters.size() + 2 && false == fields.Failed(); ++word)
@@ -616,6 +628,18 @@ std::string Pack(Definition const &definition) {
 		fields.U64(hash);
 	}
 	fields.U8(definition.leavesRotation ? 1 : 0);
+	if (definition.category.has_value()) {
+		// of version 9: whether its body is records, then the fields of version 8 or 7, and the category
+		auto const records{false == definition.body.empty()};
+		fields.U8(records ? 1 : 0);
+		if (records)
+			fields.U64(definition.source);
+		auto const &body{records ? definition.body : definition.bytes};
+		fields.U64(body.size());
+		auto end{declarationFields(definition.declared)};
+		end += static_cast<char>(*definition.category);
+		return world_source_binary::Pack(definition_type, {fields.Bytes(), body, end}, world_source_binary::category_version);
+	}
 	if (false == definition.body.empty()) {
 		// of records: the hash of the text in place of the text, the body, the declared parameters (none: a count of 0)
 		fields.U64(definition.source);
@@ -656,7 +680,8 @@ std::string Unpack(std::string_view const packed, std::uint64_t const definition
 		read.nested.emplace_back(std::move(file), fields.U64());
 	}
 	read.leavesRotation = fields.U8() != 0;
-	if (version >= world_source_binary::prefab_record_version) {
+	auto const categorised{version >= world_source_binary::category_version};
+	if (categorised ? fields.U8() != 0 : version == world_source_binary::prefab_record_version) {
 		read.source = fields.U64();
 		read.body = fields.Text();
 		if (read.body.empty())
@@ -666,6 +691,8 @@ std::string Unpack(std::string_view const packed, std::uint64_t const definition
 		read.bytes = fields.Text();
 	if (version >= world_source_binary::record_version && false == readDeclarations(fields, read.declared))
 		return "its fields are broken";
+	if (categorised)
+		read.category = static_cast<budget_category::Category>(fields.U8());
 	if (false == fields.Done())
 		return "its fields are broken";
 	if (Name(read) != definition)
@@ -764,12 +791,34 @@ void Note(std::string const &file, std::uint64_t const definition) {
 		definitions.push_back(definition);
 }
 
+void Unnote(std::string const &file, std::uint64_t const definition) {
+	std::scoped_lock const lock{noted_lock()};
+	auto const found{noted().definitions.find(noted_name(file))};
+	if (found == noted().definitions.end())
+		return;
+	std::erase(found->second, definition);
+	if (found->second.empty())
+		noted().definitions.erase(found);
+}
+
 void Forget() {
 	std::scoped_lock const lock{noted_lock()};
 	noted() = {};
+	budget_category::Forget();
+}
+
+OnlyDefinitions::OnlyDefinitions(std::map<std::string, std::uint64_t, std::less<>> definitions)
+    : m_definitions{std::move(definitions)}, m_before{std::exchange(only_definitions(), &m_definitions)} {}
+
+OnlyDefinitions::~OnlyDefinitions() {
+	only_definitions() = m_before;
 }
 
 std::optional<std::uint64_t> Noted(std::string const &file) {
+	if (auto const *const only{only_definitions()}; only != nullptr) {
+		auto const own{only->find(noted_name(file))};
+		return own == only->end() ? std::nullopt : std::optional{own->second};
+	}
 	std::scoped_lock const lock{noted_lock()};
 	auto const found{noted().definitions.find(noted_name(file))};
 	if (found == noted().definitions.end())
@@ -777,7 +826,7 @@ std::optional<std::uint64_t> Noted(std::string const &file) {
 	return found->second.front();
 }
 
-bool ReadNoted(std::string const &sceneryFolder, std::string const &name, std::function<std::string(std::string const &)> const &path, std::string &bytes, Definition *const definitionRead) {
+bool ReadNoted(std::string const &sceneryFolder, std::string const &name, function_ref<std::string(std::string const &)> const path, std::string &bytes, Definition *const definitionRead, bool const text) {
 	if (false == name.starts_with(sceneryFolder))
 		return false;
 	std::uint64_t definition{0};
@@ -808,10 +857,13 @@ bool ReadNoted(std::string const &sceneryFolder, std::string const &name, std::f
 			ErrorLog(std::format(R"(Bad world source: the records of the definition of the prefab "{}" can't be read)", file));
 			return false;
 		}
-		read.bytes = world_source_prefab_records::TextOf(read);
+		if (text)
+			read.bytes = world_source_prefab_records::TextOf(read);
 	}
 	for (auto const &[nestedfile, nesteddefinition] : read.nested)
 		Note(nestedfile, nesteddefinition);
+	if (read.category.has_value())
+		budget_category::NoteTemplate(std::string_view{name}.substr(sceneryFolder.size()), *read.category);
 	bytes = std::move(read.bytes);
 	if (definitionRead != nullptr) {
 		read.bytes = bytes;

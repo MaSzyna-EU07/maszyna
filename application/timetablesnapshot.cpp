@@ -14,7 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/vehicle.h"
 #include "simulation/simulation.h"
 #include "simulation/simulationtime.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/translation.h"
 #include "utilities/utilities.h"
 #include "vehicle/Driver.h"
@@ -92,6 +92,7 @@ json labels()
 	        {"follow", STR("Follow")},
 	        {"fullscreen", STR("Full screen")},
 	        {"awake", STR("Keep screen on")},
+	        {"radio", STR("Radio sound")},
 	        {"install", STR("On an iPhone: Share, then Add to Home Screen, to open this without the bars of the browser.")},
 	        {"next", STR("Next station")},
 	        {"here", STR("At the station")},
@@ -109,8 +110,7 @@ std::string rideOf(Mtable::TTrainParameters const &table, int const row)
 	if (row < 2)
 		return {};
 	auto const &station{table.TimeTable[row]};
-	auto const &previous{table.TimeTable[row - 1]};
-	if (previous.Dh < 0 || (station.Ah < 0 && station.Dh < 0))
+	if (auto const &previous{table.TimeTable[row - 1]}; previous.Dh < 0 || (station.Ah < 0 && station.Dh < 0))
 		return {};
 	auto text{to_minutes_str(static_cast<float>(table.RideMinutes(row)), false, 3)};
 	text.erase(text.find_last_not_of(' ') + 1);

@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 
 #include "simulation/simulation.h"
+#include "simulation/scenariovalues.h"
 #include "simulation/simulationenvironment.h"
 #include "vehicle/Driver.h"
 #include "vehicle/snowwake.h"
@@ -27,20 +28,38 @@ http://mozilla.org/MPL/2.0/.
 #include "Console/Console.h"
 #include "scripting/PyInt.h"
 #include "utilities/Timer.h"
+#include "utilities/parser.h"
 #include "vao.h"
 
+#include <algorithm>
 #include <array>
+#include <chrono>
 #include <format>
+#include <functional>
 #include <optional>
+#include <span>
+#include <stdexcept>
 #include <string_view>
+
+namespace
+{
+// the day of the year of today, by the clock of the system: 1 for the first of January
+int yearDayToday()
+{
+	return local_tm(std::chrono::system_clock::to_time_t(std::chrono::system_clock::now())).tm_yday + 1;
+}
+} // namespace
 
 void global_settings::LoadIniFile(std::string const &asFileName)
 {
-	// initialize season data in case the main config file doesn't
-	std::tm const tm = local_tm(std::time(nullptr));
+	// initialize season data in case the main config file doesn't. a file read on top of it (-ini) leaves the day it gave
+	if (fMoveLight == 0.f)
+	{
+		std::tm const tm = local_tm(std::time(nullptr));
 
-	fMoveLight = static_cast<float>(tm.tm_yday + 1); // numer bieżącego dnia w roku
-	simulation::Environment.compute_season(static_cast<int>(fMoveLight));
+		fMoveLight = static_cast<float>(tm.tm_yday + 1); // numer bieżącego dnia w roku
+		simulation::Environment.compute_season(static_cast<int>(fMoveLight));
+	}
 
 	cParser parser(asFileName, cParser::buffer_FILE);
 	ConfigParse(parser);
@@ -70,7 +89,11 @@ std::optional<int> year_day_of(std::string_view const Date)
 		day = std::stoi(std::string{Date.substr(0, dot)});
 		month = std::stoi(std::string{Date.substr(dot + 1)});
 	}
-	catch (std::exception const &)
+	catch (std::invalid_argument const &)
+	{
+		return std::nullopt; // no number
+	}
+	catch (std::out_of_range const &)
 	{
 		return std::nullopt;
 	}
@@ -339,7 +362,7 @@ void global_settings::FinalizeConfig()
 #endif
 }
 
-glm::ivec2 global_settings::gfx_buffer_size(float const Scale) const
+glm::ivec2 GlobalGraphics::gfx_buffer_size(float const Scale) const
 {
     auto const scale{Scale > 0.f ? Scale : gfx_buffer_scale};
     return glm::max(glm::ivec2(glm::round(glm::vec2(fb_size) * scale)), glm::ivec2(1));
@@ -413,6 +436,14 @@ bool global_settings::ConfigParseGeneral(cParser& Parser, std::string_view const
         return true;
     }
 
+    if (token == "autosave")
+    {
+        // minutes of play between the saves the game makes by itself, 0 for none
+        constexpr auto day{24 * 60};
+        ParseOneClamped(Parser, autosave_minutes, 0, day, 1);
+        return true;
+    }
+
     if (token == "execonexit")
     {
         ParseOne(Parser, exec_on_exit, 1);
@@ -452,6 +483,20 @@ bool global_settings::ConfigParseAudio(cParser& Parser, std::string_view const t
     if (token == "sound.volume.radio")
     {
         ParseOneClamped(Parser, DefaultRadioVolume, 0.f, 1.f);
+        return true;
+    }
+
+    if (token == "sound.clatterinside")
+    {
+        // yes: inside a vehicle the clatter of its own wheels comes through its body and fades less with the distance, no: as heard from outside, as before
+        ParseOne(Parser, clatterInside);
+        return true;
+    }
+
+    if (token == "sound.switchclatter")
+    {
+        // yes: the wheels clatter on the joints at the ends of a switch and on its frog, no: on the joints of gfx.railjoints alone
+        ParseOne(Parser, switchClatter);
         return true;
     }
 
@@ -581,41 +626,542 @@ bool global_settings::ConfigParseAudioDevice(cParser& Parser, std::string_view c
     return false;
 }
 
+namespace
+{
+// the settings the readers below fill
+using settings_ref = std::reference_wrapper<global_settings>;
+
+// reads a value into its setting, as it's written or in lower case
+template <auto Setting>
+void readSetting(settings_ref const Settings, cParser &Parser, bool const Lowercase)
+{
+	ParseOne(Parser, Settings.get().*Setting, 1, Lowercase);
+}
+
+// a key followed by one value, kept in its setting as it's read
+struct plain_setting
+{
+	std::string_view key;
+	void (*read)(settings_ref Settings, cParser &Parser, bool Lowercase);
+};
+
+// a key followed by a number, kept within its limits
+template <typename T>
+struct limited_setting
+{
+	std::string_view key;
+	T global_settings::*setting;
+	T least;
+	T most;
+};
+
+// a key followed by the name of a level or of a mode, kept as its number
+struct level_setting
+{
+	std::string_view key;
+	int global_settings::*setting;
+	int (*level)(std::string_view);
+};
+
+// the settings of ConfigParseGraphics() and ConfigParseSimulation(), whose words are read as they're written
+constexpr auto graphicsSettings{std::to_array<plain_setting>({
+    {"targetfps", &readSetting<&global_settings::targetfps>},
+    {"heightbase", &readSetting<&global_settings::fDistanceFactor>},
+    {"basedrawrange", &readSetting<&global_settings::BaseDrawRange>},
+    {"vsync", &readSetting<&global_settings::VSync>},
+    {"wireframe", &readSetting<&global_settings::bWireFrame>},
+    {"scalespeculars", &readSetting<&global_settings::ScaleSpecularValues>},
+    {"rendercab", &readSetting<&global_settings::render_cab>},
+    {"gfx.gldebug", &readSetting<&global_settings::gfx_gldebug>},
+})};
+
+constexpr auto simulationSettings{std::to_array<plain_setting>({
+    // never matched, as the keys come lowercase (cParser::getTokens()), and left so on purpose: the value is in the eu07.ini of
+    // players, and train_table::updateAsync() it would switch on isn't safe (the trains share the list of the sounds and the
+    // random engine, with no lock)
+    {"async.trainThreads", &readSetting<&global_settings::trainThreads>},
+    {"fullphysics", &readSetting<&global_settings::FullPhysics>},
+    {"physics.sleepheld", &readSetting<&global_settings::physics_sleepheld>},
+    {"physics.snow", &readSetting<&global_settings::physics_snow>},
+    {"physics.fixedstep", &readSetting<&global_settings::physics_fixedstep>},
+    {"physics.roadlod", &readSetting<&global_settings::physics_roadlod>},
+    {"physics.roadsimple", &readSetting<&global_settings::physics_roadsimple>},
+    {"physics.parallelupdate", &readSetting<&global_settings::physics_parallelupdate>},
+    {"physics.lod", &readSetting<&global_settings::physics_lod>},
+    {"physics.pipewake", &readSetting<&global_settings::physics_pipewake>},
+    {"performance.multithreading", &readSetting<&global_settings::performance_multithreading>},
+    {"enabletraction", &readSetting<&global_settings::bEnableTraction>},
+    {"loadtraction", &readSetting<&global_settings::bLoadTraction>},
+    {"friction", &readSetting<&global_settings::fFriction>},
+    {"livetraction", &readSetting<&global_settings::bLiveTraction>},
+    {"newaircouplers", &readSetting<&global_settings::bnewAirCouplers>},
+    {"seasons.editorsummer", &readSetting<&global_settings::EditorSummerTextures>},
+    {"weather.preset", &readSetting<&global_settings::WeatherPreset>},
+    {"weather.scenerymodel", &readSetting<&global_settings::WeatherSceneryModel>},
+    {"weather.live.locktime", &readSetting<&global_settings::WeatherLiveLockTime>},
+    {"scenario.time.offset", &readSetting<&global_settings::ScenarioTimeOffset>},
+    {"scenario.time.current", &readSetting<&global_settings::ScenarioTimeCurrent>},
+    {"catenary.procedural", &readSetting<&global_settings::CatenaryProcedural>},
+    // the ballast under the tracks with 3D sleepers; no: the sleepers are laid on the ground alone
+    {"sleepers3dbed", &readSetting<&global_settings::Sleepers3DBed>},
+    {"createswitchtrackbeds", &readSetting<&global_settings::CreateSwitchTrackbeds>},
+    // yes: the rails of the plain tracks and of the switches cut where they cross other rails
+    {"frogs", &readSetting<&global_settings::Frogs>},
+    {"latitude", &readSetting<&global_settings::fLatitudeDeg>},
+    {"convertmodels", &readSetting<&global_settings::iConvertModels>},
+    {"models.asyncload", &readSetting<&global_settings::modelsAsyncLoad>},
+    {"convertindexrange", &readSetting<&global_settings::iConvertIndexRange>},
+    {"file.binary.terrain", &readSetting<&global_settings::file_binary_terrain>},
+    {"file.loadcache", &readSetting<&global_settings::file_loadcache>},
+    {"file.openahead", &readSetting<&global_settings::file_open_ahead>},
+    {"world.binary", &readSetting<&global_settings::world_binary>},
+    {"world.binary.standalone", &readSetting<&global_settings::world_binary_standalone>},
+    {"world.prefab.records", &readSetting<&global_settings::world_prefab_records>},
+    {"world.load.records", &readSetting<&global_settings::world_load_records>},
+    {"world.load.tiles", &readSetting<&global_settings::world_load_tiles>},
+    {"world.terrain", &readSetting<&global_settings::world_terrain>},
+    {"world.streaming", &readSetting<&global_settings::world_streaming>},
+    {"world.terrain.heights", &readSetting<&global_settings::world_terrain_heights>},
+    {"world.terrain.prefabs", &readSetting<&global_settings::world_terrain_prefabs>},
+    {"gfx.terrain.far", &readSetting<&global_settings::gfx_terrain_far>},
+    {"world.source", &readSetting<&global_settings::world_source>},
+    {"world.source.read", &readSetting<&global_settings::world_source_read>},
+    {"world.regions", &readSetting<&global_settings::world_regions>},
+    {"world.regions.release", &readSetting<&global_settings::world_regions_release>},
+    {"world.chunks", &readSetting<&global_settings::world_chunks>},
+    {"world.planet", &readSetting<&global_settings::world_planet>},
+    {"world.planet.ecef", &readSetting<&global_settings::world_planet_ecef>},
+    {"sky.cameraplace", &readSetting<&global_settings::sky_camera_place>},
+    {"inactivepause", &readSetting<&global_settings::bInactivePause>},
+    {"fpsaverage", &readSetting<&global_settings::fFpsAverage>},
+    {"fpsdeviation", &readSetting<&global_settings::fFpsDeviation>},
+    {"brakestep", &readSetting<&global_settings::fBrakeStep>},
+    {"brakespeed", &readSetting<&global_settings::brake_speed>},
+    {"joinduplicatedevents", &readSetting<&global_settings::bJoinEvents>},
+    {"hiddenevents", &readSetting<&global_settings::iHiddenEvents>},
+    {"ai.signalscope", &readSetting<&global_settings::AISignalScope>},
+    {"ai.powerlessahead", &readSetting<&global_settings::AIPowerlessAhead>},
+    {"ai.trainman", &readSetting<&global_settings::AITrainman>},
+    {"driverfigure.followsdirection", &readSetting<&global_settings::DriverFigureFollowsDirection>},
+    {"ai.brakesetting.cw1", &readSetting<&global_settings::AIBrakeSettingCw1>},
+    // yes: the geometry of the larger scenery models of .ng3d files is read when they're about to be drawn
+    {"modelstreaming", &readSetting<&global_settings::modelstreaming>},
+    {"map.manualswitchcontrol", &readSetting<&global_settings::map_manualswitchcontrol>},
+    {"map.highlightdistance", &readSetting<&global_settings::map_highlight_distance>},
+    {"crashdamage", &readSetting<&global_settings::crash_damage>},
+    {"physics.derailment.trustlimits", &readSetting<&global_settings::derailment_trust_limits>},
+    {"physics.derailment.runthrough", &readSetting<&global_settings::derailment_run_through_damage>},
+    {"physics.trackcheck", &readSetting<&global_settings::track_check>},
+    {"physics.collisions.flank", &readSetting<&global_settings::collisions_flank>},
+    {"physics.collisions.road", &readSetting<&global_settings::collisionsRoad>},
+    {"physics.collisions.road.junctions", &readSetting<&global_settings::collisionsRoadJunctions>},
+    {"physics.collisions.road.yield", &readSetting<&global_settings::collisionsRoadYield>},
+    {"physics.parallelchecks", &readSetting<&global_settings::physics_parallelchecks>},
+    {"controlcoupling.enginecheck", &readSetting<&global_settings::control_coupling_engine_check>},
+})};
+
+// the settings of ConfigParse_gfx(), whose words are read in lower case: switches take yes/no (or true/false, 1/0)
+constexpr auto gfxSettings{std::to_array<plain_setting>({
+    {"compresstex", &readSetting<&global_settings::compress_tex>},
+    // smoke visualization toggle
+    {"gfx.smoke", &readSetting<&global_settings::Smoke>},
+    {"gfx.resource.sweep", &readSetting<&global_settings::ResourceSweep>},
+    {"gfx.resource.move", &readSetting<&global_settings::ResourceMove>},
+    {"gfx.shadowmap.enabled", &readSetting<&global_settings::gfx_shadowmap_enabled>},
+    {"gfx.envmap.enabled", &readSetting<&global_settings::gfx_envmap_enabled>},
+    {"gfx.lights.clustered", &readSetting<&global_settings::gfx_lights_clustered>},
+    {"gfx.gpucull.occlusion", &readSetting<&global_settings::gfx_gpucull_occlusion>},
+    {"gfx.gpucull.occlusion.instances", &readSetting<&global_settings::gfx_gpucull_occlusion_instances>},
+    {"gfx.depthprepass", &readSetting<&global_settings::gfx_depthprepass>},
+    {"gfx.gpucull.multidraw", &readSetting<&global_settings::gfx_gpucull_multidraw>},
+    {"gfx.gpucull.shadows", &readSetting<&global_settings::gfx_gpucull_shadows>},
+    {"gfx.gpucull.shadows.headlights", &readSetting<&global_settings::gfx_gpucull_shadows_headlights>},
+    {"gfx.gpucull.shadows.lamps", &readSetting<&global_settings::gfx_gpucull_shadows_lamps>},
+    {"gfx.gpucull.sleepers", &readSetting<&global_settings::gfx_gpucull_sleepers>},
+    {"gfx.gpucull.models", &readSetting<&global_settings::gfx_gpucull_models>},
+    {"gfx.instancedlights", &readSetting<&global_settings::gfx_instancedlights>},
+    {"gfx.skinning.gpu", &readSetting<&global_settings::gfx_skinning_gpu>},
+    {"treegenx.share", &readSetting<&global_settings::treegenx_share>},
+    {"treegenx.season", &readSetting<&global_settings::treegenx_season>},
+    {"treegenx.wind", &readSetting<&global_settings::treegenx_wind>},
+    {"treegenx.translucency", &readSetting<&global_settings::treegenx_translucency>},
+    {"treegenx.generate", &readSetting<&global_settings::treegenx_generate>},
+    {"treegenx.classic", &readSetting<&global_settings::treegenx_classic>},
+    {"treegenx.classicmodels", &readSetting<&global_settings::treegenxClassicModels>},
+    {"treegenx.shadowlod", &readSetting<&global_settings::treegenx_shadowlod>},
+    {"treegenx.lodfade", &readSetting<&global_settings::treegenx_lodfade>},
+    {"gfx.wind.gusts", &readSetting<&global_settings::gfxWindGusts>},
+    {"treegenx.detail", &readSetting<&global_settings::treegenxDetail>},
+    {"gfx.gpucull.bucketrange", &readSetting<&global_settings::gfx_gpucull_bucketrange>},
+    {"gfx.gpucull.walkcache", &readSetting<&global_settings::gfx_gpucull_walkcache>},
+    {"gfx.geometry.shared", &readSetting<&global_settings::gfx_geometry_shared>},
+    {"gfx.geometry.compact", &readSetting<&global_settings::gfx_geometry_compact>},
+    {"gfx.geometry.compact.cache", &readSetting<&global_settings::gfx_geometry_compact_cache>},
+    {"gfx.depthprepass.scene", &readSetting<&global_settings::gfx_depthprepass_scene>},
+    {"gfx.depthprepass.replay", &readSetting<&global_settings::gfx_depthprepass_replay>},
+    {"gfx.grass", &readSetting<&global_settings::gfx_grass>},
+    {"gfx.grass.classic", &readSetting<&global_settings::gfx_grass_classic>},
+    {"gfx.grass.ground", &readSetting<&global_settings::grassGround>},
+    {"gfx.grass.far", &readSetting<&global_settings::gfx_grass_far>},
+    {"gfx.grass.light", &readSetting<&global_settings::gfx_grass_light>},
+    {"gfx.grass.shade", &readSetting<&global_settings::gfx_grass_shade>},
+    {"gfx.grass.winter", &readSetting<&global_settings::grassWinter>},
+    {"catenary.arcing", &readSetting<&global_settings::CatenaryArcing>},
+    {"gfx.smoke.gpu", &readSetting<&global_settings::gfx_smoke_gpu>},
+    {"gfx.smoke.lighting", &readSetting<&global_settings::gfx_smoke_lighting>},
+    {"gfx.railjoints", &readSetting<&global_settings::gfx_rail_joints>},
+    {"gfx.catenary.snow", &readSetting<&global_settings::gfx_catenary_snow>},
+    {"gfx.catenary.far_supports", &readSetting<&global_settings::gfx_catenary_far_supports>},
+    {"gfx.precipitation.gpu", &readSetting<&global_settings::gfx_precipitation_gpu>},
+    {"gfx.precipitation.flakes", &readSetting<&global_settings::gfx_precipitation_flakes>},
+    {"gfx.bufferstreaming", &readSetting<&global_settings::gfx_bufferstreaming>},
+    {"gfx.lights.clusterheatmap", &readSetting<&global_settings::gfx_lights_clusterheatmap>},
+    {"gfx.postfx.motionblur.enabled", &readSetting<&global_settings::gfx_postfx_motionblur_enabled>},
+    {"gfx.postfx.motionblur.shutter", &readSetting<&global_settings::gfx_postfx_motionblur_shutter>},
+    {"gfx.postfx.chromaticaberration.enabled", &readSetting<&global_settings::gfx_postfx_chromaticaberration_enabled>},
+    {"gfx.skiprendering", &readSetting<&global_settings::gfx_skiprendering>},
+    {"gfx.skippipeline", &readSetting<&global_settings::gfx_skippipeline>},
+    {"gfx.extraeffects", &readSetting<&global_settings::gfx_extraeffects>},
+    {"gfx.shadergamma", &readSetting<&global_settings::gfx_shadergamma>},
+    {"gfx.retina", &readSetting<&global_settings::gfxRetina>},
+    {"gfx.shaders.binaries", &readSetting<&global_settings::gfx_shader_binaries>},
+    {"gfx.drawrange.factor.max", &readSetting<&global_settings::gfx_distance_factor_max>},
+    {"gfx.shadow.sdsm", &readSetting<&global_settings::gfx_shadow_sdsm>},
+    {"gfx.ambient.sh", &readSetting<&global_settings::gfx_ambient_sh>},
+    {"gfx.envmap.ggx", &readSetting<&global_settings::gfx_envmap_ggx>},
+    {"gfx.atmosphere", &readSetting<&global_settings::gfx_atmosphere>},
+    {"gfx.atmosphere.spectral", &readSetting<&global_settings::gfx_atmosphere_spectral>},
+    {"gfx.atmosphere.aerosol", &readSetting<&global_settings::gfx_atmosphere_aerosol>},
+    {"gfx.postfx.autoexposure", &readSetting<&global_settings::gfx_postfx_autoexposure>},
+    {"gfx.postfx.bloom", &readSetting<&global_settings::gfx_postfx_bloom>},
+    {"gfx.postfx.whitebalance", &readSetting<&global_settings::gfx_postfx_whitebalance>},
+    {"gfx.postfx.ao.lighting", &readSetting<&global_settings::gfx_postfx_ao_lighting>},
+    {"gfx.lights.scenery", &readSetting<&global_settings::gfx_lights_scenery>},
+    {"gfx.lights.vehicles", &readSetting<&global_settings::gfx_lights_vehicles>},
+    {"gfx.lights.headlights", &readSetting<&global_settings::gfx_lights_headlights>},
+    {"gfx.lights.cab", &readSetting<&global_settings::gfx_lights_cab>},
+    {"gfx.lights.freespot.far", &readSetting<&global_settings::gfx_lights_freespot_far>},
+    {"gfx.cabprobe.reflections", &readSetting<&global_settings::gfx_cabprobe_reflections>},
+    {"gfx.water.realistic", &readSetting<&global_settings::gfx_water_realistic>},
+    {"gfx.water.fog", &readSetting<&global_settings::gfx_water_fog>},
+    {"gfx.skyvisibility.sun", &readSetting<&global_settings::gfx_skyvisibility_sun>},
+    {"gfx.wetsurfaces", &readSetting<&global_settings::gfx_wetsurfaces>},
+    {"gfx.skyvisibility.fog", &readSetting<&global_settings::gfx_skyvisibility_fog>},
+    {"gfx.skyvisibility.tunnels", &readSetting<&global_settings::gfx_skyvisibility_tunnels>},
+    {"gfx.tunnelflags", &readSetting<&global_settings::gfx_tunnelflags>},
+    {"moths", &readSetting<&global_settings::moths>},
+    {"insects", &readSetting<&global_settings::insects>},
+    {"deer", &readSetting<&global_settings::deer>},
+    {"gfx.raytracing", &readSetting<&global_settings::gfx_raytracing>},
+    {"gfx.dlss.autoexposure", &readSetting<&global_settings::gfx_dlss_autoexposure>},
+    {"gfx.dlss.developer", &readSetting<&global_settings::gfx_dlss_developer>},
+    {"gfx.upscaler.reactivemask", &readSetting<&global_settings::gfxUpscalerReactiveMask>},
+    {"gfx.fog.shadows", &readSetting<&global_settings::gfx_fog_shadows>},
+    {"gfx.fog.temporal", &readSetting<&global_settings::gfx_fog_temporal>},
+    {"gfx.weather.occlusion", &readSetting<&global_settings::gfx_weather_occlusion>},
+    {"gfx.clouds.interleave", &readSetting<&global_settings::gfx_clouds_interleave>},
+    {"gfx.clouds.shadows", &readSetting<&global_settings::gfx_clouds_shadows>},
+    {"gfx.stars", &readSetting<&global_settings::gfx_stars>},
+    {"gfx.lights.points.near", &readSetting<&global_settings::gfx_lights_points_near>},
+    {"gfx.lights.glare.fade", &readSetting<&global_settings::gfx_lights_glare_fade>},
+    {"ravens", &readSetting<&global_settings::ravens>},
+    {"fireworks", &readSetting<&global_settings::fireworks>},
+    {"sparrows", &readSetting<&global_settings::sparrows>},
+})};
+
+constexpr auto limitedNumbers{std::to_array<limited_setting<float>>({
+    {"weather.live.interval", &global_settings::WeatherLiveInterval, 60.f, 300.f},
+    {"scenario.weather.temperature", &global_settings::AirTemperature, -15.f, 45.f},
+    {"modelstreaming.evictafter", &global_settings::modelstreaming_evictafter, 1.f, 3600.f},
+    // smoke visualization fidelity
+    {"gfx.smoke.fidelity", &global_settings::SmokeFidelity, 1.f, 4.f},
+    {"gfx.models.simplify", &global_settings::gfx_models_simplify, 0.f, 16.f},
+    {"gfx.grass.distance", &global_settings::gfx_grass_distance, 5.f, 500.f},
+    {"gfx.grass.fadedistance", &global_settings::gfx_grass_fadedistance, 5.f, 600.f},
+    {"gfx.grass.density", &global_settings::gfx_grass_density, 0.f, 4.f},
+    {"gfx.grass.crops", &global_settings::gfx_grass_crops, 0.f, 4.f},
+    {"catenary.arcing.scale", &global_settings::CatenaryArcingScale, 0.f, 10.f},
+    {"gfx.particles.soft", &global_settings::gfx_particles_soft, 0.f, 4.f},
+    {"gfx.shadow.smallcasters", &global_settings::gfx_shadow_smallcasters, 0.f, 16.f},
+    {"gfx.shadow.sdsm.split", &global_settings::gfx_shadow_sdsm_split, 0.f, 1.f},
+    {"gfx.shadow.blend", &global_settings::gfx_shadow_blend, 0.f, 0.5f},
+    {"gfx.ambient.sh.strength", &global_settings::gfx_ambient_sh_strength, 0.f, 2.f},
+    {"gfx.ambient.groundalbedo", &global_settings::gfx_ambient_groundalbedo, 0.f, 1.f},
+    {"gfx.atmosphere.sky", &global_settings::gfx_atmosphere_sky, 0.f, 16.f},
+    {"gfx.atmosphere.ambient", &global_settings::gfx_atmosphere_ambient, 0.f, 16.f},
+    {"gfx.atmosphere.sun", &global_settings::gfx_atmosphere_sun, 0.f, 16.f},
+    {"gfx.atmosphere.haze", &global_settings::gfx_atmosphere_haze, 0.f, 32.f},
+    {"gfx.atmosphere.altitude", &global_settings::gfx_atmosphere_altitude, 0.f, 9000.f},
+    {"gfx.postfx.autoexposure.key", &global_settings::gfx_postfx_autoexposure_key, 0.001f, 100.f},
+    {"gfx.postfx.autoexposure.min", &global_settings::gfx_postfx_autoexposure_min, -16.f, 0.f},
+    {"gfx.postfx.autoexposure.max", &global_settings::gfx_postfx_autoexposure_max, 0.f, 16.f},
+    {"gfx.postfx.autoexposure.max.cab", &global_settings::gfx_postfx_autoexposure_max_cab, 0.f, 16.f},
+    {"gfx.postfx.autoexposure.speed.dark", &global_settings::gfx_postfx_autoexposure_speed_dark, 0.01f, 100.f},
+    {"gfx.postfx.autoexposure.speed.bright", &global_settings::gfx_postfx_autoexposure_speed_bright, 0.01f, 100.f},
+    {"gfx.postfx.autoexposure.compensation", &global_settings::gfx_postfx_autoexposure_compensation, -16.f, 16.f},
+    {"gfx.postfx.bloom.intensity", &global_settings::gfx_postfx_bloom_intensity, 0.f, 1.f},
+    {"gfx.postfx.bloom.threshold", &global_settings::gfx_postfx_bloom_threshold, 0.f, 1000.f},
+    {"gfx.postfx.whitebalance.temperature", &global_settings::gfx_postfx_whitebalance_temperature, 4000.f, 25000.f},
+    {"gfx.postfx.whitebalance.tint", &global_settings::gfx_postfx_whitebalance_tint, -1.f, 1.f},
+    {"gfx.postfx.ao.radius", &global_settings::gfx_postfx_ao_radius, 0.1f, 10.f},
+    {"gfx.postfx.ao.strength", &global_settings::gfx_postfx_ao_strength, 0.f, 4.f},
+    {"gfx.postfx.ao.bounce", &global_settings::gfx_postfx_ao_bounce, 0.f, 1.f},
+    {"gfx.postfx.ao.cab", &global_settings::gfx_postfx_ao_cab, 0.f, 1.f},
+    {"gfx.lights.freespot.intensity", &global_settings::gfx_lights_freespot_intensity, 0.f, 1000.f},
+    {"gfx.lights.compartment.intensity", &global_settings::gfx_lights_compartment_intensity, 0.f, 100.f},
+    {"gfx.lights.cab.intensity", &global_settings::gfx_lights_cab_intensity, 0.f, 100.f},
+    {"gfx.lights.cab.bounce", &global_settings::gfx_lights_cab_bounce, 0.f, 1.f},
+    {"gfx.cabprobe.bounce", &global_settings::gfx_cabprobe_bounce, 0.f, 4.f},
+    {"gfx.cabprobe.sun", &global_settings::gfx_cabprobe_sun, 0.f, 4.f},
+    {"gfx.interior.bounce", &global_settings::gfx_interior_bounce, 0.f, 1.f},
+    {"gfx.lights.range", &global_settings::gfx_lights_range, 0.f, 2000.f},
+    {"moths.share", &global_settings::moths_share, 0.f, 1.f},
+    {"moths.range", &global_settings::moths_range, 0.f, 500.f},
+    {"moths.temperature", &global_settings::moths_temperature, -50.f, 50.f},
+    {"insects.density", &global_settings::insectsDensity, 0.f, 3.f},
+    {"insects.range", &global_settings::insectsRange, 10.f, 100.f},
+    {"deer.interval", &global_settings::deer_interval, 0.0f, 100000.0f},
+    {"deer.distance", &global_settings::deer_distance, 100.0f, 10000.0f},
+    {"deer.chance", &global_settings::deer_chance, 0.0f, 1.0f},
+    {"deer.hornrange", &global_settings::deer_hornrange, 0.0f, 5000.0f},
+    {"deer.reactiontime", &global_settings::deer_reactiontime, 0.0f, 60.0f},
+    {"deer.reactiondistance", &global_settings::deer_reactiondistance, 0.0f, 1000.0f},
+    {"gfx.lights.shadows.lamps.range", &global_settings::gfx_lights_shadows_lamps_range, 0.f, 1000.f},
+    {"gfx.lights.shadows.vehicles.range", &global_settings::gfx_lights_shadows_vehicles_range, 0.f, 1000.f},
+    {"gfx.lights.shadows.headlights.range", &global_settings::gfx_lights_shadows_headlights_range, 10.f, 1000.f},
+    {"gfx.contactshadows.length", &global_settings::gfx_contactshadows_length, 0.05f, 5.f},
+    {"gfx.contactshadows.range", &global_settings::gfx_contactshadows_range, 1.f, 1000.f},
+    {"gfx.ssr.range", &global_settings::gfx_ssr_range, 10.f, 2000.f},
+    {"gfx.ssr.roughness", &global_settings::gfx_ssr_roughness, 0.f, 1.f},
+    {"gfx.raytracing.range", &global_settings::gfx_raytracing_range, 10.f, 5000.f},
+    {"gfx.dlss.lodbias", &global_settings::gfx_dlss_lodbias, -2.f, 2.f},
+    {"gfx.fog.range", &global_settings::gfx_fog_range, 100.f, 10000.f},
+    {"gfx.fog.lights", &global_settings::gfx_fog_lights, 0.f, 10.f},
+    {"gfx.fog.temporal.share", &global_settings::gfx_fog_temporal_share, 0.02f, 1.f},
+    {"gfx.clouds.distance", &global_settings::gfx_clouds_distance, 5000.f, 200000.f},
+    {"gfx.clouds.shadows.range", &global_settings::gfx_clouds_shadows_range, 1000.f, 100000.f},
+    {"gfx.stars.brightness", &global_settings::gfx_stars_brightness, 0.f, 16.f},
+    {"gfx.sun.disc", &global_settings::gfx_sun_disc, 0.f, 4.f},
+    {"gfx.moon.disc", &global_settings::gfx_moon_disc, 0.f, 16.f},
+    {"gfx.moonlight", &global_settings::gfx_moonlight, 0.f, 10.f},
+    {"gfx.lights.freespot.mincone", &global_settings::gfx_lights_freespot_mincone, 0.f, 89.f},
+    {"gfx.lights.lamps.gain", &global_settings::gfx_lights_lamps_gain, 0.1f, 10.f},
+    {"gfx.lights.lamps.range", &global_settings::gfx_lights_lamps_range, 0.f, 10000.f},
+    {"ravens.maxflocks", &global_settings::ravens_maxflocks, 1.0f, 10.0f},
+    {"ravens.flocksize", &global_settings::ravens_flocksize, 2.0f, 20.0f},
+    {"ravens.interval", &global_settings::ravens_interval, 5.0f, 600.0f},
+    {"sparrows.flushchance", &global_settings::sparrows_flushchance, 0.0f, 1.0f},
+    {"sparrows.crossinterval", &global_settings::sparrows_crossinterval, 0.0f, 100000.0f},
+    {"sparrows.crosschance", &global_settings::sparrows_crosschance, 0.0f, 1.0f},
+})};
+
+constexpr auto limitedCounts{std::to_array<limited_setting<int>>({
+    {"dynamiclights", &global_settings::DynamicLightCount, 0, 7},
+    {"modelstreaming.minsize", &global_settings::modelstreaming_minsize, 0, 1 << 20},
+    {"modelstreaming.budget", &global_settings::modelstreaming_budget, 0, 1 << 20},
+    {"gfx.precipitation.particles", &global_settings::gfx_precipitation_particles, 0, 1 << 20},
+    {"gfx.shadow.rank.cutoff", &global_settings::gfx_shadow_rank_cutoff, 1, 3},
+    {"gfx.shadow.cascade.interval", &global_settings::gfx_shadow_cascade_interval, 1, 8},
+    {"gfx.cabprobe.interval", &global_settings::gfx_cabprobe_interval, 1, 120},
+    {"gfx.lights.shadows.cab", &global_settings::gfx_lights_shadows_cab, 0, 16},
+    {"gfx.lights.shadows.lamps", &global_settings::gfx_lights_shadows_lamps, 0, 32},
+    {"gfx.lights.shadows.lamps.size", &global_settings::gfx_lights_shadows_lamps_size, 128, 2048},
+    {"gfx.lights.shadows.headlights", &global_settings::gfx_lights_shadows_headlights, 0, 4},
+    {"gfx.clouds.shadows.size", &global_settings::gfx_clouds_shadows_size, 64, 2048},
+})};
+
+// gfx.snow: no/surfaces/drifts, or the number of the level; drifts for anything unknown
+int snowLevel(std::string_view const Level)
+{
+	if (Level == "no" || Level == "false" || Level == "0")
+		return 0;
+	return Level == "surfaces" || Level == "1" ? 1 : 2;
+}
+
+// gfx.fog: volumetric (1) or analytic (0): the same weather either way
+int fogMode(std::string_view const Mode)
+{
+	return Mode == "analytic" || Mode == "old" || Mode == "no" || Mode == "false" || Mode == "0" ? 0 : 1;
+}
+
+// the names are of no/low/medium/high, or the number of the level, where nothing else is said
+constexpr auto levelSettings{std::to_array<level_setting>({
+    // yes: culled and drawn from the gpu, compare: culled on both, drawn by the cpu, anything else: cpu
+    {"gfx.gpucull", &global_settings::gfx_gpucull, &gpuCullMode},
+    // yes/gtao: ground truth ambient occlusion, ssao: the older one, anything else: off
+    {"gfx.postfx.ao", &global_settings::gfx_postfx_ao, &ambientOcclusionMode},
+    {"gfx.cabprobe", &global_settings::gfx_cabprobe, &qualityLevel},
+    {"gfx.skyvisibility", &global_settings::gfx_skyvisibility, &qualityLevel},
+    // no/surfaces/drifts, or the number of the level
+    {"gfx.snow", &global_settings::gfx_snow, &snowLevel},
+    // no, medium or max; yes, as of a switch, is medium
+    {"gfx.snow.wake", &global_settings::gfx_snow_wake, &snow_wake::ParseLevel},
+    {"gfx.lights.shadows", &global_settings::gfx_lights_shadows, &qualityLevel},
+    {"gfx.contactshadows", &global_settings::gfx_contactshadows, &qualityLevel},
+    {"gfx.ssr", &global_settings::gfx_ssr, &qualityLevel},
+    // volumetric (yes) or analytic (no, old): the same weather either way
+    {"gfx.fog", &global_settings::gfx_fog, &fogMode},
+    {"gfx.fog.quality", &global_settings::gfx_fog_quality, &fogQualityLevel},
+    // no, or the quality: low, medium (yes), high, ultra
+    {"gfx.clouds", &global_settings::gfx_clouds, &cloudsLevel},
+})};
+
+// no longer used, the value is read past
+constexpr auto unusedSettings{std::to_array<std::string_view>({
+    "shadows",
+    "smoothtraction",
+    "slowmotion",
+    "gfx.shadows.cab.range",
+    "gfx.gpucull.reflections",
+    // of the test builds before deer.reactiontime, never in a release
+    "deer.fleedistance",
+})};
+
+// a key of something which was removed, read past so that old eu07.ini files still load, with a word of it in the log
+struct removed_setting
+{
+	std::string_view key;
+	std::string_view hint; // what to use instead
+};
+
+constexpr auto removedSettings{std::to_array<removed_setting>({
+    // only the removed legacy renderer had a non-VBO path
+    {"usevbo", ""},
+    // the OpenGL ES / ANGLE path
+    {"gfx.angleplatform", ""},
+    {"gfx.usegles", ""},
+    // the size of the image is a part of the size of the window now
+    {"gfx.framebuffer.width", ", use gfx.buffer.percent"},
+    {"gfx.framebuffer.height", ", use gfx.buffer.percent"},
+})};
+
+// the readers of the tables: false for a key which isn't in theirs
+bool readPlain(std::span<plain_setting const> const Table, settings_ref const Settings, cParser &Parser, std::string_view const Key, bool const Lowercase)
+{
+	auto const row{std::ranges::find(Table, Key, &plain_setting::key)};
+	if (row == Table.end())
+		return false;
+	row->read(Settings, Parser, Lowercase);
+	return true;
+}
+
+template <typename T>
+bool readLimited(std::span<limited_setting<T> const> const Table, settings_ref const Settings, cParser &Parser, std::string_view const Key)
+{
+	auto const row{std::ranges::find(Table, Key, &limited_setting<T>::key)};
+	if (row == Table.end())
+		return false;
+	ParseOneClamped(Parser, Settings.get().*row->setting, row->least, row->most, 1, true);
+	return true;
+}
+
+bool readLevel(global_settings &Settings, cParser &Parser, std::string_view const Key)
+{
+	auto const row{std::ranges::find(levelSettings, Key, &level_setting::key)};
+	if (row == levelSettings.end())
+		return false;
+	std::string level;
+	ParseOne(Parser, level, 1, true);
+	Settings.*row->setting = row->level(level);
+	return true;
+}
+
+bool readPastObsolete(cParser &Parser, std::string_view const Key)
+{
+	if (std::ranges::find(unusedSettings, Key) != unusedSettings.end())
+	{
+		Parser.getTokens();
+		return true;
+	}
+	auto const row{std::ranges::find(removedSettings, Key, &removed_setting::key)};
+	if (row == removedSettings.end())
+		return false;
+	Parser.getTokens();
+	WriteLog(std::format(R"(eu07.ini: "{}" is no longer supported and was ignored{})", row->key, row->hint));
+	return true;
+}
+
+// the formats an image can be given in, by their names
+struct named_format
+{
+	std::string_view name;
+	GLenum format;
+};
+
+constexpr auto motionBlurFormats{std::to_array<named_format>({{"rg16f", GL_RG16F}, {"rg32f", GL_RG32F}})};
+constexpr auto colorFormats{std::to_array<named_format>({{"rgb8", GL_RGB8}, {"rgb16f", GL_RGB16F}, {"rgb32f", GL_RGB32F}, {"r11f_g11f_b10f", GL_R11F_G11F_B10F}})};
+constexpr auto depthFormats{
+    std::to_array<named_format>({{"z16", GL_DEPTH_COMPONENT16}, {"z24", GL_DEPTH_COMPONENT24}, {"z32", GL_DEPTH_COMPONENT32}, {"z32f", GL_DEPTH_COMPONENT32F}})};
+
+// a name which isn't in the table leaves the format as it was
+void readFormat(cParser &Parser, std::span<named_format const> const Table, GLenum &Format)
+{
+	std::string name;
+	ParseOne(Parser, name, 1, true);
+	if (auto const row{std::ranges::find(Table, name, &named_format::name)}; row != Table.end())
+		Format = row->format;
+}
+
+// the extension of the textures, with or without its dot in eu07.ini
+std::string textureExtension(global_settings const &Settings, std::string const &Value)
+{
+	if (Value == "tga")
+		return Settings.szTexturesTGA;
+	return Value[0] == '.' ? Value : "." + Value;
+}
+
+// the renderer of a value of gfxrenderer, by the name the program knows it by
+std::string rendererName(std::string const &Value)
+{
+	// read in any case, as the starter does: "Legacy" written by hand is the legacy renderer
+	auto const name{ToLower(Value)};
+
+	// "default": the opengl 4.6 renderer, "vulkan": the vulkan 1.4 one (opengl when it can't run on the machine)
+	if ((name == "full") || (name == "opengl") || (name == "gl46"))
+		return "default";
+	if (name == "vulkan14")
+		return "vulkan";
+
+	// "null" draws nothing, for the test runs: it reads the materials and what the texture files say of them, with no texture made
+	if ((name == "default") || (name == "vulkan") || (name == "null"))
+		return name;
+
+	// the legacy OpenGL 2.1 renderer ("legacy", "simple" and other values) and the NVRHI renderer ("experimental") were removed
+	WriteLog(std::format(R"(eu07.ini: gfxrenderer "{}" is no longer supported, using "default")", name));
+	return "default";
+}
+
+// weather.mode: the weather of the scenery for anything unknown
+global_settings::weather_mode weatherMode(std::string_view const Mode)
+{
+	using enum global_settings::weather_mode;
+	if (Mode == "manual")
+		return manual;
+	if (Mode == "auto")
+		return automatic;
+	if (Mode == "preset")
+		return preset;
+	return Mode == "live" ? live : scenery;
+}
+
+// physics.trackbuckling: off, scenery: the buckles of the scenery and its events, auto: also by the temperature of the rails
+global_settings::track_buckling_mode trackBucklingMode(std::string_view const Mode)
+{
+	using enum global_settings::track_buckling_mode;
+	if (Mode == "off" || Mode == "no")
+		return off;
+	return Mode == "auto" ? automatic : scenery;
+}
+} // namespace
+
 bool global_settings::ConfigParseGraphics(cParser& Parser, std::string_view const token)
 {
+    if (readPlain(graphicsSettings, *this, Parser, token, false))
+        return true;
+
     if (token == "fieldofview")
     {
         ParseOneClamped(Parser, FieldOfView, 10.0f, 75.0f, 1, false);
-        return true;
-    }
-
-    if (token == "targetfps")
-    {
-        ParseOne(Parser, targetfps, 1, false);
-        return true;
-    }
-
-    if (token == "heightbase")
-    {
-        ParseOne(Parser, fDistanceFactor, 1, false);
-        return true;
-    }
-
-    if (token == "basedrawrange")
-    {
-        ParseOne(Parser, BaseDrawRange, 1);
-        return true;
-    }
-
-    if (token == "vsync")
-    {
-        ParseOne(Parser, VSync);
-        return true;
-    }
-
-    if (token == "wireframe")
-    {
-        ParseOne(Parser, bWireFrame);
         return true;
     }
 
@@ -631,12 +1177,7 @@ bool global_settings::ConfigParseGraphics(cParser& Parser, std::string_view cons
     {
         std::string value;
         ParseOne(Parser, value);
-
-        if (value == "tga")
-            szDefaultExt = szTexturesTGA;
-        else
-            szDefaultExt = value[0] == '.' ? value : "." + value;
-
+        szDefaultExt = textureExtension(*this, value);
         return true;
     }
 
@@ -645,15 +1186,6 @@ bool global_settings::ConfigParseGraphics(cParser& Parser, std::string_view cons
         ParseOne(Parser, AnisotropicFiltering, 1, false);
         if (AnisotropicFiltering < 1.0f)
             AnisotropicFiltering = 1.0f;
-        return true;
-    }
-
-    if (token == "usevbo")
-    {
-        // only the removed legacy renderer had a non-VBO path; read and ignore so old eu07.ini files still load
-        bool usevbo{true};
-        ParseOne(Parser, usevbo);
-        WriteLog("eu07.ini: \"usevbo\" is no longer supported and was ignored");
         return true;
     }
 
@@ -673,38 +1205,11 @@ bool global_settings::ConfigParseGraphics(cParser& Parser, std::string_view cons
         return true;
     }
 
-    if (token == "dynamiclights")
-    {
-        ParseOne(Parser, DynamicLightCount, 1, false);
-        DynamicLightCount = std::clamp(DynamicLightCount, 0, 7);
-        return true;
-    }
-
     if (token == "gfxrenderer")
     {
-        ParseOne(Parser, GfxRenderer);
-        // read in any case, as the starter does: "Legacy" written by hand is the legacy renderer
-        GfxRenderer = ToLower(GfxRenderer);
-
-        // "default": the opengl 4.6 renderer, "vulkan": the vulkan 1.4 one (opengl when it can't run on the machine)
-        if ((GfxRenderer == "full") || (GfxRenderer == "opengl") || (GfxRenderer == "gl46"))
-            GfxRenderer = "default";
-        else if (GfxRenderer == "vulkan14")
-            GfxRenderer = "vulkan";
-
-        // "null" draws nothing, for the test runs: it reads the materials and what the texture files say of them, with no texture made
-        if ((GfxRenderer != "default") && (GfxRenderer != "vulkan") && (GfxRenderer != "null"))
-        {
-            // the legacy OpenGL 2.1 renderer ("legacy", "simple" and other values) and the NVRHI renderer ("experimental") were removed
-            WriteLog(std::format(R"(eu07.ini: gfxrenderer "{}" is no longer supported, using "default")", GfxRenderer));
-            GfxRenderer = "default";
-        }
-        return true;
-    }
-
-    if (token == "shadows")
-    {
-        Parser.getTokens(); // no longer used, the value is read past
+        std::string value{GfxRenderer};
+        ParseOne(Parser, value);
+        GfxRenderer = rendererName(value);
         return true;
     }
 
@@ -722,45 +1227,11 @@ bool global_settings::ConfigParseGraphics(cParser& Parser, std::string_view cons
         return true;
     }
 
-    if (token == "scalespeculars")
-    {
-        ParseOne(Parser, ScaleSpecularValues);
-        return true;
-    }
-
-    if (token == "rendercab")
-    {
-        ParseOne(Parser, render_cab);
-        return true;
-    }
-
     if (token == "multisampling")
     {
         ParseOne(Parser, iMultisampling, 1, false);
         iMultisampling = std::clamp(iMultisampling, 0, 4);
         gfx_antialiasing = (iMultisampling > 0 ? antialiasing_mode::msaa : antialiasing_mode::off);
-        return true;
-    }
-
-    if (token == "compresstex")
-    {
-        Parser.getTokens(1);
-        Parser >> compress_tex;
-        return true;
-    }
-
-    if (token == "gfx.angleplatform")
-    {
-        // the OpenGL ES / ANGLE path was removed; read and ignore so old eu07.ini files still load
-        std::string angleplatform;
-        ParseOne(Parser, angleplatform, 1);
-        WriteLog("eu07.ini: \"gfx.angleplatform\" is no longer supported and was ignored");
-        return true;
-    }
-
-    if (token == "gfx.gldebug")
-    {
-        ParseOne(Parser, gfx_gldebug, 1);
         return true;
     }
 
@@ -931,15 +1402,78 @@ bool global_settings::ConfigParseTest(cParser& Parser, std::string_view const To
 
 bool global_settings::ConfigParseSimulation(cParser& Parser, std::string_view const token)
 {
-    // never matched, as the keys come lowercase (cParser::getTokens()), and left so on purpose: the value is in the eu07.ini of
-    // players, and train_table::updateAsync() it would switch on isn't safe (the trains share the list of the sounds and the
-    // random engine, with no lock)
-    if (token == "async.trainThreads")
+    if (readPlain(simulationSettings, *this, Parser, token, false) || ConfigParsePhysics(Parser, token) || ConfigParseWeather(Parser, token) ||
+        ConfigParseTime(Parser, token) || ConfigParseTracks(Parser, token))
+        return true;
+
+    if (token == "blackbox")
     {
-        ParseOne(Parser, trainThreads);
+        bool blackbox{false};
+        ParseOne(Parser, blackbox);
+        BlackBox = blackbox;
         return true;
     }
 
+    if (token == "world.planet.radius")
+    {
+        Parser.getTokens(1, false);
+        Parser >> world_planet_radius;
+        // a sphere smaller than a kilometre has its tracks bend more than the physics expects; 0 is the ellipsoid
+        if (world_planet_radius < 1000.0)
+            world_planet_radius = 0.0;
+        return true;
+    }
+
+    if (token == "file.binary.terrain.checksum")
+    {
+        // off, simple or full; anything else leaves the setting as it was
+        std::string mode;
+        ParseOne(Parser, mode, 1, true);
+        if (mode == "off")
+            file_binary_terrain_checksum = 0;
+        else if (mode == "simple")
+            file_binary_terrain_checksum = 1;
+        else if (mode == "full")
+            file_binary_terrain_checksum = 2;
+        return true;
+    }
+
+    if (token == "priorityloadtext3d")
+    {
+        std::string value;
+        ParseOne(Parser, value, 1);
+        priorityLoadText3D = value == "yes";
+        return true;
+    }
+
+    if (token == "modelformat")
+    {
+        // ng3d: a model with an .ng3d file beside its .e3d / .t3d is loaded from it; legacy: the .ng3d files are left alone
+        std::string value;
+        ParseOne(Parser, value, 1);
+        modelformat_eu07m = value == "ng3d";
+        return true;
+    }
+
+    if (token == "randomseed")
+    {
+        std::string text;
+        ParseOne(Parser, text);
+        // nothing after the key gives no seed; anything else does, 0 too
+        if (auto const seed{seed_given(text)}; seed.has_value())
+        {
+            Global.random_seed = *seed;
+            Global.random_seed_given = true;
+        }
+        return true;
+    }
+
+    return false;
+}
+
+// the logs of the physics and its models
+bool global_settings::ConfigParsePhysics(cParser& Parser, std::string_view const token)
+{
     if (token == "physicslog")
     {
         ParseOne(Parser, WriteLogFlag);
@@ -958,32 +1492,6 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, std::string_view co
     {
         ParseOne(Parser, odometer_expiry);
         odometer_expiry = std::max(0, odometer_expiry);
-        return true;
-    }
-
-    if (token == "blackbox")
-    {
-        bool blackbox{false};
-        ParseOne(Parser, blackbox);
-        BlackBox = blackbox;
-        return true;
-    }
-
-    if (token == "fullphysics")
-    {
-        ParseOne(Parser, FullPhysics);
-        return true;
-    }
-
-    if (token == "physics.sleepheld")
-    {
-        ParseOne(Parser, physics_sleepheld);
-        return true;
-    }
-
-    if (token == "physics.snow")
-    {
-        ParseOne(Parser, physics_snow);
         return true;
     }
 
@@ -1006,87 +1514,67 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, std::string_view co
         }
     }
 
-    if (token == "physics.fixedstep")
+    if (token == "physics.trackbuckling")
     {
-        ParseOne(Parser, physics_fixedstep);
+        std::string mode;
+        ParseOne(Parser, mode, 1);
+        track_buckling = trackBucklingMode(mode);
         return true;
     }
 
-    if (token == "physics.roadlod")
+    if (token == "couplerphysics")
     {
-        ParseOne(Parser, physics_roadlod);
+        // yes: the player's train and the trains it closes in on, all: every train
+        std::string scope;
+        ParseOne(Parser, scope, 1);
+        coupler_physics_all = scope == "all";
+        coupler_physics = coupler_physics_all || scope == "yes" || scope == "true" || scope == "1";
         return true;
     }
 
-    if (token == "physics.roadsimple")
+    if (token == "physics.derailment")
     {
-        ParseOne(Parser, physics_roadsimple);
+        // new (the default): the physical criteria (physics/derailment.h), old: the legacy draw, off: no derailment
+        // from the speed, monitor: the legacy draw, and the criteria to the log
+        std::string model;
+        ParseOne(Parser, model, 1);
+        derailment = derailment_model_of(model);
         return true;
     }
 
-    if (token == "physics.parallelupdate")
+    if (token == "physics.collisions")
     {
-        ParseOne(Parser, physics_parallelupdate);
+        // new: the crush of the ends past the buffers (physics/collision.h), old: the legacy rule, monitor: the legacy
+        // rule, and the crush to the log
+        std::string model;
+        ParseOne(Parser, model, 1);
+        collisions = collision_model_of(model);
         return true;
     }
 
-    if (token == "physics.lod")
+    if (token == "physics.bufferstops")
     {
-        ParseOne(Parser, physics_lod);
+        // marked: the track ends the scenery marks as buffer stops, auto: those and the ends with a model of a stop,
+        // off: none (physics/bufferstop.h)
+        std::string mode;
+        ParseOne(Parser, mode, 1);
+        buffer_stops = bufferstop_mode_of(mode);
         return true;
     }
 
-    if (token == "physics.pipewake")
-    {
-        ParseOne(Parser, physics_pipewake);
-        return true;
-    }
+    return false;
+}
 
-    if (token == "performance.multithreading")
-    {
-        ParseOne(Parser, performance_multithreading);
-        return true;
-    }
-
-    if (token == "enabletraction")
-    {
-        ParseOne(Parser, bEnableTraction);
-        return true;
-    }
-
-    if (token == "loadtraction")
-    {
-        ParseOne(Parser, bLoadTraction);
-        return true;
-    }
-
-    if (token == "friction")
-    {
-        ParseOne(Parser, fFriction, 1, false);
-        return true;
-    }
-
-    if (token == "livetraction")
-    {
-        ParseOne(Parser, bLiveTraction);
-        return true;
-    }
-
-    if (token == "newaircouplers")
-    {
-        ParseOne(Parser, bnewAirCouplers);
-        return true;
-    }
-
+// the day of the year and the weather
+bool global_settings::ConfigParseWeather(cParser& Parser, std::string_view const token)
+{
     if (token == "movelight")
     {
         ParseOne(Parser, fMoveLight, 1, false);
 
         if (fMoveLight == 0.f)
         {
-            std::tm const tm = local_tm(std::time(nullptr));
-
-            fMoveLight = static_cast<float>(tm.tm_yday + 1);
+            fMoveLight = static_cast<float>(yearDayToday());
         }
 
         simulation::Environment.compute_season(static_cast<int>(fMoveLight));
@@ -1101,7 +1589,7 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, std::string_view co
         if (auto const yearday{year_day_of(date)}; yearday.has_value())
         {
             ScenarioDate = date;
-            fMoveLight = (*yearday > 0 ? static_cast<float>(*yearday) : static_cast<float>(local_tm(std::time(nullptr)).tm_yday + 1));
+            fMoveLight = (*yearday > 0 ? static_cast<float>(*yearday) : static_cast<float>(yearDayToday()));
             simulation::Environment.compute_season(static_cast<int>(fMoveLight));
         }
         else
@@ -1116,51 +1604,11 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, std::string_view co
         return true;
     }
 
-    if (token == "seasons.editorsummer")
-    {
-        ParseOne(Parser, EditorSummerTextures, 1, false);
-        return true;
-    }
-
     if (token == "weather.mode")
     {
         std::string mode;
         ParseOne(Parser, mode, 1, false);
-        using enum weather_mode;
-        WeatherMode = scenery;
-        if (mode == "manual")
-            WeatherMode = manual;
-        else if (mode == "auto")
-            WeatherMode = automatic;
-        else if (mode == "preset")
-            WeatherMode = preset;
-        else if (mode == "live")
-            WeatherMode = live;
-        return true;
-    }
-
-    if (token == "weather.preset")
-    {
-        ParseOne(Parser, WeatherPreset, 1, false);
-        return true;
-    }
-
-    if (token == "weather.scenerymodel")
-    {
-        ParseOne(Parser, WeatherSceneryModel);
-        return true;
-    }
-
-    if (token == "weather.live.locktime")
-    {
-        ParseOne(Parser, WeatherLiveLockTime);
-        return true;
-    }
-
-    if (token == "weather.live.interval")
-    {
-        ParseOne(Parser, WeatherLiveInterval);
-        WeatherLiveInterval = std::clamp(WeatherLiveInterval, 60.f, 300.f);
+        WeatherMode = weatherMode(mode);
         return true;
     }
 
@@ -1180,6 +1628,12 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, std::string_view co
         return true;
     }
 
+    return false;
+}
+
+// the time of the scenario, and how fast it runs
+bool global_settings::ConfigParseTime(cParser& Parser, std::string_view const token)
+{
     if (token == "scenario.time.override")
     {
         Parser.getTokens(1, false);
@@ -1207,36 +1661,48 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, std::string_view co
         return true;
     }
 
-    if (token == "scenario.time.offset")
+    if (token == "timespeed")
     {
-        ParseOne(Parser, ScenarioTimeOffset, 1, false);
+        ParseOne(Parser, default_timespeed, 1, false);
+        fTimeSpeed = default_timespeed;
         return true;
     }
 
-    if (token == "scenario.time.current")
+    if (token == "deltaoverride")
     {
-        ParseOne(Parser, ScenarioTimeCurrent, 1, false);
+        float deltaoverride = 0.f;
+        ParseOne(Parser, deltaoverride, 1, false);
+
+        if (deltaoverride > 0.f)
+            Timer::set_delta_override(1.0f / deltaoverride);
         return true;
     }
 
-    if (token == "scenario.weather.temperature")
+    if (token == "pause")
     {
-        ParseOneClamped(Parser, AirTemperature, -15.f, 45.f);
+        // any of the words for yes, as in the other entries
+        bool value{false};
+        ParseOne(Parser, value);
+        iPause |= value ? 1 : 0;
         return true;
     }
 
-    if (token == "smoothtraction")
+    if (token == "fpslimit")
     {
-        Parser.getTokens(); // no longer used, the value is read past
+        float fpslimit = 0.f;
+        ParseOne(Parser, fpslimit, 1);
+
+        if (fpslimit > 0.f)
+            minframetime = std::chrono::duration<float>(1.0f / fpslimit);
         return true;
     }
 
-    if (token == "catenary.procedural")
-    {
-        ParseOne(Parser, CatenaryProcedural);
-        return true;
-    }
+    return false;
+}
 
+// how the tracks and the wires over them are drawn
+bool global_settings::ConfigParseTracks(cParser& Parser, std::string_view const token)
+{
     if (token == "catenary.solidrange")
     {
         // zasięg rysowania przewodów sieci trakcyjnej jako brył [m]; 0 wyłącza
@@ -1273,13 +1739,6 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, std::string_view co
         return true;
     }
 
-    if (token == "sleepers3dbed")
-    {
-        // the ballast under the tracks with 3D sleepers; no: the sleepers are laid on the ground alone
-        ParseOne(Parser, Sleepers3DBed);
-        return true;
-    }
-
     if (token == "sleepers3dplain")
     {
         // model, skin and the height of the rail seat of the sleepers of a track running alone, square to it; none: the timbers of sleepers3d there too
@@ -1293,458 +1752,6 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, std::string_view co
         {
             Sleepers3DPlainSkin.clear();
         }
-        return true;
-    }
-
-    if (token == "createswitchtrackbeds")
-    {
-        ParseOne(Parser, CreateSwitchTrackbeds);
-        return true;
-    }
-
-    if (token == "frogs")
-    {
-        // yes: the rails of the plain tracks and of the switches with the key frogs cut where they cross other rails
-        ParseOne(Parser, Frogs);
-        return true;
-    }
-
-    if (token == "timespeed")
-    {
-        ParseOne(Parser, default_timespeed, 1, false);
-        fTimeSpeed = default_timespeed;
-        return true;
-    }
-
-    if (token == "deltaoverride")
-    {
-        float deltaoverride = 0.f;
-        ParseOne(Parser, deltaoverride, 1, false);
-
-        if (deltaoverride > 0.f)
-            Timer::set_delta_override(1.0f / deltaoverride);
-        return true;
-    }
-
-    if (token == "latitude")
-    {
-        ParseOne(Parser, fLatitudeDeg, 1, false);
-        return true;
-    }
-
-    if (token == "convertmodels")
-    {
-        ParseOne(Parser, iConvertModels, 1, false);
-        return true;
-    }
-
-    if (token == "models.asyncload")
-    {
-        ParseOne(Parser, modelsAsyncLoad);
-        return true;
-    }
-
-    if (token == "convertindexrange")
-    {
-        ParseOne(Parser, iConvertIndexRange, 1, false);
-        return true;
-    }
-
-    if (token == "file.binary.terrain")
-    {
-        ParseOne(Parser, file_binary_terrain, 1, false);
-        return true;
-    }
-
-    if (token == "file.loadcache")
-    {
-        ParseOne(Parser, file_loadcache, 1, false);
-        return true;
-    }
-
-    if (token == "file.openahead")
-    {
-        ParseOne(Parser, file_open_ahead, 1, false);
-        return true;
-    }
-
-    if (token == "world.binary")
-    {
-        ParseOne(Parser, world_binary, 1, false);
-        return true;
-    }
-    if (token == "world.binary.standalone")
-    {
-        ParseOne(Parser, world_binary_standalone, 1, false);
-        return true;
-    }
-    if (token == "world.prefab.records")
-    {
-        ParseOne(Parser, world_prefab_records, 1, false);
-        return true;
-    }
-    if (token == "world.terrain")
-    {
-        ParseOne(Parser, world_terrain, 1, false);
-        return true;
-    }
-    if (token == "world.streaming")
-    {
-        ParseOne(Parser, world_streaming, 1, false);
-        return true;
-    }
-    if (token == "world.terrain.heights")
-    {
-        ParseOne(Parser, world_terrain_heights, 1, false);
-        return true;
-    }
-    if (token == "world.terrain.prefabs")
-    {
-        ParseOne(Parser, world_terrain_prefabs, 1, false);
-        return true;
-    }
-    if (token == "gfx.terrain.far")
-    {
-        ParseOne(Parser, gfx_terrain_far, 1, false);
-        return true;
-    }
-    if (token == "world.source")
-    {
-        ParseOne(Parser, world_source, 1, false);
-        return true;
-    }
-    if (token == "world.source.read")
-    {
-        ParseOne(Parser, world_source_read, 1, false);
-        return true;
-    }
-    if (token == "world.regions")
-    {
-        ParseOne(Parser, world_regions, 1, false);
-        return true;
-    }
-    if (token == "world.regions.release")
-    {
-        ParseOne(Parser, world_regions_release, 1, false);
-        return true;
-    }
-    if (token == "world.chunks")
-    {
-        ParseOne(Parser, world_chunks, 1, false);
-        return true;
-    }
-
-    if (token == "world.planet")
-    {
-        ParseOne(Parser, world_planet, 1, false);
-        return true;
-    }
-
-    if (token == "world.planet.radius")
-    {
-        Parser.getTokens(1, false);
-        Parser >> world_planet_radius;
-        // a sphere smaller than a kilometre has its tracks bend more than the physics expects; 0 is the ellipsoid
-        if (world_planet_radius < 1000.0)
-            world_planet_radius = 0.0;
-        return true;
-    }
-
-    if (token == "world.planet.ecef")
-    {
-        ParseOne(Parser, world_planet_ecef, 1, false);
-        return true;
-    }
-
-    if (token == "sky.cameraplace")
-    {
-        ParseOne(Parser, sky_camera_place, 1, false);
-        return true;
-    }
-
-    if (token == "file.binary.terrain.checksum")
-    {
-        // off, simple or full; anything else leaves the setting as it was
-        std::string mode;
-        ParseOne(Parser, mode, 1, true);
-        if (mode == "off")
-            file_binary_terrain_checksum = 0;
-        else if (mode == "simple")
-            file_binary_terrain_checksum = 1;
-        else if (mode == "full")
-            file_binary_terrain_checksum = 2;
-        return true;
-    }
-
-    if (token == "inactivepause")
-    {
-        ParseOne(Parser, bInactivePause);
-        return true;
-    }
-
-    if (token == "slowmotion")
-    {
-        Parser.getTokens(1, false); // no longer used, the value is read past
-        return true;
-    }
-
-    if (token == "fpsaverage")
-    {
-        ParseOne(Parser, fFpsAverage, 1, false);
-        return true;
-    }
-
-    if (token == "fpsdeviation")
-    {
-        ParseOne(Parser, fFpsDeviation, 1, false);
-        return true;
-    }
-
-    if (token == "brakestep")
-    {
-        ParseOne(Parser, fBrakeStep, 1, false);
-        return true;
-    }
-
-    if (token == "brakespeed")
-    {
-        ParseOne(Parser, brake_speed, 1, false);
-        return true;
-    }
-
-    if (token == "joinduplicatedevents")
-    {
-        ParseOne(Parser, bJoinEvents);
-        return true;
-    }
-
-    if (token == "hiddenevents")
-    {
-        ParseOne(Parser, iHiddenEvents, 1, false);
-        return true;
-    }
-
-    if (token == "ai.signalscope")
-    {
-        ParseOne(Parser, AISignalScope, 1, false);
-        return true;
-    }
-
-    if (token == "ai.trainman")
-    {
-        ParseOne(Parser, AITrainman, 1, false);
-        return true;
-    }
-
-    if (token == "driverfigure.followsdirection")
-    {
-        ParseOne(Parser, DriverFigureFollowsDirection, 1, false);
-        return true;
-    }
-
-    if (token == "ai.brakesetting.cw1")
-    {
-        ParseOne(Parser, AIBrakeSettingCw1, 1, false);
-        return true;
-    }
-
-    if (token == "pause")
-    {
-        std::string value;
-        ParseOne(Parser, value);
-        iPause |= value == "yes" ? 1 : 0;
-        return true;
-    }
-
-    if (token == "priorityloadtext3d")
-    {
-        std::string value;
-        ParseOne(Parser, value, 1);
-        priorityLoadText3D = value == "yes";
-        return true;
-    }
-
-    if (token == "modelformat")
-    {
-        // ng3d: a model with an .ng3d file beside its .e3d / .t3d is loaded from it; legacy: the .ng3d files are left alone
-        std::string value;
-        ParseOne(Parser, value, 1);
-        modelformat_eu07m = value == "ng3d";
-        return true;
-    }
-
-    if (token == "modelstreaming")
-    {
-        // yes: the geometry of the larger scenery models of .ng3d files is read when they're about to be drawn
-        ParseOne(Parser, modelstreaming);
-        return true;
-    }
-
-    if (token == "modelstreaming.minsize")
-    {
-        ParseOneClamped(Parser, modelstreaming_minsize, 0, 1 << 20);
-        return true;
-    }
-
-    if (token == "modelstreaming.evictafter")
-    {
-        ParseOneClamped(Parser, modelstreaming_evictafter, 1.f, 3600.f);
-        return true;
-    }
-
-    if (token == "modelstreaming.budget")
-    {
-        ParseOneClamped(Parser, modelstreaming_budget, 0, 1 << 20);
-        return true;
-    }
-
-    if (token == "fpslimit")
-    {
-        float fpslimit = 0.f;
-        ParseOne(Parser, fpslimit, 1);
-
-        if (fpslimit > 0.f)
-            minframetime = std::chrono::duration<float>(1.0f / fpslimit);
-        return true;
-    }
-
-    if (token == "randomseed")
-    {
-        std::string text;
-        ParseOne(Parser, text);
-        // nothing after the key gives no seed; anything else does, 0 too
-        if (auto const seed{seed_given(text)}; seed.has_value())
-        {
-            Global.random_seed = *seed;
-            Global.random_seed_given = true;
-        }
-        return true;
-    }
-
-    if (token == "map.manualswitchcontrol")
-    {
-        ParseOne(Parser, map_manualswitchcontrol, 1);
-        return true;
-    }
-
-    if (token == "map.highlightdistance")
-    {
-        ParseOne(Parser, map_highlight_distance, 1);
-        return true;
-    }
-
-    if (token == "crashdamage")
-    {
-        ParseOne(Parser, crash_damage, 1);
-        return true;
-    }
-
-    if (token == "physics.trackbuckling")
-    {
-        // off, scenery: the buckles of the scenery and its events, auto: also by the temperature of the rails
-        std::string mode;
-        ParseOne(Parser, mode, 1);
-        using enum track_buckling_mode;
-        if (mode == "off" || mode == "no")
-            track_buckling = off;
-        else if (mode == "auto")
-            track_buckling = automatic;
-        else
-            track_buckling = scenery;
-        return true;
-    }
-
-    if (token == "couplerphysics")
-    {
-        // yes: the player's train and the trains it closes in on, all: every train
-        std::string scope;
-        ParseOne(Parser, scope, 1);
-        coupler_physics_all = scope == "all";
-        coupler_physics = coupler_physics_all || scope == "yes" || scope == "true" || scope == "1";
-        return true;
-    }
-
-    if (token == "physics.derailment")
-    {
-        // new (the default): the physical criteria (physics/derailment.h), old: the legacy draw, off: no derailment
-        // from the speed, monitor: the legacy draw, and the criteria to the log
-        std::string model;
-        ParseOne(Parser, model, 1);
-        derailment = derailment_model_of(model);
-        return true;
-    }
-
-    if (token == "physics.derailment.trustlimits")
-    {
-        ParseOne(Parser, derailment_trust_limits, 1);
-        return true;
-    }
-
-    if (token == "physics.derailment.runthrough")
-    {
-        ParseOne(Parser, derailment_run_through_damage, 1);
-        return true;
-    }
-
-    if (token == "physics.trackcheck")
-    {
-        ParseOne(Parser, track_check, 1);
-        return true;
-    }
-
-    if (token == "physics.collisions.flank")
-    {
-        ParseOne(Parser, collisions_flank, 1);
-        return true;
-    }
-
-    if (token == "physics.collisions.road")
-    {
-        ParseOne(Parser, collisionsRoad, 1);
-        return true;
-    }
-
-    if (token == "physics.collisions.road.junctions")
-    {
-        ParseOne(Parser, collisionsRoadJunctions, 1);
-        return true;
-    }
-
-    if (token == "physics.collisions.road.yield")
-    {
-        ParseOne(Parser, collisionsRoadYield, 1);
-        return true;
-    }
-
-    if (token == "physics.collisions")
-    {
-        // new: the crush of the ends past the buffers (physics/collision.h), old: the legacy rule, monitor: the legacy
-        // rule, and the crush to the log
-        std::string model;
-        ParseOne(Parser, model, 1);
-        collisions = collision_model_of(model);
-        return true;
-    }
-
-    if (token == "physics.parallelchecks")
-    {
-        ParseOne(Parser, physics_parallelchecks);
-        return true;
-    }
-
-    if (token == "physics.bufferstops")
-    {
-        // marked: the track ends the scenery marks as buffer stops, auto: those and the ends with a model of a stop,
-        // off: none (physics/bufferstop.h)
-        std::string mode;
-        ParseOne(Parser, mode, 1);
-        buffer_stops = bufferstop_mode_of(mode);
-        return true;
-    }
-
-    if (token == "controlcoupling.enginecheck")
-    {
-        ParseOne(Parser, control_coupling_engine_check, 1);
         return true;
     }
 
@@ -2029,6 +2036,68 @@ bool global_settings::ConfigParseHardware(cParser& Parser, std::string_view cons
     }
 
 #ifdef WITH_UART
+    if (ConfigParseUart(Parser, token))
+        return true;
+#endif
+
+#ifdef WITH_HARDWARE_PROTOCOL_V2
+    if (ConfigParseUart2(Parser, token))
+        return true;
+#endif
+
+#ifdef WITH_ZMQ
+    if (token == "zmq.address")
+    {
+        ParseOne(Parser, zmq_address, 1);
+        return true;
+    }
+#endif
+
+#ifdef USE_EXTCAM_CAMERA
+    if (token == "extcam.cmd")
+    {
+        ParseOne(Parser, extcam_cmd, 1);
+        return true;
+    }
+
+    if (token == "extcam.rec")
+    {
+        ParseOne(Parser, extcam_rec, 1);
+        return true;
+    }
+
+    if (token == "extcam.res")
+    {
+        Parser.getTokens(2);
+        Parser >> extcam_res.x >> extcam_res.y;
+        return true;
+    }
+#endif
+
+    return false;
+}
+
+#ifdef WITH_UART
+namespace
+{
+// uartfeature: the features of the names separated with |, and no others
+void enableUartFeatures(std::map<std::string, bool *, std::less<>> const &Features, std::string const &Names)
+{
+	for (auto const &[name, enabled] : Features)
+		*enabled = false;
+
+	std::stringstream names{Names};
+	std::string name;
+	while (std::getline(names, name, '|'))
+	{
+		if (auto const feature{Features.find(name)}; feature != Features.end())
+			*feature->second = true;
+	}
+}
+} // namespace
+
+bool global_settings::ConfigParseUart(cParser& Parser, std::string_view const token)
+{
     if (token == "uart")
     {
         uart_conf.enable = true;
@@ -2066,23 +2135,7 @@ bool global_settings::ConfigParseHardware(cParser& Parser, std::string_view cons
 
         if (std::string const firstToken = Parser.peek(); firstToken.find('|') != std::string::npos || firstToken == "none" || uartfeatures_map.contains(firstToken))
         {
-            for (auto const &[name, enabled] : uartfeatures_map)
-            {
-                *enabled = false;
-            }
-
-            std::string key;
-            std::stringstream firstTokenStream(firstToken);
-
-            while (!firstTokenStream.eof())
-            {
-                std::getline(firstTokenStream, key, '|');
-
-                if (uartfeatures_map.contains(key))
-                {
-                    *uartfeatures_map[key] = true;
-                }
-            }
+            enableUartFeatures(uartfeatures_map, firstToken);
         }
         else
         {
@@ -2107,39 +2160,209 @@ bool global_settings::ConfigParseHardware(cParser& Parser, std::string_view cons
         ParseOne(Parser, uart_conf.mainpercentage, 1);
         return true;
     }
-#endif
-
-#ifdef WITH_ZMQ
-    if (token == "zmq.address")
-    {
-        ParseOne(Parser, zmq_address, 1);
-        return true;
-    }
-#endif
-
-#ifdef USE_EXTCAM_CAMERA
-    if (token == "extcam.cmd")
-    {
-        ParseOne(Parser, extcam_cmd, 1);
-        return true;
-    }
-
-    if (token == "extcam.rec")
-    {
-        ParseOne(Parser, extcam_rec, 1);
-        return true;
-    }
-
-    if (token == "extcam.res")
-    {
-        Parser.getTokens(2);
-        Parser >> extcam_res.x >> extcam_res.y;
-        return true;
-    }
-#endif
 
     return false;
 }
+#endif
+
+#ifdef WITH_HARDWARE_PROTOCOL_V2
+bool global_settings::ConfigParseUart2(cParser& Parser, std::string_view const token)
+{
+    // hardware protocol v2 (uart v2). the legacy uart entries above keep working unchanged, both
+    // protocols may be used at the same time as long as they don't share a port
+    if (token == "uart2")
+    {
+        Parser.getTokens(2, false);
+        hardware::serial_link_config link;
+        Parser >> link.port
+               >> link.baud;
+        if (false == link.port.empty())
+        {
+            hardware_conf.serial_links.emplace_back(link);
+        }
+        return true;
+    }
+
+    if (token == "uart2framesize")
+    {
+        auto framesize = static_cast<int>(hardware_conf.frame_size);
+        ParseOneClamped(Parser, framesize, static_cast<int>(hardware::protocol_frame_size_min), static_cast<int>(hardware::protocol_frame_size_max));
+        hardware_conf.frame_size = static_cast<std::size_t>(framesize);
+        return true;
+    }
+
+    if (token == "uart2heartbeat")
+    {
+        ParseOneClamped(Parser, hardware_conf.heartbeat_interval_ms, 50, 10000);
+        return true;
+    }
+
+    if (token == "uart2timeout")
+    {
+        ParseOneClamped(Parser, hardware_conf.heartbeat_timeout_count, 2, 100);
+        return true;
+    }
+
+    if (token == "uart2ratelimit")
+    {
+        // a limit below 1 would refuse every frame, the greeting of the device included
+        ParseOneClamped(Parser, hardware_conf.max_frames_per_second, 1, 1000000);
+        ParseOneClamped(Parser, hardware_conf.max_payload_bytes_per_second, 1024, 1000000000);
+        ParseOneClamped(Parser, hardware_conf.max_commands_per_second, 1, 1000000);
+        return true;
+    }
+
+    if (token == "uart2pollinterval")
+    {
+        ParseOneClamped(Parser, hardware_conf.poll_interval_ms, 1, 100);
+        return true;
+    }
+
+    if (token == "uart2reconnect")
+    {
+        ParseOneClamped(Parser, hardware_conf.reconnect_interval, 0.1f, 60.0f);
+        return true;
+    }
+
+    if (token == "uart2debug")
+    {
+        ParseOne(Parser, hardware_conf.debug, 1);
+        return true;
+    }
+
+    if (token == "uart2debugframes")
+    {
+        ParseOne(Parser, hardware_conf.debug_frames, 1);
+        return true;
+    }
+
+    return false;
+}
+#endif
+
+namespace
+{
+
+// the value of "debuglog"
+int writeLogLevel(std::string const &value)
+{
+    if (value == "yes")
+        return 3;
+    if (value == "no")
+        return 0;
+    return stol_def(value, 3);
+}
+
+// the number of a row of the calibration, a wrong one is the last one
+int calibrationRow(cParser& parser, int const last)
+{
+    parser.getTokens(1, false);
+
+    int row = 0;
+    parser >> row;
+
+    if (row < 0 || row > last)
+        row = last;
+
+    return row;
+}
+
+// the keys of the console connected to the computer: the calibration of its inputs and outputs, and its PWM outputs
+bool parseConsoleHardware(global_settings& settings, cParser& parser, std::string_view const token)
+{
+    if (token == "calibratein")
+    {
+        int const in = calibrationRow(parser, 5);
+
+        parser.getTokens(4, false);
+        parser >> settings.fCalibrateIn[in][0]
+               >> settings.fCalibrateIn[in][1]
+               >> settings.fCalibrateIn[in][2]
+               >> settings.fCalibrateIn[in][3];
+
+        settings.fCalibrateIn[in][4] = 0.0;
+        settings.fCalibrateIn[in][5] = 0.0;
+        return true;
+    }
+
+    if (token == "calibrate5din")
+    {
+        int const in = calibrationRow(parser, 5);
+
+        parser.getTokens(6, false);
+        parser >> settings.fCalibrateIn[in][0]
+               >> settings.fCalibrateIn[in][1]
+               >> settings.fCalibrateIn[in][2]
+               >> settings.fCalibrateIn[in][3]
+               >> settings.fCalibrateIn[in][4]
+               >> settings.fCalibrateIn[in][5];
+        return true;
+    }
+
+    if (token == "calibrateout")
+    {
+        int const out = calibrationRow(parser, 6);
+
+        parser.getTokens(4, false);
+        parser >> settings.fCalibrateOut[out][0]
+               >> settings.fCalibrateOut[out][1]
+               >> settings.fCalibrateOut[out][2]
+               >> settings.fCalibrateOut[out][3];
+
+        settings.fCalibrateOut[out][4] = 0.0;
+        settings.fCalibrateOut[out][5] = 0.0;
+        return true;
+    }
+
+    if (token == "calibrate5dout")
+    {
+        int const out = calibrationRow(parser, 6);
+
+        parser.getTokens(6, false);
+        parser >> settings.fCalibrateOut[out][0]
+               >> settings.fCalibrateOut[out][1]
+               >> settings.fCalibrateOut[out][2]
+               >> settings.fCalibrateOut[out][3]
+               >> settings.fCalibrateOut[out][4]
+               >> settings.fCalibrateOut[out][5];
+        return true;
+    }
+
+    if (token == "calibrateoutmaxvalues")
+    {
+        parser.getTokens(7, false);
+        parser >> settings.fCalibrateOutMax[0]
+               >> settings.fCalibrateOutMax[1]
+               >> settings.fCalibrateOutMax[2]
+               >> settings.fCalibrateOutMax[3]
+               >> settings.fCalibrateOutMax[4]
+               >> settings.fCalibrateOutMax[5]
+               >> settings.fCalibrateOutMax[6];
+        return true;
+    }
+
+    if (token == "calibrateoutdebuginfo")
+    {
+        ParseOne(parser, settings.iCalibrateOutDebugInfo, 1, false);
+        return true;
+    }
+
+    if (token == "pwm")
+    {
+        parser.getTokens(2, false);
+
+        int pwm_out = 0;
+        int pwm_no = 0;
+        parser >> pwm_out >> pwm_no;
+
+        if (false == set_pwm_channel(settings.iPoKeysPWM, pwm_out, pwm_no))
+            ErrorLog(std::format("Bad config: pwm {} {} passed over, both numbers go from 0 to {}", pwm_out, pwm_no, std::size(settings.iPoKeysPWM) - 1));
+        return true;
+    }
+
+    return false;
+}
+} // namespace
 
 bool global_settings::ConfigParseDebug(cParser& Parser, std::string_view const token)
 {
@@ -2165,14 +2388,7 @@ bool global_settings::ConfigParseDebug(cParser& Parser, std::string_view const t
     {
         std::string value;
         ParseOne(Parser, value);
-
-        if (value == "yes")
-            iWriteLogEnabled = 3;
-        else if (value == "no")
-            iWriteLogEnabled = 0;
-        else
-            iWriteLogEnabled = stol_def(value, 3);
-
+        iWriteLogEnabled = writeLogLevel(value);
         return true;
     }
 
@@ -2250,129 +2466,27 @@ bool global_settings::ConfigParseDebug(cParser& Parser, std::string_view const t
         return true;
     }
 
-    if (token == "calibratein")
-    {
-        Parser.getTokens(1, false);
-
-        int in = 0;
-        Parser >> in;
-
-        if (in < 0 || in > 5)
-            in = 5;
-
-        Parser.getTokens(4, false);
-        Parser >> fCalibrateIn[in][0]
-               >> fCalibrateIn[in][1]
-               >> fCalibrateIn[in][2]
-               >> fCalibrateIn[in][3];
-
-        fCalibrateIn[in][4] = 0.0;
-        fCalibrateIn[in][5] = 0.0;
-        return true;
-    }
-
-    if (token == "calibrate5din")
-    {
-        Parser.getTokens(1, false);
-
-        int in = 0;
-        Parser >> in;
-
-        if (in < 0 || in > 5)
-            in = 5;
-
-        Parser.getTokens(6, false);
-        Parser >> fCalibrateIn[in][0]
-               >> fCalibrateIn[in][1]
-               >> fCalibrateIn[in][2]
-               >> fCalibrateIn[in][3]
-               >> fCalibrateIn[in][4]
-               >> fCalibrateIn[in][5];
-        return true;
-    }
-
-    if (token == "calibrateout")
-    {
-        Parser.getTokens(1, false);
-
-        int out = 0;
-        Parser >> out;
-
-        if (out < 0 || out > 6)
-            out = 6;
-
-        Parser.getTokens(4, false);
-        Parser >> fCalibrateOut[out][0]
-               >> fCalibrateOut[out][1]
-               >> fCalibrateOut[out][2]
-               >> fCalibrateOut[out][3];
-
-        fCalibrateOut[out][4] = 0.0;
-        fCalibrateOut[out][5] = 0.0;
-        return true;
-    }
-
-    if (token == "calibrate5dout")
-    {
-        Parser.getTokens(1, false);
-
-        int out = 0;
-        Parser >> out;
-
-        if (out < 0 || out > 6)
-            out = 6;
-
-        Parser.getTokens(6, false);
-        Parser >> fCalibrateOut[out][0]
-               >> fCalibrateOut[out][1]
-               >> fCalibrateOut[out][2]
-               >> fCalibrateOut[out][3]
-               >> fCalibrateOut[out][4]
-               >> fCalibrateOut[out][5];
-        return true;
-    }
-
-    if (token == "calibrateoutmaxvalues")
-    {
-        Parser.getTokens(7, false);
-        Parser >> fCalibrateOutMax[0]
-               >> fCalibrateOutMax[1]
-               >> fCalibrateOutMax[2]
-               >> fCalibrateOutMax[3]
-               >> fCalibrateOutMax[4]
-               >> fCalibrateOutMax[5]
-               >> fCalibrateOutMax[6];
-        return true;
-    }
-
-    if (token == "calibrateoutdebuginfo")
-    {
-        ParseOne(Parser, iCalibrateOutDebugInfo, 1, false);
-        return true;
-    }
-
-    if (token == "pwm")
-    {
-        Parser.getTokens(2, false);
-
-        int pwm_out = 0;
-        int pwm_no = 0;
-        Parser >> pwm_out >> pwm_no;
-
-        if (false == set_pwm_channel(iPoKeysPWM, pwm_out, pwm_no))
-            ErrorLog(std::format("Bad config: pwm {} {} passed over, both numbers go from 0 to {}", pwm_out, pwm_no, std::size(iPoKeysPWM) - 1));
-        return true;
-    }
-
-    return false;
+    return parseConsoleHardware(*this, Parser, token);
 }
 
-void global_settings::ConfigParse(cParser& Parser, config_source const Source)
+namespace
 {
-    // what a scenery doesn't change, kept before its keys are read
-    std::optional<ini_only_settings> const inionly{Source == config_source::scenery ? std::make_optional<ini_only_settings>(*this) : std::nullopt};
-    std::string token;
+// puts back what a config block of a scenery doesn't change, and logs the keys it gave of them
+void restoreIniOnly(global_settings &Settings, std::optional<ini_only_settings> const &IniOnly)
+{
+    if (false == IniOnly.has_value())
+        return;
+    // put back before FinalizeConfig() acts on them (feedbackmode)
+    for (auto const key : IniOnly->restore(Settings))
+    {
+        ErrorLog("scenery config: \"" + std::string(key) + "\" is read from eu07.ini only, ignored");
+    }
+}
 
+// the keys of the parser up to its end or endconfig, each read from the words after it
+void parseKeys(global_settings &Settings, cParser &Parser)
+{
+    std::string token;
     do
     {
         token.clear();
@@ -2382,103 +2496,53 @@ void global_settings::ConfigParse(cParser& Parser, config_source const Source)
         if (token.empty() || token == "endconfig")
             break;
 
-        if (ConfigParse_gfx(Parser, token))
-            continue;
-
-        if (ConfigParse_gfx_lamps(Parser, token))
-            continue;
-
-        if (ConfigParse_ravens(Parser, token))
-            continue;
-
-        if (ConfigParse_sparrows(Parser, token))
-            continue;
-
-        if (ConfigParseGeneral(Parser, token))
-            continue;
-
-        if (ConfigParseAudio(Parser, token))
-            continue;
-
-        if (ConfigParseGraphics(Parser, token))
-            continue;
-
-        if (ConfigParseInput(Parser, token))
-            continue;
-
-        if (ConfigParseSimulation(Parser, token))
-            continue;
-
-        if (ConfigParseUI(Parser, token))
-            continue;
-
-        if (ConfigParsePython(Parser, token))
-            continue;
-
-        if (ConfigParseScriptScreens(Parser, token))
-            continue;
-
-        if (ConfigParseNetwork(Parser, token))
-            continue;
-
-        if (ConfigParseHardware(Parser, token))
-            continue;
-
-        if (ConfigParseDebug(Parser, token))
-            continue;
-
-        if (ConfigParseTest(Parser, token))
-            continue;
-
+        static_cast<void>(Settings.ConfigParseKey(Parser, token));
     } while (true);
+}
+} // namespace
 
-    if (inionly.has_value())
-    {
-        // put back before FinalizeConfig() acts on them (feedbackmode)
-        for (auto const key : inionly->restore(*this))
-        {
-            ErrorLog("scenery config: \"" + std::string(key) + "\" is read from eu07.ini only, ignored");
-        }
-    }
-
+void global_settings::ConfigParse(cParser& Parser, config_source const Source)
+{
+    // what a scenery doesn't change, kept before its keys are read
+    std::optional<ini_only_settings> const inionly{Source == config_source::scenery ? std::make_optional<ini_only_settings>(*this) : std::nullopt};
+    parseKeys(*this, Parser);
+    restoreIniOnly(*this, inionly);
     FinalizeConfig();
+}
+
+void global_settings::ConfigParseScenery(std::span<config_setting const> const Settings)
+{
+    std::optional<ini_only_settings> const inionly{std::in_place, *this};
+    // the keys and their values in their order, the words of the block: a key reads the words after it whichever setting of the record
+    // holds them, as it reads them in the block
+    auto const words{scenario_values::ConfigText(Settings)};
+    cParser parser{words, cParser::buffer_TEXT};
+    parseKeys(*this, parser);
+    restoreIniOnly(*this, inionly);
+    FinalizeConfig();
+}
+
+bool global_settings::ConfigParseKey(cParser &Parser, std::string const &token)
+{
+    return ConfigParse_gfx(Parser, token) || ConfigParseGeneral(Parser, token) || ConfigParseAudio(Parser, token) ||
+           ConfigParseGraphics(Parser, token) || ConfigParseInput(Parser, token) || ConfigParseSimulation(Parser, token) ||
+           ConfigParseUI(Parser, token) || ConfigParsePython(Parser, token) || ConfigParseScriptScreens(Parser, token) ||
+           ConfigParseNetwork(Parser, token) || ConfigParseHardware(Parser, token) || ConfigParseDebug(Parser, token) ||
+           ConfigParseTest(Parser, token);
 }
 
 bool
 global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token ) {
 
-    // TODO: move other graphics switches here
-    auto tokenparsed { true };
+    if( readPastObsolete( Parser, Token )
+     || readPlain( gfxSettings, *this, Parser, Token, true )
+     || readLimited<float>( limitedNumbers, *this, Parser, Token )
+     || readLimited<int>( limitedCounts, *this, Parser, Token )
+     || readLevel( *this, Parser, Token ) ) {
+        return true; }
 
-    if (Token == "gfx.shadows.cab.range")
-    {
-        Parser.getTokens(); // no longer used, the value is read past
-    }
-    else if (Token == "gfx.smoke")
-    {
-        // smoke visualization toggle
-        Parser.getTokens();
-        Parser >> Smoke;
-    }
-    else if (Token == "gfx.smoke.fidelity")
-    {
-        // smoke visualization fidelity
-        float smokefidelity;
-        Parser.getTokens();
-        Parser >> smokefidelity;
-        SmokeFidelity = std::clamp(smokefidelity, 1.f, 4.f);
-    }
-    else if (Token == "gfx.resource.sweep")
-    {
-        Parser.getTokens();
-        Parser >> ResourceSweep;
-    }
-    else if (Token == "gfx.resource.move")
-    {
-        Parser.getTokens();
-        Parser >> ResourceMove;
-    }
-    else if (Token == "gfx.textures.streaming")
+    // GE#669: move other graphics switches here
+    if (Token == "gfx.textures.streaming")
     {
         Parser.getTokens();
         Parser >> gfx_texture_streaming;
@@ -2512,14 +2576,6 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
         Parser.getTokens(1, false);
         Parser >> reflectiontune.range_vehicles;
     }
-    else if ((Token == "gfx.framebuffer.width") || (Token == "gfx.framebuffer.height"))
-    {
-        // the size of the image is a part of the size of the window now (gfx.buffer.percent)
-        Parser.getTokens(1, false);
-        int ignored{0};
-        Parser >> ignored;
-        WriteLog("eu07.ini: \"" + std::string(Token) + "\" is no longer supported and was ignored, use gfx.buffer.percent");
-    }
     else if (Token == "gfx.buffer.percent")
     {
         // a part of the window: 0.5 is half its width and half its height. a value over 4 is taken as percents (50: 0.5)
@@ -2530,269 +2586,6 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
             gfx_buffer_scale *= 0.01f;
         }
         gfx_buffer_scale = std::clamp(gfx_buffer_scale, 0.25f, 2.f);
-    }
-    else if (Token == "gfx.shadowmap.enabled")
-    {
-        Parser.getTokens(1);
-        Parser >> gfx_shadowmap_enabled;
-    }
-    else if (Token == "gfx.envmap.enabled")
-    {
-        Parser.getTokens(1);
-        Parser >> gfx_envmap_enabled;
-    }
-    else if (Token == "gfx.lights.clustered")
-    {
-        Parser.getTokens(1);
-        Parser >> gfx_lights_clustered;
-    }
-    else if (Token == "gfx.gpucull")
-    {
-        // yes: culled and drawn from the gpu, compare: culled on both, drawn by the cpu, anything else: cpu
-        Parser.getTokens(1);
-        std::string mode;
-        Parser >> mode;
-        gfx_gpucull = gpuCullMode(mode);
-    }
-    else if (Token == "gfx.gpucull.occlusion")
-    {
-        Parser.getTokens(1);
-        Parser >> gfx_gpucull_occlusion;
-    }
-    else if (Token == "gfx.gpucull.occlusion.instances")
-    {
-        Parser.getTokens(1);
-        Parser >> gfx_gpucull_occlusion_instances;
-    }
-    else if (Token == "gfx.depthprepass")
-    {
-        Parser.getTokens(1);
-        Parser >> gfx_depthprepass;
-    }
-    else if (Token == "gfx.gpucull.multidraw")
-    {
-        Parser.getTokens(1);
-        Parser >> gfx_gpucull_multidraw;
-    }
-    else if (Token == "gfx.gpucull.shadows")
-    {
-        Parser.getTokens(1);
-        Parser >> gfx_gpucull_shadows;
-    }
-    else if (Token == "gfx.gpucull.reflections")
-    {
-        Parser.getTokens(1); // no longer used, the value is read past
-    }
-    else if (Token == "gfx.gpucull.shadows.headlights")
-    {
-        Parser.getTokens(1);
-        Parser >> gfx_gpucull_shadows_headlights;
-    }
-    else if (Token == "gfx.gpucull.shadows.lamps")
-    {
-        Parser.getTokens(1);
-        Parser >> gfx_gpucull_shadows_lamps;
-    }
-    else if (Token == "gfx.gpucull.sleepers")
-    {
-        Parser.getTokens(1);
-        Parser >> gfx_gpucull_sleepers;
-    }
-    else if (Token == "gfx.gpucull.models")
-    {
-        Parser.getTokens(1);
-        Parser >> gfx_gpucull_models;
-    }
-    else if (Token == "gfx.instancedlights")
-    {
-        Parser.getTokens(1);
-        Parser >> gfx_instancedlights;
-    }
-    else if (Token == "gfx.skinning.gpu")
-    {
-        Parser.getTokens(1);
-        Parser >> gfx_skinning_gpu;
-    }
-    else if (Token == "treegenx.share")
-    {
-        Parser.getTokens(1);
-        Parser >> treegenx_share;
-    }
-    else if (Token == "treegenx.season")
-    {
-        Parser.getTokens(1);
-        Parser >> treegenx_season;
-    }
-    else if (Token == "treegenx.wind")
-    {
-        Parser.getTokens(1);
-        Parser >> treegenx_wind;
-    }
-    else if (Token == "treegenx.translucency")
-    {
-        Parser.getTokens(1);
-        Parser >> treegenx_translucency;
-    }
-    else if (Token == "treegenx.generate")
-    {
-        Parser.getTokens(1);
-        Parser >> treegenx_generate;
-    }
-    else if (Token == "treegenx.classic")
-    {
-        Parser.getTokens(1);
-        Parser >> treegenx_classic;
-    }
-    else if (Token == "treegenx.classicmodels")
-    {
-        Parser.getTokens(1);
-        Parser >> treegenxClassicModels;
-    }
-    else if (Token == "treegenx.shadowlod")
-    {
-        Parser.getTokens(1);
-        Parser >> treegenx_shadowlod;
-    }
-    else if (Token == "treegenx.lodfade")
-    {
-        Parser.getTokens(1);
-        Parser >> treegenx_lodfade;
-    }
-    else if (Token == "gfx.wind.gusts")
-    {
-        Parser.getTokens(1);
-        Parser >> gfxWindGusts;
-    }
-    else if (Token == "treegenx.detail")
-    {
-        Parser.getTokens(1);
-        Parser >> treegenxDetail;
-    }
-    else if (Token == "gfx.gpucull.bucketrange")
-    {
-        Parser.getTokens(1);
-        Parser >> gfx_gpucull_bucketrange;
-    }
-    else if (Token == "gfx.gpucull.walkcache")
-    {
-        Parser.getTokens(1);
-        Parser >> gfx_gpucull_walkcache;
-    }
-    else if (Token == "gfx.geometry.shared")
-    {
-        Parser.getTokens(1);
-        Parser >> gfx_geometry_shared;
-    }
-    else if (Token == "gfx.geometry.compact")
-    {
-        Parser.getTokens(1);
-        Parser >> gfx_geometry_compact;
-    }
-    else if (Token == "gfx.geometry.compact.cache")
-    {
-        Parser.getTokens(1);
-        Parser >> gfx_geometry_compact_cache;
-    }
-    else if (Token == "gfx.depthprepass.scene")
-    {
-        Parser.getTokens(1);
-        Parser >> gfx_depthprepass_scene;
-    }
-    else if (Token == "gfx.depthprepass.replay")
-    {
-        Parser.getTokens(1);
-        Parser >> gfx_depthprepass_replay;
-    }
-    else if (Token == "gfx.grass")
-    {
-        Parser.getTokens(1);
-        Parser >> gfx_grass;
-    }
-    else if (Token == "gfx.grass.classic")
-    {
-        Parser.getTokens(1);
-        Parser >> gfx_grass_classic;
-    }
-    else if (Token == "gfx.grass.ground")
-    {
-        Parser.getTokens(1);
-        Parser >> grassGround;
-    }
-    else if (Token == "gfx.grass.far")
-    {
-        Parser.getTokens(1);
-        Parser >> gfx_grass_far;
-    }
-    else if (Token == "gfx.grass.light")
-    {
-        Parser.getTokens(1);
-        Parser >> gfx_grass_light;
-    }
-    else if (Token == "gfx.grass.shade")
-    {
-        Parser.getTokens(1);
-        Parser >> gfx_grass_shade;
-    }
-    else if (Token == "gfx.grass.distance")
-    {
-        Parser.getTokens(1);
-        Parser >> gfx_grass_distance;
-        gfx_grass_distance = std::clamp(gfx_grass_distance, 5.f, 500.f);
-    }
-    else if (Token == "gfx.grass.fadedistance")
-    {
-        Parser.getTokens(1);
-        Parser >> gfx_grass_fadedistance;
-        gfx_grass_fadedistance = std::clamp(gfx_grass_fadedistance, 5.f, 600.f);
-    }
-    else if (Token == "gfx.grass.density")
-    {
-        Parser.getTokens(1);
-        Parser >> gfx_grass_density;
-        gfx_grass_density = std::clamp(gfx_grass_density, 0.f, 4.f);
-    }
-    else if (Token == "gfx.grass.crops")
-    {
-        Parser.getTokens(1);
-        Parser >> gfx_grass_crops;
-        gfx_grass_crops = std::clamp(gfx_grass_crops, 0.f, 4.f);
-    }
-    else if (Token == "catenary.arcing")
-    {
-        Parser.getTokens(1);
-        Parser >> CatenaryArcing;
-    }
-    else if (Token == "catenary.arcing.scale")
-    {
-        Parser.getTokens(1);
-        Parser >> CatenaryArcingScale;
-        CatenaryArcingScale = std::clamp(CatenaryArcingScale, 0.f, 10.f);
-    }
-    else if (Token == "gfx.smoke.gpu")
-    {
-        Parser.getTokens(1);
-        Parser >> gfx_smoke_gpu;
-    }
-    else if (Token == "gfx.smoke.lighting")
-    {
-        Parser.getTokens(1);
-        Parser >> gfx_smoke_lighting;
-    }
-    else if (Token == "gfx.particles.soft")
-    {
-        Parser.getTokens(1);
-        Parser >> gfx_particles_soft;
-        gfx_particles_soft = std::clamp(gfx_particles_soft, 0.f, 4.f);
-    }
-    else if (Token == "gfx.catenary.snow")
-    {
-        Parser.getTokens(1);
-        Parser >> gfx_catenary_snow;
-    }
-    else if (Token == "gfx.catenary.far_supports")
-    {
-        Parser.getTokens(1);
-        Parser >> gfx_catenary_far_supports;
     }
     else if (Token == "gfx.catenary.profiled_wire")
     {
@@ -2806,127 +2599,17 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
         Parser.getTokens(1);
         Parser >> CatenarySettings.pole_numbers;
     }
-    else if (Token == "gfx.precipitation.gpu")
-    {
-        Parser.getTokens(1);
-        Parser >> gfx_precipitation_gpu;
-    }
-    else if (Token == "gfx.precipitation.flakes")
-    {
-        Parser.getTokens(1);
-        Parser >> gfx_precipitation_flakes;
-    }
-    else if (Token == "gfx.precipitation.particles")
-    {
-        Parser.getTokens(1);
-        Parser >> gfx_precipitation_particles;
-        gfx_precipitation_particles = std::clamp(gfx_precipitation_particles, 0, 1 << 20);
-    }
-    else if (Token == "gfx.bufferstreaming")
-    {
-        Parser.getTokens(1);
-        Parser >> gfx_bufferstreaming;
-    }
-    else if (Token == "gfx.lights.clusterheatmap")
-    {
-        Parser.getTokens(1);
-        Parser >> gfx_lights_clusterheatmap;
-    }
-    else if (Token == "gfx.postfx.motionblur.enabled")
-    {
-        Parser.getTokens(1);
-        Parser >> gfx_postfx_motionblur_enabled;
-    }
-    else if (Token == "gfx.postfx.motionblur.shutter")
-    {
-        Parser.getTokens(1);
-        Parser >> gfx_postfx_motionblur_shutter;
-    }
     else if (Token == "gfx.postfx.motionblur.format")
     {
-        Parser.getTokens(1);
-        std::string value;
-        Parser >> value;
-        if (value == "rg16f")
-            gfx_postfx_motionblur_format = GL_RG16F;
-        else if (value == "rg32f")
-            gfx_postfx_motionblur_format = GL_RG32F;
-    }
-    else if (Token == "gfx.postfx.chromaticaberration.enabled")
-    {
-        Parser.getTokens(1);
-        Parser >> gfx_postfx_chromaticaberration_enabled;
+        readFormat(Parser, motionBlurFormats, gfx_postfx_motionblur_format);
     }
     else if (Token == "gfx.format.color")
     {
-        Parser.getTokens(1);
-        std::string value;
-        Parser >> value;
-        if (value == "rgb8")
-            gfx_format_color = GL_RGB8;
-        else if (value == "rgb16f")
-            gfx_format_color = GL_RGB16F;
-        else if (value == "rgb32f")
-            gfx_format_color = GL_RGB32F;
-        else if (value == "r11f_g11f_b10f")
-            gfx_format_color = GL_R11F_G11F_B10F;
+        readFormat(Parser, colorFormats, gfx_format_color);
     }
     else if (Token == "gfx.format.depth")
     {
-        Parser.getTokens(1);
-        std::string value;
-        Parser >> value;
-        if (value == "z16")
-            gfx_format_depth = GL_DEPTH_COMPONENT16;
-        else if (value == "z24")
-            gfx_format_depth = GL_DEPTH_COMPONENT24;
-        else if (value == "z32")
-            gfx_format_depth = GL_DEPTH_COMPONENT32;
-        else if (value == "z32f")
-            gfx_format_depth = GL_DEPTH_COMPONENT32F;
-    }
-    else if (Token == "gfx.skiprendering")
-    {
-        Parser.getTokens(1);
-        Parser >> gfx_skiprendering;
-    }
-    else if (Token == "gfx.skippipeline")
-    {
-        Parser.getTokens(1);
-        Parser >> gfx_skippipeline;
-    }
-    else if (Token == "gfx.extraeffects")
-    {
-        Parser.getTokens(1);
-        Parser >> gfx_extraeffects;
-    }
-    else if (Token == "gfx.usegles")
-    {
-        // the OpenGL ES / ANGLE path was removed; read and ignore so old eu07.ini files still load
-        bool usegles{false};
-        Parser.getTokens(1);
-        Parser >> usegles;
-        WriteLog("eu07.ini: \"gfx.usegles\" is no longer supported and was ignored");
-    }
-    else if (Token == "gfx.shadergamma")
-    {
-        Parser.getTokens(1);
-        Parser >> gfx_shadergamma;
-    }
-    else if (Token == "gfx.retina")
-    {
-        Parser.getTokens(1);
-        Parser >> gfxRetina;
-    }
-    else if (Token == "gfx.shaders.binaries")
-    {
-        Parser.getTokens(1);
-        Parser >> gfx_shader_binaries;
-    }
-    else if (Token == "gfx.drawrange.factor.max")
-    {
-        Parser.getTokens(1);
-        Parser >> gfx_distance_factor_max;
+        readFormat(Parser, depthFormats, gfx_format_depth);
     }
     else if (Token == "gfx.shadow.angle.min")
     {
@@ -2939,36 +2622,20 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
         }
         gfx_shadow_angle_min = std::clamp(gfx_shadow_angle_min, -1.f, -0.2f);
     }
-    else if (Token == "gfx.shadow.rank.cutoff")
+    else
     {
-        Parser.getTokens(1);
-        Parser >> gfx_shadow_rank_cutoff;
-        gfx_shadow_rank_cutoff = std::clamp(gfx_shadow_rank_cutoff, 1, 3);
+        return ConfigParse_gfx_vulkan( Parser, Token ) || ConfigParse_gfx_sky( Parser, Token );
     }
-    else if (Token == "gfx.shadow.sdsm")
-    {
-        Parser.getTokens(1);
-        Parser >> gfx_shadow_sdsm;
-    }
-    else if (Token == "gfx.shadow.cascade.interval")
-    {
-        Parser.getTokens(1);
-        Parser >> gfx_shadow_cascade_interval;
-        gfx_shadow_cascade_interval = std::clamp(gfx_shadow_cascade_interval, 1, 8);
-    }
-    else if (Token == "gfx.shadow.smallcasters")
-    {
-        Parser.getTokens(1);
-        Parser >> gfx_shadow_smallcasters;
-        gfx_shadow_smallcasters = std::clamp(gfx_shadow_smallcasters, 0.f, 16.f);
-    }
-    else if (Token == "gfx.shadow.sdsm.split")
-    {
-        Parser.getTokens(1);
-        Parser >> gfx_shadow_sdsm_split;
-        gfx_shadow_sdsm_split = std::clamp(gfx_shadow_sdsm_split, 0.f, 1.f);
-    }
-    else if (Token == "gfx.vulkan.device")
+
+    return true;
+}
+
+bool
+global_settings::ConfigParse_gfx_vulkan( cParser &Parser, std::string_view const Token ) {
+
+    auto tokenparsed { true };
+
+    if (Token == "gfx.vulkan.device")
     {
         // index of the gpu in the list of the log, or a part of its name
         Parser.getTokens(1, false);
@@ -3005,6 +2672,11 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
         Parser.getTokens(1);
         Parser >> gfx_vulkan_asyncresources;
     }
+    else if (Token == "gfx.vulkan.releasetextures")
+    {
+        Parser.getTokens(1);
+        Parser >> gfx_vulkan_releasetextures;
+    }
     else if (Token == "gfx.vulkan.parallelpasses")
     {
         Parser.getTokens(1);
@@ -3026,10 +2698,6 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
         Parser >> gfx_vulkan_checkpoints;
     }
 
-    else if (ConfigParse_gfx_sky(Parser, Token))
-    {
-        // parsed
-    }
     else
     {
         tokenparsed = false;
@@ -3038,218 +2706,71 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
     return tokenparsed;
 }
 
+namespace {
+
+// gfx.antialiasing: off, msaax2, msaax4, msaax8, taa, dlss, dlaa, metalfx, fsr or fsraa
+void setAntialiasing( global_settings &Settings, std::string const &mode ) {
+
+    Settings.gfx_dlss_native = false;
+    Settings.gfxFsrNative = false;
+    if( mode == "taa" ) {
+        Settings.gfx_antialiasing = global_settings::antialiasing_mode::taa;
+        Settings.iMultisampling = 0; }
+    else if( mode == "dlss" || mode == "dlaa" ) {
+        Settings.gfx_antialiasing = global_settings::antialiasing_mode::dlss;
+        Settings.gfx_dlss_native = ( mode == "dlaa" );
+        Settings.iMultisampling = 0; }
+    else if( mode == "metalfx" ) {
+#ifdef __APPLE__
+        Settings.gfx_antialiasing = global_settings::antialiasing_mode::metalfx;
+        Settings.iMultisampling = 0;
+#else
+        WriteLog( "gfx.antialiasing metalfx is of macOS only, ignored" );
+#endif
+    }
+    else if( mode == "fsr" || mode == "fsraa" ) {
+        Settings.gfx_antialiasing = global_settings::antialiasing_mode::fsr;
+        Settings.gfxFsrNative = ( mode == "fsraa" );
+        Settings.iMultisampling = 0; }
+    else if( mode == "msaax2" || mode == "msaax4" || mode == "msaax8" || mode == "msaax16" ) {
+        Settings.gfx_antialiasing = global_settings::antialiasing_mode::msaa;
+        Settings.iMultisampling = msaaPower( mode ); }
+    else if( mode == "off" || mode == "no" || mode == "none" || mode == "0" ) {
+        Settings.gfx_antialiasing = global_settings::antialiasing_mode::off;
+        Settings.iMultisampling = 0; }
+    else {
+        ErrorLog( "Bad config: unknown gfx.antialiasing \"" + mode + "\", expected off, msaax2, msaax4, msaax8, taa, dlss, dlaa, fsr or fsraa" ); }
+}
+
+} // namespace
+
 bool
 global_settings::ConfigParse_gfx_sky( cParser &Parser, std::string_view const Token ) {
 
-    // switches take yes/no (or true/false, 1/0), scales take a number. a missing entry keeps the default
-    auto const readswitch = [&]( bool &Value ) {
-        Parser.getTokens( 1 );
-        Parser >> Value; };
-    auto const readvalue = [&]( float &Value, float const Min, float const Max ) {
+    // a list of names separated with |, or "no" for none
+    auto const readlist = [&Parser]( std::string &Value ) {
         Parser.getTokens( 1 );
         Parser >> Value;
-        Value = std::clamp( Value, Min, Max ); };
+        if( Value == "no" ) { Value.clear(); } };
 
-    if( Token == "gfx.ambient.sh" ) { readswitch( gfx_ambient_sh ); }
-    else if( Token == "gfx.ambient.sh.strength" ) { readvalue( gfx_ambient_sh_strength, 0.f, 2.f ); }
-    else if( Token == "gfx.ambient.groundalbedo" ) { readvalue( gfx_ambient_groundalbedo, 0.f, 1.f ); }
-    else if( Token == "gfx.envmap.ggx" ) { readswitch( gfx_envmap_ggx ); }
-    else if( Token == "gfx.atmosphere" ) { readswitch( gfx_atmosphere ); }
-    else if( Token == "gfx.atmosphere.sky" ) { readvalue( gfx_atmosphere_sky, 0.f, 16.f ); }
-    else if( Token == "gfx.atmosphere.ambient" ) { readvalue( gfx_atmosphere_ambient, 0.f, 16.f ); }
-    else if( Token == "gfx.atmosphere.sun" ) { readvalue( gfx_atmosphere_sun, 0.f, 16.f ); }
-    else if( Token == "gfx.atmosphere.haze" ) { readvalue( gfx_atmosphere_haze, 0.f, 32.f ); }
-    else if( Token == "gfx.atmosphere.spectral" ) { readswitch( gfx_atmosphere_spectral ); }
-    else if( Token == "gfx.atmosphere.aerosol" ) { Parser.getTokens( 1 ); Parser >> gfx_atmosphere_aerosol; }
-    else if( Token == "gfx.atmosphere.altitude" ) { readvalue( gfx_atmosphere_altitude, 0.f, 9000.f ); }
-    else if( Token == "gfx.postfx.autoexposure" ) { readswitch( gfx_postfx_autoexposure ); }
-    else if( Token == "gfx.postfx.autoexposure.key" ) { readvalue( gfx_postfx_autoexposure_key, 0.001f, 100.f ); }
-    else if( Token == "gfx.postfx.autoexposure.min" ) { readvalue( gfx_postfx_autoexposure_min, -16.f, 0.f ); }
-    else if( Token == "gfx.postfx.autoexposure.max" ) { readvalue( gfx_postfx_autoexposure_max, 0.f, 16.f ); }
-    else if( Token == "gfx.postfx.autoexposure.max.cab" ) { readvalue( gfx_postfx_autoexposure_max_cab, 0.f, 16.f ); }
-    else if( Token == "gfx.postfx.autoexposure.speed.dark" ) { readvalue( gfx_postfx_autoexposure_speed_dark, 0.01f, 100.f ); }
-    else if( Token == "gfx.postfx.autoexposure.speed.bright" ) { readvalue( gfx_postfx_autoexposure_speed_bright, 0.01f, 100.f ); }
-    else if( Token == "gfx.postfx.autoexposure.compensation" ) { readvalue( gfx_postfx_autoexposure_compensation, -16.f, 16.f ); }
-    else if( Token == "gfx.postfx.bloom" ) { readswitch( gfx_postfx_bloom ); }
-    else if( Token == "gfx.postfx.bloom.intensity" ) { readvalue( gfx_postfx_bloom_intensity, 0.f, 1.f ); }
-    else if( Token == "gfx.postfx.bloom.threshold" ) { readvalue( gfx_postfx_bloom_threshold, 0.f, 1000.f ); }
-    else if( Token == "gfx.postfx.whitebalance" ) { readswitch( gfx_postfx_whitebalance ); }
-    else if( Token == "gfx.postfx.whitebalance.temperature" ) { readvalue( gfx_postfx_whitebalance_temperature, 4000.f, 25000.f ); }
-    else if( Token == "gfx.postfx.whitebalance.tint" ) { readvalue( gfx_postfx_whitebalance_tint, -1.f, 1.f ); }
-    else if( Token == "gfx.postfx.ao" ) {
-        // yes/gtao: ground truth ambient occlusion, ssao: the older one, anything else: off
-        Parser.getTokens( 1 );
-        std::string mode;
-        Parser >> mode;
-        gfx_postfx_ao = ambientOcclusionMode( mode ); }
-    else if( Token == "gfx.postfx.ao.radius" ) { readvalue( gfx_postfx_ao_radius, 0.1f, 10.f ); }
-    else if( Token == "gfx.postfx.ao.strength" ) { readvalue( gfx_postfx_ao_strength, 0.f, 4.f ); }
-    else if( Token == "gfx.postfx.ao.bounce" ) { readvalue( gfx_postfx_ao_bounce, 0.f, 1.f ); }
-    else if( Token == "gfx.postfx.ao.cab" ) { readvalue( gfx_postfx_ao_cab, 0.f, 1.f ); }
-    else if( Token == "gfx.postfx.ao.quality" ) {
+    if( Token == "gfx.postfx.ao.quality" ) {
         // slices and steps per side
         Parser.getTokens( 2, false );
         Parser >> gfx_postfx_ao_slices >> gfx_postfx_ao_steps;
         gfx_postfx_ao_slices = std::clamp( gfx_postfx_ao_slices, 1, 8 );
         gfx_postfx_ao_steps = std::clamp( gfx_postfx_ao_steps, 1, 16 ); }
-    else if( Token == "gfx.postfx.ao.lighting" ) { readswitch( gfx_postfx_ao_lighting ); }
-    else if( Token == "gfx.lights.scenery" ) { readswitch( gfx_lights_scenery ); }
-    else if( Token == "gfx.lights.vehicles" ) { readswitch( gfx_lights_vehicles ); }
-    else if( Token == "gfx.lights.headlights" ) { readswitch( gfx_lights_headlights ); }
-    else if( Token == "gfx.lights.cab" ) { readswitch( gfx_lights_cab ); }
-    else if( Token == "gfx.lights.freespot.intensity" ) { readvalue( gfx_lights_freespot_intensity, 0.f, 1000.f ); }
-    else if( Token == "gfx.lights.freespot.far" ) { readswitch( gfx_lights_freespot_far ); }
-    else if( Token == "gfx.lights.compartment.intensity" ) { readvalue( gfx_lights_compartment_intensity, 0.f, 100.f ); }
-    else if( Token == "gfx.lights.cab.intensity" ) { readvalue( gfx_lights_cab_intensity, 0.f, 100.f ); }
-    else if( Token == "gfx.lights.cab.bounce" ) { readvalue( gfx_lights_cab_bounce, 0.f, 1.f ); }
-    else if( Token == "gfx.cabprobe" ) {
-        // no/low/medium/high, or the number of the level
+    else if( Token == "gfx.shading" ) {
+        // full or simple; anything else: full
         Parser.getTokens( 1 );
-        std::string level;
-        Parser >> level;
-        gfx_cabprobe = qualityLevel( level ); }
-    else if( Token == "gfx.cabprobe.interval" ) {
-        Parser.getTokens( 1 );
-        Parser >> gfx_cabprobe_interval;
-        gfx_cabprobe_interval = std::clamp( gfx_cabprobe_interval, 1, 120 ); }
-    else if( Token == "gfx.cabprobe.bounce" ) { readvalue( gfx_cabprobe_bounce, 0.f, 4.f ); }
-    else if( Token == "gfx.cabprobe.reflections" ) { readswitch( gfx_cabprobe_reflections ); }
-    else if( Token == "gfx.cabprobe.sun" ) { readvalue( gfx_cabprobe_sun, 0.f, 4.f ); }
-    else if( Token == "gfx.interior.bounce" ) { readvalue( gfx_interior_bounce, 0.f, 1.f ); }
-    else if( Token == "gfx.water.realistic" ) { readswitch( gfx_water_realistic ); }
-    else if( Token == "gfx.water.fog" ) { readswitch( gfx_water_fog ); }
-    else if( Token == "gfx.skyvisibility" ) {
-        // no/low/medium/high, or the number of the level
-        Parser.getTokens( 1 );
-        std::string level;
-        Parser >> level;
-        gfx_skyvisibility = qualityLevel( level ); }
-    else if( Token == "gfx.skyvisibility.sun" ) { readswitch( gfx_skyvisibility_sun ); }
-    else if( Token == "gfx.snow" ) {
-        // no/surfaces/drifts, or the number of the level
-        Parser.getTokens( 1 );
-        std::string level;
-        Parser >> level;
-        if( ( level == "no" ) || ( level == "false" ) || ( level == "0" ) ) { gfx_snow = 0; }
-        else if( ( level == "surfaces" ) || ( level == "1" ) ) { gfx_snow = 1; }
-        else { gfx_snow = 2; } }
-    else if( Token == "gfx.wetsurfaces" ) { readswitch( gfx_wetsurfaces ); }
-    else if( Token == "gfx.snow.wake" ) {
-        // no, medium or max; yes, as of a switch, is medium
-        Parser.getTokens( 1 );
-        std::string level;
-        Parser >> level;
-        gfx_snow_wake = snow_wake::ParseLevel( level ); }
-    else if( Token == "gfx.skyvisibility.fog" ) { readswitch( gfx_skyvisibility_fog ); }
-    else if( Token == "gfx.skyvisibility.tunnels" ) { readswitch( gfx_skyvisibility_tunnels ); }
-    else if( Token == "gfx.tunnelflags" ) { readswitch( gfx_tunnelflags ); }
-    else if( Token == "gfx.lights.range" ) { readvalue( gfx_lights_range, 0.f, 2000.f ); }
-    else if( Token == "moths" ) { readswitch( moths ); }
-    else if( Token == "moths.share" ) { readvalue( moths_share, 0.f, 1.f ); }
-    else if( Token == "moths.range" ) { readvalue( moths_range, 0.f, 500.f ); }
-    else if( Token == "moths.temperature" ) { readvalue( moths_temperature, -50.f, 50.f ); }
-    else if( Token == "insects" ) { readswitch( insects ); }
-    else if( Token == "insects.density" ) { readvalue( insectsDensity, 0.f, 3.f ); }
-    else if( Token == "insects.range" ) { readvalue( insectsRange, 10.f, 100.f ); }
-    else if( Token == "deer" ) { readswitch( deer ); }
-    else if( Token == "deer.interval" ) { readvalue( deer_interval, 0.0f, 100000.0f ); }
-    else if( Token == "deer.distance" ) { readvalue( deer_distance, 100.0f, 10000.0f ); }
-    else if( Token == "deer.chance" ) { readvalue( deer_chance, 0.0f, 1.0f ); }
-    else if( Token == "deer.hornrange" ) { readvalue( deer_hornrange, 0.0f, 5000.0f ); }
-    else if( Token == "deer.reactiontime" ) { readvalue( deer_reactiontime, 0.0f, 60.0f ); }
-    else if( Token == "deer.reactiondistance" ) { readvalue( deer_reactiondistance, 0.0f, 1000.0f ); }
-    else if( Token == "deer.fleedistance" ) {
-        // of the test builds before deer.reactiontime, never in a release: its value is passed over
-        Parser.getTokens( 1 ); }
-    else if( Token == "gfx.lights.shadows" ) {
-        // no/low/medium/high, or the number of the level
-        Parser.getTokens( 1 );
-        std::string level;
-        Parser >> level;
-        gfx_lights_shadows = qualityLevel( level ); }
-    else if( Token == "gfx.lights.shadows.cab" ) {
-        Parser.getTokens( 1 );
-        Parser >> gfx_lights_shadows_cab;
-        gfx_lights_shadows_cab = std::clamp( gfx_lights_shadows_cab, 0, 16 ); }
-    else if( Token == "gfx.lights.shadows.lamps" ) {
-        Parser.getTokens( 1 );
-        Parser >> gfx_lights_shadows_lamps;
-        gfx_lights_shadows_lamps = std::clamp( gfx_lights_shadows_lamps, 0, 32 ); }
-    else if( Token == "gfx.lights.shadows.lamps.size" ) {
-        Parser.getTokens( 1 );
-        Parser >> gfx_lights_shadows_lamps_size;
-        gfx_lights_shadows_lamps_size = std::clamp( gfx_lights_shadows_lamps_size, 128, 2048 ); }
-    else if( Token == "gfx.lights.shadows.lamps.range" ) { readvalue( gfx_lights_shadows_lamps_range, 0.f, 1000.f ); }
-    else if( Token == "gfx.lights.shadows.vehicles.range" ) { readvalue( gfx_lights_shadows_vehicles_range, 0.f, 1000.f ); }
-    else if( Token == "gfx.lights.shadows.headlights" ) {
-        Parser.getTokens( 1 );
-        Parser >> gfx_lights_shadows_headlights;
-        gfx_lights_shadows_headlights = std::clamp( gfx_lights_shadows_headlights, 0, 4 ); }
-    else if( Token == "gfx.lights.shadows.headlights.range" ) { readvalue( gfx_lights_shadows_headlights_range, 10.f, 1000.f ); }
-    else if( Token == "gfx.contactshadows" ) {
-        // no/low/medium/high, or the number of the level
-        Parser.getTokens( 1 );
-        std::string level;
-        Parser >> level;
-        gfx_contactshadows = qualityLevel( level ); }
-    else if( Token == "gfx.contactshadows.length" ) { readvalue( gfx_contactshadows_length, 0.05f, 5.f ); }
-    else if( Token == "gfx.contactshadows.range" ) { readvalue( gfx_contactshadows_range, 1.f, 1000.f ); }
-    else if( Token == "gfx.ssr" ) {
-        // no/low/medium/high, or the number of the level
-        Parser.getTokens( 1 );
-        std::string level;
-        Parser >> level;
-        gfx_ssr = qualityLevel( level ); }
-    else if( Token == "gfx.ssr.range" ) { readvalue( gfx_ssr_range, 10.f, 2000.f ); }
-    else if( Token == "gfx.ssr.roughness" ) { readvalue( gfx_ssr_roughness, 0.f, 1.f ); }
-    else if( Token == "gfx.raytracing" ) { readswitch( gfx_raytracing ); }
-    else if( Token == "gfx.raytracing.range" ) { readvalue( gfx_raytracing_range, 10.f, 5000.f ); }
-    else if( Token == "gfx.fog" ) {
-        // volumetric (yes) or analytic (no, old): the same weather either way
-        Parser.getTokens( 1 );
-        std::string mode;
-        Parser >> mode;
-        gfx_fog = ( mode == "analytic" || mode == "old" || mode == "no" || mode == "false" || mode == "0" ) ? 0 : 1; }
-    else if( Token == "gfx.fog.quality" ) {
-        Parser.getTokens( 1 );
-        std::string level;
-        Parser >> level;
-        gfx_fog_quality = fogQualityLevel( level ); }
+        std::string shading;
+        Parser >> shading;
+        gfxSimpleShading = ( shading == "simple" ); }
     else if( Token == "gfx.antialiasing" ) {
-        // off, msaax2, msaax4, msaax8, taa, dlss, dlaa, metalfx, fsr or fsraa; it sets the multisampling too, the key which used to say it
+        // it sets the multisampling too, the key which used to say it
         Parser.getTokens( 1 );
         std::string mode;
         Parser >> mode;
-        std::ranges::transform( mode, mode.begin(), []( unsigned char c ) { return static_cast<char>( std::tolower( c ) ); } );
-        gfx_dlss_native = false;
-        gfxFsrNative = false;
-        if( mode == "taa" ) {
-            gfx_antialiasing = antialiasing_mode::taa;
-            iMultisampling = 0; }
-        else if( mode == "dlss" || mode == "dlaa" ) {
-            gfx_antialiasing = antialiasing_mode::dlss;
-            gfx_dlss_native = ( mode == "dlaa" );
-            iMultisampling = 0; }
-        else if( mode == "metalfx" ) {
-#ifdef __APPLE__
-            gfx_antialiasing = antialiasing_mode::metalfx;
-            iMultisampling = 0;
-#else
-            WriteLog( "gfx.antialiasing metalfx is of macOS only, ignored" );
-#endif
-        }
-        else if( mode == "fsr" || mode == "fsraa" ) {
-            gfx_antialiasing = antialiasing_mode::fsr;
-            gfxFsrNative = ( mode == "fsraa" );
-            iMultisampling = 0; }
-        else if( mode == "msaax2" || mode == "msaax4" || mode == "msaax8" || mode == "msaax16" ) {
-            gfx_antialiasing = antialiasing_mode::msaa;
-            iMultisampling = msaaPower( mode ); }
-        else if( mode == "off" || mode == "no" || mode == "none" || mode == "0" ) {
-            gfx_antialiasing = antialiasing_mode::off;
-            iMultisampling = 0; }
-        else {
-            ErrorLog( "Bad config: unknown gfx.antialiasing \"" + mode + "\", expected off, msaax2, msaax4, msaax8, taa, dlss, dlaa, fsr or fsraa" ); } }
+        setAntialiasing( *this, mode ); }
     else if( Token == "gfx.dlss.preset" ) {
         // the presets of the dlss sdk 310 (the others are gone, deprecated or reserved)
         Parser.getTokens( 1 );
@@ -3259,9 +2780,6 @@ global_settings::ConfigParse_gfx_sky( cParser &Parser, std::string_view const To
         gfx_dlss_preset = dlssPreset( preset );
         if( ( gfx_dlss_preset == 0 ) && ( preset != "default" ) ) {
             ErrorLog( "Bad config: unknown gfx.dlss.preset \"" + preset + "\", expected default, j, k, l or m" ); } }
-    else if( Token == "gfx.dlss.autoexposure" ) { readswitch( gfx_dlss_autoexposure ); }
-    else if( Token == "gfx.dlss.lodbias" ) { readvalue( gfx_dlss_lodbias, -2.f, 2.f ); }
-    else if( Token == "gfx.dlss.developer" ) { readswitch( gfx_dlss_developer ); }
     else if( Token == "gfx.framegeneration" ) {
         Parser.getTokens( 1 );
         std::string mode;
@@ -3278,100 +2796,8 @@ global_settings::ConfigParse_gfx_sky( cParser &Parser, std::string_view const To
         gfx_reflex = reflexMode( mode );
         if( ( gfx_reflex == 0 ) && ( mode != "off" ) && ( mode != "no" ) && ( mode != "0" ) ) {
             ErrorLog( "Bad config: unknown gfx.reflex \"" + mode + "\", expected off, on or boost" ); } }
-    else if( Token == "gfx.fog.range" ) { readvalue( gfx_fog_range, 100.f, 10000.f ); }
-    else if( Token == "gfx.fog.lights" ) { readvalue( gfx_fog_lights, 0.f, 10.f ); }
-    else if( Token == "gfx.fog.shadows" ) { readswitch( gfx_fog_shadows ); }
-    else if( Token == "gfx.fog.temporal" ) { readswitch( gfx_fog_temporal ); }
-    else if( Token == "gfx.fog.temporal.share" ) { readvalue( gfx_fog_temporal_share, 0.02f, 1.f ); }
-    else if( Token == "gfx.weather.occlusion" ) { readswitch( gfx_weather_occlusion ); }
-    else if( Token == "gfx.clouds.interleave" ) { readswitch( gfx_clouds_interleave ); }
-    else if( Token == "gfx.clouds" ) {
-        // no, or the quality: low, medium (yes), high, ultra
-        Parser.getTokens( 1 );
-        std::string level;
-        Parser >> level;
-        gfx_clouds = cloudsLevel( level ); }
-    else if( Token == "gfx.clouds.distance" ) { readvalue( gfx_clouds_distance, 5000.f, 200000.f ); }
-    else if( Token == "gfx.clouds.shadows" ) { readswitch( gfx_clouds_shadows ); }
-    else if( Token == "gfx.clouds.shadows.size" ) {
-        Parser.getTokens( 1 );
-        Parser >> gfx_clouds_shadows_size;
-        gfx_clouds_shadows_size = std::clamp( gfx_clouds_shadows_size, 64, 2048 ); }
-    else if( Token == "gfx.clouds.shadows.range" ) { readvalue( gfx_clouds_shadows_range, 1000.f, 100000.f ); }
-    else if( Token == "gfx.stars" ) { readswitch( gfx_stars ); }
-    else if( Token == "gfx.stars.brightness" ) { readvalue( gfx_stars_brightness, 0.f, 16.f ); }
-    else if( Token == "gfx.sun.disc" ) { readvalue( gfx_sun_disc, 0.f, 4.f ); }
-    else if( Token == "gfx.moon.disc" ) { readvalue( gfx_moon_disc, 0.f, 16.f ); }
-    else if( Token == "gfx.moonlight" ) { readvalue( gfx_moonlight, 0.f, 10.f ); }
-    else { return false; }
-
-    return true;
-}
-
-bool
-global_settings::ConfigParse_gfx_lamps( cParser &Parser, std::string_view const Token ) {
-
-    // a list of names separated with |, or "no" for none
-    auto const readlist = [&Parser]( std::string &Value ) {
-        Parser.getTokens( 1 );
-        Parser >> Value;
-        if( Value == "no" ) { Value.clear(); } };
-    auto const readvalue = [&Parser]( float &Value, float const Min, float const Max ) {
-        Parser.getTokens( 1 );
-        Parser >> Value;
-        Value = std::clamp( Value, Min, Max ); };
-
-    if( Token == "gfx.lights.points.near" ) {
-        Parser.getTokens( 1 );
-        Parser >> gfx_lights_points_near; }
     else if( Token == "gfx.lights.stars" ) { readlist( gfx_lights_stars ); }
-    else if( Token == "gfx.lights.freespot.mincone" ) { readvalue( gfx_lights_freespot_mincone, 0.f, 89.f ); }
-    else if( Token == "gfx.lights.lamps.gain" ) { readvalue( gfx_lights_lamps_gain, 0.1f, 10.f ); }
-    else if( Token == "gfx.lights.lamps.range" ) { readvalue( gfx_lights_lamps_range, 0.f, 10000.f ); }
     else if( Token == "gfx.lights.hideglow" ) { readlist( gfx_lights_hideglow ); }
-    else if( Token == "gfx.lights.glare.fade" ) {
-        Parser.getTokens( 1 );
-        Parser >> gfx_lights_glare_fade; }
-    else { return false; }
-
-    return true;
-}
-
-// the ravens in the sky (world/ravens.cpp); apart from ConfigParse_gfx_sky, whose chain of the keys is as long as MSVC takes
-bool
-global_settings::ConfigParse_ravens( cParser &Parser, std::string_view const Token ) {
-
-    auto const readvalue = [&Parser]( float &Value, float const Min, float const Max ) {
-        Parser.getTokens( 1 );
-        Parser >> Value;
-        Value = std::clamp( Value, Min, Max ); };
-
-    if( Token == "ravens" ) {
-        Parser.getTokens( 1 );
-        Parser >> ravens; }
-    else if( Token == "ravens.maxflocks" ) { readvalue( ravens_maxflocks, 1.0f, 10.0f ); }
-    else if( Token == "ravens.flocksize" ) { readvalue( ravens_flocksize, 2.0f, 20.0f ); }
-    else if( Token == "ravens.interval" ) { readvalue( ravens_interval, 5.0f, 600.0f ); }
-    else { return false; }
-
-    return true;
-}
-
-// the sparrows at the tracks (world/sparrows.cpp); apart from ConfigParse_gfx_sky, whose chain of the keys is as long as MSVC takes
-bool
-global_settings::ConfigParse_sparrows( cParser &Parser, std::string_view const Token ) {
-
-    auto const readvalue = [&Parser]( float &Value, float const Min, float const Max ) {
-        Parser.getTokens( 1 );
-        Parser >> Value;
-        Value = std::clamp( Value, Min, Max ); };
-
-    if( Token == "sparrows" ) {
-        Parser.getTokens( 1 );
-        Parser >> sparrows; }
-    else if( Token == "sparrows.flushchance" ) { readvalue( sparrows_flushchance, 0.0f, 1.0f ); }
-    else if( Token == "sparrows.crossinterval" ) { readvalue( sparrows_crossinterval, 0.0f, 100000.0f ); }
-    else if( Token == "sparrows.crosschance" ) { readvalue( sparrows_crosschance, 0.0f, 1.0f ); }
     else { return false; }
 
     return true;
@@ -3460,6 +2886,8 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "sound.volume.ambient", EnvironmentAmbientVolume );
     export_as_text( Output, "sound.railsinging", RailSinging );
     export_as_text( Output, "sound.asyncload", AudioAsyncLoad );
+    export_as_text( Output, "sound.switchclatter", switchClatter );
+    export_as_text( Output, "sound.clatterinside", clatterInside );
     export_as_text( Output, "fmradio.enabled", fmradio_enabled );
     export_as_text( Output, "fmradio.cleansound", fmradio_cleansound );
     export_as_text( Output, "fmradio.stations", fmradio_stations );
@@ -3483,10 +2911,10 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "physics.sleepheld", physics_sleepheld );
     export_as_text( Output, "physics.snow", physics_snow );
     for( auto const &parameter : weather_physics::bool_parameters ) {
-        export_as_text( Output, std::string{ parameter.key }, physics_weather.*parameter.member );
+        export_as_text( Output, parameter.key, physics_weather.*parameter.member );
     }
     for( auto const &parameter : weather_physics::float_parameters ) {
-        export_as_text( Output, std::string{ parameter.key }, physics_weather.*parameter.member );
+        export_as_text( Output, parameter.key, physics_weather.*parameter.member );
     }
     export_as_text( Output, "physics.fixedstep", physics_fixedstep );
     export_as_text( Output, "physics.roadlod", physics_roadlod );
@@ -3578,6 +3006,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "physics.trackbuckling", std::string{ trackBucklingName( track_buckling ) } );
     export_as_text( Output, "ai.trainman", AITrainman );
     export_as_text( Output, "ai.signalscope", AISignalScope );
+    export_as_text( Output, "ai.powerlessahead", AIPowerlessAhead );
     export_as_text( Output, "driverfigure.followsdirection", DriverFigureFollowsDirection );
     export_as_text( Output, "controlcoupling.enginecheck", control_coupling_engine_check );
     std::string couplerphysics { coupler_physics ? "yes" : "no" };
@@ -3634,6 +3063,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.dlss.autoexposure", gfx_dlss_autoexposure );
     export_as_text( Output, "gfx.dlss.lodbias", gfx_dlss_lodbias );
     export_as_text( Output, "gfx.dlss.developer", gfx_dlss_developer );
+    export_as_text( Output, "gfx.upscaler.reactivemask", gfxUpscalerReactiveMask );
     export_as_text( Output, "gfx.framegeneration", std::string{ gfx_framegeneration > 1 ? std::format( "x{}", gfx_framegeneration ) : "off" } );
     export_as_text( Output, "gfx.reflex", std::string{ reflexName( gfx_reflex ) } );
     export_as_text( Output, "latitude", fLatitudeDeg );
@@ -3646,6 +3076,8 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "world.binary", world_binary );
     export_as_text( Output, "world.binary.standalone", world_binary_standalone );
     export_as_text( Output, "world.prefab.records", world_prefab_records );
+    export_as_text( Output, "world.load.records", world_load_records );
+    export_as_text( Output, "world.load.tiles", world_load_tiles );
     export_as_text( Output, "world.terrain", world_terrain );
     export_as_text( Output, "world.streaming", world_streaming );
     export_as_text( Output, "world.terrain.heights", world_terrain_heights );
@@ -3665,6 +3097,13 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "rollfix", bRollFix );
     export_as_text( Output, "fpsaverage", fFpsAverage );
     export_as_text( Output, "fpsdeviation", fFpsDeviation );
+    export_controls_as_text( Output );
+    export_picture_as_text( Output );
+}
+
+void
+global_settings::export_controls_as_text( std::ostream &Output ) const {
+
     for( auto idx = 0; idx < 6; ++idx ) {
         Output
             << "calibrate5din "
@@ -3793,6 +3232,25 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "uartdebug", uart_conf.debug );
     export_as_text( Output, "uartmainpercentage", uart_conf.mainpercentage );
 #endif
+#ifdef WITH_HARDWARE_PROTOCOL_V2
+    if( false == hardware_conf.serial_links.empty() ) {
+        for( auto const &link : hardware_conf.serial_links ) {
+            Output << "uart2 " << link.port << " " << link.baud << "\n";
+        }
+        export_as_text( Output, "uart2framesize", hardware_conf.frame_size );
+        export_as_text( Output, "uart2heartbeat", hardware_conf.heartbeat_interval_ms );
+        export_as_text( Output, "uart2timeout", hardware_conf.heartbeat_timeout_count );
+        Output
+            << "uart2ratelimit "
+            << hardware_conf.max_frames_per_second << " "
+            << hardware_conf.max_payload_bytes_per_second << " "
+            << hardware_conf.max_commands_per_second << "\n";
+        export_as_text( Output, "uart2pollinterval", hardware_conf.poll_interval_ms );
+        export_as_text( Output, "uart2reconnect", hardware_conf.reconnect_interval );
+        export_as_text( Output, "uart2debug", hardware_conf.debug );
+        export_as_text( Output, "uart2debugframes", hardware_conf.debug_frames );
+    }
+#endif
 #ifdef WITH_ZMQ
     export_as_text( Output, "zmq.address", zmq_address );
 #endif
@@ -3803,6 +3261,10 @@ global_settings::export_as_text( std::ostream &Output ) const {
         << "extcam.res "
         << extcam_res.x << " "
         << extcam_res.y << "\n";
+}
+
+void
+global_settings::export_picture_as_text( std::ostream &Output ) const {
 
     export_as_text( Output, "compresstex", compress_tex );
     export_as_text( Output, "gfx.shadowmap.enabled", gfx_shadowmap_enabled );
@@ -3854,6 +3316,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.gpucull.bucketrange", gfx_gpucull_bucketrange );
     export_as_text( Output, "gfx.gpucull.walkcache", gfx_gpucull_walkcache );
     export_as_text( Output, "gfx.geometry.shared", gfx_geometry_shared );
+    export_as_text( Output, "gfx.models.simplify", gfx_models_simplify );
     export_as_text( Output, "gfx.geometry.compact", gfx_geometry_compact );
     export_as_text( Output, "gfx.geometry.compact.cache", gfx_geometry_compact_cache );
     export_as_text( Output, "gfx.depthprepass.scene", gfx_depthprepass_scene );
@@ -3864,6 +3327,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.grass.far", gfx_grass_far );
     export_as_text( Output, "gfx.grass.light", gfx_grass_light );
     export_as_text( Output, "gfx.grass.shade", gfx_grass_shade );
+    export_as_text( Output, "gfx.grass.winter", grassWinter );
     export_as_text( Output, "gfx.grass.distance", gfx_grass_distance );
     export_as_text( Output, "gfx.grass.fadedistance", gfx_grass_fadedistance );
     export_as_text( Output, "gfx.grass.density", gfx_grass_density );
@@ -3875,6 +3339,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.particles.soft", gfx_particles_soft );
     export_as_text( Output, "gfx.precipitation.gpu", gfx_precipitation_gpu );
     export_as_text( Output, "gfx.catenary.snow", gfx_catenary_snow );
+    export_as_text( Output, "gfx.railjoints", gfx_rail_joints );
     export_as_text( Output, "gfx.catenary.far_supports", gfx_catenary_far_supports );
     export_as_text( Output, "gfx.catenary.profiled_wire", CatenarySettings.profiled_wire );
     export_as_text( Output, "gfx.catenary.pole_numbers", CatenarySettings.pole_numbers );
@@ -3900,6 +3365,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.vulkan.renderthread", gfx_vulkan_renderthread );
     export_as_text( Output, "gfx.threads", gfx_threads );
     export_as_text( Output, "gfx.vulkan.asyncresources", gfx_vulkan_asyncresources );
+    export_as_text( Output, "gfx.vulkan.releasetextures", gfx_vulkan_releasetextures );
     export_as_text( Output, "gfx.vulkan.parallelpasses", gfx_vulkan_parallelpasses );
     export_as_text( Output, "gfx.vulkan.parallelmodels", gfx_vulkan_parallelmodels );
     export_as_text( Output, "gfx.vulkan.asynccompute", gfx_vulkan_asynccompute );
@@ -3908,6 +3374,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.shadow.rank.cutoff", gfx_shadow_rank_cutoff );
     export_as_text( Output, "gfx.shadow.sdsm", gfx_shadow_sdsm );
     export_as_text( Output, "gfx.shadow.sdsm.split", gfx_shadow_sdsm_split );
+    export_as_text( Output, "gfx.shadow.blend", gfx_shadow_blend );
     export_as_text( Output, "gfx.shadow.cascade.interval", gfx_shadow_cascade_interval );
     export_as_text( Output, "gfx.shadow.smallcasters", gfx_shadow_smallcasters );
     export_as_text( Output, "gfx.ambient.sh", gfx_ambient_sh );
@@ -3966,6 +3433,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.interior.bounce", gfx_interior_bounce );
     export_as_text( Output, "gfx.water.realistic", gfx_water_realistic );
     export_as_text( Output, "gfx.water.fog", gfx_water_fog );
+    export_as_text( Output, "gfx.shading", std::string{ gfxSimpleShading ? "simple" : "full" } );
     export_as_text( Output, "gfx.skyvisibility", std::string{ qualityName( gfx_skyvisibility ) } );
     export_as_text( Output, "gfx.skyvisibility.sun", gfx_skyvisibility_sun );
     {
@@ -4000,6 +3468,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "sparrows.flushchance", sparrows_flushchance );
     export_as_text( Output, "sparrows.crossinterval", sparrows_crossinterval );
     export_as_text( Output, "sparrows.crosschance", sparrows_crosschance );
+    export_as_text( Output, "fireworks", fireworks );
     export_as_text( Output, "ravens", ravens );
     export_as_text( Output, "ravens.maxflocks", ravens_maxflocks );
     export_as_text( Output, "ravens.flocksize", ravens_flocksize );
@@ -4075,6 +3544,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
             << network_client->first << " " << network_client->second << "\n";
     }
     export_as_text( Output, "execonexit", exec_on_exit );
+    export_as_text( Output, "autosave", autosave_minutes );
     export_as_text( Output, "snapshotsdir", snapshot_dir );
     export_as_text( Output, "screenshotsdir", screenshot_dir );
 }
@@ -4099,9 +3569,9 @@ template <> void global_settings::export_as_text(std::ostream &Output, std::stri
 	Output << Key << " " << (Value ? "yes" : "no") << "\n";
 }
 
-std::atomic<global_settings *> global_settings_detail::instance{nullptr}; // NOSONAR(cpp:S5421): set once, when the settings are made, so it can't be const
+std::atomic<GlobalSession *> global_settings_detail::instance{nullptr}; // NOSONAR(cpp:S5421): set once, when the settings are made, so it can't be const
 
-global_settings &global_settings_detail::make()
+GlobalSession &global_settings_detail::make()
 {
 	static global_settings global{};
 	instance.store(&global, std::memory_order_release); // NOSONAR(cpp:S8417): release publishes the made settings to the acquire load of GetGlobalSettings()

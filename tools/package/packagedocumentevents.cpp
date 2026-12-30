@@ -179,9 +179,11 @@ void Document::setPieces(std::size_t const run, std::vector<world_source_record:
 	// a record may change with its text the same (a number of another spelling reads the same): an edit all the same
 	if (m_pieceEdits.contains(run))
 		m_runEdits.try_emplace(run, m_package.runs[run].text);
+	m_originalTexts.reset();
 }
 
 std::string Document::replaceInPieces(std::size_t const run, std::vector<RunChange> const &changes) {
+	world_source_prefab::OnlyDefinitions const own{ownDefinitions()};
 	std::vector<world_source_record::Piece> result;
 	std::size_t offset{0};
 	auto next{changes.begin()};
@@ -274,6 +276,7 @@ void Document::setRun(std::size_t const run, std::string text) {
 		m_runEdits.erase(run);
 	else
 		m_runEdits[run] = std::move(text);
+	m_originalTexts.reset();
 	m_events.reset();
 	m_records.reset();
 	m_prefabs.reset();
@@ -311,12 +314,14 @@ std::string Document::EditEvent(std::size_t const event, std::string_view const 
 std::string Document::AddEvent(std::string_view const statement, std::vector<std::string> &warnings, std::size_t &added) {
 	if (m_kind != FileKind::package)
 		return "events are added to a package";
-	// first the run of the first node the statement names (as the window has it, or in Windows-1250), then the last run of the logic
+	// first the run of the first node of the logic the statement names (as the window has it, or in Windows-1250), then the last run of
+	// the logic: a tile of the surroundings is read only as the camera comes near, and an event in it wouldn't be there at the start
 	std::optional<std::size_t> run;
 	for (auto const &name : CheckEvent(statement).names) {
 		std::string cp1250;
 		std::size_t source{0};
-		if (Events().NodeSource(name, source) || (Utf8ToCp1250(name, cp1250) && Events().NodeSource(cp1250, source))) {
+		auto const found{Events().NodeSource(name, source) || (Utf8ToCp1250(name, cp1250) && Events().NodeSource(cp1250, source))};
+		if (found && false == m_package.runs[source].surroundings) {
 			run = source;
 			break;
 		}
@@ -567,20 +572,24 @@ std::string Document::DeleteRecord(std::size_t const record) {
 }
 
 std::filesystem::path Document::SceneryFolder() const {
+	if (m_kind == FileKind::prefab)
+		return SceneryFolderOf(m_path.parent_path());
 	return m_kind == FileKind::package ? SceneryFolderOf(m_folder) : std::filesystem::path{};
 }
 
 PrefabIndex const &Document::Prefabs() const {
 	if (m_prefabs.has_value())
 		return *m_prefabs;
+	// the templates of the instances are found by the definitions the package names (FindTemplate())
+	world_source_prefab::OnlyDefinitions const own{ownDefinitions()};
 	return m_prefabs.emplace(runSources(), SceneryFolder());
 }
 
-std::string Document::RepointInstance(std::size_t const instance, std::uint64_t const definition) {
-	return RepointInstances({instance}, definition);
+std::string Document::RepointInstance(std::size_t const instance, std::uint64_t const definition, std::string_view const name) {
+	return RepointInstances({instance}, definition, name);
 }
 
-std::string Document::RepointInstances(std::vector<std::size_t> const &instances, std::uint64_t const definition) {
+std::string Document::RepointInstances(std::vector<std::size_t> const &instances, std::uint64_t const definition, std::string_view const name) {
 	if (false == m_readOnly.empty())
 		return m_readOnly;
 	if (m_kind != FileKind::package || m_packageFile.version < world_source_binary::prefab_version)
@@ -589,14 +598,23 @@ std::string Document::RepointInstances(std::vector<std::size_t> const &instances
 	std::set<std::string, std::less<>> files;
 	for (auto const instance : instances) {
 		auto const &entry{Prefabs().Instances()[instance]};
-		auto const file{VariantFile(entry.file, definition)};
+		auto const file{name.empty() ? VariantFile(entry.file, definition) : std::string{name}};
 		auto directive{DirectiveText(file, entry.parameters)};
 		if (directive.empty())
 			return "the directive can't be written with one space between its words (a value of white space, a ;, a quote or a comment)";
 		files.insert(file);
 		changes[entry.source].emplace_back(entry.begin, entry.end, std::move(directive));
 	}
+	// a name stands for one definition: the first noted would be written for every use of it
+	auto const own{ownDefinitions()};
 	for (auto const &file : files) {
+		auto const named{own.find(world_source_prefab::NotedName(file))};
+		if (auto const noted{named == own.end() ? world_source_prefab::Noted(file) : std::optional{named->second}}; noted.has_value() && *noted != definition)
+			return "another template has this name";
+	}
+	for (auto const &file : files) {
+		if (own.contains(world_source_prefab::NotedName(file)))
+			continue;
 		world_source_prefab::Note(file, definition);
 		m_repointed.emplace_back(file, definition);
 	}

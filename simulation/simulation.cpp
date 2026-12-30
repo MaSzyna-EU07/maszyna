@@ -13,10 +13,11 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationenvironment.h"
 #include "simulation/simulationtest.h"
 #include "simulation/simulationsnapshotworld.h"
+#include "simulation/simulationstateserializer.h"
 #include "simulation/blackboxrecorder.h"
 #include "physics/bufferstop.h"
 
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "world/Event.h"
 #include "world/MemCell.h"
 #include "world/Track.h"
@@ -35,7 +36,9 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/particles.h"
 #include "scene/scene.h"
 #include "scene/scenelayers.h"
+#include "simulation/scenerychunks.h"
 #include "vehicle/Train.h"
+#include "widgets/map_objects.h"
 #include "application/application.h"
 #include "rendering/renderer.h"
 #include "utilities/Logs.h"
@@ -44,25 +47,16 @@ http://mozilla.org/MPL/2.0/.
 #include "world/catenary_scene.h"
 #include "world/catenary_power_scene.h"
 #include "physics/vehicle.h"
+#include "input/commandbounds.h"
+#include "input/commandmodels.h"
 
 #include <cmath>
 #include <format>
 #include <memory>
 #include <optional>
+#include <string>
+#include <unordered_map>
 #include <utility>
-
-namespace {
-
-// a whole number of a parameter of a command, which may come from another machine (network.server): nothing for one which
-// isn't finite or is beyond any number the commands use
-std::optional<int> command_integer(double const Value) {
-	if (false == std::isfinite(Value) || std::abs(Value) > 1.0e9) {
-		return std::nullopt;
-	}
-	return static_cast<int>(std::round(Value));
-}
-
-} // namespace
 
 namespace simulation {
 
@@ -83,7 +77,6 @@ instance_table Instances;
 vehicle_table Vehicles;
 train_table Trains;
 light_array Lights;
-particle_manager Particles;
 
 #ifdef WITH_LUA
 lua Lua;
@@ -92,68 +85,106 @@ lua Lua;
 scene::basic_region *Region { nullptr };
 TTrain *Train { nullptr };
 
-uint16_t prev_train_id { 0 };
 bool is_ready { false };
+
+state_manager::state_manager() :
+    m_serializer { std::make_unique<state_serializer>() }
+{}
+
+state_manager::~state_manager() = default;
+
+namespace {
+
+// what the simulation keeps. made whole at the first use, in the order of the members, and gone in the reverse one: a member
+// others use while they are destroyed goes before them. the constructor of none may ask for this structure
+struct simulation_world {
+	particle_manager particles;
+};
+
+simulation_world &world() {
+	static simulation_world instance;
+	return instance;
+}
+
+} // namespace
+
+particle_manager &particles() {
+	return world().particles;
+}
 
 std::shared_ptr<deserializer_state>
 state_manager::deserialize_begin(std::string const &Scenariofile) {
 
 	// the tracks the heat buckles are those of this scenery, not of one loaded before in the same run
 	TTrack::reset_buckling();
-	return m_serializer.deserialize_begin( Scenariofile );
+	return m_serializer->deserialize_begin( Scenariofile );
 }
 
 bool
 state_manager::deserialize_continue(std::shared_ptr<deserializer_state> state) {
 
-	return m_serializer.deserialize_continue(state);
+	return m_serializer->deserialize_continue(state);
+}
+
+void
+state_manager::update_regions( double const Deltatime ) {
+
+    m_serializer->update_regions( Deltatime );
+}
+
+void
+state_manager::UpdateCameraRegions( glm::dvec3 const &Camera, double const RealTime ) {
+
+    m_serializer->UpdateCameraRegions( Camera, RealTime );
+}
+
+std::optional<std::vector<std::vector<std::uint64_t>>> const &
+state_manager::late_regions() const {
+
+    return m_serializer->late_regions();
+}
+
+std::map<std::uint64_t, released_region> const &
+state_manager::released_regions() const {
+
+    return m_serializer->released_regions();
+}
+
+void
+state_manager::release_restored( std::map<std::uint64_t, region_release::region_state> States ) {
+
+    m_serializer->release_restored( std::move( States ) );
 }
 
 // stores class data in specified file, in legacy (text) format
-void
+std::string
 state_manager::export_as_text( std::string const &Scenariofile ) const {
 
-    return m_serializer.export_as_text( Scenariofile );
+    return m_serializer->export_as_text( Scenariofile );
 }
+
+namespace {
+
+// a memory cell of the simulation itself, for the events and the scripts of the scenery
+void insert_simulation_cell( std::string const &Name ) {
+
+    auto *cell { std::make_unique<TMemCell>( scene::node_data { 0, -1, Name, "memcell" } ).release() };
+    simulation::Memory.insert( cell );
+    simulation::Region->insert( cell );
+}
+
+} // namespace
 
 void
 state_manager::init_scripting_interface() const {
 
     // create scenario data memory cells
-    {
-        auto *memorycell = new TMemCell( {
-            0, -1,
-            "__simulation.weather",
-            "memcell" } );
-        simulation::Memory.insert( memorycell );
-        simulation::Region->insert( memorycell );
-    }
-    {
-        auto *memorycell = new TMemCell( {
-            0, -1,
-            "__simulation.time",
-            "memcell" } );
-        simulation::Memory.insert( memorycell );
-        simulation::Region->insert( memorycell );
-    }
-    {
-        auto *memorycell = new TMemCell( {
-            0, -1,
-            "__simulation.date",
-            "memcell" } );
-        simulation::Memory.insert( memorycell );
-        simulation::Region->insert( memorycell );
-    }
-    {
-        // the weather as a report: text a weather report (METAR) or entries of the weather section, value1 the time of the
-        // change in seconds. holds the report of the weather it goes to
-        auto *memorycell = new TMemCell( {
-            0, -1,
-            "__simulation.metar",
-            "memcell" } );
-        simulation::Memory.insert( memorycell );
-        simulation::Region->insert( memorycell );
-    }
+    insert_simulation_cell( "__simulation.weather" );
+    insert_simulation_cell( "__simulation.time" );
+    insert_simulation_cell( "__simulation.date" );
+    // the weather as a report: text a weather report (METAR) or entries of the weather section, value1 the time of the
+    // change in seconds. holds the report of the weather it goes to
+    insert_simulation_cell( "__simulation.metar" );
     // the cell a test scenery reports its result to
     simulation::test().init_result_cell();
 }
@@ -265,6 +296,7 @@ state_manager::update( double const Deltatime, int Iterationcount ) {
     // road junctions, level crossings and the points road vehicles appear at; ahead of the vehicles, so the drivers act on what these decide
     Timer::subsystem.sim_roads.start();
     simulation::Junctions.update( totaltime );
+    simulation::Roads.update( totaltime );
     simulation::Roadpoints.update( totaltime );
     Timer::subsystem.sim_roads.stop();
     simulation::Vehicles.update( Deltatime, Iterationcount );
@@ -285,7 +317,7 @@ state_manager::place_queued_trainsets() {
     // taken out of the queue first, so that what placing the vehicles leads to can queue more for the next update
     auto const queued { std::exchange( m_queuedtrainsets, {} ) };
     for( auto const &definition : queued ) {
-        if( auto const vehicles { m_serializer.insert_trainsets( definition ) }; false == vehicles.empty() ) {
+        if( auto const vehicles { m_serializer->insert_trainsets( definition ) }; false == vehicles.empty() ) {
             WriteLog( std::format( "Placed {} vehicle(s) of the trainsets given while the simulation runs, the first of them \"{}\"", vehicles.size(), vehicles.front()->name() ) );
         }
     }
@@ -499,7 +531,7 @@ void enter_vehicle(command_data const &Command) {
 	if (!targetvehicle)
 		return;
 
-	if( auto *senderlocaltrain { Trains.find_id( static_cast<std::uint16_t>( Command.param2 ) ) };
+	if( auto *senderlocaltrain { Trains.find_id( command_bounds::Train( Command.param2 ) ) };
 	    senderlocaltrain != nullptr && false == move_player( *senderlocaltrain, targetvehicle ) ) {
 		return;
 	}
@@ -545,8 +577,8 @@ void set_datetime(command_data const &Command) {
 		WriteLog("Time: not set, the live weather keeps the clock of the system (weather.live.locktime)");
 		return;
 	}
-	auto const day{command_integer(Command.param1)};
-	auto const time{command_integer(Command.param2)};
+	auto const day{command_bounds::Integer(Command.param1)};
+	auto const time{command_bounds::Integer(Command.param2)};
 	if (false == day.has_value() || false == time.has_value()) {
 		return;
 	}
@@ -566,16 +598,29 @@ void set_datetime(command_data const &Command) {
 	Environment.update_moon();
 }
 
+command_models<TAnimModel> &inserted_models() {
+	static command_models<TAnimModel> models;
+	return models;
+}
+
 void insert_model(command_data const &Command) {
 	auto const [name, data]{split_payload(Command, ':')};
-	State.create_model(data, name, Command.location);
+	if (name.empty() || Instances.find(name) != nullptr) {
+		WriteLog("Model \"" + name + "\" not put in: it has no name, or one of a model which is there");
+		return;
+	}
+	auto const *model{State.create_model(data, name, Command.location)};
+	if (model == nullptr)
+		return;
+	inserted_models().put_in(name, model);
 	State.create_eventlauncher("node -1 0 launcher eventlauncher 0 0 0 0.8 none -10000.0 obstacle_collision traintriggered end", name + "_snd", Command.location);
 }
 
 void remove_model(command_data const &Command) {
-	// a model of another name, or one already deleted, isn't there
-	if (auto *model{Instances.find(Command.payload)}; model != nullptr)
-		State.delete_model(model);
+	auto *model{inserted_models().take_out(Command.payload, Instances.find(Command.payload))};
+	if (model == nullptr)
+		return;
+	State.delete_model(model);
 	if (auto *launcher{Events.FindEventlauncher(Command.payload + "_snd")}; launcher != nullptr)
 		State.delete_eventlauncher(launcher);
 }
@@ -642,14 +687,14 @@ void vehicle_command(command_data const &Command) {
 	switch (Command.command) {
 	case repaircoupler: {
 		using enum VehicleEnd;
-		vehicle->physics->repair_coupler(EndOf(command_integer(Command.param1).value_or(0)) == rear ? rear : front);
+		vehicle->physics->repair_coupler(EndOf(command_bounds::Integer(Command.param1).value_or(0)) == rear ? rear : front);
 		break;
 	}
 	case fillcompressor:
 		vehicle->physics->air.Fill(8.0f * vehicle->physics->air.config.mainReservoirVolume);
 		break;
 	case dynamicmove:
-		vehicle->move_set(Command.param1);
+		vehicle->move_set(command_bounds::Move(Command.param1));
 		break;
 	case pullalarmchain:
 		vehicle->physics->AlarmChainSwitch(true);
@@ -667,13 +712,13 @@ void environment_command(command_data const &Command) {
 		set_datetime(Command);
 		break;
 	case setweather:
-		Global.fFogEnd = static_cast<float>(Command.param1);
-		Global.Overcast = static_cast<float>(Command.param2);
+		Global.fFogEnd = command_bounds::Fog(Command.param1);
+		Global.Overcast = command_bounds::Overcast(Command.param2);
 		Environment.compute_weather();
 		break;
 	case settemperature:
-		Global.AirTemperature = static_cast<float>(Command.param1);
-		Global.Overcast = static_cast<float>(Command.param2);
+		Global.AirTemperature = command_bounds::Temperature(Command.param1);
+		Global.Overcast = command_bounds::Overcast(Command.param2);
 		Environment.compute_weather();
 		catenary_scene_temperature_later(); // ciężary kotwień i wysięgniki idą za temperaturą po kawałku (catenary_scene_frame)
 		break;
@@ -686,7 +731,7 @@ void environment_command(command_data const &Command) {
 void debug_command(command_data const &Command) {
 	using enum user_command;
 	if (Command.command == timejump) {
-		Time.update(Command.param1);
+		Time.update(command_bounds::TimeJump(Command.param1));
 	}
 	else if (Command.command == timejumplarge) {
 		Time.update(20.0 * 60.0);
@@ -745,7 +790,8 @@ void run_command(command_data const &Command) {
 		send_ai_command(Command);
 		break;
 	case snapshotsave:
-		if (Command.action == GLFW_PRESS)
+		// the command comes to each computer of a network game: its server saves for all
+		if (Command.action == GLFW_PRESS && false == Application.is_client())
 			snapshot::save_now();
 		break;
 	case quitsimulation:
@@ -760,7 +806,7 @@ void run_command(command_data const &Command) {
 
 } // namespace
 
-void state_manager::process_commands() {
+void state_manager::process_commands() const {
 	command_data commanddata;
 	while( Commands.pop( commanddata, (uint32_t)command_target::simulation )) {
 		Blackbox.command( nullptr, commanddata.command, commanddata.action, commanddata.param1, commanddata.param2 );
@@ -786,19 +832,19 @@ void state_manager::process_commands() {
 }
 
 TAnimModel * state_manager::create_model(const std::string &src, const std::string &name, const glm::dvec3 &position, scene::layer_handle const Layer) {
-	return m_serializer.create_model(src, name, position, Layer);
+	return m_serializer->create_model(src, name, position, Layer);
 }
 
 std::vector<TDynamicObject *> state_manager::insert_trainset(std::string const &Name, TTrack *Path, double const Offset, std::string const &Consist, bool const Reversed) {
-	return m_serializer.insert_trainset(Name, Path, Offset, Consist, Reversed);
+	return m_serializer->insert_trainset(Name, Path, Offset, Consist, Reversed);
 }
 
 TEventLauncher * state_manager::create_eventlauncher(const std::string &src, const std::string &name, const glm::dvec3 &position) {
-	return m_serializer.create_eventlauncher(src, name, position);
+	return m_serializer->create_eventlauncher(src, name, position);
 }
 
 std::pair<int, int> state_manager::preview_include(std::string const &Directive, scene::layer_context const &Context, scene::layer_handle Layer, scene::instance_handle Instance) {
-	return m_serializer.preview_include(Directive, Context, Layer, Instance);
+	return m_serializer->preview_include(Directive, Context, Layer, Instance);
 }
 
 std::pair<int, int> state_manager::rebuild_include(scene::instance_handle const Instance, std::vector<TAnimModel *> &Retired) {
@@ -826,7 +872,7 @@ std::pair<int, int> state_manager::rebuild_include(scene::instance_handle const 
 		return { 0, 0 };
 	}
 	auto const layer { scene::Layers.resolve(included.layer) };
-	auto const result { m_serializer.preview_include(scene::Layers.directive(Instance), included.context, layer, Instance) };
+	auto const result { m_serializer->preview_include(scene::Layers.directive(Instance), included.context, layer, Instance) };
 	// what's shown for an include which is out of sight at the moment goes out of sight as well
 	if (auto const layerhidden { scene::Layers.valid(layer) && false == scene::Layers.layer(layer).visible }; included.removed || layerhidden) {
 		for (auto *model : Instances.sequence()) {
@@ -849,20 +895,43 @@ void state_manager::delete_model(TAnimModel *model) const {
 	if (model == nullptr) {
 		return;
 	}
+	map::Objects.forget(model);
+	Events.forget(model);
+	Paths.forget(model);
+	delete_unreferenced_model(model);
+}
+
+void state_manager::delete_unreferenced_model(TAnimModel *model) const {
+	if (model == nullptr) {
+		return;
+	}
 	if (GfxRenderer) {
 		GfxRenderer->Forget_Node(model);
 	}
 	scene::Layers.count(model->layer(), scene::layer_item::model, -1);
 	scene::Layers.forget(model);
+	particles().forget(model);
 	Region->erase(model);
+	// a named instance of a tile of the surroundings: the tile lets go of it, which the table deletes now
+	ForgetStreamed(model);
 	Instances.purge(model);
 }
 
 bool state_manager::rename_model(TAnimModel *model, std::string const &name) const {
+	auto const before{model != nullptr ? model->name() : std::string{}};
 	if (model == nullptr || false == Instances.rename(model, name)) {
 		return false;
 	}
 	model->m_name = (name == "none" ? std::string{} : name);
+	// the shelter of a bay for the buses is found by its name. a road on a locked layer keeps what it has
+	if (false == before.empty() && before != "none") {
+		auto const isshelter = [&before](road_busbay::entry const &Bay) { return Bay.shelter == before; };
+		for (auto *road : Roads.sequence()) {
+			if (road != nullptr && std::ranges::any_of(road->definition().busbays, isshelter) && scene::Layers.editable(road)) {
+				road->rename_shelter(before, model->m_name);
+			}
+		}
+	}
 	scene::Layers.renamed(model);
 	return true;
 }
@@ -871,12 +940,12 @@ void state_manager::delete_eventlauncher(TEventLauncher *launcher) const {
 	if (launcher == nullptr) {
 		return;
 	}
-	launcher->dRadius = 0.0f; // disable it
+	launcher->disable();
 }
 
 // passes specified sound to all vehicles within range as a radio message broadcasted on specified channel
 void
-radio_message( sound_source *Message, int const Channel ) {
+radio_message( sound_source const *Message, int const Channel ) {
 
     if( Train != nullptr ) {
         Train->radio_message( Message, Channel );

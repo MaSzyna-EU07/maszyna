@@ -330,8 +330,12 @@ void editor_mode::draw_track_lines() const
 {
 	auto const metres{ortho_metres_per_pixel()};
 	auto const colouring{ui()->mode() == nodebank_panel::TRACK ? m_track_colouring : track_colouring::plain};
-	// the top view of the rails alone draws them in a colour of their own, as on a plan: both rails where they're apart on the screen
-	auto const rails{metres > 0.0 && Global.EditorOrthoTracks > 1 && colouring == track_colouring::plain};
+	// the top view of the rails alone draws them in a colour of their own, as on a plan: both rails where they're apart on the screen.
+	// Under the photo drawn over the view the tracks laid would be hidden or dimmed: they're drawn over it zoomed in as well, their
+	// rails where they're apart, so the photo and the tracks are seen together
+	auto const photo{metres > 0.0 && m_orthophoto.enabled() && false == m_orthophoto.settings().in_scene && m_orthophoto.settings().opacity > 0.0f};
+	auto const rails{metres > 0.0 && colouring == track_colouring::plain && (Global.EditorOrthoTracks > 1 || (photo && metres < kLinesFrom))};
+	m_track_lines_drawn = 0;
 	if (metres < kLinesFrom && colouring == track_colouring::plain && false == rails)
 		return;
 	auto const &io{ImGui::GetIO()};
@@ -352,6 +356,7 @@ void editor_mode::draw_track_lines() const
 			bezier const curve{path};
 			if (false == plan_near(curve, centre, reach))
 				continue;
+			++m_track_lines_drawn;
 			pen.draw(*track, path, curve, velocity);
 		}
 	}
@@ -704,7 +709,7 @@ void editor_mode::draw_track_labels() const
 			labeller.label_row(*track);
 	}
 	auto &labels{labeller.labels};
-	std::sort(labels.begin(), labels.end(), [](track_label const &A, track_label const &B) { return A.rank != B.rank ? A.rank < B.rank : A.order < B.order; });
+	std::ranges::sort(labels, [](track_label const &A, track_label const &B) { return A.rank != B.rank ? A.rank < B.rank : A.order < B.order; });
 	label_placer placer{grid, {}};
 	for (auto const &label : labels)
 	{
@@ -1870,7 +1875,7 @@ void editor_mode::render_track_context()
 	auto const many{tracks.size() >= 2};
 	ImGui::TextDisabled("%s  (%s, %.1f m)", name_of(*track).c_str(), STR_C(track_type_name(*track)), track->Length());
 	if (many)
-		ImGui::TextColored(ImVec4(1.0f, 0.65f, 0.2f, 1.0f), STR_P("one of %d selected tracks", "one of %d selected tracks", static_cast<long long>(tracks.size())), static_cast<int>(tracks.size()));
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.65f, 0.2f, 1.0f)), STR_P("one of %d selected tracks", "one of %d selected tracks", static_cast<long long>(tracks.size())), static_cast<int>(tracks.size()));
 	ImGui::Separator();
 	// the track clicked, not the selected one
 	if (ui::command_menu_item(editor_commands::command::tracks_take_properties, true))
@@ -1878,6 +1883,17 @@ void editor_mode::render_track_context()
 	if (ui::command_menu_item(editor_commands::command::tracks_paste_properties, false == m_track_style.values.empty()))
 		paste_track_style(tracks);
 	render_context_alike(track);
+	ImGui::Separator();
+	// the events of the clicked track, listed and added by name as in its window
+	std::size_t events{0};
+	for (int list = 0; list < 6; ++list)
+		events += editor_track::events(*track, list).size();
+	if (ImGui::BeginMenu(format("%s (%zu)###trackcontextevents", STR_C("Events"), events).c_str(), editor_track::is_supported(*track)))
+	{
+		ImGui::Dummy(ImVec2(360.0f, 0.0f)); // the width the fields of the list need
+		render_path_events(*track, true);
+		ImGui::EndMenu();
+	}
 	ImGui::Separator();
 	if (ImGui::MenuItem(STR_C("Split here"), editor_commands::key_text(editor_commands::command::tracks_split), false, normal))
 		split_track_at(*track, point, false);
@@ -2257,7 +2273,7 @@ void editor_mode::track_spread_apply(TTrack &Start)
 	if (in_track_set(&Start))
 	{
 		std::unordered_set<TTrack const *> const out(taken.begin(), taken.end());
-		std::erase_if(m_track_set, [&](TTrack const *Track) { return out.contains(Track); });
+		std::erase_if(m_track_set, [&out](TTrack const *Track) { return out.contains(Track); });
 	}
 	else
 		for (auto *track : taken)
@@ -2409,26 +2425,143 @@ void editor_mode::draw_track_set() const
 	}
 }
 
+// the tracks of the selection being taken out, as Del does with each: a double switch, a slip and a crossover go whole, the records of the
+// switches go with them
+struct editor_mode::track_set_removal
+{
+	editor_mode &editor;
+	std::vector<TTrack *> removed;
+	// of crossovers taken out: the main tracks of their switches laid, the outer track brought down
+	std::vector<std::pair<TTrack *, editor_track::state>> states;
+	std::vector<TTrack *> created;
+	bool crossovers{false};
+	bool lifted{false};
+	std::size_t kept{0};
+
+	bool gone(TTrack const *Track) const { return std::ranges::find(removed, Track) != removed.end(); }
+	static bool blocked(TTrack const *Track) { return false == Track->Dynamics.empty() || false == scene::Layers.editable(Track); }
+	void add(TTrack *Track)
+	{
+		if (false == gone(Track))
+			removed.push_back(Track);
+	}
+	void take_double(double_switch const &Set)
+	{
+		if (blocked(Set.first) || blocked(Set.link) || blocked(Set.second))
+		{
+			++kept;
+			return;
+		}
+		if (auto const known{switch_store::named(*Set.first)})
+			switch_store::forget(known->name);
+		for (auto *part : {Set.first, Set.link, Set.second})
+			if (false == gone(part))
+			{
+				editor_track::retire(*part);
+				removed.push_back(part);
+			}
+	}
+	void take_slip(slip_set const &Slip)
+	{
+		if (std::ranges::any_of(Slip.parts, blocked))
+		{
+			++kept;
+			return;
+		}
+		editor.slip_taken_out(Slip, false);
+		for (auto *part : Slip.parts)
+			add(part);
+	}
+	// false: the crossover couldn't be taken out, its switch goes as any other
+	bool take_crossover(curved_crossover const &Crossover)
+	{
+		if (blocked(Crossover.first) || blocked(Crossover.second) || blocked(Crossover.insert))
+		{
+			++kept;
+			return true;
+		}
+		TTrack *first{nullptr};
+		TTrack *second{nullptr};
+		if (false == editor.take_out_crossover(Crossover, states, created, removed, first, second))
+			return false;
+		crossovers = true;
+		lifted = lifted || Crossover.record.lifted();
+		return true;
+	}
+	void take(TTrack *Track)
+	{
+		if (gone(Track))
+			return;
+		if (blocked(Track))
+		{
+			++kept;
+			return;
+		}
+		if (auto const set{editor.double_of(*Track)})
+		{
+			take_double(*set);
+			return;
+		}
+		if (auto const slip{editor.slip_of(*Track)})
+		{
+			take_slip(*slip);
+			return;
+		}
+		if (auto const crossover{editor.crossover_of(*Track)}; crossover.has_value() && take_crossover(*crossover))
+			return;
+		forget_record(*Track);
+		editor_track::retire(*Track);
+		removed.push_back(Track);
+	}
+	static void forget_record(TTrack const &Track)
+	{
+		if (auto const known{switch_store::of(Track)})
+			switch_store::forget(known->name);
+		else if (Track.eType == tt_Switch)
+			if (auto const named{switch_store::named(Track)})
+				switch_store::forget(named->name);
+	}
+	// the models and the events of the turntables can't stay without their tracks
+	void take_turntables() const
+	{
+		for (auto const *track : removed)
+		{
+			if (track->eType != tt_Table)
+				continue;
+			for (auto const instance : editor.turntable_includes(*track))
+			{
+				scene::Layers.removed(instance, true);
+				editor.m_history.back().instances.push_back(instance);
+			}
+		}
+	}
+};
+
 void editor_mode::track_set_delete()
 {
 	track_set_prune();
-	std::vector<TTrack *> removed;
-	std::size_t kept{0};
+	// with the editing on the model: a track the scenarios name goes only when the user says so
+	if (model_delete_set(m_track_set))
+		return;
+	profile_library_load();
+	auto library{m_profiles};
+	track_set_removal removal{*this};
 	for (auto *track : m_track_set)
-	{
-		if (false == track->Dynamics.empty() || false == scene::Layers.editable(track))
-		{
-			++kept;
-			continue;
-		}
-		editor_track::retire(*track);
-		removed.push_back(track);
-		if (std::ranges::find(m_route.chain.tracks, track) != m_route.chain.tracks.end())
-			m_route = {};
-	}
+		removal.take(track);
+	auto const &removed{removal.removed};
+	auto const kept{removal.kept};
+	if (std::ranges::any_of(m_route.chain.tracks, [&removal](TTrack const *Each) { return removal.gone(Each); }))
+		route_drop();
+	if (removal.crossovers)
+		switch_store::follow();
 	auto const designs{designs_trimmed(removed)};
-	push_track_snapshot({}, {}, removed);
+	push_track_snapshot(std::move(removal.states), std::move(removal.created), removed);
 	drives_deleted(removed);
+	removal.take_turntables();
+	if (removal.crossovers)
+		records_to_history();
+	if (removal.lifted)
+		profiles_to_history(std::move(library));
 	m_track_set.clear();
 	m_node = nullptr;
 	ui()->set_node(nullptr);
@@ -2447,7 +2580,7 @@ void editor_mode::render_track_set_ui()
 	track_set_prune();
 	if (m_track_set.size() < 2 || false == in_track_set(selected_track()))
 		return;
-	ImGui::TextColored(ImVec4(1.0f, 0.65f, 0.2f, 1.0f), STR_P("%d track selected", "%d tracks selected", static_cast<long long>(m_track_set.size())), static_cast<int>(m_track_set.size()));
+	ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.65f, 0.2f, 1.0f)), STR_P("%d track selected", "%d tracks selected", static_cast<long long>(m_track_set.size())), static_cast<int>(m_track_set.size()));
 	ImGui::PushTextWrapPos(0.0f);
 	ImGui::TextDisabled("%s", STR_C("Their properties are in the inspector, the gizmo moves them together"));
 	ImGui::PopTextWrapPos();
@@ -2574,8 +2707,6 @@ void editor_mode::render_lineside_ui()
 	    {"Fouling points", &m_fouling.tab().open, &m_fouling.tab().expand, [this]() { m_fouling.render_options(); }},
 	    {"Trainset", &m_vehicle.tab().open, &m_vehicle.tab().expand, [this]() { m_vehicle.render_options(); }},
 	}};
-	if (selected_track() == nullptr)
-		ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "%s", STR_C("LMB on a track: the line the posts go along"));
 	if (false == ImGui::BeginTabBar("##lineside"))
 		return;
 	for (int i = 0; i < static_cast<int>(tabs.size()); ++i)

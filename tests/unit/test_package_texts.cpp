@@ -50,20 +50,34 @@ struct Literal {
 // the end of the literal starting at the position, past its closing quote; its text
 std::size_t readLiteral(std::string const &source, std::size_t at, std::string &text) {
 	auto const quote{source[at++]};
-	for (; at < source.size() && source[at] != quote; ++at) {
-		if (source[at] != '\\') {
-			text += source[at];
+	while (at < source.size() && source[at] != quote) {
+		if (auto const each{source[at++]}; each != '\\') {
+			text += each;
 			continue;
 		}
-		++at;
-		if (source[at] == 'n')
+		if (auto const escaped{source[at++]}; escaped == 'n')
 			text += '\n';
-		else if (source[at] == '"' || source[at] == '\\')
-			text += source[at];
+		else if (escaped == '"' || escaped == '\\')
+			text += escaped;
 		else
-			text += std::string{'\\'} + source[at];
+			text += std::string{'\\'} + escaped;
 	}
 	return at + 1;
+}
+
+// whether the quote at the position opens a raw literal: an R of its own is right ahead of it
+bool opensRaw(std::string_view const source, std::size_t const at) {
+	auto const partOfWord{[](char const each) { return each == '_' || (each >= '0' && each <= '9') || (each >= 'a' && each <= 'z') || (each >= 'A' && each <= 'Z'); }};
+	return at > 0 && source[at] == '"' && source[at - 1] == 'R' && (at == 1 || false == partOfWord(source[at - 2]));
+}
+
+// the end of the raw literal whose opening quote is at the position, past its closing quote; its text, which stands as written
+std::size_t readRawLiteral(std::string const &source, std::size_t const at, std::string &text) {
+	auto const open{std::min(source.find('(', at), source.size())};
+	auto const ending{std::format("){}\"", std::string_view{source}.substr(at + 1, open - at - 1))};
+	auto const close{std::min(source.find(ending, open), source.size())};
+	text = source.substr(std::min(open + 1, close), close - std::min(open + 1, close));
+	return std::min(close + ending.size(), source.size());
 }
 
 std::vector<Literal> literalsOf(std::string const &source) {
@@ -81,9 +95,10 @@ std::vector<Literal> literalsOf(std::string const &source) {
 			continue;
 		}
 		std::string text;
-		auto const end{readLiteral(source, at, text)};
+		auto const raw{opensRaw(source, at)};
+		auto const end{raw ? readRawLiteral(source, at, text) : readLiteral(source, at, text)};
 		if (source[at] == '"') {
-			if (auto const joined{last != std::string::npos && source.find_first_not_of(" \t\n", last) == at}; joined)
+			if (auto const joined{last != std::string::npos && source.find_first_not_of(" \t\n", last) == at - (raw ? 1 : 0)}; joined)
 				literals.back().text += text;
 			else
 				literals.emplace_back(source.substr(at < 40 ? 0 : at - 40, std::min<std::size_t>(at, 40)), text);
@@ -101,20 +116,22 @@ bool letter(char const each) {
 // whether the line says something: two letters in a row apart from its {} and its %
 bool says(std::string_view const line) {
 	auto run{0};
-	for (std::size_t at = 0; at < line.size(); ++at) {
+	std::size_t at{0};
+	while (at < line.size()) {
 		if (line[at] == '{') {
-			at = std::min(line.find('}', at), line.size());
+			at = std::min(line.find('}', at), line.size()) + 1;
 			run = 0;
 			continue;
 		}
 		if (line[at] == '%' || line[at] == '\\') {
-			++at;
+			at += 2;
 			run = 0;
 			continue;
 		}
 		run = letter(line[at]) ? run + 1 : 0;
 		if (run == 2)
 			return true;
+		++at;
 	}
 	return false;
 }
@@ -126,7 +143,10 @@ bool named(std::string_view const before) {
 }
 
 // what isn't a text to read: keys, names of encodings, a statement, words of the code
-std::set<std::string, std::less<>> const notTexts{"Ctrl+S", "Ctrl+F", "Shift+F3", "Windows-1250", ".unsaved.txt", "eu07-package: ", "include {} {} end", "UTF-8", "event new_event multiple 0 none", "endevent", "msgid ", "none", "store", " end", "xyz", ".scm", "which the game reads to no effect", "which the game reads as"};
+std::set<std::string, std::less<>> const notTexts{"Ctrl+S", "Ctrl+F", "Shift+F3", "Windows-1250", ".unsaved.txt", "eu07-package: ", "include {} {} end", "UTF-8", "event new_event multiple 0 none", "endevent", "msgid ", "none", "store", " end", "xyz", ".scm", "which the game reads to no effect", "which the game reads as",
+                                                          // parts of the messages of the layers under the tool, and of the statements, looked for in them
+                                                          "written in its record as it reads them: ", "left out of its record: ", " (read as ", "the game doesn't know", "a number between two vertices",
+                                                          ".eu07", ".inc", "an event of the type", "a value", "rotate 0 0 0"};
 
 // the texts of the file without a translation; single words only where the file draws the window: in the layers under it they are
 // words of the formats
@@ -143,8 +163,8 @@ std::string missingIn(std::string const &file, bool const window) {
 			auto const end{std::min(text.find('\n', from), text.size())};
 			auto const line{text.substr(from, end - from)};
 			from = end + 1;
-			auto const word{line.find_first_not_of(' ') != std::string::npos && line.find(' ', line.find_first_not_of(' ')) == std::string::npos};
-			if (false == says(line) || line.find("##") != std::string::npos || line.find("\\x") != std::string::npos || notTexts.contains(line) || (word && false == window) || HasTranslation(line))
+			if (auto const word{line.find_first_not_of(' ') != std::string::npos && line.find(' ', line.find_first_not_of(' ')) == std::string::npos};
+			    false == says(line) || line.find("##") != std::string::npos || line.find("\\x") != std::string::npos || notTexts.contains(line) || (word && false == window) || HasTranslation(line))
 				continue;
 			missing += std::format("{}: {}\n", file, line);
 		}
@@ -165,13 +185,24 @@ void addFields(std::span<world_source_record::Field const> const fields, std::se
 	}
 }
 
+// the names of the groups of a form which is shown in parts
+void addSections(world_source_record::Form const &form, std::set<std::string, std::less<>> &texts) {
+	using enum world_source_record::FieldKind;
+	if (std::ranges::none_of(form.fields, [](world_source_record::Field const &field) { return field.kind == group && false == field.list && field.memberCount > 3; }))
+		return;
+	for (auto const &field : form.fields) {
+		if (field.kind == group)
+			texts.emplace(package_tool::SectionText(field));
+	}
+}
+
 } // namespace
 
 TEST_CASE("every text of the window of eu07-package has a Polish translation") {
 	std::string missing;
-	for (auto const *const file : {"packagegui", "packageeventview", "packagerecordview", "packageprefabview", "packageprofileview", "packageui", "packagetexts", "packagestructureview"})
+	for (auto const *const file : {"packagegui", "packageeventview", "packagerecordview", "packageprefabview", "packageprofileview", "packageui", "packagetexts", "packagestructureview", "packagescriptview"})
 		missing += missingIn(std::format("tools/package/{}.cpp", file), true);
-	for (auto const *const file : {"packagedocument", "packagedocumentevents", "packageprefabs", "packageevents"})
+	for (auto const *const file : {"packagedocument", "packagedocumentevents", "packageprefabs", "packageevents", "packagescript", "packagescriptshown"})
 		missing += missingIn(std::format("tools/package/{}.cpp", file), false);
 	CHECK(missing == "");
 }
@@ -189,15 +220,8 @@ TEST_CASE("every type, form and field of the records has a Polish name and help"
 		texts.emplace(world_source_prefab_records::TypeName(static_cast<world_source_prefab::ParameterType>(number)));
 	// a form with a group larger than a place is shown in parts, headed with the names of its groups
 	for (auto const *const type : world_source_record::Types()) {
-		for (auto const &form : type->forms) {
-			using enum world_source_record::FieldKind;
-			if (std::ranges::none_of(form.fields, [](world_source_record::Field const &field) { return field.kind == group && false == field.list && field.memberCount > 3; }))
-				continue;
-			for (auto const &field : form.fields) {
-				if (field.kind == group)
-					texts.emplace(package_tool::SectionText(field));
-			}
-		}
+		for (auto const &form : type->forms)
+			addSections(form, texts);
 	}
 	texts.erase("");
 	std::string missing;

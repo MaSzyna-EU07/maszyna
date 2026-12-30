@@ -515,6 +515,9 @@ std::string editor_mode::connection_readout(connection::result const &Plan) cons
 
 void editor_mode::insert_connection()
 {
+	// a crossover between two lines of the model: the solver's, a command of the model
+	if (model_connection())
+		return;
 	auto &tool{m_switch};
 	connection::request request;
 	connection::result plan;
@@ -685,7 +688,7 @@ bool editor_mode::lay_planned_connection(connection::request const &Request, con
 	m_node = switches.front();
 	ui()->set_node(m_node);
 	std::string names;
-	for (auto *track : switches)
+	for (auto const *track : switches)
 	{
 		if (place_switch_drive(*track))
 			join_last_steps();

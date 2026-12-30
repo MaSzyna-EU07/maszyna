@@ -328,7 +328,7 @@ editor_track::state editor_track::capture(TTrack const &Track)
 	result.environment = static_cast<int>(Track.eEnvironment);
 	result.material1 = Track.m_material1;
 	result.material2 = Track.m_material2;
-	result.unloadedMaterials = Track.unloadedMaterials;
+	result.materialNames = Track.materialNames;
 	result.material3 = Track.SwitchExtension ? Track.SwitchExtension->m_material3 : null_handle;
 	result.frogs = Track.SwitchExtension && Track.SwitchExtension->m_frogs;
 	result.movablenose = Track.SwitchExtension && Track.SwitchExtension->m_movablenose;
@@ -445,7 +445,7 @@ void editor_track::apply(TTrack &Track, state const &State)
 	Track.eEnvironment = static_cast<TEnvironmentType>(State.environment);
 	Track.m_material1 = State.material1;
 	Track.m_material2 = State.material2;
-	Track.unloadedMaterials = State.unloadedMaterials;
+	Track.materialNames = State.materialNames;
 	Track.fTexLength = State.texlength;
 	texture_height(Track, State.texheight);
 	Track.fTexWidth = State.texwidth;
@@ -1321,11 +1321,16 @@ double editor_track::velocity(TTrack const &Track)
 {
 	if (Track.SwitchExtension && Track.eType == tt_Switch)
 		return Track.SwitchExtension->fVelocity;
+	// a turntable keeps the limit of its file where a switch does, and it's that one which is saved
+	if (Track.SwitchExtension && Track.eType == tt_Table && Track.SwitchExtension->fVelocity != -1.0f)
+		return Track.SwitchExtension->fVelocity;
 	return Track.fVelocity;
 }
 
 void editor_track::velocity(TTrack &Track, double const Velocity)
 {
+	if (Track.SwitchExtension && Track.eType == tt_Table)
+		Track.SwitchExtension->fVelocity = static_cast<float>(Velocity);
 	if (Track.SwitchExtension && Track.eType == tt_Switch)
 	{
 		// one limit of the whole switch: of both paths, or of the diverging one when negative
@@ -1849,7 +1854,7 @@ struct StraightLine
 	// the path of the track which goes on along the line from the joint, -1 for none
 	int pathFrom(TTrack const *Other, glm::dvec3 const &Joint) const;
 	// adds the paths going on along the line from the first one, out of its end or out of its start
-	void extend(StraightMembers &Members, TTrack *First, int const Firstpath, bool const Forward) const;
+	void extend(StraightMembers &Members, TTrack const *First, int const Firstpath, bool const Forward) const;
 	// the paths and the ends of the straight, its length and grade
 	void measure(StraightMembers const &Members, editor_track::straight &Result) const;
 };
@@ -1876,7 +1881,7 @@ int StraightLine::pathFrom(TTrack const *Other, glm::dvec3 const &Joint) const
 	return -1;
 }
 
-void StraightLine::extend(StraightMembers &Members, TTrack *First, int const Firstpath, bool const Forward) const
+void StraightLine::extend(StraightMembers &Members, TTrack const *First, int const Firstpath, bool const Forward) const
 {
 	TTrack const *current{First};
 	int path{Firstpath};
@@ -3040,7 +3045,7 @@ editor_track::route editor_track::route_of(chain const &Chain)
 	return result;
 }
 
-double editor_track::route_speed(route const &Route)
+double editor_track::route_speed(route const &Route, double const Default)
 {
 	std::vector<std::pair<double, double>> speeds;
 	auto total{0.0};
@@ -3055,7 +3060,7 @@ double editor_track::route_speed(route const &Route)
 	for (auto const &[speed, length] : speeds)
 		if ((passed += length) >= total * 0.5)
 			return speed;
-	return 100.0;
+	return Default;
 }
 
 namespace
@@ -3766,81 +3771,6 @@ std::optional<editor_track::switch_template> editor_track::template_of(switch_de
 	return entry;
 }
 
-glm::dvec2 editor_track::slip_curve::point(double const Along) const
-{
-	auto const arc = [](glm::dvec2 const &From, double const Heading, double const Radius, double const Length) {
-		if (Radius <= 0.0)
-			return From + glm::dvec2{std::cos(Heading), std::sin(Heading)} * Length;
-		auto const to{Heading + Length / Radius};
-		return From + Radius * glm::dvec2{std::sin(to) - std::sin(Heading), std::cos(Heading) - std::cos(to)};
-	};
-	auto const along{Along - lead};
-	auto result{arc({0.0, 0.0}, 0.0, 0.0, std::min(Along, lead))};
-	if (along > 0.0)
-		result = arc(result, entry, radius, std::min(along, ends));
-	if (along > ends)
-		result = arc(result, heading(lead + ends), middle, std::min(along - ends, between));
-	if (along > ends + between)
-		result = arc(result, heading(lead + ends + between), radius, std::min(along - ends - between, ends));
-	if (along > 2.0 * ends + between)
-		result = arc(result, angle, 0.0, along - 2.0 * ends - between);
-	return result;
-}
-
-double editor_track::slip_curve::heading(double const Along) const
-{
-	if (Along < lead)
-		return 0.0;
-	if (Along > length() - lead)
-		return angle;
-	auto const along{Along - lead};
-	auto const inside{std::clamp(along - ends, 0.0, between)};
-	return entry + (std::min(along, ends) + std::max(0.0, along - ends - between)) / radius + (middle > 0.0 ? inside / middle : 0.0);
-}
-
-double editor_track::slip_curve::tangent() const
-{
-	auto const end{point(length())};
-	return end.x - end.y / std::tan(angle);
-}
-
-double editor_track::slip_curve::offset() const
-{
-	return glm::distance(point(length() * 0.5), glm::dvec2{tangent(), 0.0});
-}
-
-editor_track::slip_curve editor_track::slip_of(double const Radius, double const Middle, double const Angle, double const Pass, double const Lead, double const Entry)
-{
-	if (Entry > 0.0 && Angle * 0.5 <= Entry + 1e-6)
-		return slip_of(Radius, Middle, Angle, Pass);
-	auto const make = [&](double const Turn) {
-		return slip_curve{Radius, Radius * Turn, Middle, Middle * (Angle - 2.0 * (Turn + Entry)), Angle, 0.0, Lead, Entry};
-	};
-	if (Middle < 0.0 && Angle >= 1e-6)
-	{
-		// a straight in the middle, as long as the arcs of Radius turning by a half of Angle pass the crossing as near
-		auto low{0.0};
-		auto high{4.0 * Pass / std::tan(Angle * 0.5)};
-		for (int i = 0; i < 60; ++i)
-		{
-			auto const between{(low + high) * 0.5};
-			(slip_curve{Radius, Radius * (Angle * 0.5 - Entry), 0.0, between, Angle, 0.0, Lead, Entry}.offset() > Pass ? high : low) = between;
-		}
-		return {Radius, Radius * (Angle * 0.5 - Entry), 0.0, (low + high) * 0.5, Angle, 0.0, Lead, Entry};
-	}
-	if (Middle <= 0.0 || Angle < 1e-6)
-		return make(Angle * 0.5 - Entry);
-	// the curve passes the crossing nearer as its end arcs turn further, the middle one being flatter
-	auto low{0.0};
-	auto high{Angle * 0.5 - Entry};
-	for (int i = 0; i < 60; ++i)
-	{
-		auto const turn{(low + high) * 0.5};
-		((make(turn).offset() > Pass) == (Middle > Radius) ? low : high) = turn;
-	}
-	return make((low + high) * 0.5);
-}
-
 std::string editor_track::rail_of(TTrack const *Track)
 {
 	if (Track == nullptr || (Track->iCategoryFlag & 15) != 1)
@@ -3873,95 +3803,29 @@ std::vector<editor_track::switch_template> editor_track::standard_switch_templat
 		entry->design = static_cast<int>(i);
 		result.push_back(std::move(*entry));
 	}
-	// the slips and crossings of Id-4: the angle comes from the straights clicked, the half length from the crossing to the joint
-	// to a and the label; the slips with the blades outside of the diamond have a straight in the middle of their curves, along which
-	// the near rails touch. The asymmetric slips of Id-4 (1:9/1:7,5, 1:9/1:6,6) are left out, both of their curves being the same here
-	struct slipping
-	{
-		char const *type;
-		char const *name;
-		double radius;
-		double middle;
-		double half;
-	};
-	auto const slips{std::to_array<slipping>({
-		{"Rkp", "60E1-190-1:9", 190.0, 0.0, 16.615},
-		{"Rkp", "49E1-190-1:9", 190.0, 0.0, 16.615},
-		{"Rkp", "49E1-190-1:6,6", 190.0, -1.0, 17.396},
-		{"Rkp", "49E1-300-1:9", 300.0, -1.0, 22.639},
-		{"Rkp", "49E1-500-1:9", 500.0, -1.0, 27.693},
-		{"Rkp", "S42-230-1:9,51", 230.0, 0.0, 18.642},
-		{"Rkp", "S42-265-1:10", 265.0, 0.0, 19.192},
-		{"Rkpd", "60E1-190-1:9", 190.0, 0.0, 16.615},
-		{"Rkpd", "49E1-190-1:9", 190.0, 0.0, 16.615},
-		{"Rkpd", "49E1-190-1:6,6", 190.0, -1.0, 17.396},
-		{"Rkpd", "49E1-300-1:9", 300.0, -1.0, 22.639},
-		{"Rkpd", "49E1-500-1:9", 500.0, -1.0, 27.693},
-		{"Rkpd", "49E1-190-1:9 gauge 1524", 190.0, 0.0, 17.420},
-		{"Rkpd", "S42-205-1:9", 205.0, 0.0, 17.591},
-		{"Rkpd", "S42-205-1:9 II", 205.0, 0.0, 18.394},
-		{"Rkpd", "S42-230-1:9,51", 230.0, 0.0, 18.642},
-		{"Rkpd", "S42-230-1:9,51 Ia", 230.0, 0.0, 18.342},
-		{"Rkpd", "S42-265-1:10", 265.0, 0.0, 19.192},
-	})};
-	auto const ratio_of = [](std::string_view const Name) {
-		auto const at{Name.find("1:")};
-		std::string number{Name.substr(at + 2)};
-		std::ranges::replace(number, ',', '.');
-		return std::stod(number);
-	};
-	for (auto const &entry : slips)
+	// the slips and crossings of the catalogue (Id-4): the angle comes from the straights clicked, the half length from the crossing to the
+	// joint to a and the label; the slips with the blades outside of the diamond have a straight in the middle of their curves, along
+	// which the near rails touch
+	for (auto const &entry : switch_design::slips())
 	{
 		switch_template slip;
 		slip.double_slip = true;
 		slip.type = entry.type;
 		slip.radius = entry.radius;
 		slip.middle = entry.middle;
-		slip.a = entry.half;
-		slip.ratio = ratio_of(entry.name);
-		slip.rail = std::string{entry.name}.substr(0, std::string{entry.name}.find('-'));
-		slip.label = std::string{entry.type} + ' ' + entry.name + format("  a %.3f", entry.half) + (slip.type == "Rkp" ? " single slip" : " double slip") +
-		             (entry.middle < 0.0 ? ", the blades outside of the diamond" : "") +
-		             (slip.type == "Rkp" ? " (click at a crossing of two straights, on the side of the joined tracks, or drag it out on a straight)" : " (click at a crossing of two straights, or drag it out on a straight)");
+		slip.a = entry.a;
+		slip.ratio = entry.ratio;
+		slip.rail = entry.rail;
+		// the name of the catalogue after its type, which the label puts before it
+		auto const name{entry.name.starts_with(entry.type + ' ') ? entry.name.substr(entry.type.size() + 1) : entry.name};
+		slip.label = slip.type + ' ' + name + format("  a %.3f", entry.a);
+		if (slip.type == "Skrz")
+			slip.label += " crossing (click at a crossing of two straights, or drag it out on a straight)";
+		else if (slip.type == "Rkp")
+			slip.label += std::string{" single slip"} + (entry.middle < 0.0 ? ", the blades outside of the diamond" : "") + " (click at a crossing of two straights, on the side of the joined tracks, or drag it out on a straight)";
+		else
+			slip.label += std::string{" double slip"} + (entry.middle < 0.0 ? ", the blades outside of the diamond" : "") + " (click at a crossing of two straights, or drag it out on a straight)";
 		result.push_back(slip);
-	}
-	struct crossing
-	{
-		char const *name;
-		double half;
-	};
-	auto const crossings{std::to_array<crossing>({
-		{"60E1-1:9", 16.615},
-		{"60E1-1:4,444", 10.907},
-		{"49E1-1:2,9008", 6.904},
-		{"49E1-1:3,224", 7.920},
-		{"49E1-1:3,683", 9.881},
-		{"49E1-1:4,44", 10.907},
-		{"49E1-1:6,6", 17.396},
-		{"49E1-1:7,5", 18.512},
-		{"49E1-1:9", 16.615},
-		{"49E1-1:9 long", 17.016},
-		{"49E1-1:18,5", 32.409},
-		{"S42-1:2", 5.743},
-		{"S42-1:2,9008", 8.250},
-		{"S42-1:3,429", 9.681},
-		{"S42-1:3,43", 8.421},
-		{"S42-1:4,44", 11.788},
-		{"S42-1:4,444 gauge 1524", 12.189},
-		{"S42-1:7", 12.932},
-		{"S42-1:9", 17.591},
-		{"S42-1:10", 19.192},
-	})};
-	for (auto const &entry : crossings)
-	{
-		switch_template plain;
-		plain.double_slip = true;
-		plain.type = "Skrz";
-		plain.a = entry.half;
-		plain.ratio = ratio_of(entry.name);
-		plain.rail = std::string{entry.name}.substr(0, std::string{entry.name}.find('-'));
-		plain.label = std::string{"Skrz "} + entry.name + format("  a %.3f", entry.half) + " crossing (click at a crossing of two straights, or drag it out on a straight)";
-		result.push_back(plain);
 	}
 	return result;
 }
@@ -4064,7 +3928,6 @@ TTrack *editor_track::create_switch(switch_template const &Template, std::vector
 		write_ending(text, Style, true);
 		track = load_path(text.str(), Style, Name);
 	}
-	track->SwitchExtension->m_frogs = true;
 	track->SwitchExtension->m_movablenose = Template.movable;
 	track->SwitchExtension->m_bladeheel = Template.heel;
 	track->SwitchExtension->m_bladethrow = Template.bladethrow;
@@ -4081,7 +3944,7 @@ TTrack *editor_track::create_switch(switch_template const &Template, std::vector
 	std::ostringstream text;
 	text.precision(std::numeric_limits<double>::digits10);
 	// the rails of the style on both paths, its ballast under the switch
-	text << "switch " << Template.length << " 1.435 0.15 10 20 0 flat vis " << Style.rail << " 6 " << Style.rail << " 0.2 0.5 1.1 ";
+	text << "switch " << Template.length << ' ' << Style.gauge << " 0.15 10 20 0 flat vis " << Style.rail << " 6 " << Style.rail << " 0.2 0.5 1.1 ";
 	write_points(text, Paths[0]);
 	write_points(text, Paths[1]);
 	text << "trackbed " << Style.ballast << ' ';
@@ -4091,7 +3954,6 @@ TTrack *editor_track::create_switch(switch_template const &Template, std::vector
 		text << "railprofile " << Style.rail_profile << ' ';
 	text << "endtrack\n";
 	auto *track{load_text(text.str(), nullptr, Name)};
-	track->SwitchExtension->m_frogs = true;
 	track->SwitchExtension->m_movablenose = Template.movable;
 	track->SwitchExtension->m_bladeheel = Template.heel;
 	track->SwitchExtension->m_bladethrow = Template.bladethrow;
@@ -4165,7 +4027,7 @@ void editor_track::move_straights(std::vector<straight> const &Lines, std::vecto
 	for (auto const &line : Lines)
 		for (auto *track : line.tracks)
 			add_unique(members, track);
-	auto const member = [&](TTrack const *Track) { return std::ranges::find(members, Track) != members.end(); };
+	auto const member = [&members](TTrack const *Track) { return std::ranges::find(members, Track) != members.end(); };
 	for (std::size_t i = 0; i < Lines.size() && i < Ends.size(); ++i)
 		move_straight(Lines[i], Ends[i].first, Ends[i].second, member);
 }
@@ -4465,17 +4327,18 @@ double editor_track::nearest_parameter(TTrack const &Track, glm::dvec3 const &Po
 	return best;
 }
 
-TTrack *editor_track::split_path(TTrack &Track, double const T, std::string const &Name)
+namespace
 {
-	if (Track.eType != tt_Normal || Track.m_paths.empty() || T <= 0.001 || T >= 0.999)
-		return nullptr;
-	auto const path{Track.m_paths.front()};
-	auto const p0{path.points[segment_data::point::start]};
-	auto const p3{path.points[segment_data::point::end]};
-	segment_data first{path};
-	segment_data second{path};
-	auto const roll{static_cast<float>(path.rolls[0] + (path.rolls[1] - path.rolls[0]) * T)};
-	if (path.points[segment_data::point::control1] == glm::dvec3{} && path.points[segment_data::point::control2] == glm::dvec3{})
+
+// the path cut in two at the parameter
+std::pair<segment_data, segment_data> split_segment(segment_data const &Path, double const T)
+{
+	auto const p0{Path.points[segment_data::point::start]};
+	auto const p3{Path.points[segment_data::point::end]};
+	segment_data first{Path};
+	segment_data second{Path};
+	auto const roll{static_cast<float>(Path.rolls[0] + (Path.rolls[1] - Path.rolls[0]) * T)};
+	if (Path.points[segment_data::point::control1] == glm::dvec3{} && Path.points[segment_data::point::control2] == glm::dvec3{})
 	{
 		// the parameter is the one of the cubic with the controls at the ends, as everywhere else, not a share of the length
 		auto const u{1.0 - T};
@@ -4485,8 +4348,8 @@ TTrack *editor_track::split_path(TTrack &Track, double const T, std::string cons
 	}
 	else
 	{
-		auto const p1{p0 + path.points[segment_data::point::control1]};
-		auto const p2{p3 + path.points[segment_data::point::control2]};
+		auto const p1{p0 + Path.points[segment_data::point::control1]};
+		auto const p2{p3 + Path.points[segment_data::point::control2]};
 		auto const p01{glm::mix(p0, p1, T)};
 		auto const p12{glm::mix(p1, p2, T)};
 		auto const p23{glm::mix(p2, p3, T)};
@@ -4502,6 +4365,71 @@ TTrack *editor_track::split_path(TTrack &Track, double const T, std::string cons
 	}
 	first.rolls[1] = roll;
 	second.rolls[0] = roll;
+	return {first, second};
+}
+
+// the events stay where the trains run into them: those of the runs towards the end at the start, in the original,
+// those of the runs towards the start at the end, in the new piece; those of a stop in both. the ones bound
+// by the name of the path stay with it
+void share_events(TTrack &Track, TTrack &Created)
+{
+	for (auto const index : {0, 3})
+		for (auto const &event : editor_track::events(Track, index))
+			if (false == event.first.empty())
+				editor_track::events(Created, index).push_back(event);
+	for (auto const index : {1, 4})
+	{
+		auto &own{editor_track::events(Track, index)};
+		for (auto const &event : own)
+			if (false == event.first.empty())
+				editor_track::events(Created, index).push_back(event);
+		std::erase_if(own, [](auto const &Event) { return false == Event.first.empty(); });
+	}
+}
+
+// the piece nearer to the point the event reads, when it reads one by the path: 0 the original, 1 the new one, -1 neither
+int nearer_piece(std::pair<std::string, basic_event *> const &Event, TTrack const &Track, TTrack const &Created)
+{
+	if (Event.first.empty() || Event.second == nullptr || false == Event.second->m_passive || Event.second->Ignored())
+		return -1;
+	double constexpr reach{50.0};
+	auto const point{Event.second->input_location()};
+	auto const gap = [&point](TTrack const &Piece) { return geometry::plan_distance(editor_track::point_at(Piece, editor_track::nearest_parameter(Piece, point)), point); };
+	auto const firstGap{gap(Track)};
+	auto const secondGap{gap(Created)};
+	if (std::min(firstGap, secondGap) > reach)
+		return -1;
+	return secondGap < firstGap ? 1 : 0;
+}
+
+// a read the trains scan for (a passive event: a signal, a stop, a speed) in event1 or event2 goes to the piece by the point it
+// is read at: a train measures the way to that point along a few paths only, so the read has to stay by it.
+// one read far off the path, at the station building or nowhere, keeps the piece of its list; the trains don't scan the eventall lists
+void share_reads(TTrack &Track, TTrack &Created)
+{
+	for (auto const index : {1, 2})
+	{
+		auto &own{editor_track::events(Track, index)};
+		auto &theirs{editor_track::events(Created, index)};
+		std::vector<std::pair<std::string, basic_event *>> kept;
+		std::vector<std::pair<std::string, basic_event *>> given;
+		for (auto const &event : own)
+			(nearer_piece(event, Track, Created) == 1 ? given : kept).push_back(event);
+		for (auto const &event : theirs)
+			(nearer_piece(event, Track, Created) == 0 ? kept : given).push_back(event);
+		own = std::move(kept);
+		theirs = std::move(given);
+	}
+}
+
+} // namespace
+
+TTrack *editor_track::split_path(TTrack &Track, double const T, std::string const &Name)
+{
+	if (Track.eType != tt_Normal || Track.m_paths.empty() || T <= 0.001 || T >= 0.999)
+		return nullptr;
+	auto const path{Track.m_paths.front()};
+	auto const [first, second]{split_segment(path, T)};
 	auto *created{create_path(Track, second, Name)};
 	created->iDamageFlag = Track.iDamageFlag;
 	created->iAction |= Track.iAction & 0x80;
@@ -4509,53 +4437,8 @@ TTrack *editor_track::split_path(TTrack &Track, double const T, std::string cons
 	created->fVerticalRadius = Track.fVerticalRadius;
 	created->m_friction = Track.m_friction;
 	Track.m_paths.front() = first;
-	// the events stay where the trains run into them: those of the runs towards the end at the start, in the original,
-	// those of the runs towards the start at the end, in the new piece; those of a stop in both. the ones bound
-	// by the name of the path stay with it
-	for (auto const index : {0, 3})
-		for (auto const &event : events(Track, index))
-			if (false == event.first.empty())
-				events(*created, index).push_back(event);
-	for (auto const index : {1, 4})
-	{
-		auto &own{events(Track, index)};
-		for (auto const &event : own)
-			if (false == event.first.empty())
-				events(*created, index).push_back(event);
-		std::erase_if(own, [](auto const &Event) { return false == Event.first.empty(); });
-	}
-	// a read the trains scan for (a passive event: a signal, a stop, a speed) in event1 or event2 goes to the piece by the point it
-	// is read at: a train measures the way to that point along a few paths only, so the read has to stay by it.
-	// one read far off the path, at the station building or nowhere, keeps the piece of its list; the trains don't scan the eventall lists
-	double constexpr reach{50.0};
-	auto const gap = [](TTrack const &Piece, glm::dvec3 const &Point) { return geometry::plan_distance(point_at(Piece, nearest_parameter(Piece, Point)), Point); };
-	auto const scanned = [](std::pair<std::string, basic_event *> const &Event) {
-		return false == Event.first.empty() && Event.second != nullptr && Event.second->m_passive && false == Event.second->Ignored();
-	};
-	// the piece nearer to the point the event reads, when it reads one by the path: 0 the original, 1 the new one, -1 neither
-	auto const nearer = [&](std::pair<std::string, basic_event *> const &Event) {
-		if (false == scanned(Event))
-			return -1;
-		auto const point{Event.second->input_location()};
-		auto const firstGap{gap(Track, point)};
-		auto const secondGap{gap(*created, point)};
-		if (std::min(firstGap, secondGap) > reach)
-			return -1;
-		return secondGap < firstGap ? 1 : 0;
-	};
-	for (auto const index : {1, 2})
-	{
-		auto &own{events(Track, index)};
-		auto &theirs{events(*created, index)};
-		std::vector<std::pair<std::string, basic_event *>> kept;
-		std::vector<std::pair<std::string, basic_event *>> given;
-		for (auto const &event : own)
-			(nearer(event) == 1 ? given : kept).push_back(event);
-		for (auto const &event : theirs)
-			(nearer(event) == 0 ? kept : given).push_back(event);
-		own = std::move(kept);
-		theirs = std::move(given);
-	}
+	share_events(Track, *created);
+	share_reads(Track, *created);
 	std::string missing;
 	bind_events(Track, missing);
 	bind_events(*created, missing);
@@ -4575,7 +4458,7 @@ TTrack *editor_track::create_path(path_style const &Style, segment_data const &P
 	std::ostringstream text;
 	text.precision(std::numeric_limits<double>::digits10);
 	auto const length{glm::distance(Path.points[segment_data::point::start], Path.points[segment_data::point::end])};
-	text << "normal " << length << " 1.435 0.15 25 20 0 flat vis " << Style.rail << " 6 " << Style.ballast << " 0.2 0.5 1.1 ";
+	text << "normal " << length << ' ' << Style.gauge << " 0.15 25 20 0 flat vis " << Style.rail << " 6 " << Style.ballast << " 0.2 0.5 1.1 ";
 	write_points(text, Path);
 	if (Style.velocity > 0.0)
 		text << "velocity " << Style.velocity << ' ';

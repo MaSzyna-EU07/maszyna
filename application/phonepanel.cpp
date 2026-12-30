@@ -13,10 +13,13 @@ http://mozilla.org/MPL/2.0/.
 #include "application/phonecrypto.h"
 #include "application/phonepage.h"
 #include "application/timetablesnapshot.h"
+#include "audio/audio.h"
+#include "simulation/simulation.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/translation.h"
 #include "utilities/utilities.h"
+#include "vehicle/Train.h"
 
 #include "imgui/imgui.h"
 
@@ -47,8 +50,10 @@ auto constexpr hintTime{std::chrono::seconds(20)};
 void drawCode(qrcodegen::QrCode const &code)
 {
 	int constexpr quiet{4};
-	auto const module{std::max(3.f, std::round(5.f * Global.ui_scale))};
-	auto const side{(code.getSize() + 2 * quiet) * module};
+	auto const square{std::max(3.f, std::round(5.f * Global.ui_scale))};
+	// where a square of the code begins, from the corner of the quiet zone
+	auto const at = [square](int const place) { return static_cast<float>(quiet + place) * square; };
+	auto const side{at(code.getSize() + quiet)};
 	auto const origin{ImGui::GetCursorScreenPos()};
 	auto *list{ImGui::GetWindowDrawList()};
 	list->AddRectFilled(origin, {origin.x + side, origin.y + side}, IM_COL32_WHITE);
@@ -65,8 +70,8 @@ void drawCode(qrcodegen::QrCode const &code)
 			auto const first{x};
 			while (x < code.getSize() && code.getModule(x, y))
 				++x;
-			ImVec2 const from{origin.x + (quiet + first) * module, origin.y + (quiet + y) * module};
-			list->AddRectFilled(from, {origin.x + (quiet + x) * module, from.y + module}, IM_COL32_BLACK);
+			ImVec2 const from{origin.x + at(first), origin.y + at(y)};
+			list->AddRectFilled(from, {origin.x + at(x), from.y + square}, IM_COL32_BLACK);
 		}
 	}
 	ImGui::Dummy({side, side});
@@ -96,6 +101,7 @@ void PhonePanel::update()
 	// a device which has just come waits for the next look; the cab isn't looked at for nobody
 	if ((is_open || server->Devices() > 0) && now - drawn >= screenTime)
 		publishScreens();
+	publishRadio();
 	for (auto const &reason : server->TakeFailures())
 		ErrorLog(std::format("phone view: {}", reason));
 }
@@ -156,6 +162,10 @@ void PhonePanel::publishScreens()
 	for (auto const &screen : screens)
 		names.push_back(screen.name);
 	screenNames = std::move(names);
+	radioScreens.clear();
+	for (auto number{0}; number < std::min(static_cast<int>(screens.size()), PhoneServer::mostScreens); ++number)
+		if (screens[number].radio)
+			radioScreens.push_back(number);
 	if (monitors.Generation() != generation)
 	{
 		// another cab, maybe with the same names: all the images are sent anew
@@ -181,6 +191,43 @@ void PhonePanel::publishScreens()
 	watched = watching;
 }
 
+// the radio of the cab goes to the phones which asked for it, and is silent here as long as there is one
+void PhonePanel::publishRadio()
+{
+	auto *const train{simulation::Train};
+	std::vector<TTrain::RadioSound> sounds;
+	if (train != nullptr && server->Listening() > 0)
+	{
+		train->PlayRadioElsewhere();
+		// in a pause the simulator is silent too; what goes on afterwards is sent anew, with the time it has played
+		if (Global.iPause == 0)
+			sounds = train->RadioSounds();
+	}
+	std::map<int, PhoneServer::Sound> files;
+	auto playing = nlohmann::json::array();
+	for (auto const &sound : sounds)
+	{
+		auto numbers = nlohmann::json::array();
+		for (auto const &file : sound.files)
+		{
+			auto const number{soundNumbers.try_emplace(file, static_cast<int>(soundNumbers.size())).first->second};
+			numbers.push_back(number);
+			files.try_emplace(number, [file] { return audio::WaveOfFile(file); });
+		}
+		// in steps, as a turned knob would send every frame another
+		playing.push_back({{"id", sound.id}, {"sounds", numbers}, {"loop", sound.loop}, {"volume", std::round(sound.volume * 20.f) / 20.0}});
+	}
+	nlohmann::json described = {{"screens", radioScreens}, {"play", playing}};
+	// the time goes on by itself: only another sound, volume or screen is told of
+	auto now{described.dump()};
+	if (now == radioPlaying)
+		return;
+	radioPlaying = std::move(now);
+	for (std::size_t i = 0; i < sounds.size(); ++i)
+		described["play"][i]["played"] = sounds[i].played;
+	server->PublishRadio(described.dump(), std::move(files));
+}
+
 void PhonePanel::refreshAddresses()
 {
 	listed = std::chrono::steady_clock::now();
@@ -195,8 +242,8 @@ void PhonePanel::render()
 {
 	if (false == is_open)
 		return;
-	auto const windowTitle{std::format("{}###phonepanel", STR("Phone / tablet"))};
-	if (ImGui::Begin(windowTitle.c_str(), &is_open, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoFocusOnAppearing))
+	if (auto const windowTitle{std::format("{}###phonepanel", STR("Phone / tablet"))};
+	    ImGui::Begin(windowTitle.c_str(), &is_open, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoFocusOnAppearing))
 		renderContents();
 	ImGui::End();
 }
@@ -251,8 +298,8 @@ void PhonePanel::renderScreenChoice()
 
 void PhonePanel::renderAddress()
 {
-	auto const label = [](lan::Address const &address) { return std::format("{}  ({})", address.ip, address.adapter); };
-	if (addresses.size() > 1 && ImGui::BeginCombo(STR_C("Network"), label(addresses[chosen]).c_str()))
+	if (auto const label{[](lan::Address const &address) { return std::format("{}  ({})", address.ip, address.adapter); }};
+	    addresses.size() > 1 && ImGui::BeginCombo(STR_C("Network"), label(addresses[chosen]).c_str()))
 	{
 		for (std::size_t index = 0; index < addresses.size(); ++index)
 			if (ImGui::Selectable(label(addresses[index]).c_str(), index == chosen))
