@@ -3205,17 +3205,21 @@ private:
         if( mount == nullptr ) { fail( std::string( Use ) + " mount \"" + Name + "\" isn't in the catalogue" ); }
         return mount;
     }
-    // spread cantilevers: the mountings -06 of the same card (4610-06, 4620-06, 4630-06) on the bracket of the mast (4890); spread
-    // registration tubes (0167, without a strut and a stay) on the beam 4690 (steady_console, card 33-0519), when the mast has it
+    // spread registration tubes (0167, without a strut and a stay) go on the beam 4690 (steady_console, card 33-0519), when the mast has it
+    bool on_steady_console() const { return m_steadyonly && false == m_pole.steady_console.empty(); }
+    // spread cantilevers: the mountings of the same card for the bracket of the mast (4610, 4620, 4630) - on the beam 4690 the ones -06, on
+    // the bracket 4890 the ones -16 with the screws of that bracket, or -06 where the catalogue hasn't them
     std::string on_console( std::string const &Name ) const {
         if( false == m_umbrella.spread || Name.empty() ) { return Name; }
-        return Name.substr( 0, Name.find( '-' ) ) + "-06";
+        auto const card { Name.substr( 0, Name.find( '-' ) ) };
+        if( auto own { card + "-16" }; false == on_steady_console() && m_catalog.mount( own ) != nullptr ) { return own; }
+        return card + "-06";
     }
     bool find_consoles() {
         for( auto const *role : { "stay", "strut", "steady" } ) {
             if( ( std::string( role ) != "steady" && m_steadyonly ) || ( std::string( role ) == "steady" && false == m_scheme.steady_mounted ) ) { continue; }
             // the registration tube alone (0167) on the beam 4690; the tube of a cantilever with three attachments on the same bracket 4890 as the rest
-            auto const &name { m_steadyonly && false == m_pole.steady_console.empty() ? m_pole.steady_console : m_pole.console };
+            auto const &name { on_steady_console() ? m_pole.steady_console : m_pole.console };
             auto const *found { name.empty() ? nullptr : m_catalog.mount( name ) };
             if( found == nullptr || false == found->console ) {
                 return fail( name.empty() ? R"(the pole has no console for spread cantilevers ("console" / "steady_console" in its entry))" : "console \"" + name + "\" isn't in the catalogue as a console" );
