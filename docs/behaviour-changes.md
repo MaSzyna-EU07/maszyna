@@ -1682,6 +1682,9 @@ existing data.
 - **Vulkan: the colour pass draws the walk of the scene its depth pass recorded** (#914), as the OpenGL renderer does:
   `gfx.depthprepass.replay` (`yes` by default) now applies to both renderers; `no` walks the scene twice, as before. Notices:
   nothing but the time of the frame.
+- **Vulkan: a scenery without models no longer comes out white or black** (#1632). Until the first model was drawn the
+  tracks and the terrain could take a light which was never set, at random from one start to the next, with the sky as
+  it should be. Notices: scenery authors who start a new scenery in the editor. Needs: nothing.
 - **Vulkan: roads just over the ground no longer vanish away from the camera** (#1477). With the depth
   of the scene drawn before its colour (`gfx.ssr`, `gfx.postfx.ao.lighting`, `gfx.contactshadows` or `gfx.depthprepass.scene`),
   roads, lines and crossings a few centimetres over the terrain were lost under it from some 80 to 130 m on, a crossing laid
