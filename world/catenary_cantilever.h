@@ -179,6 +179,10 @@ struct cantilever_pole {
 // copy of the mast lifted by Lift (negative - lowered) relative to the rail head: the top, the highest and the lowest mounting go with it
 cantilever_pole lifted_pole( cantilever_pole const &Pole, double Lift );
 
+// the set a texture belongs to: its name without the folder, the wear (new, used, old, extreme) and what follows it, or without its
+// number ("siec_trakcyjna/siec_slupy_used_ral7001" - "siec_slupy", "stz_zk_1" - "stz_zk"). A model takes only the textures of one set
+std::string_view skin_set( std::string_view Skin );
+
 // mounting on a mast: the front with the point of the attachment, optionally the back on the other side of the mast, a hinge or a rod with an eye.
 // axes as of the other parts: zero on the plane which touches the mast, halfway between the screws, the mast in +Y
 struct cantilever_mount {

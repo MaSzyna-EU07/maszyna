@@ -1160,7 +1160,7 @@ struct catenary_editor
 	void render_cantilever_insulator_row(std::size_t const index, catenary::suspension const *data, std::string const &role, std::string const &card, std::vector<std::string> const &insulators);
 	void render_cantilever_insulator_combo(std::size_t const index, catenary::suspension const *data, std::string const &role, std::string const &card, std::vector<std::string> const &insulators, std::string const &current);
 	void render_cantilever_skins();
-	void render_cantilever_drop_skin(std::size_t const index, catenary::suspension const *data, std::string &chosen);
+	void render_cantilever_drop_skin(std::size_t const index, catenary::suspension const *data, catenary::cantilever_pole const *own, std::string &chosen);
 	void render_cantilever_pole_skin(std::size_t const index, catenary::suspension const *data, catenary::cantilever_pole const *own, std::string &chosen);
 	void render_cantilever_chain_skins(std::size_t const index, catenary::suspension const *data);
 	void render_catenary_wires_ui();

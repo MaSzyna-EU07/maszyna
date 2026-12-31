@@ -35,6 +35,18 @@ std::string_view constexpr kCatalog{
 
 } // namespace
 
+TEST_CASE("skin set: the name without the wear, the colour and the number") {
+	CHECK(catenary::skin_set("siec_trakcyjna/siec_slupy_used_ral7001") == "siec_slupy");
+	CHECK(catenary::skin_set("siec_trakcyjna/siec_new") == "siec");
+	CHECK(catenary::skin_set("siec_trakcyjna/bramki_old3") == "bramki");
+	CHECK(catenary::skin_set("siec_trakcyjna/161x_old_gray") == "161x");
+	CHECK(catenary::skin_set("siec_trakcyjna/stz_zk_1") == "stz_zk");
+	CHECK(catenary::skin_set("izolatory_1_extreme") == "izolatory_1");
+	CHECK(catenary::skin_set("siec_trakcyjna/siec_konstrukcje_21_22xx_used") == "siec_konstrukcje_21_22xx");
+	CHECK(catenary::skin_set("siec_trakcyjna/etg_dwuteo_pal") == "etg_dwuteo_pal");
+	CHECK(catenary::skin_set("").empty());
+}
+
 TEST_CASE("gantry girder: a beam for each number of bays, the masts it goes on") {
 	std::vector<std::string> errors;
 	auto const catalog{parsed(kCatalog, errors)};

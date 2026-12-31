@@ -1176,6 +1176,19 @@ cantilever_pole lifted_pole( cantilever_pole const &Pole, double const Lift ) {
     return lifted;
 }
 
+std::string_view skin_set( std::string_view Skin ) {
+    using namespace std::string_view_literals;
+    Skin.remove_prefix( Skin.find_last_of( "/\\" ) + 1 );
+    auto const digits { "0123456789"sv };
+    for( auto at { Skin.find( '_' ) }; at != std::string_view::npos; at = Skin.find( '_', at + 1 ) ) {
+        auto word { Skin.substr( at + 1, Skin.find( '_', at + 1 ) - at - 1 ) };
+        word = word.substr( 0, word.find_last_not_of( digits ) + 1 );
+        if( std::ranges::any_of( std::array { "new"sv, "used"sv, "old"sv, "extreme"sv }, [ word ]( std::string_view const Wear ) { return Wear == word; } ) ) { return Skin.substr( 0, at ); }
+    }
+    auto const last { Skin.rfind( '_' ) };
+    return last != std::string_view::npos && last + 1 < Skin.size() && Skin.find_first_not_of( digits, last + 1 ) == std::string_view::npos ? Skin.substr( 0, last ) : Skin;
+}
+
 double cantilever_pole::depth( double const Height ) const {
     // the taper counted from the top of the mast; over the top the upper dimension
     auto const below { std::max( 0.0, top - Height ) };
