@@ -219,7 +219,7 @@ void addLever(Values &Told, cab_lever const &Lever, TTrain const &Train)
 	{
 		Told.try_emplace(topic + "nopower", encoded(Train.Controlled()->MainCtrlNoPowerPos()));
 	}
-	if (auto const emergency{emergencyPosition(Lever, Train)}; emergency)
+	if (auto const emergency{emergencyPosition(Lever, Train)}; emergency.has_value())
 	{
 		Told.try_emplace(topic + "emergency", encoded(*emergency));
 	}
