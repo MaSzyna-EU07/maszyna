@@ -85,6 +85,7 @@ class drafter
   private:
 	void enter(entry const &Entry);
 	bool turned_off(entry const &Entry) const;
+	bool first_stays(entry const &Entry) const;
 	void led_onto(entry const &Entry);
 	void flip();
 	double gap_behind(entry const &Entry, leg const &Leg, leg const *Next) const;
@@ -92,12 +93,19 @@ class drafter
 	void bends();
 	std::size_t shorter_of(std::size_t Leg) const;
 	double tangent(std::size_t K) const { return (m_radii[K] + m_transitions[K] * m_transitions[K] / (24.0 * m_radii[K])) * std::tan(0.5 * m_turns[K]) + 0.5 * m_transitions[K]; }
+	// of the curve before a span and the one after it, 0 where there's none
+	double tangent_before(std::size_t K) const { return K > 0 ? tangent(K - 1) : 0.0; }
+	double tangent_after(std::size_t K) const { return K < m_vertices.size() ? tangent(K) : 0.0; }
 	double span(std::size_t K) const { return glm::distance(K > 0 ? m_vertices[K - 1] : m_start, K < m_vertices.size() ? m_vertices[K] : m_end); }
 	void radii_told();
 	void clear_of_turnouts();
 	void keep_off();
 	void fit_between();
 	void fit_between(std::size_t K);
+	void scale(std::size_t K, double Part);
+	void shorten_transitions(std::size_t K, double Room);
+	double slighter_gives_way(std::size_t K, double Room);
+	double room_beyond(std::size_t K, std::size_t Slight) const;
 	bool take_out_worst();
 	void straights_or_none();
 	void touch_exactly();
@@ -136,6 +144,30 @@ bool drafter::turned_off(entry const &Entry) const
 	return at.has_value() && glm::dot(*at - Entry.position, Entry.out) > 3.0 && glm::dot(first.origin + first.way * (0.5 * first.length) - *at, first.way) > 10.0;
 }
 
+// where the line leaves the tangent of a turnout, and over how many metres it's led onto its straight
+struct lead
+{
+	double at{15.0};
+	double room{60.0};
+};
+
+// the first place with room for it between the stretches taken along the tangent, before the end of a straight of the length
+std::optional<lead> lead_between(std::vector<std::pair<double, double>> const &Taken, double const Length)
+{
+	if (Taken.empty())
+		return lead{};
+	auto at{8.0};
+	for (auto const &[from, to] : Taken)
+	{
+		if (from - at >= 45.0)
+			return lead{at, std::min(60.0, from - at)};
+		at = std::max(at, to);
+	}
+	if (auto const room{Length - 20.0 - at}; room >= 45.0)
+		return lead{at, std::min(60.0, room)};
+	return std::nullopt;
+}
+
 // a long straight stays as it was measured: led onto it gently, at the first place with room for it where no other turnout lies
 void drafter::led_onto(entry const &Entry)
 {
@@ -148,60 +180,49 @@ void drafter::led_onto(entry const &Entry)
 			taken.emplace_back(from - 3.0, to + 3.0);
 	}
 	std::ranges::sort(taken);
-	auto at{15.0};
-	auto room{60.0};
-	auto found{taken.empty()};
-	if (false == found)
-	{
-		at = 8.0;
-		for (std::size_t i = 0; i <= taken.size() && false == found; ++i)
-		{
-			auto const to{i < taken.size() ? taken[i].first : first.length - 20.0};
-			if (to - at >= 45.0)
-			{
-				found = true;
-				room = std::min(60.0, to - at);
-			}
-			else if (i < taken.size())
-				at = std::max(at, taken[i].second);
-		}
-	}
-	if (false == found)
+	auto const led{lead_between(taken, first.length)};
+	if (false == led.has_value())
 	{
 		first = {Entry.position, Entry.out, first.length};
 		return;
 	}
+	auto const [at, room]{*led};
 	auto const from{Entry.position + Entry.out * at};
 	auto const onto{first.origin + first.way * (glm::dot(Entry.position - first.origin, first.way) + at + room)};
 	m_legs.insert(m_legs.begin(), {leg{Entry.position, Entry.out, at}, leg{from, glm::normalize(onto - from), room}});
 	m_bends.insert(m_bends.begin(), {bend{-1.0, 0.0}, bend{-1.0, 0.0}});
 }
 
+// the first leg is one of its own: neither the tangent of the turnout nor behind its end
+bool drafter::first_stays(entry const &Entry) const
+{
+	auto const &first{m_legs[0]};
+	auto const &next{m_legs[1]};
+	auto const at{meeting(Entry.position, Entry.out, next.origin, next.way)};
+	auto const ahead{at.has_value() && glm::dot(*at - Entry.position, Entry.out) > 3.0 && glm::dot(next.origin - *at, next.way) > 0.0};
+	auto const same{std::abs(cross(first.way, Entry.out)) < kSameWay && std::abs(cross(Entry.position - first.origin, first.way)) < 0.35};
+	return ahead && (same || std::abs(cross(next.way, Entry.out)) >= kSameWay);
+}
+
 // the first legs which are the tangent of the turnout, or lie behind its end, are the tangent itself
 void drafter::enter(entry const &Entry)
 {
-	while (m_legs.size() > 1)
+	while (m_legs.size() > 1 && false == first_stays(Entry))
 	{
-		auto const &first{m_legs[0]};
-		auto const &next{m_legs[1]};
-		auto const at{meeting(Entry.position, Entry.out, next.origin, next.way)};
-		auto const ahead{at.has_value() && glm::dot(*at - Entry.position, Entry.out) > 3.0 && glm::dot(next.origin - *at, next.way) > 0.0};
-		auto const same{std::abs(cross(first.way, Entry.out)) < kSameWay && std::abs(cross(Entry.position - first.origin, first.way)) < 0.35};
-		if (ahead && (same || std::abs(cross(next.way, Entry.out)) >= kSameWay))
-			break;
 		m_legs.erase(m_legs.begin());
 		m_bends.erase(m_bends.begin());
 	}
 	auto &first{m_legs.front()};
 	if (turned_off(Entry))
 	{
-		m_legs.insert(m_legs.begin(), leg{Entry.position, Entry.out});
-		m_bends.insert(m_bends.begin(), bend{});
+		auto const added{m_legs.emplace(m_legs.begin())};
+		added->origin = Entry.position;
+		added->way = Entry.out;
+		m_bends.emplace(m_bends.begin());
 		return;
 	}
 	auto const turned{std::abs(cross(first.way, Entry.out))};
-	auto const drift{turned * first.length + std::abs(cross(Entry.position - first.origin, first.way))};
-	if (first.length > 90.0 && drift > 0.05 && turned < kSameWay)
+	if (auto const drift{turned * first.length + std::abs(cross(Entry.position - first.origin, first.way))}; first.length > 90.0 && drift > 0.05 && turned < kSameWay)
 	{
 		led_onto(Entry);
 		return;
@@ -283,8 +304,7 @@ void drafter::bends()
 		for (std::size_t i = 0; i + 1 < m_legs.size() && false == again; ++i)
 		{
 			auto const at{meeting(m_legs[i].origin, m_legs[i].way, m_legs[i + 1].origin, m_legs[i + 1].way)};
-			auto const before{m_vertices.empty() ? m_start : m_vertices.back()};
-			if (at.has_value() && glm::dot(*at - before, m_legs[i].way) > -0.5 && glm::dot(m_end - *at, m_legs.back().way) > -0.5)
+			if (auto const before{m_vertices.empty() ? m_start : m_vertices.back()}; at.has_value() && glm::dot(*at - before, m_legs[i].way) > -0.5 && glm::dot(m_end - *at, m_legs.back().way) > -0.5)
 			{
 				m_vertices.push_back(*at);
 				m_of.push_back(i);
@@ -375,59 +395,68 @@ void drafter::keep_off()
 		if (auto const own{tangent(k)}; own > m_most[k])
 		{
 			auto const part{std::max((m_most[k] - 1e-6) / own, std::min(1.0, 800.0 / m_radii[k]))};
-			m_radii[k] *= part;
-			m_transitions[k] *= part;
+			scale(k, part);
 		}
+}
+
+void drafter::scale(std::size_t const K, double const Part)
+{
+	m_radii[K] *= Part;
+	m_transitions[K] *= Part;
+}
+
+// where the arcs alone fit, their transitions give way: shorter ones move the line by centimetres, smaller radii by metres
+void drafter::shorten_transitions(std::size_t const K, double const Room)
+{
+	auto const before{K > 0};
+	auto const after{K < m_vertices.size()};
+	auto const arcs{(before ? m_radii[K - 1] * std::tan(0.5 * m_turns[K - 1]) : 0.0) + (after ? m_radii[K] * std::tan(0.5 * m_turns[K]) : 0.0)};
+	auto const transitions{0.5 * ((before ? m_transitions[K - 1] : 0.0) + (after ? m_transitions[K] : 0.0))};
+	if (transitions <= 0.0 || arcs >= Room)
+		return;
+	auto const part{std::max(0.0, (Room - arcs - 0.5) / transitions)};
+	if (part >= 1.0)
+		return;
+	if (before)
+		m_transitions[K - 1] = transition_or_none(m_transitions[K - 1] * part);
+	if (after)
+		m_transitions[K] = transition_or_none(m_transitions[K] * part);
+}
+
+// of two curves the one which turns less gives way first, down to a tangent of 3 m: its line hardly moves by that, the other one's does by
+// metres. The two tangents together after it
+double drafter::slighter_gives_way(std::size_t const K, double const Room)
+{
+	auto const before{tangent_before(K)};
+	auto const after{tangent_after(K)};
+	if (K == 0 || K == m_vertices.size())
+		return before + after;
+	auto const second{m_turns[K - 1] >= m_turns[K]};
+	auto const slight{second ? K : K - 1};
+	auto const large{second ? K - 1 : K};
+	auto const own{second ? after : before};
+	auto const other{second ? before : after};
+	auto const left{std::max(3.0, Room - other)};
+	if (m_turns[slight] >= 0.5 * m_turns[large] || own <= left)
+		return before + after;
+	scale(slight, left / own);
+	return left + other;
 }
 
 // two curves meeting each other, or a curve at the end: no longer than the tangents let them be
 void drafter::fit_between(std::size_t const K)
 {
-	auto const count{m_vertices.size()};
-	auto const before{K > 0};
-	auto const after{K < count};
-	auto own_before{before ? tangent(K - 1) : 0.0};
-	auto own_after{after ? tangent(K) : 0.0};
 	auto const room{span(K) - 1e-9};
-	if (own_before + own_after <= room || room <= 0.0)
+	if (tangent_before(K) + tangent_after(K) <= room || room <= 0.0)
 		return;
-	// where the arcs alone fit, their transitions give way: shorter ones move the line by centimetres, smaller radii by metres
-	auto const arcs{(before ? m_radii[K - 1] * std::tan(0.5 * m_turns[K - 1]) : 0.0) + (after ? m_radii[K] * std::tan(0.5 * m_turns[K]) : 0.0)};
-	auto const transitions{0.5 * ((before ? m_transitions[K - 1] : 0.0) + (after ? m_transitions[K] : 0.0))};
-	if (transitions > 0.0 && arcs < room)
-	{
-		auto const part{std::max(0.0, (room - arcs - 0.5) / transitions)};
-		if (before && part < 1.0)
-			m_transitions[K - 1] = transition_or_none(m_transitions[K - 1] * part);
-		if (after && part < 1.0)
-			m_transitions[K] = transition_or_none(m_transitions[K] * part);
-		own_before = before ? tangent(K - 1) : 0.0;
-		own_after = after ? tangent(K) : 0.0;
-	}
-	// the one which turns less gives way first, down to a tangent of 3 m: its line hardly moves by that, the other one's does by metres
-	if (before && after)
-	{
-		auto const slight{m_turns[K - 1] < m_turns[K] ? K - 1 : K};
-		auto const large{slight == K ? K - 1 : K};
-		auto &own{slight == K ? own_after : own_before};
-		auto const left{std::max(3.0, room - (slight == K ? own_before : own_after))};
-		if (m_turns[slight] < 0.5 * m_turns[large] && own > left)
-		{
-			auto const part{left / own};
-			m_radii[slight] *= part;
-			m_transitions[slight] *= part;
-			own = left;
-		}
-	}
-	if (own_before + own_after <= room)
+	shorten_transitions(K, room);
+	auto const both{slighter_gives_way(K, room)};
+	if (both <= room)
 		return;
-	auto const part{room / (own_before + own_after)};
-	for (auto const k : {K - 1, K})
-		if ((k == K ? after : before))
-		{
-			m_radii[k] *= part;
-			m_transitions[k] *= part;
-		}
+	if (K > 0)
+		scale(K - 1, room / both);
+	if (K < m_vertices.size())
+		scale(K, room / both);
 }
 
 void drafter::fit_between()
@@ -442,9 +471,8 @@ bool drafter::take_out_worst()
 {
 	std::optional<std::size_t> worst;
 	for (std::size_t k = 0; k < m_vertices.size(); ++k)
-		if ((m_radii[k] < kSharpest && m_turns[k] < 0.06) || false == std::isfinite(m_radii[k]) || m_radii[k] < 20.0)
-			if (false == worst.has_value() || m_turns[k] < m_turns[*worst])
-				worst = k;
+		if (((m_radii[k] < kSharpest && m_turns[k] < 0.06) || false == std::isfinite(m_radii[k]) || m_radii[k] < 20.0) && (false == worst.has_value() || m_turns[k] < m_turns[*worst]))
+			worst = k;
 	if (false == worst.has_value())
 		return false;
 	if (auto const out{shorter_of(m_of[*worst])}; (out == 0 && m_first.has_value()) || false == drop(out))
@@ -457,11 +485,16 @@ bool drafter::take_out_worst()
 	return true;
 }
 
+// the room on the far side of the slighter one of the two curves by a span, up to the next curve there
+double drafter::room_beyond(std::size_t const K, std::size_t const Slight) const
+{
+	return Slight == K ? span(K + 1) - tangent_after(K + 1) : span(K - 1) - tangent_before(K - 1);
+}
+
 // what's left between two bends is no straight at all or one of 21 m at least: the slighter one of the two gives way, or takes it
 void drafter::straights_or_none()
 {
-	auto const count{m_vertices.size()};
-	for (std::size_t k = 1; k < count; ++k)
+	for (std::size_t k = 1; k < m_vertices.size(); ++k)
 	{
 		auto const gap{span(k) - tangent(k - 1) - tangent(k)};
 		if (gap < 1e-7 || gap > 21.0)
@@ -473,12 +506,7 @@ void drafter::straights_or_none()
 		auto const own{m_radii[slight] * std::tan(0.5 * m_turns[slight])};
 		auto const less{own - (21.0 - gap)};
 		auto const more{own + gap};
-		auto const beyond_at{slight == k ? k + 1 : k - 1};
-		auto beyond{span(beyond_at)};
-		if (slight == k)
-			beyond -= k + 1 < count ? tangent(k + 1) : 0.0;
-		else
-			beyond -= k > 1 ? tangent(k - 2) : 0.0;
+		auto const beyond{room_beyond(k, slight)};
 		auto const other{slight == k ? k - 1 : k};
 		auto wanted{less};
 		if (less <= 12.0 && false == (m_transitions[other] > 0.0 && less > 3.0) && (more < beyond - 21.0 || more > beyond - 1e-3))
@@ -538,12 +566,16 @@ class compounder
 	double apart(std::size_t const K) const { return glm::distance(m_vertices[K - 1].point, m_vertices[K].point); }
 	std::vector<double> radii_from(std::size_t First, std::size_t Last, double Radius) const;
 	double cost(std::size_t First, std::vector<double> const &Radii) const;
+	bool runs_on(std::size_t K) const;
 	std::size_t chain_from(std::size_t First) const;
 	void chain(std::size_t First, std::size_t Last);
 	bool touching(std::size_t First, std::size_t Last);
 	bool gives_way(std::size_t Beside, std::size_t Curve);
 	bool within_ends(std::size_t First, std::size_t Last) const;
+	std::optional<layout::curve_fit> made_to_fit(layout::vertex &Vertex, std::size_t K, bool Last, double Room) const;
+	std::optional<double> room_inside(std::size_t K, bool Last) const;
 	void beyond_end(bool Last);
+	double off_told(std::size_t K, layout::vertex const &Before, layout::vertex const &Own) const;
 	void pair(std::size_t K);
 
 	draft &m_draft;
@@ -564,7 +596,7 @@ double compounder::turn(std::size_t const K) const
 // one radius gives all the others of a chain, from joint to joint
 std::vector<double> compounder::radii_from(std::size_t const First, std::size_t const Last, double const Radius) const
 {
-	std::vector<double> result{Radius};
+	std::vector result{Radius};
 	for (auto k{First + 1}; k <= Last; ++k)
 		result.push_back((apart(k) - result.back() * half(k - 1)) / half(k));
 	return result;
@@ -583,18 +615,20 @@ double compounder::cost(std::size_t const First, std::vector<double> const &Radi
 	return sum;
 }
 
+// the curve and the next one turn the same way with hardly a straight between them
+bool compounder::runs_on(std::size_t const K) const
+{
+	auto const one{turn(K)};
+	auto const other{turn(K + 1)};
+	auto const straight{apart(K + 1) - m_told[K] * half(K) - m_told[K + 1] * half(K + 1)};
+	return one * other > 0.0 && std::min(std::abs(one), std::abs(other)) > kSlight && straight < std::max(kCompound, std::min(90.0, 0.5 * (m_transitions[K] + m_transitions[K + 1])));
+}
+
 std::size_t compounder::chain_from(std::size_t const First) const
 {
 	auto last{First};
-	while (last + 1 < m_vertices.size())
-	{
-		auto const one{turn(last)};
-		auto const other{turn(last + 1)};
-		auto const straight{apart(last + 1) - m_told[last] * half(last) - m_told[last + 1] * half(last + 1)};
-		if (one * other <= 0.0 || std::min(std::abs(one), std::abs(other)) <= kSlight || straight >= std::max(kCompound, std::min(90.0, 0.5 * (m_transitions[last] + m_transitions[last + 1]))))
-			break;
+	while (last + 1 < m_vertices.size() && runs_on(last))
 		++last;
-	}
 	return last;
 }
 
@@ -681,6 +715,33 @@ void compounder::chain(std::size_t const First, std::size_t const Last)
 		m_draft.settled[k] = 1;
 }
 
+// the curve at an end of the line, its radius made smaller until its tangent ends within the room there; none: no curve fits
+std::optional<layout::curve_fit> compounder::made_to_fit(layout::vertex &Vertex, std::size_t const K, bool const Last, double const Room) const
+{
+	for (auto round = 0; round < 40; ++round)
+	{
+		auto const fit{fit_of(Vertex, turn(K))};
+		auto const over{(Last ? fit.tangent_out : fit.tangent_in) - (Room - 1e-6)};
+		if (false == fit.error.empty() || over <= 0.0)
+			break;
+		Vertex.radius -= over / half(K) + 1e-9;
+	}
+	auto fit{fit_of(Vertex, turn(K))};
+	return fit.error.empty() ? std::optional{std::move(fit)} : std::nullopt;
+}
+
+// the room on the inner side of the curve at an end of the line, up to the curve beside it; none: that one doesn't fit itself
+std::optional<double> compounder::room_inside(std::size_t const K, bool const Last) const
+{
+	if (m_vertices.size() == 1)
+		return glm::distance(Last ? m_draft.start : m_draft.end, m_vertices[K].point);
+	auto const other{Last ? K - 1 : K + 1};
+	auto const beside{fit_of(m_vertices[other], turn(other))};
+	if (false == beside.error.empty())
+		return std::nullopt;
+	return glm::distance(m_vertices[other].point, m_vertices[K].point) - (Last ? beside.tangent_out : beside.tangent_in);
+}
+
 // a track ending in a curve, which goes on beyond its end: no transition there, and the radius as told where that lets it be
 void compounder::beyond_end(bool const Last)
 {
@@ -695,32 +756,20 @@ void compounder::beyond_end(bool const Last)
 	vertex.radius = std::min(m_told[k], (room - 1e-6) / own_half);
 	(Last ? vertex.transition_out : vertex.transition_in) = 0.0;
 	(Last ? vertex.transition_in : vertex.transition_out) = transition_or_none(std::min(m_transitions[k], 0.6 * std::abs(turn(k)) * vertex.radius));
-	for (auto round = 0; round < 40; ++round)
-	{
-		auto const fit{fit_of(vertex, turn(k))};
-		auto const over{(Last ? fit.tangent_out : fit.tangent_in) - (room - 1e-6)};
-		if (false == fit.error.empty() || over <= 0.0)
-			break;
-		vertex.radius -= over / own_half + 1e-9;
-	}
-	auto const fit{fit_of(vertex, turn(k))};
-	if (false == fit.error.empty())
+	auto const fit{made_to_fit(vertex, k, Last, room)};
+	auto const free{room_inside(k, Last)};
+	if (false == fit.has_value() || false == free.has_value())
 		return;
-	auto free{0.0};
-	if (m_vertices.size() == 1)
-		free = glm::distance(Last ? m_draft.start : m_draft.end, vertex.point);
-	else
-	{
-		auto const other{Last ? k - 1 : k + 1};
-		auto const beside{fit_of(m_vertices[other], turn(other))};
-		if (false == beside.error.empty())
-			return;
-		free = glm::distance(m_vertices[other].point, vertex.point) - (Last ? beside.tangent_out : beside.tangent_in);
-	}
-	if ((Last ? fit.tangent_in : fit.tangent_out) > free - 1e-6 || std::abs(vertex.radius - m_told[k]) >= std::abs(m_vertices[k].radius - m_told[k]))
+	if ((Last ? fit->tangent_in : fit->tangent_out) > *free - 1e-6 || std::abs(vertex.radius - m_told[k]) >= std::abs(m_vertices[k].radius - m_told[k]))
 		return;
 	m_vertices[k] = vertex;
 	m_draft.settled[k] = 1;
+}
+
+// how far two curves beside each other lie off the ones told, the one further off
+double compounder::off_told(std::size_t const K, layout::vertex const &Before, layout::vertex const &Own) const
+{
+	return std::max(off_by(Before.radius, m_told[K - 1], turn(K - 1)), off_by(Own.radius, m_told[K], turn(K)));
 }
 
 // two curves the same way with hardly a straight between them touch, the transitions left at the outer ends alone; both radii taken larger or
@@ -738,8 +787,7 @@ void compounder::pair(std::size_t const K)
 	auto const fit_own{fit_of(own, turn_own)};
 	if (false == fit_before.error.empty() || false == fit_own.error.empty())
 		return;
-	auto const gap{room - fit_before.tangent_out - fit_own.tangent_in};
-	if (gap > kCompound || (std::abs(gap) < 1e-6 && before.transition_out == 0.0 && own.transition_in == 0.0))
+	if (auto const gap{room - fit_before.tangent_out - fit_own.tangent_in}; gap > kCompound || (std::abs(gap) < 1e-6 && before.transition_out == 0.0 && own.transition_in == 0.0))
 		return;
 	auto const free_before{glm::distance(K > 1 ? m_vertices[K - 2].point : m_draft.start, before.point) - (K > 1 ? fit_of(m_vertices[K - 2], turn(K - 2)).tangent_out : 0.0)};
 	auto const behind{K + 1 < m_vertices.size()};
@@ -767,8 +815,7 @@ void compounder::pair(std::size_t const K)
 	needs(low);
 	if (fit_of(first, turn_before).tangent_in > free_before - 1e-6 || fit_of(second, turn_own).tangent_out > free_after - 1e-6)
 		return;
-	auto const off = [this, K, turn_before, turn_own](layout::vertex const &One, layout::vertex const &Other) { return std::max(off_by(One.radius, m_told[K - 1], turn_before), off_by(Other.radius, m_told[K], turn_own)); };
-	if (off(first, second) > std::max(0.4, off(before, own)))
+	if (off_told(K, first, second) > std::max(0.4, off_told(K, before, own)))
 		return;
 	m_vertices[K - 1] = first;
 	m_vertices[K] = second;
@@ -796,7 +843,12 @@ void compounder::run()
 draft drafter::made()
 {
 	for (auto const &one : m_plan.straights)
-		m_legs.push_back({one.origin + one.direction * (0.5 * one.length()), one.direction, one.length()});
+	{
+		auto &own{m_legs.emplace_back()};
+		own.origin = one.origin + one.direction * (0.5 * one.length());
+		own.way = one.direction;
+		own.length = one.length();
+	}
 	for (auto const &one : m_plan.curves)
 		m_bends.push_back({one.radius, one.transition});
 	draft result;
@@ -811,8 +863,10 @@ draft drafter::made()
 		flip();
 	}
 	auto const several{m_legs.size() > 1};
-	m_start = m_first.has_value() ? m_first->position + m_first->out * gap_behind(*m_first, m_legs.front(), several ? &m_legs[1] : nullptr) : m_legs.front().foot(m_plan.start);
-	m_end = m_last.has_value() ? m_last->position + m_last->out * gap_behind(*m_last, m_legs.back(), several ? &m_legs[m_legs.size() - 2] : nullptr) : m_legs.back().foot(m_plan.end);
+	leg const *const second{several ? &m_legs[1] : nullptr};
+	leg const *const last_but_one{several ? &m_legs[m_legs.size() - 2] : nullptr};
+	m_start = m_first.has_value() ? m_first->position + m_first->out * gap_behind(*m_first, m_legs.front(), second) : m_legs.front().foot(m_plan.start);
+	m_end = m_last.has_value() ? m_last->position + m_last->out * gap_behind(*m_last, m_legs.back(), last_but_one) : m_legs.back().foot(m_plan.end);
 	result.joined = m_first.has_value() && m_last.has_value() && false == several;
 	if (result.joined)
 		return result;
