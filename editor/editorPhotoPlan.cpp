@@ -470,9 +470,9 @@ void keep_off(plan &Plan)
 		auto &one{Plan.curves[i]};
 		auto room{std::numeric_limits<double>::max()};
 		if (auto const &in{Plan.straights[i]}; in.held)
-			room = std::min(room, glm::dot(one.vertex - in.origin, in.direction) - in.length());
+			room = std::min(room, glm::dot(one.vertex - in.origin, in.direction) - (in.held_to - in.from));
 		if (auto const &out{Plan.straights[i + 1]}; out.held)
-			room = std::min(room, glm::dot(out.origin - one.vertex, out.direction));
+			room = std::min(room, glm::dot(out.origin - one.vertex, out.direction) + (out.held_from - out.from));
 		auto const reach{shape_of(one.deflection, one.radius, one.transition).tangent};
 		if (room < 3.0 || reach <= room)
 			continue;
@@ -692,6 +692,16 @@ bool goes_through(straight const &Before, straight const &After)
 	return std::abs(cross(After.direction, end - After.origin)) < kSameLineOff && std::abs(cross(Before.direction, After.origin - Before.origin)) < kSameLineOff;
 }
 
+// what's held of the one stays held in the other, laid in its place
+void hold_as(straight &Straight, straight const &Before)
+{
+	if (false == Before.held)
+		return;
+	Straight.held_from = Straight.held ? std::min(Straight.held_from, Before.held_from) : Before.held_from;
+	Straight.held_to = Straight.held ? std::max(Straight.held_to, Before.held_to) : Before.held_to;
+	Straight.held = true;
+}
+
 void level(points const &Axis, plan &Plan)
 {
 	for (std::size_t i = 0; i + 2 < Plan.straights.size(); ++i)
@@ -701,7 +711,10 @@ void level(points const &Axis, plan &Plan)
 				continue;
 			auto const first{std::ranges::lower_bound(Axis, Plan.straights[i].from, {}, &photo_follow::point::along) - Axis.begin()};
 			auto const last{std::ranges::lower_bound(Axis, Plan.straights[j].to, {}, &photo_follow::point::along) - Axis.begin()};
-			Plan.straights[i] = straight_of(Axis, {static_cast<std::size_t>(first), std::min(static_cast<std::size_t>(last), Axis.size() - 1)});
+			auto whole{straight_of(Axis, {static_cast<std::size_t>(first), std::min(static_cast<std::size_t>(last), Axis.size() - 1)})};
+			for (auto k{i}; k <= j; ++k)
+				hold_as(whole, Plan.straights[k]);
+			Plan.straights[i] = whole;
 			Plan.straights.erase(Plan.straights.begin() + static_cast<std::ptrdiff_t>(i + 1), Plan.straights.begin() + static_cast<std::ptrdiff_t>(j + 1));
 			Plan.curves.erase(Plan.curves.begin() + static_cast<std::ptrdiff_t>(i), Plan.curves.begin() + static_cast<std::ptrdiff_t>(j));
 			if (i > 0)
@@ -738,8 +751,10 @@ void put(points const &Axis, plan &Plan, shift const &Shift)
 	range const beyond{index(to), std::min(index(Plan.straights[right].to), Axis.size() - 1)};
 	if (ahead.last < ahead.first + 4 || beyond.last < beyond.first + 4)
 		return;
-	auto const before{straight_of(Axis, ahead)};
-	auto const after{straight_of(Axis, beyond)};
+	auto before{straight_of(Axis, ahead)};
+	auto after{straight_of(Axis, beyond)};
+	hold_as(before, Plan.straights[left]);
+	hold_as(after, Plan.straights[right]);
 	auto const at = [&Axis, &index](straight const &On, double const Along) { return On.origin + On.direction * glm::dot(Axis[index(Along)].position - On.origin, On.direction); };
 	auto const first{at(before, Shift.middle - 0.25 * Shift.length)};
 	auto const second{at(after, Shift.middle + 0.25 * Shift.length)};
@@ -785,6 +800,8 @@ plan plan_of(points const &Axis, settings const &Settings)
 	{
 		straights.push_back(straight_of(Axis, one));
 		straights.back().held = std::ranges::any_of(held, [&one](range const &Other) { return Other.first == one.first && Other.last == one.last; });
+		straights.back().held_from = straights.back().from;
+		straights.back().held_to = straights.back().to;
 	}
 	// the ends of a track which don't lie on a straight: a short one bending off is the way into a turnout, or where the photo was left; the
 	// track ends with its straight there. A longer one is a curve the track goes on with
@@ -812,6 +829,7 @@ plan plan_of(points const &Axis, settings const &Settings)
 			if (glm::distance(from, to) > 1.0)
 				before.direction = glm::normalize(to - from);
 			before.to = after.to;
+			hold_as(before, after);
 			continue;
 		}
 		result.straights.insert(result.straights.end(), part.between.begin(), part.between.end());

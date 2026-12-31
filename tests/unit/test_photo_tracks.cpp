@@ -11,7 +11,9 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <numbers>
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace
@@ -386,4 +388,74 @@ TEST_CASE("laying is stopped while the turnouts are joined to their tracks too")
 	auto const made{photo_lay::lay({}, curving_back(190.0, 4.0), {}, [](double const Done) { return Done < 0.333; })};
 	CHECK(made.told.stopped);
 	CHECK(made.network.lines().empty());
+}
+
+TEST_CASE("the tracks and the slips beyond a slip go with the part of the crossing track they lie on")
+{
+	photo_auto::finder finder{[](glm::dvec2 const &, double) { return photo_snap::raster{}; }, 1.5};
+	auto const add = [&finder](glm::dvec2 const &From, glm::dvec2 const &Way, double const Length, int const Off) {
+		photo_auto::track track;
+		track.axis = axis_through(straight_points(From, glm::normalize(Way), Length));
+		track.from = Off;
+		finder.add(track);
+	};
+	add({-450.0, 0.0}, {1.0, 0.0}, 900.0, -1); // the main track
+	add({0.0, -300.0}, {0.0, 1.0}, 600.0, -1); // the one crossing it, one track on both sides
+	add({2.5, 230.0}, {1.0, 9.0}, 60.0, 1);    // branches of that beyond the slip and before it
+	add({2.5, -170.0}, {1.0, 9.0}, 60.0, 1);
+	add({-200.0, 150.0}, {1.0, 0.0}, 400.0, -1); // and one crossing it further on
+	photo_auto::slip slip;
+	slip.main = 0;
+	slip.way = {1.0, 0.0};
+	slip.across = {0.0, 1.0};
+	auto further{slip};
+	further.main = 1;
+	further.middle = {0.0, 150.0};
+	further.way = {0.0, 1.0};
+	further.across = {1.0, 0.0};
+	auto const slips{finder.cut_at({slip, further})};
+	REQUIRE(slips.size() == 2);
+	auto const &tracks{finder.tracks()};
+	REQUIRE(slips[0].before >= 0);
+	REQUIRE(slips[0].after >= 0);
+	REQUIRE(slips[0].before != slips[0].after);
+	CHECK(tracks[slips[0].before].axis.back().position.y < 0.0);
+	CHECK(tracks[slips[0].after].axis.back().position.y > 0.0);
+	CHECK(tracks[2].from == slips[0].after);
+	CHECK(tracks[3].from == slips[0].before);
+	CHECK(slips[1].main == slips[0].after);
+}
+
+TEST_CASE("a curve going on beyond the line has the same cant at its start and at its end")
+{
+	layout::vertex curve;
+	curve.radius = 400.0;
+	curve.transition_in = 40.0;
+	std::vector at_end{curve};
+	std::swap(curve.transition_in, curve.transition_out);
+	std::vector at_start{curve};
+	photo_line::cant(at_end, {1}, 80.0);
+	photo_line::cant(at_start, {1}, 80.0);
+	CHECK(at_end.front().cant > 0.0);
+	CHECK(at_start.front().cant == at_end.front().cant);
+}
+
+TEST_CASE("a straight held under a turnout stays held in the longer one it goes into")
+{
+	// the rails of the turnout bend the axis seen before it and after it
+	std::vector<glm::dvec2> points;
+	for (int i = 0; i <= 200; ++i)
+	{
+		auto const along{i * 2.0};
+		auto const disturbed{(along > 150.0 && along < 170.0) || (along > 200.0 && along < 220.0)};
+		points.emplace_back(disturbed ? 0.4 * std::sin((along - 150.0) * std::numbers::pi / 10.0) : 0.0, along);
+	}
+	photo_plan::settings settings;
+	settings.turnouts = {{171.0, 199.0}};
+	auto const plan{photo_plan::plan_of(axis_through(points), settings)};
+	auto const held{std::ranges::find_if(plan.straights, &photo_plan::straight::held)};
+	REQUIRE(held != plan.straights.end());
+	CHECK(held->length() > 300.0);
+	CHECK(held->held_from == doctest::Approx(171.0).epsilon(0.02));
+	CHECK(held->held_to == doctest::Approx(199.0).epsilon(0.02));
 }

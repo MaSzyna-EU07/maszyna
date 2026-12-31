@@ -1010,6 +1010,13 @@ turnout finder::by_blades(turnout const &Turnout, std::vector<trace_station::tur
 	result.length = Shapes[shape].length;
 	result.start = Turnout.start + Turnout.direction * moved;
 	result.tip = point_on(main, result.start).first;
+	// the end of its diverging track goes with it
+	auto const &diverging{Shapes[shape].diverging};
+	auto const aside{static_cast<double>(Turnout.direction * Turnout.side)};
+	auto const along{glm::normalize(diverging.back() - diverging[diverging.size() - 2])};
+	auto const [foot, way]{point_on(main, result.start + Turnout.direction * diverging.back().x)};
+	result.end = foot + left_of(way) * (aside * diverging.back().y);
+	result.heading = glm::normalize(way * (Turnout.direction * along.x) + left_of(way) * (aside * along.y));
 	return result;
 }
 
@@ -1247,6 +1254,19 @@ std::optional<slip> finder::slip_near(seed const &Place, std::vector<slip_patter
 	return best;
 }
 
+namespace
+{
+
+double nearest_to(std::vector<photo_follow::point> const &Axis, glm::dvec2 const &Point)
+{
+	auto best{1e18};
+	for (auto const &point : Axis)
+		best = std::min(best, glm::distance(point.position, Point));
+	return best;
+}
+
+} // namespace
+
 std::vector<slip> finder::cut_at(std::vector<slip> Slips)
 {
 	// told on the longer one of its two tracks where on both
@@ -1341,6 +1361,14 @@ std::vector<slip> finder::cut_at(std::vector<slip> Slips)
 				for (auto *side : {&other.before, &other.after})
 					if (&other != &one && *side == before && one.after >= 0 && (one.before < 0 || end_off(one.after, other.middle) < end_off(one.before, other.middle)))
 						*side = one.after;
+			if (one.before >= 0 && one.after >= 0)
+			{
+				// so do the tracks running into it beyond this slip, and the slips lying on it there
+				run_into_part(one.before, one.after);
+				for (auto &other : once)
+					if (&other != &one && other.main == one.before && nearest_to(m_tracks[one.after].axis, other.middle) < nearest_to(m_tracks[one.before].axis, other.middle))
+						other.main = one.after;
+			}
 		}
 		else
 		{
@@ -1756,19 +1784,6 @@ std::vector<turnout> finder::turnouts(std::vector<trace_station::turnout_shape> 
 	}
 	return kept;
 }
-
-namespace
-{
-
-double nearest_to(std::vector<photo_follow::point> const &Axis, glm::dvec2 const &Point)
-{
-	auto best{1e18};
-	for (auto const &point : Axis)
-		best = std::min(best, glm::distance(point.position, Point));
-	return best;
-}
-
-} // namespace
 
 namespace
 {

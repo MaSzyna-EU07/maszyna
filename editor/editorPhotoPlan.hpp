@@ -52,7 +52,9 @@ struct straight
 	double to{0.0};
 	double rms{0.0};
 	bool seen{true}; // false: put in where the track turns from one side to the other, or between two curves
-	bool held{false}; // under turnouts: it stays, and no curve reaches into it
+	bool held{false}; // under turnouts: it stays, and no curve reaches into where they lie
+	double held_from{0.0}; // along the axis, the part of it under them
+	double held_to{0.0};
 	double length() const { return to - from; }
 };
 

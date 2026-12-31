@@ -3,7 +3,9 @@
 // turnout, a dead end; the points found handed to the tracer as the clicks of the line
 #include "stdafx.h"
 #include "doctest.h"
+#include "editor/editorPhotoAuto.hpp"
 #include "editor/editorPhotoFollow.hpp"
+#include "editor/editorPhotoLay.hpp"
 #include "editor/editorTrace.hpp"
 #include "photo_noise.h"
 #include "utilities/stepped.h"
@@ -333,6 +335,43 @@ TEST_CASE("photo follow: through a turnout the run goes straight on") {
 	CHECK(run.ending == photo_follow::end::edge);
 	CHECK(run.length > 360.0);
 	CHECK(worst < 0.2);
+}
+
+TEST_CASE("photo auto: a turnout moved by its blades takes the end of its diverging track with it") {
+	world w;
+	w.tracks.push_back(laid_out({0.0, 0.0}, 15.0, {{400.0, 0.0, 0.0}}));
+	auto const at{w.tracks[0].points[static_cast<std::size_t>(150.0 / 0.25)]};
+	w.tracks.push_back(laid_out(at, 15.0, {{33.0, -1.0 / 300.0, -1.0 / 300.0}, {150.0, 0.0, 0.0}}));
+	auto const [low, high] = bounds_of(w.tracks, 8.0);
+	auto const photo{photographed(w, low, high, 6)};
+	photo_auto::finder finder{source_of(photo), 1.5};
+	for (std::size_t k = 0; k < 2; ++k) {
+		photo_auto::track track;
+		track.from = static_cast<int>(k) - 1;
+		// the branch is told from the frog on
+		for (std::size_t i = k == 0 ? 0 : 60; i < w.tracks[k].points.size(); i += 20) {
+			photo_follow::point one;
+			one.position = w.tracks[k].points[i];
+			one.direction = glm::normalize(w.tracks[k].points[std::min(i + 1, w.tracks[k].points.size() - 1)] - w.tracks[k].points[i > 0 ? i - 1 : 0]);
+			one.along = track.axis.empty() ? 0.0 : track.axis.back().along + glm::distance(track.axis.back().position, one.position);
+			track.axis.push_back(one);
+		}
+		finder.add(track);
+	}
+	auto const shapes{photo_lay::shapes()};
+	auto const told{finder.turnouts(shapes, 1)};
+	REQUIRE(told.size() == 1);
+	// put some metres further on, it finds back
+	auto astray{told.front()};
+	auto const way{glm::normalize(w.tracks[0].points.back() - w.tracks[0].points.front())};
+	for (auto *point : {&astray.tip, &astray.end})
+		*point += way * (6.0 * astray.direction);
+	astray.start += 6.0 * astray.direction;
+	auto const back{finder.by_blades(astray, shapes, {0, 1})};
+	MESSAGE("start " << told.front().start << ", astray " << astray.start << ", found back " << back.start << ", its end off " << glm::distance(back.end, told.front().end));
+	REQUIRE(std::abs(back.start - astray.start) > 3.0);
+	CHECK(glm::distance(back.end - back.tip, told.front().end - told.front().tip) < 0.1);
+	CHECK(glm::dot(back.heading, told.front().heading) > 0.9999);
 }
 
 TEST_CASE("photo follow: under a train the track alongside leads it, to the rails beyond") {

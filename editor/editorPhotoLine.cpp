@@ -873,7 +873,8 @@ void cant(std::vector<layout::vertex> &Vertices, std::vector<char> const &Settle
 		auto last{first};
 		while (Settled[first] != 0 && last + 1 < Vertices.size() && Settled[last + 1] != 0 && Vertices[last].transition_out == 0.0 && Vertices[last + 1].transition_in == 0.0)
 			++last;
-		auto common{last == first ? own(Vertices[first], Vertices[first].transition_in) : 150.0};
+		// a curve going on beyond the end of the line has one transition, on its inner side
+		auto common{last == first ? own(Vertices[first], std::max(Vertices[first].transition_in, Vertices[first].transition_out)) : 150.0};
 		if (last > first)
 			for (auto k{first}; k <= last; ++k)
 				common = std::min(common, own(Vertices[k], std::min(Vertices[first].transition_in, Vertices[last].transition_out)));
