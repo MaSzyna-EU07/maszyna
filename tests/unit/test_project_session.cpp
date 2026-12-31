@@ -18,6 +18,7 @@
 #include <iterator>
 #include <set>
 #include <string>
+#include <string_view>
 #include <thread>
 
 namespace {
@@ -203,10 +204,10 @@ TEST_CASE("project session: the pieces another tool cut a track of a line into k
 	std::vector<project::session::written_piece> pieces;
 	std::vector<std::string> there;
 	for (auto const &piece : session.generate(line_id{1}).pieces) {
-		pieces.push_back({piece.name, piece.text, "mapa.scn"});
+		pieces.emplace_back(piece.name, piece.text, "mapa.scn");
 		there.push_back(piece.name);
 		if (pieces.size() == 1) {
-			pieces.push_back({piece.name + "_1", piece.text, "mapa.scn"});
+			pieces.emplace_back(piece.name + "_1", piece.text, "mapa.scn");
 			there.push_back(piece.name + "_1");
 		}
 	}
@@ -370,7 +371,7 @@ TEST_CASE("scenario index cache: written and read back, the users of a track, bu
 	auto const store{folder.root() / "cache" / "mapa.txt"};
 	std::atomic<int> builds{0};
 	auto current{fingerprint};
-	auto const build = [&](std::filesystem::path const &, std::string const &Map) {
+	auto const build = [&builds, &index](std::filesystem::path const &, std::string_view const Map) {
 		++builds;
 		auto result{index};
 		result.map = Map;
