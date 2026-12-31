@@ -1029,8 +1029,9 @@ void vulkan14_renderer::render_window(vk14::swapchain &Window, std::size_t const
 	}
 #endif
 	// the window as shown, the user interface included; where it can't be read (frames generated, a surface that
-	// doesn't allow it) the output of the main viewport below stands in
-	if (ismain && scene.screenshot_wanted && scene.screenshotInterface && Window.Readable() && (false == scene.screenshot_pending))
+	// doesn't allow it) the output of the main viewport below stands in. with no scene drawn (the menu, the wizard of a new scenery,
+	// the loading) the interface is all there is
+	if (ismain && scene.screenshot_wanted && (scene.screenshotInterface || (false == drawscene)) && Window.Readable() && (false == scene.screenshot_pending))
 	{
 		scene.screenshot_wanted = false;
 		vk14::barriers(m_commands, {Window.use(VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT)});
@@ -1244,6 +1245,8 @@ bool vulkan14_renderer::Render()
 		ctx.windows.front()->latency_marker(ctx.framecount + 1, VK_LATENCY_MARKER_SIMULATION_END_NV);
 	}
 	sync_upscalers();
+	// here and not in Update(), which the menu and the loading don't call
+	update_screenshot();
 	if (ctx.frameSkipped.exchange(false) && scene.raytracing)
 	{
 		// the structures of a frame left out were never built, and mustn't be taken for built ones (or updated)
@@ -1382,6 +1385,11 @@ bool vulkan14_renderer::Render()
 	{
 		copy_viewport_screenshot(value);
 		copyVrImages();
+	}
+	else if (false == scene.screenshot_pending)
+	{
+		// the window couldn't be read: the request isn't left waiting for the first frame of the scenery
+		scene.screenshot_wanted = false;
 	}
 	// nothing is left to the walkers when the frame is handed over
 	join_walks();
