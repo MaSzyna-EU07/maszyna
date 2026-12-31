@@ -1140,7 +1140,7 @@ reasons relay_turnout(transaction &Change, outcome &Result, turnout_id const Id,
 	auto const start{symmetric ? 0.0 : start_along(Change.view(), old)};
 	// the line beyond its last leg along the line keeps its id
 	turnout_place place{0.0, Type, Hand, old.direction, ids_of(old)};
-	if (auto const *after{symmetric ? nullptr : line_beside(Change.view(), old, old.direction > 0 ? old.main_end : old.start, line_end::start)})
+	if (auto const next{old.direction > 0 ? old.main_end : old.start}; auto const *after{symmetric ? nullptr : line_beside(Change.view(), old, next, line_end::start)})
 		place.ids.beyond = after->id;
 	reasons why;
 	auto const line{lift_turnout(Change, old, why)};
