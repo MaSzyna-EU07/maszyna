@@ -300,6 +300,7 @@ struct TController::snapshot_members {
 		Visit("elapsedtime", D.ElapsedTime);
 		// when the power was last taken down a step for a slip while starting (#494)
 		Visit("sandedstarttime", D.sandedStart.decreaseTime);
+		Visit("busstopholdend", D.busStopHoldEnd);
 	}
 
 	template <typename Driver_, typename Converted_, typename Visit_> static void levels(Driver_ &D, Converted_ &, Visit_ const &Visit)

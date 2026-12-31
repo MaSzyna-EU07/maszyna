@@ -20,53 +20,48 @@ void service::step(sight const &Sight, double const Deltatime)
 	if (Sight.bus != m_bus)
 	{
 		m_bus = Sight.bus;
-		m_phase = phase::arriving;
-		m_settled = 0.0;
-		m_stood = 0.0;
-		m_waited = 0.0;
-		m_idle = 0.0;
-		m_pause = 0.0;
+		m_memory = {};
 	}
 	if (m_bus != nullptr)
 		advance(Sight, Deltatime);
-	m_holds = (m_bus != nullptr && (m_phase == phase::standing || m_phase == phase::waiting || (m_phase == phase::arriving && Sight.braking)));
-	if (m_phase == phase::released || Sight.leaving || (m_phase == phase::waiting && m_waited > long_patience))
+	m_holds = (m_bus != nullptr && (m_memory.now == phase::standing || m_memory.now == phase::waiting || (m_memory.now == phase::arriving && Sight.braking)));
+	if (m_memory.now == phase::released || Sight.leaving || (m_memory.now == phase::waiting && m_memory.waited > long_patience))
 		m_lane = traffic::stopped;
 	else
-		m_lane = (m_phase == phase::waiting && m_waited > patience ? traffic::slowed : traffic::free);
+		m_lane = (m_memory.now == phase::waiting && m_memory.waited > patience ? traffic::slowed : traffic::free);
 }
 
 void service::advance(sight const &Sight, double const Deltatime)
 {
-	switch (m_phase)
+	switch (m_memory.now)
 	{
 	case phase::arriving:
-		m_settled = (Sight.still ? m_settled + Deltatime : 0.0);
-		if (Sight.still && (Sight.placed || m_settled >= settle_time))
-			m_phase = phase::standing;
+		m_memory.settled = (Sight.still ? m_memory.settled + Deltatime : 0.0);
+		if (Sight.still && (Sight.placed || m_memory.settled >= settle_time))
+			m_memory.now = phase::standing;
 		break;
 	case phase::standing:
-		m_stood += Deltatime;
-		if (m_stood >= stand_time)
-			m_phase = phase::waiting;
+		m_memory.stood += Deltatime;
+		if (m_memory.stood >= stand_time)
+			m_memory.now = phase::waiting;
 		break;
 	case phase::waiting:
-		m_waited += Deltatime;
+		m_memory.waited += Deltatime;
 		// one bus after another
-		if (m_waited > 0.0 && false == Sight.leaving && (Sight.gap || (m_waited > patience && Sight.held)))
+		if (m_memory.waited > 0.0 && false == Sight.leaving && (Sight.gap || (m_memory.waited > patience && Sight.held)))
 		{
-			m_phase = phase::released;
-			m_idle = 0.0;
+			m_memory.now = phase::released;
+			m_memory.idle = 0.0;
 		}
 		break;
 	case phase::released:
 		// one which doesn't go, for whatever reason, isn't waited for forever: the traffic has the lane until it's let out again
-		m_idle = (Sight.still ? m_idle + Deltatime : 0.0);
-		if (m_idle > idle_time)
+		m_memory.idle = (Sight.still ? m_memory.idle + Deltatime : 0.0);
+		if (m_memory.idle > idle_time)
 		{
-			m_phase = phase::waiting;
-			m_pause = std::clamp(2.0 * m_pause, first_pause, longest_pause);
-			m_waited = -m_pause;
+			m_memory.now = phase::waiting;
+			m_memory.pause = std::clamp(2.0 * m_memory.pause, first_pause, longest_pause);
+			m_memory.waited = -m_memory.pause;
 		}
 		break;
 	}

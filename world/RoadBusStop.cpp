@@ -130,6 +130,23 @@ bool stop::holds(TDynamicObject const &Vehicle) const
 	return false;
 }
 
+stop::memory stop::remembered() const
+{
+	return {.bus = m_service.bus(), .service = m_service.remembered(), .opened = m_doors ? m_served : nullptr};
+}
+
+void stop::restore(memory const &Memory)
+{
+	m_service.restore(Memory.bus, Memory.service);
+	m_served = Memory.opened;
+	m_doors = (Memory.opened != nullptr);
+}
+
+glm::dvec3 const &stop::stopping_place() const
+{
+	return m_busorder->m_location;
+}
+
 // looks whether the traffic of the lane leaves a gap for the bus, or would stop short of it
 void stop::look_at_lane(sight &Sight, double const Buslength) const
 {

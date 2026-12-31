@@ -450,14 +450,18 @@ existing data.
   takes its place in the bay, though: the buses there's no room for behind it wait on the lane until it goes, and the cars from a
   spawn point behind them are taken off the road after 15 s, like any which stand for no reason. On its way out of the bay it stops
   the traffic like any other bus, for as long as it's there. A vehicle nobody drives which is left in a bay takes its place the same
-  way, and for good: a bus it leaves no room for waits on the lane, and the traffic behind it. The time a bus has stood isn't kept
-  in a saved game, it starts anew. Notices: nobody with a scenery without bays. Needs: nothing; the key can be added to the buses in
-  the SVN at any time.
+  way, and for good: a bus it leaves no room for waits on the lane, and the traffic behind it. Notices: nobody with a scenery without
+  bays. Needs: nothing; the key can be added to the buses in the SVN at any time.
+- **A bus in a bay goes on from a saved game as it would have without it**. How long it had stood, waited for a gap in the
+  traffic or been let out wasn't kept, so after the load it stood its 60 s anew, and the ones waiting for it with it. Games saved
+  before load as they did. Notices: whoever loads a game with buses in the bays. Needs: nothing.
 - **A game saved while a road vehicle of the AI heads for a junction or a level crossing of a road loads again.** The orders the
   roads give the drivers aren't events of the scenery, and the saved game was refused over them ("the event ... isn't in the
   scenery"). They are found by their names where they stood, and a driver whose order is gone looks at the road ahead anew. Games
-  saved before this keep being refused. So is, as before, one saved with cars of a spawn point on the road, over the cars.
-  Notices: whoever saves a game with road traffic. Needs: nothing.
+  saved before this keep being refused. One saved with cars of a spawn point on the road loads without these cars, and the point
+  sends its cars anew. A point with vehicles of several types draws anew as the scenery loads which one is which: when a car on the
+  road was of another type than the one of its name is now, the saved game is refused, and may load the next time. Notices: whoever saves a
+  game with road traffic. Needs: nothing.
 - **The traffic at a junction of roads goes on from a saved game as it would have without it** (#1616). The junction didn't keep
   which car it had let in, how long the others waited, who made its stop at the stop sign and who the traffic lights let go on, so
   a car about to turn could be stopped at its line after the load, and the cars behind it with it. Games saved before load as they

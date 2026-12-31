@@ -423,6 +423,38 @@ TEST_CASE("road bus bay: the traffic slows down for a bus which waits for long, 
 	CHECK(stopped < 6000 / 8);
 }
 
+TEST_CASE("road bus bay: a stop put back as it was goes on as the one it was taken from")
+{
+	int const place{0};
+	auto const *bus{reinterpret_cast<TDynamicObject const *>(&place)}; // only told apart from another
+	// a bus with no gap, let out later and never going: each phase, the pauses among them
+	auto const seen = [bus](int const Step) { return road_busstop::sight{bus, true, false, Step > 950, false, true, false}; };
+	for (auto const saved : {30, 400, 620, 700, 900, 960, 1100, 1500})
+	{
+		CAPTURE(saved);
+		road_busstop::service first;
+		for (int step = 0; step < saved; ++step)
+			first.step(seen(step), 0.1);
+		road_busstop::service second;
+		second.restore(first.bus(), first.remembered());
+		auto same{true};
+		for (int step = saved; step < 3000 && same; ++step)
+		{
+			first.step(seen(step), 0.1);
+			second.step(seen(step), 0.1);
+			same = first.doors() == second.doors() && first.holds() == second.holds() && first.released() == second.released() && first.lane() == second.lane() &&
+			       first.stranded() == second.stranded() && first.remembered() == second.remembered();
+		}
+		CHECK(same);
+	}
+	// another bus in the bay than the one of the saved game has its own time
+	int const other{0};
+	road_busstop::service service;
+	service.restore(bus, {.now = road_busstop::phase::standing, .stood = 59.0});
+	service.step({reinterpret_cast<TDynamicObject const *>(&other), true, true, false, false, true, false}, 0.1);
+	CHECK(service.remembered().stood == 0.0);
+}
+
 TEST_CASE("road bus bay: a bay is made shorter for the buses on a short piece")
 {
 	road_busbay::entry const bay;
