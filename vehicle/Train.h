@@ -338,6 +338,10 @@ class TTrain {
     inline
     std::string name() const {
         return Dynamic()->name(); }
+	// the vehicle and the cab the driver is in. a command which names it (command_data::payload) is carried out only there: the driver may
+	// have gone to another cab by the time the train gets to it
+	std::string Place() const;
+	bool Takes(command_data const &Command) const { return Command.payload.empty() || (false == pending_delete && Command.payload == Place()); }
 
   private:
 // types

@@ -90,6 +90,11 @@ Mtable::TTrainParameters::TTrainParameters(std::string const &) {}
 // the members its header gives no value
 TTrain::TTrain() : fMainRelayTimer{0.f}, iCarNo{0}, iPowerNo{0}, iUnitNo{0}, radio_message_played{false} {} // NOSONAR(cpp:S3230) the class is vehicle/Train.h's, which leaves them to its own constructor
 TTrain::~TTrain() = default;
+std::string TTrain::Place() const
+{
+	return name() + ' ' + std::to_string(test::trainState().cab);
+}
+
 TTrain::state_t TTrain::get_state() const { return test::trainState(); }
 int TTrain::RadioChannel() const { return 3; }
 void TTrain::DynamicSet(TDynamicObject *d)

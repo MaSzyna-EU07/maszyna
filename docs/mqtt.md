@@ -95,7 +95,8 @@ A value which is the same in the new cab isn't sent again: a desk keeps what it 
 session.
 
 The simulator holds the power back by itself as well: after a connection, and after each change of the cab, it takes no position of a controller
-which gives power until the client has sent one without (`mastercontrollerset` up to `nopower`, or `jointcontrollerset` up to 0.5).
+which gives power until the client has sent one without (`mastercontrollerset` up to `nopower`, or `jointcontrollerset` below its first position over 0). Power sent
+for a cab the player has left by the time the train comes to it is left out.
 
 More of `state/`:
 
@@ -161,7 +162,8 @@ Which of them work depends on the cab, as with the keyboard. One with a selector
 These are the commands of what a cab has. Those of the simulator itself (the end of the game, the pause, the weather, the time,
 the events, the debug mode), of the camera, of the AI driver and of the couplings aren't offered.
 
-In a pause the commands wait for its end. Of a lever, the simulator takes only the last value sent since the last frame.
+In a pause the commands wait for its end. Of a lever, the simulator takes only the last value sent since the last frame,
+or since the last button pressed after it: the controller to zero, the reverser and the controller to power come in that order.
 
 What the simulator can't use (an unknown command, a value that isn't a number of the format above or is out of the range) is left out, and the log
 says so once for each topic. The acknowledgement of MQTT (QoS 1 and 2) says only that the message came, not that the lever moved: for
@@ -172,8 +174,8 @@ that look at `lever/<name>/position` and `state/`.
 However it ends (the client says goodbye, crashes, or is silent for one and a half times its keep-alive), the simulator:
 
 - lets go of the buttons and the levers the client held;
-- takes the power off, if the client was the last one to set or increase a controller (`mastercontroller...`,
-  `secondcontroller...`, `jointcontrollerset`) of the vehicle the player is in, and the controller gives power, even when the keyboard
+- takes the power off, if the client was the last one to give power, with a controller (`mastercontroller...`, `secondcontroller...`,
+  `jointcontrollerset`) or the cruise control (`tempomattoggle`), in the vehicle the player is in, and it still gives power, even when the keyboard
   has moved it since. A controller that brakes and the brakes stay as they were.
 
 In a pause this happens once it ends. The client isn't told, as it's gone: when it connects again, its lever may stand at power and the

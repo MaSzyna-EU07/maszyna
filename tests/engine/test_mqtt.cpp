@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -176,6 +177,7 @@ class CabWithDesk
 		send("command/mastercontrollerset", sent(0.f), Client);
 		return send("command/mastercontrollerset", sent(Position), Client);
 	}
+	std::string place() const { return simulation::Train->Place(); }
 	std::vector<MqttValue> changes()
 	{
 		hardware::state_snapshot snapshot;
@@ -449,7 +451,7 @@ TEST_CASE("mqtt commands")
 {
 	CabWithDesk desk;
 	CHECK(desk.send("command/trainbrakeset", sent(0.25f)) == std::format("  trainbrakeset 0.25 0 action 1 to {}\n", desk.id));
-	CHECK(desk.drive(7.f) == std::format("  mastercontrollerset 7 0 action 1 to {}\n", desk.id));
+	CHECK(desk.drive(7.f) == std::format("  mastercontrollerset 7 0 action 1 to {} in {}\n", desk.id, desk.place()));
 	CHECK(desk.send("command/genericset3", sent(0.5f)) == std::format("  genericset3 0.5 0 action 1 to {}\n", desk.id));
 
 	// a button is held in the train it was pressed in, and let go once; SimRail's desks send -1 for that
@@ -624,10 +626,10 @@ TEST_CASE("mqtt: in a pause the commands wait in their order, of a lever the las
 		desk.sendInPause("command/mastercontrollerset", sent(static_cast<float>(i % 7)));
 		desk.sendInPause("command/trainbrakeset", sent(static_cast<float>(i % 2)));
 	}
-	CHECK(desk.frame() == "  mastercontrollerset 5 0 action 1 to 5\n  trainbrakeset 1 0 action 1 to 5\n");
+	CHECK(desk.frame() == "  mastercontrollerset 5 0 action 1 to 5 in " + desk.place() + "\n  trainbrakeset 1 0 action 1 to 5\n");
 	// a client gone in it: the power goes off after its last command, however late the train comes to them
 	desk.sendInPause("command/mastercontrollerset", sent(6.f));
-	CHECK(desk.leave() == "  mastercontrollerset 6 0 action 1 to 5\n  controllerpoweroff 0 0 action 1 to 5\n  mastercontrollerset 0 0 action 0 to 5\n  trainbrakeset 0 0 action 0 to 5\n");
+	CHECK(desk.leave() == "  mastercontrollerset 6 0 action 1 to 5 in " + desk.place() + "\n  controllerpoweroff 0 0 action 1 to 5\n  mastercontrollerset 0 0 action 0 to 5\n  trainbrakeset 0 0 action 0 to 5\n");
 	// buttons and levers let go over and over
 	for (int i = 0; i < 1000; ++i)
 	{
@@ -635,9 +637,76 @@ TEST_CASE("mqtt: in a pause the commands wait in their order, of a lever the las
 		desk.sendInPause("command/trainbrakeset", i % 2 == 0 ? sent(1.f) : ""s);
 	}
 	auto const waited{desk.frame()};
-	CHECK(std::ranges::count(waited, '\n') < 140);
+	CHECK(std::ranges::count(waited, '\n') < 300);
 	// what's held now is let go still
 	CHECK(desk.leave().find("action 1") == std::string::npos);
+}
+
+TEST_CASE("mqtt: a button finds the lever where it was as it was pressed")
+{
+	CabWithDesk desk;
+	test::trainId() = 5;
+	desk.drive(5.f);
+	// the reverser moves only with the controller at zero, so that has to come first, and the power after it
+	desk.sendInPause("command/mastercontrollerset", sent(2.f));
+	desk.sendInPause("command/mastercontrollerset", sent(0.f));
+	desk.sendInPause("command/reverserneutral", sent(1.f));
+	desk.sendInPause("command/reverserbackward", sent(1.f));
+	desk.sendInPause("command/mastercontrollerset", sent(1.f));
+	desk.sendInPause("command/mastercontrollerset", sent(3.f));
+	CHECK(desk.frame() == "  mastercontrollerset 0 0 action 1 to 5\n  reverserneutral 0 0 action 1 to 5\n  reverserbackward 0 0 action 1 to 5\n"
+	                      "  mastercontrollerset 3 0 action 1 to 5 in " + desk.place() + "\n");
+}
+
+TEST_CASE("mqtt: the power is for the cab it was sent to")
+{
+	CabWithDesk desk;
+	test::trainId() = 5;
+	desk.drive(1.f);
+	auto const before{desk.place()};
+	desk.sendInPause("command/mastercontrollerset", sent(5.f));
+	desk.sendInPause("command/mastercontrollerincrease", sent(1.f));
+	// the key for the other cab waits in the queue of the train, before what the desk sent
+	test::trainState().cab = 2;
+	CHECK(desk.frame() == "  mastercontrollerset 5 0 action 1 to 5 in " + before + "\n  mastercontrollerincrease 0 0 action 1 to 5 in " + before + "\n");
+	command_data command{};
+	CHECK(desk.cab.train().Takes(command));
+	command.payload = before;
+	CHECK_FALSE(desk.cab.train().Takes(command));
+	test::trainState().cab = 1;
+	command.payload = desk.place();
+	CHECK(desk.cab.train().Takes(command));
+}
+
+TEST_CASE("mqtt: who gives no power doesn't take over from who does")
+{
+	CabWithDesk desk;
+	test::trainId() = 5;
+	auto const cutsPower = [](std::string_view const Done) { return Done.find("controllerpoweroff") != std::string_view::npos; };
+	desk.drive(5.f, 1);
+	desk.send("command/secondcontrollerset", sent(0.f), 2);
+	desk.send("command/mastercontrollerset", sent(0.f), 2);
+	CHECK(cutsPower(desk.leave(1)));
+	CHECK_FALSE(cutsPower(desk.leave(2)));
+	// the cruise control gives it too
+	desk.send("command/tempomattoggle", sent(1.f));
+	CHECK(cutsPower(desk.leave()));
+}
+
+TEST_CASE("mqtt: the value a joint controller is told at zero is without power")
+{
+	for (int positions = 1; positions <= 12; ++positions)
+	{
+		CAPTURE(positions);
+		CabWithDesk desk;
+		desk.cab.physics().MainCtrlPosNo = positions;
+		// as levers.cpp makes it, and told to a thousandth
+		auto const told = [positions](int const Position) { return sent(static_cast<float>(std::round((0.5 + (0.005 + 0.5 * Position) / positions) * 1000.0) / 1000.0)); };
+		auto const takes = [&desk](std::string const &Value) { return desk.send("command/jointcontrollerset", Value).find("action 1") != std::string::npos; };
+		CHECK_FALSE(takes(told(1)));
+		CHECK(takes(told(0)));
+		CHECK((positions == 1 || takes(told(1))));
+	}
 }
 
 TEST_CASE("mqtt: a lever at power gives none before it was without it")

@@ -182,6 +182,32 @@ bool setsPower(user_command const Command)
 	}
 }
 
+// whether the command asks for power now, with the value for one which takes it
+bool givesPower(user_command const Command, double const Value)
+{
+	using enum user_command;
+	if (simulation::Train == nullptr)
+	{
+		return false;
+	}
+	auto const &controlled{*simulation::Train->Controlled()};
+	auto const firstPower{controlled.MainCtrlNoPowerPos() + 1.0};
+	switch (Command)
+	{
+	case mastercontrollerset:
+		return Value >= firstPower;
+	case jointcontrollerset:
+		// the position OnCommand_jointcontrollerset() makes of it: the value of the position 0 is a little over 0.5
+		return (Value * 2.0 - 1.0) * (controlled.MainCtrlPosNo + (controlled.CoupledCtrl ? controlled.ScndCtrlPosNo() : 0)) >= firstPower;
+	case secondcontrollerset:
+		return Value >= 1.0;
+	case tempomattoggle:
+		return false == controlled.IsSpeedCtrlEngaged();
+	default:
+		return setsPower(Command);
+	}
+}
+
 using Values = std::map<std::string, symbol_value, std::less<>>;
 
 // where the driver's brake valve does what, for the feel of a lever with a motor
@@ -282,23 +308,31 @@ void MqttControls::Handle(MqttEvent const &Event)
 	}
 	if (command->continuous)
 	{
-		if (false == mayDrive(clients[Event.client], command->command, *value))
+		auto const hasPower{givesPower(command->command, *value)};
+		if (false == mayDrive(clients[Event.client], command->command, hasPower))
 		{
 			refuse(Event, "after a connection or a change of the cab the controller has to be without power first");
 			return;
 		}
-		drives(Event.client, command->command);
-		set(Event.client, command->command, *value);
+		if (hasPower)
+		{
+			drives(Event.client);
+		}
+		set(Event.client, command->command, *value, hasPower);
 		return;
 	}
 	if (auto &client{clients[Event.client]}; *value > pressed)
 	{
-		if (false == press(client, command->command))
+		auto const hasPower{givesPower(command->command, 0.0)};
+		if (false == press(client, command->command, hasPower))
 		{
 			refuse(Event, "too many buttons at once");
 			return;
 		}
-		drives(Event.client, command->command);
+		if (hasPower)
+		{
+			drives(Event.client);
+		}
 	}
 	else
 	{
@@ -306,49 +340,44 @@ void MqttControls::Handle(MqttEvent const &Event)
 	}
 }
 
-void MqttControls::drives(std::uint64_t const Client, user_command const Command)
+// not for a value without power: a client which gives none doesn't take over from the one whose power it is
+void MqttControls::drives(std::uint64_t const Client)
 {
-	if (setsPower(Command) && simulation::Train != nullptr)
-	{
-		driver = Driver{.client = Client, .vehicle = simulation::Train->Controlled()};
-	}
+	driver = Driver{.client = Client, .vehicle = simulation::Train->Controlled()};
 }
 
 // a lever of the desk which stands at power as it's connected, or as the player comes to another cab, gives none before it was without it:
 // the client may not know of either
-bool MqttControls::mayDrive(ClientState &Client, user_command const Command, double const Value)
+bool MqttControls::mayDrive(ClientState &Client, user_command const Command, bool const HasPower)
 {
 	if (false == setsPower(Command) || simulation::Train == nullptr)
 	{
 		return true;
 	}
 	noteSession(simulation::Train->get_state().cab);
-	auto const isSecond{Command == user_command::secondcontrollerset};
-	auto givesPower{Value > (isSecond ? 0.0 : 0.5)};
-	if (Command == user_command::mastercontrollerset)
-	{
-		givesPower = Value >= simulation::Train->Controlled()->MainCtrlNoPowerPos() + 1.0;
-	}
-	if (false == givesPower && false == isSecond)
+	if (false == HasPower && Command != user_command::secondcontrollerset)
 	{
 		Client.shown = session;
 	}
-	return false == givesPower || Client.shown == session;
+	return false == HasPower || Client.shown == session;
 }
 
-void MqttControls::set(std::uint64_t const Client, user_command const Command, double const Value)
+void MqttControls::set(std::uint64_t const Client, user_command const Command, double const Value, bool const HasPower)
 {
 	auto const recipient{currentTrain()};
 	hands.insert_or_assign(Command, Hand{.client = Client, .recipient = recipient});
-	std::erase_if(orders, [Command, recipient](Order const &Before) { return Before.command == Command && Before.recipient == recipient; });
-	orders.emplace_back(Command, Value, GLFW_PRESS, recipient);
+	// only the ones after the last button: it may need the lever where it was as it was pressed (the reverser the controller at zero)
+	auto const afterButton{std::ranges::find(orders.rbegin(), orders.rend(), true, &Order::button).base()};
+	auto const replaced{std::ranges::remove_if(afterButton, orders.end(), [Command, recipient](Order const &Before) { return Before.command == Command && Before.recipient == recipient; })};
+	orders.erase(replaced.begin(), replaced.end());
+	orders.push_back({.command = Command, .value = Value, .action = GLFW_PRESS, .recipient = recipient, .place = HasPower ? simulation::Train->Place() : std::string{}});
 }
 
 void MqttControls::letGo(std::uint64_t const Client, user_command const Command)
 {
 	if (auto const hand{hands.find(Command)}; hand != hands.end() && hand->second.client == Client)
 	{
-		orders.emplace_back(Command, 0.0, GLFW_RELEASE, hand->second.recipient);
+		orders.push_back({.command = Command, .action = GLFW_RELEASE, .recipient = hand->second.recipient});
 		hands.erase(hand);
 	}
 }
@@ -357,12 +386,12 @@ void MqttControls::Post()
 {
 	for (auto const &order : std::exchange(orders, {}))
 	{
-		relay.post(order.command, order.value, 0.0, order.action, order.recipient);
+		relay.post(order.command, order.value, 0.0, order.action, order.recipient, glm::vec3{0.f}, &order.place);
 	}
 }
 
 // false when too many wait already
-bool MqttControls::press(ClientState &Client, user_command const Command)
+bool MqttControls::press(ClientState &Client, user_command const Command, bool const HasPower)
 {
 	auto const recipient{currentTrain()};
 	if (auto const held{std::ranges::find(Client.held, Command, &HeldCommand::command)}; held != Client.held.end() && held->recipient == recipient)
@@ -370,14 +399,14 @@ bool MqttControls::press(ClientState &Client, user_command const Command)
 		// the message came again, or the client says over and over what it holds: a switch isn't to go back by it
 		return true;
 	}
-	if (std::ranges::count(orders, GLFW_PRESS, &Order::action) >= mostPresses)
+	if (std::ranges::count(orders, true, &Order::button) >= mostPresses)
 	{
 		return false;
 	}
 	// pressed anew in another vehicle, its release would never get to the one before
 	release(Client, Command);
 	Client.held.emplace_back(Command, recipient);
-	orders.emplace_back(Command, 0.0, GLFW_PRESS, recipient);
+	orders.push_back({.command = Command, .action = GLFW_PRESS, .recipient = recipient, .button = true, .place = HasPower ? simulation::Train->Place() : std::string{}});
 	return true;
 }
 
@@ -385,7 +414,7 @@ void MqttControls::release(ClientState &Client, user_command const Command)
 {
 	if (auto const held{std::ranges::find(Client.held, Command, &HeldCommand::command)}; held != Client.held.end())
 	{
-		orders.emplace_back(Command, 0.0, GLFW_RELEASE, held->recipient);
+		orders.push_back({.command = Command, .action = GLFW_RELEASE, .recipient = held->recipient});
 		Client.held.erase(held);
 	}
 }
@@ -397,7 +426,7 @@ void MqttControls::leave(std::uint64_t const Client)
 		// after what the client sent before, whenever the train comes to it. the vehicle the player has left took its power off by itself
 		if (simulation::Train != nullptr && simulation::Train->Controlled() == driver->vehicle)
 		{
-			orders.emplace_back(user_command::controllerpoweroff, 0.0, GLFW_PRESS, currentTrain());
+			orders.push_back({.command = user_command::controllerpoweroff, .action = GLFW_PRESS, .recipient = currentTrain()});
 		}
 		driver.reset();
 	}
@@ -405,7 +434,7 @@ void MqttControls::leave(std::uint64_t const Client)
 		auto const &[command, hand]{Entry};
 		if (hand.client == Client)
 		{
-			orders.emplace_back(command, 0.0, GLFW_RELEASE, hand.recipient);
+			orders.push_back({.command = command, .action = GLFW_RELEASE, .recipient = hand.recipient});
 		}
 		return hand.client == Client;
 	});
@@ -417,7 +446,7 @@ void MqttControls::leave(std::uint64_t const Client)
 	}
 	for (auto const &held : left->second.held)
 	{
-		orders.emplace_back(held.command, 0.0, GLFW_RELEASE, held.recipient);
+		orders.push_back({.command = held.command, .action = GLFW_RELEASE, .recipient = held.recipient});
 	}
 	clients.erase(left);
 }

@@ -459,6 +459,11 @@ double TTrain::EngineVoltage() const
 	return x * (std::abs(controlled->EngineVoltage) - circuit.R * std::abs(controlled->Im)) / circuit.Mn;
 }
 
+std::string TTrain::Place() const
+{
+	return std::format("{} {}", name(), iCabn);
+}
+
 TTrain::state_t TTrain::get_state() const
 {
 	using enum VehicleSide;

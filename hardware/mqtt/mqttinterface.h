@@ -41,7 +41,7 @@ class MqttControls
 	// the answer to the request for topics which waits the longest, none without one. one at a time: that of all the topics is
 	// long, and is made anew each time
 	std::optional<MqttValue> Answer();
-	// gives the train what the clients sent since the last call: of each lever the last value only
+	// gives the train what the clients sent since the last call: of each lever the last value before each press of a button
 	void Post();
 	// all the clients are gone, and new ones know nothing
 	void Reset();
@@ -63,6 +63,8 @@ class MqttControls
 		double value{0.0};
 		int action{0};
 		std::uint16_t recipient{0};
+		bool button{false}; // pressed by it
+		std::string place; // of one which gives power, the only cab it's for (TTrain::Place())
 	};
 	// the client which set a lever last, and in which train
 	struct Hand
@@ -71,7 +73,7 @@ class MqttControls
 		std::uint16_t recipient{0};
 	};
 
-	// the client which set the controller last, and the vehicle whose one it is. not the number of the train: it stays the same as the
+	// the client which set the controller to power last, and the vehicle whose one it is. not the number of the train: it stays the same as the
 	// player goes to another vehicle
 	struct Driver
 	{
@@ -79,11 +81,11 @@ class MqttControls
 		physics::Vehicle const *vehicle{nullptr}; // only compared
 	};
 
-	void drives(std::uint64_t Client, user_command Command);
-	bool mayDrive(ClientState &Client, user_command Command, double Value);
-	void set(std::uint64_t Client, user_command Command, double Value);
+	void drives(std::uint64_t Client);
+	bool mayDrive(ClientState &Client, user_command Command, bool HasPower);
+	void set(std::uint64_t Client, user_command Command, double Value, bool HasPower);
 	void letGo(std::uint64_t Client, user_command Command);
-	bool press(ClientState &Client, user_command Command);
+	bool press(ClientState &Client, user_command Command, bool HasPower);
 	void release(ClientState &Client, user_command Command);
 	void noteSession(std::uint8_t Cab);
 	void leave(std::uint64_t Client);
