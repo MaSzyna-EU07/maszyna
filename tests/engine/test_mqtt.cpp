@@ -20,7 +20,6 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
-#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -688,24 +687,60 @@ TEST_CASE("mqtt: who gives no power doesn't take over from who does")
 	desk.send("command/mastercontrollerset", sent(0.f), 2);
 	CHECK(cutsPower(desk.leave(1)));
 	CHECK_FALSE(cutsPower(desk.leave(2)));
-	// the cruise control gives it too
+	// the cruise control gives it too, where there is one
+	desk.send("command/tempomattoggle", sent(1.f));
+	CHECK_FALSE(cutsPower(desk.leave()));
+	test::Cab const cruising{"Cntrl. BrakeSystem=Pneumatic MCPN=10 SCPN=5\nSpeedControl: SpeedCtrl=Yes\n"};
+	REQUIRE(simulation::Train->Controlled()->SpeedCtrl());
 	desk.send("command/tempomattoggle", sent(1.f));
 	CHECK(cutsPower(desk.leave()));
+
+	// each of two which give it by something else, whichever goes first
+	for (auto const &other : {"command/tempomattoggle"s, "command/secondcontrollerincrease"s})
+	{
+		for (std::uint64_t const first : {1, 2})
+		{
+			CAPTURE(other);
+			CAPTURE(first);
+			desk.drive(5.f, 1);
+			desk.send(other, sent(1.f), 2);
+			CHECK(cutsPower(desk.leave(first)));
+			desk.leave(3 - first);
+		}
+	}
 }
 
-TEST_CASE("mqtt: the value a joint controller is told at zero is without power")
+TEST_CASE("mqtt: the value a joint controller is told sets it where it was")
 {
-	for (int positions = 1; positions <= 12; ++positions)
+	for (int positions = 1; positions <= 64; ++positions)
 	{
-		CAPTURE(positions);
 		CabWithDesk desk;
 		desk.cab.physics().MainCtrlPosNo = positions;
-		// as levers.cpp makes it, and told to a thousandth
-		auto const told = [positions](int const Position) { return sent(static_cast<float>(std::round((0.5 + (0.005 + 0.5 * Position) / positions) * 1000.0) / 1000.0)); };
-		auto const takes = [&desk](std::string const &Value) { return desk.send("command/jointcontrollerset", Value).find("action 1") != std::string::npos; };
-		CHECK_FALSE(takes(told(1)));
-		CHECK(takes(told(0)));
-		CHECK((positions == 1 || takes(told(1))));
+		// as jointLever() of vehicle/cab/levers.cpp makes it
+		TGauge gauge;
+		cab_lever lever;
+		lever.gauge = &gauge;
+		lever.low = -10.f;
+		lever.high = static_cast<float>(positions);
+		lever.command = user_command::jointcontrollerset;
+		lever.centre = 0.5 + 0.005 / positions;
+		lever.above = 0.5 / positions;
+		lever.below = 0.05;
+		levers() = {lever};
+		// from zero, which is without power
+		for (int position = 0; position <= positions; ++position)
+		{
+			CAPTURE(positions);
+			CAPTURE(position);
+			gauge.UpdateValue(static_cast<float>(position));
+			auto const value{CabWithDesk::of(desk.changes(), "lever/jointcontrollerset/value")};
+			REQUIRE(value.size() == 5);
+			CHECK(desk.send("command/jointcontrollerset", value).find("action 1") != std::string::npos);
+			float number{0.f};
+			std::memcpy(&number, value.data() + 1, sizeof(number));
+			// what OnCommand_jointcontrollerset() and set_master_controller() make of it
+			CHECK(static_cast<int>((static_cast<double>(number) * 2 - 1) * positions) == position);
+		}
 	}
 }
 
@@ -788,6 +823,12 @@ TEST_CASE("mqtt: the state, the vehicle and its levers are told as they change")
 	hardware::state_snapshot late;
 	late.time_millisecond_of_day = 86399999.0;
 	CHECK(CabWithDesk::of(MqttControls{}.Changes(late), "state/time_millisecond_of_day") == told(86399999));
+
+	// what isn't a number isn't told
+	test::trainState().pipe_pressure = std::numeric_limits<float>::quiet_NaN();
+	CHECK(CabWithDesk::of(desk.changes(), "state/pipe_pressure").empty());
+	CHECK(desk.changes().empty());
+	test::trainState().pipe_pressure = 0.f;
 
 	// under a thousandth nothing changed
 	test::trainState().velocity = 87.5001f;

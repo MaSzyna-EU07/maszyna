@@ -1397,7 +1397,13 @@ void protocol_session::update( double const Deltatime, state_snapshot const &Sna
 	}
 
 	// the metadata of some symbols depends on the controlled vehicle
-	if( ( true == Snapshot.available ) && ( ( false == m_contextvalid ) || ( Snapshot.context_id != m_context ) ) )
+	if( false == Snapshot.available )
+	{
+		// what the device asks for now is without a vehicle, so it's told of the first one too
+		m_context = 0;
+		m_contextvalid = true;
+	}
+	else if( ( false == m_contextvalid ) || ( Snapshot.context_id != m_context ) )
 	{
 		bool const notify = m_contextvalid;
 		m_context = Snapshot.context_id;

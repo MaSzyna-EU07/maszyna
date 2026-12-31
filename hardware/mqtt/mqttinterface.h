@@ -73,7 +73,7 @@ class MqttControls
 		std::uint16_t recipient{0};
 	};
 
-	// the client which set the controller to power last, and the vehicle whose one it is. not the number of the train: it stays the same as the
+	// the client which set a controller to power last, or switched the cruise control on, and the vehicle whose one it is. not the number of the train: it stays the same as the
 	// player goes to another vehicle
 	struct Driver
 	{
@@ -81,7 +81,7 @@ class MqttControls
 		physics::Vehicle const *vehicle{nullptr}; // only compared
 	};
 
-	void drives(std::uint64_t Client);
+	void drives(std::uint64_t Client, user_command Command);
 	bool mayDrive(ClientState &Client, user_command Command, bool HasPower);
 	void set(std::uint64_t Client, user_command Command, double Value, bool HasPower);
 	void letGo(std::uint64_t Client, user_command Command);
@@ -104,7 +104,7 @@ class MqttControls
 	std::uint32_t session{0};
 	std::vector<MqttEvent> requests; // for the topics
 	std::set<std::string, std::less<>> refused; // the topics logged already
-	std::optional<Driver> driver;
+	std::map<user_command, Driver> drivers; // by what gives the power, see powerSource()
 };
 
 // the broker, open while the player drives

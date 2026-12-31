@@ -5,7 +5,8 @@ are here. In [MQTT](mqtt.md) the first dot is a slash: `state.velocity` is the t
 
 - **Type**: `boolean`, `integer`, `float` or `string`.
 - **Range**: both ends included. `from 0` of a controller ends at its last position in the vehicle: ask for it with `request_topics` in
-  MQTT, or `QUERY_SYMBOL` in the protocol v2. A value out of the range is refused.
+  MQTT, or `QUERY_SYMBOL` in the protocol v2. Ask again in another vehicle: MQTT tells it by `vehicle/session`, the protocol v2 by
+  `SYMBOL_CONTEXT_CHANGED`. A value out of the range is refused.
 - **Direction**: `from` the simulator or `to` it.
 - **Kind**: a `state`, a control set to a `value`, or a `button`, pressed and let go.
 - **MQTT**: whether MQTT offers it. The commands of the simulator itself, the camera, the couplings and the like are not.

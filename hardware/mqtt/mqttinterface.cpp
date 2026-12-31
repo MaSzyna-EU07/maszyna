@@ -182,6 +182,23 @@ bool setsPower(user_command const Command)
 	}
 }
 
+// what the command gives power by: the main controller, the second one or the cruise control. each may be in the hands of another client
+user_command powerSource(user_command const Command)
+{
+	using enum user_command;
+	switch (Command)
+	{
+	case secondcontrollerset:
+	case secondcontrollerincrease:
+	case secondcontrollerincreasefast:
+		return secondcontrollerset;
+	case tempomattoggle:
+		return tempomattoggle;
+	default:
+		return mastercontrollerset;
+	}
+}
+
 // whether the command asks for power now, with the value for one which takes it
 bool givesPower(user_command const Command, double const Value)
 {
@@ -202,7 +219,7 @@ bool givesPower(user_command const Command, double const Value)
 	case secondcontrollerset:
 		return Value >= 1.0;
 	case tempomattoggle:
-		return false == controlled.IsSpeedCtrlEngaged();
+		return controlled.SpeedCtrl() && false == controlled.IsSpeedCtrlEngaged();
 	default:
 		return setsPower(Command);
 	}
@@ -246,7 +263,7 @@ void addLever(Values &Told, cab_lever const &Lever, TTrain const &Train)
 {
 	using enum user_command;
 	auto const isSet{Lever.command != none};
-	auto const position{Lever.gauge->GetDesiredValue()};
+	auto const position{rounded(Lever.gauge->GetDesiredValue())};
 	// these take the position itself; Parameter() adds to it, against what's cut off a fraction, and so comes over the 1 of the others
 	auto const takesPosition{Lever.command == mastercontrollerset || Lever.command == secondcontrollerset};
 	auto const topic{std::format("lever/{}/", isSet ? nameOf(Lever.command) : "reverser")};
@@ -254,10 +271,11 @@ void addLever(Values &Told, cab_lever const &Lever, TTrain const &Train)
 	Told.try_emplace(topic + "low", rounded(Lever.low));
 	Told.try_emplace(topic + "high", rounded(Lever.high));
 	Told.try_emplace(topic + "steps", Lever.steps);
-	Told.try_emplace(topic + "position", rounded(position));
+	Told.try_emplace(topic + "position", position);
 	if (isSet)
 	{
-		Told.try_emplace(topic + "value", rounded(takesPosition ? position : std::min(Lever.Parameter(position), 1.0)));
+		// not rounded: the cab cuts the fraction of the position off, so a little less would be the position before
+		Told.try_emplace(topic + "value", takesPosition ? position : static_cast<float>(std::min(Lever.Parameter(position), 1.0)));
 	}
 	if (Lever.command == mastercontrollerset)
 	{
@@ -316,7 +334,7 @@ void MqttControls::Handle(MqttEvent const &Event)
 		}
 		if (hasPower)
 		{
-			drives(Event.client);
+			drives(Event.client, command->command);
 		}
 		set(Event.client, command->command, *value, hasPower);
 		return;
@@ -331,7 +349,7 @@ void MqttControls::Handle(MqttEvent const &Event)
 		}
 		if (hasPower)
 		{
-			drives(Event.client);
+			drives(Event.client, command->command);
 		}
 	}
 	else
@@ -341,9 +359,9 @@ void MqttControls::Handle(MqttEvent const &Event)
 }
 
 // not for a value without power: a client which gives none doesn't take over from the one whose power it is
-void MqttControls::drives(std::uint64_t const Client)
+void MqttControls::drives(std::uint64_t const Client, user_command const Command)
 {
-	driver = Driver{.client = Client, .vehicle = simulation::Train->Controlled()};
+	drivers.insert_or_assign(powerSource(Command), Driver{.client = Client, .vehicle = simulation::Train->Controlled()});
 }
 
 // a lever of the desk which stands at power as it's connected, or as the player comes to another cab, gives none before it was without it:
@@ -421,15 +439,14 @@ void MqttControls::release(ClientState &Client, user_command const Command)
 
 void MqttControls::leave(std::uint64_t const Client)
 {
-	if (driver.has_value() && driver->client == Client)
+	// after what the client sent before, whenever the train comes to it. the vehicle the player has left took its power off by itself
+	auto const *controlled{simulation::Train != nullptr ? simulation::Train->Controlled() : nullptr};
+	auto const drove = [Client](auto const &Entry) { return Entry.second.client == Client; };
+	if (std::ranges::any_of(drivers, [controlled, &drove](auto const &Entry) { return drove(Entry) && Entry.second.vehicle == controlled; }))
 	{
-		// after what the client sent before, whenever the train comes to it. the vehicle the player has left took its power off by itself
-		if (simulation::Train != nullptr && simulation::Train->Controlled() == driver->vehicle)
-		{
-			orders.push_back({.command = user_command::controllerpoweroff, .action = GLFW_PRESS, .recipient = currentTrain()});
-		}
-		driver.reset();
+		orders.push_back({.command = user_command::controllerpoweroff, .action = GLFW_PRESS, .recipient = currentTrain()});
 	}
+	std::erase_if(drivers, drove);
 	std::erase_if(hands, [this, Client](auto const &Entry) {
 		auto const &[command, hand]{Entry};
 		if (hand.client == Client)
@@ -563,6 +580,12 @@ std::vector<MqttValue> MqttControls::Changes(state_snapshot const &Snapshot)
 	{
 		place.reset();
 	}
+
+	// one which isn't a number is never the same as before, and would be sent over and over
+	std::erase_if(values, [](auto const &Entry) {
+		auto const *number{std::get_if<float>(&Entry.second)};
+		return number != nullptr && false == std::isfinite(*number);
+	});
 
 	std::vector<MqttValue> changes;
 	for (auto const &[topic, value] : values)

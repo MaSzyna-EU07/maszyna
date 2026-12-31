@@ -8,6 +8,7 @@
 #include "simulation/simulationsnapshot.h"
 #include "world/mtable.h"
 
+#include <format>
 #include <stdexcept>
 
 TTrain *simulation::Train{nullptr}; // NOSONAR(cpp:S5421) the engine's extern global, declared in the headers; it can't be const
@@ -92,7 +93,7 @@ TTrain::TTrain() : fMainRelayTimer{0.f}, iCarNo{0}, iPowerNo{0}, iUnitNo{0}, rad
 TTrain::~TTrain() = default;
 std::string TTrain::Place() const
 {
-	return name() + ' ' + std::to_string(test::trainState().cab);
+	return std::format("{} {}", name(), test::trainState().cab);
 }
 
 TTrain::state_t TTrain::get_state() const { return test::trainState(); }

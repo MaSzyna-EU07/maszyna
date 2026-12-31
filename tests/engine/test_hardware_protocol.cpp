@@ -11,6 +11,7 @@
 
 #include "hardware/hardware_manager.h"
 #include "hardware/registry/state_registry.h"
+#include "simulation/simulation.h"
 #ifdef WITH_UART
 #include "hardware/transport/serial_transport.h"
 #endif
@@ -481,6 +482,22 @@ TEST_CASE("hardware protocol: a lever takes what is in its range in this vehicle
 	CHECK(has(test::takeJournal(), "wiper1handleset 0.5 "));
 	device.control(wiper, 2, 1.5f);
 	CHECK(test::takeJournal().empty());
+}
+
+TEST_CASE("hardware protocol: a device is told that the ranges may be others in another vehicle, the first one too")
+{
+	Device device;
+	auto const toldOfIt = [&device] { return false == device.line.take(message_type::symbol_context_changed).empty(); };
+	auto *train{std::exchange(simulation::Train, nullptr)};
+	device.greet();
+	device.ready();
+	device.frame(0.01);
+	CHECK_FALSE(toldOfIt());
+	simulation::Train = train;
+	device.frame(0.01);
+	CHECK(toldOfIt());
+	device.frame(0.01);
+	CHECK_FALSE(toldOfIt());
 }
 
 TEST_CASE("hardware protocol: a busy line gets the latest value once it's free, not all of those in between")

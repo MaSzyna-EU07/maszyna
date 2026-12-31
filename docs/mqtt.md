@@ -43,7 +43,8 @@ The commands take `0x01` only, the buttons too, and `request_topics` a text. A n
 SimRail's MQTT sends its values this way too, but only as the first two kinds, and takes them without the byte of the kind. A device or a program made for it needs that
 byte put before what it sends, and other topics.
 
-The simulator sends a value when it changes, up to 20 times a second and a float rounded to a thousandth. The last ones are kept: a new
+The simulator sends a value when it changes, up to 20 times a second and a float rounded to a thousandth
+(but for `lever/<name>/value`, which sets the very same position when it is sent back). The last ones are kept: a new
 subscription gets them at once. An empty message says that the value is no longer there, for example a lever that the new vehicle
 doesn't have, or the high voltage of a diesel.
 
@@ -174,7 +175,7 @@ that look at `lever/<name>/position` and `state/`.
 However it ends (the client says goodbye, crashes, or is silent for one and a half times its keep-alive), the simulator:
 
 - lets go of the buttons and the levers the client held;
-- takes the power off, if the client was the last one to give power, with a controller (`mastercontroller...`, `secondcontroller...`,
+- takes the power off, if the client was the last one to give power with one of these: a controller (`mastercontroller...`, `secondcontroller...`,
   `jointcontrollerset`) or the cruise control (`tempomattoggle`), in the vehicle the player is in, and it still gives power, even when the keyboard
   has moved it since. A controller that brakes and the brakes stay as they were.
 
