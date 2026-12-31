@@ -5,3 +5,7 @@ node -1 0 plain track normal 100 1.435 0.15 25 20 0 flat vis rail_screw_used1 4 
 node 500 10.5 curve track normal 24.7933 1.435 0.15 25 20 0 mountains vis rail_screw_used1 4 tpbps-new2 0.2 0.5 1.1 100 2 50 1.5 0 0 20 -5 0 -20 110 2.5 70 2.25 300 velocity 80 uneven 18;12;10;8;6 buckle 30;20;15;1 cwr 22;2;1 sleepermodel 0.6 models/tory/podklad.e3d none 0 0 -0.1 -0.05 endtrack
 // on a bridge, invisible, damaged
 node -1 0 bridge track normal 40 1.435 0.2 -1 10 1 bridge unvis 0 0 0 0 0 0 0 0 0 0 0 0 40 0 0 endtrack
+// sunk into the ground
+node -1 0 sunk track normal 40 1.435 0.15 25 20 0 flat vis rail_screw_used1 4 tpbps-new2 0.2 0.5 1.1 0 0 0 0 0 0 0 0 0 0 0 0 40 0 0 sunken 0.25 endtrack
+// the same, its sides apart and in patches
+node -1 0 sunkpatches track normal 40 1.435 0.15 25 20 0 flat vis rail_screw_used1 4 tpbps-new2 0.2 0.5 1.1 0 0 0 0 0 0 0 0 0 0 0 0 40 0 0 velocity 20 sunken 0.8;1.2;0.4;0.5 endtrack

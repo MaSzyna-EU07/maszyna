@@ -2796,17 +2796,16 @@ void editor_mode::lay_key_hints(std::vector<key_hint> &hints) const
 	else if (curve)
 		tab = "trace the track on the photo";
 	auto const *next{traced || curve ? "a point along the middle of the track" : "a bend of the straights, eased with a large curve"};
-	auto const *alt{"the direction in steps of 15 degrees, or 1:9, 1:6.6... to a straight track"};
+	// tracing the photo the cursor goes onto the axis of the track seen on it, with Alt it stays where it is
+	auto const *alt{traced ? "no snapping to the photo" : "the direction in steps of 15 degrees, or 1:9, 1:6.6... to a straight track"};
 	if (m_lay.points.empty())
 		hints = {{"LMB", "start, on the ground or at a free end"}, {"Tab", tab}, {"Drag from a free end", "lays the shape to the cursor"}, {"Shift+click a straight", std::format("{} ({})", STR_C("a parallel track"), editor_commands::key_text(editor_commands::command::tracks_parallel))}, {"Alt", alt}, {"Esc", "stop laying"}};
 	else if (traced && m_lay.continuing && m_lay.points.size() == 1)
-		hints = {{"LMB", "goes on with the line laid"}, {"Esc", "ends the line"}, {"Tab", tab}};
+		hints = {{"LMB", "goes on with the line laid"}, {"Esc", "ends the line"}, {"Tab", tab}, {"Alt", alt}};
 	else if (m_lay.points.size() > 1)
 	{
 		// the points clicked are no track until Enter: it comes right after the click, where the bar at the bottom shows it
-		hints = {{"LMB", next}, {"Enter", "lay the points clicked"}, {"Backspace", "take back the point"}, {"LMB on a free end", "join and lay"}, {"Tab", tab}};
-		if (false == traced)
-			hints.emplace_back("Alt", alt);
+		hints = {{"LMB", next}, {"Enter", "lay the points clicked"}, {"Backspace", "take back the point"}, {"LMB on a free end", "join and lay"}, {"Tab", tab}, {"Alt", alt}};
 		hints.emplace_back("Esc", "twice: drop the points not laid");
 	}
 	else
@@ -2818,6 +2817,9 @@ void editor_mode::lay_key_hints(std::vector<key_hint> &hints) const
 			hints.emplace_back("Ctrl+wheel", "radius");
 		hints.insert(hints.end(), {{"Ctrl+Shift+wheel", "speed"}, {"Tab", tab}, {"Alt", alt}, {"Enter", "stop laying"}, {"Esc", "stop laying"}});
 	}
+	// from a point clicked: the track followed on the photo
+	if (traced && false == m_lay.points.empty())
+		hints.emplace(hints.begin() + 1, "Space", "follows the track on the photo from the last point, the way of the cursor");
 }
 
 // the track dragged out of a free end
@@ -3103,7 +3105,7 @@ std::vector<editor_mode::key_hint> editor_mode::track_key_hints(bool const All) 
 		hidden_gizmo_key_hints(hints);
 		gizmo = false;
 	}
-	// the length typed goes after the three gestures of the lay tool, which the bar under the view keeps to
+	// the length typed goes after the gestures of the lay tool the bar under the view keeps to: three, four tracing the photo (Alt)
 	if (auto const *meaning{typed_meaning()}; meaning != nullptr)
 		hints.emplace(hints.begin() + std::min<std::size_t>(laying ? 3 : 1, hints.size()), "0-9", meaning);
 	if (All)
@@ -4260,8 +4262,56 @@ void editor_mode::draw_traced_leg(screen_projection const &projection, ImDrawLis
 	auto const dashes{std::clamp(static_cast<int>(plan_distance(from, lay.mouse) / 3.0), 1, 400)};
 	for (int k = 0; k < dashes; k += 2)
 		projection.line(drawlist, glm::mix(from, lay.mouse, static_cast<double>(k) / dashes), glm::mix(from, lay.mouse, static_cast<double>(k + 1) / dashes), IM_COL32(255, 255, 255, 170), 1.5f);
-	if (ImVec2 cursor; projection.project(lay.mouse, cursor))
+	if (ImVec2 cursor; false == lay.photo.has_value() && projection.project(lay.mouse, cursor))
 		drawlist->AddCircle(cursor, 6.0f, overlay_color::grip, 16, 2.0f);
+}
+
+// the runs along the photo: the axis walked in the cyan of the snap, what each tells at its end
+void editor_mode::draw_photo_runs(screen_projection const &projection, ImDrawList *drawlist) const
+{
+	auto const &lay{m_lay};
+	for (auto const &run : lay.photo_runs)
+	{
+		auto const height{run.first < lay.points.size() ? lay.points[run.first].y : lay.mouse.y};
+		for (std::size_t i = 0; i + 1 < run.walked.size(); ++i)
+			projection.line(drawlist, {run.walked[i].x, height, run.walked[i].y}, {run.walked[i + 1].x, height, run.walked[i + 1].y}, IM_COL32(60, 220, 255, 230), 3.0f);
+		ImVec2 end;
+		if (run.walked.empty() || false == projection.project({run.walked.back().x, height, run.walked.back().y}, end))
+			continue;
+		auto const text{photo_run_text(run)};
+		auto const size{ImGui::CalcTextSize(text.c_str())};
+		ImVec2 const at{end.x + 12.0f, end.y - 0.5f * size.y};
+		drawlist->AddRectFilled({at.x - 4.0f, at.y - 2.0f}, {at.x + size.x + 4.0f, at.y + size.y + 2.0f}, IM_COL32(10, 30, 40, 220), 3.0f);
+		drawlist->AddRect({at.x - 4.0f, at.y - 2.0f}, {at.x + size.x + 4.0f, at.y + size.y + 2.0f}, IM_COL32(60, 220, 255, 255), 3.0f);
+		drawlist->AddText(at, IM_COL32(200, 245, 255, 255), text.c_str());
+	}
+}
+
+// the cursor on the axis of the track seen on the photo: the axis a few metres either way, the rails beside it bold, unlike the rings of
+// the free ends, and the point as a diamond
+void editor_mode::draw_photo_axis(screen_projection const &projection, ImDrawList *drawlist) const
+{
+	auto const &lay{m_lay};
+	auto const colour{IM_COL32(60, 220, 255, 255)};
+	glm::dvec3 const at{lay.photo->point.x, lay.mouse.y, lay.photo->point.y};
+	glm::dvec3 const way{lay.photo->direction.x, 0.0, lay.photo->direction.y};
+	glm::dvec3 const side{way.z, 0.0, -way.x};
+	projection.line(drawlist, at - way * 8.0, at + way * 8.0, IM_COL32(60, 220, 255, 160), 1.0f);
+	for (auto const off : {-0.5 * photo_rails(), 0.5 * photo_rails()})
+	{
+		projection.line(drawlist, at + side * off - way * 4.0, at + side * off + way * 4.0, IM_COL32(0, 0, 0, 160), 4.0f);
+		projection.line(drawlist, at + side * off - way * 4.0, at + side * off + way * 4.0, colour, 2.0f);
+	}
+	ImVec2 point;
+	if (false == projection.project(at, point))
+		return;
+	auto constexpr r{7.0f};
+	ImVec2 const top{point.x, point.y - r};
+	ImVec2 const right{point.x + r, point.y};
+	ImVec2 const bottom{point.x, point.y + r};
+	ImVec2 const left{point.x - r, point.y};
+	drawlist->AddQuadFilled(top, right, bottom, left, colour);
+	drawlist->AddQuad(top, right, bottom, left, IM_COL32(0, 0, 0, 220), 1.5f);
 }
 
 // the points clicked and the straights from one to the next
@@ -4330,7 +4380,13 @@ void editor_mode::draw_lay_overlay(screen_projection const &projection, ImDrawLi
 		drawlist->AddCircle(screen, 14.0f, IM_COL32(255, 60, 255, 255), 20, 3.0f);
 	if (lay.start.track != nullptr && projection.project(lay.start.position, screen))
 		drawlist->AddCircle(screen, 10.0f, IM_COL32(255, 60, 255, 255), 20, 2.0f);
-	if (lay.points.empty() && lay.mouse_snap.track == nullptr)
+	draw_photo_runs(projection, drawlist);
+	if (lay.photo.has_value() && lay.mouse_snap.track == nullptr)
+	{
+		draw_photo_axis(projection, drawlist);
+		ImGui::SetMouseCursor(ImGuiMouseCursor_None);
+	}
+	else if (lay.points.empty() && lay.mouse_snap.track == nullptr)
 		draw_cursor_ring(lay.mouse);
 	if (false == m_extend.active)
 		draw_free_ends(nullptr, kRailCategory, {});

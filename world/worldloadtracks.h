@@ -43,7 +43,8 @@ struct NodeHead {
 };
 NodeHead ReadNodeHead(Fields &Values);
 
-bool ReadTrack(Fields &Values, std::uint32_t Form, track_reading::Statement &Output);
+// Version: the layout of the record
+bool ReadTrack(Fields &Values, std::uint32_t Form, std::uint32_t Version, track_reading::Statement &Output);
 // Rope2: the ends of the second messenger as written, which the origin moves when the span is made (traction_tail_detail::Rope2Point()),
 // where Output.tail.rope2set says
 bool ReadTraction(Fields &Values, traction_reading::Statement &Output, std::array<glm::dvec3, 2> &Rope2);

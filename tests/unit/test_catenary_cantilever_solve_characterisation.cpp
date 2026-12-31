@@ -1837,7 +1837,7 @@ std::string solvedOnPole(std::vector<PoleCase> const &Cases) {
 		}
 		catenary::cantilever_result result;
 		auto const good{
-		    catenary::solve_cantilever_on_pole(catalog, *scheme, *pole, setup.distance, setup.railHead, setup.messenger, setup.overrides, setup.umbrella, result)};
+		    catenary::solve_cantilever_on_pole({catalog, *scheme, *pole, setup.distance, setup.railHead, setup.umbrella}, setup.messenger, setup.overrides, result)};
 		text += dump(good, result);
 	}
 	return text;

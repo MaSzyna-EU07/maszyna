@@ -1,0 +1,51 @@
+// added by tests/scenarios/run.py to td.scn, whose own trainsets were removed.
+// a turntable of its own, away from the tracks of td.scn: its bridge of 21 m, the track the vehicles come from (z-) and the one the
+// bridge is moved to (vars.exit). a shunter stands on it, off its middle. the bridge is let go of at 2 s and moved (vars.move) from
+// 3 s on; once it's there it's locked and joined to the track before it, and 8 s later the shunter gets the order to go
+// that track is closed to traffic (speed 0) from 14 s to 30 s: joining it anew as a snapshot is loaded mustn't open it
+node -1 0 autotest_tt model -2960.0 60.0 40.0 0 eng/obrotnica21m.t3d none endmodel
+node -1 0 autotest_tt track turn 21.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 4 none 0.2 0.5 1.1
+-2960.0 60.0 29.5 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-2960.0 60.0 50.5 0.0
+0
+event0 autotest_tt_standing
+endtrack
+node -1 0 autotest_tt_in track normal 300.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-2960.0 60.0 -270.5 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-2960.0 60.0 29.5 0.0
+0
+endtrack
+node -1 0 autotest_tt_out track normal 300.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+{{exit}}
+0
+endtrack
+
+trainset none autotest_tt {{at}} 0.0
+node -1 0 {{vehicle}} dynamic pkp\sm42_v1 6D-468 6D 0 headdriver 0 0 enddynamic
+endtrainset
+trainset none autotest_tt_in 100.0 0.0
+node -1 0 {{vehicle}}_b dynamic pkp\sm42_v1 6D-468 6D 0 nobody 0 0 enddynamic
+endtrainset
+
+node -1 0 autotest_tt_state memcell -2960.0 60.0 40.0 wait 0 0 none endmemcell
+
+event autotest_tt_release switch 2 autotest_tt 1 endevent
+event autotest_tt_move animation 3 autotest_tt {{move}} endevent
+event autotest_tt:done switch 0 autotest_tt 0 endevent
+event autotest_tt.dzwigar:done switch 0 autotest_tt 0 endevent
+event autotest_tt:joined updatevalues 8 autotest_tt_state go 0 0 endevent
+event autotest_tt_standing multiple 0 autotest_tt_state autotest_tt_gone autotest_tt_shunt autotest_tt_velocity condition memcompare go 0 0 endevent
+event autotest_tt_gone updatevalues 0 autotest_tt_state gone 0 0 endevent
+event autotest_tt_shunt putvalues 0 none -2960.0 60.0 40.0 Shunt -1 0 endevent
+event autotest_tt_velocity putvalues 0 none -2960.0 60.0 40.0 ShuntVelocity 20 0 endevent
+event autotest_tt_close trackvel 14 autotest_tt_out 0 endevent
+event autotest_tt_open trackvel 30 autotest_tt_out 20 endevent
+event autotest_tt_start multiple 0 none autotest_tt_release autotest_tt_move autotest_tt_close autotest_tt_open endevent
+node -1 0 autotest_tt_launcher eventlauncher 0 0 0 -1 none 1034 autotest_tt_start end

@@ -1333,12 +1333,12 @@ track_rails::switch_blade const &TTrack::blade( int const Path ) const {
         // the template of the switch says where its blades end; they bend stiff about the heel where the flangeway is too narrow for them to flex
         result.heel = std::clamp( given, result.tip + blade_spacing, bounds.limit );
         auto at { 0.0 };
-        result.rigid = ( blade_opening( result, size.head, bladethrow, result.heel, at ) < blade_clearance );
+        result.rigid = ( ::blade_opening( result, size.head, bladethrow, result.heel, at ) < blade_clearance );
     }
     else if( false == find_heel( result, bounds, size, bladethrow ) ) {
         return result;
     }
-    result.opening = blade_opening( result, size.head, bladethrow, result.heel, result.openingat );
+    result.opening = ::blade_opening( result, size.head, bladethrow, result.heel, result.openingat );
     if( false == opens_steadily( gauge, result.heel ) ) {
         return result;
     }

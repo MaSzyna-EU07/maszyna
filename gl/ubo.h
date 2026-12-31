@@ -438,9 +438,11 @@ namespace gl
         // 1 for the parts of the occupied cab, which the probe of the cab lights and reflects (gl::scene_ubs::cab_probe_box), 2 for the
         // low poly interiors of the vehicles (gl::scene_ubs::env_params). BURIED_RAILS for the rails of a track the snow lying on it
         // hides, which the shaders lay the snow over past the maps of the drifts (snow.glsl). VEHICLE_OUTSIDE for the rest of a vehicle,
-        // which the shaders lay no snow on (light_common.glsl)
+        // which the shaders lay no snow on (light_common.glsl). SUNK_BED for the bed of a sunk track, which lies as high as the heads of
+        // its rails or over them, and has the snow the wheels keep off those, and where there is one for the ground beside it; anywhere else it's as 0
         static constexpr float BURIED_RAILS{-1.f};
         static constexpr float VEHICLE_OUTSIDE{-2.f};
+        static constexpr float SUNK_BED{0.25f};
         float cab_interior{0.f};
         // the part of a numbered light the draw is of, for the instanced draws of the models with lights (gfx.instancedlights):
         // 0 none, 1 + slot for the part lit (Light_On##), 9 + slot for the part dark (Light_Off##). the shaders hide it for the

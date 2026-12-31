@@ -256,6 +256,16 @@ void sky_occlusion::apply(tile_result &Result)
 	++m_uploaded;
 }
 
+// the snow lying at the place on a track, as the maps have it
+float sky_occlusion::snow_at(track_ref const &Ref)
+{
+	auto const snow{static_cast<float>(Ref.track->snow_drawn(Ref.distance))};
+	if (false == Ref.aside)
+		return snow;
+	// as deep as buries the rails (snow_drift.comp)
+	return snow > 0.17f ? UNCLEARED_SIDE : CLEARED_SIDE;
+}
+
 void sky_occlusion::apply_surface(tile_result &Result, int const X, int const Z)
 {
 	auto const px{m_layout.tile_texels};
@@ -266,7 +276,7 @@ void sky_occlusion::apply_surface(tile_result &Result, int const X, int const Z)
 	for (std::size_t texel = 0; texel < snowtexels; ++texel)
 	{
 		if (auto const &ref{Result.trackrefs[texel]}; (ref.track != nullptr) && (false == ref.track->m_editorremoved))
-			Result.surface[texel * 4 + 3] = static_cast<float>(ref.track->snow_drawn(ref.distance));
+			Result.surface[texel * 4 + 3] = snow_at(ref);
 	}
 	gpu_upload_surface(X, Z, px, Result.surface.data());
 	// kept for the snow on the tracks written into it as it changes
@@ -336,7 +346,7 @@ void sky_occlusion::update_track_snow()
 				continue;
 			}
 			// the snow lying on the track there, as the trains go through it (5 mm steps)
-			auto const snow{static_cast<float>(ref.track->snow_drawn(ref.distance))};
+			auto const snow{snow_at(ref)};
 			if (std::abs(snow - surface[texel * 4 + 3]) < 0.005f)
 				continue;
 			surface[texel * 4 + 3] = snow;

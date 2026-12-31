@@ -7444,6 +7444,21 @@ bool crossing_panel(TAnimModel &Model, road_crossing::panel &Panel)
 	return Panel.outline.size() >= 3;
 }
 
+std::vector<crossing_road> crossing_roads_near(glm::dvec3 const &Point, double const Reach)
+{
+	std::vector<crossing_road> result;
+	for (auto const *road : simulation::Roads.sequence())
+	{
+		if (road == nullptr || road->m_editorremoved || false == road->definition().crossing)
+			continue;
+		auto const seen{viewed(road->definition())};
+		auto const reach{crossing_reach(seen)};
+		if (glm::length(road_axis{seen.axis}.point(0.5) - Point) <= Reach + 0.5 * seen.length() + reach)
+			result.push_back({seen.axis, reach});
+	}
+	return result;
+}
+
 namespace
 {
 
