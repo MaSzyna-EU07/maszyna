@@ -2697,6 +2697,44 @@ bool TTrack::animate_switch()
     return m;
 }
 
+void TTrack::lay_turntable( float const Angle, glm::dvec3 const &Shift )
+{
+    SwitchExtension->fOffset = Angle;
+    SwitchExtension->vTrans = Shift;
+    double const hlen = 0.5 * SwitchExtension->Segments[ 0 ]->GetLength(); // połowa długości
+    double const sina = -hlen * std::sin( glm::radians( Angle ) );
+    double const cosa = -hlen * std::cos( glm::radians( Angle ) );
+    // the angle and the shift of the model are in the local axes at the turntable: on a curved body the ends are worked
+    // out in the view there and taken back into the world, the new segment is made outside it
+    std::array<glm::dvec3, 2> ends;
+    {
+        world_geometry::view_scope const view{location()};
+        auto const middle{location() + Shift}; // SwitchExtension->Segments[0]->FastGetPoint(0.5);
+        ends[0] = world_geometry::world_point(middle + glm::dvec3(sina, 0.0, cosa));
+        ends[1] = world_geometry::world_point(middle - glm::dvec3(sina, 0.0, cosa));
+    }
+    Segment->Init(ends[0], ends[1], 10.0); // nowy odcinek
+    for( auto dynamic : Dynamics ) {
+        // minimalny ruch, aby przeliczyć pozycję
+        dynamic->Move( 0.000001 );
+    }
+    // NOTE: passing empty handle is a bit of a hack here. could be refactored into something more elegant
+    create_geometry( {} );
+}
+
+void TTrack::restore_turntable( bool const Locked, float const Angle, glm::dvec3 const &Shift )
+{
+    set_turntable( 1 );
+    if( Angle != SwitchExtension->fOffset || Shift != SwitchExtension->vTrans ) {
+        lay_turntable( Angle, Shift );
+    }
+    if( Locked ) {
+        // locked where it lies, not where its model says
+        SwitchExtension->CurrentIndex = 0;
+        set_turntable( 0 );
+    }
+}
+
 // RaAnimate() for a turntable, returns: whether the animation goes on
 bool TTrack::animate_turntable()
 {
@@ -2711,29 +2749,10 @@ bool TTrack::animate_turntable()
          && ( ac->AngleGet() != SwitchExtension->fOffset
            || !( ac->TransGet() == SwitchExtension->vTrans ) ) ) { // czy przemieściło się od ostatniego sprawdzania
 
-            double hlen = 0.5 * SwitchExtension->Segments[ 0 ]->GetLength(); // połowa długości
-            SwitchExtension->fOffset =
+            lay_turntable(
                 static_cast<float>( SwitchExtension->pModel->Angles().y // take into account orientation of the model
-                + ac->AngleGet() ); // pobranie kąta z submodelu
-            double sina = -hlen * std::sin( glm::radians( SwitchExtension->fOffset ) );
-            double cosa = -hlen * std::cos( glm::radians( SwitchExtension->fOffset ) );
-            SwitchExtension->vTrans = ac->TransGet();
-            // the angle and the shift of the model are in the local axes at the turntable: on a curved body the ends are worked
-            // out in the view there and taken back into the world, the new segment is made outside it
-            std::array<glm::dvec3, 2> ends;
-            {
-                world_geometry::view_scope const view{location()};
-                auto const middle{location() + SwitchExtension->vTrans}; // SwitchExtension->Segments[0]->FastGetPoint(0.5);
-                ends[0] = world_geometry::world_point(middle + glm::dvec3(sina, 0.0, cosa));
-                ends[1] = world_geometry::world_point(middle - glm::dvec3(sina, 0.0, cosa));
-            }
-            Segment->Init(ends[0], ends[1], 10.0); // nowy odcinek
-            for( auto dynamic : Dynamics ) {
-                // minimalny ruch, aby przeliczyć pozycję
-                dynamic->Move( 0.000001 );
-            }
-            // NOTE: passing empty handle is a bit of a hack here. could be refactored into something more elegant
-            create_geometry( {} );
+                + ac->AngleGet() ), // pobranie kąta z submodelu
+                ac->TransGet() );
         } // animacja trwa nadal
     }
     else

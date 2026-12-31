@@ -1,0 +1,25 @@
+{
+  "description": "The same turntable with the snapshot taken as the bridge turns. Loaded, it turns on from where it was, is locked when it would have been, and the shunter goes out onto the track it's joined to then.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_turntable.scn",
+  "vars": {
+    "move": "rotate dzwigar 0.0 0.0 90.0 10.0",
+    "exit": "-2949.5 60.0 40.0 0.0\n0.0 0.0 0.0\n0.0 0.0 0.0\n-2649.5 60.0 40.0 0.0",
+    "at": "15.0"
+  },
+  "test_config": [
+    "test.standstill 0"
+  ],
+  "snapshot": {
+    "at": 7,
+    "until": 110
+  },
+  "checks": [
+    {
+      "type": "log_lacks",
+      "pattern": "snapshot: .* refused"
+    }
+  ],
+  "timeout": 600
+}
