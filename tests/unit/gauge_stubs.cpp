@@ -9,6 +9,7 @@
 #include "model/Model3d.h"
 #include "utilities/parser.h"
 
+#include <algorithm>
 #include <array>
 #include <format>
 
@@ -25,7 +26,8 @@ std::vector<std::string> &test::gauge_calls()
 	return calls;
 }
 
-// a sound is a word: one starting with "placed" has its own place, one starting with "proofed" its own soundproofing
+// a sound is a word: one starting with "placed" has its own place, one starting with "proofed" its own soundproofing, one starting
+// with "quiet" and "raised" its own volume
 sound_source &sound_source::deserialize(cParser &Input, sound_type const Legacytype, int const, int const)
 {
 	name(Input.getToken<std::string>(true, "\n\r\t ,;"));
@@ -37,11 +39,28 @@ sound_source &sound_source::deserialize(cParser &Input, sound_type const Legacyt
 	{
 		soundproofing() = std::array{0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f};
 	}
+	if (name().starts_with("quiet"))
+	{
+		m_amplitudefactor = 0.5f;
+	}
+	if (name().starts_with("raised"))
+	{
+		m_amplitudefactor = 0.5f;
+		m_amplitudeoffset = 0.25f;
+	}
 	test::gauge_calls().push_back("read " + name() + (Legacytype == sound_type::single ? " single" : " multipart"));
 	return *this;
 }
 
 bool sound_source::empty() const { return name().empty(); }
+
+sound_source &sound_source::gain(float const Gain)
+{
+	m_properties.gain = std::clamp(Gain, 0.f, 2.f); // as the game does it
+	return *this;
+}
+
+float sound_source::gain() const { return m_properties.gain; }
 
 void sound_source::play(int const Flags)
 {
@@ -53,6 +72,10 @@ void sound_source::play(int const Flags)
 		{
 			text += " " + test::number(value);
 		}
+	}
+	if (gain() != 1.f)
+	{
+		text += " volume " + test::number(gain());
 	}
 	test::gauge_calls().push_back(text);
 }

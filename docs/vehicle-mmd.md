@@ -523,6 +523,7 @@ The block form takes these keys behind the base part:
 | `soundN:` | sound | Moved to the value N, for example `sound0:`. Goes before the two above |
 | `soundon:`, `soundoff:` | sound | The control becoming active and inactive |
 | `soundproofing:` | `[ 6 numbers ]` | For the sounds of the control without one of their own |
+| `amplitudefactor:` | number | The volume of all the sounds of the control, multiplied by their own one. 1 by default |
 | `scaletable:` | `[ value shown, value shown, … ]` | An uneven scale, in place of the scale and the offset: at least two pairs, straight lines between them. In turns or metres |
 | `drag:` | `up`, `down`, `left`, `right`, `yes`, `no` | The mouse drags the control in this direction to any position. `yes` is `up`. For `universal<N>:`, `wiper<N>drive:` and `wiper<N>reducer:` |
 | `duplicate:` | yes/no | Another submodel of a control defined earlier in this cab, moving together with it. Its own sounds are left out |

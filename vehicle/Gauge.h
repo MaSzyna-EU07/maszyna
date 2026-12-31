@@ -120,6 +120,7 @@ private:
 // types
     struct scratch_data {
         std::optional< std::array<float, 6> > soundproofing;
+        float volume { 1.f }; // applied to the sounds of the control on top of their own volume, amplitudefactor:
         bool duplicate { false }; // the definition is a duplicate submodel of the control defined before
         std::vector<gauge_scale::point> scaletable; // as read, in the units of the config
         universal_drag::direction drag { universal_drag::direction::none };

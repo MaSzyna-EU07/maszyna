@@ -1491,6 +1491,12 @@ existing data.
 
 ## Sound
 
+- **The switches and gauges of a cab sound as loud as their data says** (#1673). The `amplitudefactor:` and
+  `amplitudeoffset:` of their sounds were read and left out, so all of them played at full volume. The definition of a
+  control takes an `amplitudefactor:` as well, for all of its sounds. The data has it in three places, each quieter now:
+  the ticking of the clock of the speed recorder in 257 vehicle files (0.65, for example 181, 303E, 4E, ET22, ST44, EN57),
+  the SHP button of the E186 and BR285 (0.6) and three buttons on the screen of the 36WEa Impuls (0.05). Notices:
+  players in the cabs of these vehicles. Needs: nothing.
 - **A sound given as a set of recordings draws one for every playing** (#1403, eu07/maszyna#501), as
   `soundmain: [ a.wav b.wav ]` of a contactor or a coupler. One was drawn as the vehicle was loaded and played to the end
   of the run. A loop, a sound with `soundbegin:` and one given by `soundset:` keep the recording drawn at the load. A
