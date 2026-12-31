@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <limits>
 #include <numbers>
+#include <ranges>
 
 #include "utilities/stepped.h"
 
@@ -91,7 +92,7 @@ statistics statistics_of(std::vector<double> const &Values)
 		return result;
 	auto const median = [](std::vector<double> &Of) {
 		auto const middle{Of.begin() + static_cast<std::ptrdiff_t>(Of.size() / 2)};
-		std::nth_element(Of.begin(), middle, Of.end());
+		std::ranges::nth_element(Of, middle);
 		return *middle;
 	};
 	result.middle = median(numbers);
@@ -127,7 +128,7 @@ strip read_strip(raster const &Photo, glm::dvec2 const &Through, glm::dvec2 cons
 	strip result;
 	result.across = Sampling.across;
 	// the profile is read at whole steps either side of the middle
-	result.half = std::lround(Sampling.half / Sampling.across) * Sampling.across;
+	result.half = static_cast<double>(std::lround(Sampling.half / Sampling.across)) * Sampling.across;
 	result.response = response(profile(Photo, Through, Way, Sampling.half, Sampling.across, Length, Sampling.along), Sampling.across, Sampling.rails, Sampling.smooth, Sampling.lines);
 	result.stats = statistics_of(result.response);
 	return result;
@@ -160,6 +161,16 @@ double peak_offset(strip const &Strip, std::size_t const Index)
 	return offset + std::clamp(0.5 * (before - after) / curvature, -0.5, 0.5) * Strip.across;
 }
 
+// no stronger response within so many points of the one at the index; of two alike the first one is taken
+bool highest_about(std::vector<double> const &Response, std::ptrdiff_t const Index, std::ptrdiff_t const Apart)
+{
+	auto const last{std::min(static_cast<std::ptrdiff_t>(Response.size()) - 1, Index + Apart)};
+	for (auto j = std::max<std::ptrdiff_t>(0, Index - Apart); j <= last; ++j)
+		if (Response[j] > Response[Index] || (Response[j] == Response[Index] && j < Index))
+			return false;
+	return true;
+}
+
 // the peaks of the response standing out of the strip as much as asked: their index, the strongest within kApart of each alone
 std::vector<std::size_t> peaks_of(strip const &Strip, double const Reach, double const Strength)
 {
@@ -168,14 +179,9 @@ std::vector<std::size_t> peaks_of(strip const &Strip, double const Reach, double
 	auto const count{static_cast<std::ptrdiff_t>(Strip.response.size())};
 	for (std::ptrdiff_t i = 0; i < count; ++i)
 	{
-		auto const value{Strip.response[i]};
-		if (std::isnan(value) || value < kLeastResponse || std::abs(Strip.offset(i)) > Reach || Strip.strength(i) < Strength)
+		if (auto const value{Strip.response[i]}; std::isnan(value) || value < kLeastResponse || std::abs(Strip.offset(i)) > Reach || Strip.strength(i) < Strength)
 			continue;
-		auto highest{true};
-		for (auto j = std::max<std::ptrdiff_t>(0, i - apart); j <= std::min(count - 1, i + apart) && highest; ++j)
-			if (j != i && false == std::isnan(Strip.response[j]) && (Strip.response[j] > value || (Strip.response[j] == value && j < i)))
-				highest = false;
-		if (highest)
+		if (highest_about(Strip.response, i, apart))
 			result.push_back(static_cast<std::size_t>(i));
 	}
 	return result;
@@ -251,69 +257,90 @@ std::vector<double> profile(raster const &Photo, glm::dvec2 const &Through, glm:
 	return result;
 }
 
-std::vector<double> response(std::vector<double> const &Profile, double const Across, double const Rails, double const Smooth, int const Lines)
+namespace
+{
+
+// the values about the index weighed, the weights as many either side of it; NaN where one of them is missing
+double weighed_about(std::vector<double> const &Values, std::vector<double> const &Weights, std::ptrdiff_t const Index)
+{
+	auto const count{static_cast<std::ptrdiff_t>(Weights.size())};
+	auto const first{Index - count / 2};
+	if (first < 0 || first + count > static_cast<std::ptrdiff_t>(Values.size()))
+		return missing;
+	double sum{0.0};
+	double weight{0.0};
+	for (std::ptrdiff_t k = 0; k < count; ++k)
+	{
+		if (std::isnan(Values[first + k]))
+			return missing;
+		sum += Weights[k] * Values[first + k];
+		weight += Weights[k];
+	}
+	return sum / weight;
+}
+
+// a profile smoothed, and its ridges (above 0) and furrows
+struct relief
+{
+	std::vector<double> smoothed;
+	std::vector<double> ridge;
+};
+
+// smoothed over the width of a rail and the pixels it's drawn in
+relief relief_of(std::vector<double> const &Profile, double const Across, double const Smooth)
 {
 	auto const count{static_cast<std::ptrdiff_t>(Profile.size())};
-	// smoothed over the width of a rail and the pixels it's drawn in
 	auto const radius{std::max<std::ptrdiff_t>(1, static_cast<std::ptrdiff_t>(std::ceil(3.0 * Smooth / Across)))};
 	std::vector<double> weights;
 	for (auto k = -radius; k <= radius; ++k)
-		weights.push_back(std::exp(-0.5 * std::pow(k * Across / Smooth, 2.0)));
-	std::vector<double> smoothed(Profile.size(), missing);
+		weights.push_back(std::exp(-0.5 * std::pow(static_cast<double>(k) * Across / Smooth, 2.0)));
+	std::vector smoothed(Profile.size(), missing);
 	for (std::ptrdiff_t i = 0; i < count; ++i)
-	{
-		double sum{0.0};
-		double weight{0.0};
-		bool whole{true};
-		for (auto k = -radius; k <= radius && whole; ++k)
-		{
-			auto const j{i + k};
-			if (j < 0 || j >= count || std::isnan(Profile[j]))
-				whole = false;
-			else
-			{
-				sum += weights[k + radius] * Profile[j];
-				weight += weights[k + radius];
-			}
-		}
-		if (whole)
-			smoothed[i] = sum / weight;
-	}
+		smoothed[i] = weighed_about(Profile, weights, i);
 	// the ridge, or the furrow, at each point: minus the second derivative, in grey levels over the width smoothed
-	std::vector<double> ridge(Profile.size(), missing);
+	std::vector ridge(Profile.size(), missing);
 	for (std::ptrdiff_t i = 1; i + 1 < count; ++i)
 		if (false == std::isnan(smoothed[i - 1]) && false == std::isnan(smoothed[i]) && false == std::isnan(smoothed[i + 1]))
 			ridge[i] = -(smoothed[i - 1] - 2.0 * smoothed[i] + smoothed[i + 1]) / (Across * Across) * Smooth * Smooth;
+	return {std::move(smoothed), std::move(ridge)};
+}
+
+// how two rails so many points either side of the index answer: ridges, or furrows, alike; NaN where one of them isn't there
+double pair_at(relief const &Relief, std::ptrdiff_t const Index, std::ptrdiff_t const Off, int const Lines)
+{
+	auto const &smoothed{Relief.smoothed};
+	if (Index - Off < 0 || Index + Off >= static_cast<std::ptrdiff_t>(smoothed.size()))
+		return missing;
+	auto const left{Relief.ridge[Index - Off]};
+	auto const right{Relief.ridge[Index + Off]};
+	if (std::isnan(left) || std::isnan(right))
+		return missing;
+	// the weaker of the two where they're alike, less by how much the stronger stands above it: an edge beside a field of one grey, a
+	// road, has a line on its side alone
+	auto const weak{std::min(std::abs(left), std::abs(right))};
+	auto const strong{std::max(std::abs(left), std::abs(right))};
+	// dark rails on the standard photo have the sleepers lighter between them: a dark band, the ballast between two tracks along the beds
+	// of their sleepers, has its edges darker too, but nothing lighter between them
+	auto const between{Lines >= 0 || (false == std::isnan(smoothed[Index]) && false == std::isnan(smoothed[Index - Off]) && false == std::isnan(smoothed[Index + Off]) &&
+	                                  smoothed[Index] > 0.5 * (smoothed[Index - Off] + smoothed[Index + Off]))};
+	auto const alike{left * right > 0.0 && (Lines == 0 || (Lines > 0) == (left > 0.0)) && between};
+	return alike ? 2.0 * weak - std::max(0.0, strong - kAlike * weak) : -2.0 * weak;
+}
+
+} // namespace
+
+std::vector<double> response(std::vector<double> const &Profile, double const Across, double const Rails, double const Smooth, int const Lines)
+{
+	auto const relief{relief_of(Profile, Across, Smooth)};
 	// two rails: ridges, or furrows, alike on either side, half the rail spacing off
-	std::vector<double> result(Profile.size(), missing);
-	for (std::ptrdiff_t i = 0; i < count; ++i)
-	{
-		auto best{missing};
-		for (int k = 0; k < kRailsSteps; ++k)
-		{
-			auto const half{0.5 * Rails * (kRailsLeast + (kRailsMost - kRailsLeast) * k / (kRailsSteps - 1))};
-			auto const off{static_cast<std::ptrdiff_t>(std::lround(half / Across))};
-			if (i - off < 0 || i + off >= count)
-				continue;
-			auto const left{ridge[i - off]};
-			auto const right{ridge[i + off]};
-			if (std::isnan(left) || std::isnan(right))
-				continue;
-			// the weaker of the two where they're alike, less by how much the stronger stands above it: an edge beside a field of
-			// one grey, a road, has a line on its side alone
-			auto const weak{std::min(std::abs(left), std::abs(right))};
-			auto const strong{std::max(std::abs(left), std::abs(right))};
-			// dark rails on the standard photo have the sleepers lighter between them: a dark band, the ballast between two tracks along the
-			// beds of their sleepers, has its edges darker too, but nothing lighter between them
-			auto const between{Lines >= 0 || (false == std::isnan(smoothed[i]) && false == std::isnan(smoothed[i - off]) && false == std::isnan(smoothed[i + off]) &&
-			                                  smoothed[i] > 0.5 * (smoothed[i - off] + smoothed[i + off]))};
-			auto const alike{left * right > 0.0 && (Lines == 0 || (Lines > 0) == (left > 0.0)) && between};
-			auto const value{alike ? 2.0 * weak - std::max(0.0, strong - kAlike * weak) : -2.0 * weak};
-			if (std::isnan(best) || value > best)
-				best = value;
-		}
-		result[i] = best;
-	}
+	std::array<std::ptrdiff_t, kRailsSteps> offs{};
+	for (int k = 0; k < kRailsSteps; ++k)
+		offs[k] = std::lround(0.5 * Rails * (kRailsLeast + (kRailsMost - kRailsLeast) * k / (kRailsSteps - 1)) / Across);
+	std::vector result(Profile.size(), missing);
+	for (std::size_t i = 0; i < result.size(); ++i)
+		for (auto const off : offs)
+			if (auto const value{pair_at(relief, static_cast<std::ptrdiff_t>(i), off, Lines)}; std::isnan(result[i]) || value > result[i])
+				result[i] = value;
 	return result;
 }
 
@@ -425,11 +452,10 @@ std::optional<double> sleeper_end(turned_patch const &Patch, std::vector<double>
 	return std::nullopt;
 }
 
-sleepers sleepers_of(turned_patch const &Patch, double const Least)
+// the mean grey of each column; none where the photo leaves out too much of one
+std::vector<double> column_means(turned_patch const &Patch)
 {
-	sleepers result;
-	// the grey between the rails along the track, then its strongest rhythm of a sleeper spacing
-	std::vector<double> means(Patch.columns, 0.0);
+	std::vector means(Patch.columns, 0.0);
 	for (int column = 0; column < Patch.columns; ++column)
 	{
 		int taken{0};
@@ -440,66 +466,115 @@ sleepers sleepers_of(turned_patch const &Patch, double const Least)
 				++taken;
 			}
 		if (taken * 5 < Patch.rows * 4)
-			return result;
+			return {};
 		means[column] /= taken;
 	}
+	return means;
+}
+
+// how much each row counts, the middle ones the most, and all of them together
+struct row_weights
+{
+	std::vector<double> each;
+	double sum{0.0};
+	explicit row_weights(int const Rows) : each(Rows)
+	{
+		for (int row = 0; row < Rows; ++row)
+		{
+			each[row] = 0.5 - 0.5 * std::cos(2.0 * pi * (row + 1) / (Rows + 1));
+			sum += each[row];
+		}
+	}
+};
+
+// the grey between the rails along the track, off the mean of each column
+std::vector<double> between_rails(turned_patch const &Patch, std::vector<double> const &Means, row_weights const &Weights)
+{
 	auto const from{Patch.column(-0.5)};
 	auto const to{Patch.column(0.5)};
-	std::vector<double> weights(Patch.rows);
-	double weight{0.0};
-	for (int row = 0; row < Patch.rows; ++row)
-	{
-		weights[row] = 0.5 - 0.5 * std::cos(2.0 * pi * (row + 1) / (Patch.rows + 1));
-		weight += weights[row];
-	}
-	std::vector<double> between(Patch.rows, 0.0);
+	std::vector result(Patch.rows, 0.0);
 	for (int row = 0; row < Patch.rows; ++row)
 	{
 		for (int column = from; column <= to; ++column)
 			if (auto const grey{Patch.at(column, row)}; false == std::isnan(grey))
-				between[row] += grey - means[column];
-		between[row] *= 2.0 * weights[row] / (weight * (to - from + 1));
+				result[row] += grey - Means[column];
+		result[row] *= 2.0 * Weights.each[row] / (Weights.sum * (to - from + 1));
 	}
-	double best{0.0};
-	double spacing{0.6};
+	return result;
+}
+
+struct wave
+{
+	double strength{0.0};
+	double spacing{0.6}; // m
 	double phase{0.0};
+};
+
+// the strongest rhythm of a sleeper spacing in the grey along the track
+wave strongest_wave(std::vector<double> const &Grey, double const Along)
+{
+	wave result;
 	for (auto const d : stepped(kSleepersLeast, kSleepersMost, 0.005))
 	{
 		double c{0.0};
 		double s{0.0};
-		for (int row = 0; row < Patch.rows; ++row)
+		for (std::size_t row = 0; row < Grey.size(); ++row)
 		{
-			auto const angle{2.0 * pi * row * Patch.along / d};
-			c += between[row] * std::cos(angle);
-			s += between[row] * std::sin(angle);
+			auto const angle{2.0 * pi * static_cast<double>(row) * Along / d};
+			c += Grey[row] * std::cos(angle);
+			s += Grey[row] * std::sin(angle);
 		}
-		if (auto const amplitude{std::hypot(c, s)}; amplitude > best)
-		{
-			best = amplitude;
-			spacing = d;
-			phase = std::atan2(s, c);
-		}
+		if (auto const amplitude{std::hypot(c, s)}; amplitude > result.strength)
+			result = {amplitude, d, std::atan2(s, c)};
 	}
-	if (best < Least)
-		return result;
-	// that rhythm at each offset across the track, in the phase of the middle
-	std::vector<double> wave(Patch.rows);
+	return result;
+}
+
+// that rhythm at each offset across the track, in the phase of the middle
+std::vector<double> rhythm_across(turned_patch const &Patch, std::vector<double> const &Means, row_weights const &Weights, wave const &Wave)
+{
+	std::vector raw(Patch.columns, 0.0);
 	for (int row = 0; row < Patch.rows; ++row)
-		wave[row] = 2.0 * weights[row] / weight * std::cos(2.0 * pi * row * Patch.along / spacing - phase);
-	std::vector<double> raw(Patch.columns, 0.0);
-	for (int row = 0; row < Patch.rows; ++row)
+	{
+		auto const here{2.0 * Weights.each[row] / Weights.sum * std::cos(2.0 * pi * row * Patch.along / Wave.spacing - Wave.phase)};
 		for (int column = 0; column < Patch.columns; ++column)
 			if (auto const grey{Patch.at(column, row)}; false == std::isnan(grey))
-				raw[column] += (grey - means[column]) * wave[row];
-	std::vector<double> rhythm(raw);
+				raw[column] += (grey - Means[column]) * here;
+	}
+	auto result{raw};
 	auto const wide{std::max(1, static_cast<int>(std::lround(0.05 / Patch.across)))};
 	for (int column = wide; column + wide < Patch.columns; ++column)
 	{
 		double sum{0.0};
 		for (int k = -wide; k <= wide; ++k)
 			sum += raw[column + k];
-		rhythm[column] = sum / (2 * wide + 1);
+		result[column] = sum / (2 * wide + 1);
 	}
+	return result;
+}
+
+// the middle of the sleepers, m from the axis given, where both their ends are seen, a sleeper long
+std::optional<double> sleepers_middle(turned_patch const &Patch, std::vector<double> const &Rhythm, double const Inside)
+{
+	auto const right{sleeper_end(Patch, Rhythm, 1, Inside)};
+	auto const left{sleeper_end(Patch, Rhythm, -1, Inside)};
+	if (false == left.has_value() || false == right.has_value())
+		return std::nullopt;
+	auto const length{*left + *right};
+	return length >= kSleeperShort && length <= kSleeperLong ? std::optional{0.5 * (*right - *left)} : std::nullopt;
+}
+
+sleepers sleepers_of(turned_patch const &Patch, double const Least)
+{
+	sleepers result;
+	auto const means{column_means(Patch)};
+	if (means.empty())
+		return result;
+	row_weights const weights{Patch.rows};
+	auto const found{strongest_wave(between_rails(Patch, means, weights), Patch.along)};
+	if (found.strength < Least)
+		return result;
+	auto const rhythm{rhythm_across(Patch, means, weights, found)};
 	auto const mean = [&](double const From, double const To) {
 		double sum{0.0};
 		auto const last{Patch.column(To)};
@@ -510,10 +585,7 @@ sleepers sleepers_of(turned_patch const &Patch, double const Least)
 	};
 	result.left = mean(-0.55, -0.15);
 	result.right = mean(0.15, 0.55);
-	auto const right{sleeper_end(Patch, rhythm, 1, best)};
-	auto const left{sleeper_end(Patch, rhythm, -1, best)};
-	if (left.has_value() && right.has_value() && *left + *right >= kSleeperShort && *left + *right <= kSleeperLong)
-		result.middle = 0.5 * (*right - *left);
+	result.middle = sleepers_middle(Patch, rhythm, found.strength);
 	return result;
 }
 
@@ -522,7 +594,7 @@ sleepers sleepers_of(turned_patch const &Patch, double const Least)
 std::vector<double> light_lines(turned_patch const &Patch)
 {
 	constexpr double wide{0.045};
-	std::vector<double> level(Patch.columns, 0.0);
+	std::vector level(Patch.columns, 0.0);
 	std::vector<float> column_grey;
 	for (int column = 0; column < Patch.columns; ++column)
 	{
@@ -533,7 +605,7 @@ std::vector<double> light_lines(turned_patch const &Patch)
 		if (column_grey.empty())
 			return {};
 		auto const middle{column_grey.begin() + static_cast<std::ptrdiff_t>(column_grey.size() * 2 / 5)};
-		std::nth_element(column_grey.begin(), middle, column_grey.end());
+		std::ranges::nth_element(column_grey, middle);
 		level[column] = *middle;
 	}
 	auto const radius{static_cast<int>(std::ceil(4.0 * wide / Patch.across))};
@@ -550,7 +622,7 @@ std::vector<double> light_lines(turned_patch const &Patch)
 	}
 	for (auto &value : kernel)
 		value = (value - sum / static_cast<double>(kernel.size())) / area;
-	std::vector<double> result(Patch.columns, 0.0);
+	std::vector result(Patch.columns, 0.0);
 	for (int column = radius; column + radius < Patch.columns; ++column)
 		for (int k = -radius; k <= radius; ++k)
 			result[column] += kernel[k + radius] * level[column + k];
@@ -649,7 +721,11 @@ std::vector<candidate> axes_at(raster const &Photo, glm::dvec2 const &Cursor, st
 		{
 			auto const strength{read.strength(peak)};
 			auto const offset{read.offset(peak)};
-			all.push_back({angle, offset, strength, score_of(strength, offset, Settings.near_by)});
+			auto &one{all.emplace_back()};
+			one.angle = angle;
+			one.offset = offset;
+			one.strength = strength;
+			one.score = score_of(strength, offset, Settings.near_by);
 		}
 	}
 	std::ranges::sort(all, std::ranges::greater{}, &candidate::strength);
@@ -715,6 +791,134 @@ looked_at look_closer(raster const &Photo, glm::dvec2 const &Cursor, candidate c
 	return result;
 }
 
+// how the photo is read for the way and the place of an axis
+sampling fine_for(double const Pixel, settings const &Settings)
+{
+	sampling result;
+	result.across = std::clamp(Pixel / 3.0, 0.04, 0.06);
+	result.smooth = std::max(0.6 * Pixel, 0.05);
+	result.lines = -1;
+	result.rails = Settings.rails;
+	// the strip wider than the reach: the rest of it tells how much the response stands out, as much of it for a narrow reach too
+	result.half = std::max(Settings.reach, 1.8) + 2.0 * Settings.rails + 0.5;
+	result.along = std::clamp(1.3 * Pixel, 0.15, 0.25);
+	return result;
+}
+
+// and to find the ones there may be
+sampling coarse_for(sampling const &Fine)
+{
+	auto result{Fine};
+	result.across = std::max(Fine.across, 0.07);
+	result.along = 0.4;
+	result.smooth = std::max(Fine.smooth, 0.08);
+	return result;
+}
+
+// the ways an axis is looked for along: about the heading where one is told, all round otherwise
+std::vector<double> angles_for(settings const &Settings, double const Step)
+{
+	if (false == Settings.heading.has_value() || glm::length(*Settings.heading) <= 1e-9)
+		return stepped(0.0, pi - 2e-9, Step);
+	auto const base{std::atan2(Settings.heading->x, Settings.heading->y)};
+	auto const spread{Settings.spread * pi / 180.0};
+	auto result{stepped(-spread, spread + 1e-9, 0.5 * Step)};
+	for (auto &angle : result)
+		angle = base + angle;
+	return result;
+}
+
+// an axis seen on the photo, and how it does against the others about the cursor
+struct seen_axis
+{
+	looked_at axis;
+	double offset{0.0};
+	double score{0.0};
+};
+
+// what lies under the axis: its sleepers, its rails, and by these its place. False: no track, the sleepers lie off it
+bool look_under(raster const &Photo, settings const &Settings, looked_at &Axis)
+{
+	// under a track the sleepers run from rail to rail: a pair of lines with them on the one side alone is a rail with the edge of
+	// something beside the track
+	auto const shown{Photo.step <= kShownHeads};
+	auto const rhythm{shown ? kRhythm : kRhythmBlurred};
+	auto const patch{turned_around(Photo, Axis.through, Axis.way, 1.9, shown ? 0.02 : 0.05, 4.8, 0.08)};
+	auto const under{sleepers_of(patch, rhythm)};
+	if (auto const more{std::max(under.left, under.right)}; more >= rhythm)
+		Axis.evidence *= 0.3 + 0.7 * std::clamp(std::min(under.left, under.right) / more, 0.0, 1.0);
+	Axis.sleepers = std::min(under.left, under.right) >= 0.5 * rhythm;
+	// the sleepers lie evenly under both rails
+	if (under.middle.has_value() && std::abs(*under.middle) > kOffSleepers)
+		return false;
+	auto const side{across_of(Axis.way)};
+	if (shown)
+	{
+		Axis.guard_rails = guard_rails_in(patch, Settings.rails);
+		Axis.through += side * heads_from_shadows(patch, Axis.way, Settings.rails, under.middle);
+	}
+	else
+		// too small to be told apart there: the two seen as one line, whose middle lies off the head by less than the shadow does
+		Axis.through -= side * (kBlurredOff * side.y);
+	return true;
+}
+
+// One is weaker than the other, a track beside it, and lies a rail spacing off it along it: they share a rail
+bool shares_rail(seen_axis const &One, seen_axis const &Other, double const Rails)
+{
+	auto const &one{One.axis};
+	auto const &other{Other.axis};
+	if (auto const stronger{other.sleepers == one.sleepers ? other.evidence > one.evidence : other.sleepers}; false == stronger)
+		return false;
+	if (std::abs(glm::dot(across_of(other.way), one.way)) > std::sin(3.5 * pi / 180.0))
+		return false;
+	auto const apart{std::abs(glm::dot(one.through - other.through, across_of(other.way)))};
+	return apart > Rails - 0.5 && apart < Rails + 0.45;
+}
+
+// a pair of lines weaker than a track beside it isn't one: a rail of that track with the edge of its ballast, of a platform or a wagon, the
+// pair lying a rail spacing off the track along it; or, with no sleepers seen under it, the edges of a platform alone. The tracks left, the
+// one which does best first
+std::vector<seen_axis> tracks_of(std::vector<seen_axis> const &Axes, settings const &Settings, bool const Shown)
+{
+	double strongest{0.0};
+	for (auto const &one : Axes)
+		strongest = std::max(strongest, one.axis.evidence);
+	std::vector<seen_axis> tracks;
+	for (auto const &one : Axes)
+	{
+		if (std::abs(one.offset) > Settings.reach + 0.2 || one.axis.evidence < 0.3 * strongest || (false == one.axis.sleepers && Shown && one.axis.strength < kAlone))
+			continue;
+		if (std::ranges::none_of(Axes, [&one, &Settings](seen_axis const &Other) { return shares_rail(one, Other, Settings.rails); }))
+			tracks.push_back(one);
+	}
+	std::ranges::sort(tracks, std::ranges::greater{}, &seen_axis::score);
+	return tracks;
+}
+
+// half way between two tracks: which one the cursor is at is a guess
+bool between_two(std::vector<seen_axis> const &Tracks)
+{
+	auto const &chosen{Tracks.front()};
+	return std::abs(chosen.offset) > 1.2 && std::ranges::any_of(Tracks | std::views::drop(1), [&chosen](seen_axis const &One) {
+		       return glm::distance(One.axis.through, chosen.axis.through) > 2.0 && std::abs(std::abs(One.offset) - std::abs(chosen.offset)) < 0.5 * kAsNear;
+	       });
+}
+
+// the axis chosen, as the point nearest to the cursor and the way the track runs there: the one asked for where there's one
+void tell_axis(result &Found, looked_at const &Chosen, glm::dvec2 const &Cursor, std::optional<glm::dvec2> const &Heading)
+{
+	Found.found = true;
+	Found.direction = Chosen.way;
+	Found.point = Chosen.through + Found.direction * glm::dot(Cursor - Chosen.through, Found.direction);
+	if (Heading.has_value() && glm::dot(Found.direction, *Heading) < 0.0)
+		Found.direction = -Found.direction;
+	Found.offset = glm::length(Found.point - Cursor);
+	Found.strength = Chosen.strength;
+	Found.guard_rails = Chosen.guard_rails;
+	Found.sleepers = Chosen.sleepers;
+}
+
 } // namespace
 
 result find_axis(raster const &Photo, glm::dvec2 const &Cursor, settings const &Settings)
@@ -726,19 +930,8 @@ result find_axis(raster const &Photo, glm::dvec2 const &Cursor, settings const &
 		return found;
 	}
 	auto const pixel{Photo.step};
-	sampling fine;
-	fine.across = std::clamp(pixel / 3.0, 0.04, 0.06);
-	fine.smooth = std::max(0.6 * pixel, 0.05);
-	fine.lines = -1;
-	fine.rails = Settings.rails;
-	// the strip wider than the reach: the rest of it tells how much the response stands out, as much of it for a narrow reach too
-	fine.half = std::max(Settings.reach, 1.8) + 2.0 * Settings.rails + 0.5;
-	fine.along = std::clamp(1.3 * pixel, 0.15, 0.25);
-	auto coarse{fine};
-	coarse.across = std::max(fine.across, 0.07);
-	coarse.along = 0.4;
-	coarse.smooth = std::max(fine.smooth, 0.08);
-
+	auto const fine{fine_for(pixel, Settings)};
+	auto const coarse{coarse_for(fine)};
 	auto const smaller{pixel <= kShownHeads};
 	auto const blurred{smaller ? halved(Photo) : raster{}};
 	auto const &rough{smaller ? blurred : Photo};
@@ -749,93 +942,30 @@ result find_axis(raster const &Photo, glm::dvec2 const &Cursor, settings const &
 		if (length > kAlong && Settings.quick)
 			break;
 		auto const step{(length > kAlong ? 1.5 : 3.0) * pi / 180.0};
-		std::vector<double> angles;
-		if (Settings.heading.has_value() && glm::length(*Settings.heading) > 1e-9)
-		{
-			auto const base{std::atan2(Settings.heading->x, Settings.heading->y)};
-			auto const spread{Settings.spread * pi / 180.0};
-			for (auto const a : stepped(-spread, spread + 1e-9, 0.5 * step))
-				angles.push_back(base + a);
-		}
-		else
-			angles = stepped(0.0, pi - 2e-9, step);
-		auto candidates{axes_at(rough, Cursor, angles, coarse, length - 1.0, Settings, 0.7 * Settings.strength)};
+		auto candidates{axes_at(rough, Cursor, angles_for(Settings, step), coarse, length - 1.0, Settings, 0.7 * Settings.strength)};
 		if (candidates.size() > 7)
 			candidates.resize(7);
-		struct seen
-		{
-			looked_at axis;
-			double offset{0.0};
-			double score{0.0};
-		};
-		std::vector<seen> axes;
+		std::vector<seen_axis> axes;
 		for (auto const &one : candidates)
 		{
 			found.strength = std::max(found.strength, one.strength);
 			auto axis{look_closer(Photo, Cursor, one, fine, length, step, Settings.strength)};
-			if (false == axis.found)
+			if (false == axis.found || false == look_under(Photo, Settings, axis))
 				continue;
-			// under a track the sleepers run from rail to rail: a pair of lines with them on the one side alone is a rail with the edge of
-			// something beside the track
-			auto const shown{pixel <= kShownHeads};
-			auto const rhythm{shown ? kRhythm : kRhythmBlurred};
-			auto const patch{turned_around(Photo, axis.through, axis.way, 1.9, shown ? 0.02 : 0.05, 4.8, 0.08)};
-			auto const under{sleepers_of(patch, rhythm)};
-			if (auto const more{std::max(under.left, under.right)}; more >= rhythm)
-				axis.evidence *= 0.3 + 0.7 * std::clamp(std::min(under.left, under.right) / more, 0.0, 1.0);
-			axis.sleepers = std::min(under.left, under.right) >= 0.5 * rhythm;
-			// the sleepers lie evenly under both rails
-			if (under.middle.has_value() && std::abs(*under.middle) > kOffSleepers)
-				continue;
-			if (shown)
-			{
-				axis.guard_rails = guard_rails_in(patch, Settings.rails);
-				axis.through += across_of(axis.way) * heads_from_shadows(patch, axis.way, Settings.rails, under.middle);
-			}
-			else
-				// too small to be told apart there: the two seen as one line, whose middle lies off the head by less than the shadow does
-				axis.through -= across_of(axis.way) * (kBlurredOff * across_of(axis.way).y);
-			auto const offset{glm::dot(axis.through - Cursor, across_of(axis.way))};
-			axes.push_back({axis, offset, score_of(axis.strength, offset, Settings.near_by)});
+			auto &own{axes.emplace_back()};
+			own.axis = axis;
+			own.offset = glm::dot(axis.through - Cursor, across_of(axis.way));
+			own.score = score_of(axis.strength, own.offset, Settings.near_by);
 		}
-		// a pair of lines weaker than a track beside it isn't one: a rail of that track with the edge of its ballast, of a platform or a
-		// wagon, the pair lying a rail spacing off the track along it; or, with no sleepers seen under it, the edges of a platform alone
-		auto const strongest{axes.empty() ? 0.0 : std::ranges::max(axes, {}, [](seen const &One) { return One.axis.evidence; }).axis.evidence};
-		std::vector<seen> tracks;
-		for (auto const &one : axes)
-		{
-			auto const shares = [&one, &Settings](seen const &Other) {
-				auto const stronger{Other.axis.sleepers == one.axis.sleepers ? Other.axis.evidence > one.axis.evidence : Other.axis.sleepers};
-				if (false == stronger || std::abs(glm::dot(across_of(Other.axis.way), one.axis.way)) > std::sin(3.5 * pi / 180.0))
-					return false;
-				auto const apart{std::abs(glm::dot(one.axis.through - Other.axis.through, across_of(Other.axis.way)))};
-				return apart > Settings.rails - 0.5 && apart < Settings.rails + 0.45;
-			};
-			auto const faint{one.axis.evidence < 0.3 * strongest || (false == one.axis.sleepers && pixel <= kShownHeads && one.axis.strength < kAlone)};
-			if (std::abs(one.offset) <= Settings.reach + 0.2 && false == faint && std::ranges::none_of(axes, shares))
-				tracks.push_back(one);
-		}
-		axes = std::move(tracks);
-		if (axes.empty())
+		auto const tracks{tracks_of(axes, Settings, smaller)};
+		if (tracks.empty())
 			continue;
-		std::ranges::sort(axes, std::ranges::greater{}, &seen::score);
-		auto const &chosen{axes.front()};
-		// half way between two tracks: which one the cursor is at is a guess
-		for (std::size_t i = 1; i < axes.size(); ++i)
-			if (glm::distance(axes[i].axis.through, chosen.axis.through) > 2.0 && std::abs(std::abs(axes[i].offset) - std::abs(chosen.offset)) < 0.5 * kAsNear && std::abs(chosen.offset) > 1.2)
-			{
-				found.why = result::miss::ambiguous;
-				return found;
-			}
-		found.found = true;
-		found.direction = chosen.axis.way;
-		found.point = chosen.axis.through + found.direction * glm::dot(Cursor - chosen.axis.through, found.direction);
-		if (Settings.heading.has_value() && glm::dot(found.direction, *Settings.heading) < 0.0)
-			found.direction = -found.direction;
-		found.offset = glm::length(found.point - Cursor);
-		found.strength = chosen.axis.strength;
-		found.guard_rails = chosen.axis.guard_rails;
-		found.sleepers = chosen.axis.sleepers;
+		if (between_two(tracks))
+		{
+			found.why = result::miss::ambiguous;
+			return found;
+		}
+		tell_axis(found, tracks.front().axis, Cursor, Settings.heading);
 		// the peak is found within about its width over how far it stands out of the strip
 		found.sigma = std::max({smaller ? kLeastSigma : kBlurredSigma, pixel / 8.0, 2.0 * fine.smooth / std::max(found.strength, 1.0)});
 		return found;
