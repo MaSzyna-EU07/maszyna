@@ -2,7 +2,9 @@
 
 #include "doctest.h"
 
+#include "utilities/Globals.h"
 #include "utilities/utilities.h"
+#include "utilities/parser.h"
 #include "utilities/lazyrandom.h"
 
 #include <array>
@@ -69,4 +71,34 @@ TEST_CASE("random engine: the lazy engine is seeded at the first draw only, and 
 	static_cast<void>(Random(0.0, 1.0));
 	CHECK_FALSE(threadengine == untouched);
 	set_thread_random_engine(nullptr);
+}
+
+TEST_CASE("random engine: what is drawn apart from the run is the same each time, and the run goes on as if nothing had been drawn")
+{
+	auto const kept{Global.random_engine};
+	Global.random_engine.seed(541u);
+	auto const expected{draws(20)};
+
+	// a set of a .mmd picks from the engine of the run itself, not through Random()
+	auto const picks = [](std::uint32_t const Key)
+	{
+		own_run_draws const apart{own_draw_seed(0, 7), Key};
+		std::string result;
+		for (int i = 0; i < 20; ++i)
+		{
+			cParser parser{"[ a b c d e f g h ]", cParser::buffer_TEXT};
+			result += deserialize_random_set(parser);
+		}
+		return result;
+	};
+	Global.random_engine.seed(541u);
+	auto const first{picks(own_draw_key("en57-1394ra"))};
+	CHECK(draws(10) == std::vector(expected.begin(), expected.begin() + 10));
+	// from another place of the run
+	auto const second{picks(own_draw_key("en57-1394ra"))};
+	auto const other{picks(own_draw_key("en57-1394rb"))};
+	CHECK(draws(10) == std::vector(expected.begin() + 10, expected.end()));
+	CHECK(first == second);
+	CHECK(first != other);
+	Global.random_engine = kept;
 }
