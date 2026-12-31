@@ -157,6 +157,7 @@ float distance_to(glm::vec3 const &Place, TDynamicObject const &Vehicle)
 }
 
 double constexpr preparationTime{180.0}; // the longest the AI driver may take to start the engine [s]
+float constexpr preparedPipe{4.5f}; // [bar] in the brake pipe; an empty one opens the line breaker again
 double constexpr endTime{6.0}; // how long the end of the lesson is told [s]
 double constexpr endingTime{20.0}; // the same with a text to read
 
@@ -282,10 +283,11 @@ bool driving_lesson_overlay::prepare(TTrain const &Train, double const Deltatime
 		return m_preparation != preparation::none;
 	m_preparationtime += Deltatime;
 	auto const late{m_preparationtime > preparationTime};
-	if (false == driver->EngineActive() && false == late)
+	auto const ready{driver->EngineActive() && Train.Dynamic()->physics->brakePipe.Pressure() >= preparedPipe};
+	if (false == ready && false == late)
 	{
-		if (m_preparation == preparation::waiting)
-			driver->TakeControl(true);
+		// each time: at the start the game itself gives the vehicle to the player, a moment after the lesson is there
+		driver->TakeControl(true);
 		m_preparation = preparation::running;
 		return true;
 	}
