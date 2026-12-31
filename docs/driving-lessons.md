@@ -58,6 +58,9 @@ name of a command in braces, `{trainbrakeservice}`, is replaced by the key the p
 `done` and `when` are one condition or a list of them, which then have to hold all at once. A condition has one of:
 
 - `hint`: a hint of the driver that is met, by its name in `application/driverhints_def.h`, with `parameter` where it takes a number.
+- `memcell`: a memory cell of the scenery whose first value is between `min` and `max`. The cell of a signal has the speed it allows there: 0
+  is stop, -1 no limit. A name the scenery doesn't have is a mistake in the file, except with `world.regions yes`: the cell may then be in
+  a region not loaded yet, and its condition doesn't hold until it is.
 - `measure`: a value between `min` and `max`, either of which may be left out.
 
 | Measure | Value |

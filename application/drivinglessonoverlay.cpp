@@ -93,7 +93,8 @@ std::string unknown_name(driving_lesson::conditions const &Conditions)
 			return std::format("unknown hint \"{}\"", condition.hint);
 		if (false == condition.measure.empty() && condition.measure != driving_lesson::distanceMeasure && measure_named(condition.measure) == nullptr)
 			return std::format("unknown measure \"{}\"", condition.measure);
-		if (false == condition.memcell.empty() && simulation::Memory.find(condition.memcell) == nullptr)
+		// with the logic loaded by its regions the cell may come later: until then its condition doesn't hold
+		if (false == condition.memcell.empty() && false == (Global.world_binary && Global.world_regions) && simulation::Memory.find(condition.memcell) == nullptr)
 			return std::format("unknown memcell \"{}\"", condition.memcell);
 	}
 	return {};
