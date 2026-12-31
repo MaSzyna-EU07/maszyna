@@ -1123,6 +1123,14 @@ class Vehicle
 	void HoldMainCtrlAt(double const Value) { mainCtrlHeldAt = mainCtrlPos > 0 ? Value : 0.0; }
 	// the position with its part on the way to the next one, or the whole one when the lever wasn't dragged there
 	double MainCtrlPosSmooth() const { return mainCtrlHeldAt >= mainCtrlPos && mainCtrlHeldAt < mainCtrlPos + 1.0 ? mainCtrlHeldAt : mainCtrlPos; }
+	// the lever dragged between two positions put on the lower one. returns: false if it stood on a whole position, give or take
+	// what the eye wouldn't tell
+	bool LowerMainCtrlToPos()
+	{
+		auto const between{MainCtrlPosSmooth() > mainCtrlPos + 0.05};
+		mainCtrlHeldAt = 0.0;
+		return between;
+	}
 	int const &ScndCtrlPos() const { return scndCtrlPos; } /*polozenie dodatkowego nastawnika*/
 	void SetScndCtrlPos(int const Value) { scndCtrlPos = Value; }
 	int const &LightsPos() const { return lightsPos; } /*polozenie przelacznika wielopozycyjnego swiatel*/

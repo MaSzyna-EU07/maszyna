@@ -281,7 +281,11 @@ void TTrain::OnCommand_mastercontrollerdecrease(TTrain *Train, command_data cons
 		}
 		else
 		{
-			Train->controlled->DecMainCtrl(1);
+			// from between two positions the step down is to the lower one, as the step up is to the higher one
+			if (false == Train->controlled->LowerMainCtrlToPos())
+			{
+				Train->controlled->DecMainCtrl(1);
+			}
 			Train->m_mastercontrollerinuse = true;
 		}
 	}

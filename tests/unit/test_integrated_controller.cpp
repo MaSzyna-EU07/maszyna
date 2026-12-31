@@ -90,6 +90,18 @@ TEST_CASE("integrated controller: type 0, the lever dragged between two position
 		CHECK(loco->MainCtrlPosSmooth() == 3.0);
 		CHECK(power() == doctest::Approx(0.2));
 	}
+	SUBCASE("put on the lower position first when it goes down by a step") {
+		CHECK(loco->LowerMainCtrlToPos());
+		CHECK(loco->MainCtrlPos() == 3);
+		CHECK(loco->MainCtrlPosSmooth() == 3.0);
+		CHECK(power() == doctest::Approx(0.2));
+		// it stands on it now: the next step is a whole one
+		CHECK_FALSE(loco->LowerMainCtrlToPos());
+		// a hair above the position counts as the position
+		loco->HoldMainCtrlAt(3.01);
+		CHECK_FALSE(loco->LowerMainCtrlToPos());
+		CHECK(loco->MainCtrlPosSmooth() == 3.0);
+	}
 	SUBCASE("a command for the position it stands at puts it on the whole one") {
 		loco->RunCommand(VehicleCommand::mainController, 3.0, 0.0);
 		CHECK(loco->MainCtrlPosSmooth() == 3.0);
