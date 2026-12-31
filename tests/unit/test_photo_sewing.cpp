@@ -219,3 +219,22 @@ TEST_CASE("a turnout by the border of two squares which can't be laid is told on
 	CHECK(told[2].branch == -1);
 	CHECK(told[3].place == other.place);
 }
+
+TEST_CASE("a turnout reaching past the end of its main track isn't lost") {
+	grid const squares;
+	photo_lay::found found;
+	found.tracks.push_back(seen(squares, {0, 0}, [](double const At) { return glm::dvec2{200.0 + At, 500.0}; }, 300.0, false, 0.0));
+	found.tracks.push_back(seen(squares, {0, 0}, [](double const At) { return glm::dvec2{495.0 + At, 500.5 + At / 9.0}; }, 200.0, false, 0.0));
+	photo_auto::turnout turnout;
+	turnout.main = 0;
+	turnout.branch = 1;
+	turnout.tip = {492.0, 500.0};
+	turnout.end = {525.0, 503.8};
+	found.turnouts = {turnout};
+	sewing sewn{squares};
+	sewn.add({0, 0}, found);
+	auto const all{sewn.result()};
+	REQUIRE(all.turnouts.size() == 1);
+	CHECK(all.turnouts.front().main != all.turnouts.front().branch);
+	CHECK(all.turnouts.front().main >= 0);
+}

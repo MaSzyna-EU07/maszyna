@@ -174,7 +174,9 @@ void sewing::add(square const &Square, photo_lay::found const &Found)
 		// told by the end of its diverging track: the branch goes on from there, the main track runs beside
 		if (m_grid.at(turnout.end) != Square || std::ranges::any_of(m_turnouts, [&turnout](photo_auto::turnout const &Other) { return glm::distance(Other.end, turnout.end) < kSame; }))
 			continue;
-		turnout.main = part_at(turnout.main, turnout.end);
+		// a main track ending within the turnout lies by its tip alone
+		auto const main{part_at(turnout.main, turnout.end)};
+		turnout.main = main >= 0 ? main : part_at(turnout.main, turnout.tip);
 		turnout.branch = part_at(turnout.branch, turnout.end);
 		if (turnout.main >= 0 && turnout.branch >= 0)
 			m_turnouts.push_back(turnout);
