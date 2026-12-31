@@ -195,8 +195,8 @@ class collector
 		if (called == Parameters.end() || *called != "condition")
 			return;
 		std::ranges::subrange const checked{called, Parameters.end()};
-		auto const tracks{std::ranges::any_of(checked, [](std::string const &Word) { return Word == "trackoccupied" || Word == "trackfree"; })};
-		auto const cells{std::ranges::any_of(checked, [](std::string const &Word) { return Word == "memcompare" || Word == "memcompareex"; })};
+		auto const tracks{std::ranges::any_of(checked, [](std::string_view const Word) { return Word == "trackoccupied" || Word == "trackfree"; })};
+		auto const cells{std::ranges::any_of(checked, [](std::string_view const Word) { return Word == "memcompare" || Word == "memcompareex"; })};
 		for (auto const &target : Targets)
 		{
 			if (tracks)
