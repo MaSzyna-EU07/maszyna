@@ -160,7 +160,7 @@ struct object_sets {
 	{
 		basic_event::references references;
 		Event.collect_references(references);
-		return std::ranges::any_of(references.nodes, [this](void const *Node) { return nodes.contains(Node); })
+		return std::ranges::any_of(references.nodes, [this](auto const *Node) { return nodes.contains(Node); })
 		       || std::ranges::any_of(references.events, [this](basic_event const *Item) { return events.contains(Item); });
 	}
 };

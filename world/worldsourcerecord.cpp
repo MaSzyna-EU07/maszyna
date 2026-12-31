@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include <sstream>
 #include <utility>
 
+#include "utilities/functionref.h"
 #include "utilities/parser.h"
 #include "utilities/parsertape.h"
 #include "world/worldsourceevents.h"
@@ -176,7 +177,7 @@ void splitWords(std::string_view const text, std::vector<std::string> &words) {
 	}
 }
 
-GameReading readByGame(Checker const checker, std::string const &statement) {
+GameReading readByGame(function_ref<bool(cParser &)> const checker, std::string const &statement) {
 	using enum parser_tape::entry_kind;
 	GameReading reading;
 	parser_tape::writer tape;

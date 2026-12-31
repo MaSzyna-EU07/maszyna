@@ -29,7 +29,7 @@ public:
 	// the text of the file, made once and kept until it is saved (spans of it are read over and over); none if the store doesn't hold it
 	virtual std::shared_ptr<std::string const> Text(std::string const &name) const = 0;
 	// a layer made in the editor which the next Write() may bring the first time (Beside()); any other file not held is refused there
-	virtual void AddFile([[maybe_unused]] std::string const &name) {}
+	virtual void AddFile([[maybe_unused]] std::string const &name) { /* a store that brings no files has none to note */ }
 	// saves the new texts of files it holds, all of them or none: a write that fails puts back what it wrote. the folders written go to
 	// written. returns the empty string on success, the reason of the failure otherwise
 	virtual std::string Write(std::vector<std::pair<std::string, std::string>> const &texts, std::vector<std::string> &written) = 0;
@@ -51,7 +51,7 @@ public:
 	virtual std::string Model() const { return {}; }
 	// the model the next Write() puts there, along with the texts given to it or alone. file: one its tracks are in, where a model there
 	// was none of goes; empty for no track yet
-	virtual void SetModel([[maybe_unused]] std::string model, [[maybe_unused]] std::string_view file) {}
+	virtual void SetModel([[maybe_unused]] std::string model, [[maybe_unused]] std::string_view file) { /* a store that keeps no model takes none */ }
 	// a model waits for the next Write()
 	virtual bool ModelWaits() const { return false; }
 	// why the scenario file can't be saved with the text; empty if it can
