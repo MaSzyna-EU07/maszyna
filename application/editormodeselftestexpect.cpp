@@ -795,6 +795,32 @@ void expect_wings(std::string const &What, std::istringstream &Words)
 
 } // namespace
 
+editor_mode::selftest_result editor_mode::selftest_expect(std::string const &command, std::istringstream &words)
+{
+	if (command == "mark")
+	{
+		std::string label;
+		words >> label;
+		auto const end{read_end(words)};
+		if (failed_end("mark " + label, end))
+			return selftest_result::handled;
+		auto const height{editor_track::point_position(*end.track, end.point).y};
+		m_selftest.marks[label] = height;
+		WriteLog(format("SELFTEST mark %s: %.4f m", label.c_str(), height));
+		return selftest_result::handled;
+	}
+	if (command != "expect")
+		return selftest_result::unhandled;
+	// what is expected as the script says it, for the log
+	auto what{words.str()};
+	what.erase(0, std::min(what.size(), what.find("expect") + 6));
+	what.erase(0, std::min(what.size(), what.find_first_not_of(' ')));
+	std::string kind;
+	words >> kind;
+	selftest_check(kind, what, words);
+	return selftest_result::handled;
+}
+
 // an expectation of a script against the state of the editor
 class editor_mode::selftest_expectation
 {
@@ -1099,30 +1125,10 @@ class editor_mode::selftest_expectation
 	std::istringstream &m_words;
 };
 
-editor_mode::selftest_result editor_mode::selftest_expect(std::string const &command, std::istringstream &words)
+void editor_mode::selftest_check(std::string const &kind, std::string const &what, std::istringstream &words)
 {
-	if (command == "mark")
-	{
-		std::string label;
-		words >> label;
-		auto const end{read_end(words)};
-		if (failed_end("mark " + label, end))
-			return selftest_result::handled;
-		auto const height{editor_track::point_position(*end.track, end.point).y};
-		m_selftest.marks[label] = height;
-		WriteLog(format("SELFTEST mark %s: %.4f m", label.c_str(), height));
-		return selftest_result::handled;
-	}
-	if (command != "expect")
-		return selftest_result::unhandled;
-	// what is expected as the script says it, for the log
-	auto what{words.str()};
-	what.erase(0, std::min(what.size(), what.find("expect") + 6));
-	what.erase(0, std::min(what.size(), what.find_first_not_of(' ')));
-	std::string kind;
-	words >> kind;
 	if (selftest_expectation const expected{*this, what, words}; expected.on_tracks(kind) || expected.on_laying(kind))
-		return selftest_result::handled;
+		return;
 	shown_state shown{m_switch.status, ui()->refusal_shown(), ui()->status_line(), m_lay.mouse,
 	                  {{"grow", terrainModel->GrowsWhileLaying()},
 	                   {"area", terrainModel->IsAreaOn()},
@@ -1139,7 +1145,6 @@ editor_mode::selftest_result editor_mode::selftest_expect(std::string const &com
 		expectation(false, what, "no expectation " + kind,
 		            "cant, joint, records, shaped, speed, gauge, track, route, norms, findings, height, lift, includes, status, statuslacks, refusal, statusline, laycursor, terrain, tool, window, "
 		            "selected, laypanel, switchpanel, steps, laid, laykeys, laycontinue, laywait, layguessed, layheights or photosnap");
-	return selftest_result::handled;
 }
 
 std::string editor_mode::shown_lay_panel() const

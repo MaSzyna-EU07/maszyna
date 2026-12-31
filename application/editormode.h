@@ -4792,6 +4792,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	selftest_result selftest_monkey(std::string_view const command, std::istringstream &words);
 	// the expectations of the script, which make the run fail (editormodeselftestexpect.cpp)
 	selftest_result selftest_expect(std::string const &command, std::istringstream &words);
+	void selftest_check(std::string const &kind, std::string const &what, std::istringstream &words);
 	class selftest_expectation;
 	// the commands and the expectations of the editing through the model of the track geometry (editormodemodel.cpp)
 	selftest_result selftest_model(std::string const &command, std::istringstream &words);

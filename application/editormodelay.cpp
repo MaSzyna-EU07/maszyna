@@ -3506,11 +3506,12 @@ class editor_mode::line_finishing
 		// room for the steps of the fitting as well: a full history dropping the oldest ones meanwhile would move the place kept
 		m_tool.history = m_mode.history_room(12);
 		m_mode.push_track_snapshot({}, m_created);
-		m_mode.first_step_done(first_step::laid);
+		using enum first_step;
+		m_mode.first_step_done(laid);
 		if (m_plan.shape.valid && false == m_plan.shape.curves.empty())
-			m_mode.first_step_done(first_step::bend);
+			m_mode.first_step_done(bend);
 		if (m_end.track != nullptr)
-			m_mode.first_step_done(first_step::join);
+			m_mode.first_step_done(join);
 	}
 
 	// what was laid, told by the status and in the inspector as long as the last track stays selected
