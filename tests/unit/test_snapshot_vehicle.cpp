@@ -910,6 +910,57 @@ TEST_CASE("snapshot: a vehicle on the rails has no derailment in its entry")
 	CHECK(saved.has("derailmentdistance"));
 }
 
+TEST_CASE("snapshot: the energy meter goes on from what it showed")
+{
+	vehicle first{definition::fiz("4e_v1/4e")};
+	// nothing drawn yet: nothing of it in the entry
+	CHECK_FALSE(state_of(first.physics()).has("energymeter"));
+
+	first->EnergyMeter = {123.456, -7.25};
+	auto const saved{through_text(state_of(first.physics()))};
+	vehicle second{definition::fiz("4e_v1/4e")};
+	snapshot::apply_mover(second.physics(), saved);
+	CHECK(second->EnergyMeter.first == 123.456);
+	CHECK(second->EnergyMeter.second == -7.25);
+
+	// a list which isn't of the two energies, or one no vehicle takes, leaves the meter as it is
+	for (auto const *text : {"5", "5 6 7", "1e30 0", "0 -1e30"})
+	{
+		CAPTURE(text);
+		auto edited{saved};
+		edited.set("energymeter", text);
+		vehicle third{definition::fiz("4e_v1/4e")};
+		third->EnergyMeter = {1.0, -2.0};
+		snapshot::apply_mover(third.physics(), edited);
+		CHECK(third->EnergyMeter.first == 1.0);
+		CHECK(third->EnergyMeter.second == -2.0);
+	}
+}
+
+TEST_CASE("snapshot: an automatic coupler locked until the vehicles part comes back locked")
+{
+	using enum VehicleEnd;
+	vehicle first{definition::fiz("4e_v1/4e")};
+	CHECK_FALSE(state_of(first.physics()).has("couplerslocked"));
+
+	first->Couplers[rear].AutomaticCouplingAllowed = false;
+	auto const saved{through_text(state_of(first.physics()))};
+	CHECK(snapshot::text_numbers(saved.text("couplerslocked")) == std::vector{0.0, 1.0});
+
+	vehicle second{definition::fiz("4e_v1/4e")};
+	snapshot::apply_mover(second.physics(), saved);
+	CHECK(second->Couplers[front].AutomaticCouplingAllowed);
+	CHECK_FALSE(second->Couplers[rear].AutomaticCouplingAllowed);
+
+	// a list which isn't one of two couplers leaves them as they are
+	auto edited{saved};
+	edited.set("couplerslocked", "1");
+	vehicle third{definition::fiz("4e_v1/4e")};
+	snapshot::apply_mover(third.physics(), edited);
+	CHECK(third->Couplers[front].AutomaticCouplingAllowed);
+	CHECK(third->Couplers[rear].AutomaticCouplingAllowed);
+}
+
 TEST_CASE("snapshot: a broken coupler comes back broken, and can be repaired")
 {
 	vehicle first{definition::fiz("4e_v1/4e")};
