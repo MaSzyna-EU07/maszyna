@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <format>
 #include <fstream>
 #include <set>
 #include <unordered_set>
@@ -79,6 +80,16 @@ std::string source_text(norms::finding const &Finding)
 	return std::string{Finding.from.document} + " " + std::string{Finding.from.place};
 }
 
+// the class of the line the check is made against, in one line of text
+std::string class_text(norms::profile_id const Profile, norms::line_class const &Line)
+{
+	using enum norms::traffic;
+	std::array<char const *, 3> const kinds{norms_report::traffic_name(passenger), norms_report::traffic_name(mixed), norms_report::traffic_name(freight)};
+	std::array<char const *, 2> const tracks{STR_C("main track"), STR_C("siding")};
+	auto const vmin{Line.vmin > 0.0 ? Line.vmin : norms::slow_speed(Line.kind, Line.vmax)};
+	return format("%s · %.0f km/h, %s %.0f km/h, %s, %s", std::string{norms::profile_of(Profile).name}.c_str(), Line.vmax, STR_C("slow trains"), vmin, kinds[static_cast<std::size_t>(Line.kind)], tracks[static_cast<std::size_t>(Line.track)]);
+}
+
 std::array<char const *, 4> constexpr kProfileKeys{"plk", "tsi", "en", "ch"};
 
 } // namespace
@@ -101,44 +112,56 @@ void norms_tool::start()
 			state.status = STR_C("Select a track first");
 			return;
 		}
-		state.queue.push_back({spans_of(editor_track::run_route(*track, kLineReach)), -1});
+		queue(spans_of(editor_track::run_route(*track, kLineReach)));
 	}
 	else
 	{
-		// the lines through the plain tracks, then each path of a switch none of them ran along, with the line it lies in
-		std::unordered_set<TTrack const *> covered;
-		std::set<std::pair<TTrack const *, int>> switch_paths;
-		for (auto *track : simulation::Paths.sequence())
-		{
-			if (track == nullptr || false == rail(*track) || track->eType != tt_Normal || covered.contains(track))
-				continue;
-			auto const route{editor_track::run_route(*track, kSceneryReach)};
-			for (auto const &span : route.spans)
-			{
-				if (span.track->eType == tt_Normal)
-					covered.insert(span.track);
-				else
-					switch_paths.emplace(span.track, span.path);
-			}
-			state.queue.push_back({spans_of(route), -1});
-		}
-		for (auto *track : simulation::Paths.sequence())
-		{
-			if (track == nullptr || false == rail(*track) || track->eType != tt_Switch)
-				continue;
-			for (int path = 0; path < static_cast<int>(track->m_paths.size()); ++path)
-			{
-				if (switch_paths.contains({track, path}))
-					continue;
-				auto const route{editor_track::run_route(*track, kBranchReach, path)};
-				auto const own{std::ranges::find_if(route.spans, [track, path](editor_track::route_span const &Span) { return Span.track == track && Span.path == path; })};
-				if (own == route.spans.end())
-					continue;
-				state.queue.push_back({spans_of(route), static_cast<int>(std::distance(route.spans.begin(), own))});
-			}
-		}
+		queue_scenery();
 	}
 	state.history = m_history.history_revision();
+}
+
+void norms_tool::queue(std::vector<norms_report::span> Spans, int const Own)
+{
+	auto &line{m_state.queue.emplace_back()};
+	line.spans = std::move(Spans);
+	line.own = Own;
+}
+
+// the lines through the plain tracks, then each path of a switch none of them ran along, with the line it lies in
+void norms_tool::queue_scenery()
+{
+	std::unordered_set<TTrack const *> covered;
+	std::set<std::pair<TTrack const *, int>> switch_paths;
+	for (auto *track : simulation::Paths.sequence())
+	{
+		if (track == nullptr || false == rail(*track) || track->eType != tt_Normal || covered.contains(track))
+			continue;
+		auto const route{editor_track::run_route(*track, kSceneryReach)};
+		for (auto const &span : route.spans)
+			if (span.track->eType == tt_Normal)
+				covered.insert(span.track);
+			else
+				switch_paths.emplace(span.track, span.path);
+		queue(spans_of(route));
+	}
+	for (auto *track : simulation::Paths.sequence())
+	{
+		if (track == nullptr || false == rail(*track) || track->eType != tt_Switch)
+			continue;
+		for (int path = 0; path < static_cast<int>(track->m_paths.size()); ++path)
+			if (false == switch_paths.contains({track, path}))
+				queue_branch(*track, path);
+	}
+}
+
+void norms_tool::queue_branch(TTrack &Switch, int const Path)
+{
+	auto const route{editor_track::run_route(Switch, kBranchReach, Path)};
+	auto const own{std::ranges::find_if(route.spans, [&Switch, Path](editor_track::route_span const &Span) { return Span.track == &Switch && Span.path == Path; })};
+	if (own == route.spans.end())
+		return;
+	queue(spans_of(route), static_cast<int>(std::distance(route.spans.begin(), own)));
 }
 
 void norms_tool::defaults(norms::profile_id const Profile, norms::line_class const &Line)
@@ -219,8 +242,7 @@ void norms_tool::focus(int const Index)
 		return;
 	state.selected = Index;
 	auto const &entry{state.results[Index]};
-	auto const &paths{simulation::Paths.sequence()};
-	if (entry.track == nullptr || std::ranges::find(paths, entry.track) == paths.end() || entry.track->m_editorremoved)
+	if (auto const &paths{simulation::Paths.sequence()}; entry.track == nullptr || std::ranges::find(paths, entry.track) == paths.end() || entry.track->m_editorremoved)
 		return;
 	m_selection.set_current_node(entry.track);
 	m_view.focus_track(*entry.track, entry.path, entry.position);
@@ -229,8 +251,7 @@ void norms_tool::focus(int const Index)
 void norms_tool::forget(scene::basic_node const *Node)
 {
 	auto &state{m_state};
-	auto const removed{std::erase_if(state.results, [Node](norms_report::entry const &Entry) { return Entry.track == Node; })};
-	if (removed > 0)
+	if (std::erase_if(state.results, [Node](norms_report::entry const &Entry) { return Entry.track == Node; }) > 0)
 		state.selected = -1;
 	for (auto &line : state.lines)
 		std::erase_if(line.entries, [Node](norms_report::entry const &Entry) { return Entry.track == Node; });
@@ -259,11 +280,7 @@ void norms_tool::render_class()
 	auto &options{m_state.options};
 	auto &line{options.line};
 	// the norms and the speed are those of the button of the top bar; what the check alone takes is folded under them
-	std::array<char const *, 3> const kinds{norms_report::traffic_name(norms::traffic::passenger), norms_report::traffic_name(norms::traffic::mixed), norms_report::traffic_name(norms::traffic::freight)};
-	std::array<char const *, 2> const tracks{STR_C("main track"), STR_C("siding")};
-	auto const vmin{line.vmin > 0.0 ? line.vmin : norms::slow_speed(line.kind, line.vmax)};
-	auto const summary{format("%s · %.0f km/h, %s %.0f km/h, %s, %s", std::string{norms::profile_of(static_cast<norms::profile_id>(m_state.profile)).name}.c_str(), line.vmax, STR_C("slow trains"), vmin, kinds[static_cast<std::size_t>(line.kind)], tracks[static_cast<std::size_t>(line.track)])};
-	if (false == ImGui::TreeNode("##normsclass", "%s", summary.c_str()))
+	if (false == ImGui::TreeNode("##normsclass", "%s", class_text(static_cast<norms::profile_id>(m_state.profile), line).c_str()))
 		return;
 	if (begin_fields_fitted("##normsclassfields", 0.55f, {"Slow trains (km/h)", "Load (Tg a year)"}))
 	{
@@ -278,10 +295,34 @@ void norms_tool::render_class()
 	line.vmin = std::clamp(line.vmin, 0.0, line.vmax);
 	line.load = std::clamp(line.load, 0.0, 100.0);
 	ImGui::Checkbox(STR_C("The speed of the tracks where they have one"), &options.track_speeds);
-	bool platform{(line.features & norms::feature::platform) != 0};
-	if (ImGui::Checkbox(STR_C("Tracks at a platform"), &platform))
+	if (bool platform{(line.features & norms::feature::platform) != 0}; ImGui::Checkbox(STR_C("Tracks at a platform"), &platform))
 		line.features = platform ? line.features | norms::feature::platform : line.features & ~norms::feature::platform;
 	ImGui::TreePop();
+}
+
+void norms_tool::render_result(int const Index)
+{
+	auto const &entry{m_state.results[Index]};
+	auto const &finding{entry.finding};
+	ImGui::TableNextRow();
+	ImGui::TableNextColumn();
+	ImGui::PushStyleColor(ImGuiCol_Text, tier_colour(finding.level));
+	if (auto const name{entry.track != nullptr ? name_of(*entry.track) : std::string{"-"}};
+	    ImGui::Selectable(std::format("{}##norms{}", name, Index).c_str(), m_state.selected == Index, ImGuiSelectableFlags_SpanAllColumns))
+		focus(Index);
+	ImGui::PopStyleColor();
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", norms_report::message(finding, entry.kind).c_str());
+	ImGui::TableNextColumn();
+	ImGui::TextColored(ui_style::Ink(tier_colour(finding.level)), "%s", norms_report::tier_name(finding.level));
+	ImGui::TableNextColumn();
+	ImGui::TextUnformatted(norms_report::parameter_name(finding.what, entry.kind));
+	ImGui::TableNextColumn();
+	ImGui::TextUnformatted(finding.what == norms::parameter::profile_boundary ? "-" : norms_report::value_text(finding.what, finding.value).c_str());
+	ImGui::TableNextColumn();
+	ImGui::TextUnformatted(finding.what == norms::parameter::profile_boundary ? "-" : norms_report::value_text(finding.what, finding.limit).c_str());
+	ImGui::TableNextColumn();
+	ImGui::TextUnformatted(source_text(finding).c_str());
 }
 
 void norms_tool::render_results()
@@ -289,13 +330,12 @@ void norms_tool::render_results()
 	auto &state{m_state};
 	auto const listed_rows{listed()};
 	bool const chosen{state.selected >= 0 && state.selected < static_cast<int>(state.results.size())};
-	auto const details{chosen ? ImGui::GetTextLineHeightWithSpacing() * 3.0f : 0.0f};
 	// each column as wide as what's in it and its name and a little apart, the last one to the edge; the names stay at the top as the
 	// list scrolls
 	ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(std::round(ImGui::GetFontSize() * 0.6f), ImGui::GetStyle().CellPadding.y));
 	// down to the bottom of the window, but some rows at least where the window is short (docked across the bottom), which scrolls then
-	auto const height{std::max(ImGui::GetContentRegionAvail().y - details, ImGui::GetTextLineHeightWithSpacing() * 8.0f)};
-	if (ImGui::BeginTable("normsresults", 6, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollY | ImGuiTableFlags_BordersOuter, ImVec2(0.0f, height)))
+	if (auto const row{ImGui::GetTextLineHeightWithSpacing()};
+	    ImGui::BeginTable("normsresults", 6, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollY | ImGuiTableFlags_BordersOuter, ImVec2(0.0f, std::max(ImGui::GetContentRegionAvail().y - (chosen ? row * 3.0f : 0.0f), row * 8.0f))))
 	{
 		for (int column = 0; column < 6; ++column)
 			ImGui::TableSetupColumn(nullptr, column == 5 ? ImGuiTableColumnFlags_WidthStretch : ImGuiTableColumnFlags_None);
@@ -309,31 +349,8 @@ void norms_tool::render_results()
 		ImGuiListClipper clipper;
 		clipper.Begin(static_cast<int>(listed_rows.size()));
 		while (clipper.Step())
-			for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row)
-			{
-				auto const index{listed_rows[row]};
-				auto const &entry{state.results[index]};
-				auto const &finding{entry.finding};
-				ImGui::TableNextRow();
-				ImGui::TableNextColumn();
-				ImGui::PushStyleColor(ImGuiCol_Text, tier_colour(finding.level));
-				auto const name{entry.track != nullptr ? name_of(*entry.track) : std::string{"-"}};
-				if (ImGui::Selectable((name + "##norms" + std::to_string(index)).c_str(), state.selected == index, ImGuiSelectableFlags_SpanAllColumns))
-					focus(index);
-				ImGui::PopStyleColor();
-				if (ImGui::IsItemHovered())
-					ImGui::SetTooltip("%s", norms_report::message(finding, entry.kind).c_str());
-				ImGui::TableNextColumn();
-				ImGui::TextColored(ui_style::Ink(tier_colour(finding.level)), "%s", norms_report::tier_name(finding.level));
-				ImGui::TableNextColumn();
-				ImGui::TextUnformatted(norms_report::parameter_name(finding.what, entry.kind));
-				ImGui::TableNextColumn();
-				ImGui::TextUnformatted(finding.what == norms::parameter::profile_boundary ? "-" : norms_report::value_text(finding.what, finding.value).c_str());
-				ImGui::TableNextColumn();
-				ImGui::TextUnformatted(finding.what == norms::parameter::profile_boundary ? "-" : norms_report::value_text(finding.what, finding.limit).c_str());
-				ImGui::TableNextColumn();
-				ImGui::TextUnformatted(source_text(finding).c_str());
-			}
+			for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i)
+				render_result(listed_rows[i]);
 		ImGui::EndTable();
 	}
 	ImGui::PopStyleVar();
@@ -347,8 +364,7 @@ void norms_tool::render_results()
 void norms_tool::render_options()
 {
 	auto &state{m_state};
-	auto const *track{m_selection.selected_track()};
-	if (track != nullptr && rail(*track))
+	if (auto const *track{m_selection.selected_track()}; track != nullptr && rail(*track))
 		segmented("normsscope", state.scope, {{0, STR_C("Line through the selected path")}, {1, STR_C("Whole scenery")}});
 	else
 	{
