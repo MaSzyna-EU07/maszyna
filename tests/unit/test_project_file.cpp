@@ -253,6 +253,26 @@ TEST_CASE("project file: a newer schema is refused cleanly, and a file which isn
 	CHECK_FALSE(project::read(project::write(loose)).project.has_value());
 }
 
+TEST_CASE("project file: a line which can't be laid as its data say is kept and told") {
+	for (auto const end : {layout::line_end::start, layout::line_end::end}) {
+		CAPTURE(static_cast<int>(end));
+		auto project{document_of(edited_model())};
+		{
+			layout::transaction change{project.network};
+			auto &straight{change.change(line_id{3})};
+			REQUIRE(straight.shape.vertices.empty());
+			(end == layout::line_end::start ? straight.start_continues : straight.end_continues) = true;
+		}
+		auto const read{project::read(project::write(project))};
+		REQUIRE_MESSAGE(read.project.has_value(), notes_of(read));
+		REQUIRE(read.notes.size() == 1);
+		CHECK(read.notes.front() == "line 3: a line going on from a curve at its end needs a vertex for the curve");
+		CHECK_FALSE(read.project->network.find(line_id{3})->solved.valid());
+		// the other line is laid
+		CHECK(read.project->network.find(line_id{1})->solved.valid());
+	}
+}
+
 TEST_CASE("project file: cut off anywhere it is refused, and with any byte changed it is read or refused, never more") {
 	auto const bytes{project::write(document_of(edited_model()))};
 	std::string fields;
