@@ -624,6 +624,7 @@ private:
     AirCoupler btCoupler1; // sprzegi
     AirCoupler btCoupler2;
     ByEnd<TModel3d *> m_coupleradapters = { nullptr, nullptr };
+    ByEnd<std::string> m_coupleradaptermodels; // the names of these models, for a simulation snapshot
     AirCoupler btCPneumatic1; // sprzegi powietrzne //yB - zmienione z Button na AirCoupler - krzyzyki
     AirCoupler btCPneumatic2;
     AirCoupler btCPneumatic1r; // ABu: to zeby nie bylo problemow przy laczeniu wagonow,

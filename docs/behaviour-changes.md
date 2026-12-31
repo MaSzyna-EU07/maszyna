@@ -891,6 +891,10 @@ existing data.
 - **A snapshot of the simulation keeps which couplers broke.** Before, a vehicle loaded had the damage and yet the driving aid
   (F1) didn't offer the repair which takes it off, and an automatic coupler torn off caught again. Snapshots taken before load
   as they did. Notices: players who load snapshots. Needs: nothing.
+- **A saved game keeps the adapters of the couplers.** An adapter the player put on to couple a locomotive to a unit with
+  automatic couplers was gone after loading: the pair stood its length further apart than its coupler allows, and jerked. One
+  the scenery put on and the player took off came back. Games saved before load as they did.
+  Notices: players who load saved games. Needs: nothing.
 - **Welded track buckles in the heat** (#378) when the scenery or an event sets it; no effect otherwise.
 - **A vehicle off the track (`physics.derailment new`) slides less far and no longer falls through the ground**
   (GH#556, #560). The friction on the ground goes from 0.3 to 0.45 on its wheels and from 0.5 to 0.7 on its side: an
