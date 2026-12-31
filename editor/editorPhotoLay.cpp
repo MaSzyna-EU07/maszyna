@@ -1131,7 +1131,7 @@ std::optional<photo_plan::plan> planned_otherwise(piece const &Track, std::size_
 // laid, then measured against the points it was found by: where it lies astray, planned otherwise, and the plan kept which does best
 bool layer::lay_best(int const Track, ends const &Ends)
 {
-	auto &track{m_tracks[Track]};
+	auto const &track{m_tracks[Track]};
 	auto const side{track.length() < kSide};
 	auto const from_turnout{Ends.first.has_value() || Ends.second.has_value()};
 	std::set<layout::line_id> before;
@@ -1213,16 +1213,16 @@ bool layer::ready(int const Track) const
 // the two lines connected by turnouts of the type, the second one where it was found on the other line
 bool layer::connect(fitted const &First, fitted const &Last, layout::solved_line const &Onto, int const Type, bool const Strict)
 {
-	for (auto const moved : {0.0, 0.5, -0.5, 1.0, -1.0, 1.5, -1.5})
-	{
-		auto const outcome{execute(layout::connect_tracks{First.line, First.at + moved, First.direction, Last.line, std::string{kTypes[Type].name}}, Strict)};
+	static constexpr std::array kMoved{0.0, 0.5, -0.5, 1.0, -1.0, 1.5, -1.5};
+	return std::ranges::any_of(kMoved, [&](double const Moved) {
+		auto const outcome{execute(layout::connect_tracks{First.line, First.at + Moved, First.direction, Last.line, std::string{kTypes[Type].name}}, Strict)};
 		if (false == outcome.done)
-			continue;
+			return false;
 		if (glm::distance(place(m_model.state().find(outcome.turnouts.back())->start), Onto.position(Last.at)) <= 4.0)
 			return true;
 		m_model.undo();
-	}
-	return false;
+		return false;
+	});
 }
 
 bool layer::crossover(fitted const &First, fitted const &Last, layout::solved_line const &Onto)
