@@ -155,6 +155,40 @@ int farthest(gfx::InstanceLimits const &Limits, instance_kind const &Kind) {
 	return within > 0 ? within : -1;
 }
 
+// how many of the buckets tried were left out and how many weren't
+struct tally {
+	int left_out{0};
+	int kept{0};
+};
+// buckets of instances at random in the pass: one left out holds none which would be drawn
+void try_cells(pass_kind const Pass, std::mt19937 &Random, tally &Met) {
+	auto const number{[&Random](double const From, double const To) { return From + (To - From) * static_cast<double>(Random() % 100001) / 100000.0; }};
+	for (int run = 0; run < 300; ++run) {
+		auto const limits{limits_of(Pass, static_cast<float>(number(200.0, 3000.0)))};
+		auto const origin{limits.viewer + glm::dvec3{std::pow(10.0, number(0.0, 4.5)), number(-50.0, 50.0), 0.0}};
+		cell::instance_bucket_cache cache;
+		cache.recordorigin = origin;
+		cache.rangesquared = 0.f;
+		for (int count{0}; count < 8; ++count) {
+			auto made{record(glm::vec3{number(-150.0, 150.0), number(-5.0, 5.0), number(-150.0, 150.0)}, static_cast<float>(std::pow(10.0, number(-1.5, 1.5))),
+			                 cell::instance_visible | (Random() % 20 == 0 ? cell::instance_keep_small : 0u) | (Random() % 20 == 0 ? cell::instance_lightpoints : 0u))};
+			made.rangesquaredmax = static_cast<float>(std::pow(10.0, number(3.0, 8.0)));
+			cache.rangesquared = std::max(cache.rangesquared, made.rangesquaredmax);
+			cache.recordlightpoints = cache.recordlightpoints || ((made.flags & cell::instance_lightpoints) != 0);
+			cache.records.push_back(made);
+		}
+		gfx::BoundRecords(cache, origin);
+		auto const any{std::ranges::any_of(cache.records, [&](cell::instance_record const &Record) {
+			auto const squared{limits.SquareDistance(origin + glm::dvec3{Record.position})};
+			return squared.has_value() && limits.InRange(*squared, 0.0, Record.rangesquaredmax) &&
+			       (((Record.flags & cell::instance_keep_small) != 0) || limits.LargeEnough(*squared, Record.radius, (Record.flags & cell::instance_lightpoints) != 0));
+		})};
+		auto const culled{limits.BucketCulled(cache)};
+		CHECK_FALSE((culled && any));
+		++(culled ? Met.left_out : Met.kept);
+	}
+}
+
 } // namespace
 
 TEST_CASE("walk rules: how far an instance is drawn, by the distance factor, the zoom and the pass") {
@@ -220,43 +254,18 @@ TEST_CASE("walk rules: an instance isn't drawn closer than its range begins, nor
 
 TEST_CASE("walk rules: a bucket left out holds no instance which would be drawn") {
 	std::mt19937 random{20261227}; // NOSONAR(cpp:S2245) seeded on purpose, the same draws in every run; nothing secret
-	auto const number{[&random](double const From, double const To) { return From + (To - From) * static_cast<double>(random() % 100001) / 100000.0; }};
-	int left_out{0};
-	int kept{0};
+	tally met;
 	for (auto const factor : {0.5f, 1.f, 3.f}) {
 		for (auto const zoom : {1.f, 4.f}) {
 			test::setting const distancefactor{Global.fDistanceFactor, factor};
 			test::setting const zoomfactor{Global.ZoomFactor, zoom};
 			using enum pass_kind;
 			for (auto const pass : {colour, shadow, reflection}) {
-				for (int run = 0; run < 300; ++run) {
-					auto const limits{limits_of(pass, static_cast<float>(number(200.0, 3000.0)))};
-					auto const origin{limits.viewer + glm::dvec3{std::pow(10.0, number(0.0, 4.5)), number(-50.0, 50.0), 0.0}};
-					cell::instance_bucket_cache cache;
-					cache.recordorigin = origin;
-					cache.rangesquared = 0.f;
-					for (int count{0}; count < 8; ++count) {
-						auto made{record(glm::vec3{number(-150.0, 150.0), number(-5.0, 5.0), number(-150.0, 150.0)}, static_cast<float>(std::pow(10.0, number(-1.5, 1.5))),
-						                 cell::instance_visible | (random() % 20 == 0 ? cell::instance_keep_small : 0u) | (random() % 20 == 0 ? cell::instance_lightpoints : 0u))};
-						made.rangesquaredmax = static_cast<float>(std::pow(10.0, number(3.0, 8.0)));
-						cache.rangesquared = std::max(cache.rangesquared, made.rangesquaredmax);
-						cache.recordlightpoints = cache.recordlightpoints || ((made.flags & cell::instance_lightpoints) != 0);
-						cache.records.push_back(made);
-					}
-					gfx::BoundRecords(cache, origin);
-					auto const any{std::ranges::any_of(cache.records, [&](cell::instance_record const &Record) {
-						auto const squared{limits.SquareDistance(origin + glm::dvec3{Record.position})};
-						return squared.has_value() && limits.InRange(*squared, 0.0, Record.rangesquaredmax) &&
-						       (((Record.flags & cell::instance_keep_small) != 0) || limits.LargeEnough(*squared, Record.radius, (Record.flags & cell::instance_lightpoints) != 0));
-					})};
-					auto const culled{limits.BucketCulled(cache)};
-					CHECK_FALSE((culled && any));
-					++(culled ? left_out : kept);
-				}
+				try_cells(pass, random, met);
 			}
 		}
 	}
 	// both kinds were met
-	CHECK(left_out > 500);
-	CHECK(kept > 500);
+	CHECK(met.left_out > 500);
+	CHECK(met.kept > 500);
 }
