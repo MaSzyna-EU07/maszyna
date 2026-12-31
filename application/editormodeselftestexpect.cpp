@@ -27,12 +27,17 @@ http://mozilla.org/MPL/2.0/.
 #include "imgui/imgui.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <filesystem>
+#include <format>
+#include <functional>
 #include <map>
 #include <optional>
 #include <sstream>
+#include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // the expectations of a script: each logged as SELFTEST PASS <what> or SELFTEST FAIL <what>: got <value>, expected <value>, the failed
@@ -43,8 +48,7 @@ namespace
 // the end of another track nearest to the end of a path is taken as the one joined there when it's this near, m
 double constexpr kJointReach{1.0};
 
-// the conversion of a roll [deg] to the cant [mm] the inspector shows
-using cant_conversion = float (*)(float);
+using named_states = std::map<std::string, bool, std::less<>>;
 
 void expectation(bool const Passed, std::string const &What, std::string const &Got, std::string const &Wanted)
 {
@@ -131,8 +135,8 @@ struct joined_end
 	}
 };
 
-// expect cant <track> <start|end> <mm> <tolerance mm>
-void expect_cant(std::string const &What, std::istringstream &Words, cant_conversion const Cant)
+// expect cant <track> <start|end> <mm> <tolerance mm>; Cant: the roll [deg] as the cant [mm] the inspector shows
+void expect_cant(std::string const &What, std::istringstream &Words, auto const Cant)
 {
 	auto const end{read_end(Words)};
 	double wanted{0.0};
@@ -145,7 +149,7 @@ void expect_cant(std::string const &What, std::istringstream &Words, cant_conver
 }
 
 // expect joint <track> <start|end> <gap m> <angle deg> <cant step mm>
-void expect_joint(std::string const &What, std::istringstream &Words, cant_conversion const Cant)
+void expect_joint(std::string const &What, std::istringstream &Words, auto const Cant)
 {
 	auto const end{read_end(Words)};
 	double gap{0.0};
@@ -214,7 +218,7 @@ void expect_shaped(std::string const &What, std::istringstream &Words)
 }
 
 // expect speed <track> <km/h> [tolerance], expect gauge <track> <m> [tolerance]
-void expect_track_value(std::string const &What, std::string const &Kind, std::istringstream &Words)
+void expect_track_value(std::string const &What, std::string_view const Kind, std::istringstream &Words)
 {
 	std::string name;
 	double wanted{0.0};
@@ -293,7 +297,8 @@ void expect_findings(std::string const &What, std::istringstream &Words, std::ve
 	Words >> tier >> least >> most;
 	if (malformed(What, Words))
 		return;
-	std::map<std::string, norms::tier, std::less<>> const tiers{{"note", norms::tier::prefer}, {"warning", norms::tier::warn}, {"block", norms::tier::block}};
+	using enum norms::tier;
+	std::map<std::string, norms::tier, std::less<>> const tiers{{"note", prefer}, {"warning", warn}, {"block", block}};
 	auto const wanted{tiers.find(tier)};
 	if (tier != "any" && wanted == tiers.end())
 	{
@@ -305,7 +310,7 @@ void expect_findings(std::string const &What, std::istringstream &Words, std::ve
 }
 
 // expect height <track> <start|end> <m> <tolerance>, expect lift <track> <start|end> <label> <m> <tolerance>
-void expect_height(std::string const &What, std::string const &Kind, std::istringstream &Words, std::map<std::string, double> const &Marks)
+void expect_height(std::string const &What, std::string_view const Kind, std::istringstream &Words, std::map<std::string, double, std::less<>> const &Marks)
 {
 	auto const end{read_end(Words)};
 	std::string label;
@@ -336,8 +341,7 @@ bool names_track(scene::instance_handle const Handle, std::string const &Name)
 {
 	if (false == scene::Layers.tracked(Handle))
 		return false;
-	auto const &included{scene::Layers.instance(Handle)};
-	if (included.removed || included.dead || included.file == nullptr)
+	if (auto const &included{scene::Layers.instance(Handle)}; included.removed || included.dead || included.file == nullptr)
 		return false;
 	std::string file;
 	std::vector<std::string> values;
@@ -430,7 +434,7 @@ void expect_lay_cursor(std::string const &What, std::istringstream &Words, glm::
 
 // expect terrain <grow|area|prompt> <0|1>: the terrain model made under the tracks as they're laid, or around the camera within the
 // download area, the question of the terrain of a new scenery open
-void expect_terrain(std::string const &What, std::istringstream &Words, std::map<std::string, bool> const &States)
+void expect_terrain(std::string const &What, std::istringstream &Words, named_states const &States)
 {
 	std::string key;
 	int wanted{0};
@@ -474,7 +478,7 @@ void expect_tool(std::string const &What, std::istringstream &Words, std::string
 }
 
 // expect window <name> <0|1>: a window of the editor open: shortcuts, settings, weather, orthophoto
-void expect_window(std::string const &What, std::istringstream &Words, std::map<std::string, bool> const &Windows)
+void expect_window(std::string const &What, std::istringstream &Words, named_states const &Windows)
 {
 	std::string name;
 	int wanted{0};
@@ -528,17 +532,17 @@ struct shown_state
 	std::string refusal; // by the cursor, while it's shown
 	std::string status_line;
 	glm::dvec3 lay_cursor{0.0};
-	std::map<std::string, bool> terrain; // grow, area, prompt, loading, question
-	std::map<std::string, bool> photo; // on, chosen, zoom4k, tracksover
+	named_states terrain; // grow, area, prompt, loading, question
+	named_states photo; // on, chosen, zoom4k, tracksover
 	std::string tool;
-	std::map<std::string, bool> windows; // shortcuts, settings, weather, orthophoto
+	named_states windows; // shortcuts, settings, weather, orthophoto
 	std::optional<glm::dvec3> selected; // where the node selected stands
 	std::string lay_panel; // the state of the panel of the lay tool and whether its settings are shown
 	std::string switch_panel; // the state of the panel of the switch tool
 };
 
 // the expectations of what the editor shows; false: no expectation of the kind
-bool expect_shown(std::string const &Kind, std::string const &What, std::istringstream &Words, shown_state const &Shown)
+bool expect_shown(std::string_view const Kind, std::string const &What, std::istringstream &Words, shown_state const &Shown)
 {
 	if (Kind == "statuslacks")
 		expect_status_lacks(What, Words, Shown.status);
@@ -571,44 +575,64 @@ bool expect_shown(std::string const &Kind, std::string const &What, std::istring
 //   curves <count>, clicks <at most> (the points it was traced through), length <m> <tolerance>,
 //   radius <curve> <R>[/<R>...] <tolerance %> (the radii of its arcs), speed <curve> <km/h> (the one it's laid for), nearly <curve> <0|1>,
 //   slowtracks <km/h> <at least> (its tracks given that speed), joined <0|1> (its first track joined to another at its start)
-void expect_laid(std::string const &What, std::istringstream &Words, std::vector<TTrack *> const &Tracks, double const Length, std::optional<trace::result> const &Traced)
+class laid_expectation
 {
-	std::string which;
-	Words >> which;
-	if (false == Traced.has_value())
+  public:
+	laid_expectation(std::string const &What, std::istringstream &Words, std::vector<TTrack *> const &Tracks, double const Length, trace::result const &Line) : m_what{What}, m_words{Words}, m_tracks{Tracks}, m_length{Length}, m_line{Line} {}
+
+	// Which: what of the line
+	void check(std::string const &Which) const
 	{
-		expectation(false, What, "no line traced laid", "one");
-		return;
+		if (Which == "curves")
+			curves();
+		else if (Which == "steepest")
+			steepest();
+		else if (Which == "clicks")
+			clicks();
+		else if (Which == "departure")
+			departure();
+		else if (Which == "length")
+			length();
+		else if (Which == "radius")
+			radius();
+		else if (Which == "speed" || Which == "nearly")
+			curve_value(Which == "speed");
+		else if (Which == "joined")
+			joined();
+		else if (Which == "slowtracks")
+			slow_tracks();
+		else
+			expectation(false, m_what, "no expectation laid " + Which, "curves, clicks, length, radius, speed, nearly, joined or slowtracks");
 	}
-	auto const &line{*Traced};
-	auto const curve_at = [&](int const Index) -> trace::curve const * {
-		if (Index < 0 || Index >= static_cast<int>(line.curves.size()))
-		{
-			expectation(false, What, format("%zu curves", line.curves.size()), format("curve %d", Index));
-			return nullptr;
-		}
-		return &line.curves[Index];
-	};
-	if (which == "curves")
+
+  private:
+	trace::curve const *curve_at(int const Index) const
+	{
+		if (Index >= 0 && Index < static_cast<int>(m_line.curves.size()))
+			return &m_line.curves[Index];
+		expectation(false, m_what, format("%zu curves", m_line.curves.size()), format("curve %d", Index));
+		return nullptr;
+	}
+	void curves() const
 	{
 		std::size_t count{0};
-		Words >> count;
-		if (malformed(What, Words))
+		m_words >> count;
+		if (malformed(m_what, m_words))
 			return;
 		std::string got;
-		for (auto const &curve : line.curves)
+		for (auto const &curve : m_line.curves)
 			got += (got.empty() ? "" : ", ") + trace::radii_text(curve);
-		expectation(line.curves.size() == count, What, format("%zu (%s)", line.curves.size(), got.c_str()), std::to_string(count));
+		expectation(m_line.curves.size() == count, m_what, format("%zu (%s)", m_line.curves.size(), got.c_str()), std::to_string(count));
 	}
-	else if (which == "steepest")
+	// the steepest grade of the tracks laid, from end to end of each: a point at a height guessed leaves a jump in it
+	void steepest() const
 	{
-		// the steepest grade of the tracks laid, from end to end of each: a point at a height guessed leaves a jump in it
 		double most{0.0};
-		Words >> most;
-		if (malformed(What, Words))
+		m_words >> most;
+		if (malformed(m_what, m_words))
 			return;
 		double steepest{0.0};
-		for (auto const *track : Tracks)
+		for (auto const *track : m_tracks)
 			for (auto const &path : track->m_paths)
 			{
 				auto const &from{path.points[segment_data::point::start]};
@@ -616,109 +640,127 @@ void expect_laid(std::string const &What, std::istringstream &Words, std::vector
 				if (auto const run{std::hypot(to.x - from.x, to.z - from.z)}; run > 0.5)
 					steepest = std::max(steepest, std::abs(to.y - from.y) / run * 1000.0);
 			}
-		expectation(steepest <= most, What, format("%.1f per mille", steepest), format("at most %.1f", most));
+		expectation(steepest <= most, m_what, format("%.1f per mille", steepest), format("at most %.1f", most));
 	}
-	else if (which == "clicks")
+	void clicks() const
 	{
 		std::size_t most{0};
-		Words >> most;
-		if (malformed(What, Words))
+		m_words >> most;
+		if (malformed(m_what, m_words))
 			return;
-		expectation(line.offsets.size() <= most, What, std::to_string(line.offsets.size()), format("at most %zu", most));
+		expectation(m_line.offsets.size() <= most, m_what, std::to_string(m_line.offsets.size()), format("at most %zu", most));
 	}
-	else if (which == "departure")
+	// the points clicked off the line laid by no more than this
+	void departure() const
 	{
-		// the points clicked off the line laid by no more than this
 		double most{0.0};
-		Words >> most;
-		if (malformed(What, Words))
+		m_words >> most;
+		if (malformed(m_what, m_words))
 			return;
 		double worst{0.0};
-		for (auto const offset : line.offsets)
+		for (auto const offset : m_line.offsets)
 			worst = std::max(worst, std::abs(offset));
-		expectation(worst <= most, What, format("%.3f m", worst), format("at most %.3f m", most));
+		expectation(worst <= most, m_what, format("%.3f m", worst), format("at most %.3f m", most));
 	}
-	else if (which == "length")
+	void length() const
 	{
 		double wanted{0.0};
 		double tolerance{0.0};
-		Words >> wanted >> tolerance;
-		if (malformed(What, Words))
+		m_words >> wanted >> tolerance;
+		if (malformed(m_what, m_words))
 			return;
-		expect_near(What, Length, wanted, tolerance);
+		expect_near(m_what, m_length, wanted, tolerance);
 	}
-	else if (which == "radius")
+	void radius() const
 	{
 		int index{0};
 		std::string radii;
 		double tolerance{0.0};
-		Words >> index >> radii >> tolerance;
-		if (malformed(What, Words))
+		m_words >> index >> radii >> tolerance;
+		if (malformed(m_what, m_words))
 			return;
 		auto const *curve{curve_at(index)};
 		if (curve == nullptr)
 			return;
 		std::vector<double> wanted;
-		for (std::istringstream each{radii}; ; )
+		std::istringstream each{radii};
+		for (double value{0.0}; each >> value;)
 		{
-			double radius{0.0};
-			if (false == static_cast<bool>(each >> radius))
-				break;
-			wanted.push_back(radius);
+			wanted.push_back(value);
 			each.ignore(1);
 		}
-		auto passed{wanted.size() == curve->radii.size()};
-		for (std::size_t i = 0; passed && i < wanted.size(); ++i)
-			passed = std::abs(curve->radii[i] - wanted[i]) <= wanted[i] * tolerance / 100.0;
-		expectation(passed, What, trace::radii_text(*curve), radii + format(" +- %.1f %%", tolerance));
+		auto const passed{std::ranges::equal(curve->radii, wanted, [tolerance](double const Radius, double const Wanted) { return std::abs(Radius - Wanted) <= Wanted * tolerance / 100.0; })};
+		expectation(passed, m_what, trace::radii_text(*curve), radii + format(" +- %.1f %%", tolerance));
 	}
-	else if (which == "speed" || which == "nearly")
+	void curve_value(bool const Speed) const
 	{
 		int index{0};
 		double wanted{0.0};
-		Words >> index >> wanted;
-		if (malformed(What, Words))
+		m_words >> index >> wanted;
+		if (malformed(m_what, m_words))
 			return;
 		auto const *curve{curve_at(index)};
 		if (curve == nullptr)
 			return;
-		if (which == "speed")
-			expectation(std::abs(curve->speed - wanted) < 0.5, What, format("%.0f km/h", curve->speed), format("%.0f km/h", wanted));
+		if (Speed)
+			expectation(std::abs(curve->speed - wanted) < 0.5, m_what, format("%.0f km/h", curve->speed), format("%.0f km/h", wanted));
 		else
-			expectation(curve->nearly_straight == (wanted != 0.0), What, curve->nearly_straight ? "1" : "0", wanted != 0.0 ? "1" : "0");
+			expectation(curve->nearly_straight == (wanted != 0.0), m_what, curve->nearly_straight ? "1" : "0", wanted != 0.0 ? "1" : "0");
 	}
-	else if (which == "joined")
+	// the first track of the line laid joined at its start to the track it goes on from
+	void joined() const
 	{
-		// the first track of the line laid joined at its start to the track it goes on from
 		int wanted{0};
-		Words >> wanted;
-		if (malformed(What, Words))
+		m_words >> wanted;
+		if (malformed(m_what, m_words))
 			return;
-		auto const joined{false == Tracks.empty() && (Tracks.front()->trPrev != nullptr || Tracks.front()->trNext != nullptr) && Tracks.front()->trPrev != Tracks.front()};
-		expectation(joined == (wanted != 0), What, joined ? "1" : "0", wanted != 0 ? "1" : "0");
+		auto const joined{false == m_tracks.empty() && (m_tracks.front()->trPrev != nullptr || m_tracks.front()->trNext != nullptr) && m_tracks.front()->trPrev != m_tracks.front()};
+		expectation(joined == (wanted != 0), m_what, joined ? "1" : "0", wanted != 0 ? "1" : "0");
 	}
-	else if (which == "slowtracks")
+	void slow_tracks() const
 	{
 		double speed{0.0};
 		std::size_t least{0};
-		Words >> speed >> least;
-		if (malformed(What, Words))
+		m_words >> speed >> least;
+		if (malformed(m_what, m_words))
 			return;
-		auto const count{static_cast<std::size_t>(std::ranges::count_if(Tracks, [&](TTrack const *Track) { return false == Track->m_editorremoved && std::abs(editor_track::velocity(*Track) - speed) < 0.5; }))};
-		expectation(count >= least, What, std::to_string(count), format("at least %zu", least));
+		auto const count{static_cast<std::size_t>(std::ranges::count_if(m_tracks, [speed](TTrack const *Track) { return false == Track->m_editorremoved && std::abs(editor_track::velocity(*Track) - speed) < 0.5; }))};
+		expectation(count >= least, m_what, std::to_string(count), format("at least %zu", least));
 	}
+
+	std::string const &m_what;
+	std::istringstream &m_words;
+	std::vector<TTrack *> const &m_tracks;
+	double m_length;
+	trace::result const &m_line;
+};
+
+void expect_laid(std::string const &What, std::istringstream &Words, std::vector<TTrack *> const &Tracks, double const Length, std::optional<trace::result> const &Traced)
+{
+	std::string which;
+	Words >> which;
+	if (Traced.has_value())
+		laid_expectation{What, Words, Tracks, Length, *Traced}.check(which);
 	else
-		expectation(false, What, "no expectation laid " + which, "curves, clicks, length, radius, speed, nearly, joined or slowtracks");
+		expectation(false, What, "no line traced laid", "one");
 }
 
-// expect steps <count>: the steps Ctrl+Z takes back, the ones made together counted once
-void expect_steps(std::string const &What, std::istringstream &Words, std::size_t const Steps)
+// 0 or 1 wanted
+void expect_flag(std::string const &What, std::istringstream &Words, bool const Got)
+{
+	int wanted{0};
+	Words >> wanted;
+	if (false == malformed(What, Words))
+		expectation(Got == (wanted != 0), What, Got ? "1" : "0", wanted != 0 ? "1" : "0");
+}
+
+// the number wanted
+void expect_count(std::string const &What, std::istringstream &Words, std::size_t const Got)
 {
 	std::size_t wanted{0};
 	Words >> wanted;
-	if (malformed(What, Words))
-		return;
-	expectation(Steps == wanted, What, std::to_string(Steps), std::to_string(wanted));
+	if (false == malformed(What, Words))
+		expectation(Got == wanted, What, std::to_string(Got), std::to_string(wanted));
 }
 
 // how far out from its own line the parts of a rail between its cuts are laid at most, as its wing rails are
@@ -753,6 +795,310 @@ void expect_wings(std::string const &What, std::istringstream &Words)
 
 } // namespace
 
+// an expectation of a script against the state of the editor
+class editor_mode::selftest_expectation
+{
+  public:
+	selftest_expectation(editor_mode const &Mode, std::string const &What, std::istringstream &Words) : m_mode{Mode}, m_what{What}, m_words{Words} {}
+
+	// each: whether it knows the kind
+
+	// the tracks and what's kept of them
+	bool on_tracks(std::string_view const Kind) const
+	{
+		if (Kind == "cant")
+			expect_cant(m_what, m_words, &editor_mode::cant_of_roll);
+		else if (Kind == "joint")
+			expect_joint(m_what, m_words, &editor_mode::cant_of_roll);
+		else if (Kind == "wings")
+			expect_wings(m_what, m_words);
+		else if (Kind == "records")
+			expect_records(m_what, m_words);
+		else if (Kind == "shaped")
+			expect_shaped(m_what, m_words);
+		else if (Kind == "speed" || Kind == "gauge")
+			expect_track_value(m_what, Kind, m_words);
+		else if (Kind == "track")
+			expect_track(m_what, m_words);
+		else if (Kind == "route")
+			expect_route(m_what, m_words, m_mode.m_route.chain.tracks);
+		else if (Kind == "norms")
+			expect_norm(m_what, m_words, m_mode.laying_norms());
+		else if (Kind == "height" || Kind == "lift")
+			expect_height(m_what, Kind, m_words, m_mode.m_selftest.marks);
+		else if (Kind == "includes")
+			expect_includes(m_what, m_words);
+		else if (Kind == "file")
+			expect_file(m_what, m_words);
+		else if (Kind == "status")
+			expect_status(m_what, m_words, m_mode.m_switch.status);
+		else if (Kind == "findings")
+			expect_findings(m_what, m_words, m_mode.m_norms.results());
+		// the steps Ctrl+Z takes back, the ones made together counted once
+		else if (Kind == "steps")
+			expect_count(m_what, m_words, static_cast<std::size_t>(std::ranges::count_if(m_mode.m_history, [](EditorSnapshot const &Step) { return false == Step.joined; })));
+		else
+			return false;
+		return true;
+	}
+
+	// the lay tool
+	bool on_laying(std::string_view const Kind) const
+	{
+		auto const &lay{m_mode.m_lay};
+		if (Kind == "laid")
+			expect_laid(m_what, m_words, lay.laid.tracks, lay.laid.length, lay.laid.traced);
+		else if (Kind == "station")
+			station();
+		else if (Kind == "laykeys")
+			keys();
+		else if (Kind == "laycontinue")
+			expect_flag(m_what, m_words, lay.continuing);
+		// the line waits for the terrain under its points to be laid
+		else if (Kind == "laywait")
+			expect_flag(m_what, m_words, m_mode.lay_waiting());
+		else if (Kind == "layheights")
+			heights();
+		else if (Kind == "photosnap")
+			photo_snapped();
+		else if (Kind == "photofollow")
+			photo_followed();
+		else if (Kind == "layguessed")
+			guessed();
+		else
+			return false;
+		return true;
+	}
+
+  private:
+	// expect station <what> ...: the station the lay tool traced last on the photo: turnouts <count> (the switches laid with the line),
+	// turnout <0|1> <type> (the one it starts with, or ends with, of the template, _ for spaces), moved <0|1> <m> <tolerance> (by the
+	// norms of the head), crossover <0|1>, alongside <spacing> <tolerance> (the run alongside a track: the spacing laid, the tracks off it
+	// by no more than the tolerance), free <count> (the free ends of the tracks of the line), status <text> (the status of the lay tool
+	// holds it), shown <turnouts|crossover|alongside|refused> <count|0|1> (of the line shown while the points are clicked)
+	void station() const
+	{
+		std::string which;
+		m_words >> which;
+		auto const &laid{m_mode.m_lay.laid};
+		if (which == "turnouts")
+			expect_count(m_what, m_words, laid.turnouts.size());
+		else if (which == "turnout")
+			turnout_type();
+		else if (which == "moved")
+			turnout_moved();
+		else if (which == "crossover")
+			expect_flag(m_what, m_words, laid.crossover);
+		else if (which == "alongside")
+			alongside();
+		else if (which == "free")
+			expect_count(m_what, m_words, static_cast<std::size_t>(std::ranges::count(laid.tracks, nullptr, &TTrack::trPrev) + std::ranges::count(laid.tracks, nullptr, &TTrack::trNext)));
+		else if (which == "status")
+			expect_status(m_what, m_words, m_mode.m_lay.status);
+		else if (which == "shown")
+			station_shown();
+		else
+			expectation(false, m_what, "no expectation station " + which, "turnouts, turnout, moved, crossover, alongside, free, status or shown");
+	}
+	// the turnout the station laid starts with, 0, or ends with, 1; where there's none, that is told
+	traced_turnout const *turnout_at(int const Index) const
+	{
+		if (auto const &station{m_mode.m_lay.laid.station}; station.has_value())
+		{
+			if (Index == 0 && station->start.has_value())
+				return &*station->start;
+			if (Index == 1 && station->end.has_value())
+				return &*station->end;
+		}
+		expectation(false, m_what, "no such turnout", format("turnout %d", Index));
+		return nullptr;
+	}
+	void turnout_type() const
+	{
+		int index{0};
+		std::string type;
+		m_words >> index >> type;
+		std::ranges::replace(type, '_', ' ');
+		if (malformed(m_what, m_words))
+			return;
+		auto const *turnout{turnout_at(index)};
+		if (turnout == nullptr)
+			return;
+		auto const &title{m_mode.m_switch.templates[turnout->shape].title()};
+		expectation(title == type, m_what, title, type);
+	}
+	void turnout_moved() const
+	{
+		int index{0};
+		double moved{0.0};
+		double tolerance{0.0};
+		m_words >> index >> moved >> tolerance;
+		if (malformed(m_what, m_words))
+			return;
+		if (auto const *turnout{turnout_at(index)}; turnout != nullptr)
+			expect_near(m_what, std::abs(turnout->moved), moved, tolerance);
+	}
+	void alongside() const
+	{
+		double spacing{0.0};
+		double tolerance{0.0};
+		m_words >> spacing >> tolerance;
+		if (malformed(m_what, m_words))
+			return;
+		auto const &laid{m_mode.m_lay.laid};
+		if (false == laid.station.has_value() || false == laid.station->alongside.has_value())
+		{
+			expectation(false, m_what, "no run alongside a track", format("one %.2f m away", spacing));
+			return;
+		}
+		auto const &run{*laid.station->alongside};
+		auto const &points{laid.station->points};
+		// the tracks laid along the run, at their ends and in their middles, off the spacing: between its second point and the one before
+		// its last, its first and its last may be where the curves before and after it begin within the noise of the clicks
+		auto const inner{run.last - run.first >= 3 ? std::size_t{1} : std::size_t{0}};
+		auto const from{trace_station::abreast_of(run.axis, geometry::plan_of(points[run.first + inner])).along};
+		auto const to{trace_station::abreast_of(run.axis, geometry::plan_of(points[run.last - inner])).along};
+		double worst{0.0};
+		std::size_t measured{0};
+		for (auto const *track : laid.tracks)
+			for (auto const t : {0.0, 0.5, 1.0})
+			{
+				auto const at{trace_station::abreast_of(run.axis, geometry::plan_of(geometry::bezier{track->m_paths.front()}.point(t)))};
+				if (false == at.found || at.along < std::min(from, to) || at.along > std::max(from, to))
+					continue;
+				worst = std::max(worst, std::abs(std::abs(at.lateral) - std::abs(run.spacing)));
+				++measured;
+			}
+		expectation(std::abs(std::abs(run.spacing) - spacing) < 1e-6 && measured > 0 && worst <= tolerance, m_what, format("%.2f m, the tracks off it by up to %.4f m (%zu points)", std::abs(run.spacing), worst, measured),
+		            format("%.2f m, the tracks off it by up to %.4f m", spacing, tolerance));
+	}
+	void station_shown() const
+	{
+		std::string part;
+		std::size_t wanted{0};
+		m_words >> part >> wanted;
+		auto const &shown{m_mode.m_lay.station};
+		std::size_t got{0};
+		if (part == "turnouts")
+			got = (shown.start.has_value() ? 1 : 0) + (shown.end.has_value() ? 1 : 0);
+		else if (part == "crossover")
+			got = shown.crossover ? 1 : 0;
+		else if (part == "alongside")
+			got = shown.alongside.has_value() ? 1 : 0;
+		else if (part == "refused")
+			got = shown.refusal.empty() ? 0 : 1;
+		if (false == malformed(m_what, m_words))
+			expectation(got == wanted, m_what, shown.refusal.empty() ? std::to_string(got) : std::format("{} ({})", got, shown.refusal), std::to_string(wanted));
+	}
+
+	// the shapes switched with Tab and the lines laid with Enter since the start
+	void keys() const
+	{
+		auto const &lay{m_mode.m_lay};
+		int tabs{0};
+		int enters{0};
+		m_words >> tabs >> enters;
+		if (false == malformed(m_what, m_words))
+			expectation(lay.tabs == tabs && lay.enters == enters, m_what, format("%d Tab, %d Enter", lay.tabs, lay.enters), format("%d Tab, %d Enter", tabs, enters));
+	}
+	// the heights the line is laid at now: fitted to the ground, through the points clicked, level
+	void heights() const
+	{
+		static std::array<char const *, 3> constexpr names{"fitted", "points", "level"};
+		std::string wanted;
+		m_words >> wanted;
+		if (malformed(m_what, m_words))
+			return;
+		auto const *now{names[static_cast<std::size_t>(std::clamp(static_cast<int>(m_mode.lay_heights_now()), 0, 2))]};
+		expectation(wanted == now, m_what, now, wanted);
+	}
+	// the cursor of the laying traced on the photo snapped onto the axis of a track seen on it: where, within the tolerance; or none
+	void photo_snapped() const
+	{
+		std::string first;
+		m_words >> first;
+		auto const &photo{m_mode.m_lay.photo};
+		if (first == "none")
+		{
+			if (false == malformed(m_what, m_words))
+				expectation(false == photo.has_value(), m_what, photo.has_value() ? format("snapped to %.3f %.3f", photo->point.x, photo->point.y) : std::string{"none"}, "none");
+			return;
+		}
+		double x{0.0};
+		double z{0.0};
+		double tolerance{0.0};
+		try
+		{
+			x = std::stod(first);
+		}
+		catch (std::logic_error const &) // not a number, or one too large
+		{
+			m_words.setstate(std::ios::failbit);
+		}
+		m_words >> z >> tolerance;
+		if (malformed(m_what, m_words))
+			return;
+		auto const off{photo.has_value() ? glm::distance(photo->point, glm::dvec2{x, z}) : -1.0};
+		expectation(photo.has_value() && off <= tolerance, m_what, photo.has_value() ? format("%.3f %.3f (%.3f m off)", photo->point.x, photo->point.y, off) : std::string{"none"},
+		            format("%.3f %.3f +- %.3f", x, z, tolerance));
+	}
+	// the run along the photo made last (Space): why it ended, how long it is, the points it added; or how many runs there are
+	void photo_followed() const
+	{
+		std::string which;
+		m_words >> which;
+		auto const &runs{m_mode.m_lay.photo_runs};
+		if (which == "runs")
+			expect_count(m_what, m_words, runs.size());
+		else if (runs.empty())
+			expectation(false, m_what, "no run along the photo", "one");
+		else if (which == "end")
+			photo_run_end(static_cast<int>(runs.back().ending));
+		else if (which == "length")
+		{
+			double wanted{0.0};
+			double tolerance{0.0};
+			m_words >> wanted >> tolerance;
+			if (false == malformed(m_what, m_words))
+				expect_near(m_what, runs.back().length, wanted, tolerance);
+		}
+		else if (which == "clicks")
+		{
+			std::size_t least{0};
+			m_words >> least;
+			if (false == malformed(m_what, m_words))
+				expectation(runs.back().count >= least, m_what, std::to_string(runs.back().count), format("at least %zu", least));
+		}
+		else
+			expectation(false, m_what, "no photofollow " + which, "runs, end, length or clicks");
+	}
+	void photo_run_end(int const Ending) const
+	{
+		static std::array<char const *, 5> constexpr endings{"lost", "laid", "edge", "closed", "stopped"};
+		std::string wanted;
+		m_words >> wanted;
+		if (malformed(m_what, m_words))
+			return;
+		auto const *got{endings[static_cast<std::size_t>(std::clamp(Ending, 0, 4))]};
+		expectation(wanted == got, m_what, got, wanted);
+	}
+	// the points clicked whose height is a guess, no ground under them yet
+	void guessed() const
+	{
+		auto const &lay{m_mode.m_lay};
+		std::size_t wanted{0};
+		m_words >> wanted;
+		if (malformed(m_what, m_words))
+			return;
+		auto const count{click_heights::guessed_count(lay.heights)};
+		expectation(count == wanted, m_what, format("%zu of %zu", count, lay.points.size()), std::to_string(wanted));
+	}
+
+	editor_mode const &m_mode;
+	std::string const &m_what; // what is expected as the script says it, for the log
+	std::istringstream &m_words;
+};
+
 editor_mode::selftest_result editor_mode::selftest_expect(std::string const &command, std::istringstream &words)
 {
 	if (command == "mark")
@@ -775,309 +1121,34 @@ editor_mode::selftest_result editor_mode::selftest_expect(std::string const &com
 	what.erase(0, std::min(what.size(), what.find_first_not_of(' ')));
 	std::string kind;
 	words >> kind;
-	if (kind == "cant")
-		expect_cant(what, words, &editor_mode::cant_of_roll);
-	else if (kind == "joint")
-		expect_joint(what, words, &editor_mode::cant_of_roll);
-	else if (kind == "wings")
-		expect_wings(what, words);
-	else if (kind == "records")
-		expect_records(what, words);
-	else if (kind == "shaped")
-		expect_shaped(what, words);
-	else if (kind == "speed" || kind == "gauge")
-		expect_track_value(what, kind, words);
-	else if (kind == "track")
-		expect_track(what, words);
-	else if (kind == "route")
-		expect_route(what, words, m_route.chain.tracks);
-	else if (kind == "norms")
-		expect_norm(what, words, laying_norms());
-	else if (kind == "height" || kind == "lift")
-		expect_height(what, kind, words, m_selftest.marks);
-	else if (kind == "includes")
-		expect_includes(what, words);
-	else if (kind == "file")
-		expect_file(what, words);
-	else if (kind == "status")
-		expect_status(what, words, m_switch.status);
-	else if (kind == "findings")
-		expect_findings(what, words, m_norms.results());
-	else if (kind == "steps")
-		expect_steps(what, words, static_cast<std::size_t>(std::ranges::count_if(m_history, [](EditorSnapshot const &Step) { return false == Step.joined; })));
-	else if (kind == "laid")
-		expect_laid(what, words, m_lay.laid.tracks, m_lay.laid.length, m_lay.laid.traced);
-	else if (kind == "station")
-	{
-		// expect station <what> ...: the station the lay tool traced last on the photo: turnouts <count> (the switches laid with the line),
-		// turnout <0|1> <type> (the one it starts with, or ends with, of the template, _ for spaces), moved <0|1> <m> <tolerance> (by the
-		// norms of the head), crossover <0|1>, alongside <spacing> <tolerance> (the run alongside a track: the spacing laid, the tracks off it
-		// by no more than the tolerance), free <count> (the free ends of the tracks of the line), status <text> (the status of the lay tool
-		// holds it), shown <turnouts|crossover|alongside|refused> <count|0|1> (of the line shown while the points are clicked)
-		std::string which;
-		words >> which;
-		auto const &laid{m_lay.laid};
-		auto const &station{laid.station};
-		auto const turnout_of = [&](traced_station const &Station, int const Index) -> traced_turnout const * {
-			if (Index == 0 && Station.start.has_value())
-				return &*Station.start;
-			if (Index == 1 && Station.end.has_value())
-				return &*Station.end;
-			return nullptr;
-		};
-		if (which == "turnouts")
-		{
-			std::size_t wanted{0};
-			words >> wanted;
-			if (false == malformed(what, words))
-				expectation(laid.turnouts.size() == wanted, what, std::to_string(laid.turnouts.size()), std::to_string(wanted));
-		}
-		else if (which == "turnout" || which == "moved")
-		{
-			int index{0};
-			words >> index;
-			std::string type;
-			double moved{0.0};
-			double tolerance{0.0};
-			if (which == "turnout")
-				words >> type;
-			else
-				words >> moved >> tolerance;
-			std::replace(type.begin(), type.end(), '_', ' ');
-			auto const *turnout{station.has_value() ? turnout_of(*station, index) : nullptr};
-			if (auto const bad{malformed(what, words)}; bad)
-			{
-			}
-			else if (turnout == nullptr)
-				expectation(false, what, "no such turnout", format("turnout %d", index));
-			else if (which == "turnout")
-			{
-				auto const &title{m_switch.templates[turnout->shape].title()};
-				expectation(title == type, what, title, type);
-			}
-			else
-				expect_near(what, std::abs(turnout->moved), moved, tolerance);
-		}
-		else if (which == "crossover")
-		{
-			int wanted{0};
-			words >> wanted;
-			if (false == malformed(what, words))
-				expectation(laid.crossover == (wanted != 0), what, laid.crossover ? "1" : "0", wanted != 0 ? "1" : "0");
-		}
-		else if (which == "alongside")
-		{
-			double spacing{0.0};
-			double tolerance{0.0};
-			words >> spacing >> tolerance;
-			if (auto const bad{malformed(what, words)}; bad)
-			{
-			}
-			else if (false == station.has_value() || false == station->alongside.has_value())
-				expectation(false, what, "no run alongside a track", format("one %.2f m away", spacing));
-			else
-			{
-				auto const &alongside{*station->alongside};
-				// the tracks laid along the run, at their ends and in their middles, off the spacing: between its second point and the one before
-				// its last, its first and its last may be where the curves before and after it begin within the noise of the clicks
-				auto const inner{alongside.last - alongside.first >= 3 ? std::size_t{1} : std::size_t{0}};
-				auto const from{trace_station::abreast_of(alongside.axis, geometry::plan_of(station->points[alongside.first + inner])).along};
-				auto const to{trace_station::abreast_of(alongside.axis, geometry::plan_of(station->points[alongside.last - inner])).along};
-				double worst{0.0};
-				std::size_t measured{0};
-				for (auto const *track : laid.tracks)
-					for (auto const t : {0.0, 0.5, 1.0})
-					{
-						auto const at{trace_station::abreast_of(alongside.axis, geometry::plan_of(geometry::bezier{track->m_paths.front()}.point(t)))};
-						if (false == at.found || at.along < std::min(from, to) || at.along > std::max(from, to))
-							continue;
-						worst = std::max(worst, std::abs(std::abs(at.lateral) - std::abs(alongside.spacing)));
-						++measured;
-					}
-				expectation(std::abs(std::abs(alongside.spacing) - spacing) < 1e-6 && measured > 0 && worst <= tolerance, what, format("%.2f m, the tracks off it by up to %.4f m (%zu points)", std::abs(alongside.spacing), worst, measured),
-				            format("%.2f m, the tracks off it by up to %.4f m", spacing, tolerance));
-			}
-		}
-		else if (which == "free")
-		{
-			std::size_t wanted{0};
-			words >> wanted;
-			std::size_t free{0};
-			for (auto const *track : laid.tracks)
-				free += (track->trPrev == nullptr ? 1 : 0) + (track->trNext == nullptr ? 1 : 0);
-			if (false == malformed(what, words))
-				expectation(free == wanted, what, std::to_string(free), std::to_string(wanted));
-		}
-		else if (which == "status")
-			expect_status(what, words, m_lay.status);
-		else if (which == "shown")
-		{
-			std::string part;
-			std::size_t wanted{0};
-			words >> part >> wanted;
-			auto const &shown{m_lay.station};
-			std::size_t got{0};
-			if (part == "turnouts")
-				got = (shown.start.has_value() ? 1 : 0) + (shown.end.has_value() ? 1 : 0);
-			else if (part == "crossover")
-				got = shown.crossover ? 1 : 0;
-			else if (part == "alongside")
-				got = shown.alongside.has_value() ? 1 : 0;
-			else if (part == "refused")
-				got = shown.refusal.empty() ? 0 : 1;
-			if (false == malformed(what, words))
-				expectation(got == wanted, what, std::to_string(got) + (shown.refusal.empty() ? std::string{} : " (" + shown.refusal + ")"), std::to_string(wanted));
-		}
-		else
-			expectation(false, what, "no expectation station " + which, "turnouts, turnout, moved, crossover, alongside, free, status or shown");
-	}
-	else if (kind == "laykeys")
-	{
-		// the shapes switched with Tab and the lines laid with Enter since the start
-		int tabs{0};
-		int enters{0};
-		words >> tabs >> enters;
-		if (false == malformed(what, words))
-			expectation(m_lay.tabs == tabs && m_lay.enters == enters, what, format("%d Tab, %d Enter", m_lay.tabs, m_lay.enters), format("%d Tab, %d Enter", tabs, enters));
-	}
-	else if (kind == "laycontinue")
-	{
-		int wanted{0};
-		words >> wanted;
-		if (false == malformed(what, words))
-			expectation(m_lay.continuing == (wanted != 0), what, m_lay.continuing ? "1" : "0", wanted != 0 ? "1" : "0");
-	}
-	else if (kind == "laywait")
-	{
-		// the line waits for the terrain under its points to be laid
-		int wanted{0};
-		words >> wanted;
-		if (false == malformed(what, words))
-			expectation(lay_waiting() == (wanted != 0), what, lay_waiting() ? "1" : "0", wanted != 0 ? "1" : "0");
-	}
-	else if (kind == "layheights")
-	{
-		// the heights the line is laid at now: fitted to the ground, through the points clicked, level
-		static char const *const names[]{"fitted", "points", "level"};
-		std::string wanted;
-		words >> wanted;
-		auto const now{names[std::clamp(static_cast<int>(lay_heights_now()), 0, 2)]};
-		if (false == malformed(what, words))
-			expectation(wanted == now, what, now, wanted);
-	}
-	else if (kind == "photosnap")
-	{
-		// the cursor of the laying traced on the photo snapped onto the axis of a track seen on it: where, within the tolerance; or none
-		std::string first;
-		words >> first;
-		auto const &photo{m_lay.photo};
-		if (first == "none")
-		{
-			if (false == malformed(what, words))
-				expectation(false == photo.has_value(), what, photo.has_value() ? format("snapped to %.3f %.3f", photo->point.x, photo->point.y) : std::string{"none"}, "none");
-		}
-		else
-		{
-			double x{0.0};
-			double z{0.0};
-			double tolerance{0.0};
-			try
-			{
-				x = std::stod(first);
-			}
-			catch (...)
-			{
-				words.setstate(std::ios::failbit);
-			}
-			words >> z >> tolerance;
-			if (false == malformed(what, words))
-			{
-				auto const off{photo.has_value() ? glm::distance(photo->point, glm::dvec2{x, z}) : -1.0};
-				expectation(photo.has_value() && off <= tolerance, what, photo.has_value() ? format("%.3f %.3f (%.3f m off)", photo->point.x, photo->point.y, off) : std::string{"none"},
-				            format("%.3f %.3f +- %.3f", x, z, tolerance));
-			}
-		}
-	}
-	else if (kind == "photofollow")
-	{
-		// the run along the photo made last (Space): why it ended, how long it is, the points it added; or how many runs there are
-		static char const *const endings[]{"lost", "laid", "edge", "closed", "stopped"};
-		std::string which;
-		words >> which;
-		auto const &runs{m_lay.photo_runs};
-		if (which == "runs")
-		{
-			std::size_t wanted{0};
-			words >> wanted;
-			if (false == malformed(what, words))
-				expectation(runs.size() == wanted, what, std::to_string(runs.size()), std::to_string(wanted));
-		}
-		else if (runs.empty())
-			expectation(false, what, "no run along the photo", "one");
-		else if (which == "end")
-		{
-			std::string wanted;
-			words >> wanted;
-			auto const got{endings[std::clamp(static_cast<int>(runs.back().ending), 0, 4)]};
-			if (false == malformed(what, words))
-				expectation(wanted == got, what, got, wanted);
-		}
-		else if (which == "length")
-		{
-			double wanted{0.0};
-			double tolerance{0.0};
-			words >> wanted >> tolerance;
-			if (false == malformed(what, words))
-				expect_near(what, runs.back().length, wanted, tolerance);
-		}
-		else if (which == "clicks")
-		{
-			std::size_t least{0};
-			words >> least;
-			if (false == malformed(what, words))
-				expectation(runs.back().count >= least, what, std::to_string(runs.back().count), format("at least %zu", least));
-		}
-		else
-			expectation(false, what, "no photofollow " + which, "runs, end, length or clicks");
-	}
-	else if (kind == "layguessed")
-	{
-		// the points clicked whose height is a guess, no ground under them yet
-		std::size_t wanted{0};
-		words >> wanted;
-		auto const guessed{click_heights::guessed_count(m_lay.heights)};
-		if (false == malformed(what, words))
-			expectation(guessed == wanted, what, format("%zu of %zu", guessed, m_lay.points.size()), std::to_string(wanted));
-	}
-	else
-	{
-		shown_state shown{m_switch.status, ui()->refusal_shown(), ui()->status_line(), m_lay.mouse,
-		                  {{"grow", terrainModel->GrowsWhileLaying()},
-		                   {"area", terrainModel->IsAreaOn()},
-		                   {"prompt", terrainModel->IsOffering()},
-		                   {"loading", terrainModel->IsOfferLoading()},
-		                   {"question", ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId)}},
-		                  {{"on", m_orthophoto.enabled()}, {"chosen", m_orthophoto_chosen}, {"zoom4k", m_orthophoto.zoom_hires()}, {"tracksover", m_track_lines_drawn > 0}},
-		                  tool_name(ui()->mode()),
-		                  {{"shortcuts", m_shortcuts_open}, {"settings", m_settings_open}, {"weather", m_environment_open}, {"orthophoto", external_data_open()}}, std::nullopt,
-		                  shown_lay_panel(), shown_switch_panel()};
-		if (m_node != nullptr)
-			shown.selected = m_node->location();
-		if (false == expect_shown(kind, what, words, shown))
-			expectation(false, what, "no expectation " + kind,
-			            "cant, joint, records, shaped, speed, gauge, track, route, norms, findings, height, lift, includes, status, statuslacks, refusal, statusline, laycursor, terrain, tool, window, "
-			            "selected, laypanel, switchpanel, steps, laid, laykeys, laycontinue, laywait, layguessed, layheights or photosnap");
-	}
+	if (selftest_expectation const expected{*this, what, words}; expected.on_tracks(kind) || expected.on_laying(kind))
+		return selftest_result::handled;
+	shown_state shown{m_switch.status, ui()->refusal_shown(), ui()->status_line(), m_lay.mouse,
+	                  {{"grow", terrainModel->GrowsWhileLaying()},
+	                   {"area", terrainModel->IsAreaOn()},
+	                   {"prompt", terrainModel->IsOffering()},
+	                   {"loading", terrainModel->IsOfferLoading()},
+	                   {"question", ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId)}},
+	                  {{"on", m_orthophoto.enabled()}, {"chosen", m_orthophoto_chosen}, {"zoom4k", m_orthophoto.zoom_hires()}, {"tracksover", m_track_lines_drawn > 0}},
+	                  tool_name(ui()->mode()),
+	                  {{"shortcuts", m_shortcuts_open}, {"settings", m_settings_open}, {"weather", m_environment_open}, {"orthophoto", external_data_open()}}, std::nullopt,
+	                  shown_lay_panel(), shown_switch_panel()};
+	if (m_node != nullptr)
+		shown.selected = m_node->location();
+	if (false == expect_shown(kind, what, words, shown))
+		expectation(false, what, "no expectation " + kind,
+		            "cant, joint, records, shaped, speed, gauge, track, route, norms, findings, height, lift, includes, status, statuslacks, refusal, statusline, laycursor, terrain, tool, window, "
+		            "selected, laypanel, switchpanel, steps, laid, laykeys, laycontinue, laywait, layguessed, layheights or photosnap");
 	return selftest_result::handled;
 }
 
 std::string editor_mode::shown_lay_panel() const
 {
-	static char const *const states[]{"ready", "clicking", "laid", "extending"};
+	static std::array<char const *, 4> constexpr states{"ready", "clicking", "laid", "extending"};
 	auto const panel{lay_panel_state()};
 	// the settings are shown before the first point and after the line is laid, folded to their line while the points are clicked
 	auto const shown{panel == lay_state::ready || panel == lay_state::laid || m_lay.settings_open};
-	return std::string{states[static_cast<int>(panel)]} + (shown ? " shown" : " folded");
+	return std::string{states[static_cast<std::size_t>(panel)]} + (shown ? " shown" : " folded");
 }
 
 std::string editor_mode::shown_switch_panel() const
