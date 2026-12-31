@@ -5456,13 +5456,16 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		int system{0}; // the panels offered for it: 0 CBP made of their drawings, 1 the models of the game
 	};
 	crossing_state m_crossing;
+	class crossing_look;
+	class crossing_window;
+	class crossing_panel_rows;
 	void crossings_changed(std::vector<TTrack *> const &Tracks);
 	void crossings_changed(editor_road::record const &Record);
 	// a crossing panel about to be moved, added or taken away
 	void crossings_changed(TAnimModel &Model);
 	void crossings_update();
 	// the roads made again, which cuts them along the rails where they lie in the plane of the heads (world/RoadCrossing.h)
-	void crossings_reshow(std::vector<road_node *> const &Roads);
+	void crossings_reshow(std::vector<road_node *> const &Roads) const;
 	// the roads across the tracks, and the ones cut along them before
 	std::vector<road_node *> crossings_near(std::vector<TTrack *> const &Tracks) const;
 	// after an undo or a redo: the roads across the tracks put back made again, nothing laid anew
@@ -5481,7 +5484,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::string crossing_lower_for_breaks();
 	// the cants of the curves the tracks lie in scaled by the share, the speed of each limited (Speeds, -1 none), one step of the history;
 	// returns what was done, Allowed the cant it leaves to tell
-	std::string crossing_scale_cants(std::vector<TTrack *> const &Tracks, double const Share, std::vector<double> const &Speeds, double const Allowed);
+	std::string crossing_scale_cants(std::span<TTrack *const> const Tracks, double const Share, std::span<double const> const Speeds, double const Allowed);
 	// crossing panels on the crossing of the road, per track: the inner one between the rails, the outer ones outside each rail, each
 	// bent along the track as a model laid along it (the bend tool), so it follows its curve, its grade and its cant; the road leaves its
 	// surface out under them. Inner "cbp": the panels CBP made of their drawings (world/CrossingPanels.h), rows of 3 m panels long
