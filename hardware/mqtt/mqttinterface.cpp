@@ -164,7 +164,41 @@ bool setsPower(user_command const Command)
 	}
 }
 
-void addLever(std::map<std::string, std::string, std::less<>> &Values, cab_lever const &Lever, physics::Vehicle const &Controlled)
+using Values = std::map<std::string, std::string, std::less<>>;
+
+// where the driver's brake valve does what, for the feel of a lever with a motor
+void addValvePositions(Values &Told, std::string const &Topic, TDriverHandle &Valve)
+{
+	constexpr std::array positions{std::pair{"charging", bh_FS}, std::pair{"running", bh_RP}, std::pair{"braking", bh_MB}, std::pair{"full", bh_FB}, std::pair{"emergency", bh_EB}};
+	for (auto const &[name, function] : positions)
+	{
+		Told.try_emplace(Topic + name, encoded(Valve.GetPos(function)));
+	}
+}
+
+// the position of a controller which is the emergency brake, where it has one
+std::optional<double> emergencyPosition(cab_lever const &Lever, TTrain const &Train)
+{
+	using enum user_command;
+	auto const &controlled{*Train.Controlled()};
+	auto const &occupied{*Train.Occupied()};
+	if (Lever.command == mastercontrollerset && controlled.EIMCtrlEmergencyPositions() + controlled.UniCtrlEmergencyPositions() > 0)
+	{
+		return 0.0;
+	}
+	// the end of the independent brake (UpdateEmergencyValve()), which the joint controller moves below 0
+	if (Lever.command == jointcontrollerset && occupied.EIMCtrlEmergency() && false == controlled.brakes.electrodynamic.splitFromPneumatic)
+	{
+		return Lever.low;
+	}
+	if (Lever.command == independentbrakeset && occupied.EIMCtrlEmergency())
+	{
+		return Lever.high;
+	}
+	return std::nullopt;
+}
+
+void addLever(Values &Told, cab_lever const &Lever, TTrain const &Train)
 {
 	using enum user_command;
 	auto const isSet{Lever.command != none};
@@ -173,17 +207,25 @@ void addLever(std::map<std::string, std::string, std::less<>> &Values, cab_lever
 	auto const takesPosition{Lever.command == mastercontrollerset || Lever.command == secondcontrollerset};
 	auto const topic{std::format("lever/{}/", isSet ? nameOf(Lever.command) : "reverser")};
 	// of the copies of a lever on another desk the first one is enough
-	Values.try_emplace(topic + "low", encoded(Lever.low));
-	Values.try_emplace(topic + "high", encoded(Lever.high));
-	Values.try_emplace(topic + "steps", encoded(Lever.steps ? 1.0 : 0.0));
-	Values.try_emplace(topic + "position", encoded(position));
+	Told.try_emplace(topic + "low", encoded(Lever.low));
+	Told.try_emplace(topic + "high", encoded(Lever.high));
+	Told.try_emplace(topic + "steps", encoded(Lever.steps ? 1.0 : 0.0));
+	Told.try_emplace(topic + "position", encoded(position));
 	if (isSet)
 	{
-		Values.try_emplace(topic + "value", encoded(takesPosition ? position : Lever.Parameter(position)));
+		Told.try_emplace(topic + "value", encoded(takesPosition ? position : Lever.Parameter(position)));
 	}
 	if (Lever.command == mastercontrollerset)
 	{
-		Values.try_emplace(topic + "nopower", encoded(Controlled.MainCtrlNoPowerPos()));
+		Told.try_emplace(topic + "nopower", encoded(Train.Controlled()->MainCtrlNoPowerPos()));
+	}
+	if (auto const emergency{emergencyPosition(Lever, Train)}; emergency)
+	{
+		Told.try_emplace(topic + "emergency", encoded(*emergency));
+	}
+	if (Lever.command == trainbrakeset && Train.Occupied()->brakes.driverValve != nullptr)
+	{
+		addValvePositions(Told, topic, *Train.Occupied()->brakes.driverValve);
 	}
 }
 
@@ -441,7 +483,7 @@ void MqttControls::noteSession(std::uint8_t const Cab)
 
 std::vector<MqttValue> MqttControls::Changes(state_snapshot const &Snapshot)
 {
-	std::map<std::string, std::string, std::less<>> values;
+	Values values;
 	values.try_emplace("interface/version", encoded(interfaceVersion));
 	for (auto const &state : state_registry::instance().entries())
 	{
@@ -458,7 +500,7 @@ std::vector<MqttValue> MqttControls::Changes(state_snapshot const &Snapshot)
 		values.try_emplace("vehicle/type", encoded(train->Controlled()->TypeName));
 		for (auto const &lever : train->Levers())
 		{
-			addLever(values, lever, *train->Controlled());
+			addLever(values, lever, *train);
 		}
 	}
 	else

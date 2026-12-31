@@ -55,9 +55,23 @@ The names of the commands are those of `eu07_input-keyboard.ini`, and they mean 
 | `lever/<name>/position` | from | where it stands, from `low` to `high`, whoever moved it |
 | `lever/<name>/value` | from | the value that sets it there, for `command/<name>` |
 | `lever/mastercontrollerset/nopower` | from | the last position of the controller without power |
+| `lever/mastercontrollerset/emergency`, `lever/jointcontrollerset/emergency`, `lever/independentbrakeset/emergency` | from | the end of the lever which is the emergency brake, only where it has one, see below |
+| `lever/trainbrakeset/charging`, `/running`, `/braking`, `/full`, `/emergency` | from | the positions of the driver's brake valve, see below |
 
 `<name>` of a lever is that of the command which sets it. The `reverser` has no such command: use `command/reverserforward`,
 `command/reverserneutral` and `command/reverserbackward`, or `command/reverserincrease` and `command/reverserdecrease`.
+
+The positions of the brake valve are between `low` and `high`, like `position`, so a lever with a motor can put its clicks there. The
+value which sets one is `(position - low) / (high - low)`. `braking` is the first position which brakes, or the one which holds the brake
+in a valve that brakes by time, as those of the modern units do: one of those stands at each whole number of its range, so what lies
+between the positions named is one too. A position a valve doesn't have is given as one of the others.
+
+Where the end of a controller is the emergency brake, as on the Impuls (`jointcontrollerset`, -10) and the Elf
+(`mastercontrollerset`, 0), the full service brake is the position next to it: on the Impuls that is -9, the value 0.05. A lever which
+sends the end of its range for full braking brakes such a unit in emergency.
+
+The simulator doesn't tell which positions spring back, as it doesn't know it for most vehicles: a desk has to know that by
+`vehicle/type`.
 
 `vehicle/session` tells a desk that its levers belong to another cab now, so that it can hold its power back until its lever was at
 zero. It comes before the other values of the new cab. Only the order in which a new subscription gets the values kept is not
@@ -79,6 +93,7 @@ More of `state/`:
 | `state/headlight_rear_left`, `_rear_upper`, `_rear_right`, `state/redmarker_rear_left`, `_rear_right` | those of the other end, left and right as in the names of the commands (`headlighttogglerearleft`) |
 | `state/lights_position`, `state/dimmer_position` | the selector of the light presets and the one of the dimmed and high beams |
 | `state/wiper1_position` to `state/wiper4_position` | the switches of the wipers; all the same where one switch works them all |
+| `state/cruise_active`, `state/cruise_speed` | the cruise control, and the speed set (km/h); only in a vehicle with one |
 | `state/etcs_level_number` | 0 to 2, 4: NTC, 5: not known |
 | `state/etcs_mode_number` | 0: FS, 1: LS, 2: OS, 3: SR, 4: SH, 5: UN, 7: SL, 8: SB, 9: TR, 10: PT, 11: SF, 12: IS, 13: NP, 14: NL, 15: SN |
 | `state/etcs_ack_wanted` | 1: the ETCS asks for an acknowledgement, given on its screen in the cab |

@@ -161,6 +161,9 @@ class TTrain {
 		std::uint8_t etcs_level; // physics::EtcsLevelNumber()
 		std::uint8_t etcs_mode; // physics::EtcsModeNumber()
 		bool etcs_acknowledgement; // one is asked for
+		bool cruise; // fitted; the next ones mean something with it only
+		bool cruise_active;
+		float cruise_speed;
     };
 
     struct screen_entry {

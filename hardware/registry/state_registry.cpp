@@ -141,6 +141,7 @@ state_registry::state_registry()
 		add( state.name, value_type::boolean, "", {}, {}, [ &state ]( state_snapshot const &s ) { return make_value( s, value_type::boolean, ( s.train.*state.lights & state.light ) != 0 ); } );
 	}
 	add( "etcs_ack_wanted", value_type::boolean, "", {}, {}, []( state_snapshot const &s ) { return make_value( s, value_type::boolean, s.train.etcs_acknowledgement, s.train.etcs ); } );
+	add( "cruise_active", value_type::boolean, "", {}, {}, []( state_snapshot const &s ) { return make_value( s, value_type::boolean, s.train.cruise_active, s.train.cruise ); } );
 
 	// enumerations and counters
 	add( "lights_position", value_type::uint8, "", {}, {}, []( state_snapshot const &s ) { return make_value( s, value_type::uint8, s.train.lights_position ); } );
@@ -157,6 +158,7 @@ state_registry::state_registry()
 
 	// measurements, in engineering units
 	add( "velocity", value_type::float32, "km/h", 0.0, 400.0, []( state_snapshot const &s ) { return make_value( s, value_type::float32, s.train.velocity ); } );
+	add( "cruise_speed", value_type::float32, "km/h", 0.0, 400.0, []( state_snapshot const &s ) { return make_value( s, value_type::float32, s.train.cruise_speed, s.train.cruise ); } );
 	add( "reservoir_pressure", value_type::float32, "bar", 0.0, 16.0, []( state_snapshot const &s ) { return make_value( s, value_type::float32, s.train.reservoir_pressure ); } );
 	add( "pipe_pressure", value_type::float32, "bar", 0.0, 16.0, []( state_snapshot const &s ) { return make_value( s, value_type::float32, s.train.pipe_pressure ); } );
 	add( "brake_pressure", value_type::float32, "bar", 0.0, 16.0, []( state_snapshot const &s ) { return make_value( s, value_type::float32, s.train.brake_pressure ); } );

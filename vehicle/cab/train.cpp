@@ -523,6 +523,9 @@ TTrain::state_t TTrain::get_state() const
 	    physics::EtcsLevelNumber(etcs.Level()),
 	    physics::EtcsModeNumber(etcs.Mode()),
 	    hasEtcs && etcs.Acknowledgement() != physics::EtcsAcknowledgement::none,
+	    controlled->SpeedCtrl(),
+	    controlled->IsSpeedCtrlEngaged(),
+	    static_cast<float>(controlled->SpeedCtrlValue),
 	};
 }
 

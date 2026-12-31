@@ -23,8 +23,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <format>
 #include <iterator>
 #include <limits>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -679,6 +681,7 @@ TEST_CASE("mqtt: the state, the vehicle and its levers are told as they change")
 	CHECK(CabWithDesk::of(first, "lever/mastercontrollerset/steps") == told(1.f));
 	CHECK(CabWithDesk::of(first, "lever/mastercontrollerset/value") == told(3.f));
 	CHECK(CabWithDesk::of(first, "lever/mastercontrollerset/nopower") == told(0.f));
+	CHECK(CabWithDesk::of(first, "lever/mastercontrollerset/emergency") == "-");
 	CHECK(CabWithDesk::of(first, "lever/reverser/low") == told(-1.f));
 	CHECK(CabWithDesk::of(first, "lever/reverser/value") == "-");
 
@@ -695,6 +698,70 @@ TEST_CASE("mqtt: the state, the vehicle and its levers are told as they change")
 	CHECK(CabWithDesk::of(desk.changes(), "lever/trainbrakeset/low").empty());
 }
 
+TEST_CASE("mqtt: a desk is told where the levers of a modern unit brake, and its cruise control")
+{
+	// the Elf: an emergency brake position below the four others, and the valve of five positions
+	test::Cab const cab{"Cntrl. BrakeSystem=Pneumatic MCPN=5 EIMCtrlType=2 EIMCtrlMainEmergency=Yes\n"};
+	auto &vehicle{*simulation::Train->Controlled()};
+	REQUIRE(vehicle.EIMCtrlEmergencyPositions() == 1);
+	vehicle.brakes.driverValve = std::make_shared<TMHZ_K5P>();
+	TGauge const gauge;
+	cab_lever master;
+	master.gauge = &gauge;
+	master.command = user_command::mastercontrollerset;
+	cab_lever brake;
+	brake.gauge = &gauge;
+	brake.command = user_command::trainbrakeset;
+	levers() = {master, brake};
+	auto &state{test::trainState()};
+	state.cruise = true;
+	state.cruise_active = true;
+	state.cruise_speed = 80.f;
+
+	MqttControls controls;
+	hardware::state_snapshot snapshot;
+	hardware::state_registry::capture(snapshot);
+	auto const changes{controls.Changes(snapshot)};
+	CHECK(CabWithDesk::of(changes, "lever/mastercontrollerset/emergency") == told(0.f));
+	CHECK(CabWithDesk::of(changes, "lever/mastercontrollerset/nopower") == told(4.f));
+	CHECK(CabWithDesk::of(changes, "lever/trainbrakeset/charging") == told(-1.f));
+	CHECK(CabWithDesk::of(changes, "lever/trainbrakeset/running") == told(0.f));
+	CHECK(CabWithDesk::of(changes, "lever/trainbrakeset/braking") == told(1.f));
+	CHECK(CabWithDesk::of(changes, "lever/trainbrakeset/full") == told(2.f));
+	CHECK(CabWithDesk::of(changes, "lever/trainbrakeset/emergency") == told(3.f));
+	CHECK(CabWithDesk::of(changes, "state/cruise_active") == told(1.f));
+	CHECK(CabWithDesk::of(changes, "state/cruise_speed") == told(80.f));
+
+	state.cruise = false;
+	hardware::state_registry::capture(snapshot);
+	CHECK(CabWithDesk::of(controls.Changes(snapshot), "state/cruise_speed").empty());
+	levers().clear();
+	state = {};
+}
+
+TEST_CASE("mqtt: the end of the joint controller of a unit is the emergency brake where the vehicle says so")
+{
+	auto const emergencyOf = [](std::string const &Key, user_command const Command) {
+		test::Cab const cab{"Cntrl. BrakeSystem=Pneumatic MCPN=10" + Key + "\n"};
+		TGauge const gauge;
+		cab_lever lever;
+		lever.gauge = &gauge;
+		lever.low = -10.f;
+		lever.high = 10.f;
+		lever.command = Command;
+		levers() = {lever};
+		MqttControls controls;
+		hardware::state_snapshot snapshot;
+		hardware::state_registry::capture(snapshot);
+		auto value{CabWithDesk::of(controls.Changes(snapshot), std::format("lever/{}/emergency", simulation::Commands_descriptions[static_cast<std::size_t>(Command)].name))};
+		levers().clear();
+		return value;
+	};
+	CHECK(emergencyOf(" EIMCtrlEmergency=Yes", user_command::jointcontrollerset) == told(-10.f));
+	CHECK(emergencyOf(" EIMCtrlEmergency=Yes", user_command::independentbrakeset) == told(10.f));
+	CHECK(emergencyOf("", user_command::jointcontrollerset) == "-");
+	CHECK(emergencyOf("", user_command::independentbrakeset) == "-");
+}
 
 TEST_CASE("mqtt: another vehicle or cab is a new session, told first")
 {
