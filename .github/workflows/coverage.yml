@@ -24,11 +24,12 @@ on:
 permissions: {}
 
 # A newer push to a pull request cancels the run for its older commit; a push to master
-# gets a group of its own (its commit), so the runs on master are never cancelled. The pushes to staging share one:
-# the newest compiler cache is all they are for.
+# gets a group of its own (its commit), so the runs on master are never cancelled. The pushes to staging share one,
+# and the run under way there is never cancelled: it leaves the compiler cache at its end, which one cut short by the
+# next merge wouldn't. Of the pushes made meanwhile only the newest waits for it (GitHub keeps one pending run per group).
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.ref == 'refs/heads/staging' && 'staging' || github.sha }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/staging' }}
 
 jobs:
   # A pull request that changes only documentation or the scenario tests (cases and their runner, which aren't built)
