@@ -332,10 +332,11 @@ const float LEAF_TRANSLUCENCY_SHADOW = 0.5;
 
 // what a surface of the reflectance F0 at normal incidence reflects at a grazing angle. everything, unless the material sets the
 // reflectance below the 2% no real surface goes under: then it fades out with F0, so specular: 0 switches the reflection off at
-// every angle (Lagarde and de Rousiers 2014). the older materials keep the full reflection, they were made with it
+// every angle (Lagarde and de Rousiers 2014). the older materials keep the full reflection, they were made with it, and so does
+// the grass (PBR_FULL_GRAZING), whose reflectance is low only by the occlusion of the blade
 float grazing_reflectance(vec3 f0)
 {
-#ifdef PBR_SURFACE
+#if defined(PBR_SURFACE) && !defined(PBR_FULL_GRAZING)
     return clamp(50.0 * max(f0.r, max(f0.g, f0.b)), 0.0, 1.0);
 #else
     return 1.0;
