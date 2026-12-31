@@ -1092,6 +1092,9 @@ existing data.
 - **A saved game keeps the dimmer of the headlights** of a vehicle with a switch of its own for it (`moderndimmer_sw:`, the
   Vectron). Before, it went back to its default position as the cab was made after loading. The games saved before hold the
   position too, and get it back as well. Notices: players who load saved games. Needs: nothing.
+- **A saved game keeps the measurement of the length of the train** started with the button in the cab (`distancecounter_sw:`):
+  the distance gone so far, and the first press where two are needed. Before, it was off after loading, and the signal that
+  the whole train has passed never came. Older saves load as before. Notices: players who load saved games. Needs: nothing.
 - **A saved game keeps how the cars of the AI drive** (#1600; `physics.roadsimple`, on by default). Which cars go by the light model,
   what their drivers asked for last and the acceleration weren't kept, so after a load the cars went by the forces of the
   train model until their drivers decided again, and drove otherwise than in the game which was saved. Trains weren't
