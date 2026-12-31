@@ -1244,6 +1244,49 @@ TEST_CASE("snapshot: the AI speeds a road vehicle up no harder in the first step
 	CHECK(second->V() == first->V());
 }
 
+TEST_CASE("snapshot: the selectors of the pantographs and the switches of the fans, the mirrors and the water circuits come back")
+{
+	using enum VehicleEnd;
+	vehicle first{definition::fiz("ep05_v2/ep05")};
+	REQUIRE(first->pantographCircuit.presets.first == "0231");
+	first->pantographCircuit.presets.second[front] = 2;
+	first->pantographCircuit.presets.second[rear] = 1;
+	first->SetRVentForceOn(true);
+	first->SetMirrorForbidden(true);
+	auto saved{through_text(state_of(first.physics()))};
+	// this one has a single water circuit, whose switch does nothing, but the state is kept the same way
+	saved.set("watercircuitslink", true);
+
+	vehicle second{definition::fiz("ep05_v2/ep05")};
+	snapshot::apply_mover(second.physics(), saved);
+	CHECK(second->pantographCircuit.presets.second[front] == 2);
+	CHECK(second->pantographCircuit.presets.second[rear] == 1);
+	CHECK(second->RVentForceOn());
+	CHECK(second->MirrorForbidden());
+	CHECK(second->WaterCircuitsLink());
+	auto const restored{state_of(second.physics())};
+	CHECK_MESSAGE(restored == saved, differences(saved, restored));
+
+	// a position past the setups of the selector is brought within them: they are looked up by it
+	saved.set("pantselector0", 9).set("pantselector1", -3);
+	snapshot::apply_mover(second.physics(), saved);
+	CHECK(second->pantographCircuit.presets.second[front] == 3);
+	CHECK(second->pantographCircuit.presets.second[rear] == 0);
+	snapshot::take_refusals();
+
+	// a snapshot saved before they were kept leaves them as they are
+	std::erase_if(saved.fields, [](auto const &Field) {
+		return Field.first.starts_with("pantselector") || Field.first == "rventforceon" || Field.first == "mirrorsfolded" || Field.first == "watercircuitslink";
+	});
+	vehicle third{definition::fiz("ep05_v2/ep05")};
+	third->pantographCircuit.presets.second[front] = 1;
+	third->SetMirrorForbidden(true);
+	snapshot::apply_mover(third.physics(), saved);
+	CHECK(third->pantographCircuit.presets.second[front] == 1);
+	CHECK(third->MirrorForbidden());
+	CHECK_FALSE(third->RVentForceOn());
+}
+
 TEST_CASE("snapshot: a vehicle goes on through the weather it was saved in")
 {
 	weather_setting const on{true};
