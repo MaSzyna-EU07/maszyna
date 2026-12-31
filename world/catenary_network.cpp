@@ -11,6 +11,7 @@
 #include <iterator>
 #include <locale>
 #include <numeric>
+#include <ranges>
 #include <sstream>
 #include <stdexcept>
 #include <utility>
@@ -266,6 +267,30 @@ private:
 
 } // namespace
 
+namespace {
+
+// one messenger wire and one contact wire of a type with two of each, each at its own tension; without the Y, which such a type makes of its
+// lower messenger wire. A type with single wires stays as it is
+std::unique_ptr<network_definition> single_pair( network_definition const &Whole, std::string const &Symbol ) {
+    auto pair { std::make_unique<network_definition>( Whole ) };
+    auto &type { pair->type };
+    type.symbol = Symbol;
+    type.code = 10;                 // the devices with the lever for one messenger wire and one contact wire
+    if( type.messenger_count > 1 ) {
+        type.messenger_tension /= type.messenger_count;
+        type.messenger_count = 1;
+        type.messenger_stack = 0.0;
+        type.y_tension = 0.0;
+    }
+    if( type.contact_count > 1 ) {
+        type.contact_tension /= type.contact_count;
+        type.contact_count = 1;
+    }
+    return pair;
+}
+
+} // namespace
+
 std::unique_ptr<network_definition> type_registry::load_type( std::string const &Symbol ) {
     auto const filename { m_directory + "traction_" + Symbol + ".txt" };
     std::ifstream file { filename };
@@ -282,10 +307,17 @@ std::unique_ptr<network_definition> type_registry::load_type( std::string const 
 
 network_definition const *type_registry::find( std::string const &Symbol ) {
     std::scoped_lock lock { m_mutex };
+    return find_loaded( Symbol );
+}
+
+network_definition const *type_registry::find_loaded( std::string const &Symbol ) {
     if( auto const lookup { m_types.find( Symbol ) }; lookup != m_types.end() ) { return lookup->second.get(); }
     load_tables();
+    std::unique_ptr<network_definition> loaded;
+    if( auto const mark { Symbol.find( '/' ) }; mark == std::string::npos ) { loaded = load_type( Symbol ); }
+    else if( auto const *whole { find_loaded( Symbol.substr( 0, mark ) ) }; whole != nullptr ) { loaded = single_pair( *whole, Symbol ); }
     auto &slot { m_types[ Symbol ] };
-    slot = load_type( Symbol );
+    slot = std::move( loaded );
     return slot.get();
 }
 
@@ -584,14 +616,23 @@ private:
         for( auto const &point : result.messenger ) {
             if( at_support( point.x ) ) { continue; }
             auto at { rope( point.x, point.y - type.messenger_stack ) };
-            auto const t { length > 1e-9 ? point.x / length : 0.0 };
-            at.x += shiftstart.x * ( 1.0 - t ) + shiftend.x * t;
-            at.y += shiftstart.y * ( 1.0 - t ) + shiftend.y * t;
-            at.z += shiftstart.z * ( 1.0 - t ) + shiftend.z * t;
+            auto const [ start_share, end_share ] { lower_shares( point.x ) };
+            at.x += shiftstart.x * start_share + shiftend.x * end_share;
+            at.y += shiftstart.y * start_share + shiftend.y * end_share;
+            at.z += shiftstart.z * start_share + shiftend.z * end_share;
             middle.push_back( at );
         }
         if( false == end.empty() ) { middle.push_back( end.front() ); }
         polyline( middle, element_kind::messenger );
+    }
+    // how much of the shift of the lower messenger wire at the start and at the end is left at X: it goes away along the whole span, in a span with
+    // droppers by the first one, where the clamp holds both messenger wires together
+    std::pair<double, double> lower_shares( double const X ) const {
+        if( length <= 1e-9 ) { return { 1.0, 0.0 }; }
+        if( result.hangers.empty() ) { return { 1.0 - X / length, X / length }; }
+        auto const first { std::ranges::min( result.hangers, {}, &hanger::x ).x };
+        auto const last { length - std::ranges::max( result.hangers, {}, &hanger::x ).x };
+        return { first > 1e-9 ? std::max( 0.0, 1.0 - X / first ) : 0.0, last > 1e-9 ? std::max( 0.0, 1.0 - ( length - X ) / last ) : 0.0 };
     }
     // zone of the Y rope at either suspension
     bool at_support( double const X ) const {
