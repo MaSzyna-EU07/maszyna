@@ -56,7 +56,7 @@ std::optional<driver_hint> hint_named(std::string_view const Name)
 }
 
 // the values a step can wait for, in the units of the gauges: kV, bar and km/h; the master controller and the train brake by their positions,
-// and 1 for a switch that is on or the relay of the converter that has tripped, else 0
+// and 1 for a switch that is on, the line contactors closed or the relay of the converter that has tripped, else 0
 struct measured_value
 {
 	std::string_view name;
@@ -71,6 +71,7 @@ auto constexpr measures{std::to_array<measured_value>({
     {"speed", [](physics::Vehicle const &Vehicle) { return static_cast<float>(Vehicle.Vel); }},
     {"mastercontroller", [](physics::Vehicle const &Vehicle) { return static_cast<float>(Vehicle.MainCtrlPos()); }},
     {"trainbrake", [](physics::Vehicle const &Vehicle) { return static_cast<float>(Vehicle.brakes.HandlePosition()); }},
+    {"linecontactors", [](physics::Vehicle const &Vehicle) { return Vehicle.lineContactors.IsClosed() ? 1.0f : 0.0f; }},
     {"converter", [](physics::Vehicle const &Vehicle) { return Vehicle.converter.IsAllowed() ? 1.0f : 0.0f; }},
     {"converterrelay", [](physics::Vehicle const &Vehicle) { return Vehicle.converter.IsOverloaded() ? 1.0f : 0.0f; }},
     {"compressor", [](physics::Vehicle const &Vehicle) { return Vehicle.air.compressor.IsAllowed() ? 1.0f : 0.0f; }},
