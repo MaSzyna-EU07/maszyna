@@ -2584,7 +2584,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// Warned of by the norms where it goes on from a switch
 	std::string extend_leg(double const Length, double const Radius, TTrack const *Joined, bool const Warned) const;
 	void render_lay_ui();
-	void render_lay_step(lay_state const State);
+	void render_lay_step(lay_state const State) const;
 	void render_lay_settings();
 	void render_lay_radii();
 	void render_lay_quality();
@@ -2599,6 +2599,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void lay_add_point(glm::dvec3 const &Point, click_heights::source const Height);
 	void lay_glide_to(glm::dvec3 const &Point);
 	void lay_finish(editor_track::snap_target const &End);
+	class line_finishing;
 	// the line laid once the terrain under its points of a guessed height is there, or at once if none is coming; Enter again doesn't wait
 	void lay_finish_on_ground(editor_track::snap_target const &End);
 	// the points clicked before the terrain under them came take its height, once a frame; the terrain still coming under one of them
@@ -2647,6 +2648,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::optional<trace::hold> trace_start() const;
 	// the line traced through the points, ending at the free end End where there's one
 	bool traced_line(std::vector<glm::dvec3> const &Points, editor_track::snap_target const &End, lay_line_plan &Plan, std::string &Error) const;
+	class line_tracing;
 	// what a curve traced on the photo is, told by the view and the cursor: "curve R 850 m", "nearly straight · curve R 9 km", "compound
 	// curve R 600/450 m", "R 300 m · up to 70 km/h" in the colour of a warning, refused in the one of an error
 	static std::string traced_label(trace::curve const &Curve);
@@ -4602,7 +4604,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		scripted_input input;
 		std::string badge; // the mouse or the keys drawn over the view, for the clips of the tutorial
 		glm::vec2 badge_at{0.0f}; // its bottom left corner, in the pixels of the window
-		std::map<std::string, double> marks; // the heights of the ends of tracks kept by mark, for expect lift
+		std::map<std::string, double, std::less<>> marks; // the heights of the ends of tracks kept by mark, for expect lift
 		std::optional<std::pair<bool, bool>> terrain_kept; // the terrain made while laying, and the answer without it, before nmtquestion
 	};
 	selftest m_selftest;
@@ -4792,6 +4794,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	selftest_result selftest_monkey(std::string_view const command, std::istringstream &words);
 	// the expectations of the script, which make the run fail (editormodeselftestexpect.cpp)
 	selftest_result selftest_expect(std::string const &command, std::istringstream &words);
+	void selftest_check(std::string const &kind, std::string const &what, std::istringstream &words);
+	class selftest_expectation;
 	// the commands and the expectations of the editing through the model of the track geometry (editormodemodel.cpp)
 	selftest_result selftest_model(std::string const &command, std::istringstream &words);
 
