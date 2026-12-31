@@ -132,14 +132,14 @@ before that. At most 8 requests of a client wait.
 
 | Command | Value |
 |---|---|
-| `mastercontrollerset`, `secondcontrollerset` | the position, from 0 |
+| `mastercontrollerset`, `secondcontrollerset` | the position, from 0 to `lever/<name>/high` |
 | `jointcontrollerset` | under 0.5 brakes, 0 the most; over 0.5 drives, 1 the most |
 | `trainbrakeset`, `independentbrakeset`, `dynamicbrakecontrollerset` | 0 to 1, over the range of the lever |
 | `genericset0` to `genericset29` | 0 to 1, the universal controls of the cab |
-| `radiochannelset` | 1 to 15 |
+| `radiochannelset` | 1 to 10 |
 | `radiovolumeset`, `fmradiovolumeset` | 0 to 1 |
-| `fmradiotuneset` | MHz |
-| `wiper1reducerset` to `wiper4reducerset` | the position |
+| `fmradiotuneset` | 87.5 to 108 MHz |
+| `wiper1handleset` to `wiper4handleset`, `wiper1reducerset` to `wiper4reducerset` | 0 to 1 |
 
 **Any other command is a button:** more than 0.5 presses it, less lets it go. Send both: the horn sounds as long as it is held. A command
 such as `trainbrakeemergency` acts when it's pressed: the brake stays where it put it. One which is held already isn't pressed again.

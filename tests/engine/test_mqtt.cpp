@@ -128,7 +128,6 @@ class CabWithDesk
 	CabWithDesk()
 	{
 		test::trainState() = {};
-		cab.physics().MainCtrlPosNo = 10;
 		test::takeJournal();
 	}
 	~CabWithDesk()
@@ -178,7 +177,7 @@ class CabWithDesk
 	}
 
 	std::uint16_t id{test::trainId()};
-	test::Cab cab;
+	test::Cab cab{"Cntrl. BrakeSystem=Pneumatic MCPN=10 SCPN=5\n"};
 	MqttControls controls;
 };
 
@@ -458,11 +457,28 @@ TEST_CASE("mqtt commands")
 	CHECK_FALSE(desk.send("state/velocity", sent(1.f)).empty());
 	CHECK(desk.send("command/independentbrakeset", sent(1.5f)).find("out of the range") != std::string::npos);
 	// text isn't taken for a number, whatever its length, and neither is a float without its kind or of another one
-	for (auto const &value : {"0.5"s, "0.75"s, "TRUE"s, "12345"s, sent(0.5f).substr(1), '\x02' + sent(0.5f).substr(1), sent(0.5f) + '\0', sent(std::numeric_limits<float>::quiet_NaN()), sent(std::numeric_limits<float>::infinity()), sent(3.0e38f), sent(-3.0e38f)})
+	for (auto const &value : {"0.5"s, "0.50"s, "0.75"s, "TRUE"s, "12345"s, sent(0.5f).substr(1), '\x02' + sent(0.5f).substr(1), sent(0.5f) + '\0', sent(std::numeric_limits<float>::quiet_NaN()), sent(std::numeric_limits<float>::infinity()), sent(3.0e38f), sent(-3.0e38f)})
 	{
 		CAPTURE(value);
 		CHECK(desk.send("command/trainbrakeset", value).find("trainbrakeset 0") == std::string::npos);
 	}
+
+	// over its range a controller isn't put at its end, which is full power
+	auto &vehicle{desk.cab.physics()};
+	auto const takes = [&desk](std::string const &Name, float const Value) { return desk.send("command/" + Name, sent(Value)).starts_with("  " + Name); };
+	CHECK(takes("mastercontrollerset", 10.f));
+	CHECK_FALSE(takes("mastercontrollerset", 11.f));
+	CHECK_FALSE(takes("mastercontrollerset", 3413.f));
+	CHECK_FALSE(takes("mastercontrollerset", -1.f));
+	CHECK_FALSE(takes("secondcontrollerset", static_cast<float>(vehicle.ScndCtrlPosNo() + 1)));
+	CHECK(takes("jointcontrollerset", 1.f));
+	CHECK_FALSE(takes("jointcontrollerset", 1.01f));
+	CHECK(takes("radiochannelset", 10.f));
+	CHECK_FALSE(takes("radiochannelset", 11.f));
+	CHECK_FALSE(takes("radiochannelset", 0.f));
+	CHECK(takes("fmradiotuneset", 108.f));
+	CHECK_FALSE(takes("fmradiotuneset", 1.f));
+	CHECK_FALSE(takes("genericset3", 1.5f));
 }
 
 TEST_CASE("mqtt: a client gets the commands which drive the vehicle, and no others")
@@ -479,9 +495,10 @@ TEST_CASE("mqtt: a client gets the commands which drive the vehicle, and no othe
 		}
 		auto const isForVehicle{simulation::Commands_descriptions[static_cast<std::size_t>(command.command)].target == command_target::vehicle};
 		desk.send("command/mastercontrollerset", sent(0.f));
-		auto const done{desk.send("command/" + command.name, sent(0.25f))};
+		auto const isTuning{command.command == user_command::fmradiotuneset};
+		auto const done{desk.send("command/" + command.name, sent(isTuning ? 100.f : 0.25f))};
 		// a button is let go by it, which does nothing, and a lever set
-		auto const isRefused{done.find("no such command") != std::string::npos || desk.send("command/" + command.name, sent(1.f)).empty()};
+		auto const isRefused{done.find("no such command") != std::string::npos || desk.send("command/" + command.name, sent(isTuning ? 100.f : 1.f)).empty()};
 		CHECK((isForVehicle || isRefused));
 		if (isForVehicle && isRefused)
 		{

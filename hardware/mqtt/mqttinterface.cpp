@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "hardware/mqtt/mqttinterface.h"
 
+#include "audio/fmradio.h"
 #include "hardware/registry/command_registry.h"
 #include "physics/vehicle.h"
 #include "simulation/simulation.h"
@@ -44,8 +45,6 @@ constexpr auto openInterval{5s};
 // a client making topics up can't fill the log
 constexpr std::size_t mostRefused{32};
 constexpr std::ptrdiff_t mostRequests{8}; // of a client
-// no position or setting is over it, and it fits an int, which some of the commands make of it
-constexpr float mostValue{1.0e6f};
 
 // the presses which wait for the train at once
 constexpr std::ptrdiff_t mostPresses{64};
@@ -164,6 +163,27 @@ bool setsPower(user_command const Command)
 	}
 }
 
+// what a command which takes a value can be given. the cab makes the nearest one of what is over it, so a wrong number would be full power
+bool isInRange(user_command const Command, double const Value)
+{
+	using enum user_command;
+	auto const isWithin = [Value](double const Least, double const Most) { return Value >= Least && Value <= Most; };
+	auto const *controlled{simulation::Train != nullptr ? simulation::Train->Controlled() : nullptr};
+	switch (Command)
+	{
+	case mastercontrollerset:
+		return controlled != nullptr && isWithin(0.0, controlled->MainCtrlPosNo + (controlled->CoupledCtrl ? controlled->ScndCtrlPosNo() : 0));
+	case secondcontrollerset:
+		return controlled != nullptr && isWithin(0.0, controlled->ScndCtrlPosNo());
+	case radiochannelset:
+		return isWithin(1.0, 10.0);
+	case fmradiotuneset:
+		return isWithin(audio::EU07_FMRADIO_BANDSTART, audio::EU07_FMRADIO_BANDEND);
+	default:
+		return isWithin(0.0, 1.0);
+	}
+}
+
 using Values = std::map<std::string, std::string, std::less<>>;
 
 // where the driver's brake valve does what, for the feel of a lever with a motor
@@ -203,7 +223,7 @@ void addLever(Values &Told, cab_lever const &Lever, TTrain const &Train)
 	using enum user_command;
 	auto const isSet{Lever.command != none};
 	auto const position{Lever.gauge->GetDesiredValue()};
-	// these take the position itself; Parameter() adds to it, against what's cut off a fraction
+	// these take the position itself; Parameter() adds to it, against what's cut off a fraction, and so comes over the 1 of the others
 	auto const takesPosition{Lever.command == mastercontrollerset || Lever.command == secondcontrollerset};
 	auto const topic{std::format("lever/{}/", isSet ? nameOf(Lever.command) : "reverser")};
 	// of the copies of a lever on another desk the first one is enough
@@ -213,7 +233,7 @@ void addLever(Values &Told, cab_lever const &Lever, TTrain const &Train)
 	Told.try_emplace(topic + "position", encoded(position));
 	if (isSet)
 	{
-		Told.try_emplace(topic + "value", encoded(takesPosition ? position : Lever.Parameter(position)));
+		Told.try_emplace(topic + "value", encoded(takesPosition ? position : std::min(Lever.Parameter(position), 1.0)));
 	}
 	if (Lever.command == mastercontrollerset)
 	{
@@ -256,7 +276,7 @@ void MqttControls::Handle(MqttEvent const &Event)
 		return;
 	}
 	auto const value{decoded(Event.value)};
-	if (false == value.has_value() || std::abs(*value) > mostValue || *value < command->minimum.value_or(*value) || *value > command->maximum.value_or(*value))
+	if (false == value.has_value() || (takesValue(*command) && false == isInRange(command->command, *value)))
 	{
 		refuse(Event, "the value isn't a number (the byte 0x01, then a float of four bytes), or is out of the range");
 		return;
