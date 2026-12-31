@@ -480,11 +480,11 @@ public:
 			return true;
 		auto const &other{ofFirst ? m_second : m_first};
 		auto bare{false};
-		auto const looked{eachMiddle(corners, [](double, double) { return true; }, [this, &other, &bare, ofFirst](double const x, double const z) {
+		auto const covered{[this, &other, &bare, ofFirst](double const x, double const z) {
 			bare = false == other.Covers(x, z) || false == Lost(ofFirst, {x, 0.0, z});
 			return false == bare;
-		})};
-		if (looked > 0)
+		}};
+		if (auto const looked{eachMiddle(corners, [](double, double) { return true; }, covered)}; looked > 0)
 			return false == bare;
 		return std::ranges::all_of(corners, [&other](glm::dvec3 const &corner) { return other.Covers(corner.x, corner.z); });
 	}
@@ -684,7 +684,7 @@ public:
 		}
 	}
 	std::size_t Count() const { return m_names.size(); }
-	void Apply(std::vector<Piece> &pieces) {
+	void Apply(std::vector<Piece> &pieces) const {
 		for (auto &piece : pieces) {
 			if (Includes(piece)) {
 				auto included{IncludedBy(*m_side.scene.templates, piece)};
@@ -969,13 +969,13 @@ void leaveLogic(Side &side, Report &report) {
 		if (again)
 			gone = goneNames(side);
 	}
-	for (std::size_t index = 0; index < side.scene.scenario.size(); ++index) {
-		auto &record{side.scene.scenario[index].piece.record};
+	for (auto &entry : side.scene.scenario) {
+		auto &record{entry.piece.record};
 		if (Pruning pruning{gone}; false == record.has_value() || pruning.Keep(*record))
 			continue;
 		++(record->type == world_source_scenario::trainset_tag || record->type == world_source_scenario::vehicle_tag ? report.trains : report.logic);
 		// the text ahead of the statement stays: the marks of the scenario are there
-		side.scene.scenario[index].piece = {record->lead};
+		entry.piece = {record->lead};
 	}
 }
 
