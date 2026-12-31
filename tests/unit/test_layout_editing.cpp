@@ -34,6 +34,17 @@ layout::create_line straight_along_z(double const X, double const From, double c
 	return result;
 }
 
+// the chainage of the middle of the arc of the vertex, below 0 if it has none
+double middle_of_arc(layout::line const &Line, layout::vertex_id const Vertex) {
+	double result{-1.0};
+	for (auto const &e : Line.solved.elements) {
+		if (e.role == layout::element_role::arc && e.vertex == layout::number(Vertex)) {
+			result = e.chainage + 0.5 * e.length;
+		}
+	}
+	return result;
+}
+
 // the axis of the number of a path in its entry, counted from the first one: of its start or of its end; 99 for the others
 std::size_t axis_of(std::size_t const Offset) {
 	if (Offset < 3) {
@@ -187,12 +198,7 @@ TEST_CASE("layout editing: the line alongside a straight and alongside the curve
 			CHECK(std::abs(made.radius - vertex.radius) == doctest::Approx(4.0 + widening).epsilon(1e-6));
 			CHECK(made.cant == vertex.cant);
 			// the arcs concentric: the middle of the arc alongside as far from the line's as the spacing in the curve, within 2 mm
-			double middle{-1.0};
-			for (auto const &e : source.solved.elements) {
-				if (e.role == layout::element_role::arc && e.vertex == layout::number(vertex.id)) {
-					middle = e.chainage + 0.5 * e.length;
-				}
-			}
+			auto const middle{middle_of_arc(source, vertex.id)};
 			REQUIRE(middle >= 0.0);
 			double distance{0.0};
 			layout::chainage_of(alongside.solved, source.solved.position(middle), &distance);
