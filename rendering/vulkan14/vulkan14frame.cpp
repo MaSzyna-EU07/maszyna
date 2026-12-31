@@ -1058,7 +1058,7 @@ void vulkan14_renderer::copy_viewport_screenshot(std::uint64_t const value)
 	copyScreenshot(m_commands, ctx.memory, scene, output.handle(), {output.desc().extent.width, output.desc().extent.height}, value);
 }
 
-// the screenshot of a frame with no scene (the menu, the wizard of a new scenery, the loading): the user interface is all there is. it's
+// the screenshot of a frame with no scene (the menu, the wizard of a new scenery): the user interface is all there is. it's
 // drawn once more into an image of its own, as those of the window can't be read (vk14::swapchain::Readable())
 void vulkan14_renderer::copyInterfaceScreenshot(vk14::swapchain const &Window, std::uint64_t const value)
 {
@@ -1433,10 +1433,20 @@ bool vulkan14_renderer::Render()
 		copy_viewport_screenshot(value);
 		copyVrImages();
 	}
-	else if (false == scene.screenshot_pending)
+	else if (scene.screenshot_wanted && (false == ctx.windows.empty()))
 	{
-		// the window is minimized: the request isn't left waiting for the first frame of the scenery
-		scene.screenshot_wanted = false;
+		// a request which can't be met isn't left waiting for the first frame of the scenery. a window which only had no image this
+		// once (made anew) gives it in the next frame
+		if (auto const &window{*ctx.windows.front()}; window.Lent())
+		{
+			// drawn by the thread of the loading, which has the window
+			WriteLog("vulkan: no screenshot of the loading screen");
+			scene.screenshot_wanted = false;
+		}
+		else if (window.minimized())
+		{
+			scene.screenshot_wanted = false;
+		}
 	}
 	// nothing is left to the walkers when the frame is handed over
 	join_walks();
