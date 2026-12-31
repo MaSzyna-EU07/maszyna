@@ -90,7 +90,6 @@ class line_solver
 		m_result.errors.push_back(std::move(Error));
 		return false;
 	}
-	static bool curved(end_condition const &At) { return At.curvature != 0.0 || At.cant != 0.0; }
 	std::string vertex_name(std::size_t const Index) const { return std::format("vertex {}", number(m_shape.vertices[Index].id)); }
 
 	// the point at the end of the side of the polygon lies on the one at its start
@@ -116,7 +115,7 @@ class line_solver
 			m_lengths.push_back(length);
 			m_directions.push_back((m_polygon[i + 1] - m_polygon[i]) / length);
 		}
-		if (m_count == 0 && (m_start.continues || m_end.continues) && (curved(m_start) || curved(m_end)))
+		if (m_count == 0 && (m_start.continues || m_end.continues))
 			return fail("a line going on from a curve at its end needs a vertex for the curve");
 		return true;
 	}
