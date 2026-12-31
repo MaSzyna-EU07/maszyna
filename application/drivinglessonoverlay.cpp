@@ -55,7 +55,8 @@ std::optional<driver_hint> hint_named(std::string_view const Name)
 	return static_cast<driver_hint>(std::distance(hintNames.begin(), found));
 }
 
-// the values a step can wait for, in the units of the gauges: kV, bar and km/h; the master controller by its positions
+// the values a step can wait for, in the units of the gauges: kV, bar and km/h; the master controller by its positions,
+// and 1 for a switch that is on or the relay of the converter that has tripped, else 0
 struct measured_value
 {
 	std::string_view name;
@@ -69,6 +70,9 @@ auto constexpr measures{std::to_array<measured_value>({
     {"pantographs", [](physics::Vehicle const &Vehicle) { return static_cast<float>(Vehicle.pantographAir.Pressure()); }},
     {"speed", [](physics::Vehicle const &Vehicle) { return static_cast<float>(Vehicle.Vel); }},
     {"mastercontroller", [](physics::Vehicle const &Vehicle) { return static_cast<float>(Vehicle.MainCtrlPos()); }},
+    {"converter", [](physics::Vehicle const &Vehicle) { return Vehicle.converter.IsAllowed() ? 1.0f : 0.0f; }},
+    {"converterrelay", [](physics::Vehicle const &Vehicle) { return Vehicle.converter.IsOverloaded() ? 1.0f : 0.0f; }},
+    {"compressor", [](physics::Vehicle const &Vehicle) { return Vehicle.air.compressor.IsAllowed() ? 1.0f : 0.0f; }},
 })};
 
 measured_value const *measure_named(std::string_view const Name)
@@ -154,6 +158,9 @@ float distance_to(glm::vec3 const &Place, TDynamicObject const &Vehicle)
 }
 
 double constexpr preparationTime{180.0}; // the longest the AI driver may take to start the engine [s]
+// how long it runs before the player gets it [s]: a compressor that starts within 1.5 s of the converter opens the line breaker,
+// but only with the player at the controls
+double constexpr settlingTime{3.0};
 float constexpr preparedPipe{4.5f}; // [bar] in the brake pipe; an empty one opens the line breaker again
 double constexpr endTime{6.0}; // how long the end of the lesson is told [s]
 double constexpr endingTime{20.0}; // the same with a text to read
@@ -229,6 +236,7 @@ void driving_lesson_overlay::load()
 	m_mistake = {};
 	m_preparation = preparation::none;
 	m_preparationtime = 0.0;
+	m_readytime = 0.0;
 	m_finishedtime = 0.0;
 	m_viewedsteps = 0;
 	m_viewmoved = false;
@@ -279,7 +287,8 @@ bool driving_lesson_overlay::prepare(TTrain const &Train, double const Deltatime
 	m_preparationtime += Deltatime;
 	auto const late{m_preparationtime > preparationTime};
 	auto const ready{driver->EngineActive() && Train.Dynamic()->physics->brakePipe.Pressure() >= preparedPipe};
-	if (false == ready && false == late)
+	m_readytime = ready ? m_readytime + Deltatime : 0.0;
+	if (m_readytime < settlingTime && false == late)
 	{
 		// each time: at the start the game itself gives the vehicle to the player, a moment after the lesson is there
 		driver->TakeControl(true);
