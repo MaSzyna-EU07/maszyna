@@ -66,6 +66,15 @@ http://mozilla.org/MPL/2.0/.
 namespace
 {
 
+// an item of a list, which opens at the chosen one; true - picked
+bool list_item(char const *Label, bool const Selected, ImGuiSelectableFlags const Flags = ImGuiSelectableFlags_None)
+{
+	auto const picked{ImGui::Selectable(Label, Selected, Flags)};
+	if (Selected && ImGui::IsWindowAppearing())
+		ImGui::SetScrollHereY(0.5f);
+	return picked;
+}
+
 // "Into spans" under the placing buttons: off by default, the label lit while it is on, because a pole then
 // goes into a chain without any other sign of it
 void render_insert_spans_toggle(bool &Insert)
@@ -187,7 +196,7 @@ bool render_foundation_ui(int &Variant, int &Skin, double &Lift)
 	if (std::array<std::string, catenary::kFoundationVariants + 1> const executions{STR("As the pole has it"), STR("01 line"), STR("02 between tracks"), STR("03 low platform"), STR("04 high platform")}; ImGui::BeginCombo(STR_C("Foundation execution"), executions[static_cast<std::size_t>(std::clamp(Variant, 0, catenary::kFoundationVariants))].c_str()))
 	{
 		for (int k = 0; k <= catenary::kFoundationVariants; ++k)
-			if (ImGui::Selectable(executions[static_cast<std::size_t>(k)].c_str(), k == Variant) && k != Variant)
+			if (list_item(executions[static_cast<std::size_t>(k)].c_str(), k == Variant) && k != Variant)
 			{
 				Variant = k;
 				changed = true;
@@ -201,7 +210,7 @@ bool render_foundation_ui(int &Variant, int &Skin, double &Lift)
 		for (int k = 0; k <= catenary::kFoundationVariants; ++k)
 		{
 			auto const label{k == 0 ? STR("As the pole has it") : format(STR_C("Texture %d"), k)};
-			if (ImGui::Selectable(label.c_str(), k == Skin) && k != Skin)
+			if (list_item(label.c_str(), k == Skin) && k != Skin)
 			{
 				Skin = k;
 				changed = true;
@@ -614,13 +623,13 @@ bool render_lpn_holder(catenary::earthing_holder &Holder, catenary::cantilever_c
 	ImGui::SetNextItemWidth(190.0f * Global.ui_scale);
 	if (ImGui::BeginCombo(STR_C("LPN"), shown.c_str()))
 	{
-		if (ImGui::Selectable(STR_C("default LPN"), Holder.lpn_model.empty()))
+		if (list_item(STR_C("default LPN"), Holder.lpn_model.empty()))
 		{
 			Holder.lpn_model.clear();
 			changed = true;
 		}
 		for (auto const &[name, model] : Catalog.lpn_models())
-			if (ImGui::Selectable(name.c_str(), name == Holder.lpn_model))
+			if (list_item(name.c_str(), name == Holder.lpn_model))
 			{
 				Holder.lpn_model = name;
 				changed = true;
@@ -1677,14 +1686,11 @@ void grouped_item(std::vector<std::string> const &Names, int const Index, int &C
 	auto label{"  " + Names[Index]};
 	if (Tag)
 		label += Tag(Names[Index]);
-	if (ImGui::Selectable(label.c_str(), Index == Chosen))
+	if (list_item(label.c_str(), Index == Chosen))
 	{
 		Changed = Index != Chosen;
 		Chosen = Index;
 	}
-	// the list opens at the one chosen
-	if (Index == Chosen && ImGui::IsWindowAppearing())
-		ImGui::SetScrollHereY(0.5f);
 	// the thumbnail of the item under the cursor
 	if (Hover && ImGui::IsItemHovered())
 	{
@@ -1765,6 +1771,15 @@ std::vector<std::string> catenary_skins(std::string_view const Prefix)
 	return result;
 }
 
+// the textures of the set of Skin (catenary::skin_set): the ones which fit the same models
+std::vector<std::string> catenary_skins_like(std::string_view const Skin)
+{
+	auto const set{catenary::skin_set(Skin)};
+	auto result{catenary_skins(set)};
+	std::erase_if(result, [set](std::string const &name) { return catenary::skin_set(name) != set; });
+	return result;
+}
+
 // the skin of the fittings (textures/siec_trakcyjna/siec*: new, used, old, extreme) of an anchor or a middle anchor (the user 2026-11-25);
 // an empty one - the default. True when one was picked
 bool fitting_skin_combo(char const *Label, std::string const &Current, std::string &Chosen)
@@ -1773,14 +1788,14 @@ bool fitting_skin_combo(char const *Label, std::string const &Current, std::stri
 	auto const fallback{format(STR_C("default (%s)"), catenary_scene_fitting_skin().c_str())};
 	if (auto const shown{Current.compare(0, 19, "siec_trakcyjna/siec") == 0 ? Current : std::string{}}; ImGui::BeginCombo(Label, (shown.empty() ? fallback : shown).c_str()))
 	{
-		if (ImGui::Selectable(fallback.c_str(), shown.empty()))
+		if (list_item(fallback.c_str(), shown.empty()))
 		{
 			Chosen.clear();
 			picked = true;
 		}
-		for (auto const &choice : catenary_skins("siec"))
+		for (auto const &choice : catenary_skins_like(catenary_scene_fitting_skin()))
 		{
-			if (ImGui::Selectable(choice.c_str(), choice == shown))
+			if (list_item(choice.c_str(), choice == shown))
 			{
 				Chosen = choice;
 				picked = true;
@@ -6959,7 +6974,7 @@ void catenary_editor::render_catenary_overlap_card(std::vector<catenary::overlap
 	if (ImGui::BeginCombo("##overlapcard", tool.overlap_card >= 0 ? label(tool.overlap_card).c_str() : STR_C("no card for this network type")))
 	{
 		for (auto const index : shown)
-			if (ImGui::Selectable(label(index).c_str(), index == tool.overlap_card))
+			if (list_item(label(index).c_str(), index == tool.overlap_card))
 				tool.overlap_card = index;
 		ImGui::EndCombo();
 	}
@@ -9131,7 +9146,7 @@ void catenary_editor::render_earthing_join(std::size_t const Index, catenary::ea
 	if (ImGui::BeginCombo("##earthing_join", shown.c_str()))
 	{
 		for (auto const &[gap, other] : others)
-			if (ImGui::Selectable(format("%s (%.0f m)", catenary_earthing_get(other)->name.c_str(), gap).c_str(), static_cast<int>(other) == tool.earthing_join_with))
+			if (list_item(format("%s (%.0f m)", catenary_earthing_get(other)->name.c_str(), gap).c_str(), static_cast<int>(other) == tool.earthing_join_with))
 				tool.earthing_join_with = static_cast<int>(other);
 		ImGui::EndCombo();
 	}
@@ -9225,7 +9240,7 @@ void catenary_editor::render_earthing_rope(catenary::cantilever_catalog const *c
 		for (std::size_t k = 0; k < catalog->earthing_lines().size(); ++k)
 		{
 			auto const &line{catalog->earthing_lines()[k]};
-			if (ImGui::Selectable(label(line).c_str(), current == &line))
+			if (list_item(label(line).c_str(), current == &line))
 				tool.earthing_line = (k == 0 ? std::string{} : line.name);
 		}
 		ImGui::EndCombo();
@@ -9459,7 +9474,7 @@ bool catenary_editor::render_earthing_feeder_holder(catenary::cantilever_catalog
 	if (line != nullptr && ImGui::BeginCombo(STR_C("Arm"), current.c_str()))
 	{
 		for (std::size_t k = 0; k < line->arms.size(); ++k)
-			if (ImGui::Selectable(line->arms[k].c_str(), line->arms[k] == current))
+			if (list_item(line->arms[k].c_str(), line->arms[k] == current))
 			{
 				holder.feeder_arm = (k == 0 ? std::string{} : line->arms[k]);
 				changed = true;
@@ -9759,7 +9774,7 @@ bool power_substation_items(char *Buffer, std::size_t const Size, bool &any)
 			continue;
 		any = true;
 		auto const label{station->cabin ? format(STR_C("%s (section cabin)"), station->name.c_str()) : station->name};
-		if (ImGui::Selectable(label.c_str(), station->name == Buffer))
+		if (list_item(label.c_str(), station->name == Buffer))
 		{
 			*std::format_to_n(Buffer, static_cast<std::ptrdiff_t>(Size) - 1, "{}", station->name.c_str()).out = '\0';
 			changed = true;
@@ -9777,7 +9792,7 @@ bool power_old_items(char *Buffer, std::size_t const Size, bool &any)
 		if (false == power_listed(source) || catenary_power_substation_named(source->name()))
 			continue;
 		any = true;
-		if (ImGui::Selectable(format(STR_C("%s (old power source)"), source->name().c_str()).c_str(), source->name() == Buffer))
+		if (list_item(format(STR_C("%s (old power source)"), source->name().c_str()).c_str(), source->name() == Buffer))
 		{
 			*std::format_to_n(Buffer, static_cast<std::ptrdiff_t>(Size) - 1, "{}", source->name().c_str()).out = '\0';
 			changed = true;
@@ -9938,7 +9953,7 @@ bool chain_combo(std::string_view const File, std::string &Chain, std::string &P
 			auto const *chain{catenary_chain_get(k)};
 			if (chain == nullptr || catenary_chain_file(k) != File || chain->suspensions.empty())
 				continue;
-			if (false == ImGui::Selectable(chain->name.c_str(), chain->name == Chain))
+			if (false == list_item(chain->name.c_str(), chain->name == Chain))
 				continue;
 			Chain = chain->name;
 			if (std::ranges::find(chain->suspensions, Point) == chain->suspensions.end())
@@ -9962,7 +9977,7 @@ bool point_combo(std::string const &File, std::string const &Chain, std::string 
 	{
 		for (auto const &name : chain->suspensions)
 		{
-			if (ImGui::Selectable(name.c_str(), name == Point))
+			if (list_item(name.c_str(), name == Point))
 			{
 				Point = name;
 				changed = true;
@@ -10043,7 +10058,7 @@ bool outlet_feed_combo(catenary::substation_outlet const &Outlet, std::string_vi
 	ImGui::SetNextItemWidth(150.0f * Global.ui_scale);
 	if (ImGui::BeginCombo("##feed", Outlet.disconnector.empty() ? STR_C("(nearest span)") : Outlet.disconnector.c_str()))
 	{
-		if (ImGui::Selectable(STR_C("(nearest span)"), Outlet.disconnector.empty()))
+		if (list_item(STR_C("(nearest span)"), Outlet.disconnector.empty()))
 		{
 			Changed.disconnector.clear();
 			changed = true;
@@ -10056,7 +10071,7 @@ bool outlet_feed_combo(catenary::substation_outlet const &Outlet, std::string_vi
 			auto const chosen{item->name == Outlet.disconnector};
 			auto const taken{chosen ? std::string{} : disconnector_taken_by(k)};
 			auto const label{taken.empty() ? item->name : item->name + " (" + taken + ")"};
-			if (ImGui::Selectable(label.c_str(), chosen, taken.empty() ? ImGuiSelectableFlags_None : ImGuiSelectableFlags_Disabled))
+			if (list_item(label.c_str(), chosen, taken.empty() ? ImGuiSelectableFlags_None : ImGuiSelectableFlags_Disabled))
 			{
 				Changed.disconnector = item->name;
 				changed = true;
@@ -10555,7 +10570,7 @@ bool disconnector_number_combo(std::span<disconnector_number const> const Number
 	if (ImGui::BeginCombo("##numbers", "", ImGuiComboFlags_NoPreview))
 	{
 		for (auto const &item : Numbers)
-			if (ImGui::Selectable(std::format("{} - {}", item.number, STR(item.meaning)).c_str(), Number == item.number))
+			if (list_item(std::format("{} - {}", item.number, STR(item.meaning)).c_str(), Number == item.number))
 			{
 				Number = item.number;
 				picked = true;
@@ -10714,7 +10729,7 @@ bool feeder_item(std::string_view const File, std::string const &Name, catenary:
 {
 	auto const taken{false == Chosen && disconnector_listed(File, Outlet.disconnector)};
 	auto const label{taken ? Name + " (" + Outlet.disconnector + ")" : Name};
-	return ImGui::Selectable(label.c_str(), Chosen, taken ? ImGuiSelectableFlags_Disabled : ImGuiSelectableFlags_None);
+	return list_item(label.c_str(), Chosen, taken ? ImGuiSelectableFlags_Disabled : ImGuiSelectableFlags_None);
 }
 
 // the feeders of the substations of the file File in the combo; true - one picked, into Picked
@@ -10778,7 +10793,7 @@ void catenary_editor::render_disconnector_cable_end(std::size_t const Index, cat
 	ImGui::SetNextItemWidth(180.0f * Global.ui_scale);
 	if (ImGui::BeginCombo(STR_C("Cable to"), shown.c_str()))
 	{
-		if (ImGui::Selectable("-", feeder.empty() && other == nullptr))
+		if (list_item("-", feeder.empty() && other == nullptr))
 		{
 			picked = catenary_disconnector_size();
 			pickedfeeder.clear();
@@ -10790,7 +10805,7 @@ void catenary_editor::render_disconnector_cable_end(std::size_t const Index, cat
 			changes = true;
 		}
 		for (std::size_t k = 0; k < catenary_disconnector_size(); ++k)
-			if (disconnector_cable_free(Index, k) && ImGui::Selectable(catenary_disconnector_get(k)->name.c_str(), k == end))
+			if (disconnector_cable_free(Index, k) && list_item(catenary_disconnector_get(k)->name.c_str(), k == end))
 			{
 				picked = k;
 				pickedfeeder.clear();
@@ -10927,7 +10942,7 @@ void catenary_editor::render_disconnector_feeder(std::string_view const file)
 	if (ImGui::BeginCombo(STR_C("Feeder"), item.outlet.empty() ? "-" : item.outlet.c_str()))
 	{
 		// none: the feeder, or another disconnector, can be picked on its row later
-		if (ImGui::Selectable("-", item.outlet.empty()))
+		if (list_item("-", item.outlet.empty()))
 			m_catenary.new_disconnector.outlet.clear();
 		feeder_items(file, {}, m_catenary.new_disconnector.outlet);
 		ImGui::EndCombo();
@@ -11229,7 +11244,7 @@ void catenary_editor::render_catenary_connection_line(std::size_t const Index)
 			auto const *line{catenary_earthing_get(k)};
 			if (line == nullptr || line->line.empty() || catenary_earthing_file(k) != file)
 				continue;
-			if (ImGui::Selectable(format("%s (%s)", line->name.c_str(), line->line.c_str()).c_str(), line->name == tool.connection_line))
+			if (list_item(format("%s (%s)", line->name.c_str(), line->line.c_str()).c_str(), line->name == tool.connection_line))
 				tool.connection_line = line->name;
 		}
 		ImGui::EndCombo();
@@ -11721,7 +11736,7 @@ unsigned catenary_editor::render_chain_network()
 	{
 		for (int i = 0; i < static_cast<int>(tool.networks.size()); ++i)
 		{
-			if (ImGui::Selectable(tool.networks[i].c_str(), i == tool.network))
+			if (list_item(tool.networks[i].c_str(), i == tool.network))
 			{
 				tool.take_network(i);
 				changed |= kChainNetwork;
@@ -12790,7 +12805,7 @@ void catenary_editor::render_anchor_kind(catenary::anchor &data, bool const cont
 	if (ImGui::BeginCombo(STR_C("Kind"), chosen >= 0 ? labels[chosen].c_str() : data.device.c_str()))
 	{
 		for (std::size_t k = 0; k < devices.size(); ++k)
-			if (ImGui::Selectable(labels[k].c_str(), static_cast<int>(k) == chosen))
+			if (list_item(labels[k].c_str(), static_cast<int>(k) == chosen))
 			{
 				data.device = devices[k].card;
 				data.height = 0.0;
@@ -13321,7 +13336,7 @@ bool catenary_editor::render_middle_anchor_choice(catenary::chain const *chain, 
 	if (ImGui::BeginCombo((std::string(STR_C("Middle anchor")) + "##middlepole").c_str(), labels[chosen].c_str()))
 	{
 		for (std::size_t k = 0; k < labels.size(); ++k)
-			if (ImGui::Selectable(labels[k].c_str(), static_cast<int>(k) == chosen))
+			if (list_item(labels[k].c_str(), static_cast<int>(k) == chosen))
 			{
 				changed.middle = k == 0 ? std::string{} : chain->suspensions[k];
 				changed.middle_heights[0] = 0.0;
@@ -13599,7 +13614,7 @@ bool catenary_editor::render_catalog_kind()
 	{
 		for (auto const &category : structures.categories())
 		{
-			if (ImGui::Selectable(category.title.c_str(), category.id == tool.catalog_kind) && category.id != tool.catalog_kind)
+			if (list_item(category.title.c_str(), category.id == tool.catalog_kind) && category.id != tool.catalog_kind)
 			{
 				tool.catalog_kind = category.id;
 				catenary_catalog_first_group(category.id);
@@ -13636,7 +13651,7 @@ bool catenary_editor::render_catalog_group(catenary::catalog_group const *group)
 			auto const grey{wires > 0 && catalog != nullptr && misfits(group_contacts(structures, *catalog, candidate.id, {}))};
 			if (grey)
 				ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-			auto const picked{ImGui::Selectable(candidate.title.c_str(), candidate.id == tool.catalog_group)};
+			auto const picked{list_item(candidate.title.c_str(), candidate.id == tool.catalog_group)};
 			if (grey)
 				ImGui::PopStyleColor();
 			if (picked && candidate.id != tool.catalog_group)
@@ -13664,7 +13679,7 @@ bool catenary_editor::render_catalog_family()
 	auto const *family{structures.family(tool.catalog_family)};
 	if (auto const automatic{STR("by the track and the stagger")}; ImGui::BeginCombo(STR_C("Family"), family != nullptr ? family->title.c_str() : automatic.c_str()))
 	{
-		if (ImGui::Selectable(automatic.c_str(), family == nullptr))
+		if (list_item(automatic.c_str(), family == nullptr))
 		{
 			tool.catalog_family.clear();
 			tool.catalog_card = 0;
@@ -13674,7 +13689,7 @@ bool catenary_editor::render_catalog_family()
 		{
 			if (candidate.group != tool.catalog_group)
 				continue;
-			if (ImGui::Selectable(candidate.title.c_str(), candidate.id == tool.catalog_family))
+			if (list_item(candidate.title.c_str(), candidate.id == tool.catalog_family))
 			{
 				tool.catalog_family = candidate.id;
 				tool.catalog_card = 0;
@@ -13699,7 +13714,7 @@ bool catenary_editor::render_catalog_card(catenary::catalog_family const &family
 	auto changed{false};
 	if (auto const byreach{STR("by the distance A")}; ImGui::BeginCombo(STR_C("Card"), tool.catalog_card > 0 ? format("%04d", tool.catalog_card).c_str() : byreach.c_str()))
 	{
-		if (ImGui::Selectable(byreach.c_str(), tool.catalog_card <= 0))
+		if (list_item(byreach.c_str(), tool.catalog_card <= 0))
 		{
 			tool.catalog_card = 0;
 			changed = true;
@@ -13708,7 +13723,7 @@ bool catenary_editor::render_catalog_card(catenary::catalog_family const &family
 		{
 			if (catalog == nullptr || std::ranges::none_of(catalog->schemes(), [card](auto const &Scheme) { return Scheme.first.first == card; }))
 				continue;
-			if (ImGui::Selectable(format("%04d", card).c_str(), card == tool.catalog_card))
+			if (list_item(format("%04d", card).c_str(), card == tool.catalog_card))
 			{
 				tool.catalog_card = card;
 				changed = true;
@@ -13779,7 +13794,7 @@ bool catenary_editor::render_catalog_execution(catenary::catalog_group const &gr
 	{
 		for (auto const &[execution, title] : group.executions)
 		{
-			if (false == fits(execution) || false == ImGui::Selectable(title.c_str(), execution == tool.execution))
+			if (false == fits(execution) || false == list_item(title.c_str(), execution == tool.execution))
 				continue;
 			tool.execution = execution;
 			if (free)
@@ -14834,7 +14849,7 @@ void catenary_editor::render_move_file_combo(std::string_view const source)
 		{
 			if (file == source)
 				continue;
-			if (ImGui::Selectable(file.c_str(), file == tool.move_file))
+			if (list_item(file.c_str(), file == tool.move_file))
 				*std::format_to_n(tool.move_file, sizeof(tool.move_file) - 1, "{}", file.c_str()).out = '\0';
 		}
 		ImGui::EndCombo();
@@ -14888,13 +14903,13 @@ bool skin_combo(char const *Label, std::string const &Current, std::string const
 	auto picked{false};
 	if (ImGui::BeginCombo(Label, (Current.empty() ? format(STR_C("default (%s)"), Default.c_str()) : Current).c_str()))
 	{
-		if (ImGui::Selectable(format(STR_C("default (%s)"), Default.c_str()).c_str(), Current.empty()))
+		if (list_item(format(STR_C("default (%s)"), Default.c_str()).c_str(), Current.empty()))
 		{
 			Chosen.clear();
 			picked = true;
 		}
 		for (auto const &choice : Choices)
-			if (ImGui::Selectable(choice.c_str(), choice == Current))
+			if (list_item(choice.c_str(), choice == Current))
 			{
 				Chosen = choice;
 				picked = true;
@@ -15033,7 +15048,7 @@ bool catenary_editor::render_cantilever_execution_choice()
 	if (ImGui::BeginCombo(STR_C("Execution"), STR(kExecutions[std::clamp(tool.execution, 1, 5) - 1]).c_str()))
 	{
 		for (int i = 1; i <= 5; ++i)
-			if (ImGui::Selectable(STR(kExecutions[i - 1]).c_str(), i == tool.execution))
+			if (list_item(STR(kExecutions[i - 1]).c_str(), i == tool.execution))
 			{
 				tool.execution = i;
 				changed = true;
@@ -15110,7 +15125,7 @@ bool catenary_editor::render_cantilever_insulator_set()
 		if (false == tool.insulators.empty() && std::ranges::find(sets, tool.insulators) == sets.end())
 			choices.push_back(tool.insulators); // a set of the entry the catalogue doesn't have (kept as it is)
 		for (auto const &set : choices)
-			if (ImGui::Selectable(label(set).c_str(), set == tool.insulators))
+			if (list_item(label(set).c_str(), set == tool.insulators))
 			{
 				tool.insulators = set;
 				changed = true;
@@ -15147,7 +15162,7 @@ void catenary_editor::render_cantilever_drop_types(catenary::cantilever_catalog 
 {
 	auto &tool{m_catenary};
 	for (auto const &[name, pole] : catalog->poles())
-		if (catalog->drops_interchangeable(pole.drop, own->drop) && ImGui::Selectable(format("%s  %.1f m", name.c_str(), pole.length).c_str(), name == data->pole_type))
+		if (catalog->drops_interchangeable(pole.drop, own->drop) && list_item(format("%s  %.1f m", name.c_str(), pole.length).c_str(), name == data->pole_type))
 		{
 			auto retyped{*data};
 			retyped.pole_type = name;
@@ -15919,13 +15934,13 @@ void catenary_editor::render_cantilever_tube_combo(std::size_t const index, cate
 			revised.overrides.emplace_back(role, Part);
 		cantilever_apply(index, *data, revised, false);
 	};
-	if (ImGui::Selectable(format(STR_C("automatic (card %s)"), card.c_str()).c_str(), current.empty()))
+	if (list_item(format(STR_C("automatic (card %s)"), card.c_str()).c_str(), current.empty()))
 		pick({});
 	for (auto const &part : list)
 	{
 		auto const *found{localCatalog->part(part)};
 		auto const label{format("%s  %.3f m%s", part.c_str(), found != nullptr ? found->length : 0.0, part == card ? STR_C("  (card)") : "")};
-		if (ImGui::Selectable(label.c_str(), part == current))
+		if (list_item(label.c_str(), part == current))
 			pick(part);
 	}
 	ImGui::EndCombo();
@@ -15956,14 +15971,14 @@ void catenary_editor::render_cantilever_stay_hole(std::size_t const index, caten
 	ImGui::PushItemWidth(160.0f * Global.ui_scale);
 	if (ImGui::BeginCombo(format(STR_C("Pin of %s"), end->name.c_str()).c_str(), shown.c_str()))
 	{
-		if (ImGui::Selectable(format(STR_C("automatic (hole %d)"), chosen).c_str(), data->stay_hole == 0))
+		if (list_item(format(STR_C("automatic (hole %d)"), chosen).c_str(), data->stay_hole == 0))
 		{
 			auto revised{*data};
 			revised.stay_hole = 0;
 			cantilever_apply(index, *data, revised, false);
 		}
 		for (std::size_t hole = 0; hole < end->holes.size(); ++hole)
-			if (ImGui::Selectable(format(STR_C("hole %d  (%.3f m from the eye)"), static_cast<int>(hole + 1), end->holes[hole]).c_str(), data->stay_hole == static_cast<int>(hole + 1)))
+			if (list_item(format(STR_C("hole %d  (%.3f m from the eye)"), static_cast<int>(hole + 1), end->holes[hole]).c_str(), data->stay_hole == static_cast<int>(hole + 1)))
 			{
 				auto revised{*data};
 				revised.stay_hole = static_cast<int>(hole + 1);
@@ -16027,7 +16042,7 @@ void catenary_editor::render_cantilever_cord_band(std::size_t const index, caten
 void catenary_editor::render_cantilever_band_combo(std::size_t const index, catenary::suspension const *data, catenary::cantilever_catalog const *localCatalog)
 {
 	for (auto const &[name, part] : localCatalog->parts())
-		if ((part.kind == "clamp" || part.kind == "head") && ImGui::Selectable(name.c_str(), name == data->cord_band))
+		if ((part.kind == "clamp" || part.kind == "head") && list_item(name.c_str(), name == data->cord_band))
 		{
 			auto revised{*data};
 			revised.cord_band = name;
@@ -16378,14 +16393,14 @@ void catenary_editor::render_cantilever_insulator_combo(std::size_t const index,
 		catenary_scene_update(index, revised);
 		tool.probed = false;
 	};
-	if (ImGui::Selectable(format(STR_C("%s (card)"), card.c_str()).c_str(), current.empty()))
+	if (list_item(format(STR_C("%s (card)"), card.c_str()).c_str(), current.empty()))
 		pick({});
 	for (auto const &part : insulators)
-		if (ImGui::Selectable(part.c_str(), part == current))
+		if (list_item(part.c_str(), part == current))
 			pick(part);
 	// an override from before the list was narrowed (or of a part gone from the catalogue): still shown, so it can be undone
 	if (false == current.empty() && std::ranges::find(insulators, current) == insulators.end())
-		ImGui::Selectable(format(STR_C("%s (doesn't fit here)"), current.c_str()).c_str(), true);
+		list_item(format(STR_C("%s (doesn't fit here)"), current.c_str()).c_str(), true);
 	ImGui::EndCombo();
 }
 
@@ -16401,7 +16416,7 @@ void catenary_editor::render_cantilever_skins()
 	auto const index{static_cast<std::size_t>(tool.selected)};
 	ImGui::PushItemWidth(220.0f * Global.ui_scale);
 	std::string chosen;
-	if (skin_combo(STR_C("Cantilever skin"), data->skin.compare(0, 19, "siec_trakcyjna/siec") == 0 ? data->skin : std::string{}, catenary_scene_fitting_skin(), catenary_skins("siec"), chosen))
+	if (skin_combo(STR_C("Cantilever skin"), data->skin.compare(0, 19, "siec_trakcyjna/siec") == 0 ? data->skin : std::string{}, catenary_scene_fitting_skin(), catenary_skins_like(catenary_scene_fitting_skin()), chosen))
 	{
 		auto revised{*data};
 		revised.skin = chosen;
@@ -16412,7 +16427,7 @@ void catenary_editor::render_cantilever_skins()
 		ImGui::SetTooltip("%s", STR_C("All the parts of the cantilever, the mounts and the insulators take this one texture (textures/siec_trakcyjna/siec*)"));
 	// a drop takes the texture of its gantry; another one can be picked (Jan 2026-11-01)
 	if (own != nullptr && false == own->drop.empty())
-		render_cantilever_drop_skin(index, data, chosen);
+		render_cantilever_drop_skin(index, data, own, chosen);
 	if (own != nullptr && false == own->gantry && own->drop.empty() && false == data->shared_pole)
 		render_cantilever_pole_skin(index, data, own, chosen);
 	ImGui::PopItemWidth();
@@ -16421,11 +16436,12 @@ void catenary_editor::render_cantilever_skins()
 }
 
 // a drop takes the texture of its gantry; another one can be picked
-void catenary_editor::render_cantilever_drop_skin(std::size_t const index, catenary::suspension const *data, std::string &chosen)
+void catenary_editor::render_cantilever_drop_skin(std::size_t const index, catenary::suspension const *data, catenary::cantilever_pole const *own, std::string &chosen)
 {
 	auto &tool{m_catenary};
-	std::vector<std::string> choices(std::begin(kGantrySkins), std::end(kGantrySkins));
-	for (auto const &extra : catenary_skins("bramki"))
+	// a drop with a texture of its own (those of the old gantries) doesn't fit the ones of the gantries
+	auto choices{own->skin.empty() ? std::vector<std::string>(std::begin(kGantrySkins), std::end(kGantrySkins)) : catenary_skins_like(own->skin)};
+	for (auto const &extra : catenary_skins_like(own->skin.empty() ? std::string_view{kGantrySkins[0]} : std::string_view{own->skin}))
 		if (std::ranges::find(choices, extra) == choices.end())
 			choices.push_back(extra);
 	// an old entry has the texture of the gantry in the cantilever skin
@@ -16451,9 +16467,9 @@ void catenary_editor::render_cantilever_pole_skin(std::size_t const index, caten
 	for (auto const &extra : catenary_skins(std::string_view(data->pole_type).substr(0, 4)))
 		if (std::ranges::find(choices, extra) == choices.end())
 			choices.push_back(extra);
-	// and those of its default texture (Jan 2026-12-06: 1901 as a pole - all of the gantries' bramki_*)
-	if (auto const slash{own->skin.find_last_of('/')}, under{own->skin.find('_', slash == std::string::npos ? 0 : slash + 1)}; false == own->skin.empty() && under != std::string::npos)
-		for (auto const &extra : catenary_skins(std::string_view(own->skin).substr(slash == std::string::npos ? 0 : slash + 1, under - (slash == std::string::npos ? 0 : slash + 1))))
+	// and those of the set of its default texture (Jan 2026-12-06: 1901 as a pole - all of the gantries' bramki_*)
+	if (false == own->skin.empty())
+		for (auto const &extra : catenary_skins_like(own->skin))
 			if (std::ranges::find(choices, extra) == choices.end())
 				choices.push_back(extra);
 	if (skin_combo(STR_C("Pole skin"), data->pole_skin, own->skin.empty() ? std::string("none") : own->skin, choices, chosen))
@@ -16633,7 +16649,7 @@ bool insulator_skin_combo(catenary::chain::section_insulator &own)
 	if (auto const shown{current != skins.end() ? static_cast<std::size_t>(current - skins.begin()) : 0}; ImGui::BeginCombo(STR_C("Insulator texture"), labels[shown].c_str()))
 	{
 		for (std::size_t k = 0; k < skins.size(); ++k)
-			if (ImGui::Selectable(labels[k].c_str(), k == shown) && k != shown)
+			if (list_item(labels[k].c_str(), k == shown) && k != shown)
 			{
 				own.skin = skins[k];
 				update = true;
@@ -16924,7 +16940,7 @@ void catenary_editor::render_catenary_messenger_holder(std::size_t const Chain, 
 	{
 		for (auto const &name : names)
 		{
-			if (auto const text{name == Data.name ? format(STR_C("%s (this one)"), name.c_str()) : name}; false == (ImGui::Selectable(text.c_str(), name == Holder) && name != Holder))
+			if (auto const text{name == Data.name ? format(STR_C("%s (this one)"), name.c_str()) : name}; false == (list_item(text.c_str(), name == Holder) && name != Holder))
 				continue;
 			auto changed{Current};
 			tool.undo.emplace_back(++tool.group, true, Chain, std::nullopt, Current, false);
@@ -17241,7 +17257,7 @@ void catenary_editor::render_gantry_texture()
 	if (ImGui::BeginCombo(STR_C("Texture"), tool.gantry_skin))
 	{
 		for (auto const &skin : skins)
-			if (ImGui::Selectable(skin.c_str(), skin == tool.gantry_skin))
+			if (list_item(skin.c_str(), skin == tool.gantry_skin))
 				*std::format_to_n(tool.gantry_skin, sizeof(tool.gantry_skin) - 1, "{}", skin).out = '\0';
 		ImGui::EndCombo();
 	}
@@ -17385,7 +17401,7 @@ void catenary_editor::render_gantry_beam_list(catenary::gantry const *gantry, ca
 	for (auto const &[name, beam] : catalog->beams())
 		if (gantry_beam_fits(*gantry, *catalog, beam))
 		{
-			if (ImGui::Selectable(format("%s  %.1f m", name.c_str(), beam.span).c_str(), name == gantry->beam))
+			if (list_item(format("%s  %.1f m", name.c_str(), beam.span).c_str(), name == gantry->beam))
 				catenary_gantry_reshape(name, 0.0, false);
 			if (ImGui::IsItemHovered())
 			{
@@ -17661,7 +17677,7 @@ void catenary_editor::render_gantry_drop_choice(catenary::gantry const *gantry, 
 	ImGui::PushItemWidth(160.0f * Global.ui_scale);
 	if (auto const automatic{STR("the shortest which fits")}; ImGui::BeginCombo(STR_C("Drop"), tool.drop_choice.empty() ? automatic.c_str() : tool.drop_choice.c_str()))
 	{
-		if (ImGui::Selectable(automatic.c_str(), tool.drop_choice.empty()))
+		if (list_item(automatic.c_str(), tool.drop_choice.empty()))
 			tool.drop_choice.clear();
 		render_gantry_drop_list(beam, catalog);
 		ImGui::EndCombo();
@@ -17676,7 +17692,7 @@ void catenary_editor::render_gantry_drop_list(catenary::gantry_beam const *beam,
 	for (auto const &[name, pole] : catalog->poles())
 		if (catenary::cantilever_catalog::drop_fits(*beam, pole.drop))
 		{
-			if (ImGui::Selectable(format("%s  %.1f m", name.c_str(), pole.length).c_str(), name == tool.drop_choice))
+			if (list_item(format("%s  %.1f m", name.c_str(), pole.length).c_str(), name == tool.drop_choice))
 				tool.drop_choice = name;
 			if (ImGui::IsItemHovered())
 			{
@@ -17719,7 +17735,7 @@ void catenary_editor::render_semi_mast_combo(catenary::gantry const &gantry, cat
 	{
 		if (false == is_semi_mast(&mast))
 			continue;
-		if (ImGui::Selectable(name.c_str(), name == gantry.masts[0]) && name != gantry.masts[0])
+		if (list_item(name.c_str(), name == gantry.masts[0]) && name != gantry.masts[0])
 			catenary_gantry_reshape(semi_beam_for(catalog, gantry, length, mast), 0.0, false, name);
 		if (ImGui::IsItemHovered())
 		{
@@ -17733,13 +17749,13 @@ void catenary_editor::render_semi_mast_combo(catenary::gantry const &gantry, cat
 
 void catenary_editor::render_semi_beam_list(catenary::gantry const &gantry, catenary::gantry_mast const &mast, catenary::cantilever_catalog const &catalog)
 {
-	if (ImGui::Selectable(STR_C("none: the mast alone"), gantry.beam == "none") && gantry.beam != "none")
+	if (list_item(STR_C("none: the mast alone"), gantry.beam == "none") && gantry.beam != "none")
 		catenary_gantry_reshape("none", 0.0, false);
 	for (auto const &[type, beam] : catalog.beams())
 	{
 		if (false == beam.single || beam.semi || false == mast.fits_beam(type))
 			continue;
-		if (ImGui::Selectable(format("%s  %.1f m", type.c_str(), beam.span).c_str(), type == gantry.beam) && type != gantry.beam)
+		if (list_item(format("%s  %.1f m", type.c_str(), beam.span).c_str(), type == gantry.beam) && type != gantry.beam)
 			catenary_gantry_reshape(type, 0.0, false);
 	}
 	ImGui::EndCombo();
@@ -17987,7 +18003,7 @@ void catenary_editor::render_catenary_semi_skin()
 	if (ImGui::BeginCombo(STR_C("Texture"), tool.gantry_skin))
 	{
 		for (auto const *skin : kGantrySkins)
-			if (ImGui::Selectable(skin, std::string{skin} == tool.gantry_skin))
+			if (list_item(skin, std::string{skin} == tool.gantry_skin))
 				*std::format_to_n(tool.gantry_skin, sizeof(tool.gantry_skin) - 1, "{}", skin).out = '\0';
 		ImGui::EndCombo();
 	}
