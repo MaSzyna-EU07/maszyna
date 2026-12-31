@@ -8444,7 +8444,7 @@ disconnector_set_parts( disconnector_frame const &Frame, disconnector_host const
         for( auto const &piece : Frame.set->pieces ) {
             auto const angle { piece.angle * std::numbers::pi / 180.0 };
             auto const ahead { piece.lever ? along * std::cos( angle ) + up * std::sin( angle ) : Frame.out };
-            span_part( *Host.chain, Host.span, piece.part, place( piece.at ), -ahead, {}, nullptr, ( piece.skin.empty() ? std::string( "siec_trakcyjna/siec" ) : piece.skin ) + Frame.wear );
+            span_part( *Host.chain, Host.span, piece.part, place( piece.at ), -ahead, {}, ( piece.skin.empty() ? std::string( "siec_trakcyjna/siec" ) : piece.skin ) + Frame.wear );
         }
         disconnector_clickable( Host, before );
     }
