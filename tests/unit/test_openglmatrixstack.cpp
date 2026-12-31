@@ -101,7 +101,7 @@ TEST_CASE("matrix stack: the projections and the camera are put onto what is the
 	CHECK(alike(matrices.data(), glm::perspective(std::numbers::pi_v<float> * 0.5f, 1.f, 1.f, 100.f)));
 	matrices.mode(GL_MODELVIEW);
 	matrices.scale(2.f, 2.f, 2.f);
-	matrices.look_at(5.0, 0.0, 0.0, 5.0, 0.0, -1.0, 0.0, 1.0, 0.0);
+	matrices.look_at({5.f, 0.f, 0.f}, {5.f, 0.f, -1.f}, {0.f, 1.f, 0.f});
 	CHECK(glm::length(moved(matrices, {6.f, 1.f, -3.f}) - glm::vec3{2.f, 2.f, -6.f}) < 1e-5f);
 }
 
