@@ -181,8 +181,8 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //                                        angles at the joints, loops, the turning wasted and the sharpest curve logged; case: that one alone
 //   layspeed <km/h> <own 0|1>            the speed set for the laying, and whether it goes also on from a track with its own
 //   laymode <traced|straights|curve|default>, laytrace <radii 0..3> <straights between 0|1>   as the panel of the laying sets them, not counted as
-//                                        Tab; curve: a curve traced between bends, the shape of before, reached by the self-test alone; default:
-//                                        as the user who hasn't chosen, traced where the photo is on
+//                                        Tab: traced in the digitizing tool, the bends and the curve in the one of laying; default: as the
+//                                        tool open starts
 //   laysigma <m>                         the noise of the clicks from now on; 0: two pixels of the view at each
 //   laysettings <0|1>                    the settings of the lay tool opened under the line of their summary, or folded into it, as a
 //                                        click on that line does while the points are clicked
@@ -354,7 +354,6 @@ void editor_mode::selftest_step()
 				test.lines.push_back(line.substr(first));
 		WriteLog(std::format("SELFTEST: {} steps from {}", test.lines.size(), file));
 		// the lay tool lays the bends whatever the orthophoto of the settings of the player: a case traces the photo by laymode traced
-		m_lay.shape_chosen = true;
 		m_lay.mode = lay_mode::straights;
 	}
 	++editor_selftest::frames();

@@ -60,6 +60,8 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorTrack.hpp"
 #include "editor/editorTrackTrace.hpp"
 #include "editor/editorConnections.hpp"
+#include "editor/editorWideTurn.hpp"
+#include "editor/editorSwitchPlace.hpp"
 #include "editor/editorAlignment.hpp"
 #include "editor/editorTrace.hpp"
 #include "editor/editorTraceStation.hpp"
@@ -1653,11 +1655,14 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	{
 		TTrack *from{nullptr};
 		TTrack *to{nullptr};
+		TTrack const *through{nullptr}; // a track of the fragment, telling which way round a closed line it goes
 		editor_track::chain chain;
 		std::string error;
 		std::string status;
 		alignment::design design;
 		alignment::result result;
+		alignment::wide_turn turn;
+		alignment::last_laid laid;
 		int vertex{-1};
 		int grip{-1};
 		bool single{true}; // one curve between its straights, instead of the whole line
@@ -1849,10 +1854,16 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the lines, the switches, the crossovers and the objects along the tracks at one go; without Write only counts them
 	std::string digitize_scenery(bool const Write);
 	void render_route_stored();
+	void route_back_to_laid();
+	void route_lay_within();
 	void route_update()
 	{
+		// the model lays its lines itself
+		if (model_plan_line() == layout::line_id::none)
+			m_route.turn.settle(m_route.design);
 		m_route.design.norms.checked = true;
 		m_route.result = alignment::compute(m_route.design);
+		m_route.laid.keep(m_route.design, m_route.result);
 		++m_route.revision;
 	}
 	void route_apply();
@@ -1913,6 +1924,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		editor_track::straight current;
 		std::vector<editor_track::straight> neighbours;
 		std::vector<double> spacings{3.5, 4.0, 4.5, 4.75, 5.0, 5.5, 6.0};
+		bool snap_parallel{true};
 		std::array<char, 32> filter{};
 		int handle{-1};
 		bool dragging{false};
@@ -1950,6 +1962,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		std::string status;
 	};
 	void render_straights_ui();
+	void render_straight_step();
 	void draw_straights_overlay() const;
 	editor_track::straight const &current_straight();
 	bool straights_active();
@@ -2037,6 +2050,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		editor_track::straight line;
 		std::string status;
 		std::string refusal; // the last of the statuses which told a switch refused, told in red while it's the status
+		TTrack *beside{nullptr}; // the curve which leaves no room for the switch refused, offered to be changed
 		std::array<char, 64> name{};
 		struct drive_family
 		{
@@ -2075,6 +2089,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		};
 		slide_state slide;
 		double slide_typed{0.0};
+		// the ordinary switches of the rail of the one chosen, shorter than it, the longest first: for a connection it doesn't fit into
+		std::vector<editor_track::switch_template> connection_shorter() const;
 		int connection{-1};
 		int connection_kind{0}; // the kind of connection chosen last, taken again when the connections are chosen
 		std::string rail_pick{"60E1"}; // the rail whose templates are listed first where the track doesn't tell its rail
@@ -2388,8 +2404,6 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		bool heights_chosen{false};
 		double sigma_given{0.0}; // m, the noise of the clicks of a self-test, where above 0
 		lay_mode mode{lay_mode::straights};
-		// the shape the user chose with Tab or in the panel; until then it follows the photo: traced where it's on, the bends where not
-		bool shape_chosen{false};
 		// the line laid goes on: the end of the one laid last is the first point, its free end held, till Esc
 		bool continuing{false};
 		// a click near the edge of the view glides the view: towards where the camera goes, from when
@@ -2431,7 +2445,11 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		};
 		std::optional<photo_question> photo_asked;
 		photo_snap::result::miss photo_miss{photo_snap::result::miss::none};
-		bool photo_free{false}; // Alt held over the photo: the cursor where it is
+		bool photo_free{false}; // over the photo the cursor where it is, not on the track seen on it
+		// what the cursor keeps to, chosen in the panel, Alt held turning it the other way round: building, the straights in steps of the
+		// angle; over the photo, the axis of the track seen on it
+		bool angle_steps{false};
+		bool photo_axes{true};
 		// the runs along the track on the photo from a point (Space, editor/editorPhotoFollow): the points they added, from the first of
 		// them on, the axis walked, why it ended, how long; Backspace takes a run back whole
 		struct photo_run
@@ -2616,8 +2634,6 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// Tab: the bends of straights or the line traced on the photo, for the points clicked so far and from now on
 	void lay_switch_mode();
 	void lay_choose_mode(lay_mode const Mode);
-	// the shape the lay tool starts with: traced where the photo is on, else the bends, till the user chooses one
-	void lay_shape_default();
 	// the points the same in number as their modes, a point with none a bend of straights
 	void lay_trim();
 	// the track through the points clicked, each the way its mode says; End: the free end it finishes at, the last point then
@@ -2655,6 +2671,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	static ImU32 traced_colour(trace::curve const &Curve);
 	// laying by the points traced on the photo: the shape of the points clicked now
 	bool lay_traced() const { return m_lay.mode == lay_mode::traced; }
+	bool lay_steps_angle() const { return false == lay_traced() && m_lay.angle_steps != ImGui::GetIO().KeyAlt; }
+	void render_lay_snapping();
+	void render_digitize_scenery();
 	// the noise of a click at the point, from the size of a pixel of the view there
 	double click_sigma_at(glm::dvec3 const &Point) const;
 	// the station the points clicked make, traced on the photo: the last of them may be the cursor over a track. Kept for the same
@@ -2805,10 +2824,22 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		std::string text;
 		std::vector<segment_data> paths;
 		std::vector<std::pair<glm::dvec3, std::string>> marks;
+		bool solved{false}; // another place or template found for the switch: told of, nothing is refused
 	};
 	// what's at the end of the straight: a curve beginning, a switch, the track ending
 	std::string straight_end_note(editor_track::straight const &Line, bool const Far) const;
 	std::optional<switch_problem> switch_drag_problem() const;
+	// where the switch being dragged goes: right there, else to the nearest place which takes it, onto the track lengthened at its free
+	// end, or a shorter one of the same rail
+	switch_place::place dragged_spot() const;
+	switch_place::place straight_spot(int const Forward) const;
+	switch_place::place curved_spot(int const Forward, int const Side) const;
+	std::string spot_note(switch_place::place const &Spot) const;
+	bool straight_takes(editor_track::straight const &Line, double const Length, double const From) const;
+	void lay_dragged_switch(switch_place::place const &Spot, int const Forward, int const Side);
+	void insert_switch_lengthened(switch_place::place const &Spot, int const Forward, int const Side);
+	bool lengthen_straight(double const Before, double const After);
+	void render_switch_way_out();
 	std::optional<switch_problem> straight_switch_problem(editor_track::straight const &Line, double const Length, double const Along, int const Direction) const;
 	// the hard rules of ST-T1-A6 the switch breaks, for the status: not Laid, or kept as it is when moved or given another template
 	static std::string switch_refusal(std::vector<std::string> const &Refusals, bool const Laid);
@@ -2839,7 +2870,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	mutable frame_memo<std::vector<segment_data>> m_switch_memo; // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
 	mutable frame_memo<std::pair<bool, free_bend>> m_bend_memo; // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
 	mutable frame_memo<std::vector<segment_data>> m_extend_memo; // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
-	void insert_switch(editor_track::straight const &Line, double const Along, int const Direction, int const Side);
+	mutable frame_memo<switch_place::place> m_spot_memo; // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
+	void insert_switch(editor_track::straight const &Line, int const Shape, double const Along, int const Direction, int const Side, bool const Snap = true);
 	void switch_placed(std::vector<TTrack *> const &Created);
 	static std::vector<curve_sample> sample_chain(editor_track::chain const &Chain);
 	static curve_sample sample_at(std::vector<curve_sample> const &Frame, double const Station);
@@ -2868,14 +2900,14 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	double curved_switch_start(int const Direction, std::string *What = nullptr) const;
 	// the switch made of the paths, laid into the curve at the station, as ST-T1-A6 sees it; with the Tracks of the frame its cant is
 	// looked at on past the ends of the curve too
-	switch_curve::switch_report curved_switch_report(std::vector<segment_data> const &Paths, std::vector<curve_sample> const &Frame, double const Station, int const Direction, std::vector<TTrack *> const *Tracks = nullptr) const;
+	switch_curve::switch_report curved_switch_report(editor_track::switch_template const &Shape, std::vector<segment_data> const &Paths, std::vector<curve_sample> const &Frame, double const Station, int const Direction, std::vector<TTrack *> const *Tracks = nullptr) const;
 	static double nearest_station(std::vector<curve_sample> const &Frame, glm::dvec3 const &Point);
 	static std::vector<segment_data> curved_switch_paths(editor_track::switch_template const &Shape, std::vector<curve_sample> const &Frame, double const Station, int const Direction, int const Side);
 	// the path of a switch template laid into the curve: x of the template across the main track to the Side, z along it from the
 	// Station on, going Direction along the curve; past Bent along it going on straight as the curve heads there. The heights and the
 	// cant are those of the line where the point is along it
 	static segment_data frame_path(segment_data const &Local, std::vector<curve_sample> const &Frame, double const Station, int const Direction, int const Side, std::optional<double> const &Bent = std::nullopt);
-	void insert_curved_switch(int const Direction, int const Side);
+	void insert_curved_switch(int const Shape, double const Along, int const Direction, int const Side);
 	// a crossover between two tracks running side by side along a curve (editormodeconnectioncurve.cpp)
 	struct curve_mapping;
 	class CurvedCrossover;
@@ -3062,7 +3094,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	using track_layout = editor_track::layout;
 	// the shape dragged from a free end, as the mode of laying has it: a straight in the one of the straights, an arc and a straight in
 	// the one of a curve
-	track_layout m_track_layout{track_layout::straight};
+	track_layout m_track_layout{track_layout::arc};
 	double m_join_radius{0.0};
 	int m_join_variant{0};
 	TTrack const *m_join_track{nullptr};
@@ -3116,7 +3148,10 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		int family; // 0 builds the track, 1 equips it, 2 checks it
 		editor_commands::command command{editor_commands::command::count}; // the one which opens it, count if none
 	};
-	static std::array<track_mode, 18> const &track_modes();
+	static std::array<track_mode, 19> const &track_modes();
+	// the two tools laying new track: built from scratch, and the one of the tracks seen on the photo
+	bool lay_tab() const { return m_track_tab == track_tab::lay || m_track_tab == track_tab::trace; }
+	void lay_take_tool();
 	bool track_plan_tab() const { return m_track_tab == track_tab::straights || m_track_tab == track_tab::route; }
 	// a tool of the station: they share its schematic
 	bool srk_tab() const { return m_track_tab == track_tab::station || m_track_tab == track_tab::station_signals || m_track_tab == track_tab::line_block; }

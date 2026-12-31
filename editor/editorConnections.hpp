@@ -103,5 +103,8 @@ struct result
 	double angle{0.0};
 };
 result plan(request const &Request);
+// a connection which doesn't fit as it's asked for: moved along to the nearest place where it does, else laid with sharper curves between
+// its switches, else of other switches, the longest of those offered first; the request changed to it. Told in the warning of the result
+bool settle(request &Request, result &Result, std::vector<editor_track::switch_template> const &Others);
 
 } // namespace connection

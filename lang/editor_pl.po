@@ -6,6 +6,135 @@ msgstr ""
 
 # scenery editor: track tools
 
+msgid "%s doesn't fit there, a shorter switch does: %s"
+msgstr "%s się tam nie mieści, mieści się krótszy rozjazd: %s"
+
+msgid "1 of 4: click where the track leaves the straight"
+msgstr "1 z 4: kliknij, gdzie tor schodzi z prostej"
+
+msgid "2 of 4: click where it's shifted, beside the straight"
+msgstr "2 z 4: kliknij, gdzie jest już odsunięty, obok prostej"
+
+msgid "3 of 4: click where it starts back"
+msgstr "3 z 4: kliknij, gdzie zaczyna wracać"
+
+msgid "4 of 4: click where it's back on the straight"
+msgstr "4 z 4: kliknij, gdzie wraca na prostą"
+
+msgid "Back to the last one which fits"
+msgstr "Wróć do ostatniego, który się mieści"
+
+msgid "Back to the straight, nothing changed"
+msgstr "Powrót do prostej, nic się nie zmienia"
+
+msgid "Change the curve there"
+msgstr "Zmień łuk obok"
+
+msgid "Click points along the curve you want, a half circle or more too: the curve, compound or with a straight in it, is fitted to them and ends at the last one, heading as they do there. It comes from the straight before it, of the points clicked before or of the free end, and goes on with the curve of a free end, a switch too, where the points turn its way"
+msgstr "Klikaj punkty wzdłuż łuku, jaki ma być, także na pół okręgu i dalej: łuk, koszowy albo z prostą w środku, dopasuje się do nich i skończy w ostatnim, w kierunku, w którym tam biegną. Wychodzi z prostej przed nim, z klikniętych wcześniej punktów albo z wolnego końca, a łuk wolnego końca, także rozjazdu, ciągnie dalej, gdy punkty skręcają w tę samą stronę"
+
+msgid "Click points along the curve; it ends at the last one"
+msgstr "Klikaj punkty wzdłuż łuku; kończy się w ostatnim"
+
+msgid "Ctrl+wheel: radius, Tab while laying: an arc through the cursor"
+msgstr "Ctrl+kółko: promień, Tab w trakcie układania: łuk przez kursor"
+
+msgid "Digitize"
+msgstr "Digitalizacja"
+
+msgid "Drag the end of the straight to turn it, let go to lay it"
+msgstr "Ciągnij koniec prostej, żeby ją obrócić, puść, żeby ułożyć"
+
+msgid "Esc cancels"
+msgstr "Esc anuluje"
+
+msgid "Existing tracks taken over from the aerial photo: click along the middle of a track seen on it, or have all the tracks of the view found. For a track of your own use Lay track"
+msgstr "Istniejące tory przejmowane z ortofotomapy: klikaj wzdłuż osi toru, który na niej widać, albo każ znaleźć wszystkie tory z widoku. Własny tor kładź narzędziem układania"
+
+msgid "For a track of your own use Lay track"
+msgstr "Własny tor kładź narzędziem układania"
+
+msgid "It doesn't fit right there: laid %.0f m away"
+msgstr "W tym miejscu się nie mieści: ułożone %.0f m dalej"
+
+msgid "It doesn't fit right there: the switch goes %.1f m away, to the nearest place that takes it"
+msgstr "Tutaj się nie mieści: rozjazd %.1f m dalej, w najbliższym miejscu, które go przyjmie"
+
+msgid "It goes no further: there's no room for the curve there"
+msgstr "Dalej się nie da: łuk się tam nie mieści"
+
+msgid "Keep parallel to the straight beside"
+msgstr "Trzymaj równolegle do prostej obok"
+
+msgid "Laid with a curve of R %.0f m between the switches, a larger one doesn't fit"
+msgstr "Ułożone z łukiem R %.0f m między rozjazdami, większy się nie mieści"
+
+msgid "Opens the curve in the plan tool: a smaller radius or shorter transitions leave a longer straight beside it for the switch"
+msgstr "Otwiera ten łuk w planie: mniejszy promień albo krótsze krzywe przejściowe zostawią obok dłuższą prostą na rozjazd"
+
+msgid "Press on the straight where it's to turn, and drag"
+msgstr "Naciśnij na prostej tam, gdzie ma skręcić, i ciągnij"
+
+msgid "Show the photo"
+msgstr "Pokaż zdjęcie"
+
+msgid "Steps of 15 degrees"
+msgstr "Co 15 stopni"
+
+msgid "The cursor keeps to"
+msgstr "Przyciąganie kursora"
+
+msgid "The point goes onto the middle of the track seen on the photo near the cursor; Alt held: where the cursor is"
+msgstr "Punkt trafia na oś toru widocznego na zdjęciu przy kursorze; z Alt: tam, gdzie kursor"
+
+msgid "The point is where you click; Alt held: onto the track seen on the photo"
+msgstr "Punkt jest tam, gdzie klikniesz; z Alt: na torze widocznym na zdjęciu"
+
+msgid "The straight beside the curve can't be shortened there: make the radius smaller, or move the curve away from the end of that straight"
+msgstr "Prostej obok łuku nie da się tam skrócić: zmniejsz promień albo odsuń łuk od końca tej prostej"
+
+msgid "The straight dragged stops at the spacings of the tracks of a line, 3.50 to 6.00 m, and turns parallel to the one beside it"
+msgstr "Ciągnięta prosta zatrzymuje się w rozstawach torów, od 3,50 do 6,00 m, i ustawia się równolegle do tej obok"
+
+msgid "The straights go any way you click; Alt held: in steps of 15 degrees"
+msgstr "Proste biegną tak, jak klikniesz; z Alt: co 15 stopni"
+
+msgid "The straights go in steps of 15 degrees, or at the angle of a switch, 1:9 and the like, to a straight track; Alt held: any way"
+msgstr "Proste biegną co 15 stopni albo pod kątem rozjazdu, np. 1:9, do prostego toru; z Alt: dowolnie"
+
+msgid "The switches chosen don't fit there, laid of shorter ones: R %.0f m, 1:%.1f"
+msgstr "Wybrane rozjazdy się tam nie mieszczą, ułożone z krótszych: R %.0f m, 1:%.1f"
+
+msgid "The track is lengthened by %.1f m to take the switch"
+msgstr "Tor dłuższy o %.1f m, żeby zmieścić rozjazd"
+
+msgid "The track on the photo"
+msgstr "Tor na zdjęciu"
+
+msgid "The tracks already in the scenery"
+msgstr "Tory, które już są w scenerii"
+
+msgid "The tracks are taken over from the aerial photo"
+msgstr "Tory przejmuje się z ortofotomapy"
+
+msgid "Turn Digitize on, on the toolbar, and click points along the middle of the track you see, on the straights every 100-300 m, on the curves closer. The first point turns the view from above on"
+msgstr "Włącz Digitalizację na pasku i klikaj punkty wzdłuż osi widocznego toru, na prostych co 100-300 m, na łukach gęściej. Pierwszy punkt włącza widok z góry"
+
+msgid "\nThe curve is laid smaller: the straight beside it can't be shortened there"
+msgstr "\nŁuk jest ułożony mniejszy: prostej obok nie da się tam skrócić"
+
+msgid "a point of the curve"
+msgstr "punkt łuku"
+
+msgid "any direction"
+msgstr "dowolny kierunek"
+
+msgid "not snapped to the photo"
+msgstr "bez przyciągania do zdjęcia"
+
+msgid "onto the track seen on the photo"
+msgstr "na tor widoczny na zdjęciu"
+
 msgid "Straights in the scenery"
 msgstr "Proste w scenerii"
 

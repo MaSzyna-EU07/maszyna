@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <string_view>
 
 namespace connection
@@ -728,6 +729,79 @@ result plan(request const &Request)
 	glm::dvec2 const travel{Request.from.direction * static_cast<double>(Request.forward)};
 	auto const origin{Request.from.point(Request.along)};
 	return Request.type == kind::ladder ? plan_ladder(Request, travel, origin) : plan_crossing(Request, travel, origin);
+}
+
+namespace
+{
+
+// moved along both tracks to the nearest place it fits at; how far, none where it fits nowhere near
+std::optional<double> movedToFit(request &Request, result &Result)
+{
+	constexpr int kReach{60};
+	for (int i = 0; i <= kReach; ++i)
+		for (auto const way : {1.0, -1.0})
+		{
+			auto trial{Request};
+			auto const by{way * i};
+			trial.along += by;
+			// the other track may run the other way
+			auto const same{Request.to.empty() || glm::dot(Request.from.direction, Request.to.front().direction) >= 0.0};
+			trial.target += same ? by : -by;
+			if (trial.along < 0.0 || trial.along > trial.from.length)
+				continue;
+			if (auto laid{plan(trial)}; laid.valid)
+			{
+				Request = std::move(trial);
+				Result = std::move(laid);
+				return std::abs(by);
+			}
+		}
+	return std::nullopt;
+}
+
+void tell(result &Result, std::string const &Note)
+{
+	Result.warning = Result.warning.empty() ? Note : Note + "\n" + Result.warning;
+}
+
+} // namespace
+
+bool settle(request &Request, result &Result, std::vector<editor_track::switch_template> const &Others)
+{
+	if (Result.valid || Request.to.empty())
+		return Result.valid;
+	if (auto const moved{movedToFit(Request, Result)}; moved.has_value())
+	{
+		tell(Result, format(STR_C("It doesn't fit right there: laid %.0f m away"), *moved));
+		return true;
+	}
+	// the curves between the switches as sharp as it takes, down to the sharpest one trains get through
+	constexpr double kSharpest{150.0};
+	auto const radius{Request.radius > 0.0 ? Request.radius : std::min(Request.first.radius, Request.second.radius)};
+	for (auto trial{radius * 0.9}; trial >= kSharpest; trial *= 0.9)
+	{
+		auto sharper{Request};
+		sharper.radius = std::floor(trial);
+		if (movedToFit(sharper, Result).has_value())
+		{
+			Request = std::move(sharper);
+			tell(Result, format(STR_C("Laid with a curve of R %.0f m between the switches, a larger one doesn't fit"), Request.radius));
+			return true;
+		}
+	}
+	for (auto const &other : Others)
+	{
+		auto shorter{Request};
+		shorter.first = other;
+		shorter.second = other;
+		if (movedToFit(shorter, Result).has_value())
+		{
+			Request = std::move(shorter);
+			tell(Result, format(STR_C("The switches chosen don't fit there, laid of shorter ones: R %.0f m, 1:%.1f"), other.radius, other.ratio));
+			return true;
+		}
+	}
+	return false;
 }
 
 } // namespace connection

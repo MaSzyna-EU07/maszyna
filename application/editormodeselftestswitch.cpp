@@ -1105,7 +1105,7 @@ bool editor_mode::selftest_curve_place(TTrack *nearest, glm::dvec3 const &point,
 		selftest_log_curved_slip();
 	}
 	else
-		insert_curved_switch(direction, side);
+		insert_curved_switch(tool.armed, tool.along, direction, side);
 	return true;
 }
 
@@ -1148,7 +1148,7 @@ editor_mode::selftest_result editor_mode::selftest_switch_place(std::string_view
 			insert_double_slip(line, point, tool.templates[tool.armed], side);
 		}
 		else
-			insert_switch(line, std::clamp(line.along(point), 0.0, line.length), direction, side);
+			insert_switch(line, tool.armed, std::clamp(line.along(point), 0.0, line.length), direction, side);
 	}
 	WriteLog("SELFTEST " + std::string{command} + ": " + tool.status + " " + m_straights.status);
 	return selftest_result::handled;

@@ -263,6 +263,15 @@ tiles, the fixture having none; `layhover`: the cursor put there as the mouse pu
 | `sn_2_photo_follow` | from a point clicked on one of two tracks 5 m apart, Space follows it on the photo the way of the cursor to the edge of the photo, never onto the other, its points added as clicks; Backspace takes the run back whole; Enter lays the line along the axis |
 | `pt_1_photo_tracks` | the two tracks of a photo at 6 cm a pixel found in a part of the map (`phototracks`) and laid through the model as one step; one undo takes both back; looked for again there's nothing to lay, both being in the scenery |
 
+the curves of any turn and the switches with little room for them:
+
+| case | checks |
+| --- | --- |
+| `ct_1_half_circle` | two free ends side by side joined with a half circle at once; a vertex of it dragged in the plan tool slides the whole curve, the ends still joined. Needs a window of 1600x900 (`--ini`) |
+| `ct_2_oval` | a closed oval: its half circle opened and laid again in the plan tool |
+| `ct_3_switch_finds_room` | a switch let go where it doesn't fit: the track lengthened at its free end, a shorter switch of the rail laid, refused where nothing fits, the tracks as they were |
+| `ct_4_closed_line` | the curves of a closed line laid again, taking over parts of the straights beside them, which lie in both orders of their ends |
+
 and the assumptions of the project and the norms enforced when laying (`editor-project-setup.md`):
 
 | case | checks |

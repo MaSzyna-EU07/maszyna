@@ -46,6 +46,7 @@ http:
 #include <functional>
 #include <iterator>
 #include <limits>
+#include <numbers>
 #include <set>
 #include <span>
 #include <string_view>
@@ -85,6 +86,30 @@ glm::dvec2 heading_at_end(std::vector<glm::dvec2> const &Points)
 	auto const radial{Points[count - 1] - centre};
 	glm::dvec2 tangent{-radial.y, radial.x};
 	return glm::dot(tangent, chord) < 0.0 ? -tangent : tangent;
+}
+
+// the heading a line begins with at a point with no heading of its own, along the points after it: along the circle through the first three
+// points where the curve begins right there, along the first chord where the points show a straight first
+glm::dvec2 heading_at_start(glm::dvec2 const &Start, std::vector<glm::dvec2> const &Points)
+{
+	auto const chord{Points.front() - Start};
+	if (Points.size() < 2)
+		return chord;
+	auto const bend = [](glm::dvec2 const &A, glm::dvec2 const &B, glm::dvec2 const &C) {
+		auto const lengths{glm::distance(A, B) * glm::distance(B, C) * glm::distance(A, C)};
+		return lengths > 1e-9 ? 2.0 * cross(B - A, C - A) / lengths : 0.0;
+	};
+	// a chord much longer than the next one, or the points bending otherwise further on: a straight before the curve
+	if (glm::length(chord) > 2.0 * glm::distance(Points[0], Points[1]))
+		return chord;
+	if (Points.size() > 2)
+	{
+		auto const first{bend(Start, Points[0], Points[1])};
+		auto const next{bend(Points[0], Points[1], Points[2])};
+		if (first * next <= 0.0 || std::abs(first - next) > 0.4 * std::abs(next))
+			return chord;
+	}
+	return -heading_at_end({Points[1], Points[0], Start});
 }
 
 // a stretch fitted from its far end back, its points the other way round and the first one last, as the line runs: the arcs of its curve
@@ -180,6 +205,18 @@ void editor_mode::update_extend_tool(glm::vec2 const &cursor, bool const pointin
 {
 	if (pointing)
 		m_extend.mouse = cursor_terrain(m_extend.point.y);
+	// nearly ahead of the end the track goes straight on
+	if (m_track_layout == track_layout::arc)
+	{
+		constexpr double kAhead{0.02};
+		auto const offset{plan_of(m_extend.mouse - m_extend.point)};
+		if (auto const ahead{glm::dot(offset, m_extend.direction)}; ahead > 0.0 && std::abs(cross(m_extend.direction, offset)) < kAhead * ahead)
+		{
+			auto const on{plan_of(m_extend.point) + m_extend.direction * ahead};
+			m_extend.mouse.x = on.x;
+			m_extend.mouse.z = on.y;
+		}
+	}
 	m_extend.snap = m_extend.track != nullptr ? snap_free_end(m_extend.mouse, cursor, m_extend.track, m_extend.track->iCategoryFlag & 15, {m_extend.track}) : editor_track::snap_target{};
 	if (m_extend.snap.track == nullptr)
 		m_extend.mouse.y = lay_heights_now() == editorSettings::lay_heights::level ? m_extend.point.y : bed_height(m_extend.mouse, plan_of(m_extend.mouse - m_extend.point), m_extend.track);
@@ -244,8 +281,8 @@ void editor_mode::update_lay_cursor(glm::dvec3 const &ground, glm::vec2 const &c
 	if (pointing)
 	{
 		lay.skew.clear();
-		// Alt turns the straight in steps; tracing the photo it's the point where the cursor is, not snapped onto the photo
-		if (ImGui::GetIO().KeyAlt && m_typed.empty() && false == lay.points.empty() && false == lay_traced())
+		// the straight turned in steps, chosen in the panel or with Alt
+		if (lay_steps_angle() && m_typed.empty() && false == lay.points.empty())
 			lay.mouse = lay_angle_snap(lay.mouse, lay.skew);
 		lay.mouse_snap = m_typed.empty() ? snap_free_end(lay.mouse, cursor, nullptr, kRailCategory, {}) : editor_track::find_free_end(nullptr, kRailCategory, lay.mouse, kLaySnapRadius, {});
 		// tracing the photo a free end is reached on the ground, within a metre: the end of the track beside isn't the one clicked at
@@ -253,12 +290,12 @@ void editor_mode::update_lay_cursor(glm::dvec3 const &ground, glm::vec2 const &c
 			lay.mouse_snap = {};
 	}
 	watch.snapping = watch.lap();
-	// tracing the photo the cursor goes onto the axis of the track seen on it, unless a free end is reached; Alt: where it is
+	// tracing the photo the cursor goes onto the axis of the track seen on it, unless a free end is reached or it's to stay where it is
 	if (pointing)
 	{
 		lay.photo.reset();
 		lay.photo_miss = photo_snap::result::miss::none;
-		lay.photo_free = lay_traced() && ImGui::GetIO().KeyAlt;
+		lay.photo_free = lay_traced() && lay.photo_axes == ImGui::GetIO().KeyAlt;
 		if (lay_traced() && lay.mouse_snap.track == nullptr && m_typed.empty() && false == lay.photo_free)
 			lay_photo_snap();
 	}
@@ -403,7 +440,6 @@ void editor_mode::update_build_tools()
 	lay.preview_length = 0.0;
 	if (false == lay.active)
 		return;
-	lay_shape_default();
 	// the turnouts traced on the photo are fitted of the templates of the switch tool
 	if (lay_traced())
 		station_templates();
@@ -857,10 +893,14 @@ bool editor_mode::extend_along_branch(std::vector<segment_data> &result) const
 		int const side{turn > 0.0 ? 1 : -1};
 		auto const &direction{tool.direction};
 		auto const centre{plan_of(tool.point) + glm::dvec2{-direction.y, direction.x} * (side * branch)};
-		auto const angle{geometry::signed_angle(plan_of(tool.point) - centre, plan_of(tool.mouse) - centre) * side};
+		auto angle{geometry::signed_angle(plan_of(tool.point) - centre, plan_of(tool.mouse) - centre) * side};
+		// the cursor past the half circle: the curve goes on round to it, short of a loop
+		constexpr double kFull{2.0 * std::numbers::pi};
+		if (angle < glm::radians(geometry::kWidestArc) - kFull)
+			angle += kFull;
 		if (angle * branch < 0.5)
 			return true;
-		auto pieces{arc_pieces(tool.point, direction, tool.grade, branch, std::min(angle, glm::pi<double>()), side)};
+		auto pieces{arc_pieces(tool.point, direction, tool.grade, branch, angle, side)};
 		for (auto &piece : pieces)
 			piece.rolls = {diverging.rolls[1], diverging.rolls[1]};
 		follow_ground(pieces, tool.point.y, tool.grade, tool.mouse.y, std::numeric_limits<double>::quiet_NaN(), tool.track);
@@ -1484,6 +1524,8 @@ alignment::design eased_ends(alignment::design const &design, alignment::result 
 	{
 		easeddesign.vertices.front().offset = std::max(0.1, glm::dot(shape.vertices.front() - plan_of(easeddesign.start), glm::normalize(easeddesign.start_direction)));
 		easeddesign.vertices.back().offset = std::max(0.1, glm::dot(plan_of(easeddesign.end) - shape.vertices.back(), glm::normalize(easeddesign.end_direction)));
+		if (alignment::halves_of_turn(easeddesign))
+			alignment::settle_turn(easeddesign);
 	}
 	return easeddesign;
 }
@@ -1813,8 +1855,8 @@ bool editor_mode::line_curve::enter()
 	}
 	else
 	{
-		entering = traced.front() - plan_of(anchor);
 		loose = bends.empty();
+		entering = loose ? heading_at_start(plan_of(anchor), traced) : traced.front() - plan_of(anchor);
 	}
 	if (false == line.apart(entering))
 		return false;
@@ -1910,7 +1952,21 @@ std::optional<alignment::trace_stretch> editor_mode::line_curve::fit_to(glm::dve
 // last point, where it ends on the straight it comes out to; between the straights only where no such curve follows the points
 void editor_mode::line_curve::fit_going_on()
 {
-	if (base.start_curved && false == reaching && false == headed && false == fitted_points.empty())
+	// about a half circle or more: the curve goes on from a straight, and leaves the last point the way it comes to it
+	auto const wide{false == reaching && false == headed && alignment::turns_wide(base, fitted_points)};
+	// one drawn from a point on the ground may begin a little before it, for its transition: the curve goes through the point then
+	if (wide && loose)
+	{
+		constexpr double kBefore{100.0};
+		design.start_reserve = kBefore;
+		base.start_reserve = kBefore;
+	}
+	if (wide && base.start_curved)
+	{
+		base.start_curved = false;
+		leave_start_curve();
+	}
+	if ((base.start_curved || wide) && false == reaching && false == headed && false == fitted_points.empty())
 		if (auto const follows{editor.traced_stretch(base, fitted_points, tool.radii, tool.straights_between, true, &exact, true)}; follows.has_value() && follows->valid)
 			going = follows;
 	// from a switch the curve goes on at its radius; where that doesn't keep to the points, m, and they show a straight right at the
@@ -1918,7 +1974,7 @@ void editor_mode::line_curve::fit_going_on()
 	// radius right there, and keeping to them much closer, that one
 	constexpr double kGoingClose{0.08};
 	constexpr double kGoingWithin{0.3};
-	if (going.has_value() && base.start_held && (going->rms > kGoingClose || going->worst > kGoingWithin))
+	if (going.has_value() && base.start_curved && base.start_held && (going->rms > kGoingClose || going->worst > kGoingWithin))
 	{
 		auto straight{base};
 		straight.start_curved = false;
@@ -2276,14 +2332,22 @@ bool editor_mode::line_layout::follow_start_curve()
 		auto sweep{std::fmod(side * (std::atan2(outward.y, outward.x) - std::atan2(from.y - centre.y, from.x - centre.x)), 2.0 * glm::pi<double>())};
 		if (sweep < 0.0)
 			sweep += 2.0 * glm::pi<double>();
-		if (sweep > 1e-3 && sweep < glm::pi<double>())
+		if (sweep > 1e-3 && sweep < glm::radians(geometry::kWidestArc))
 		{
 			alignment::vertex curve;
 			curve.radius = radius;
 			curve.cant = design.start_cant;
-			bends.emplace_back(lifted(from + *along * (radius * std::tan(0.5 * sweep)), anchor.y), curve, false);
+			// about a half circle and more in two halves: one bend would lie far off, or behind
+			auto const halves{alignment::is_wide(sweep) ? 2 : 1};
+			auto const part{sweep / halves};
+			auto at{from};
+			for (int i = 0; i < halves; ++i)
+			{
+				bends.emplace_back(lifted(at + *along * (radius * std::tan(0.5 * part)), anchor.y), curve, false);
+				at = centre + turned(at - centre, side * part);
+				along = turned(*along, side * part);
+			}
 			anchor = lifted(centre + glm::normalize(outward) * radius, Points[1].y);
-			along = turned(*along, side * sweep);
 			return true;
 		}
 	}
@@ -2411,7 +2475,14 @@ bool editor_mode::line_layout::lay_shape()
 		design.vertices.front().offset = glm::dot(plan_of(bends.front().position - design.start), design.start_direction);
 		design.vertices.back().offset = glm::dot(plan_of(end - bends.back().position), design.end_direction);
 	}
-	Plan.shape = alignment::ease_corners(design, Plan.corners, {}, editor.bends_fit());
+	// a turn of a half circle or more with one bend clicked: two of them lay it as one curve
+	if (alignment::straights_miss(design) && alignment::split_turn(design, true, glm::dot(plan_of(bends.front().position - design.start), design.start_direction)))
+	{
+		Plan.corners.assign(design.vertices.size(), 0);
+		Plan.shape = alignment::compute(design);
+	}
+	else
+		Plan.shape = alignment::ease_corners(design, Plan.corners, {}, editor.bends_fit());
 	if (false == Plan.shape.valid)
 	{
 		Error = Plan.shape.errors.empty() ? std::string{STR_C("The track can't be laid through these points")} : Plan.shape.errors.front();
@@ -3180,52 +3251,41 @@ void editor_mode::lay_trim()
 	tool.heights.resize(tool.points.size(), click_heights::source::fixed);
 }
 
-// Tab: a line of bends and curves under way goes from one to the other, the points clicked kept as they are; otherwise the next shape
+// Tab: from the bends to a curve and back, the points clicked kept as they are; the track traced on the photo has the one shape
 void editor_mode::lay_switch_mode()
 {
-	using enum lay_mode;
-	auto const &tool{m_lay};
+	if (lay_traced())
+		return;
 	++m_lay.tabs;
-	if (tool.mode == traced)
-		lay_choose_mode(straights);
-	else if (tool.mode == straights)
-		lay_choose_mode(curve);
-	else
-		lay_choose_mode(tool.points.empty() ? traced : straights);
+	lay_choose_mode(m_lay.mode == lay_mode::straights ? lay_mode::curve : lay_mode::straights);
 }
 
 void editor_mode::lay_choose_mode(lay_mode const Mode)
 {
 	using enum lay_mode;
 	auto &tool{m_lay};
-	tool.shape_chosen = true;
 	lay_trim();
 	// to or from the photo the points clicked so far are read the other way too: one line, one shape
 	if (tool.mode == traced || Mode == traced)
 		std::ranges::fill(tool.modes, Mode);
 	tool.mode = Mode;
-	// a shape dragged out of a free end: an arc and a straight with the curves, a straight with the bends
-	m_track_layout = Mode == straights ? track_layout::straight : track_layout::arc_straight;
-	if (Mode == traced)
-		tool.hint = STR("From the photo: click along the middle of the track. Tab: the bends");
-	else if (Mode == straights)
+	// a shape dragged out of a free end: an arc and a straight with the curves, an arc through the cursor with the bends
+	m_track_layout = Mode == curve ? track_layout::arc_straight : track_layout::arc;
+	if (Mode == straights)
 		tool.hint = STR("Bends: each point clicked is a bend of the straights. Tab: a curve");
 	else
-		tool.hint = tool.points.empty() ? STR("Curve: click points along one curve, it ends at the last one. Tab: from the photo") : STR("Curve: click points along one curve, it ends at the last one. Tab: the bends");
+		tool.hint = STR("Curve: click points along one curve, it ends at the last one. Tab: the bends");
 	tool.hint_time = ImGui::GetTime();
 }
 
-void editor_mode::lay_shape_default()
+// the shape the tool of the tab open lays: digitizing, the track traced on the photo; building, the bends of straights
+void editor_mode::lay_take_tool()
 {
-	auto &tool{m_lay};
-	if (tool.shape_chosen || false == tool.points.empty())
+	if (false == lay_tab() || lay_traced() == (m_track_tab == track_tab::trace))
 		return;
 	using enum lay_mode;
-	auto const mode{m_orthophoto.enabled() ? traced : straights};
-	if (mode == tool.mode)
-		return;
-	tool.mode = mode;
-	m_track_layout = mode == traced ? track_layout::arc_straight : track_layout::straight;
+	m_lay.mode = m_track_tab == track_tab::trace ? traced : straights;
+	m_track_layout = track_layout::arc;
 }
 
 void editor_mode::lay_click()
@@ -3253,7 +3313,7 @@ void editor_mode::lay_click()
 		tool.start = snap;
 		tool.continuing = false;
 		auto point{snap.track != nullptr ? snap.position : tool.mouse};
-		if (auto const *axis{snap.track == nullptr && ImGui::GetIO().KeyAlt && false == lay_traced() ? skew_reference(point, point, kSkewSeat) : nullptr})
+		if (auto const *axis{snap.track == nullptr && lay_steps_angle() ? skew_reference(point, point, kSkewSeat) : nullptr})
 		{
 			auto const &path{axis->m_paths.front()};
 			auto const &from{path.points[segment_data::point::start]};
@@ -4230,8 +4290,8 @@ std::string editor_mode::lay_readout() const
 	if (lay.photo.has_value())
 		lines.push_back(format(STR_C("axis of the track on the photo ± %.0f cm"), std::max(1.0, std::round(lay.photo->sigma * 100.0))));
 	else if (lay.photo_free)
-		lines.push_back(STR("not snapped to the photo (Alt)"));
-	if (ImGui::GetIO().KeyAlt && false == lay.points.empty() && false == lay_traced())
+		lines.push_back(lay.photo_axes ? STR("not snapped to the photo (Alt)") : STR("not snapped to the photo"));
+	if (lay_steps_angle() && false == lay.points.empty())
 	{
 		auto const offset{plan_of(lay.mouse - lay.points.back())};
 		auto const degrees{std::fmod(glm::degrees(std::atan2(offset.x, offset.y)) + 360.0, 360.0)};
@@ -4339,8 +4399,19 @@ void editor_mode::render_lay_ui()
 		render_photo_tracks();
 		return;
 	}
+	// digitizing without the photo there's nothing to click on: it's shown first
+	if (m_track_tab == track_tab::trace && false == m_orthophoto.enabled() && tool.points.empty())
+	{
+		editor_flow::step_line(STR_C("The tracks are taken over from the aerial photo"), STR_C("For a track of your own use Lay track"));
+		if (main_button(STR_C("Show the photo"), ImVec2(-1.0f, 0.0f)))
+			choose_orthophoto(true);
+		item_tooltip("The aerial photo of geoportal.gov.pl under the scenery, shown or hidden in this scenery");
+		render_digitize_scenery();
+		return;
+	}
 	auto const state{lay_panel_state()};
 	render_lay_step(state);
+	render_lay_snapping();
 	terrainModel->RenderOfferLine();
 	if (state == lay_state::clicking || state == lay_state::extending)
 	{
@@ -4370,6 +4441,45 @@ void editor_mode::render_lay_ui()
 	render_lay_settings();
 	if (state != lay_state::laid)
 		render_lay_status(state);
+	if (m_track_tab == track_tab::trace)
+		render_digitize_scenery();
+}
+
+// what the cursor keeps to while the points are clicked, always in sight
+void editor_mode::render_lay_snapping()
+{
+	auto &tool{m_lay};
+	ImGui::TextDisabled("%s", STR_C("The cursor keeps to"));
+	if (lay_traced())
+	{
+		if (int axes{tool.photo_axes ? 0 : 1}; segmented("laysnap", axes,
+		                                                {{0, STR_C("The track on the photo"), "The point goes onto the middle of the track seen on the photo near the cursor; Alt held: where the cursor is"},
+		                                                 {1, STR_C("Nothing"), "The point is where you click; Alt held: onto the track seen on the photo"}}))
+			tool.photo_axes = axes == 0;
+	}
+	else if (int steps{tool.angle_steps ? 1 : 0}; segmented("laysnap", steps,
+	                                                       {{0, STR_C("Nothing"), "The straights go any way you click; Alt held: in steps of 15 degrees"},
+	                                                        {1, STR_C("Steps of 15 degrees"), "The straights go in steps of 15 degrees, or at the angle of a switch, 1:9 and the like, to a straight track; Alt held: any way"}}))
+		tool.angle_steps = steps == 1;
+}
+
+// the tracks the scenery has already, read as straights, arcs and transition curves
+void editor_mode::render_digitize_scenery()
+{
+	auto const open{ImGui::CollapsingHeader(STR_C("The tracks already in the scenery"))};
+	item_tooltip("Keeps the plan of all the lines of the scenery as straights, arcs and transition curves, so the tools can edit them");
+	if (false == open)
+		return;
+	ImGui::PushTextWrapPos(0.0f);
+	ImGui::TextDisabled("%s", STR_C("Keeps the plan of the lines in the scenery as straights, arcs and transitions, so the tools can edit them; the paths stay as they are"));
+	ImGui::PopTextWrapPos();
+	if (ImGui::Button(STR_C("Digitize all the tracks")))
+		digitize_all();
+	item_tooltip("Every line of the scenery not digitized yet is kept in it with its straights, arcs and transition curves, the way the drawn tracks are kept; the paths stay as they are");
+	ImGui::SameLine();
+	if (ImGui::Button(STR_C("Digitize the scenery")))
+		digitize_scenery(true);
+	item_tooltip("All at once: the lines, the switches with their types out of the catalogue (or the size measured from their shape), the crossovers as connections of switches and the signals, signs, poles and catenary bound to the tracks. The paths and the objects stay as they are, the scenery keeps it on save");
 }
 
 void editor_mode::render_lay_step(lay_state const State) const
@@ -4379,7 +4489,7 @@ void editor_mode::render_lay_step(lay_state const State) const
 	if (traced)
 		next = STR_C("Click along the middle of the track on the photo: every 100-300 m on straights, closer on curves. Enter lays");
 	else if (m_lay.mode == lay_mode::curve)
-		next = STR_C("Click points along the middle of the track on the photo; the curve ends at the last one");
+		next = STR_C("Click points along the curve; it ends at the last one");
 	if (lay_waiting())
 	{
 		editor_flow::step_line(STR_C("Waiting for the terrain under the points..."), STR_C("Esc cancels · Enter lays without waiting"));
@@ -4423,32 +4533,29 @@ void editor_mode::render_lay_settings()
 {
 	auto &tool{m_lay};
 	// the shape, what it makes of the points under the question mark beside it
-	if (ImGui::BeginTable("##layshape", 2, ImGuiTableFlags_SizingStretchProp))
+	if (false == lay_traced() && ImGui::BeginTable("##layshape", 2, ImGuiTableFlags_SizingStretchProp))
 	{
 		ImGui::TableSetupColumn("##choice", ImGuiTableColumnFlags_WidthStretch);
 		ImGui::TableSetupColumn("##why", ImGuiTableColumnFlags_WidthFixed);
 		ImGui::TableNextColumn();
-		constexpr std::array shapes{lay_mode::traced, lay_mode::straights, lay_mode::curve};
+		constexpr std::array shapes{lay_mode::straights, lay_mode::curve};
 		if (int mode{static_cast<int>(std::ranges::find(shapes, tool.mode) - shapes.begin())};
 		    segmented("laymode", mode,
-		              {{0, STR_C("From the photo"), "Click points along the middle of the track seen on the photo, on its straights and its curves: the straights and the curves, gentle, compound or the other way too, are recognised from them, with the transitions and the cant of the norms. A curve sharper than the norms allow at the speed is laid slower"},
-		               {1, STR_C("Bends"), "Each point clicked is a bend of the straights: the bend eased with two transition curves meeting, with no cant, of a large radius; where they don't fit, an arc with the transitions and the cant of the norms, as large as fits"},
-		               {2, STR_C("Curve"), "Click points along the middle of a curve seen on the photo: the curve, compound or with a straight in it, is fitted to them and ends at the last one, heading as they do there. It comes from the straight before it, of the points clicked before or of the free end, and goes on with the curve of a free end, a switch too, where the points turn its way"}}) &&
+		              {{0, STR_C("Bends"), "Each point clicked is a bend of the straights: the bend eased with two transition curves meeting, with no cant, of a large radius; where they don't fit, an arc with the transitions and the cant of the norms, as large as fits"},
+		               {1, STR_C("Curve"), "Click points along the curve you want, a half circle or more too: the curve, compound or with a straight in it, is fitted to them and ends at the last one, heading as they do there. It comes from the straight before it, of the points clicked before or of the free end, and goes on with the curve of a free end, a switch too, where the points turn its way"}}) &&
 		    shapes[static_cast<std::size_t>(mode)] != tool.mode)
 			lay_choose_mode(shapes[static_cast<std::size_t>(mode)]);
 		ImGui::TableNextColumn();
-		auto const traced{tool.mode == lay_mode::traced};
 		if (ImGui::SmallButton("?##layshape"))
 		{
 			m_first_steps_open = true;
-			m_tutorial_goto = traced ? "Laying from the photo" : "Radius of the curves at the bends";
+			m_tutorial_goto = "Radius of the curves at the bends";
 		}
 		if (ImGui::IsItemHovered())
 		{
 			ImGui::BeginTooltip();
 			ImGui::PushTextWrapPos(std::round(ImGui::GetFontSize() * 30.0f));
-			ImGui::TextUnformatted(traced ? STR_C("Click along the middle of the track on the photo, on the straights and the curves; Enter lays")
-			                              : STR_C("The largest radius that fits between your points is taken: two transition curves meeting, with no cant, from 6000 m down to 2000 m, and below that an arc with the transitions and the cant of the norms"));
+			ImGui::TextUnformatted(STR_C("The largest radius that fits between your points is taken: two transition curves meeting, with no cant, from 6000 m down to 2000 m, and below that an arc with the transitions and the cant of the norms"));
 			ImGui::TextDisabled("%s", STR_C("What it is: the lesson of the tutorial"));
 			ImGui::PopTextWrapPos();
 			ImGui::EndTooltip();

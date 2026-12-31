@@ -346,6 +346,7 @@ void editor_mode::trackTools(std::vector<tool_button> &Buttons)
 	// the tools of laying track first, then the signals, the km and the posts a plain line needs; the others behind More, shown while one of them is in use
 	add(track_tab::path, false);
 	add(track_tab::lay, false);
+	add(track_tab::trace, false);
 	add(track_tab::straights, false);
 	add(track_tab::turnout, false);
 	add(track_tab::parallel, false);

@@ -667,11 +667,12 @@ void editor_mode::restore_track_snapshot(EditorSnapshot const &Snapshot, std::ve
 		profile_restore();
 }
 
-std::array<editor_mode::track_mode, 18> const &editor_mode::track_modes()
+std::array<editor_mode::track_mode, 19> const &editor_mode::track_modes()
 {
-	static std::array<track_mode, 18> const modes{{
+	static std::array<track_mode, 19> const modes{{
 	    {"Select", "Esc", track_tab::path, "LMB on a path selects it: its points, control vectors and parameters", editor_icons::icon::select, 0},
 	    {"Lay track", editor_commands::key_text(editor_commands::command::tracks_lay), track_tab::lay, "Lays new track through the clicked points, on the ground or from a free end of a track", editor_icons::icon::lay_track, 0, editor_commands::command::tracks_lay},
+	    {"Digitize", nullptr, track_tab::trace, "Existing tracks taken over from the aerial photo: click along the middle of a track seen on it, or have all the tracks of the view found. For a track of your own use Lay track", editor_icons::icon::orthophoto_settings, 0},
 	    {"Plan", editor_commands::key_text(editor_commands::command::tracks_plan), track_tab::straights, "The plan of the line laid: LMB on a straight drags its ends or the middle, on a curve its vertex and radius", editor_icons::icon::curve, 0, editor_commands::command::tracks_plan},
 	    {"Switch", editor_commands::key_text(editor_commands::command::tracks_switch), track_tab::turnout, "Puts switches into a straight or a curve: press on it and drag along the way the switch goes. Edits the geometry of the selected switch", editor_icons::icon::turnout, 0, editor_commands::command::tracks_switch},
 	    {"Parallel", editor_commands::key_text(editor_commands::command::tracks_parallel), track_tab::parallel, "A second track beside a track: LMB on it, then the side and the spacing", editor_icons::icon::parallel, 0, editor_commands::command::tracks_parallel},
@@ -714,10 +715,11 @@ void editor_mode::show_track_tab(track_tab const Wanted)
 	m_straights.tool = 0;
 	// the wait for the terrain under the points with them: left behind, it laid a stale end with no points when the tool was back
 	lay_cancel();
-	m_lay.active = Tab == track_tab::lay;
 	m_switch.armed = -1;
 	m_signal.armed = false;
 	m_track_tab = Tab;
+	m_lay.active = lay_tab();
+	lay_take_tool();
 	auto *track{selected_track()};
 	switch (Tab)
 	{
@@ -858,6 +860,7 @@ std::string editor_mode::track_mode_name() const
 	{
 		using enum editor_track_tab;
 	case lay: return STR_C("Lay track");
+	case trace: return STR_C("Digitize");
 	case turnout: return STR_C("Switch");
 	case straights:
 		if (false == m_straights.detour.empty() || m_straights.tool == 2)
@@ -1026,6 +1029,7 @@ void editor_mode::render_track_tool_options()
 	switch (m_track_tab)
 	{
 	case lay:
+	case trace:
 		render_lay_ui();
 		break;
 	case parallel:
@@ -2144,6 +2148,7 @@ void editor_mode::render_turnout_ui()
 	render_turnout_frogs(track);
 	if (false == m_switch.status.empty())
 		editor_flow::message_line(m_switch.status, m_switch.status == m_switch.refusal ? editor_flow::kRefused : ImGui::GetStyleColorVec4(ImGuiCol_Text));
+	render_switch_way_out();
 
 	ImGui::Separator();
 	render_turnout_flip(view);
@@ -2833,14 +2838,17 @@ void editor_mode::lay_key_hints(std::vector<key_hint> &hints) const
 	bool const traced{m_lay.mode == lay_mode::traced};
 	bool const curve{m_lay.mode == lay_mode::curve};
 	// what the next Tab turns on (lay_switch_mode())
-	auto const *tab{"a single curve through the points"};
-	if (traced || (curve && false == m_lay.points.empty()))
-		tab = "the bends of straights";
+	auto const *tab{curve ? "the bends of straights" : "a single curve through the points"};
+	auto const *next{"a bend of the straights, eased with a large curve"};
+	if (traced)
+		next = "a point along the middle of the track";
 	else if (curve)
-		tab = "trace the track on the photo";
-	auto const *next{traced || curve ? "a point along the middle of the track" : "a bend of the straights, eased with a large curve"};
-	// tracing the photo the cursor goes onto the axis of the track seen on it, with Alt it stays where it is
-	auto const *alt{traced ? "no snapping to the photo" : "the direction in steps of 15 degrees, or 1:9, 1:6.6... to a straight track"};
+		next = "a point of the curve";
+	// Alt: the other way than chosen in the panel. Over the photo the cursor goes onto the axis of the track seen on it, or stays where
+	// it is; building, the straights go any way, or in steps
+	auto const *alt{m_lay.angle_steps ? "any direction" : "the direction in steps of 15 degrees, or 1:9, 1:6.6... to a straight track"};
+	if (traced)
+		alt = m_lay.photo_axes ? "no snapping to the photo" : "onto the track seen on the photo";
 	if (m_lay.points.empty())
 		hints = {{"LMB", "start, on the ground or at a free end"}, {"Tab", tab}, {"Drag from a free end", "lays the shape to the cursor"}, {"Shift+click a straight", std::format("{} ({})", STR_C("a parallel track"), editor_commands::key_text(editor_commands::command::tracks_parallel))}, {"Alt", alt}, {"Esc", "stop laying"}};
 	else if (traced && m_lay.continuing && m_lay.points.size() == 1)
@@ -2863,6 +2871,8 @@ void editor_mode::lay_key_hints(std::vector<key_hint> &hints) const
 	// from a point clicked: the track followed on the photo
 	if (traced && false == m_lay.points.empty())
 		hints.emplace(hints.begin() + 1, "Space", "follows the track on the photo from the last point, the way of the cursor");
+	if (traced)
+		std::erase_if(hints, [](key_hint const &Hint) { return Hint.key == "Tab"; });
 }
 
 // the track dragged out of a free end
@@ -3148,7 +3158,7 @@ std::vector<editor_mode::key_hint> editor_mode::track_key_hints(bool const All) 
 		extend_key_hints(hints);
 	else if (m_switch.placing)
 		switch_placing_key_hints(hints);
-	else if (m_track_tab == track_tab::lay)
+	else if (lay_tab())
 		hints = {{"LMB", "start, on the ground or at a free end"}};
 	else if (m_track_tab == track_tab::turnout)
 		gizmo = turnout_key_hints(hints);
@@ -3372,8 +3382,9 @@ std::string editor_mode::track_shaping(bool const Joined) const
 		if (m_track_layout == arc_straight || m_track_layout == straight_arc)
 			text += format("   R %.0f m", m_lay.radius);
 		// the shape follows the mode of laying, Tab switching it where the laying goes on
-		return text + "\n" + (m_track_layout == straight ? STR("Tab while laying: an arc, then a straight") : STR("Ctrl+wheel: radius, Tab while laying: a straight")) +
-		       STR(", Ctrl+Shift+wheel: speed");
+		if (m_track_layout == straight || m_track_layout == editor_track::layout::arc)
+			return text + "\n" + STR("Tab while laying: an arc, then a straight") + STR(", Ctrl+Shift+wheel: speed");
+		return text + "\n" + STR("Ctrl+wheel: radius, Tab while laying: an arc through the cursor") + STR(", Ctrl+Shift+wheel: speed");
 	}
 	auto const &join{m_join_last};
 	std::array const kinds{"", "straight", "arc", "curve", "reverse curve", "free curve"};
@@ -3393,7 +3404,7 @@ std::string editor_mode::track_shaping(bool const Joined) const
 
 void editor_mode::draw_empty_scenery_hint()
 {
-	if (m_terrain_open || (m_track_tab != track_tab::path && m_track_tab != track_tab::lay) || (m_lay.active && false == m_lay.points.empty()) || m_first_steps_open || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel))
+	if (m_terrain_open || (m_track_tab != track_tab::path && false == lay_tab()) || (m_lay.active && false == m_lay.points.empty()) || m_first_steps_open || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel))
 		return;
 	if (auto const &paths{simulation::Paths.sequence()}; std::ranges::any_of(paths, [](TTrack const *Track) { return Track != nullptr && false == Track->m_editorremoved; }))
 		return;
@@ -3643,10 +3654,11 @@ void editor_mode::draw_switch_problem(switch_problem const &Problem) const
 				previous = next;
 			}
 		}
-	auto const label = [&](ImVec2 const &At, std::string const &Text) {
+	auto const ink{Problem.solved ? overlay_color::marked : overlay_color::invalid};
+	auto const label = [drawlist, ink](ImVec2 const &At, std::string const &Text) {
 		auto const size{ImGui::CalcTextSize(Text.c_str(), nullptr, false, 460.0f)};
 		drawlist->AddRectFilled({At.x - 5.0f, At.y - 3.0f}, {At.x + size.x + 5.0f, At.y + size.y + 3.0f}, IM_COL32(0, 0, 0, 200), 3.0f);
-		drawlist->AddText(ImGui::GetFont(), ImGui::GetFontSize(), At, overlay_color::invalid, Text.c_str(), nullptr, 460.0f);
+		drawlist->AddText(ImGui::GetFont(), ImGui::GetFontSize(), At, ink, Text.c_str(), nullptr, 460.0f);
 	};
 	for (auto const &[point, text] : Problem.marks)
 	{
@@ -4159,7 +4171,10 @@ void editor_mode::draw_curved_switch_readout(screen_projection const &projection
 	else
 	{
 		station = curved_switch_start(forward, &snapped);
-		auto const report{curved_switch_report(preview, m_switch.frame, station, forward, &m_switch.frame_tracks)};
+		auto const spot{dragged_spot()};
+		if (spot.found())
+			station = spot.along;
+		auto const report{curved_switch_report(tool.templates[spot.found() ? spot.shape : tool.armed], preview, m_switch.frame, station, forward, &m_switch.frame_tracks)};
 		if (report.curved)
 		{
 			lines.emplace_back(format(STR_C("main track R %s at the start, %s at the end"), curvature_text(report.main_start).c_str(), curvature_text(report.main_end).c_str()), IM_COL32(255, 255, 255, 235));

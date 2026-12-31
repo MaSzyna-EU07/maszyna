@@ -310,6 +310,7 @@ void editor_mode::render_switch_ui()
 		ImGui::PushTextWrapPos(0.0f);
 		ImGui::TextColored(ui_style::Ink(tool.status == tool.refusal ? editor_flow::kRefused : kDragWarning), "%s", tool.status.c_str());
 		ImGui::PopTextWrapPos();
+		render_switch_way_out();
 	}
 	render_stray_drives();
 
@@ -346,8 +347,9 @@ int editor_mode::switch_drag_side(std::string &Refusal) const
 		curved_switch_pose(forward, side);
 		if (tool.connection >= 0 || tool.armed < 0 || tool.armed >= static_cast<int>(tool.templates.size()) || tool.templates[tool.armed].double_slip)
 			return side;
-		if (auto const preview{switch_preview()}; preview.size() >= 2)
-			if (auto const report{curved_switch_report(preview, tool.frame, curved_switch_start(forward), forward, &tool.frame_tracks)}; false == report.refusals.empty())
+		// what the switch breaks only where it finds no place
+		if (auto const preview{switch_preview()}; preview.size() >= 2 && false == dragged_spot().found())
+			if (auto const report{curved_switch_report(tool.templates[tool.armed], preview, tool.frame, curved_switch_start(forward), forward, &tool.frame_tracks)}; false == report.refusals.empty())
 				Refusal = report.refusals.front();
 		return side;
 	}
