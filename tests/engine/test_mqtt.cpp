@@ -464,7 +464,7 @@ TEST_CASE("mqtt commands")
 	}
 
 	// over its range a controller isn't put at its end, which is full power
-	auto &vehicle{desk.cab.physics()};
+	auto const &vehicle{desk.cab.physics()};
 	auto const takes = [&desk](std::string const &Name, float const Value) { return desk.send("command/" + Name, sent(Value)).starts_with("  " + Name); };
 	CHECK(takes("mastercontrollerset", 10.f));
 	CHECK_FALSE(takes("mastercontrollerset", 11.f));
@@ -901,7 +901,7 @@ TEST_CASE("mqtt: a client asks which topics there are")
 	CHECK(answers() == 3); // one for each client
 	for (int i = 0; i < 1000; ++i)
 	{
-		desk.send("request_topics", '\x02' + std::to_string(i));
+		desk.send("request_topics", std::format("\x02{}", i));
 	}
 	CHECK(answers() == 8);
 	desk.send("request_topics", "\x02" "all");
