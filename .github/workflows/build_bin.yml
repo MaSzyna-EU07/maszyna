@@ -1136,10 +1136,12 @@ jobs:
       # stack is read with addr2line on the shipped file), and the precompiled headers. With 500M the cache was full
       # half-way through a build and evicted what it had just stored (620 cleanups, 13.7% hits on staging on 2026-12-21:
       # no more than the files of the libraries built without the precompiled header).
+      # One build takes 1.5 GB (2026-12-31). The limit has room for two and more: a commit which changes stdafx.h stores all of
+      # them anew before the old ones go (.github/actions/ccache-save).
       - name: Configure
         env:
           CCACHE_DIR: ${{ runner.temp }}/ccache
-          CCACHE_MAXSIZE: 3G
+          CCACHE_MAXSIZE: 5G
           # the game and eu07_core use a precompiled header (stdafx.h): ccache caches such compilations only with
           # this sloppiness, else it compiles every file in full
           CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
@@ -1161,7 +1163,7 @@ jobs:
       - name: Build
         env:
           CCACHE_DIR: ${{ runner.temp }}/ccache
-          CCACHE_MAXSIZE: 3G
+          CCACHE_MAXSIZE: 5G
           CCACHE_BASEDIR: ${{ github.workspace }}
           # the game and eu07_core use a precompiled header (stdafx.h): ccache caches such compilations only with
           # this sloppiness, else it compiles every file in full
