@@ -432,6 +432,7 @@ void disconnector_key( disconnector_reader &Disconnector ) {
     else if( key == "on" && reader.index < reader.count ) { Disconnector.line.on = Disconnector.next(); }
     else if( key == "height" && reader.index < reader.count ) { disconnector_height( Disconnector ); }
     else if( key == "other_side" ) { Disconnector.line.other_side = true; }
+    else if( key == "drive" && reader.index < reader.count ) { Disconnector.line.drive = Disconnector.next(); }
     else if( ( key == "from_at" || key == "to_at" ) && reader.index < reader.count ) { disconnector_at( Disconnector ); }
     else if( ( key == "from" || key == "to" ) && reader.index + 1 < reader.count ) { disconnector_end( Disconnector ); }
     else { Disconnector.fail( "unexpected token \"" + key + "\" in a disconnector" ); }
@@ -1428,6 +1429,7 @@ std::string write_disconnector( disconnector const &Entry ) {
     if( Entry.from_at != 1.5 ) { text += " from_at " + number( Entry.from_at ); }
     if( Entry.to_at != 1.5 ) { text += " to_at " + number( Entry.to_at ); }
     if( Entry.other_side ) { text += " other_side"; }
+    if( false == Entry.drive.empty() ) { text += " drive " + Entry.drive; }
     return text + " enddisconnector";
 }
 

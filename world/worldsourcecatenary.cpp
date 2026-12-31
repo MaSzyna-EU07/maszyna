@@ -435,11 +435,12 @@ constexpr std::array disconnector_fields{
     realField("height", "m", "the clamps over the rail heads; below 0 over the top of the pole"),
     rangedField("from at", "m", 200., "the lead to the wires of the chain from"),
     rangedField("to at", "m", 200., "the lead to the wires of the chain to"),
-    flagField("other side", "on the other side")};
+    flagField("other side", "on the opposite face of the pole"),
+    textField("drive", "the box of its drive")};
 
 constexpr std::array disconnector_keys{Key{"number", 3, Shape::value}, Key{"state", 4, Shape::value},    Key{"from", 5, Shape::group},     Key{"to", 6, Shape::group},
                                        Key{"card", 7, Shape::value},   Key{"on", 8, Shape::value},       Key{"height", 9, Shape::value},   Key{"from_at", 10, Shape::value},
-                                       Key{"to_at", 11, Shape::value}, Key{"other_side", 12, Shape::flag}};
+                                       Key{"to_at", 11, Shape::value}, Key{"other_side", 12, Shape::flag},   Key{"drive", 13, Shape::value}};
 
 // ------------------------------------------------------------------------------------------------------------------------------------
 // the substations

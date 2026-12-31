@@ -10810,6 +10810,36 @@ void catenary_editor::render_disconnector_cable_end(std::size_t const Index, cat
 	disconnector_change(Index, changed);
 }
 
+namespace
+{
+// the box of the drive from those of the catalogue; true if another one was picked
+bool disconnector_drive_picker(std::string &Drive)
+{
+	auto const *catalog{catenary_scene_catalog()};
+	if (catalog == nullptr || catalog->disconnector_drives().empty())
+		return false;
+	auto picked{false};
+	ImGui::SetNextItemWidth(140.0f * Global.ui_scale);
+	if (ImGui::BeginCombo(STR_C("Drive"), Drive.empty() ? STR_C("usual") : Drive.c_str()))
+	{
+		if (ImGui::Selectable(STR_C("usual"), Drive.empty()))
+		{
+			Drive.clear();
+			picked = true;
+		}
+		for (auto const &drive : catalog->disconnector_drives())
+			if (ImGui::Selectable(drive.name.c_str(), drive.name == Drive))
+			{
+				Drive = drive.name;
+				picked = true;
+			}
+		ImGui::EndCombo();
+	}
+	item_tooltip("The box of the drive with its lever. The usual one is 7460 for the hand drive and 7470 for the motor drive");
+	return picked;
+}
+} // namespace
+
 // a bridge of nothing, the leads along the span, the side of the pole
 void catenary_editor::render_disconnector_placement(std::size_t const Index, catenary::disconnector const &Data)
 {
@@ -10820,8 +10850,15 @@ void catenary_editor::render_disconnector_placement(std::size_t const Index, cat
 	// negative - in the span on the other side of the pole, up to the length of the span (at a section insulator, short of it)
 	if (false == Data.card.empty())
 		render_disconnector_lead_sliders(Index, Data);
-	// an assembly along the track (even cards) stands on a side of the pole: this puts it on the other one
-	if (false == Data.card.empty() && (Data.card.back() - '0') % 2 == 0)
+	if (false == Data.card.empty())
+		if (std::string drive{Data.drive}; disconnector_drive_picker(drive))
+		{
+			auto changed{Data};
+			changed.drive = drive;
+			disconnector_change(Index, changed);
+		}
+	// the assembly on the opposite face of the pole
+	if (false == Data.card.empty())
 	{
 		if (auto other{Data.other_side}; ImGui::Checkbox(STR_C("On the other side of the pole"), &other))
 		{
@@ -10830,7 +10867,7 @@ void catenary_editor::render_disconnector_placement(std::size_t const Index, cat
 			disconnector_change(Index, changed);
 		}
 		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("%s", STR_C("A disconnector along the track stands on a side of its pole: this puts it on the other side. One across the track stands behind the pole"));
+			ImGui::SetTooltip("%s", STR_C("An assembly on supports (161x, 160x) stands as on the cards 23-0541 and 23-0542: across the track on a side of the pole, along the track behind it. This puts it on the opposite face. On other poles only one along the track moves"));
 	}
 }
 

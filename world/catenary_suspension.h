@@ -542,9 +542,10 @@ struct disconnector {
     // Entries "from_at <m>" / "to_at <m>", without them 1.5 m as before
     double from_at { 1.5 };
     double to_at { 1.5 };
-    // set parallel to the track (even cards) on the other side of the mast ("other_side"; user 2026-12-13: the transverse ones stand behind the
-    // mast, the parallel ones at its side, hardly ever in front)
+    // the set on the opposite face of the mast ("other_side"): by the cards 23-0541/0542 one across the track is on a side of the mast, one along
+    // the track behind it
     bool other_side { false };
+    std::string drive;                      // box of the drive (entry "disconnector_drive"); empty - the usual one of the card
 };
 char const *disconnector_state_name( int State );
 

@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "world/catenary_suspension.h"
 #include "world/catenary_cantilever.h"
+#include "world/catenary_disconnector_set.h"
 #include "world/catenary_span.h"
 #include "world/catenary_numbers.h"
 #include "world/catenary_layout.h"
@@ -8215,6 +8216,10 @@ struct disconnector_frame {
     double top { 0.0 };             // zaciski nad główką szyny
     double route { -1.0 };          // wysokość linki po dźwigarze (scenerii); ujemna - słup, nie bramka
     scene_gantry const *gantry { nullptr };
+    // supports and drive from models (catenary_disconnector_set), the direction away from the mast they stand on, their texture by the wear
+    std::optional<catenary::disconnector_set> set;
+    glm::dvec3 out { 0.0 };
+    std::string wear;
     // spód dźwigara bramki od końca do końca (gantry_beam_ends): linka idzie wzdłuż niego, wsporniki na jego pasie górnym
     std::array<glm::dvec3, 2> beam { glm::dvec3 { 0.0 }, glm::dvec3 { 0.0 } };
 };
@@ -8265,6 +8270,8 @@ disconnector_on_gantry( catenary::cantilever_catalog const &Catalog, scene_gantr
     Height = mast != nullptr && mast->height > 0.0 ? mast->height : Frame.route - Frame.pole.y;
 }
 
+double disconnector_shown( scene_disconnector const &Item );
+
 bool
 disconnector_frame_of( scene_disconnector const &Item, disconnector_frame &Frame ) {
     auto const &data { Item.data };
@@ -8291,6 +8298,20 @@ disconnector_frame_of( scene_disconnector const &Item, disconnector_frame &Frame
     // praktycznie nie ma); środek o pół noża i ZAŁOŻENIE 0,3 m odstępu od osi słupa
     auto offset { -Frame.toward * kDisconnectorReach };
     if( parallel ) { offset = Frame.axis * ( data.other_side ? -kDisconnectorReach : kDisconnectorReach ); }
+    // on supports the set stands as on the cards 23-0541/0542: across the track on a side of the mast, along the track behind it
+    if( pole != nullptr && pole->drop.empty() && false == data.card.empty() ) {
+        Frame.set = catenary::assemble_disconnector( *catalog, {
+            .pole = *pole, .parallel = parallel, .motor = data.card.size() == 4 && data.card[ 2 ] == '7', .height = Frame.top,
+            .drive_height = kDriveHeight, .drive = data.drive, .shown = disconnector_shown( Item ) } );
+    }
+    if( Frame.set.has_value() ) {
+        auto const usual { parallel ? -Frame.toward : glm::cross( glm::dvec3 { 0.0, 1.0, 0.0 }, Frame.toward ) };
+        Frame.out = data.other_side ? -usual : usual;
+        auto const skin { fitting_skin( suspension.skin ) };
+        auto const mark { skin.rfind( '_' ) };
+        Frame.wear = mark != std::string::npos && mark > skin.rfind( '/' ) ? skin.substr( mark ) : "_new";
+        offset = Frame.out * Frame.set->seat;
+    }
     auto const center { Frame.pole + offset + glm::dvec3 { 0.0, Frame.top, 0.0 } };
     Frame.terminals[ 0 ] = center - Frame.axis * 0.45;
     Frame.terminals[ 1 ] = center + Frame.axis * 0.45;
@@ -8400,6 +8421,24 @@ disconnector_drive( disconnector_frame const &Frame, glm::dvec3 const &Foot, dou
     add_box( Solid, handle, Frame.toward, 0.06, 0.04 );                                     // rękojeść
 }
 
+// the supports and the drive of the set, clickable as the disconnector itself; the middle of the place where the rod goes in
+glm::dvec3
+disconnector_set_parts( disconnector_frame const &Frame, disconnector_host const &Host ) {
+    glm::dvec3 const up { 0.0, 1.0, 0.0 };
+    auto const along { glm::cross( up, Frame.out ) };
+    auto const place = [ &Frame, &up, &along ]( std::array<double, 3> const &At ) { return Frame.pole + Frame.out * At[ 0 ] + along * At[ 1 ] + up * At[ 2 ]; };
+    if( Host.chain != nullptr ) {
+        auto const before { Host.chain->span_parts[ Host.span ].size() };
+        for( auto const &piece : Frame.set->pieces ) {
+            auto const angle { piece.angle * std::numbers::pi / 180.0 };
+            auto const ahead { piece.lever ? along * std::cos( angle ) + up * std::sin( angle ) : Frame.out };
+            span_part( *Host.chain, Host.span, piece.part, place( piece.at ), -ahead, {}, nullptr, ( piece.skin.empty() ? std::string( "siec_trakcyjna/siec" ) : piece.skin ) + Frame.wear );
+        }
+        disconnector_clickable( Host, before );
+    }
+    return place( Frame.set->rod );
+}
+
 // zespół na słupie: belka, izolatory, nóż (wg stanu), drążek, napęd; nóż z modeli (disconnector_unit) zamiast zaślepki, gdy jest w danych
 void
 disconnector_assembly( scene_disconnector const &Item, disconnector_frame &Frame, std::vector<catenary::solid_vertex> &Solid,
@@ -8415,9 +8454,9 @@ disconnector_assembly( scene_disconnector const &Item, disconnector_frame &Frame
         // drążek 6116-1 od dołu izolatora napędowego pionowo do napędu (skrzynka stoi, koniec drążka i wajcha idą za stanem)
         std::array<glm::dvec3, 3> wires;
         auto const rod { disconnector_unit_parts( Item, Frame, *unit, Host, wires ) };
-        glm::dvec3 const foot { rod.x, Frame.pole.y + kDriveHeight, rod.z };
+        auto const foot { Frame.set.has_value() ? disconnector_set_parts( Frame, Host ) : glm::dvec3 { rod.x, Frame.pole.y + kDriveHeight, rod.z } };
         add_tube( Solid, { rod, foot }, 0.02 );
-        disconnector_drive( Frame, foot, disconnector_shown( Item ), motor, Solid );
+        if( false == Frame.set.has_value() ) { disconnector_drive( Frame, foot, disconnector_shown( Item ), motor, Solid ); }
         if( unit->wires ) {
             // linki od sieci w zaciski podstawy ("od" - wire_in, "do" - wire_out, strona kołyski); z zacisku uszyniającego przewód łukiem
             // do słupa i po nim w dół do uszynienia (ZAŁOŻENIE: do 0,3 m nad główką szyny, jak kabel zasilacza)

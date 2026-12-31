@@ -157,6 +157,9 @@ struct cantilever_pole {
     // the mast carries the arms of the reinforcing feeder (49xx, the old standard ESN-2141/2510/2635A; the word "feeder"); the mounting chosen as
     // for 6130 - by the depth of the mast (lengths of the screws) or by the channel section (width) for the arms of the old standard
     bool feeder { false };
+    // how the supports of a disconnector (entries "disconnector_mounting", cards 23-0541/0542) hold on the mast: "hooks" - hook bolts and
+    // clamps on the flanges of the channels, "rods" - a clamp round the whole mast; empty - none fit, the disconnector stands without them
+    std::string disconnector;
     // mast of a portal with a cantilever (made of the entry "mast" with mountings): the portal puts the model, not the cantilever; mount_max under
     // the beam of the portal is computed by the scenery by its level (mast_low/mast_high minus below_beam), here - under the lower mounting
     bool   gantry { false };
@@ -357,6 +360,35 @@ struct disconnector_unit {
     std::array<double, 3> wire_ground { 0.0, 0.0, 0.0 };
 };
 
+// support of a disconnector on a mast (entry "disconnector_mounting", cards 23-0541/0542): "bracket" 4750 under the disconnector, "guide" 4770
+// of its rod, "hand" 4790 and "motor" 4780 under the box of the drive, "screws" - what holds them all on the mast. Axes of the models: X away
+// from the mast with zero on its face, Y along the face, Z up
+struct disconnector_mounting {
+    std::string name;
+    std::string front;                  // the support itself
+    std::string back;                   // its angle on the other side of the mast (only with rods)
+    std::string skin;                   // texture without the word of the wear (_new, _used, ...); empty - that of the fittings
+    std::vector<double> rows;           // heights of the axes of the screws
+    std::array<double, 2> seat { 0.0, 0.0 };    // X, Z of what stands on it (the middle of the base of the disconnector, the back of the box)
+    double shift { 0.0 };               // along the face, so that its feet meet the box
+    std::vector<std::pair<double, std::string>> hooks;  // pair of hook bolts for the height of the channel section [m]
+    std::vector<std::pair<double, std::string>> rods;   // rod by its length behind the face [m], rising
+    std::string clamp;                  // clamp on a flange, on the side of a mast of two channels
+    std::string nut;                    // nut on the end of a rod
+};
+// box of the drive of a disconnector (entry "disconnector_drive", 7460 / 7470): zero on its back, at the bottom
+struct disconnector_drive {
+    std::string name;
+    std::string body;
+    std::string lever;                  // zero in its axis, along +X; empty - a drive without a lever
+    std::string skin;
+    std::array<double, 3> pivot { 0.0, 0.0, 0.0 };
+    std::array<double, 2> angles { 0.0, 0.0 };  // of the lever with the disconnector closed and at its full turn [degrees up]
+    std::array<double, 3> rod { 0.0, 0.0, 0.0 };        // where the rod goes in
+    std::vector<double> feet;           // heights of the supports over the bottom of the box
+    bool motor { false };
+};
+
 // a single block of the way of assembly: the keyword and its arguments, as in the data file
 struct cantilever_step {
     std::string op;
@@ -496,6 +528,11 @@ public:
     catenary::lpn_mount const *lpn_gantry_mount() const;
     // disconnector made of models for the blade Name (e.g. "7430"); nullptr - a placeholder
     catenary::disconnector_unit const *disconnector_unit( std::string_view Name ) const;
+    // support of a disconnector ("bracket", "guide", "hand", "motor", "screws"); nullptr - none
+    catenary::disconnector_mounting const *disconnector_mounting( std::string_view Name ) const;
+    std::vector<catenary::disconnector_drive> const &disconnector_drives() const { return m_disconnector_drives; }
+    // drive Name; without it (or with an unknown one) the first of the kind; nullptr - none
+    catenary::disconnector_drive const *disconnector_drive( std::string_view Name, bool Motor ) const;
     cantilever_assembly const *assembly( std::string const &Name ) const;
     // card of the same ten as Card whose range A covers the given distance; nullptr if there is none
     cantilever_scheme const *scheme_for_reach( int Card, int Execution, double Reach ) const;
@@ -531,6 +568,8 @@ private:
     std::map<std::string, catenary::lpn_model, std::less<>> m_lpn_models;
     std::vector<catenary::lpn_mount> m_lpn_mounts;
     std::vector<catenary::disconnector_unit> m_disconnector_units;
+    std::vector<catenary::disconnector_mounting> m_disconnector_mountings;
+    std::vector<catenary::disconnector_drive> m_disconnector_drives;
     std::map<std::string, cantilever_assembly, std::less<>> m_assemblies;
     std::map<std::string, gantry_mast, std::less<>> m_masts;
     std::map<std::string, gantry_beam, std::less<>> m_beams;

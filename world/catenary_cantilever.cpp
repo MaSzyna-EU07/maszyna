@@ -114,9 +114,9 @@ void roll_quarter( cantilever_placement &Placement ) {
 
 // ends and beginnings of entries at which the skipping of a wrong entry stops. The beginnings of lpn, arrester and earthing_arm are not here, as they are
 // also words in other entries (earthing_line, lpn, pole): the skipping would stop in the middle of a wrong entry
-std::set<std::string, std::less<>> const block_ends { "endpart", "endregistration", "endscheme", "endrules", "endpole", "endmount", "endassembly", "endlpn", "endlpn_mount", "enddisconnector_unit",
+std::set<std::string, std::less<>> const block_ends { "endpart", "endregistration", "endscheme", "endrules", "endpole", "endmount", "endassembly", "endlpn", "endlpn_mount", "enddisconnector_unit", "enddisconnector_mounting", "enddisconnector_drive",
     "endmast", "endbeam", "endearthing_line", "endearthing_arm", "endarrester" };
-std::set<std::string, std::less<>> const block_starts { "part", "registration", "scheme", "rules", "models", "pole", "mount", "assembly", "mast", "beam", "earthing_line", "lpn_mount", "disconnector_unit" };
+std::set<std::string, std::less<>> const block_starts { "part", "registration", "scheme", "rules", "models", "pole", "mount", "assembly", "mast", "beam", "earthing_line", "lpn_mount", "disconnector_unit", "disconnector_mounting", "disconnector_drive" };
 
 // description of the arguments of a block of the way of assembly; nullptr for an unknown one
 std::string const *step_signature( std::string const &Op );
@@ -521,6 +521,68 @@ bool parse_disconnector_unit( block_reader &Reader, std::vector<catenary::discon
     return true;
 }
 
+void mounting_screw( block_reader &Reader, std::vector<std::pair<double, std::string>> &Screws, bool &Good ) {
+    std::pair<double, std::string> screw;
+    Reader.number( screw.first, Good );
+    Reader.text( screw.second, Good );
+    if( Good ) { Screws.push_back( screw ); }
+}
+
+constexpr auto kDisconnectorMountingKeys { std::to_array<item_key<catenary::disconnector_mounting>>( {
+    { "front", []( block_reader &Reader, catenary::disconnector_mounting &Mounting, bool &Good ) { Reader.text( Mounting.front, Good ); } },
+    { "back", []( block_reader &Reader, catenary::disconnector_mounting &Mounting, bool &Good ) { Reader.text( Mounting.back, Good ); } },
+    { "skin", []( block_reader &Reader, catenary::disconnector_mounting &Mounting, bool &Good ) { Reader.text( Mounting.skin, Good ); } },
+    { "row", []( block_reader &Reader, catenary::disconnector_mounting &Mounting, bool &Good ) { Reader.number( Mounting.rows.emplace_back( 0.0 ), Good ); } },
+    { "seat", []( block_reader &Reader, catenary::disconnector_mounting &Mounting, bool &Good ) { for( auto &value : Mounting.seat ) { Reader.number( value, Good ); } } },
+    { "shift", []( block_reader &Reader, catenary::disconnector_mounting &Mounting, bool &Good ) { Reader.number( Mounting.shift, Good ); } },
+    { "hooks", []( block_reader &Reader, catenary::disconnector_mounting &Mounting, bool &Good ) { mounting_screw( Reader, Mounting.hooks, Good ); } },
+    { "rod", []( block_reader &Reader, catenary::disconnector_mounting &Mounting, bool &Good ) { mounting_screw( Reader, Mounting.rods, Good ); } },
+    { "clamp", []( block_reader &Reader, catenary::disconnector_mounting &Mounting, bool &Good ) { Reader.text( Mounting.clamp, Good ); } },
+    { "nut", []( block_reader &Reader, catenary::disconnector_mounting &Mounting, bool &Good ) { Reader.text( Mounting.nut, Good ); } },
+} ) };
+
+bool parse_disconnector_mounting( block_reader &Reader, std::vector<catenary::disconnector_mounting> &Mountings ) {
+    catenary::disconnector_mounting mounting;
+    if( false == Reader.name( "disconnector_mounting", mounting.name ) ) { return false; }
+    Reader.entry = "disconnector_mounting \"" + mounting.name + "\"";
+    auto good { true };
+    auto const closed { read_block( Reader, "enddisconnector_mounting", kDisconnectorMountingKeys, mounting, good ) };
+    if( good && closed && mounting.name != "screws" && ( mounting.front.empty() || mounting.rows.empty() ) ) {
+        Reader.report( Reader.entry, R"(needs "front" and "row")" );
+        good = false;
+    }
+    if( false == Reader.accepted( good, closed, "enddisconnector_mounting", bad_value::never ) ) { return true; }
+    std::ranges::sort( mounting.rods );
+    Mountings.push_back( mounting );
+    return true;
+}
+
+constexpr auto kDisconnectorDriveKeys { std::to_array<item_key<catenary::disconnector_drive>>( {
+    { "body", []( block_reader &Reader, catenary::disconnector_drive &Drive, bool &Good ) { Reader.text( Drive.body, Good ); } },
+    { "lever", []( block_reader &Reader, catenary::disconnector_drive &Drive, bool &Good ) { Reader.text( Drive.lever, Good ); } },
+    { "skin", []( block_reader &Reader, catenary::disconnector_drive &Drive, bool &Good ) { Reader.text( Drive.skin, Good ); } },
+    { "pivot", []( block_reader &Reader, catenary::disconnector_drive &Drive, bool &Good ) { for( auto &value : Drive.pivot ) { Reader.number( value, Good ); } } },
+    { "angles", []( block_reader &Reader, catenary::disconnector_drive &Drive, bool &Good ) { for( auto &value : Drive.angles ) { Reader.number( value, Good ); } } },
+    { "rod", []( block_reader &Reader, catenary::disconnector_drive &Drive, bool &Good ) { for( auto &value : Drive.rod ) { Reader.number( value, Good ); } } },
+    { "foot", []( block_reader &Reader, catenary::disconnector_drive &Drive, bool &Good ) { Reader.number( Drive.feet.emplace_back( 0.0 ), Good ); } },
+    { "motor", []( block_reader &, catenary::disconnector_drive &Drive, bool & ) { Drive.motor = true; } },
+} ) };
+
+bool parse_disconnector_drive( block_reader &Reader, std::vector<catenary::disconnector_drive> &Drives ) {
+    catenary::disconnector_drive drive;
+    if( false == Reader.name( "disconnector_drive", drive.name ) ) { return false; }
+    Reader.entry = "disconnector_drive \"" + drive.name + "\"";
+    auto good { true };
+    auto const closed { read_block( Reader, "enddisconnector_drive", kDisconnectorDriveKeys, drive, good ) };
+    if( good && closed && drive.body.empty() ) {
+        Reader.report( Reader.entry, R"(needs "body")" );
+        good = false;
+    }
+    if( false == Reader.accepted( good, closed, "enddisconnector_drive", bad_value::never ) ) { return true; }
+    Drives.push_back( drive );
+    return true;
+}
+
 void lpn_mount_path( block_reader &Reader, catenary::lpn_mount &Mount, bool &Good ) {
     if( Reader.index < Reader.count ) { Mount.model = Reader.tokens[ Reader.index++ ]; std::ranges::replace( Mount.model, '\\', '/' ); } else { Good = false; }
 }
@@ -645,6 +707,9 @@ constexpr auto kPoleKeys { std::to_array<item_key<cantilever_pole>>( {
     { "earthing_arm", []( block_reader &Reader, cantilever_pole &Pole, bool &Good ) { Reader.text( Pole.earthing_arm, Good ); } },
     { "arrester", []( block_reader &Reader, cantilever_pole &Pole, bool &Good ) { Reader.text( Pole.arrester, Good ); } },
     { "feeder", []( block_reader &, cantilever_pole &Pole, bool & ) { Pole.feeder = true; } },
+    { "disconnector", []( block_reader &Reader, cantilever_pole &Pole, bool &Good ) {
+        Reader.text( Pole.disconnector, Good );
+        if( Pole.disconnector != "hooks" && Pole.disconnector != "rods" ) { Good = false; } } },
     { "arrester_earth", []( block_reader &, cantilever_pole &Pole, bool & ) { Pole.arrester_earth = true; } },
     { "guy", pole_guy },
 } ) };
@@ -980,6 +1045,8 @@ void cantilever_catalog::parse( std::vector<std::string> const &Tokens, std::str
         else if( token == "earthing_line" ) { more = parse_earthing_line( reader, *this, m_earthing_lines ); }
         else if( token == "lpn" ) { more = parse_lpn( reader, m_lpn_models ); }
         else if( token == "disconnector_unit" ) { more = parse_disconnector_unit( reader, m_disconnector_units ); }
+        else if( token == "disconnector_mounting" ) { more = parse_disconnector_mounting( reader, m_disconnector_mountings ); }
+        else if( token == "disconnector_drive" ) { more = parse_disconnector_drive( reader, m_disconnector_drives ); }
         else if( token == "lpn_mount" ) { more = parse_lpn_mount( reader, m_lpn_mounts ); }
         else if( token == "earthing_arm" || token == "arrester" ) { more = parse_earthing_arm( reader, token, m_arresters, m_earthing_arms ); }
         else if( token == "pole" ) { more = parse_pole( reader, m_poles ); }
@@ -1071,6 +1138,17 @@ catenary::lpn_mount const *cantilever_catalog::lpn_mount_nearest( double const W
 catenary::disconnector_unit const *cantilever_catalog::disconnector_unit( std::string_view const Name ) const {
     auto const found { std::ranges::find_if( m_disconnector_units, [ Name ]( catenary::disconnector_unit const &Unit ) { return Unit.name == Name; } ) };
     return ( found != m_disconnector_units.end() ? std::to_address( found ) : nullptr );
+}
+
+catenary::disconnector_mounting const *cantilever_catalog::disconnector_mounting( std::string_view const Name ) const {
+    auto const found { std::ranges::find( m_disconnector_mountings, Name, &catenary::disconnector_mounting::name ) };
+    return ( found != m_disconnector_mountings.end() ? std::to_address( found ) : nullptr );
+}
+
+catenary::disconnector_drive const *cantilever_catalog::disconnector_drive( std::string_view const Name, bool const Motor ) const {
+    auto found { std::ranges::find( m_disconnector_drives, Name, &catenary::disconnector_drive::name ) };
+    if( found == m_disconnector_drives.end() ) { found = std::ranges::find( m_disconnector_drives, Motor, &catenary::disconnector_drive::motor ); }
+    return ( found != m_disconnector_drives.end() ? std::to_address( found ) : nullptr );
 }
 
 catenary::lpn_mount const *cantilever_catalog::lpn_gantry_mount() const {

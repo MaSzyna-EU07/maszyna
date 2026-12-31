@@ -263,6 +263,7 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/world/catenary_tensioner.cpp"
 	# the catalogue of the cantilevers of the catenary and the cantilevers put together from it
 	"${CMAKE_SOURCE_DIR}/world/catenary_cantilever.cpp"
+	"${CMAKE_SOURCE_DIR}/world/catenary_disconnector_set.cpp"
 	# and the catalogue of the structures of the catenary, with the choice of a card from it
 	"${CMAKE_SOURCE_DIR}/world/catenary_catalog.cpp"
 	# and the solver of the spans of the catenary
