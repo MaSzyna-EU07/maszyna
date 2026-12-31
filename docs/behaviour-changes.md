@@ -1790,6 +1790,15 @@ existing data.
   `gfx.grass.light` and `gfx.grass.far` with it; the crops are drawn as before. A kind of grass in `terrain.yaml` may give
   `stems`, `stem_height` and `dead`; the ones which don't have them worked out, and a release without the setting passes over
   the keys. Notices: whoever turns it on. Needs: nothing.
+- **The sward shines less, and in the winter its tall kinds are straw lying down.** With `gfx.grass.natural yes` a blade let
+  nearly all of the sun through and mirrored the sky, so a meadow seen against a low sun was bleached to a pale yellow; now a
+  living blade lets about half of it through, a dry one hardly any, and neither mirrors the sky. With `gfx.grass.winter yes` the
+  dormant kinds taller than some 12 cm (wholly from 30 cm) no longer shrink to half their height in a muddy brown: the dead
+  blades keep their length and lie in swaths, downhill on a slope, the colour of bleached straw; what's green is short, under
+  them, and one flowering stem in five is left. The sward is also less even: by the patch it's drier, duller or darker, and
+  in the winter rusty, greyer, greener underneath, or left standing. The lawns, the kinds which don't follow the winter and the grass without
+  `gfx.grass.natural` are as they were. Notices: whoever has `gfx.grass.natural` on. Needs: nothing; `gfx.grass.winter no`
+  leaves the sward of the winter standing as in the autumn.
 - **The trees of TreeGenX can be lit as leaves are** (`treegenx.leaflight yes`, off by default, with `treegenx.translucency yes`). The
   colour of their leaves and bark was taken twice, from the texture and from the material of the model, so an oak was nearly black
   and a maple garish; with the setting it's taken once, and the leaves let the light from behind them through. Notices: whoever

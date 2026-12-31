@@ -133,7 +133,30 @@ float GrassShade()
 	return albedo * std::exp(-0.3f * leaves * (1.f - far_tops));
 }
 
-glm::vec3 FarGrassColour(gfx::grass_kind const &Kind, glm::vec3 const &Season, float const Dormant)
+namespace
+{
+
+// how far a kind of the sward (gfx.grass.natural) is the straw of the winter, 0..1: the tall kinds which are dormant
+float swardWinter(gfx::grass_kind const &Kind, float const Dormant)
+{
+	if (GrassKindDormancy(Kind, Dormant) <= 0.f)
+		return 0.f;
+	auto const tall{std::clamp((Kind.height - grassWinterLow) / (grassWinterTall - grassWinterLow), 0.f, 1.f)};
+	return std::clamp(Dormant, 0.f, 1.f) * tall * tall * (3.f - 2.f * tall);
+}
+
+// the straw of a kind seen from afar, as the dead blades of natural_plant() on average: the lush ones are short, under it
+glm::vec3 swardStraw(gfx::grass_kind const &Kind)
+{
+	// the patches of it which are rusty, darker or wet (natural_plant()), on average
+	glm::vec3 const weathered{0.85f, 0.78f, 0.68f};
+	auto const top{glm::mix(Kind.dry, glm::vec3{glm::dot(Kind.dry, glm::vec3{0.3f, 0.6f, 0.1f})} * grassWinterStraw, grassWinterBleach)};
+	return glm::mix(top * 0.7f, top, far_tops) * weathered;
+}
+
+} // namespace
+
+glm::vec3 FarGrassColour(gfx::grass_kind const &Kind, glm::vec3 const &Season, float const Dormant, bool const Sward)
 {
 	// as the blades of grass_plant.glsl on average, which dry out at 0.6 to 1.4 times the dryness of the season
 	auto const dry{std::clamp(Season.x * Kind.seasonal, 0.f, 1.f)};
@@ -147,6 +170,8 @@ glm::vec3 FarGrassColour(gfx::grass_kind const &Kind, glm::vec3 const &Season, f
 		auto const lush{glm::mix(Kind.base, Kind.tip * glm::mix(glm::vec3{1.f}, grassSpring, grassLushFresh), far_tops)};
 		field = glm::mix(field, glm::mix(field * grassMud, lush, grassLush), dormant);
 	}
+	if (Sward)
+		field = glm::mix(field, swardStraw(Kind), swardWinter(Kind, Dormant));
 	return (Kind.archetype != 0 ? glm::mix(field, Kind.head, far_heads) : field);
 }
 
@@ -203,7 +228,7 @@ std::vector<float> FarGrassTable(std::vector<float> const &Layers, int const Col
 		auto tone{shaded ? GrassShade() : 1.f};
 		if (sward)
 			tone = grassNaturalAlbedo * grassNaturalShade;
-		auto const colour{FarGrassColour(Paint.kinds[kind], Frame.season, Frame.dormant) * tone};
+		auto const colour{FarGrassColour(Paint.kinds[kind], Frame.season, Frame.dormant, sward) * tone};
 		auto const lod{GrassKindLod(Paint.kinds[kind], Frame.lod, Frame.crops)};
 		std::ranges::copy(std::array{colour.r, colour.g, colour.b, 1.f}, texel(kind, 2));
 		// the blades of a sparse kind, or fewer of them drawn (gfx.grass.density), hide less of the ground: the cover was fitted to

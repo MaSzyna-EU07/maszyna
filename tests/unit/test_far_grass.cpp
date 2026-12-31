@@ -311,3 +311,26 @@ TEST_CASE("far grass: the blades shaded by the sward (gfx.grass.shade) make a da
 	auto const lit{field.table()};
 	CHECK(texel(lit, width, 0, 2).y == doctest::Approx(texel(plain, width, 0, 2).y));
 }
+
+TEST_CASE("far grass: the tall kinds of the sward (gfx.grass.natural) are bleached straw in the winter, a lawn and the grass without it aren't") {
+	auto const season{gfx::GrassSeason(20)};
+	auto const dormant{gfx::GrassDormancy(season)};
+	auto tall{meadow()};
+	tall.height = 0.5f;
+	auto const muddy{gfx::FarGrassColour(tall, season, dormant)};
+	auto const straw{gfx::FarGrassColour(tall, season, dormant, true)};
+	// paler and greyer than the mud of the dormant grass
+	CHECK(straw.g > muddy.g * 1.15f);
+	CHECK(straw.r / straw.b < muddy.r / muddy.b);
+	CHECK(straw.r > straw.g);
+	// in the summer, and without gfx.grass.winter, the sward is the colour the grass is
+	CHECK(gfx::FarGrassColour(tall, gfx::GrassSeason(180), 0.f, true) == gfx::FarGrassColour(tall, gfx::GrassSeason(180), 0.f));
+	CHECK(gfx::FarGrassColour(tall, season, 0.f, true) == gfx::FarGrassColour(tall, season, 0.f));
+	auto lawn{meadow()};
+	lawn.height = 0.07f;
+	CHECK(gfx::FarGrassColour(lawn, season, dormant, true) == gfx::FarGrassColour(lawn, season, dormant));
+	// a kind which doesn't follow the winter stays as it was
+	auto evergreen{tall};
+	evergreen.seasonal = 0.3f;
+	CHECK(gfx::FarGrassColour(evergreen, season, dormant, true) == gfx::FarGrassColour(evergreen, season, dormant));
+}
