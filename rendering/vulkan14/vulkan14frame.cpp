@@ -1437,14 +1437,10 @@ bool vulkan14_renderer::Render()
 	{
 		// a request which can't be met isn't left waiting for the first frame of the scenery. a window which only had no image this
 		// once (made anew) gives it in the next frame
-		if (auto const &window{*ctx.windows.front()}; window.Lent())
+		// (the loading screen is drawn by a thread of its own, which has the window)
+		if (auto const &window{*ctx.windows.front()}; window.Lent() || window.minimized())
 		{
-			// drawn by the thread of the loading, which has the window
-			WriteLog("vulkan: no screenshot of the loading screen");
-			scene.screenshot_wanted = false;
-		}
-		else if (window.minimized())
-		{
+			WriteLog(window.Lent() ? "Screenshot not saved: the loading screen can't be copied" : "Screenshot not saved: the window is minimized");
 			scene.screenshot_wanted = false;
 		}
 	}
