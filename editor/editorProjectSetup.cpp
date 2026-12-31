@@ -103,7 +103,7 @@ void take(setup &Setup, std::string_view const Key, std::string_view const Value
 	}
 	else if (Key == "traffic")
 	{
-		if (auto const traffic{traffic_of_key(Value)})
+		if (auto const traffic{traffic_of_key(Value)}; traffic.has_value())
 			Setup.traffic = *traffic;
 	}
 	else if (Key == "track")

@@ -552,12 +552,12 @@ void read_kilometrage(std::vector<std::string> const &Lines, scene::layer_contex
 		line >> keyword;
 		if (keyword == "via")
 		{
-			if (auto const via{read_via(line, Context, Layer)})
+			if (auto const via{read_via(line, Context, Layer)}; via.has_value())
 				Vias.push_back(*via);
 		}
 		else if (keyword == "mark")
 		{
-			if (auto const mark{read_mark(line, Context, Layer)})
+			if (auto const mark{read_mark(line, Context, Layer)}; mark.has_value())
 				Marks.push_back(*mark);
 		}
 	}
@@ -872,9 +872,9 @@ std::string read_name(std::istringstream &Line)
 }
 
 // a signal the line of the station can name
-bool nameable(std::string const &Signal)
+bool nameable(std::string_view const Signal)
 {
-	return false == Signal.empty() && Signal.find_first_of(" ,=\t") == std::string::npos;
+	return false == Signal.empty() && Signal.find_first_of(" ,=\t") == std::string_view::npos;
 }
 
 std::string blocks_text(station const &Entry)
