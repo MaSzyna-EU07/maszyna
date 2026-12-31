@@ -1581,9 +1581,8 @@ struct physics::Vehicle::snapshot_members
 		if (false == Entry.has("coupleradapters"))
 			return;
 		auto const values{Entry.numbers("coupleradapters")};
-		// longer and higher than any adapter [m]
-		constexpr double most{5.0};
-		if (values.size() != 6 || false == std::ranges::all_of(values, [](double const Value) { return Value >= 0.0 && Value <= most; }))
+		// none is longer or higher [m]
+		if (constexpr double most{5.0}; values.size() != 6 || false == std::ranges::all_of(values, [](double const Value) { return Value >= 0.0 && Value <= most; }))
 		{
 			Entry.refuse("coupleradapters", "it isn't the adapters of two couplers");
 			return;
