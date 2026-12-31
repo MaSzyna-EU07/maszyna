@@ -305,7 +305,11 @@ bool MqttControls::mayDrive(ClientState &Client, user_command const Command, dou
 	}
 	noteSession(simulation::Train->get_state().cab);
 	auto const isSecond{Command == user_command::secondcontrollerset};
-	auto const givesPower{Command == user_command::mastercontrollerset ? Value >= simulation::Train->Controlled()->MainCtrlNoPowerPos() + 1.0 : Value > (isSecond ? 0.0 : 0.5)};
+	auto givesPower{Value > (isSecond ? 0.0 : 0.5)};
+	if (Command == user_command::mastercontrollerset)
+	{
+		givesPower = Value >= simulation::Train->Controlled()->MainCtrlNoPowerPos() + 1.0;
+	}
 	if (false == givesPower && false == isSecond)
 	{
 		Client.shown = session;

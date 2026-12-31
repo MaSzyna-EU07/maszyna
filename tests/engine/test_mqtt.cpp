@@ -27,6 +27,7 @@
 #include <iterator>
 #include <limits>
 #include <memory>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -378,15 +379,13 @@ TEST_CASE("mqtt broker: what the connections of a client gone wrong leave doesn'
 	{
 		many += packet('\x30', field("command/a") + "1234");
 	}
-	auto isTaken{true};
-	for (int i = 0; i < 200 && isTaken; ++i)
-	{
+	auto const isTaken = [&broker, &many](int) {
 		Peer loud{broker};
 		asio::error_code ignored;
 		asio::write(loud.socket, asio::buffer(many), ignored);
-		isTaken = loud.receive(4) == welcome;
-	}
-	CHECK_FALSE(isTaken);
+		return loud.receive(4) == welcome;
+	};
+	CHECK_FALSE(std::ranges::all_of(std::views::iota(0, 200), isTaken));
 	good.send("\xC0\0"s);
 	CHECK(good.receive(2) == "\xD0\0"s);
 }
@@ -613,7 +612,7 @@ TEST_CASE("mqtt: in a pause the commands wait in their order, of a lever the las
 TEST_CASE("mqtt: a lever at power gives none before it was without it")
 {
 	CabWithDesk desk;
-	auto const gives = [](std::string const &Done) { return Done.find("action 1") != std::string::npos; };
+	auto const gives = [](std::string_view const Done) { return Done.find("action 1") != std::string::npos; };
 	auto const master{"command/mastercontrollerset"s};
 	CHECK(desk.send(master, sent(5.f)).find("without power first") != std::string::npos);
 	CHECK_FALSE(gives(desk.send("command/jointcontrollerset", sent(0.9f))));
