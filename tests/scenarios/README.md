@@ -950,7 +950,9 @@ stay on the road, though they stand there longer than the 15 s after which such 
 same seen from the second bus, which has 60 s of its own in the bay. In `berliet_td_bus_bay_short` (fragment `td_bus_bay_short.scn`) the
 bay is the shortest one the buses drive into; a bus used to stand there for good.
 `snapshot_td_bus_bay_ahead` and `snapshot_td_bus_bay_standing` save two buses on their way to that bay, and one in it with the other
-waiting; `snapshot_td_junction_order` saves the car of `golf_td_junction_way` ahead of the junction.
+waiting. `snapshot_td_bus_bay_time` saves the first bus in the middle of its time in the bay, which has to end after the load when it
+would have, and `snapshot_td_bus_bay_gap` the bus of `golf_td_bus_bay_slowed` as it waits for a gap in the traffic slowed down for it.
+`snapshot_td_junction_order` saves the car of `golf_td_junction_way` ahead of the junction.
 `golf_td_bus_bay_slowed` (fragment `td_bus_bay_slowed.scn`): cars with no gap between them pass a bay while the bus waits to come
 back to the lane, so they are slowed down to 20 km/h there. The car under test has to drive on at the speed of the road past the bay,
 with another bay ahead of it; the cars used to keep to 20 km/h.

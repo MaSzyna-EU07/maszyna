@@ -209,7 +209,7 @@ struct earthing_arm {
     double turn { 0.0 };                // rotation of the model about the vertical, degrees (arrester: when the model lies in another way than the mountings); the points are turned with it
     double back_turn { 0.0 };           // rotation of the back alone about the vertical, degrees (7310-00 on 1701: 180, user 2026-11-21)
     // arrester: the direction in which the cord leaves the terminal (the point "wire_end" of the model, e.g. wire_2_end) - the cord goes straight to it first
-    double wire_end[ 3 ] { 0.0, 0.0, 0.0 };
+    std::array<double, 3> wire_end { 0.0, 0.0, 0.0 };
     bool has_wire_end { false };
     // arrester: the terminal of the earthing (wire_1) and the direction in which its cord leaves (wire_1_end)
     std::array<double, 3> earth { 0.0, 0.0, 0.0 };

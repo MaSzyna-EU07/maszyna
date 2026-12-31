@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/project/sceneryText.hpp"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <fstream>
 #include <iterator>
@@ -27,7 +28,8 @@ namespace
 
 constexpr int kIndexVersion{1};
 
-template <typename Enum, std::size_t Count> std::optional<Enum> named(std::string const &Name, char const *(*Namer)(Enum), Enum const (&All)[Count])
+// the one of the name Namer gives it, none where none has it
+template <typename Enum, std::size_t Count, typename Names> std::optional<Enum> named(std::string_view const Name, Names const &Namer, std::array<Enum, Count> const &All)
 {
 	for (auto const each : All)
 		if (Name == Namer(each))
@@ -35,34 +37,112 @@ template <typename Enum, std::size_t Count> std::optional<Enum> named(std::strin
 	return std::nullopt;
 }
 
-reference_kind const all_kinds[]{reference_kind::track, reference_kind::event, reference_kind::memcell};
-reference_use const all_uses[]{reference_use::trainset,       reference_use::vehicle,     reference_use::event_target, reference_use::condition,
-                               reference_use::copy_source,    reference_use::event_child, reference_use::launcher,     reference_use::launcher_condition,
-                               reference_use::track_event,    reference_use::memcell_track, reference_use::isolated,   reference_use::named_event};
+constexpr std::array all_kinds{reference_kind::track, reference_kind::event, reference_kind::memcell};
+constexpr std::array all_uses{reference_use::trainset,    reference_use::vehicle,       reference_use::event_target, reference_use::condition,
+                              reference_use::copy_source, reference_use::event_child,   reference_use::launcher,     reference_use::launcher_condition,
+                              reference_use::track_event, reference_use::memcell_track, reference_use::isolated,     reference_use::named_event};
 
 // the files of the folder with the extension, by their names, sizes and times
 void add_files(index_fingerprint &Fingerprint, std::filesystem::path const &Folder, std::u8string_view const Extension)
 {
 	std::error_code error;
-	for (std::filesystem::directory_iterator file{Folder, std::filesystem::directory_options::skip_permission_denied, error}, end; file != end; file.increment(error))
+	std::filesystem::directory_iterator file{Folder, std::filesystem::directory_options::skip_permission_denied, error};
+	while (file != std::filesystem::directory_iterator{})
 	{
 		// the extension looked at before the name is made a string, which throws on Windows outside of the code page
-		if (false == scenery_text::has_extension(file->path(), Extension) || false == file->is_regular_file(error))
-			continue;
-		auto name{scenery_text::name_of(file->path())};
-		if (false == name.has_value())
-			continue;
-		index_fingerprint::file entry;
-		entry.name = std::move(*name);
-		entry.size = file->file_size(error);
-		entry.time = std::chrono::duration_cast<std::chrono::seconds>(file->last_write_time(error).time_since_epoch()).count();
-		Fingerprint.files.push_back(std::move(entry));
+		if (auto name{scenery_text::has_extension(file->path(), Extension) && file->is_regular_file(error) ? scenery_text::name_of(file->path()) : std::nullopt}; name.has_value())
+		{
+			index_fingerprint::file entry;
+			entry.name = std::move(*name);
+			entry.size = file->file_size(error);
+			entry.time = std::chrono::duration_cast<std::chrono::seconds>(file->last_write_time(error).time_since_epoch()).count();
+			Fingerprint.files.push_back(std::move(entry));
+		}
+		file.increment(error);
 	}
+}
+
+// the first line of an index, of this version
+bool is_header(std::string const &Line)
+{
+	std::istringstream words{Line};
+	std::string magic;
+	int version{0};
+	return static_cast<bool>(words >> magic >> version) && magic == "eu07index" && version == kIndexVersion;
+}
+
+// the words after the word file: a file of the fingerprint
+bool read_file(std::istream &Words, stored_index &Into)
+{
+	std::string name;
+	index_fingerprint::file entry;
+	if (false == static_cast<bool>(Words >> name >> entry.size >> entry.time))
+		return false;
+	entry.name = unword(name);
+	Into.fingerprint.files.push_back(std::move(entry));
+	return true;
+}
+
+// the words after the word ref: a name the last of the scenarios uses
+bool read_reference(std::istream &Words, stored_index &Into)
+{
+	std::string kind;
+	std::string name;
+	std::string use;
+	std::string from;
+	std::string file;
+	reference entry;
+	if (Into.index.scenarios.empty() || false == static_cast<bool>(Words >> kind >> name >> use >> from >> file >> entry.line))
+		return false;
+	auto const kindof{named(kind, kind_name, all_kinds)};
+	auto const useof{named(unword(use), use_name, all_uses)};
+	if (false == kindof.has_value() || false == useof.has_value())
+		return false;
+	entry.kind = *kindof;
+	entry.use = *useof;
+	entry.name = unword(name);
+	entry.from = unword(from);
+	entry.file = unword(file);
+	Into.index.scenarios.back().references.push_back(std::move(entry));
+	return true;
+}
+
+// a line of the index by its first word, the rest of them in Words; false for one which isn't a line of an index
+bool read_line(std::string_view const Keyword, std::istream &Words, stored_index &Into)
+{
+	if (Keyword == "file")
+		return read_file(Words, Into);
+	if (Keyword == "ref")
+		return read_reference(Words, Into);
+	// the others are a name each
+	std::string text;
+	if (false == static_cast<bool>(Words >> text))
+		return false;
+	auto name{unword(text)};
+	auto &index{Into.index};
+	if (Keyword == "map")
+	{
+		index.map = name;
+		Into.fingerprint.map = std::move(name);
+	}
+	else if (Keyword == "track")
+		index.tracks.insert(std::move(name));
+	else if (Keyword == "event")
+		index.events.insert(std::move(name));
+	else if (Keyword == "memcell")
+		index.memcells.insert(std::move(name));
+	else if (Keyword == "scenario")
+		index.scenarios.emplace_back(std::move(name), std::vector<reference>{});
+	else if (Keyword == "problem")
+		index.problems.push_back(std::move(name));
+	else
+		return false;
+	return true;
 }
 
 } // namespace
 
-index_fingerprint fingerprint_of(std::filesystem::path const &Folder, std::string const &Map)
+index_fingerprint fingerprint_of(std::filesystem::path const &Folder, std::string_view const Map)
 {
 	index_fingerprint result;
 	result.map = Map;
@@ -104,16 +184,8 @@ std::optional<stored_index> read_index(std::string_view const Text)
 	stored_index result;
 	std::istringstream lines{std::string{Text}};
 	std::string line;
-	if (false == static_cast<bool>(std::getline(lines, line)))
+	if (false == static_cast<bool>(std::getline(lines, line)) || false == is_header(line))
 		return std::nullopt;
-	{
-		std::istringstream header{line};
-		std::string magic;
-		int version{0};
-		if (false == static_cast<bool>(header >> magic >> version) || magic != "eu07index" || version != kIndexVersion)
-			return std::nullopt;
-	}
-	bool ended{false};
 	while (std::getline(lines, line))
 	{
 		if (false == line.empty() && line.back() == '\r')
@@ -122,54 +194,13 @@ std::optional<stored_index> read_index(std::string_view const Text)
 		std::string keyword;
 		if (false == static_cast<bool>(words >> keyword))
 			continue;
-		std::string name;
 		if (keyword == "end")
-		{
-			ended = true;
-			break;
-		}
-		if (keyword == "map" && words >> name)
-		{
-			result.index.map = unword(name);
-			result.fingerprint.map = result.index.map;
-		}
-		else if (keyword == "file")
-		{
-			index_fingerprint::file entry;
-			if (false == static_cast<bool>(words >> name >> entry.size >> entry.time))
-				return std::nullopt;
-			entry.name = unword(name);
-			result.fingerprint.files.push_back(std::move(entry));
-		}
-		else if ((keyword == "track" || keyword == "event" || keyword == "memcell") && words >> name)
-			(keyword == "track" ? result.index.tracks : keyword == "event" ? result.index.events : result.index.memcells).insert(unword(name));
-		else if (keyword == "scenario" && words >> name)
-			result.index.scenarios.push_back({unword(name), {}});
-		else if (keyword == "ref")
-		{
-			std::string kind, use, from, file;
-			reference entry;
-			if (result.index.scenarios.empty() || false == static_cast<bool>(words >> kind >> name >> use >> from >> file >> entry.line))
-				return std::nullopt;
-			auto const kindof{named(kind, kind_name, all_kinds)};
-			auto const useof{named(unword(use), use_name, all_uses)};
-			if (false == kindof.has_value() || false == useof.has_value())
-				return std::nullopt;
-			entry.kind = *kindof;
-			entry.use = *useof;
-			entry.name = unword(name);
-			entry.from = unword(from);
-			entry.file = unword(file);
-			result.index.scenarios.back().references.push_back(std::move(entry));
-		}
-		else if (keyword == "problem" && words >> name)
-			result.index.problems.push_back(unword(name));
-		else
+			return result;
+		if (false == read_line(keyword, words, result))
 			return std::nullopt;
 	}
-	if (false == ended)
-		return std::nullopt;
-	return result;
+	// cut off before its end
+	return std::nullopt;
 }
 
 std::vector<scenario_use> users_of(scenario_index const &Index, std::vector<std::string> const &Tracks)

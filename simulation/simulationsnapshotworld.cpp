@@ -984,6 +984,73 @@ bool apply_level_crossing(record const &Entry)
 	return true;
 }
 
+// the vehicle, nullptr if it's gone from the simulation: it's looked for in the table and never asked for anything
+TDynamicObject const *still_there(TDynamicObject const *Vehicle)
+{
+	return Vehicle != nullptr && std::ranges::find(Vehicles.sequence(), Vehicle) != Vehicles.sequence().end() ? Vehicle : nullptr;
+}
+
+// the stops in the bays for the buses: the bus each deals with, how long it has stood and waited for a gap, and whether its doors were
+// opened. by the name of the piece of road and the place the buses stop at, as a piece can have many of them
+void capture_bus_stops(document &Document)
+{
+	for (auto const *road : Roads.sequence())
+	{
+		if (road == nullptr || road->m_editorremoved)
+			continue;
+		for (auto const &stop : road->busstops())
+		{
+			auto const now{stop.remembered()};
+			auto const *bus{still_there(now.bus)};
+			auto const *opened{still_there(now.opened)};
+			// one with no bus is as the scenery makes it
+			if (bus == nullptr && opened == nullptr)
+				continue;
+			auto const &place{stop.stopping_place()};
+			auto &entry{Document.add("busstop", road->name())};
+			entry.set_numbers("place", std::array{place.x, place.y, place.z});
+			if (bus != nullptr)
+				entry.set("bus", vehicle_reference(bus));
+			if (opened != nullptr)
+				entry.set("opened", vehicle_reference(opened));
+			set_bus_stop(entry, now.service);
+		}
+	}
+}
+
+road_busstop::stop *find_bus_stop(record const &Entry)
+{
+	constexpr double reach{0.1}; // m
+	auto const numbers{Entry.numbers("place")};
+	if (numbers.size() != 3)
+		return nullptr;
+	glm::dvec3 const place{numbers[0], numbers[1], numbers[2]};
+	for (auto *road : Roads.sequence())
+	{
+		if (road == nullptr || road->m_editorremoved || road->name() != Entry.name)
+			continue;
+		for (auto &stop : road->busstops())
+		{
+			if (glm::distance(stop.stopping_place(), place) < reach)
+				return &stop;
+		}
+	}
+	return nullptr;
+}
+
+// after the vehicles, the bus among them
+bool apply_bus_stop(record const &Entry)
+{
+	auto *stop{find_bus_stop(Entry)};
+	auto const service{read_bus_stop(Entry)};
+	auto const *bus{find_vehicle(Entry.text("bus"))};
+	// a bus which isn't in the scenery any more leaves the stop as it is
+	if (stop == nullptr || false == service.has_value() || (bus == nullptr && Entry.has("bus")))
+		return false;
+	stop->restore({.bus = bus, .service = *service, .opened = find_vehicle(Entry.text("opened"))});
+	return true;
+}
+
 // the tracks made on the run, each by the track of the scenery it was made at and the end of it. they come back in
 // the order they were made in, which gives them their places in the table again
 void capture_made_tracks(document &Document)
@@ -2678,6 +2745,7 @@ document capture()
 	gather("junctions", result, capture_junctions);
 	gather("level crossings", result, capture_crossing_looks);
 	gather("level crossings of roads", result, capture_level_crossings);
+	gather("bus stops", result, capture_bus_stops);
 	gather("made tracks", result, capture_made_tracks);
 	gather("power", result, capture_power);
 	gather("events", result, capture_events);
@@ -2755,6 +2823,7 @@ apply_summary apply(document const &Document, bool const Force)
 	apply_drivers(Document, left, summary);
 	apply_owners(Document, left);
 	apply_each(Document, "junction", summary, apply_junction);
+	apply_each(Document, "busstop", summary, apply_bus_stop);
 	// the snow the vehicles threw up where they were before is gone, the sources of its particles go where they are now
 	simulation::particles().snow_wake_moved();
 	// the cells after the vehicles, whose sections write to their cells as they're taken and freed

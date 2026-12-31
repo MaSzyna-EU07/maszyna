@@ -12,11 +12,12 @@
 #include <cstddef>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace {
 
-catenary::disconnector cabled(std::string const &Name, std::string const &To) {
+catenary::disconnector cabled(std::string_view const Name, std::string_view const To) {
 	catenary::disconnector item;
 	item.name = Name;
 	item.from_chain = "c";
@@ -27,7 +28,7 @@ catenary::disconnector cabled(std::string const &Name, std::string const &To) {
 }
 
 // a span of the chain Chain, 60 m, Aside metres from the first one
-catenary_power::span_input span(std::string const &Power, int const Chain, double const Aside) {
+catenary_power::span_input span(std::string_view const Power, int const Chain, double const Aside) {
 	catenary_power::span_input item;
 	item.power = Power;
 	item.chain = Chain;

@@ -36,8 +36,8 @@ struct token
 	std::size_t end{0};
 };
 
-// the words of the text as cParser splits it: blanks, line ends and semicolons between them, the comments (// to the end of the line,
-// /* to */) left out, a text in quotes one word with its quotes; the letters as they are written
+// the words of the text as cParser splits it: blanks, line ends and semicolons between them, the comments (to the end of the line,
+// and the closed ones) left out, a text in quotes one word with its quotes; the letters as they are written
 std::vector<token> split(std::string_view const Text);
 // the words after the include words of the text, the files it includes as written, for a quick look with no statements read: the
 // comments not told apart, so it may name more files than the simulator includes, never fewer

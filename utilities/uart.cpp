@@ -16,6 +16,7 @@
 #include <format>
 #include <span>
 #include <thread>
+#include <utility>
 
 const std::array<const char*, 15> uart_baudrates_list = {
     "300",
@@ -188,6 +189,12 @@ void uart_input::close_port()
     sp_close(port);
     sp_free_port(port);
     port = nullptr;
+}
+
+void uart_input::releaseController()
+{
+	if (std::exchange(controller_percent, false) && simulation::Train != nullptr && simulation::Train->Occupied() != nullptr)
+		simulation::Train->Occupied()->SetEimicAnalog(0.0);
 }
 
 int uart_input::write( std::span<std::uint8_t const> const Bytes )
@@ -383,6 +390,7 @@ void uart_input::poll()
 	if (!status->enabled)
 	{
 		close_port();
+		releaseController();
 		status->is_connected = false;
 		return;
 	}
@@ -398,6 +406,8 @@ void uart_input::poll()
 		{
 			setup_port();
 		}
+		if (!port)
+			releaseController();
 		return;
 	}
 
@@ -479,6 +489,7 @@ bool uart_input::receive()
 
 	postPins(buffer);
 	postLevers(buffer);
+	controller_percent = conf.mainenable && conf.mainpercentage;
 
 	old_packet = buffer;
 	return true;

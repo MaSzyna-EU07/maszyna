@@ -987,8 +987,8 @@ void logBufferedError(PyObject *Stderr)
 			ErrorLog(errstr);
 		Py_DECREF(errortext);
 	}
-	PyObject_CallMethod(Stderr, "truncate", "L", (long long)0);
-	PyObject_CallMethod(Stderr, "seek", "L", (long long)0);
+	Py_XDECREF(PyObject_CallMethod(Stderr, "truncate", "L", (long long)0));
+	Py_XDECREF(PyObject_CallMethod(Stderr, "seek", "L", (long long)0));
 }
 
 // the error python raised, the type, the value and the traceback of it
@@ -1017,6 +1017,10 @@ void logFetchedError()
 	{
 		WriteLog("Python Interpreter: failed to retrieve the stack traceback");
 	}
+	// PyErr_Fetch() gave them to us; the traceback holds the frames of the script with all their variables
+	Py_XDECREF(type);
+	Py_XDECREF(value);
+	Py_XDECREF(traceback);
 }
 } // namespace
 

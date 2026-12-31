@@ -450,9 +450,11 @@ existing data.
   takes its place in the bay, though: the buses there's no room for behind it wait on the lane until it goes, and the cars from a
   spawn point behind them are taken off the road after 15 s, like any which stand for no reason. On its way out of the bay it stops
   the traffic like any other bus, for as long as it's there. A vehicle nobody drives which is left in a bay takes its place the same
-  way, and for good: a bus it leaves no room for waits on the lane, and the traffic behind it. The time a bus has stood isn't kept
-  in a saved game, it starts anew. Notices: nobody with a scenery without bays. Needs: nothing; the key can be added to the buses in
-  the SVN at any time.
+  way, and for good: a bus it leaves no room for waits on the lane, and the traffic behind it. Notices: nobody with a scenery without
+  bays. Needs: nothing; the key can be added to the buses in the SVN at any time.
+- **A bus in a bay goes on from a saved game as it would have without it** (#1640). How long it had stood, waited for a gap in the
+  traffic or been let out wasn't kept, so after the load it stood its 60 s anew, and the ones waiting for it with it. Games saved
+  before load as they did. Notices: whoever loads a game with buses in the bays. Needs: nothing.
 - **A game saved while a road vehicle of the AI heads for a junction or a level crossing of a road loads again.** The orders the
   roads give the drivers aren't events of the scenery, and the saved game was refused over them ("the event ... isn't in the
   scenery"). They are found by their names where they stood, and a driver whose order is gone looks at the road ahead anew. Games
@@ -625,6 +627,13 @@ existing data.
   log got an error with every try of the script. The log also names the error of the script alone now, without a
   `SystemError` about `getCommands` after it, and what is touched on the screen meanwhile waits for the script to work again.
   Notices: authors of screens. Needs: nothing.
+- **A train no longer pulls on by itself after a control desk is gone** (fix/desk-power-left-behind). A desk which sets
+  the master controller in per cent (`uart` with `mainpercentage`, or `mastercontrollersetpercent` of the protocol v2)
+  left its last value behind when it was unplugged or fell silent. In the vehicles which drive by the share of the
+  controller (`EIMCtrlType` 0) it went over the position of the controller, so the power stayed on with the controller
+  at 0. It goes with the desk now, so the power is that of the position the controller was left at. It goes as well when
+  the player leaves the cab and when the AI takes the controls over, which couldn't take the power off either. Notices:
+  players with such a desk. Needs: nothing.
 - **The Knorr independent brake handle has a detent at lap** (#897). On the ET21, EU04, EP01, SM03, SM04, 2Ls150,
   SM40, SM41 and EL204 (`LocBrakeHandle=Knorr`), the normal keyboard and gamepad commands and mouse dragging stop at
   lap from either direction; a held key stays there, and a new press passes it. The fast keyboard commands still go
@@ -1695,6 +1704,9 @@ existing data.
 - **Vulkan: the colour pass draws the walk of the scene its depth pass recorded** (#914), as the OpenGL renderer does:
   `gfx.depthprepass.replay` (`yes` by default) now applies to both renderers; `no` walks the scene twice, as before. Notices:
   nothing but the time of the frame.
+- **Vulkan: a scenery without models no longer comes out white or black** (#1632). Until the first model was drawn the
+  tracks and the terrain could take a light which was never set, at random from one start to the next, with the sky as
+  it should be. Notices: scenery authors who start a new scenery in the editor. Needs: nothing.
 - **Vulkan: roads just over the ground no longer vanish away from the camera** (#1477). With the depth
   of the scene drawn before its colour (`gfx.ssr`, `gfx.postfx.ao.lighting`, `gfx.contactshadows` or `gfx.depthprepass.scene`),
   roads, lines and crossings a few centimetres over the terrain were lost under it from some 80 to 130 m on, a crossing laid

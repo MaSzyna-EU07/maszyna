@@ -81,14 +81,14 @@ struct suspension {
     bool   has_at { false };
     bool   has_attach { false };
     bool   has_rope { false };
-    double at[ 3 ] { 0.0, 0.0, 0.0 };
-    double attach[ 3 ] { 0.0, 0.0, 0.0 };
-    double rope[ 3 ] { 0.0, 0.0, 0.0 };
+    std::array<double, 3> at { 0.0, 0.0, 0.0 };
+    std::array<double, 3> attach { 0.0, 0.0, 0.0 };
+    std::array<double, 3> rope { 0.0, 0.0, 0.0 };
     // a mast from the catalogue of cantilevers in place of "attach": type and a point on the axis of the mast at the height of the rail head.
     // the attachments of the insulators, the mountings and the mast itself are computed by the exe then
     bool   has_pole { false };
     std::string pole_type;
-    double pole[ 3 ] { 0.0, 0.0, 0.0 };
+    std::array<double, 3> pole { 0.0, 0.0, 0.0 };
     // umbrella: two entries with a mast and the same name of the umbrella are two cantilevers on one mast, on its opposite sides.
     // the first of them puts the mast; adjustable mountings (with a half with nuts) go to a common height
     std::string umbrella;
@@ -359,7 +359,7 @@ struct anchor {
     std::string device { "0461" };
     std::string network;                    // symbol of the type of the catenary (traction_<symbol>.txt): number of the type and number of the contact wires
     std::string pole_type;
-    double      pole[ 3 ] { 0.0, 0.0, 0.0 };
+    std::array<double, 3> pole { 0.0, 0.0, 0.0 };
     std::string on;                         // anchoring on an existing mast: the name of the suspension (of this file or of "file") whose mast it
                                             // is; doesn't put a mast, takes the type and the point from that entry (pole only as a fallback)
     std::string gantry;                     // anchoring on a leg of a portal (entry "gantry <portal> <1|2>"): a portal of this file and its mast
@@ -427,7 +427,7 @@ struct gantry {
     bool        reversed { false };
     int         side { 1 };
     std::array<std::string, 2> masts;
-    double      points[ 2 ][ 3 ] { { 0.0, 0.0, 0.0 }, { 0.0, 0.0, 0.0 } };
+    std::array<std::array<double, 3>, 2> points {};
     std::string skin;
     // rod stays of the legs of a portal to the ground (Jan, 2026-12-03; "guy <mast 1|2> <six numbers as in a suspension>", up to kGuysMax for a mast):
     // by hand only, on the clamp 1550 (masts of portals have no holes in their data); without the entry the portal as before
@@ -569,7 +569,7 @@ struct substation {
     double range_max { -1.0 };
     double range_min { 0.0 };
     bool cabin { false };                   // sectioning cabin: without a rectifier
-    double at[ 3 ] { 0.0, 0.0, 0.0 };       // place (a cable without connections goes to the nearest span)
+    std::array<double, 3> at { 0.0, 0.0, 0.0 }; // place (a cable without connections goes to the nearest span)
     double voltage { 3300.0 };              // V, on the busbars of the substation (Szeląg, Maciołek 2013)
     double internal { 0.2 };                // Ω, internal resistance (as the old code)
     bool recuperation { false };            // inverter / intake of the recuperated energy

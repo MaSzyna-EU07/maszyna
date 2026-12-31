@@ -42,7 +42,7 @@ void catenary_scene_entry( std::vector<std::string> const &Tokens, std::string c
 // "skin <tekstura>" w pliku scenerii: domyślna tekstura podwieszeń tego pliku (jak w osobnym pliku sieci)
 void catenary_scene_skin( cParser &Input, std::string const &File );
 // the skin read (the case kept), from the text or from its record alike
-void catenary_scene_skin( std::string const &Skin, std::string const &File );
+void catenary_scene_skin( std::string_view Skin, std::string const &File );
 // po wczytaniu wpisów scenerii, przed InitTraction: dodaje zebrane wpisy sieci z plików scenerii
 void catenary_scene_loaded();
 // po wczytaniu scenerii: wiąże podwieszenia z konstrukcjami wsporczymi i przęsłami po nazwach, zgłasza braki

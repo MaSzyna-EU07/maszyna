@@ -525,7 +525,7 @@ class scene_walk
 	// and whenever scene::node_state_version does, as instances are shown, hidden or drawn on their own
 	unsigned int m_instancerecordsversion{1};
 	// the model block of the draw being made
-	gl::model_ubs model_ubs;
+	gl::model_ubs model_ubs{};
 	unsigned int m_framestamp{0}; // id of currently rendered gfx frame
 	unsigned int m_timbersweepframe{0}; // the frame the beams of the tracks far away were last let go in
 	unsigned int m_timberlayframe{0}; // the frame the time spent laying the beams is counted for

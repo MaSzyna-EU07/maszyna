@@ -1064,7 +1064,7 @@ char const *median_word(road_node::median_type const Type)
 	return Type == island ? "island" : "painted";
 }
 
-// permission to change the lane, one of road_node::lane_change
+// permission to change the lane: road_node::change_none, change_toright, change_toleft or change_both
 char const *change_word(int const Change)
 {
 	switch (Change)
@@ -1205,7 +1205,7 @@ void road_node::state::normalize()
 	}
 	for (auto &change : changes)
 	{
-		change = std::clamp(change, static_cast<int>(change_none), static_cast<int>(change_both));
+		change = std::clamp(change, change_none, change_both);
 	}
 	if (false == barriers.empty())
 	{
@@ -3058,7 +3058,7 @@ lighting_data barrier_paint()
 
 } // namespace
 
-std::vector<world_vertex> road_node::cut_crossing(std::vector<std::vector<world_vertex> *> const &Batches) const
+std::vector<world_vertex> road_node::cut_crossing(std::vector<std::vector<world_vertex> *> const &Batches)
 {
 	m_gaps.clear();
 	m_gaptracks.clear();
@@ -3442,7 +3442,6 @@ void piece_markings::paint_edges() const
 // its side. Offset: distance of the line from the axis, on a road as wide as its lanes say
 void piece_markings::paint_boundary(std::size_t const Boundary, double const Offset) const
 {
-	using enum road_node::lane_change;
 	auto const opposite{m_road.backward > 0 && Boundary + 1 == static_cast<std::size_t>(m_road.backward)};
 	auto const pair{0.5 * (line_width + line_spacing)};
 	auto const [from, to]{lane_line_stretch(Boundary)};
@@ -3465,14 +3464,14 @@ void piece_markings::paint_boundary(std::size_t const Boundary, double const Off
 	}
 	switch (m_road.changes[Boundary])
 	{
-	case change_both:
+	case road_node::change_both:
 		paint_dashed(line, 0.0);
 		break;
-	case change_toright:
+	case road_node::change_toright:
 		paint_dashed(line, pair);
 		paint_solid(line, -pair);
 		break;
-	case change_toleft:
+	case road_node::change_toleft:
 		paint_solid(line, pair);
 		paint_dashed(line, -pair);
 		break;
@@ -4048,7 +4047,7 @@ std::vector<scene::shape_node> piece_geometry::shapes()
 } // namespace
 
 // generates geometry of the surface, the sides and the markings, of the bridges and of the barriers
-std::vector<scene::shape_node> road_node::create_shapes() const
+std::vector<scene::shape_node> road_node::create_shapes()
 {
 	piece_geometry geometry{*this};
 	geometry.lay_surface();
@@ -4074,7 +4073,11 @@ namespace
 {
 
 // banks holding geometry put in the scene by the owned shapes
-std::unordered_set<std::uint32_t> ownedbanks;
+std::unordered_set<std::uint32_t> &owned_banks()
+{
+	static std::unordered_set<std::uint32_t> banks;
+	return banks;
+}
 
 double const junction_reach{0.25}; // an end of a road this close to an arm is attached to it
 double const junction_fit{0.05}; // a lane has to end this close to where the junction expects it
@@ -4363,7 +4366,7 @@ void owned_shapes::show(std::vector<scene::shape_node> Shapes, glm::dvec3 const 
 	if (m_bank.bank == 0 && m_bank.chunk == 0)
 	{
 		m_bank = GfxRenderer->Create_Bank();
-		ownedbanks.emplace(m_bank.bank);
+		owned_banks().emplace(m_bank.bank);
 	}
 	for (auto &shape : Shapes)
 	{
@@ -4387,13 +4390,20 @@ void owned_shapes::hide()
 	{
 		return;
 	}
-	// our shapes are told from the others by their geometry. the renderer reclaims the chunks once they're no longer drawn
+	// our shapes are told from the others by their geometry
 	auto &shapes{m_section->m_shapes};
 	std::erase_if(shapes,
 	                            [this](scene::shape_node const &Shape) {
 		                            auto const handle{Shape.data().geometry};
 		                            return std::ranges::any_of(m_geometry, [&handle](gfx::geometry_handle const &Own) { return Own.bank == handle.bank && Own.chunk == handle.chunk; });
 	                            });
+	// the renderer gives up only the buffers of a bank not drawn for a while, never its chunks: left there, they'd pile up in the bank,
+	// and go to the gpu again with each show(). the chunks are emptied one by one first, as the renderer keeps their bounds by the handles
+	for (auto const &geometry : m_geometry)
+	{
+		GfxRenderer->Erase(geometry);
+	}
+	GfxRenderer->ClearBank(m_bank);
 	m_geometry.clear();
 	m_section = nullptr;
 }
@@ -4401,7 +4411,7 @@ void owned_shapes::hide()
 // true if specified geometry was put in the scene by any object of this class
 bool owned_shapes::owns(gfx::geometry_handle const &Geometry)
 {
-	return Geometry.bank != 0 && ownedbanks.contains(Geometry.bank);
+	return Geometry.bank != 0 && owned_banks().contains(Geometry.bank);
 }
 
 // puts geometry of the road in the scene as shapes of its own, which can be taken back
@@ -4668,7 +4678,6 @@ void set_priority(junction_node::state &State, int const Number, std::string con
 // the ways the traffic of a lane leading in may take. Ways: letters out of l, s, r
 void set_turns(junction_node::state &State, int const Arm, int const Lane, std::string_view const Ways, std::string const &Label)
 {
-	using enum junction_node::turn_flags;
 	if (Arm < 1 || Arm > static_cast<int>(State.arms.size()) || Lane < 1 || Lane > State.arms[Arm - 1].incoming)
 	{
 		ErrorLog(std::format("Bad junction: {} has no lane {} leading in at arm {}", Label, Lane, Arm));
@@ -4677,7 +4686,7 @@ void set_turns(junction_node::state &State, int const Arm, int const Lane, std::
 	auto &lanes{State.arms[Arm - 1].turns};
 	lanes.resize(std::max(lanes.size(), static_cast<std::size_t>(Lane)), 0);
 	auto const has = [Ways](char const Way) { return Ways.find(Way) != std::string_view::npos; };
-	lanes[Lane - 1] = (has('l') ? turn_left : 0) | (has('s') ? turn_straight : 0) | (has('r') ? turn_right : 0);
+	lanes[Lane - 1] = (has('l') ? junction_node::turn_left : 0) | (has('s') ? junction_node::turn_straight : 0) | (has('r') ? junction_node::turn_right : 0);
 }
 
 } // namespace
@@ -5032,8 +5041,8 @@ std::vector<ArmLanes> attachedLanes(junction_node::state const &state)
 	return lanes;
 }
 
-// the flag of a way (turn_flags) and the kind of a way which turns by so much, more than sideways or not
-junction_node::turn_flags flagOf(WayKind const kind)
+// the flag of a way (junction_node::turn_left and the others) and the kind of a way which turns by so much, more than sideways or not
+int flagOf(WayKind const kind)
 {
 	using enum junction_ways::Kind;
 	switch (kind)
@@ -5635,16 +5644,16 @@ bool watchGate(junction_node::gate_data &gate)
 	}
 	if (first != nullptr)
 	{
-		gate.distance = nearest;
-		gate.speed = std::abs(first->physics->V());
-		gate.halflength = 0.5 * first->physics->Dim.L;
-		gate.taken = waysOf(gate, first);
-		gate.active = gate.distance < std::max(gate_zone, gate.speed * gate_gap) + gate.halflength;
+		gate.arrival.distance = nearest;
+		gate.arrival.speed = std::abs(first->physics->V());
+		gate.arrival.halflength = 0.5 * first->physics->Dim.L;
+		gate.arrival.taken = waysOf(gate, first);
+		gate.arrival.active = gate.arrival.distance < std::max(gate_zone, gate.arrival.speed * gate_gap) + gate.arrival.halflength;
 	}
 	else
 	{
-		gate.taken = 0;
-		gate.active = false;
+		gate.arrival.taken = 0;
+		gate.arrival.active = false;
 		gate.blocked = false;
 	}
 	return first != nullptr || gate.inside != 0;
@@ -5684,13 +5693,13 @@ bool clash(junction_node::gate_data const &gate, unsigned const ways, std::size_
 // true if the first vehicle of the lane can only turn left
 bool turnsLeft(junction_node::gate_data const &gate)
 {
-	if (gate.taken == 0)
+	if (gate.arrival.taken == 0)
 	{
 		return false;
 	}
 	for (std::size_t way = 0; way < gate.ways.size(); ++way)
 	{
-		if ((gate.taken & (1u << way)) != 0 && gate.ways[way].kind != junction_node::turn_left)
+		if ((gate.arrival.taken & (1u << way)) != 0 && gate.ways[way].kind != junction_node::turn_left)
 		{
 			return false;
 		}
@@ -5728,16 +5737,16 @@ bool heldBy(std::vector<junction_node::arm_data> const &arms, junction_node::gat
 		return false;
 	}
 	// the ones driving through the junction, and the ones which were let in
-	if (rival.inside != 0 && clash(gate, gate.taken, other, rival.inside))
+	if (rival.inside != 0 && clash(gate, gate.arrival.taken, other, rival.inside))
 	{
 		return true;
 	}
 	// one which goes on after its green light is over may still be on its way when this one gets its own. two such ones go by the right of way
-	if (rival.first != nullptr && rival.light.Passing() && rival.speed >= 0.5 && false == gate.light.Passing() && clash(gate, gate.taken, other, rival.taken))
+	if (rival.first != nullptr && rival.light.Passing() && rival.arrival.speed >= 0.5 && false == gate.light.Passing() && clash(gate, gate.arrival.taken, other, rival.arrival.taken))
 	{
 		return true;
 	}
-	if (rival.first == nullptr || false == rival.active || false == clash(gate, gate.taken, other, rival.taken))
+	if (rival.first == nullptr || false == rival.arrival.active || false == clash(gate, gate.arrival.taken, other, rival.arrival.taken))
 	{
 		return false;
 	}
@@ -5751,7 +5760,7 @@ bool heldBy(std::vector<junction_node::arm_data> const &arms, junction_node::gat
 	}
 	// the ones to give way to. one which stands waiting for somebody else isn't waited for:
 	// it'll be told to wait for this one in turn, once this one is let in
-	return precedes(arms, rival, gate) && false == (rival.blocked && rival.speed < 0.5);
+	return precedes(arms, rival, gate) && false == (rival.blocked && rival.arrival.speed < 0.5);
 }
 
 // true if the first vehicle of the lane has still to make its stop at the stop sign. standing: [s] how long the stop is
@@ -5762,7 +5771,7 @@ bool heldBySign(junction_node::gate_data &gate, junction_node::right_of_way cons
 		return false;
 	}
 	// the stop has to be made, whatever the traffic
-	if (gate.speed < 0.3 && gate.distance < gate.halflength + line_reach && gate.waited >= standing)
+	if (gate.arrival.speed < 0.3 && gate.arrival.distance < gate.arrival.halflength + line_reach && gate.waited >= standing)
 	{
 		gate.stopped = true;
 		return false;
@@ -5786,10 +5795,10 @@ void watchLight(junction_node::gate_data &gate, junction_signals::Aspect const a
 		gate.light.Look(aspect, elapsed, std::numeric_limits<double>::max(), 0.0, false);
 		return;
 	}
-	auto const distance{std::max(0.0, gate.distance - gate.halflength)};
+	auto const distance{std::max(0.0, gate.arrival.distance - gate.arrival.halflength)};
 	// on the line, held by the traffic of the other lanes and not by the lights: to turn left it had to let the others go
 	auto const waited{gate.waited > 0.0 && gate.blocked && false == gate.light.Closed() && distance < line_reach};
-	gate.light.Look(aspect, elapsed, distance, gate.speed, waited);
+	gate.light.Look(aspect, elapsed, distance, gate.arrival.speed, waited);
 	if (gate.light.Closed())
 	{
 		gate.committed = false;
@@ -5802,7 +5811,7 @@ void commitGate(junction_node::gate_data &gate, bool const blocked, double const
 	if (blocked)
 	{
 		gate.committed = false;
-		if (gate.speed < 0.5)
+		if (gate.arrival.speed < 0.5)
 		{
 			gate.waited += elapsed;
 		}
@@ -5810,14 +5819,14 @@ void commitGate(junction_node::gate_data &gate, bool const blocked, double const
 	else if (gate.committed)
 	{
 		// a vehicle which was let in and doesn't go, for whatever reason, isn't waited for forever
-		gate.idle = (gate.speed < 0.5 ? gate.idle + elapsed : 0.0);
+		gate.idle = (gate.arrival.speed < 0.5 ? gate.idle + elapsed : 0.0);
 		if (gate.idle > gate_patience)
 		{
 			gate.committed = false;
 			gate.idle = 0.0;
 		}
 	}
-	else if (gate.distance < gate.halflength + gate_commit)
+	else if (gate.arrival.distance < gate.arrival.halflength + gate_commit)
 	{
 		gate.committed = true;
 		gate.idle = 0.0;
@@ -5982,7 +5991,7 @@ void junction_node::update(double const Deltatime)
 	for (auto const index : gateOrder(arms, m_gates))
 	{
 		auto &gate{m_gates[index]};
-		if (gate.first == nullptr || false == gate.active)
+		if (gate.first == nullptr || false == gate.arrival.active)
 		{
 			// nobody to tell anything, or too far to be bothered by the others. a fast one has to know of the red light from farther off
 			gate.blocked = false;
@@ -6835,11 +6844,10 @@ namespace
 // the ways the lane leading into the junction can be left by, when they're given
 void write_turns(std::ostream &output, std::size_t const arm, std::size_t const lane, int const turns)
 {
-	using enum junction_node::turn_flags;
 	if (turns != 0)
 	{
 		output << "turns " << arm << ' ' << lane << ' ';
-		output << ((turns & turn_left) != 0 ? "l" : "") << ((turns & turn_straight) != 0 ? "s" : "") << ((turns & turn_right) != 0 ? "r" : "") << ' ';
+		output << ((turns & junction_node::turn_left) != 0 ? "l" : "") << ((turns & junction_node::turn_straight) != 0 ? "s" : "") << ((turns & junction_node::turn_right) != 0 ? "r" : "") << ' ';
 	}
 }
 

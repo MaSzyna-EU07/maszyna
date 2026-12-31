@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "scene/scenenode.h"
 #include "utilities/Names.h"
+#include "world/EditorRemovable.h"
 #include "world/TrackPointDefinition.h"
 
 class TTrack;
@@ -27,7 +28,7 @@ class TDynamicObject;
 class TAnimModel;
 class cParser;
 
-class TrackPoint : public scene::basic_node
+class TrackPoint : public scene::basic_node, public editor_removable
 {
   public:
 	explicit TrackPoint(scene::node_data const &Nodedata);
@@ -69,8 +70,6 @@ class TrackPoint : public scene::basic_node
 	bool Shows(scene::basic_node const *Node) const;
 	// the models of the point in view, out of it while its cell says "hide"
 	void FollowCell() const;
-	// members
-	bool m_editorremoved{false}; // removed in the editor; kept around so the removal can be undone
 
   private:
 	void showModel(TrackPointModel const &Look);

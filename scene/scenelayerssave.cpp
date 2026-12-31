@@ -1716,8 +1716,7 @@ class node_layers::save_state::FileWriter
 				continue;
 			}
 			// a layer made in the editor goes into the binary format too, where the scenery is in it
-			auto const &file{layers.layer(output)};
-			if (layers.Stored(output) || (file.created && layers.m_store != nullptr && false == layers.m_store->Beside(file.name).empty()))
+			if (auto const &file{layers.layer(output)}; layers.Stored(output) || (file.created && layers.m_store != nullptr && false == layers.m_store->Beside(file.name).empty()))
 			{
 				if (false == layers.Stored(output))
 					layers.m_store->AddFile(file.name);

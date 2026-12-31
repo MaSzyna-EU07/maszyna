@@ -389,7 +389,7 @@ bool anchor_on_gantry_leg(catenary::anchor &Data, std::size_t const Gantry, glm:
 	Data.file = other_file(catenary_gantry_file(Gantry), AnchorFile);
 	Data.mast = mast;
 	Data.pole_type = gantry->masts[mast];
-	std::ranges::copy(gantry->points[mast], Data.pole);
+	Data.pole = gantry->points[mast];
 	return true;
 }
 
@@ -1055,7 +1055,7 @@ void keep_lifted(catenary::suspension const &Current, catenary::suspension &Data
 		return;
 	Data.above_pole = true;
 	Data.has_rope = Current.has_rope;
-	std::ranges::copy(Current.rope, Data.rope);
+	Data.rope = Current.rope;
 	Data.at[0] = Current.at[0];
 	Data.at[2] = Current.at[2];
 }
@@ -1501,16 +1501,16 @@ bool drop_onto_beam(catenary_editor::catenary_spot &Spot, glm::dvec3 const &From
 	auto const t{(away.x * f.y - away.y * f.x) / denominator};
 	Spot.axis.x += f.x * along;
 	Spot.axis.z += f.y * along;
-	for (auto *point : {data.at, data.rope, data.pole})
+	for (auto *point : {&data.at, &data.rope, &data.pole})
 	{
-		point[0] += f.x * along;
-		point[2] += f.y * along;
+		(*point)[0] += f.x * along;
+		(*point)[2] += f.y * along;
 	}
 	data.pole[1] = From.y + (To.y - From.y) * t; // the beam may lie aslant between masts of different clearance
 	return t >= 0.0 && t <= 1.0;
 }
 // two mast points of gantries are one mast (a gantry of many spans) when they're this close in the plan
-bool same_mast(double const *A, double const *B)
+bool same_mast(std::array<double, 3> const &A, std::array<double, 3> const &B)
 {
 	auto const dx{A[0] - B[0]};
 	auto const dz{A[2] - B[2]};
@@ -1554,7 +1554,7 @@ std::vector<std::size_t> gantry_group(std::size_t const Gantry, std::size_t cons
 }
 
 // how many other spans stand on this mast point
-int spans_at(double const *Point, std::size_t const Except)
+int spans_at(std::array<double, 3> const &Point, std::size_t const Except)
 {
 	int count{0};
 	for (std::size_t other = 0; other < catenary_gantry_size(); ++other)
@@ -3269,10 +3269,10 @@ void catenary_editor::catenary_gantry_shift(glm::dvec2 const &Shift)
 		if (std::ranges::any_of(drops, [index](drop_place const &Drop) { return Drop.index == index; }))
 			continue;
 		auto shifted{before};
-		for (auto *point : {shifted.at, shifted.rope, shifted.pole, shifted.attach})
+		for (auto *point : {&shifted.at, &shifted.rope, &shifted.pole, &shifted.attach})
 		{
-			point[0] += Shift.x;
-			point[2] += Shift.y;
+			(*point)[0] += Shift.x;
+			(*point)[2] += Shift.y;
 		}
 		catenary_scene_update(index, shifted);
 		tool.spots.erase(index);
@@ -4408,7 +4408,7 @@ void catenary_editor::catenary_copy_compose(catenary_spot &Spot, catenary::suspe
 	if (own != nullptr && own->gantry)
 	{
 		catenary_compose(Spot, glm::dot(plan_of(pole_of(Current)) - plan_of(Spot.axis), right) - 0.5 * own->depth(0.0), std::abs(offset), offset >= 0.0, Current.pole_type);
-		std::ranges::copy(Current.pole, Spot.data.pole);
+		Spot.data.pole = Current.pole;
 	}
 	else if (false == drop && pole_sharers(Index).size() > 1)
 		catenary_keep_pole(Spot, Current, std::abs(offset), offset >= 0.0);
@@ -4443,7 +4443,7 @@ bool catenary_editor::catenary_restagger(std::size_t const Index, double const S
 	{
 		// the pole (a drop, a mast of a gantry) stays where it stands
 		catenary_compose(spot, glm::dot(plan_of(pole_of(*current)) - plan_of(spot.axis), right) - 0.5 * own->depth(0.0), Stagger, Toward, current->pole_type);
-		std::ranges::copy(current->pole, spot.data.pole);
+		spot.data.pole = current->pole;
 	}
 	panel_restore(saved);
 	if (spot.card == 0)
@@ -5572,7 +5572,7 @@ bool catenary_editor::catenary_umbrella_spot(TTrack &Track, int const Path, cate
 	auto const clearance{glm::dot(plan_of(foot) - plan_of(Spot.axis), right) - 0.5 * pole->depth(0.0)};
 	auto const stagger{zigzag_stagger(Spot.curve)};
 	catenary_compose(Spot, clearance, stagger, Spot.toward, source->pole_type);
-	std::ranges::copy(source->pole, Spot.data.pole);
+	Spot.data.pole = source->pole;
 	if (Spot.card == 0)
 		return true;
 	// the second cantilever goes the other way from the pole than the first one
@@ -5609,7 +5609,7 @@ bool catenary_editor::catenary_anchor_cantilever_spot(TTrack &Track, int const P
 	auto const right{right_of(Spot.forward) * static_cast<double>(Spot.side)};
 	auto const clearance{glm::dot(plan_of(foot) - plan_of(Spot.axis), right) - 0.5 * pole->depth(0.0)};
 	catenary_compose(Spot, clearance, zigzag_stagger(Spot.curve), Spot.toward, anchor->pole_type);
-	std::ranges::copy(anchor->pole, Spot.data.pole);
+	Spot.data.pole = anchor->pole;
 	return true;
 }
 
@@ -5697,7 +5697,7 @@ void catenary_editor::catenary_keep_pole(catenary_spot &Spot, catenary::suspensi
 	auto const plane{Current.has_spread ? glm::dvec3{Current.spread[0], Current.pole[1], Current.spread[2]} : pole_of(Current)};
 	auto const right{right_of(Spot.forward) * static_cast<double>(Spot.side)};
 	catenary_compose(Spot, glm::dot(plan_of(plane) - plan_of(Spot.axis), right) - 0.5 * own->depth(0.0), Stagger, Toward, Current.pole_type);
-	std::ranges::copy(Current.pole, Spot.data.pole);
+	Spot.data.pole = Current.pole;
 	Spot.data.has_spread = Current.has_spread;
 	Spot.data.spread = Current.spread;
 }
@@ -6435,7 +6435,7 @@ void overlap_anchor_pole(catenary_editor const &Editor, catenary::anchor &data, 
 			data.on = other->name;
 			data.file = other_file(catenary_scene_file_of(index), file); // a pole of the file next door too (2026-12-16)
 			data.pole_type = other->pole_type;
-			std::ranges::copy(other->pole, data.pole);
+			data.pole = other->pole;
 		}
 	}
 }
@@ -6700,7 +6700,7 @@ void catenary_editor::catenary_overlap_anchor(catenary::overlap_card const &card
 	data.name = catenary_scene_new_anchor_name(file);
 	data.network = chain->type;
 	data.pole_type = spot.data.pole_type;
-	std::ranges::copy(spot.data.pole, data.pole);
+	data.pole = spot.data.pole;
 	overlap_anchor_pole(*this, data, spot, file, Members);
 	std::ranges::copy(toward->at, data.toward.begin());
 	data.distance = 700.0;
@@ -7536,7 +7536,7 @@ void catenary_editor::catenary_press_anchor_to_pole(track_intent const &Intent)
 		// a pole of another catenary file (the user 2026-12-16): the anchor names that file
 		data.file = other_file(catenary_scene_file_of(static_cast<std::size_t>(Intent.index)), catenary_anchor_file(static_cast<std::size_t>(tool.anchor_move)));
 		data.pole_type = carrier->pole_type;
-		std::ranges::copy(carrier->pole, data.pole);
+		data.pole = carrier->pole;
 	}
 	catenary_change before;
 	before.group = ++tool.group;
@@ -8337,7 +8337,7 @@ void catenary_editor::catenary_delete_free_anchors(std::size_t const Index)
 		alone.on.clear();
 		alone.file.clear();
 		alone.pole_type = current->pole_type;
-		std::ranges::copy(current->pole, alone.pole);
+		alone.pole = current->pole;
 		// a cantilever left on the pole has them (catenary_delete_hand_over_pole)
 		if (last)
 			hand_over_pole_parts(*current, alone);
@@ -12094,7 +12094,7 @@ bool catenary_editor::catenary_anchor_pole(catenary::anchor &Data, catenary::sus
 		Data.on = carrier->name;
 		Data.file = other_file(catenary_scene_file_of(static_cast<std::size_t>(On)), File);
 		Data.pole_type = carrier->pole_type;
-		std::ranges::copy(carrier->pole, Data.pole);
+		Data.pole = carrier->pole;
 	}
 	else
 	{
@@ -12175,7 +12175,7 @@ void catenary_editor::catenary_anchor_move_beside(std::size_t const With)
 	data.gantry.clear();
 	data.file.clear();
 	data.pole_type = host->pole_type;
-	std::ranges::copy(host->pole, data.pole);
+	data.pole = host->pole;
 	data.pole_lift = host->pole_lift;
 	data.foundation_variant = host->foundation_variant;
 	data.foundation_skin = host->foundation_skin;
@@ -12303,7 +12303,7 @@ bool catenary_editor::catenary_anchor_create(std::size_t const Chain, bool const
 			return false;
 		}
 		data.pole_type = host->pole_type;
-		std::ranges::copy(host->pole, data.pole);
+		data.pole = host->pole;
 		data.pole_lift = host->pole_lift;
 		data.foundation_variant = host->foundation_variant;
 		data.foundation_skin = host->foundation_skin;
@@ -15055,7 +15055,7 @@ void catenary_editor::cantilever_follow_settings(catenary::cantilever_catalog co
 		// on a mast of a gantry: the mast stays, the distance is its own
 		auto const right{right_of(spot.forward) * static_cast<double>(spot.side)};
 		catenary_compose(spot, glm::dot(plan_of(pole_of(*current)) - plan_of(spot.axis), right) - 0.5 * own->depth(0.0), tool.stagger, tool.toward, current->pole_type);
-		std::ranges::copy(current->pole, spot.data.pole);
+		spot.data.pole = current->pole;
 	}
 	else if (false == drop && own != nullptr && pole_sharers(static_cast<std::size_t>(tool.selected)).size() > 1)
 	{
@@ -19114,10 +19114,10 @@ void catenary_editor::catenary_gantry_drag_move(double const dx, double const dz
 		if (catenary_scene_get(index) == nullptr)
 			continue;
 		auto shifted{before};
-		for (auto *point : {shifted.at, shifted.rope, shifted.pole, shifted.attach})
+		for (auto *point : {&shifted.at, &shifted.rope, &shifted.pole, &shifted.attach})
 		{
-			point[0] += dx;
-			point[2] += dz;
+			(*point)[0] += dx;
+			(*point)[2] += dz;
 		}
 		catenary_scene_update(index, shifted);
 		tool.spots.erase(index);
@@ -19219,16 +19219,16 @@ bool catenary_editor::catenary_drop_reach(catenary_spot const &Place, glm::dvec3
 		data.card = scheme->card;
 		data.execution = scheme->execution;
 	}
-	for (auto *point : {data.at, data.rope})
+	for (auto *point : {&data.at, &data.rope})
 	{
-		point[0] += along.x;
-		point[2] += along.y;
+		(*point)[0] += along.x;
+		(*point)[2] += along.y;
 	}
 	// the drop, and what is at its place: the point of the attachment, the place of a spread cantilever on the console
-	for (auto *point : {static_cast<double *>(data.attach), data.spread.data()})
+	for (auto *point : {&data.attach, &data.spread})
 	{
-		point[0] += shift.x;
-		point[2] += shift.y;
+		(*point)[0] += shift.x;
+		(*point)[2] += shift.y;
 	}
 	data.spread[1] += Pole.y - before.pole[1];
 	data.pole[0] = Pole.x;

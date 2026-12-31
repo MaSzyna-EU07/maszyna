@@ -1816,13 +1816,14 @@ std::string Remark::Filled(std::string_view const translated) const {
 	return filled + std::string{translated.substr(from)};
 }
 
-Scenery::Scenery() : m_scene{std::make_unique<Scene>()} {}
-Scenery::~Scenery() = default;
-Scenery::Scenery(Scenery &&) noexcept = default;
-Scenery &Scenery::operator=(Scenery &&) noexcept = default;
+void SceneRelease::operator()(Scene *const scene) const noexcept {
+	std::default_delete<Scene>{}(scene);
+}
+
+Scenery::Scenery() : m_scene{std::make_unique<Scene>().release()} {}
 
 std::string Scenery::Read(std::string const &sceneryFolder, std::string const &scenario, Progress *progress) {
-	m_scene = std::make_unique<Scene>();
+	m_scene.reset(std::make_unique<Scene>().release());
 	return m_scene->Read(sceneryFolder, scenario, progress);
 }
 std::string const &Scenery::Name() const { return m_scene->name; }
