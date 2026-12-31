@@ -774,7 +774,7 @@ constexpr std::array written_kinds{std::string_view{".ng3d"}, std::string_view{"
 // or of a kind they write
 bool written(std::string_view const Name)
 {
-	if (auto const inFolder{[Name](std::string_view const Folder) { return Name.starts_with(Folder) || Name == Folder.substr(0, Folder.size() - 1); }};
+	if (auto const inFolder{[Name](std::string_view const Folder) { return Name.starts_with(Folder) || (Name.size() + 1 == Folder.size() && Folder.starts_with(Name)); }};
 	    std::ranges::any_of(written_folders, inFolder) || std::ranges::any_of(written_kinds, [Name](std::string_view const Kind) { return Name.ends_with(Kind); }))
 		return true;
 	// TModel3d::Init() writes the binary copy of a text model where convertmodels has its first bit

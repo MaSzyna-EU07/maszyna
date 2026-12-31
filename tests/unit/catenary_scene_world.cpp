@@ -298,7 +298,7 @@ void catenary_span_delete(TTraction *Span) {
 }
 
 // a span is loaded anew in its place while its name stays, as in the game
-bool catenary_span_reload(TTraction *Span, std::string const &Name, std::string const &Body) { // NOSONAR(cpp:S6009) signature from world/catenary_scene.cpp
+bool catenary_span_reload(TTraction *Span, std::string_view const Name, std::string const &Body) {
 	auto *placed{placedOf(Span)};
 	if (placed == nullptr || Span->name() != Name) {
 		return false;
