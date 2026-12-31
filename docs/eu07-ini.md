@@ -613,6 +613,7 @@ empty value. A **level** is `no`, `low`, `medium` or `high`, or a number 0 to 3;
 | `gfx.grass.fadedistance` | 5–600 m | 70 | yes | None from here on |
 | `gfx.grass.density` | 0–4 | 1 | yes | How dense |
 | `gfx.grass.crops` | 0–4 | 1 | – | Multiplier of the range of the crops; 0: none |
+| `gfx.ballast.scatter` | yes/no | no | – | The stones of the trackbeds thin out over the ground at their foot, rather than ending in a line; read as the tracks are made |
 | `gfx.grass.far` | yes/no | no | yes | The ground beyond has the colour of the grass |
 | `gfx.grass.light` | yes/no | no | yes | Blades are lit as blades |
 | `gfx.grass.shade` | yes/no | yes | – | Blades are darker lower down |

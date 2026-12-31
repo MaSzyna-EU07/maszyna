@@ -556,14 +556,23 @@ struct cantilever_umbrella {
     double lean { 0.0 };
 };
 
+// a cantilever to be put on a mast, kept by the caller for the time of the call
+struct pole_task {
+    cantilever_catalog const &catalog;
+    cantilever_scheme const &scheme;
+    cantilever_pole const &pole;
+    double distance;                    // of the axis of the mast from the axis of the contact wires
+    double railhead;
+    cantilever_umbrella const &umbrella;
+};
+
 // cantilever on a mast. Axes as in solve_cantilever (zero on the axis of the contact wires, Y horizontal towards the mast, Z up);
-// the axis of the mast lies at Y = Distance, the rail head at Z = RailHead (usually negative), the messenger wire at Messenger.
+// the axis of the mast lies at Y = distance, the rail head at Z = railhead (usually negative), the messenger wire at Messenger.
 // The attachments of the insulators come from the mountings of the mast: the heights from the scheme (the attachment of the stay follows the messenger wire when it hangs
 // higher than in the scheme), the distance from the axis from the depth of the mast at the height of the mounting and from the mounting points. The axis of the screws
 // of the mounting of the stay doesn't go over mount_max of the mast. The mast, mountings, backs, the hinge and the rod go to Result.parts too.
-bool solve_cantilever_on_pole( cantilever_catalog const &Catalog, cantilever_scheme const &Scheme, cantilever_pole const &Pole,
-    double Distance, double RailHead, cantilever_point const &Messenger, std::map<std::string, std::string, std::less<>> const &Overrides,
-    cantilever_umbrella const &Umbrella, cantilever_result &Result );
+bool solve_cantilever_on_pole( pole_task const &Task, cantilever_point const &Messenger, std::map<std::string, std::string, std::less<>> const &Overrides,
+    cantilever_result &Result );
 // common mountings of an umbrella from the heights computed separately for both sides (the values "mount.<role>" of the results): the pairs of mountings
 // with a half with nuts whose heights differ at most by rules.umbrella_spread go to the mean height. The same role
 // on both sides (4640/4650/4660): the nuts on the side Second. The strut of one side with the stay of the other one (4670, Jan,

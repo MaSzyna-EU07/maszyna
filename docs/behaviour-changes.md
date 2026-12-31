@@ -458,7 +458,7 @@ existing data.
 - **A game saved while a road vehicle of the AI heads for a junction or a level crossing of a road loads again.** The orders the
   roads give the drivers aren't events of the scenery, and the saved game was refused over them ("the event ... isn't in the
   scenery"). They are found by their names where they stood, and a driver whose order is gone looks at the road ahead anew. Games
-  saved before this keep being refused. So is, as before, one saved with cars of a spawn point on the road, over the cars.
+  saved before this keep being refused.
   Notices: whoever saves a game with road traffic. Needs: nothing.
 - **The traffic at a junction of roads goes on from a saved game as it would have without it** (#1616). The junction didn't keep
   which car it had let in, how long the others waited, who made its stop at the stop sign and who the traffic lights let go on, so
@@ -860,6 +860,20 @@ existing data.
   the moment it took to see the train again, so the cars standing at it could move up a little, and one closed for the last seconds
   after a train opened at once, while its memory cell went on telling the scenery it was closed, until the next train. Games saved
   before load as they did. Notices: whoever loads a game at such a crossing. Needs: nothing.
+- **A saved game keeps the turntables and the traversers.** Where the bridge stands or how it moves, whether it's locked, and the
+  tracks it joins come back. Before, it stood as at the start of the scenery: a vehicle on it was put back where the scenery had it at
+  the start, without its state, or was left on the bridge turned the wrong way, and the controls of the turntable took it for standing at
+  the track chosen last. Saved games made before load as they did. Notices: whoever saves a game at a turntable (`linia61`, sceneries with
+  one placed in the editor). Needs: nothing.
+- **A game saved with cars of a spawn point on the road loads every time** (#1638). A point with vehicles of several types draws
+  anew, as the scenery loads, which of its cars is of which type, and the saved game was refused when a car on the road was of
+  another type than its name has now ("the vehicle ... was a ..., it's a ... now"). A scenery with a few such points hardly ever
+  loaded. The cars aren't put back, as before: the points send new ones, so their types don't matter any more, nor does a car the
+  scenery hasn't now, as the point got fewer of them or the files of a vehicle are missing. The game loads for a player who sat in
+  such a car too, but the player starts outside, with the free camera. Saved games made before load as well. Refused
+  still, with a car missing altogether: a game saved before this if the point has another name now or none, and any in a scenery
+  which has rail vehicles without names.
+  Notices: whoever loads a game saved in a scenery with road traffic. Needs: nothing.
 - **A saved game goes on with the AI driving the player's train when the AI drove it** (#1404; [Shift]+[Q]). Before, the player always
   took the train over on loading, and it ran on with nobody at the controls; [Q] takes it over as ever. A game saved with the player
   driving loads with the player driving, and with the player in another cab of the train the AI drives, the AI keeps the train and
@@ -868,6 +882,13 @@ existing data.
   the threshold in force and the current of the automatic start. Before, a locomotive loaded from a snapshot always had the
   low one, so it could trip in the heavy start it had been saved in, and an AI driver went on by other notches. Snapshots
   taken before load as they did. Notices: players who load snapshots. Needs: nothing.
+- **A saved game keeps the energy meter of a vehicle and the lock of its automatic couplers.** The energy drawn and returned started
+  from zero after loading. Two vehicles which had hit each other too fast to couple, or had just been uncoupled, stay locked until they
+  part, as without the saved game; before, they coupled as soon as it loaded if they still touched. Games saved before load as they did.
+  Notices: players who load saved games. Needs: nothing.
+- **A saved game keeps the selector of the pantographs and three switches of the cab**: the fans of the resistors forced on, the
+  mirrors kept folded, the water circuits of a diesel joined. Before, they stood after loading as the scenery starts with
+  them. Games saved before load as they did. Notices: players who load saved games. Needs: nothing.
 - **A saved game keeps the timetable an event gave, the date and the grip of the rails.** (#1380) A train given a timetable of a folder
   (`Timetable:folder/name`) while the scenery ran had none after loading, and now has it with the shift of its hours. The sun and
   the trees are those of the day of the save, also with the clocks changed since, the grip set by an event of the kind `friction`
@@ -879,6 +900,10 @@ existing data.
 - **A snapshot of the simulation keeps which couplers broke.** Before, a vehicle loaded had the damage and yet the driving aid
   (F1) didn't offer the repair which takes it off, and an automatic coupler torn off caught again. Snapshots taken before load
   as they did. Notices: players who load snapshots. Needs: nothing.
+- **A saved game keeps the adapters of the couplers.** An adapter the player put on to couple a locomotive to a unit with
+  automatic couplers was gone after loading: the pair stood its length further apart than its coupler allows, and jerked. One
+  the scenery put on and the player took off came back. Games saved before load as they did.
+  Notices: players who load saved games. Needs: nothing.
 - **Welded track buckles in the heat** (#378) when the scenery or an event sets it; no effect otherwise.
 - **A vehicle off the track (`physics.derailment new`) slides less far and no longer falls through the ground**
   (GH#556, #560). The friction on the ground goes from 0.3 to 0.45 on its wheels and from 0.5 to 0.7 on its side: an
@@ -1041,7 +1066,7 @@ existing data.
 - **A snapshot of the simulation keeps what the events changed of the models** (Ctrl+Shift+F9, `--snapshot-at`). After
   `--load-snapshot` the barriers and the arms of the semaphores stand where they were, an animation under way goes on and
   launches the event at its end, and the skins changed and the models, tracks and wires hidden or shown by events stay so. Before,
-  all of these were as at the start of the scenery. The turntables and the animation clips of models still aren't kept.
+  all of these were as at the start of the scenery. The animation clips of models still aren't kept.
   The format of the snapshots is of version 6. Older ones load as before, with a line in the log, and one of a newer version
   is refused: before, it was used for what the game knew of it. Notices: players and testers who load snapshots. Needs: nothing.
 - **A snapshot of the simulation keeps the weather changed since the start**: the described clouds, fog, wind and
@@ -1054,6 +1079,9 @@ existing data.
   lights of the instruments, the desk and the timetable, the volume of the radio, and the broadcast receiver with its
   station. Before, after `--load-snapshot` the cab was dark and its radio at the volume of the settings. The view of the
   camera still isn't kept. Older snapshots load as before. Notices: players who load snapshots. Needs: nothing.
+- **A saved game keeps the dimmer of the headlights** of a vehicle with a switch of its own for it (`moderndimmer_sw:`, the
+  Vectron). Before, it went back to its default position as the cab was made after loading. The games saved before hold the
+  position too, and get it back as well. Notices: players who load saved games. Needs: nothing.
 - **A saved game keeps how the cars of the AI drive** (#1600; `physics.roadsimple`, on by default). Which cars go by the light model,
   what their drivers asked for last and the acceleration weren't kept, so after a load the cars went by the forces of the
   train model until their drivers decided again, and drove otherwise than in the game which was saved. Trains weren't
@@ -1698,6 +1726,12 @@ existing data.
 - **Vulkan: a scenery without models no longer comes out white or black** (#1632). Until the first model was drawn the
   tracks and the terrain could take a light which was never set, at random from one start to the next, with the sky as
   it should be. Notices: scenery authors who start a new scenery in the editor. Needs: nothing.
+- **Faces of old models no longer go black with a normal map** (#1650). 1775 of the 5025 `.e3d` of the game hold
+  vertices saved without a direction for the normal map (NaN), mostly on faces which show one spot or one line of
+  their texture. With a material that has a normal map (`normalmap`, `parallax`, `pbr` and the like) such a face was
+  black whatever the light. It gets a direction across its normal now, as a model without stored directions already
+  did. Notices: everyone, on some gables, edges and small parts; makers of materials. Needs: nothing; there is no
+  switch, as it's a fix.
 - **Vulkan: roads just over the ground no longer vanish away from the camera** (#1477). With the depth
   of the scene drawn before its colour (`gfx.ssr`, `gfx.postfx.ao.lighting`, `gfx.contactshadows` or `gfx.depthprepass.scene`),
   roads, lines and crossings a few centimetres over the terrain were lost under it from some 80 to 130 m on, a crossing laid
@@ -1753,6 +1787,20 @@ existing data.
   or tracks of other measures joined end to end. The ballast of each goes half of the way over a ramp of 30 degrees, so the
   two meet at the joint; a step of 8 cm takes 7 cm on each side. Ballast which met before is as it was. Notices: everyone,
   at such joints, e.g. at the ends of the switches of `td.scn`. Needs: nothing.
+- **Tracks sunk into the ground** (feat/sunken-track), with the new optional word `sunken` of a plain track or a switch
+  (`docs/scenery-nodes.md`): the ground comes up over the sleepers and along the rails, uneven, and the edge of the ballast breaks up
+  into the ground under it. Set in the editor, "Shape of the trackbed", with a list of ready shapes. In the binary form such a track is in a
+  new layout, and the builds before refuse a package with one, so sceneries should use it only once a release reads it. In a text
+  scenery they log an unknown property and draw the ballast as usual. Its sides go on to where they meet the ground beside. The blades
+  of a switch push the ground aside as they move, and one sunk over 0.75 is covered till they and the wheels break it open. With
+  `gfx.ballast.scatter yes` (new, `no` by default) the stones of any other ballast thin out over the ground at its foot. The snow lies
+  level over a sunk track until wheels go over it, then in a trench with ragged edges and a low ridge beside (`gfx.snow drifts`,
+  `physics.snow`); in snow about 30 cm deep the blades moving under it aren't seen, as at any other switch. A saved game keeps what the
+  wheels and the blades uncovered. The ground is drawn in three grades of
+  detail by the distance from the camera. What it costs is mostly its material over the screen it takes: with one with parallax mapping
+  (`ground02`), 20 such tracks abreast filling the lower half of the screen take about 1.4 times the time of the graphics card of plain
+  ones, 12 ms instead of 9 on a GeForce RTX 5060 Laptop at 1920x1080 with 4x MSAA, and without the parallax mapping about 1 ms more.
+  Sceneries without any cost the same as before. Notices: nobody until a scenery uses it. Needs: nothing.
 - **The ballast of the `pbr_parallax` materials can be blended** (feat/ballast-joints) by `blendballast` and `blend` of the
   track, which left it sharp before. Where a track is joined to one other `pbr_parallax` material, all of its textures are
   blended in; to several, or to a ballast of the older shaders, their colours alone, over the relief of the track. The
@@ -1846,6 +1894,11 @@ existing data.
   the tufts of the author as blades near the camera. Notices: whoever had them on; the scenery looks as its author made it.
   Needs: nothing; both keys are read past, with a line in the log. An author who wants the
   grass paints it in the editor (F4 Terrain, Grass).
+- **PBR materials with a low `param_specular` no longer turn grey against the light** (#1662). Seen at a flat angle against the
+  sun or a bright sky, a surface of a `pbr` material reflected all of the light whatever its `param_specular` was, so dark roofs
+  and roads came out up to twice as bright as they are. Under `param_specular: 0.5` this reflection now fades with the parameter,
+  and with 0 there is none. Metals darker than any real one fade the same way. From 0.5 up nothing changes, nor do the
+  materials of the other shaders. Notices: makers of `pbr` materials; the SVN has none yet. Needs: nothing.
 
 ## Editor
 

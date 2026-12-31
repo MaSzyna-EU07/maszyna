@@ -76,3 +76,8 @@ runs:
         done <<< "$runs"
         rm -rf "$DIR"
         echo "::notice::No compiler cache of staging ($NAME) among its last 30 runs, the build starts without one"
+
+    # whatever the build uses is newer than this, for .github/actions/ccache-save
+    - name: Note when the build starts
+      shell: bash
+      run: echo "CCACHE_RESTORED_AT=$(date +%s)" >> "$GITHUB_ENV"

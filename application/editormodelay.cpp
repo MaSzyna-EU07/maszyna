@@ -144,6 +144,7 @@ struct editor_mode::lay_watch
 {
 	double oncursor{0.0};
 	double snapping{0.0};
+	double photoing{0.0};
 	double bedding{0.0};
 	double planning{0.0};
 	std::chrono::steady_clock::time_point stamp{std::chrono::steady_clock::now()};
@@ -236,7 +237,8 @@ void editor_mode::update_lay_cursor(glm::dvec3 const &ground, glm::vec2 const &c
 	if (pointing)
 	{
 		lay.skew.clear();
-		if (ImGui::GetIO().KeyAlt && m_typed.empty() && false == lay.points.empty())
+		// Alt turns the straight in steps; tracing the photo it's the point where the cursor is, not snapped onto the photo
+		if (ImGui::GetIO().KeyAlt && m_typed.empty() && false == lay.points.empty() && false == lay_traced())
 			lay.mouse = lay_angle_snap(lay.mouse, lay.skew);
 		lay.mouse_snap = m_typed.empty() ? snap_free_end(lay.mouse, cursor, nullptr, kRailCategory, {}) : editor_track::find_free_end(nullptr, kRailCategory, lay.mouse, kLaySnapRadius, {});
 		// tracing the photo a free end is reached on the ground, within a metre: the end of the track beside isn't the one clicked at
@@ -244,6 +246,18 @@ void editor_mode::update_lay_cursor(glm::dvec3 const &ground, glm::vec2 const &c
 			lay.mouse_snap = {};
 	}
 	watch.snapping = watch.lap();
+	// tracing the photo the cursor goes onto the axis of the track seen on it, unless a free end is reached; Alt: where it is
+	if (pointing)
+	{
+		lay.photo.reset();
+		lay.photo_miss = photo_snap::result::miss::none;
+		lay.photo_free = lay_traced() && ImGui::GetIO().KeyAlt;
+		if (lay_traced() && lay.mouse_snap.track == nullptr && m_typed.empty() && false == lay.photo_free)
+			lay_photo_snap();
+	}
+	lay_follow_done();
+	watch.photoing = watch.lap();
+	std::erase_if(lay.photo_runs, [&lay](lay_tool::photo_run const &Run) { return Run.first + Run.count > lay.points.size(); });
 	if (lay.mouse_snap.track != nullptr)
 		lay.mouse_height = click_heights::source::fixed;
 	else if (pointing)
@@ -274,12 +288,12 @@ void editor_mode::settle_lay_cursor()
 void editor_mode::log_slow_lay(std::vector<lay_mode> const &modes, bool const joined, lay_watch const &watch) const
 {
 	auto const &lay{m_lay};
-	if (watch.oncursor + watch.snapping + watch.bedding + watch.planning > 30.0)
+	if (watch.oncursor + watch.snapping + watch.photoing + watch.bedding + watch.planning > 30.0)
 	{
 		std::string kinds;
 		for (auto const mode : modes)
 			kinds += mode == lay_mode::curve ? 'c' : 's';
-		WriteLog(format("Editor: slow lay preview: cursor on the ground %.0f ms, snap %.0f ms, height %.0f ms, plan %.0f ms; points %s, from a free end %d, to one %d, %zu pieces, L %.0f m%s", watch.oncursor, watch.snapping, watch.bedding,
+		WriteLog(format("Editor: slow lay preview: cursor on the ground %.0f ms, snap %.0f ms, photo %.0f ms, height %.0f ms, plan %.0f ms; points %s, from a free end %d, to one %d, %zu pieces, L %.0f m%s", watch.oncursor, watch.snapping, watch.photoing, watch.bedding,
 		                watch.planning, kinds.c_str(), lay.start.track != nullptr ? 1 : 0, joined ? 1 : 0, lay.preview.size(), lay.preview_length,
 		                lay.preview_error.empty() ? "" : (", " + lay.preview_error).c_str()),
 		         logtype::generic);
@@ -2751,6 +2765,256 @@ double editor_mode::click_sigma_at(glm::dvec3 const &Point) const
 	return trace::click_sigma(pixels > 1e-6 ? 1.0 / pixels : 0.25);
 }
 
+void editor_mode::lay_photo_snap()
+{
+	auto &lay{m_lay};
+	// over a track laid, a click goes into it as a turnout (stations): its photo isn't asked
+	if (station_track_at(lay.mouse).track != nullptr)
+		return;
+	glm::dvec2 const cursor{lay.mouse.x, lay.mouse.z};
+	// the way the line runs to the cursor, from the last point clicked a few metres away; none for the first point
+	glm::dvec2 heading{0.0};
+	if (false == lay.points.empty())
+		if (auto const from{plan_of(lay.mouse - lay.points.back())}; glm::length(from) > 3.0)
+			heading = glm::normalize(from);
+	auto const answer = [&](lay_tool::photo_question const &Asked) {
+		lay.photo = Asked.answer;
+		lay.photo_miss = Asked.why;
+		if (lay.photo.has_value())
+		{
+			lay.mouse.x = lay.photo->point.x;
+			lay.mouse.z = lay.photo->point.y;
+		}
+	};
+	// the cursor still: the answer of before
+	if (auto const &asked{lay.photo_asked}; asked.has_value() && glm::distance(asked->cursor, cursor) < 0.005 && glm::length(asked->heading - heading) < 0.02)
+	{
+		answer(*asked);
+		return;
+	}
+	auto const start{std::chrono::steady_clock::now()};
+	lay_tool::photo_question asked;
+	asked.cursor = cursor;
+	asked.heading = heading;
+	auto const photo{m_orthophoto.grey_patch(cursor, 10.0)};
+	if (photo.values.empty())
+		asked.why = photo_snap::result::miss::no_photo;
+	else
+	{
+		photo_snap::settings settings;
+		settings.rails = photo_rails();
+		if (glm::length(heading) > 0.5)
+			settings.heading = heading;
+		auto const found{photo_snap::find_axis(photo, cursor, settings)};
+		asked.why = found.why;
+		// an axis on a track laid already is that track's: the click there goes into it as it does without the photo (a turnout), the
+		// snap doesn't take the cursor onto it from beside it, where the photo shows another track running off it, as in a head
+		if (found.found && station_track_at({found.point.x, lay.mouse.y, found.point.y}).track == nullptr)
+			asked.answer = lay_tool::photo_axis{found.point, found.direction, found.sigma, found.strength};
+		else if (found.found)
+			asked.why = photo_snap::result::miss::ambiguous;
+	}
+	asked.took = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+	lay.photo_asked = asked;
+	answer(asked);
+}
+
+bool editor_mode::lay_follow()
+{
+	auto &tool{m_lay};
+	auto const refuse = [&](std::string const &Text) {
+		tool.status = Text;
+		tool.status_time = ImGui::GetTime();
+		WriteLog("Editor: Space, the track not followed on the photo: " + Text);
+		return false;
+	};
+	if (false == tool.active || false == m_typed.empty())
+		return false;
+	// the run is points traced on the photo: the bends have none
+	if (false == lay_traced())
+		return refuse(STR("Space follows the track on the photo in the mode From the photo: Tab switches to it"));
+	if (tool.points.empty())
+		return refuse(STR("Space: click a point on the track first, then point the cursor along it"));
+	auto const last{tool.points.back()};
+	glm::dvec2 const from{last.x, last.z};
+	// the way of the cursor from the last point; the cursor on it, the way the line came to it
+	glm::dvec2 way{tool.mouse.x - last.x, tool.mouse.z - last.z};
+	if (glm::length(way) < 1.0 && tool.points.size() > 1)
+		way = from - glm::dvec2{tool.points[tool.points.size() - 2].x, tool.points[tool.points.size() - 2].z};
+	if (glm::length(way) < 1e-6)
+		return false;
+	way = glm::normalize(way);
+	auto const rails{photo_rails()};
+	lay_follow_stop();
+	auto walk{std::make_shared<lay_tool::photo_walk>()};
+	walk->points = tool.points;
+	walk->photo = m_orthophoto.reader(12);
+	// the thread holds the state of the walk by itself: the tool may let it go before it's done
+	walk->result = std::async(std::launch::async, [walk = walk.get(), photo = walk->photo, stop = laid_tracks_test(), from, way, rails]() -> std::optional<photo_follow::result> {
+		auto const source = [photo](glm::dvec2 const &Centre, double const Half) { return photo->patch(Centre, Half, true); };
+		// the last point on the axis of a track seen on the photo: the run starts there, the way the track runs nearer to the cursor
+		photo_snap::settings snap;
+		snap.rails = rails;
+		snap.heading = way;
+		snap.spread = 25.0;
+		snap.reach = 1.0;
+		auto const start{photo_snap::find_axis(source(from, 13.0), from, snap)};
+		if (false == start.found)
+			return std::nullopt;
+		photo_follow::settings settings;
+		settings.rails = rails;
+		return photo_follow::follow(source, start.point, start.direction, settings, stop, [walk](double const Along) {
+			walk->along = Along;
+			return false == walk->stopped;
+		});
+	});
+	tool.photo_going = std::move(walk);
+	return true;
+}
+
+void editor_mode::lay_follow_stop()
+{
+	if (auto const &walk{m_lay.photo_going}; walk != nullptr)
+	{
+		walk->stop();
+		walk->result.wait();
+	}
+	m_lay.photo_going = nullptr;
+}
+
+std::function<bool(glm::dvec2 const &, glm::dvec2 const &)> editor_mode::laid_tracks_test() const
+{
+	struct piece
+	{
+		glm::dvec2 at{0.0};
+		glm::dvec2 way{0.0, 1.0};
+	};
+	constexpr double cell{4.0};
+	auto const cell_of = [](glm::dvec2 const &Point) { return std::pair{static_cast<int>(std::floor(Point.x / cell)), static_cast<int>(std::floor(Point.y / cell))}; };
+	auto pieces{std::make_shared<std::map<std::pair<int, int>, std::vector<piece>>>()};
+	for (auto const *track : simulation::Paths.sequence())
+	{
+		if (track == nullptr || track->m_editorremoved || (track->iCategoryFlag & 15) != ::track_mode::kRailCategory)
+			continue;
+		for (auto const &path : track->m_paths)
+		{
+			bezier const curve{path};
+			auto const steps{std::max(1, static_cast<int>(std::ceil(curve.plan_length() / 2.0)))};
+			auto before{plan_of(curve.point(0.0))};
+			for (int i = 1; i <= steps; ++i)
+			{
+				auto const next{plan_of(curve.point(static_cast<double>(i) / steps))};
+				if (auto const run{next - before}; glm::length(run) > 1e-6)
+					(*pieces)[cell_of(next)].push_back({next, glm::normalize(run)});
+				before = next;
+			}
+		}
+	}
+	return [pieces, cell_of](glm::dvec2 const &Point, glm::dvec2 const &Way) {
+		auto const middle{cell_of(Point)};
+		for (int x = middle.first - 1; x <= middle.first + 1; ++x)
+			for (int y = middle.second - 1; y <= middle.second + 1; ++y)
+				if (auto const found{pieces->find({x, y})}; found != pieces->end())
+					for (auto const &one : found->second)
+						if (auto const off{Point - one.at}; std::abs(glm::dot(off, one.way)) < 1.5 && std::abs(off.x * one.way.y - off.y * one.way.x) < 0.5 && std::abs(glm::dot(one.way, Way)) > 0.99)
+							return true;
+		return false;
+	};
+}
+
+void editor_mode::lay_follow_done(bool const Wait)
+{
+	auto &tool{m_lay};
+	if (tool.photo_going == nullptr)
+		return;
+	if (Wait)
+		tool.photo_going->result.wait();
+	// the points clicked changed since: the run goes on from none of them
+	if (tool.photo_going->points != tool.points)
+	{
+		lay_follow_stop();
+		return;
+	}
+	if (tool.photo_going->result.wait_for(std::chrono::seconds{0}) != std::future_status::ready)
+		return;
+	auto const walk{std::move(tool.photo_going)};
+	tool.photo_going = nullptr;
+	auto const found{walk->result.get()};
+	auto const tell = [&tool](std::string const &Text) {
+		tool.status = Text;
+		tool.status_time = ImGui::GetTime();
+		WriteLog("Editor: the track followed on the photo: " + Text);
+	};
+	if (false == found.has_value())
+	{
+		tell(STR("Space: the last point isn't on a track seen on the photo"));
+		return;
+	}
+	auto const &run{*found};
+	auto const height{tool.points.back().y};
+	lay_tool::photo_run kept;
+	kept.took = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - walk->began).count();
+	kept.ending = run.ending;
+	kept.length = run.length;
+	for (std::size_t i = 0; i < run.found.size(); ++i)
+	{
+		kept.walked.push_back(run.found[i].position);
+		if (i > 0 && run.found[i].guard_rails)
+			kept.guard_rails += run.found[i].along - run.found[i - 1].along;
+	}
+	if (run.clicks.empty())
+	{
+		tell(photo_run_text(kept));
+		return;
+	}
+	lay_trim();
+	kept.first = tool.points.size();
+	for (auto const &click : run.clicks)
+	{
+		auto source_of_height{click_heights::source::ground};
+		auto const point{lay_bed({click.position.x, height, click.position.y}, &source_of_height)};
+		tool.points.push_back(point);
+		tool.modes.push_back(tool.mode);
+		tool.sigmas.push_back(tool.sigma_given > 0.0 ? tool.sigma_given : std::max(0.03, click.sigma));
+		tool.heights.push_back(source_of_height);
+	}
+	kept.count = run.clicks.size();
+	tool.continuing = false;
+	tool.photo_runs.push_back(std::move(kept));
+	tell(photo_run_text(tool.photo_runs.back()));
+	WriteLog(format("Editor: %zu points found of %d looked at, %zu clicks, %.0f ms", run.found.size(), run.looked, run.clicks.size(), tool.photo_runs.back().took));
+}
+
+std::string editor_mode::photo_run_text(lay_tool::photo_run const &Run)
+{
+	auto const bridges{Run.guard_rails > 0.0 ? format(STR_C(" · guard rails on %.0f m"), Run.guard_rails) : std::string{}};
+	using enum photo_follow::end;
+	switch (Run.ending)
+	{
+	case laid: return format(STR_C("from the photo %.0f m · reached a track laid"), Run.length) + bridges;
+	case edge: return format(STR_C("from the photo %.0f m · end: the edge of the photo"), Run.length) + bridges;
+	case closed: return format(STR_C("from the photo %.0f m · back on the track it followed"), Run.length) + bridges;
+	case stopped: return format(STR_C("from the photo %.0f m · stopped"), Run.length) + bridges;
+	default: return format(STR_C("from the photo %.0f m · end: no track seen"), Run.length) + bridges;
+	}
+}
+
+double editor_mode::photo_rails() const
+{
+	auto const gauge{laying_norms().gauge};
+	return gauge > 0.0 ? gauge / 1000.0 : 1.5;
+}
+
+double editor_mode::lay_click_sigma(glm::dvec3 const &Point) const
+{
+	auto const sigma{click_sigma_at(Point)};
+	auto const &photo{m_lay.photo};
+	// the point the cursor was snapped to: the axis seen on the photo, known better than two pixels of the view
+	if (m_lay.sigma_given <= 0.0 && photo.has_value() && glm::distance(photo->point, glm::dvec2{Point.x, Point.z}) < 0.01)
+		return std::min(sigma, photo->sigma);
+	return sigma;
+}
+
 void editor_mode::lay_glide()
 {
 	auto &tool{m_lay};
@@ -2892,7 +3156,7 @@ void editor_mode::lay_click()
 		tool.start = snap;
 		tool.continuing = false;
 		auto point{snap.track != nullptr ? snap.position : tool.mouse};
-		if (auto const *axis{snap.track == nullptr && ImGui::GetIO().KeyAlt ? skew_reference(point, point, kSkewSeat) : nullptr})
+		if (auto const *axis{snap.track == nullptr && ImGui::GetIO().KeyAlt && false == lay_traced() ? skew_reference(point, point, kSkewSeat) : nullptr})
 		{
 			auto const &path{axis->m_paths.front()};
 			auto const &from{path.points[segment_data::point::start]};
@@ -2931,7 +3195,7 @@ void editor_mode::lay_add_point(glm::dvec3 const &Point, click_heights::source c
 	auto &tool{m_lay};
 	tool.points.push_back(Point);
 	tool.modes.push_back(tool.mode);
-	tool.sigmas.push_back(click_sigma_at(Point));
+	tool.sigmas.push_back(lay_click_sigma(Point));
 	tool.heights.push_back(Height);
 }
 
@@ -3202,6 +3466,9 @@ void editor_mode::lay_enter()
 {
 	auto &tool{m_lay};
 	++tool.enters;
+	// no points of a line: the tracks of the photo shown are what's to be laid
+	if (tool.points.empty() && photo_tracks_enter())
+		return;
 	// Enter again while the line waits for the terrain under its points: laid at once, at the heights there are
 	if (lay_waiting())
 	{
@@ -3330,6 +3597,7 @@ bool editor_mode::lay_terrain_coming() const
 void editor_mode::lay_cancel()
 {
 	auto &tool{m_lay};
+	lay_follow_stop();
 	tool.points.clear();
 	tool.modes.clear();
 	tool.sigmas.clear();
@@ -3353,7 +3621,15 @@ std::size_t editor_mode::lay_pending() const
 
 void editor_mode::lay_escape()
 {
+	// a run along the photo going on is stopped where it is, what it found kept
+	if (m_lay.photo_going != nullptr)
+	{
+		m_lay.photo_going->stop();
+		return;
+	}
 	auto &tool{m_lay};
+	if (tool.points.empty() && photo_tracks_escape())
+		return;
 	lay_trim();
 	// the wait for the terrain under the points given up: nothing laid, the points stay, the free end reached left
 	if (lay_waiting())
@@ -3403,6 +3679,17 @@ void editor_mode::lay_back()
 	lay_trim();
 	tool.terrain_wait = -1.0;
 	tool.wait_end = {};
+	// a run along the photo goes back whole: the points it added
+	if (auto &runs{tool.photo_runs}; false == runs.empty() && runs.back().first + runs.back().count == tool.points.size() && runs.back().first >= 1)
+	{
+		auto const keep{runs.back().first};
+		tool.points.resize(keep);
+		tool.modes.resize(keep);
+		tool.sigmas.resize(keep);
+		tool.heights.resize(keep);
+		runs.pop_back();
+		return;
+	}
 	// the points not laid yet, the last one first; the tracks laid go back with Ctrl+Z
 	if (tool.points.size() > 1)
 	{
@@ -3778,7 +4065,17 @@ std::string editor_mode::lay_readout() const
 		lines.push_back(first_line(track_shaping(lay.start.track != nullptr)));
 	if (auto const error{lay_error()}; false == error.empty())
 		lines.push_back(first_line(error));
-	if (ImGui::GetIO().KeyAlt && false == lay.points.empty())
+	if (lay.photo_going != nullptr)
+		lines.push_back(format(STR_C("following the track on the photo: %.0f m · Esc stops"), lay.photo_going->along.load()));
+	// the run along the photo made last, its points the last ones: how far it went and why it ended, by the cursor too
+	if (false == lay.photo_runs.empty() && lay.photo_runs.back().first + lay.photo_runs.back().count == lay.points.size())
+		lines.push_back(photo_run_text(lay.photo_runs.back()));
+	// tracing the photo: the cursor on the axis of the track seen on it, as well as it's known, or where it is with Alt
+	if (lay.photo.has_value())
+		lines.push_back(format(STR_C("axis of the track on the photo ± %.0f cm"), std::max(1.0, std::round(lay.photo->sigma * 100.0))));
+	else if (lay.photo_free)
+		lines.push_back(STR("not snapped to the photo (Alt)"));
+	if (ImGui::GetIO().KeyAlt && false == lay.points.empty() && false == lay_traced())
 	{
 		auto const offset{plan_of(lay.mouse - lay.points.back())};
 		auto const degrees{std::fmod(glm::degrees(std::atan2(offset.x, offset.y)) + 360.0, 360.0)};
@@ -3880,6 +4177,12 @@ void editor_mode::render_lay_look()
 void editor_mode::render_lay_ui()
 {
 	auto &tool{m_lay};
+	// the tracks of the photo looked for or shown: nothing else to do in the tool till they're laid or dropped
+	if (m_photo_tracks != nullptr && tool.points.empty())
+	{
+		render_photo_tracks();
+		return;
+	}
 	auto const state{lay_panel_state()};
 	render_lay_step(state);
 	terrainModel->RenderOfferLine();
@@ -3906,6 +4209,8 @@ void editor_mode::render_lay_ui()
 		render_lay_status(state);
 	tool.settings_open = false;
 	tool.details_open = false;
+	if (lay_traced())
+		render_photo_tracks();
 	render_lay_settings();
 	if (state != lay_state::laid)
 		render_lay_status(state);

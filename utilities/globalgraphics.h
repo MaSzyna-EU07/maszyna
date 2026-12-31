@@ -226,6 +226,7 @@ struct GlobalGraphics : GlobalSimulation {
     // (opengl 4.6) grass of the heightmap terrain, grown where it's painted: drawn, how far from the camera (metres), and how
     // many blades of the density painted (1: all)
     bool gfx_grass = true;
+    bool ballastScatter = false; // the stones of the trackbeds thin out over the ground at their foot, gfx.ballast.scatter
     // (opengl 4.6, vulkan 1.4) the heightmap terrain takes the colour of the grass painted on it where the blades fade out and
     // beyond them, so the patch of the blades around the camera doesn't show. false: the ground as it's painted, as before
     bool gfx_grass_far = false;

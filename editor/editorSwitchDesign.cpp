@@ -1192,45 +1192,8 @@ class entry_values
 		source = Line.source;
 		std::size_t at{2};
 		while (at < words.size())
-		{
-			auto const &key{words[at++]};
-			if (m_values.contains(key) || ((key == "parts" || key == "parts2") && (key == "parts" ? has_parts : has_parts2)))
-			{
-				Error = std::format("{} given twice", key);
+			if (auto const &key{words[at++]}; false == read_value(words, key, at, Error))
 				return false;
-			}
-			if (key == "parts" || key == "parts2")
-			{
-				if (false == read_parts(words, at, key == "parts" ? parts : parts2))
-				{
-					Error = std::format("{} not as many as said, or not numbers", key);
-					return false;
-				}
-				(key == "parts" ? has_parts : has_parts2) = true;
-				continue;
-			}
-			if (key == "bending")
-			{
-				if (false == read_bending(words, at))
-				{
-					Error = "bending is - or two radii";
-					return false;
-				}
-				m_values[key] = "";
-				continue;
-			}
-			if (false == known(key))
-			{
-				Error = std::format("'{}' isn't a key", key);
-				return false;
-			}
-			if (at >= words.size())
-			{
-				Error = std::format("{} has no value", key);
-				return false;
-			}
-			m_values[key] = words[at++];
-		}
 		return true;
 	}
 	bool has(std::string const &Key) const { return m_values.contains(Key); }
@@ -1250,7 +1213,51 @@ class entry_values
 	}
 
   private:
-	std::map<std::string, std::string> m_values;
+	std::map<std::string, std::string, std::less<>> m_values;
+
+	bool given(std::string_view const Key) const { return m_values.contains(Key) || (Key == "parts" && has_parts) || (Key == "parts2" && has_parts2); }
+	// what follows the key in the line, from At on
+	bool read_value(std::vector<std::string> const &Words, std::string const &Key, std::size_t &At, std::string &Error)
+	{
+		if (given(Key))
+		{
+			Error = std::format("{} given twice", Key);
+			return false;
+		}
+		if (Key == "parts" || Key == "parts2")
+		{
+			auto const first{Key == "parts"};
+			if (false == read_parts(Words, At, first ? parts : parts2))
+			{
+				Error = std::format("{} not as many as said, or not numbers", Key);
+				return false;
+			}
+			(first ? has_parts : has_parts2) = true;
+			return true;
+		}
+		if (Key == "bending")
+		{
+			if (false == read_bending(Words, At))
+			{
+				Error = "bending is - or two radii";
+				return false;
+			}
+			m_values[Key] = "";
+			return true;
+		}
+		if (false == known(Key))
+		{
+			Error = std::format("'{}' isn't a key", Key);
+			return false;
+		}
+		if (At >= Words.size())
+		{
+			Error = std::format("{} has no value", Key);
+			return false;
+		}
+		m_values[Key] = Words[At++];
+		return true;
+	}
 
 	static bool known(std::string_view const Key)
 	{
@@ -1261,8 +1268,11 @@ class entry_values
 	}
 	static bool read_parts(std::vector<std::string> const &Words, std::size_t &At, std::vector<part> &Parts)
 	{
+		if (At >= Words.size())
+			return false;
+		auto const &said{Words[At++]};
 		double count{0.0};
-		if (At >= Words.size() || false == number_of(Words[At++], count) || count < 0.0 || count > 64.0 || count != std::floor(count))
+		if (false == number_of(said, count) || count < 0.0 || count > 64.0 || count != std::floor(count))
 			return false;
 		Parts.resize(static_cast<std::size_t>(count));
 		for (auto &each : Parts)
@@ -1345,6 +1355,92 @@ design explicit_of(entry_values const &Values, std::string &Error)
 	return entry;
 }
 
+// the switch with its diverging track fitted to the tangents, in the way the line names
+design fitted_of(entry_values const &Values, std::string &Error)
+{
+	using enum tangent_fit;
+	std::array const kinds{std::pair{"straights", straights}, std::pair{"transition", transition}, std::pair{"arc_straight_arc", arc_straight_arc}, std::pair{"two_arcs", two_arcs}};
+	design made;
+	auto const kind{Values.text("fit")};
+	auto const found{std::ranges::find_if(kinds, [&kind](auto const &Each) { return kind == Each.first; })};
+	if (found == kinds.end())
+	{
+		Error = std::format("no fit {}", kind);
+		return made;
+	}
+	ordinary given;
+	if (false == ordinary_of(Values, "", given, Error) || false == fit_tangents(made, given.radius, given.ratio, given.a, given.b, found->second, Error))
+		return made;
+	made.rail = given.rail;
+	made.radius = given.radius;
+	made.ratio = given.ratio;
+	return made;
+}
+
+// a slip or a crossing
+design crossed_of(entry_values const &Values, std::string_view const Type, std::string &Error)
+{
+	design made;
+	made.type = Type;
+	made.rail = Values.text("rail", "-");
+	if (false == Values.number("radius", made.radius) || false == Values.number("ratio", made.ratio) || false == Values.number("middle", made.middle) || false == Values.number("a", made.a))
+		Error = "a value of the geometry isn't a number";
+	else if (made.ratio <= 0.0 || made.a <= 0.0 || (Type != "Skrz" && made.radius < kMinRadius))
+		Error = "a slip has a radius, a ratio and a half length a, a crossing a ratio and a";
+	return made;
+}
+
+design double_of(entry_values const &Values, std::string_view const Type, std::string &Error)
+{
+	auto const symmetric{Type == "Rps"};
+	ordinary first;
+	ordinary second;
+	double stagger{0.0};
+	if (false == ordinary_of(Values, "", first, Error) || (false == symmetric && false == ordinary_of(Values, "2", second, Error)) || false == Values.number("stagger", stagger))
+		return {};
+	auto made{makeOrdinary(first)};
+	made.type = Type;
+	made.stagger = stagger;
+	// the both switches of a symmetric double switch have the shape of the first one
+	if (false == symmetric)
+	{
+		auto const other{makeOrdinary(second)};
+		made.parts2 = other.parts;
+		made.lead2 = other.lead;
+		made.entry2 = other.entry;
+		made.tip2 = other.tip;
+	}
+	made.main = 0.0;
+	made.b = 0.0;
+	made.note.clear();
+	made.radius = first.radius;
+	made.ratio = first.ratio;
+	return made;
+}
+
+design single_of(entry_values const &Values, std::string &Error)
+{
+	ordinary given;
+	if (false == ordinary_of(Values, "", given, Error))
+		return {};
+	auto made{makeOrdinary(given)};
+	made.radius = given.radius;
+	made.ratio = given.ratio;
+	return made;
+}
+
+// the geometry of the switch, given in one of the ways the catalogue has
+design geometry_of(entry_values const &Values, std::string_view const Type, std::string &Error)
+{
+	if (Values.has_parts)
+		return explicit_of(Values, Error);
+	if (Values.has("fit"))
+		return fitted_of(Values, Error);
+	if (slip_switch(Type))
+		return crossed_of(Values, Type, Error);
+	return double_switch(Type) ? double_of(Values, Type, Error) : single_of(Values, Error);
+}
+
 std::optional<design> design_of(entry_values const &Values, std::string &Error)
 {
 	auto const type{Values.text("type", "Rz")};
@@ -1353,75 +1449,7 @@ std::optional<design> design_of(entry_values const &Values, std::string &Error)
 		Error = std::format("no type {}", type);
 		return std::nullopt;
 	}
-	design made;
-	if (Values.has_parts)
-		made = explicit_of(Values, Error);
-	else if (Values.has("fit"))
-	{
-		auto const kind{Values.text("fit")};
-		std::array const kinds{std::pair{"straights", tangent_fit::straights}, std::pair{"transition", tangent_fit::transition}, std::pair{"arc_straight_arc", tangent_fit::arc_straight_arc},
-		                       std::pair{"two_arcs", tangent_fit::two_arcs}};
-		auto const found{std::ranges::find_if(kinds, [&](auto const &Each) { return kind == Each.first; })};
-		ordinary given;
-		if (found == kinds.end())
-			Error = std::format("no fit {}", kind);
-		else if (ordinary_of(Values, "", given, Error))
-		{
-			made.rail = given.rail;
-			if (false == fit_tangents(made, given.radius, given.ratio, given.a, given.b, found->second, Error))
-				return std::nullopt;
-			made.radius = given.radius;
-			made.ratio = given.ratio;
-		}
-	}
-	else if (slip_switch(type))
-	{
-		made.type = type;
-		made.rail = Values.text("rail", "-");
-		if (false == Values.number("radius", made.radius) || false == Values.number("ratio", made.ratio) || false == Values.number("middle", made.middle) ||
-		    false == Values.number("a", made.a))
-			Error = "a value of the geometry isn't a number";
-		else if (made.ratio <= 0.0 || made.a <= 0.0 || (type != "Skrz" && made.radius < kMinRadius))
-			Error = "a slip has a radius, a ratio and a half length a, a crossing a ratio and a";
-	}
-	else if (double_switch(type))
-	{
-		ordinary first;
-		ordinary second;
-		double stagger{0.0};
-		if (ordinary_of(Values, "", first, Error) && (type == "Rps" || ordinary_of(Values, "2", second, Error)) && Values.number("stagger", stagger))
-		{
-			// the both switches of a symmetric double switch have the shape of the first one
-			if (type == "Rps")
-				second = first;
-			made = makeOrdinary(first);
-			auto const other{makeOrdinary(second)};
-			made.type = type;
-			made.stagger = stagger;
-			if (made.type != "Rps")
-			{
-				made.parts2 = other.parts;
-				made.lead2 = other.lead;
-				made.entry2 = other.entry;
-				made.tip2 = other.tip;
-			}
-			made.main = 0.0;
-			made.b = 0.0;
-			made.note.clear();
-			made.radius = first.radius;
-			made.ratio = first.ratio;
-		}
-	}
-	else
-	{
-		ordinary given;
-		if (ordinary_of(Values, "", given, Error))
-		{
-			made = makeOrdinary(given);
-			made.radius = given.radius;
-			made.ratio = given.ratio;
-		}
-	}
+	auto made{geometry_of(Values, type, Error)};
 	if (false == Error.empty())
 		return std::nullopt;
 	made.name = Values.name;
@@ -1526,6 +1554,37 @@ slip_curve slip_of(double const Radius, double const Middle, double const Angle,
 	return make((low + high) * 0.5);
 }
 
+namespace
+{
+
+// the design the line gives; none for a line of something else, and for one which can't be read: Error then tells why, to go after the
+// number of the line
+std::optional<design> design_on(std::string_view const Line, std::string &Error)
+{
+	line_words words;
+	std::string reason;
+	if (false == split_words(Line, words, reason))
+	{
+		Error = ": " + reason;
+		return std::nullopt;
+	}
+	// a remark isn't one either
+	if (words.words.empty() || words.words.front() != "switch")
+		return std::nullopt;
+	entry_values values;
+	if (words.words.size() < 2 || false == values.read(words, reason))
+	{
+		Error = ": " + (reason.empty() ? "no name" : reason);
+		return std::nullopt;
+	}
+	if (auto made{design_of(values, reason)}; made.has_value() && false == made->name.empty())
+		return made;
+	Error = std::format(" ({}): {}", values.name, reason.empty() ? "no name" : reason);
+	return std::nullopt;
+}
+
+} // namespace
+
 std::vector<design> read_designs(std::string_view const Text, std::vector<std::string> *Errors)
 {
 	std::vector<design> result;
@@ -1539,31 +1598,11 @@ std::vector<design> read_designs(std::string_view const Text, std::vector<std::s
 		auto const line{Text.substr(start, end - start)};
 		start = end + 1;
 		++number;
-		line_words words;
 		std::string error;
-		if (false == split_words(line, words, error))
-		{
-			if (Errors != nullptr)
-				Errors->push_back(std::format("line {}: {}", number, error));
-			continue;
-		}
-		if (words.words.empty() || words.words.front().starts_with('#') || words.words.front() != "switch")
-			continue;
-		entry_values values;
-		if (words.words.size() < 2 || false == values.read(words, error))
-		{
-			if (Errors != nullptr)
-				Errors->push_back(std::format("line {}: {}", number, error.empty() ? "no name" : error));
-			continue;
-		}
-		auto made{design_of(values, error)};
-		if (false == made.has_value() || made->name.empty())
-		{
-			if (Errors != nullptr)
-				Errors->push_back(std::format("line {} ({}): {}", number, values.name, error.empty() ? "no name" : error));
-			continue;
-		}
-		result.push_back(std::move(*made));
+		if (auto made{design_on(line, error)}; made.has_value())
+			result.push_back(std::move(*made));
+		else if (Errors != nullptr && false == error.empty())
+			Errors->push_back(std::format("line {}{}", number, error));
 	}
 	return result;
 }

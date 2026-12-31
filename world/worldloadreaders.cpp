@@ -152,11 +152,11 @@ public:
 };
 
 std::unique_ptr<Statement> readTrack(std::uint32_t const Form, std::uint32_t const Version, Fields &Values, Origin const &Where) {
-	if (Version != 1)
+	if (Version < 1 || Version > 2)
 		return nullptr;
 	auto head{ReadNodeHead(Values)};
 	track_reading::Statement read;
-	if (false == ReadTrack(Values, Form, read))
+	if (false == ReadTrack(Values, Form, Version, read))
 		return nullptr;
 	// where the text way's parser is, for the log
 	read.file = Where.package;

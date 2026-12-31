@@ -119,9 +119,12 @@ bool requested_whole_logic();
 std::vector<std::vector<std::uint64_t>> requested_region_groups();
 // called when the simulation is about to start: loads the snapshot asked for
 void start();
+// whether the simulation goes on from a snapshot
+bool loaded();
 // called when the cab of a vehicle the player enters was made: the first one of the vehicle they were in when the snapshot loaded was
-// taken gets its lights and its radio as they were. they enter it in the first frame, after the snapshot is put over the scenery
-void cab_made(TTrain &Cab);
+// taken gets its lights and its radio as they were, and the dimmer of the headlights goes back to Dimmer, where it was before the cab
+// was made. they enter it in the first frame, after the snapshot is put over the scenery
+void cab_made(TTrain &Cab, int Dimmer);
 // called when the player gets into the cab of the vehicle: whether the AI goes on driving it, as it did when the snapshot loaded was
 // taken. only for the first cab the player gets into after that
 bool take_ai_driver(std::string_view Vehicle);

@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <format>
+#include <functional>
 #include <map>
 #include <string_view>
 
@@ -65,6 +66,46 @@ layout::line_id line_of(layout::network const &Network, std::string const &Name)
 		}
 	}
 	return layout::line_id::none;
+}
+
+// each old track's stretch begins at a piece's end
+void check_joints(layout::line const &Line, layout::generated_line const &Made) {
+	for (auto const &split : Line.hard_splits) {
+		auto const at_joint{std::ranges::any_of(Made.pieces, [&split](layout::generated_piece const &Piece) { return std::abs(Piece.from - split.chainage) < 1e-9; })};
+		CHECK(at_joint);
+	}
+}
+
+// each named old track once, the events and the circuit on its piece
+void check_texts(project::legacy_scenery const &Scenery, std::map<std::string, std::size_t, std::less<>> const &Names, std::string_view const Text) {
+	for (auto const &track : Scenery.tracks) {
+		if (track.is_switch || track.name == "none") {
+			continue;
+		}
+		CAPTURE(track.name);
+		CHECK((Names.contains(track.name) ? Names.at(track.name) : 0) == 1);
+	}
+	CHECK(Text.find("node -1 0 a_3 track normal") != std::string::npos);
+	CHECK(Text.find(" velocity 100 event1 sem_a_set endtrack") != std::string::npos);
+	CHECK(Text.find(" velocity 100 event2 sem_a_light endtrack") != std::string::npos);
+	CHECK(Text.find("event1 sem_a_set", Text.find("event1 sem_a_set") + 1) == std::string::npos);
+	CHECK_FALSE(Names.contains("none"));
+}
+
+// the tracks made of the network against the old ones they took over
+void check_made(project::legacy_scenery const &Scenery, layout::network const &Network) {
+	std::map<std::string, std::size_t, std::less<>> names;
+	std::vector<std::string> errors;
+	for (auto const &[id, line] : Network.lines()) {
+		auto const made{layout::generate(Network, id)};
+		errors.insert(errors.end(), made.errors.begin(), made.errors.end());
+		for (auto const &piece : made.pieces) {
+			++names[piece.name];
+		}
+		check_joints(line, made);
+	}
+	CHECK(errors.empty());
+	check_texts(Scenery, names, layout::generate_all(Network, {}, errors));
 }
 
 } // namespace
@@ -152,38 +193,7 @@ TEST_CASE("takeover scenery: the tracks made again end at the old joints with th
 	auto const plan{layout::plan_takeover(scenery.tracks, plain_tracks(scenery))};
 	layout::model model;
 	REQUIRE(layout::take_over_tracks(model, plan).made.done);
-	auto const check_made = [&](layout::network const &Network) {
-		std::map<std::string, std::size_t> names;
-		std::vector<std::string> errors;
-		for (auto const &[id, line] : Network.lines()) {
-			auto const made{layout::generate(Network, id)};
-			errors.insert(errors.end(), made.errors.begin(), made.errors.end());
-			for (auto const &piece : made.pieces) {
-				++names[piece.name];
-			}
-			// each old track's stretch begins at a piece's end
-			for (auto const &split : line.hard_splits) {
-				auto const at_joint{std::ranges::any_of(made.pieces, [&](layout::generated_piece const &Piece) { return std::abs(Piece.from - split.chainage) < 1e-9; })};
-				CHECK(at_joint);
-			}
-		}
-		CHECK(errors.empty());
-		// each named old track once, the events and the circuit on its piece
-		for (auto const &track : scenery.tracks) {
-			if (track.is_switch || track.name == "none") {
-				continue;
-			}
-			CAPTURE(track.name);
-			CHECK(names[track.name] == 1);
-		}
-		auto const text{layout::generate_all(Network, {}, errors)};
-		CHECK(text.find("node -1 0 a_3 track normal") != std::string::npos);
-		CHECK(text.find(" velocity 100 event1 sem_a_set endtrack") != std::string::npos);
-		CHECK(text.find(" velocity 100 event2 sem_a_light endtrack") != std::string::npos);
-		CHECK(text.find("event1 sem_a_set", text.find("event1 sem_a_set") + 1) == std::string::npos);
-		CHECK(std::ranges::count(names, std::string{"none"}, &std::map<std::string, std::size_t>::value_type::first) == 0);
-	};
-	check_made(model.state());
+	check_made(scenery, model.state());
 	// the old track a_3 ran against the line: its piece starts where it started
 	auto const &network{model.state()};
 	auto const id{line_of(network, "a_1")};
@@ -207,7 +217,7 @@ TEST_CASE("takeover scenery: the tracks made again end at the old joints with th
 		CHECK(widened.hard_splits[i].chainage <= widened.solved.length);
 		CHECK(widened.hard_splits[i].chainage == doctest::Approx(widened.solved.nearest(before.position(splits[i].chainage))));
 	}
-	check_made(model.state());
+	check_made(scenery, model.state());
 	// written into the project file and read back the same
 	project::document document;
 	document.network = model.state();

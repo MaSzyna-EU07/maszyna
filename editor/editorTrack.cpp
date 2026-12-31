@@ -348,6 +348,7 @@ editor_track::state editor_track::capture(TTrack const &Track)
 	result.sleeper_skin = Track.m_sleeper_skin_name;
 	result.sleeper_offset = Track.m_sleeper_offset;
 	result.sleeper_ballast = Track.m_sleeper_ballast_z;
+	result.sunken = Track.m_sunken;
 	result.timber_model = Track.m_timber_model_name;
 	result.timber_skin = Track.m_timber_skin_name;
 	result.blend = Track.m_blend;
@@ -459,6 +460,7 @@ void editor_track::apply(TTrack &Track, state const &State)
 	Track.m_sleeper_skin_name = State.sleeper_skin;
 	Track.m_sleeper_offset = State.sleeper_offset;
 	Track.m_sleeper_ballast_z = State.sleeper_ballast;
+	Track.sunken(State.sunken);
 	Track.m_timber_model_name = State.timber_model;
 	Track.m_timber_skin_name = State.timber_skin;
 	Track.m_blend = State.blend;
@@ -3879,6 +3881,8 @@ void write_ending(std::ostream &Text, TTrack const &Style, bool const Switch)
 			if (lengths[end] != track_blend::default_length)
 				Text << (kind == track_blend::kind::rails ? "blendrails " : "blendballast ") << end + 1 << ' ' << lengths[end] << ' ';
 	}
+	if (Style.m_sunken.any())
+		Text << "sunken " << track_bed::WriteSunken(Style.m_sunken) << ' ';
 	Text << "endtrack\n";
 }
 

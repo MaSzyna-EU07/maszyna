@@ -1336,8 +1336,8 @@ public:
         for( auto const *weight : m_stack ) { m_mass += weight->mass; m_stackheight += weight->height; }
         m_card.result.weights = static_cast<int>( m_stack.size() );
         m_card.result.stack_height = m_stackheight;
-        m_card.result.tension = 4.0 * m_mass * m_card.input.gravity;
-        m_card.result.nominal_tension = 4.0 * fullmass * m_card.input.gravity;
+        m_card.result.tension = 4.0 * m_mass * m_card.input.weight_of_kilogram;
+        m_card.result.nominal_tension = 4.0 * fullmass * m_card.input.weight_of_kilogram;
         return true;
     }
     void share_tension() {
@@ -2273,11 +2273,10 @@ private:
 
 } // namespace
 
-void tensioner_rope_solid( tensioner_result &Result, double const Radius, int const Sides, std::string const &Eye, double const EyeLength, std::vector<tensioner_vertex> &Triangles,
-    std::string const &Spacer, double const SpacerLength ) {
+void tensioner_rope_solid( tensioner_result &Result, double const Radius, int const Sides, rope_ends const &Ends, std::vector<tensioner_vertex> &Triangles ) {
     auto points { rope_path( Result ) };
     if( points.size() < 2 || Radius <= 0.0 ) { return; }
-    if( false == Eye.empty() && EyeLength > 1e-6 ) { place_rope_eyes( Eye, EyeLength, Spacer, SpacerLength, points, Result ); }
+    if( false == Ends.eye.empty() && Ends.eye_length > 1e-6 ) { place_rope_eyes( Ends.eye, Ends.eye_length, Ends.spacer, Ends.spacer_length, points, Result ); }
     rope_tube( points, Radius, Sides, Triangles ).build();
 }
 

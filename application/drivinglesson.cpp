@@ -216,6 +216,24 @@ float distance_ahead(glm::dvec3 const &Head, glm::dvec3 const &Forward, glm::dve
 	return glm::dot(way, glm::dvec2{Forward.x, Forward.z}) < 0.0 ? -length : length;
 }
 
+bool can_go_on(lesson const &Lesson)
+{
+	return false == Lesson.prepared && Lesson.mistakes.empty();
+}
+
+void train_head::update(int const Cab)
+{
+	if (m_cab == 0)
+		m_cab = Cab;
+}
+
+bool train_head::is_rear(int const Cab, int const Active) const
+{
+	if (m_cab != 0)
+		return m_cab < 0;
+	return Cab < 0 || (Cab == 0 && Active < 0);
+}
+
 std::string number_of(std::vector<step> const &Steps, std::size_t const Index)
 {
 	if (Index >= Steps.size() || Steps[Index].guard)
