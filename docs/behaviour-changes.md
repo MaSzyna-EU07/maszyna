@@ -625,6 +625,13 @@ existing data.
   log got an error with every try of the script. The log also names the error of the script alone now, without a
   `SystemError` about `getCommands` after it, and what is touched on the screen meanwhile waits for the script to work again.
   Notices: authors of screens. Needs: nothing.
+- **A train no longer pulls on by itself after a control desk is gone** (fix/desk-power-left-behind). A desk which sets
+  the master controller in per cent (`uart` with `mainpercentage`, or `mastercontrollersetpercent` of the protocol v2)
+  left its last value behind when it was unplugged or fell silent. In the vehicles which drive by the share of the
+  controller (`EIMCtrlType` 0) it went over the position of the controller, so the power stayed on with the controller
+  at 0. It goes with the desk now, so the power is that of the position the controller was left at. It goes as well when
+  the player leaves the cab and when the AI takes the controls over, which couldn't take the power off either. Notices:
+  players with such a desk. Needs: nothing.
 - **The Knorr independent brake handle has a detent at lap** (#897). On the ET21, EU04, EP01, SM03, SM04, 2Ls150,
   SM40, SM41 and EL204 (`LocBrakeHandle=Knorr`), the normal keyboard and gamepad commands and mouse dragging stop at
   lap from either direction; a held key stays there, and a new press passes it. The fast keyboard commands still go

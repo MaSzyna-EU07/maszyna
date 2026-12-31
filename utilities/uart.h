@@ -65,6 +65,8 @@ private:
     void add_binding( cParser &Entry, std::unordered_map<std::string, user_command, string_hash, std::equal_to<>> const &Commands, std::unordered_map<std::string, input_type_t, string_hash, std::equal_to<>> const &Types );
     bool setup_port();
     void close_port();
+    // the port is gone: the controller goes by its position again, the power asked for by the device in per cent goes with it
+    void releaseController();
     // writes the bytes, waiting no longer than they take at the speed of the port and a while more. returns: how many went, or a negative sp_return
     int write( std::span<std::uint8_t const> Bytes );
     void find_ports();
@@ -87,6 +89,7 @@ private:
     conf_t conf;
 	bool data_pending = false;
     bool error_notified = false;
+    bool controller_percent = false; // the device has set the master controller in per cent
     bool output_stalled = false; // the device didn't take what was sent to it: it's tried again after output_wait
     float output_wait { 0.f }; // seconds, doubled with each try in vain, as a try holds the game up
     std::chrono::time_point<std::chrono::high_resolution_clock> last_stall;
