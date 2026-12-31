@@ -34,6 +34,7 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <functional>
 #include <iterator>
+#include <utility>
 
 namespace
 {
@@ -3198,9 +3199,10 @@ class crossing_works
 	{
 		return m_created;
 	}
-	std::vector<road_node *> const &removed() const
+	// the roads to be removed, given away
+	std::vector<road_node *> take_removed()
 	{
-		return m_removed;
+		return std::exchange(m_removed, {});
 	}
 
   private:
@@ -3349,8 +3351,9 @@ bool editor_road::settle_crossing(road_node &Road, record &Record, level_crossin
 			return false;
 	if (works.empty())
 		return false;
-	Record.roads_removed.insert(Record.roads_removed.end(), works.removed().begin(), works.removed().end());
-	remove(works.removed());
+	auto const removed{works.take_removed()};
+	Record.roads_removed.insert(Record.roads_removed.end(), removed.begin(), removed.end());
+	remove(removed);
 	for (auto const &[road, state] : works.changes())
 		remember(Record, road);
 	apply(works.changes());
