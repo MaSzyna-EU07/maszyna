@@ -4390,13 +4390,20 @@ void owned_shapes::hide()
 	{
 		return;
 	}
-	// our shapes are told from the others by their geometry. the renderer reclaims the chunks once they're no longer drawn
+	// our shapes are told from the others by their geometry
 	auto &shapes{m_section->m_shapes};
 	std::erase_if(shapes,
 	                            [this](scene::shape_node const &Shape) {
 		                            auto const handle{Shape.data().geometry};
 		                            return std::ranges::any_of(m_geometry, [&handle](gfx::geometry_handle const &Own) { return Own.bank == handle.bank && Own.chunk == handle.chunk; });
 	                            });
+	// the renderer gives up only the buffers of a bank not drawn for a while, never its chunks: left there, they'd pile up in the bank,
+	// and go to the gpu again with each show(). the chunks are emptied one by one first, as the renderer keeps their bounds by the handles
+	for (auto const &geometry : m_geometry)
+	{
+		GfxRenderer->Erase(geometry);
+	}
+	GfxRenderer->ClearBank(m_bank);
 	m_geometry.clear();
 	m_section = nullptr;
 }
