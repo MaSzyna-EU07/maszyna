@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/parser.h"
 #include "world/JunctionSignals.h"
 #include "world/RoadBusService.h"
+#include "world/TrackBuckle.h"
 
 #include <algorithm>
 #include <array>
@@ -103,6 +104,7 @@ std::string_view heading(std::string_view const Type)
 	    entry{"memcell", "memory cells: text, value 1, value 2"},
 	    entry{"switch", "switches: the path set, the damage of a run through"},
 	    entry{"track", "tracks changed by events: speed limit, damage"},
+	    entry{"trackbuckle", "tracks buckled or straightened during the game: how far to the side, the length and the centre of the buckle"},
 	    entry{"trackweather", "tracks the vehicles cleared of the snow, and when their wheels went over them"},
 	    entry{"bufferstop", "buffer stops a vehicle met: absorber, slid, crush, demolished, overrun, ridden up, peak force, the contact under way"},
 	    entry{"crossing", "road crossings: the way through which was taken last"},
@@ -112,6 +114,7 @@ std::string_view heading(std::string_view const Type)
 	    entry{"busstop", "bays for the buses: the bus the stop deals with, what it's at, how long it stood, waited for a gap and was let out"},
 	    entry{"madetrack", "tracks made on the run where a track of the scenery ends: turning loops, derailing tracks"},
 	    entry{"powersource", "traction power sources: voltage, current, admittance now and before, output, fuses, their timer and count"},
+	    entry{"disconnector", "disconnectors of the catenary: 0 closed, 1 open, 2 earthed"},
 	    entry{"isolated", "isolated sections: axles counted in"},
 	    entry{"event", "queued events: seconds left, the vehicle which set them off"},
 	    entry{"launcher", "event launchers: their timers"},
@@ -1353,6 +1356,29 @@ switch_damage read_switch_damage(record const &Entry)
 	Entry.get("runthroughtold", damage.told);
 	Entry.get("runthroughsplittold", damage.splittold);
 	return damage;
+}
+
+void set_buckle(record &Entry, track_buckle::shape const &Shape)
+{
+	if (false == track_buckle::active(Shape))
+	{
+		Entry.set("amplitude", 0.0);
+		return;
+	}
+	Entry.set("amplitude", Shape.amplitude).set("length", Shape.length).set("centre", Shape.centre);
+}
+
+std::optional<track_buckle::shape> read_buckle(record const &Entry)
+{
+	constexpr double longest_track{1e6}; // m, whether it lies on its track is for the track to tell
+	track_buckle::shape shape;
+	if (false == Entry.get("amplitude", shape.amplitude, -track_buckle::most_amplitude, track_buckle::most_amplitude))
+		return std::nullopt;
+	if (shape.amplitude == 0.0)
+		return track_buckle::shape{};
+	if (false == Entry.get("length", shape.length, track_buckle::least_length, track_buckle::most_length) || false == Entry.get("centre", shape.centre, 0.0, longest_track))
+		return std::nullopt;
+	return shape;
 }
 
 void set_bus_stop(record &Entry, road_busstop::service_memory const &Memory)

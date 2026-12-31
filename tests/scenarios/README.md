@@ -422,7 +422,7 @@ It is written from outside the classes, not an image of the simulator's memory. 
 the time, the cells, the switches, the event queue, the places, speeds and couplings of the vehicles, their
 loads, the positions of their controls, the air in their pipes and reservoirs with the latches of their
 brake valves, the state of their couplers, the orders and timetable positions of their drivers with what
-they see ahead, the wind, the traction power sources, the weather, the snow, the rails and the ice on the
+they see ahead, the wind, the traction power sources, the disconnectors of the catenary, the tracks buckled during the game, the weather, the snow, the rails and the ice on the
 water where they changed since the start (a change of the weather goes on from where it was), the random numbers still to be drawn, the lights of
 the signals, how many axles each isolated section counts, a derailment (what derailed a vehicle, the
 derailment the scenery was told of, and with `physics.derailment new` its motion off the track), a switch
@@ -1189,6 +1189,10 @@ first touch, with the whole slide.
 `snapshot_td_model_state` (fragment `td_model_state.scn`) takes its snapshot at 90 s, while the arm of a barrier is
 on its way down. Loaded, the arm goes on from where it was, and the event at the end of its animation writes to its
 cell as in the run which went on. Another barrier has its arm shifted, another skin and is hidden, as is a track; a track hidden in the scenery is shown.
+
+`snapshot_td_disconnector` (fragment `td_catenary_disconnector.scn`) takes its snapshot under a wire fed only through a disconnector which is
+open in the scenery and closed by an event before: loaded, the locomotive drives on as with the wire alive. `snapshot_td_buckle`
+(fragment `td_buckle_event.scn`) takes it after an event buckled the curve ahead of the train, which derails there in both runs.
 
 `snapshot_td_timetable_given` (fragment `td_timetable_given.scn`) has a train which an event gave the timetable
 `td/rozklad`, moved by two minutes. The snapshot is taken before the departure; loaded, the driver has to read the

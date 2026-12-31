@@ -54,3 +54,12 @@ TEST_CASE("region let go of: a switch on the move keeps the region")
 	turnout.SwitchExtension->bMovement = false;
 	CHECK(refusal_of_inside_track(&turnout, {}).empty());
 }
+
+TEST_CASE("region let go of: a track buckled during the game keeps the region, as it would come back straight")
+{
+	test::reset_engine();
+	test::Railway railway;
+	auto &track{railway.add("curve")};
+	track.m_buckledeclared.amplitude = 200.f;
+	CHECK(refusal_of_inside_track(&track, {}) == "its track \"curve\" was buckled or straightened during the game");
+}

@@ -37,6 +37,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/DynObj.h"
 #include "vehicle/dynamic/flankzones.h"
 #include "vehicle/Train.h"
+#include "world/catenary_scene.h"
 #include "world/EvLaunch.h"
 #include "world/Event.h"
 #include "world/MemCell.h"
@@ -633,6 +634,46 @@ bool apply_power(document const &Document, record const &Entry)
 	return true;
 }
 
+// the disconnectors of the catenary by their names, as the events switch them: all the ones of a name together, whatever their files.
+// those of one name in different states weren't switched since the start, and stay as the scenery has them
+void capture_disconnectors(document &Document)
+{
+	std::map<std::string, std::optional<int>, std::less<>> states;
+	for (std::size_t index{0}; index < catenary_disconnector_size(); ++index)
+	{
+		auto const *disconnector{catenary_disconnector_get(index)};
+		if (disconnector == nullptr || disconnector->name.empty())
+			continue;
+		if (auto const [known, added]{states.try_emplace(ToLower(disconnector->name), disconnector->state)}; false == added && known->second != disconnector->state)
+			known->second.reset();
+	}
+	for (auto const &[name, state] : states)
+	{
+		if (state.has_value())
+			Document.add("disconnector", name).set("state", *state);
+	}
+}
+
+bool apply_disconnector(record const &Entry)
+{
+	auto found{false};
+	auto differs{false};
+	auto state{0};
+	auto const given{Entry.get("state", state, 0, 2)};
+	for (std::size_t index{0}; index < catenary_disconnector_size(); ++index)
+	{
+		auto const *disconnector{catenary_disconnector_get(index)};
+		if (disconnector == nullptr || ToLower(disconnector->name) != Entry.name)
+			continue;
+		found = true;
+		differs = differs || disconnector->state != state;
+	}
+	// one which is as saved already isn't switched, for its blade would move
+	if (found && given && differs)
+		catenary_disconnector_switch(Entry.name, state);
+	return found && given;
+}
+
 // the engine the simulation draws its random numbers from, as the numbers of its state, eight to a line
 void capture_random(document &Document)
 {
@@ -771,6 +812,22 @@ void capture_tracks(document &Document)
 		if (track != nullptr && track->eType != tt_Switch && (track->iAction & changedbyevents) != 0)
 			Document.add("track", track_reference(track)).set("velocity", track->velocity_limit()).set("damage", track->iDamageFlag);
 	}
+}
+
+void capture_buckles(document &Document)
+{
+	for (auto const *track : Paths.sequence())
+	{
+		if (track != nullptr && track->buckle_changed())
+			set_buckle(Document.add("trackbuckle", track_reference(track)), track->buckle());
+	}
+}
+
+bool apply_buckle(record const &Entry)
+{
+	auto *track{find_track(Entry.name)};
+	auto const shape{read_buckle(Entry)};
+	return track != nullptr && shape.has_value() && track->restore_buckle(*shape);
 }
 
 // the buffer stops a vehicle met (physics.bufferstops): an entry for the track, with a key for each end whose stop was
@@ -2739,6 +2796,7 @@ document capture()
 	gather("memcells", result, capture_memcells);
 	gather("signals", result, capture_signals);
 	gather("tracks", result, capture_tracks);
+	gather("buckles", result, capture_buckles);
 	gather("passages", result, capture_passages);
 	gather("buffer stops", result, capture_buffer_stops);
 	gather("crossings", result, capture_crossings);
@@ -2748,6 +2806,7 @@ document capture()
 	gather("bus stops", result, capture_bus_stops);
 	gather("made tracks", result, capture_made_tracks);
 	gather("power", result, capture_power);
+	gather("disconnectors", result, capture_disconnectors);
 	gather("events", result, capture_events);
 	gather("launchers", result, capture_launchers);
 	gather("lights", result, capture_lights);
@@ -2811,11 +2870,13 @@ apply_summary apply(document const &Document, bool const Force)
 	// the switches first: a vehicle is put on the path a switch is set to
 	apply_each(Document, "switch", summary, apply_switch);
 	apply_each(Document, "track", summary, apply_track);
+	apply_each(Document, "trackbuckle", summary, apply_buckle);
 	apply_each(Document, "trackweather", summary, apply_passages);
 	apply_each(Document, "bufferstop", summary, apply_buffer_stop);
 	apply_each(Document, "crossing", summary, apply_crossing);
 	apply_each(Document, "madetrack", summary, apply_made_track);
 	apply_each(Document, "powersource", summary, [&Document](record const &Entry) { return apply_power(Document, Entry); });
+	apply_each(Document, "disconnector", summary, apply_disconnector);
 	auto const left{apply_vehicles(Document, summary)};
 	apply_flank_contacts(Document, left, summary);
 	// the sections the vehicles were counted in and out of as they were put on their tracks
