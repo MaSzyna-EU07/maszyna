@@ -38,6 +38,7 @@ http://mozilla.org/MPL/2.0/.
 #include <memory>
 #include <ranges>
 #include <span>
+#include <utility>
 
 namespace
 {
@@ -1043,9 +1044,15 @@ class editor_mode::crossing_panel_rows
 		m_notes.push_back(Reason);
 	}
 
-	std::vector<sweep_node *> const &made() const
+	bool none_made() const
 	{
-		return m_made;
+		return m_made.empty();
+	}
+
+	// the rows laid, theirs who asks from now on
+	std::vector<sweep_node *> take_made()
+	{
+		return std::exchange(m_made, {});
 	}
 
 	// what was found on the way, each after a semicolon
@@ -1206,9 +1213,9 @@ std::string editor_mode::crossing_lay_panels(road_node &Road, std::string const 
 	rows.lay();
 	// the road has to be laid over the panels as they lie: where it can't be (its approaches past them too steep for a road this short),
 	// they aren't laid
-	if (std::string reason; false == rows.made().empty() && false == editor_road::crossing_possible(Road, reason))
+	if (std::string reason; false == rows.none_made() && false == editor_road::crossing_possible(Road, reason))
 		rows.take_away(STR(reason));
-	auto const &made{rows.made()};
+	auto const made{rows.take_made()};
 	auto const noted{rows.noted()};
 	if (made.empty())
 		return noted.empty() ? STR("No rails cross the road") : format(STR_C("No crossing panels laid%s"), noted.c_str());
