@@ -34,6 +34,8 @@ cab_state at_night()
 	state.fm_power = true;
 	state.fm_volume = 0.1f;
 	state.fm_dial = 33.3f;
+	state.measured_distance = 123.45f;
+	state.measurement_press = 0.7f;
 	return state;
 }
 
@@ -129,6 +131,41 @@ TEST_CASE("snapshot: the receiver of the cab nobody tuned yet stays so")
 	auto const entry{through_text(state)};
 	CHECK_FALSE(entry.has("fmdial"));
 	CHECK(snapshot::read_cab(entry, {}) == state);
+}
+
+TEST_CASE("snapshot: the measurement of the length of the train goes on only when it was under way")
+{
+	auto state{at_night()};
+	state.measured_distance.reset();
+	state.measurement_press.reset();
+	auto const off{through_text(state)};
+	CHECK_FALSE(off.has("measureddistance"));
+	CHECK_FALSE(off.has("measurementpress"));
+	CHECK(snapshot::read_cab(off, {}) == state);
+	// started just now: the train hasn't moved yet
+	state.measured_distance = 0.f;
+	CHECK(snapshot::read_cab(through_text(state), {}) == state);
+	// the first press alone, waiting for the second one
+	state.measured_distance.reset();
+	state.measurement_press = 0.25f;
+	CHECK(snapshot::read_cab(through_text(state), {}) == state);
+	CHECK(snapshot::take_refusals().empty());
+}
+
+TEST_CASE("snapshot: a damaged measurement of the length of the train is off")
+{
+	auto const good{through_text(at_night())};
+	for (std::string const damaged : {"-1", "nan", "1e9", "far"})
+	{
+		CAPTURE(damaged);
+		auto entry{good};
+		entry.set("measureddistance", damaged).set("measurementpress", damaged);
+		auto expected{at_night()};
+		expected.measured_distance.reset();
+		expected.measurement_press.reset();
+		CHECK(snapshot::read_cab(entry, {}) == expected);
+		CHECK(snapshot::take_refusals().size() == 2);
+	}
 }
 
 TEST_CASE("snapshot: a file written before the cab was kept leaves it as it is")

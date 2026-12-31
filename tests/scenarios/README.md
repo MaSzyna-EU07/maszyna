@@ -420,7 +420,7 @@ snapshot is written to `<file>.tmp` first, which takes the place of the file onl
 
 It is written from outside the classes, not an image of the simulator's memory. What comes back as it was:
 the time, the cells, the switches, the event queue, the places, speeds and couplings of the vehicles, their
-loads, the positions of their controls, the air in their pipes and reservoirs with the latches of their
+loads, the positions of their controls, the measurement of the length of the train in the player's cab, the air in their pipes and reservoirs with the latches of their
 brake valves, the state of their couplers, the orders and timetable positions of their drivers with what
 they see ahead, the wind, the traction power sources, the disconnectors of the catenary, the tracks buckled during the game,
 the turntables and the traversers, the weather, the snow, the rails and the ice on the
@@ -429,8 +429,7 @@ the signals, how many axles each isolated section counts, a derailment (what der
 derailment the scenery was told of, and with `physics.derailment new` its motion off the track), a switch
 thrown under a train (the way of the switch each axle ran onto and the ways it remembers of the switches
 behind it, and a vehicle or a coupling running forked on the two ways). In the test mode that is enough for a loaded run to go on bit for bit on the sceneries of the
-snapshot cases below. What isn't kept: sounds, the view of the camera and
-the distance counter of the cab, the water and the ice
+snapshot cases below. What isn't kept: sounds, the view of the camera, the water and the ice
 on the brakes (`physics.weather`), the fog over the water, the animation clips and channels of
 models (EU07M), Lua and Python state, vehicles which came into being during the run (road traffic made by scripts), the cars
 of the road traffic of the spawn points (a car on the road in the snapshot isn't put back, the log counts them;

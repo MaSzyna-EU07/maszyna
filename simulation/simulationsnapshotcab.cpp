@@ -27,6 +27,10 @@ void set_cab(record &Entry, cab_state const &State)
 	Entry.set("fmpower", State.fm_power).set("fmvolume", State.fm_volume);
 	if (State.fm_dial.has_value())
 		Entry.set("fmdial", *State.fm_dial);
+	if (State.measured_distance.has_value())
+		Entry.set("measureddistance", *State.measured_distance);
+	if (State.measurement_press.has_value())
+		Entry.set("measurementpress", *State.measurement_press);
 }
 
 cab_state read_cab(record const &Entry, cab_state Now)
@@ -44,6 +48,11 @@ cab_state read_cab(record const &Entry, cab_state Now)
 	Entry.get("fmvolume", Now.fm_volume, 0.f, 1.f);
 	if (auto dial{0.f}; Entry.get("fmdial", dial, 0.f, 100.f))
 		Now.fm_dial = dial;
+	// a cab without the sound which ends the measurement goes on with it, so it can be of a long way
+	if (auto distance{0.f}; Entry.get("measureddistance", distance, 0.f, 1.0e7f))
+		Now.measured_distance = distance;
+	if (auto left{0.f}; Entry.get("measurementpress", left, 0.f, 3600.f))
+		Now.measurement_press = left;
 	return Now;
 }
 
