@@ -332,10 +332,15 @@ recommendation recommend(double const Speed, double const Radius, limits const &
 namespace
 {
 
+struct tangent_lengths
+{
+	double in{0.0};
+	double out{0.0};
+};
+
 // the tangents of a curve of the radius with transitions of the lengths, from the vertex back along the straight in and on along the
 // one out
-void curve_tangents(transition_shape const Shape, double const Lengthin, double const Lengthout, double const Radius, glm::dvec2 const &Directionin, glm::dvec2 const &Directionout, int const Side,
-                    double &Tangentin, double &Tangentout)
+tangent_lengths curve_tangents(transition_shape const Shape, double const Lengthin, double const Lengthout, double const Radius, glm::dvec2 const &Directionin, glm::dvec2 const &Directionout, int const Side)
 {
 	auto const endin{transition_point(Shape, Lengthin, Radius, 1.0)};
 	auto const endout{transition_point(Shape, Lengthout, Radius, 1.0)};
@@ -347,8 +352,7 @@ void curve_tangents(transition_shape const Shape, double const Lengthin, double 
 	glm::dvec2 const offset{(a * normalout.y - normalin.y * b) / determinant, (normalin.x * b - a * normalout.x) / determinant};
 	auto const curvestart{offset - normalin * a - Directionin * (endin.x - Radius * std::sin(endin.angle))};
 	auto const curveend{offset - normalout * b + Directionout * (endout.x - Radius * std::sin(endout.angle))};
-	Tangentin = std::max(0.0, -glm::dot(curvestart, Directionin));
-	Tangentout = std::max(0.0, glm::dot(curveend, Directionout));
+	return {std::max(0.0, -glm::dot(curvestart, Directionin)), std::max(0.0, glm::dot(curveend, Directionout))};
 }
 
 }
@@ -1052,7 +1056,9 @@ class CurveFitter
 		fit.transition_in = fit.transition_out;
 		fit.tangents = [this, Turn](double const Radius, double &Tangentin, double &Tangentout) {
 			auto const length{spirals_length(plan.shape, Turn.deflection, Radius)};
-			curve_tangents(plan.shape, length, length, Radius, Turn.in, Turn.out, Turn.side, Tangentin, Tangentout);
+			auto const tangents{curve_tangents(plan.shape, length, length, Radius, Turn.in, Turn.out, Turn.side)};
+			Tangentin = tangents.in;
+			Tangentout = tangents.out;
 		};
 	}
 	void fitArc(std::size_t const K, VertexTurn const &Turn)
@@ -1073,7 +1079,9 @@ class CurveFitter
 		}
 		fit.deflection = Turn.deflection;
 		fit.tangents = [this, Turn, &fit](double const Radius, double &Tangentin, double &Tangentout) {
-			curve_tangents(plan.shape, fit.transition_in, fit.transition_out, Radius, Turn.in, Turn.out, Turn.side, Tangentin, Tangentout);
+			auto const tangents{curve_tangents(plan.shape, fit.transition_in, fit.transition_out, Radius, Turn.in, Turn.out, Turn.side)};
+			Tangentin = tangents.in;
+			Tangentout = tangents.out;
 		};
 	}
 	// how much smaller each curve has to be for the straights between them
@@ -2228,8 +2236,6 @@ struct LayoutPlan
 class LayoutMaker
 {
   public:
-	using Layout = std::optional<lay_result> (LayoutMaker::*)(double) const;
-
 	LayoutMaker(lay_request const &Request, glm::dvec2 const &Start, glm::dvec2 const &Direction, glm::dvec2 const &Target)
 	    : request{Request}, norms{Request.norms}, start{Start}, direction{Direction}, target{Target}, lateral{cross(Direction, Target - Start)}, chord{glm::length(Target - Start)}, side{lateral > 0.0 ? 1 : -1},
 	      k0{Request.curvature}, c0{norms.gauge * std::sin(glm::radians(Request.start.roll))}
@@ -2250,7 +2256,8 @@ class LayoutMaker
 	}
 
   private:
-	std::optional<lay_result> longest(Layout const Made) const
+	// Made: the layout with a share of the lengths, one of the functions below
+	std::optional<lay_result> longest(auto const Made) const
 	{
 		for (auto const share : {1.0, 0.75, 0.5, 0.35, 0.25})
 			if (auto laid{(this->*Made)(share)}; laid.has_value())
@@ -3694,10 +3701,8 @@ struct BendTurn
 	// how far a curve with two such transitions reaches along the straights
 	double reach(transition_shape const Shape, double const Length, double const Radius) const
 	{
-		double tangentin;
-		double tangentout;
-		curve_tangents(Shape, Length, Length, Radius, in, out, side, tangentin, tangentout);
-		return std::max(tangentin, tangentout);
+		auto const tangents{curve_tangents(Shape, Length, Length, Radius, in, out, side)};
+		return std::max(tangents.in, tangents.out);
 	}
 };
 

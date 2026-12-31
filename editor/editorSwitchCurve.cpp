@@ -69,31 +69,29 @@ double cant_at(std::vector<track_point> const &Track, double const Station)
 // the cant of the line over a switch From to To along it: the same all along it, a ramp off it by 6 m at least or ending at its ends
 // (11.4 pkt 7, 9.6 pkt 16-17), as much as table 9.6 lets a switch have, Curved or straight. A ramp under the switch or ending near it
 // isn't one the switch is laid or moved with, an end of one right at an end of the switch is
-void check_cant(std::vector<track_point> const &Line, double const From, double const To, bool const Curved, double &Start, double &End, std::vector<std::string> &Notes, std::vector<std::string> &Warnings,
-                std::vector<std::string> &Refusals)
+template <typename Report_> void check_cant(std::vector<track_point> const &Line, double const From, double const To, Report_ &Report)
 {
-	Start = std::abs(cant_at(Line, From));
-	End = std::abs(cant_at(Line, To));
-	if (std::abs(End - Start) > 1.0)
-		Refusals.emplace_back(format(STR_C("The cant changes within the switch, %.0f to %.0f mm: it's to stay the same over it (11.4 pkt 7)"), Start, End));
+	Report.cant_start = std::abs(cant_at(Line, From));
+	Report.cant_end = std::abs(cant_at(Line, To));
+	if (std::abs(Report.cant_end - Report.cant_start) > 1.0)
+		Report.refusals.emplace_back(format(STR_C("The cant changes within the switch, %.0f to %.0f mm: it's to stay the same over it (11.4 pkt 7)"), Report.cant_start, Report.cant_end));
 	auto const low{std::min(From, To)};
 	auto const high{std::max(From, To)};
 	for (auto const end : ramp_ends(Line))
 	{
 		if (end > low + kAtEnd && end < high - kAtEnd)
-			Refusals.emplace_back(format(STR_C("A cant ramp starts or ends within the switch, %.1f m from its start: at the start or the end of the switch, or 6 m off it at least (9.6 pkt 16-17)"), std::abs(end - From)));
+			Report.refusals.emplace_back(format(STR_C("A cant ramp starts or ends within the switch, %.1f m from its start: at the start or the end of the switch, or 6 m off it at least (9.6 pkt 16-17)"), std::abs(end - From)));
 		else if (std::abs(end - low) <= kAtEnd || std::abs(end - high) <= kAtEnd)
-			Notes.emplace_back(STR_C("A cant ramp starts or ends at an end of the switch"));
+			Report.notes.emplace_back(STR_C("A cant ramp starts or ends at an end of the switch"));
 		else if (auto const off{end < low ? low - end : end - high}; off < kRampClear)
-			Refusals.emplace_back(format(STR_C("A cant ramp ends %.1f m off the switch, 6 m at least (9.6 pkt 16)"), off));
+			Report.refusals.emplace_back(format(STR_C("A cant ramp ends %.1f m off the switch, 6 m at least (9.6 pkt 16)"), off));
 	}
-	auto const cant{std::max(Start, End)};
-	if (Curved && cant > 100.0 + 1e-6)
-		Warnings.emplace_back(format(STR_C("Cant %.0f mm in a bent switch, over 100 mm (table 9.6)"), cant));
-	else if (Curved && cant > 60.0 + 1e-6)
-		Notes.emplace_back(format(STR_C("Cant %.0f mm: over the 60 mm recommended for a bent switch, up to 100 mm (table 9.6)"), cant));
-	else if (false == Curved && cant > 1.0)
-		Notes.emplace_back(format(STR_C("Cant %.0f mm in a straight switch: none recommended, up to 100 mm (table 9.6)"), cant));
+	if (auto const cant{std::max(Report.cant_start, Report.cant_end)}; Report.curved && cant > 100.0 + 1e-6)
+		Report.warnings.emplace_back(format(STR_C("Cant %.0f mm in a bent switch, over 100 mm (table 9.6)"), cant));
+	else if (Report.curved && cant > 60.0 + 1e-6)
+		Report.notes.emplace_back(format(STR_C("Cant %.0f mm: over the 60 mm recommended for a bent switch, up to 100 mm (table 9.6)"), cant));
+	else if (false == Report.curved && cant > 1.0)
+		Report.notes.emplace_back(format(STR_C("Cant %.0f mm in a straight switch: none recommended, up to 100 mm (table 9.6)"), cant));
 }
 
 // the curvature of a track of a switch, 1/m, positive turning the way the line does
@@ -236,7 +234,7 @@ switch_report check(std::vector<track_point> const &Main, std::vector<track_poin
 	if (report.curved)
 		checkBent(report, main, branch, Radius, Ratio, Straight);
 
-	check_cant(Line, From, To, report.curved, report.cant_start, report.cant_end, report.notes, report.warnings, report.refusals);
+	check_cant(Line, From, To, report);
 	return report;
 }
 
@@ -244,7 +242,7 @@ switch_report check_line(std::vector<track_point> const &Line, double const From
 {
 	switch_report report;
 	if (Line.size() >= 2)
-		check_cant(Line, From, To, false, report.cant_start, report.cant_end, report.notes, report.warnings, report.refusals);
+		check_cant(Line, From, To, report);
 	return report;
 }
 
@@ -378,7 +376,7 @@ slip_report check_slip(std::vector<std::vector<track_point>> const &Tracks, std:
 			if (curvature > 1.0 / kSideRadius + 1e-9)
 				report.warnings.emplace_back(format(STR_C("A slip curve bent to R %.0f m, below the least %.0f m of a side track (table 9.2)"), 1.0 / curvature, kSideRadius));
 	}
-	check_cant(Line, From, To, report.curved, report.cant_start, report.cant_end, report.notes, report.warnings, report.refusals);
+	check_cant(Line, From, To, report);
 	if (report.curved && std::max(report.cant_start, report.cant_end) > 1.0)
 		report.notes.emplace_back(STR_C("In a side track the layouts needing no cant are recommended (9.3 pkt 5)"));
 	return report;

@@ -1044,7 +1044,7 @@ std::vector<found_template> find_templates(std::filesystem::path const &Root, st
 		std::error_code status;
 		if (file->is_directory(status))
 		{
-			if (auto const folder{std::filesystem::canonical(file->path(), status)}; false == static_cast<bool>(status) && false == folders.emplace(folder).second)
+			if (auto folder{std::filesystem::canonical(file->path(), status)}; false == static_cast<bool>(status) && false == folders.insert(std::move(folder)).second)
 			{
 				file.disable_recursion_pending();
 			}

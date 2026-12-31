@@ -40,10 +40,19 @@ using geometry::plan_of;
 std::string const kMark{"//$h"};
 double const kStep{1.0};
 
-std::vector<record> g_records;
-std::vector<record> g_base; // as they were before the changes not yet in the undo history
-bool g_changed{false};
-bool g_loaded{false};
+struct records_book
+{
+	std::vector<record> records;
+	std::vector<record> base; // as they were before the changes not yet in the undo history
+	bool changed{false};
+	bool loaded{false};
+};
+
+records_book &book()
+{
+	static records_book instance;
+	return instance;
+}
 
 // the lines and their format: editor_records::read_alignments() and alignment_lines()
 
@@ -88,7 +97,7 @@ void mark(scene::layer_handle const Layer)
 	if (false == scene::Layers.valid(Layer))
 		return;
 	std::vector<record> records;
-	std::ranges::copy_if(g_records, std::back_inserter(records), [Layer](record const &Entry) { return Entry.layer == Layer; });
+	std::ranges::copy_if(book().records, std::back_inserter(records), [Layer](record const &Entry) { return Entry.layer == Layer; });
 	scene::Layers.mark(Layer, kMark, editor_records::alignment_lines(records, scene::Layers.layer(Layer).context_insert()));
 }
 
@@ -194,13 +203,13 @@ int merge(record const &Entry)
 	auto const &vertices{Entry.result.vertices};
 	if (vertices.empty())
 		return -1;
-	for (std::size_t r = 0; r < g_records.size(); ++r)
+	for (std::size_t r = 0; r < book().records.size(); ++r)
 	{
-		auto const &others{g_records[r].result.vertices};
-		if (others.size() < vertices.size() || false == g_records[r].whole())
+		auto const &others{book().records[r].result.vertices};
+		if (others.size() < vertices.size() || false == book().records[r].whole())
 			continue;
 		if (auto const run{runAmong(vertices, others)}; run.has_value())
-			return takeCurves(g_records[r], Entry, *run) ? static_cast<int>(r) : -1;
+			return takeCurves(book().records[r], Entry, *run) ? static_cast<int>(r) : -1;
 	}
 	return -1;
 }
@@ -211,10 +220,10 @@ int merge(record const &Entry)
 
 void reset()
 {
-	g_records.clear();
-	g_base.clear();
-	g_changed = false;
-	g_loaded = false;
+	book().records.clear();
+	book().base.clear();
+	book().changed = false;
+	book().loaded = false;
 }
 
 namespace
@@ -231,7 +240,7 @@ void close_record(record &Entry, std::string const &Layer)
 	Entry.consistent = agrees(Entry.elements, Entry.result.elements);
 	if (false == Entry.consistent)
 		WriteLog("Editor: the elements of a horizontal alignment in " + Layer + " differ from the ones its design makes now", logtype::generic);
-	g_records.push_back(std::move(Entry));
+	book().records.push_back(std::move(Entry));
 }
 
 void load_layer(scene::layer_handle const Layer)
@@ -244,22 +253,22 @@ void load_layer(scene::layer_handle const Layer)
 
 void load()
 {
-	if (g_loaded || scene::Layers.empty())
+	if (book().loaded || scene::Layers.empty())
 		return;
-	g_loaded = true;
-	g_records.clear();
+	book().loaded = true;
+	book().records.clear();
 	for (auto const layer : scene::Layers.marked_layers(kMark))
 		load_layer(layer);
-	g_base = g_records;
-	g_changed = false;
-	if (false == g_records.empty())
-		WriteLog(std::format("Editor: {} horizontal alignment(s) read from the scenery", g_records.size()), logtype::generic);
+	book().base = book().records;
+	book().changed = false;
+	if (false == book().records.empty())
+		WriteLog(std::format("Editor: {} horizontal alignment(s) read from the scenery", book().records.size()), logtype::generic);
 }
 
 std::vector<record> const &records()
 {
 	load();
-	return g_records;
+	return book().records;
 }
 
 namespace
@@ -331,7 +340,7 @@ std::optional<hit> project(record const &Entry, std::size_t const Index, glm::dv
 
 std::optional<hit> project(std::size_t const Index, glm::dvec2 const &Point, double const Reach)
 {
-	return project(g_records[Index], Index, Point, Reach);
+	return project(book().records[Index], Index, Point, Reach);
 }
 
 bool lies_along(record const &Entry, segment_data const &Path)
@@ -349,7 +358,7 @@ bool lies_along(record const &Entry, TTrack const &Track)
 
 std::vector<std::pair<double, double>> bare(std::size_t const Index)
 {
-	auto const &entry{g_records[Index]};
+	auto const &entry{book().records[Index]};
 	auto const margin{tolerance + kStep};
 	auto const inside = [&](glm::dvec2 const &Point) { return Point.x >= entry.low.x - margin && Point.y >= entry.low.y - margin && Point.x <= entry.high.x + margin && Point.y <= entry.high.y + margin; };
 	std::vector<std::pair<double, double>> covered;
@@ -418,7 +427,7 @@ std::optional<int> curveUnder(std::size_t const Index, std::vector<std::pair<TTr
 		if (false == stretch.has_value())
 			return std::nullopt;
 		auto const [from, to] {*stretch};
-		for (auto const &e : g_records[Index].result.elements)
+		for (auto const &e : book().records[Index].result.elements)
 			if (e.kind != alignment::element_kind::straight && e.chainage < to && e.chainage + e.length > from && e.vertex >= 0)
 				vertices.insert(e.vertex);
 	}
@@ -441,7 +450,7 @@ std::optional<hit> at(glm::dvec3 const &Point, double const Reach)
 {
 	load();
 	std::optional<hit> best;
-	for (std::size_t r = 0; r < g_records.size(); ++r)
+	for (std::size_t r = 0; r < book().records.size(); ++r)
 	{
 		auto const found{project(r, plan_of(Point), Reach)};
 		if (found.has_value() && (false == best.has_value() || found->offset < best->offset))
@@ -458,7 +467,7 @@ std::optional<hit> on_track(TTrack const &Track, double const Reach)
 	geometry::bezier const curve{Track.m_paths.front()};
 	auto const reach{Reach + approximation(curve)};
 	std::optional<hit> best;
-	for (std::size_t r = 0; r < g_records.size(); ++r)
+	for (std::size_t r = 0; r < book().records.size(); ++r)
 	{
 		auto const middle{project(r, plan_of(curve.point(0.5)), Reach)};
 		if (false == middle.has_value() || (best.has_value() && middle->offset >= best->offset))
@@ -480,9 +489,9 @@ std::optional<designed_vertex> vertex_of(std::vector<std::pair<TTrack *, bool>> 
 		auto const &path{Member.first->m_paths.front()};
 		return plan_of(path.points[(Member.second == Atend) ? segment_data::point::end : segment_data::point::start]);
 	};
-	for (std::size_t r = 0; r < g_records.size(); ++r)
+	for (std::size_t r = 0; r < book().records.size(); ++r)
 	{
-		auto const &entry{g_records[r]};
+		auto const &entry{book().records[r]};
 		auto const vertex{curveUnder(r, Run)};
 		if (false == vertex.has_value() || *vertex >= static_cast<int>(entry.design.vertices.size()))
 			continue;
@@ -514,10 +523,10 @@ int find(glm::dvec3 const &Start, glm::dvec3 const &End, bool &Reversed)
 {
 	load();
 	Reversed = false;
-	for (std::size_t i = 0; i < g_records.size(); ++i)
+	for (std::size_t i = 0; i < book().records.size(); ++i)
 	{
-		auto const &design{g_records[i].design};
-		if (false == g_records[i].whole())
+		auto const &design{book().records[i].design};
+		if (false == book().records[i].whole())
 			continue;
 		if (geometry::plan_distance(design.start, Start) <= 0.1 && geometry::plan_distance(design.end, End) <= 0.1)
 			return static_cast<int>(i);
@@ -551,8 +560,8 @@ std::set<std::size_t> alongRecords(std::span<TTrack *const> const Tracks)
 	{
 		if (track == nullptr)
 			continue;
-		for (std::size_t r = 0; r < g_records.size(); ++r)
-			if (std::ranges::any_of(track->m_paths, [r](segment_data const &Path) { return lies_along(g_records[r], Path); }))
+		for (std::size_t r = 0; r < book().records.size(); ++r)
+			if (std::ranges::any_of(track->m_paths, [r](segment_data const &Path) { return lies_along(book().records[r], Path); }))
 				touched.insert(r);
 	}
 	return touched;
@@ -589,8 +598,8 @@ std::size_t trim(std::vector<TTrack *> const &Removed)
 		auto const gaps{bare(*r)};
 		if (gaps.empty())
 			continue;
-		auto const entry{g_records[*r]};
-		g_records.erase(g_records.begin() + static_cast<std::ptrdiff_t>(*r));
+		auto const entry{book().records[*r]};
+		book().records.erase(book().records.begin() + static_cast<std::ptrdiff_t>(*r));
 		layers.insert(entry.layer);
 		++cut;
 		// the stretches between the gaps, with the points clicked along them; none too short for a track
@@ -608,8 +617,8 @@ std::size_t trim(std::vector<TTrack *> const &Removed)
 	}
 	if (cut == 0)
 		return 0;
-	g_records.insert(g_records.end(), kept.begin(), kept.end());
-	g_changed = true;
+	book().records.insert(book().records.end(), kept.begin(), kept.end());
+	book().changed = true;
 	for (auto const layer : layers)
 		mark(layer);
 	return cut;
@@ -640,10 +649,10 @@ bool DepartureSearch::inGap(std::size_t const Index, double const Chainage)
 void DepartureSearch::check(glm::dvec2 const &Point)
 {
 	double constexpr reach{5.0};
-	for (std::size_t r = 0; r < g_records.size(); ++r)
+	for (std::size_t r = 0; r < book().records.size(); ++r)
 	{
 		auto const found{project(r, Point, reach)};
-		if (false == found.has_value() || found->offset <= tolerance + g_records[r].fit || found->offset <= departure)
+		if (false == found.has_value() || found->offset <= tolerance + book().records[r].fit || found->offset <= departure)
 			continue;
 		if (false == inGap(r, found->chainage))
 			continue;
@@ -740,7 +749,7 @@ std::vector<glm::dvec3> clicks_along(alignment::result const &Result, double con
 	if (false == Result.valid || Result.elements.empty())
 		return along;
 	std::vector<glm::dvec3> all;
-	for (auto const &entry : g_records)
+	for (auto const &entry : book().records)
 		add_clicks(all, entry.clicks);
 	if (all.empty())
 		return along;
@@ -778,10 +787,10 @@ int store(alignment::design const &Design, alignment::result const &Result, doub
 	auto index{find(Design.start, Design.end, reversed)};
 	if (index >= 0)
 	{
-		entry.layer = g_records[index].layer;
+		entry.layer = book().records[index].layer;
 		if (entry.clicks.empty())
-			entry.clicks = g_records[index].clicks;
-		g_records[index] = std::move(entry);
+			entry.clicks = book().records[index].clicks;
+		book().records[index] = std::move(entry);
 	}
 	else if ((index = merge(entry)) >= 0)
 	{
@@ -790,29 +799,29 @@ int store(alignment::design const &Design, alignment::result const &Result, doub
 	else
 	{
 		entry.layer = Layer;
-		g_records.push_back(std::move(entry));
-		index = static_cast<int>(g_records.size()) - 1;
+		book().records.push_back(std::move(entry));
+		index = static_cast<int>(book().records.size()) - 1;
 	}
-	g_changed = true;
-	mark(g_records[index].layer);
+	book().changed = true;
+	mark(book().records[index].layer);
 	return index;
 }
 
 void forget(int const Index)
 {
 	load();
-	if (Index < 0 || Index >= static_cast<int>(g_records.size()))
+	if (Index < 0 || Index >= static_cast<int>(book().records.size()))
 		return;
-	auto const layer{g_records[Index].layer};
-	g_records.erase(g_records.begin() + Index);
-	g_changed = true;
+	auto const layer{book().records[Index].layer};
+	book().records.erase(book().records.begin() + Index);
+	book().changed = true;
 	mark(layer);
 }
 
 std::optional<hit> on_record(int const Index, glm::dvec3 const &Point, double const Reach)
 {
 	load();
-	if (Index < 0 || Index >= static_cast<int>(g_records.size()))
+	if (Index < 0 || Index >= static_cast<int>(book().records.size()))
 		return std::nullopt;
 	return project(static_cast<std::size_t>(Index), plan_of(Point), Reach);
 }
@@ -820,17 +829,17 @@ std::optional<hit> on_record(int const Index, glm::dvec3 const &Point, double co
 double cant_at(int const Index, double const Chainage)
 {
 	load();
-	if (Index < 0 || Index >= static_cast<int>(g_records.size()))
+	if (Index < 0 || Index >= static_cast<int>(book().records.size()))
 		return 0.0;
-	return alignment::evaluate(g_records[Index].result, Chainage).cant;
+	return alignment::evaluate(book().records[Index].result, Chainage).cant;
 }
 
 void transform(int const Index, glm::dvec3 const &From, glm::dvec2 const &Fromdirection, glm::dvec3 const &To, glm::dvec2 const &Todirection)
 {
 	load();
-	if (Index < 0 || Index >= static_cast<int>(g_records.size()))
+	if (Index < 0 || Index >= static_cast<int>(book().records.size()))
 		return;
-	auto &entry{g_records[Index]};
+	auto &entry{book().records[Index]};
 	auto const angle{geometry::signed_angle(glm::normalize(Fromdirection), glm::normalize(Todirection))};
 	auto const lift{To.y - From.y};
 	auto const place = [&](glm::dvec3 const &Point) {
@@ -850,7 +859,7 @@ void transform(int const Index, glm::dvec3 const &From, glm::dvec2 const &Fromdi
 	entry.elements.clear();
 	for (auto const &e : entry.result.elements)
 		entry.elements.push_back(describe(e));
-	g_changed = true;
+	book().changed = true;
 	mark(entry.layer);
 }
 
@@ -859,32 +868,32 @@ std::optional<double> chainage_at(glm::dvec3 const &Point)
 	auto const found{at(Point)};
 	if (false == found.has_value())
 		return std::nullopt;
-	return g_records[found->record].origin + found->chainage;
+	return book().records[found->record].origin + found->chainage;
 }
 
 std::optional<std::vector<record>> take_changes()
 {
-	if (false == g_changed)
+	if (false == book().changed)
 		return std::nullopt;
-	auto before{std::move(g_base)};
-	g_base = g_records;
-	g_changed = false;
+	auto before{std::move(book().base)};
+	book().base = book().records;
+	book().changed = false;
 	return before;
 }
 
 void settle()
 {
-	g_base = g_records;
-	g_changed = false;
+	book().base = book().records;
+	book().changed = false;
 }
 
 void restore(std::vector<record> Records)
 {
 	std::set<scene::layer_handle> layers;
-	for (auto const *list : {&g_records, &Records})
+	for (auto const *list : {&book().records, &Records})
 		for (auto const &entry : *list)
 			layers.insert(entry.layer);
-	g_records = std::move(Records);
+	book().records = std::move(Records);
 	for (auto const layer : layers)
 		mark(layer);
 	settle();
