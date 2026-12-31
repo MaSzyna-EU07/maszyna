@@ -868,6 +868,9 @@ existing data.
   the threshold in force and the current of the automatic start. Before, a locomotive loaded from a snapshot always had the
   low one, so it could trip in the heavy start it had been saved in, and an AI driver went on by other notches. Snapshots
   taken before load as they did. Notices: players who load snapshots. Needs: nothing.
+- **A saved game keeps the selector of the pantographs and three switches of the cab**: the fans of the resistors forced on, the
+  mirrors kept folded, the water circuits of a diesel joined. Before, they stood after loading as the scenery starts with
+  them. Games saved before load as they did. Notices: players who load saved games. Needs: nothing.
 - **A saved game keeps the timetable an event gave, the date and the grip of the rails.** (#1380) A train given a timetable of a folder
   (`Timetable:folder/name`) while the scenery ran had none after loading, and now has it with the shift of its hours. The sun and
   the trees are those of the day of the save, also with the clocks changed since, the grip set by an event of the kind `friction`

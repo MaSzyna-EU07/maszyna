@@ -372,6 +372,9 @@ struct physics::Vehicle::snapshot_members
 		Visit("enginedamage", P.equipmentFaults);
 		Visit("warningsignal", V.warningSignal);
 		Visit("dimmer", V.modernDimmerPosition);
+		// the selectors of the pantographs of the two cabs
+		Visit("pantselector0", V.pantographCircuit.presets.second[VehicleEnd::front]);
+		Visit("pantselector1", V.pantographCircuit.presets.second[VehicleEnd::rear]);
 		Visit("tuhexstage", V.TUHEX_StageActual);
 	}
 
@@ -476,6 +479,10 @@ struct physics::Vehicle::snapshot_members
 		Visit("power24v", P.lowVoltage.power24vAvailable);
 		// prepared for being hauled dead: the scenery sets it, a switch of the physics can change it
 		Visit("pulleemode", V.pulleeMode);
+		// the fans of the resistors forced on, the mirrors kept folded, the water circuits of a diesel joined
+		Visit("rventforceon", V.rventForceOn);
+		Visit("mirrorsfolded", V.mirrorForbidden);
+		Visit("watercircuitslink", V.waterCircuitsLink);
 	}
 
 	// relays and contactors
@@ -550,6 +557,8 @@ struct physics::Vehicle::snapshot_members
 			return {bom_PS, bom_MED};
 		if (Key == "dimmer")
 			return {0, std::max(static_cast<int>(V.dimPositions.size()) - 1, 0)};
+		if (Key.starts_with("pantselector"))
+			return {0, std::max(static_cast<int>(V.pantographCircuit.presets.first.size()) - 1, 0)};
 		return {std::numeric_limits<int>::min(), std::numeric_limits<int>::max()};
 	}
 
