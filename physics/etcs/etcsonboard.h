@@ -191,6 +191,8 @@ class EtcsOnboard final : public AtpUnit
 	// [m] the head of the train on the odometer
 	double Odometer() const { return odometer; }
 	EtcsDisplay Display() const;
+	// what it asks the driver to acknowledge
+	EtcsAcknowledgement Acknowledgement() const { return pending(); }
 	// grows by each event the information sound goes with: a new message, a request refused
 	int InformationSound() const { return informationSound; }
 	EtcsSupervision const &Supervision() const { return supervision; }

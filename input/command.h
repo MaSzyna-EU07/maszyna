@@ -518,6 +518,8 @@ enum class user_command
 	eventkey7,
 	eventkey8,
 	eventkey9,
+	// takes the power off, whatever gives it, for who set the controller and is gone (a desk unplugged); a controller which brakes stays
+	controllerpoweroff,
 	none = -1
 };
 

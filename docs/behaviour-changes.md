@@ -667,6 +667,10 @@ existing data.
   the client and writes both versions in its log. The client stays on the loading screen and tries again about every 60 frames.
   Notices: players of networked sessions, and authors of programs which connect to `network.server`.
   Needs: a build with the same version on every machine.
+- **The version of the network protocol is 4.** (#1617) There is a new command, `controllerpoweroff`, which takes the power off when a
+  desk connected over MQTT is lost. A build with version 3 and one with version 4 don't join each other. Notices: players of
+  networked sessions, and authors of programs which connect to `network.server`. Needs: a build with the same version on every
+  machine.
 - **A player the server refuses is told so.** After three connections in a row which the server ended without an answer, the
   loading screen says that the server refuses the connection and to check that both games are of the same version; the log has
   one line. The game goes on trying, and the text goes once the server answers or is no longer there. Waiting for a server
@@ -698,7 +702,7 @@ existing data.
   the names of the commands and reads the state of the train, in the format of values SimRail uses. When its connection ends, the
   buttons it held are let go, and the power goes off if it was the last one to set the controller. See `docs/mqtt.md`. The states of
   the pantographs, the lights, the wipers and the ETCS it needs are given to the hardware protocol v2 and zmq too, whether it's on or
-  not. Notices: only whoever turns it on, and authors of devices, who can use the new states. Needs: nothing.
+  not. Notices: whoever turns it on, and authors of devices, who can use the new states. Needs: nothing.
 
 ## Physics and scenery
 

@@ -140,7 +140,7 @@ state_registry::state_registry()
 	{
 		add( state.name, value_type::boolean, "", {}, {}, [ &state ]( state_snapshot const &s ) { return make_value( s, value_type::boolean, ( s.train.*state.lights & state.light ) != 0 ); } );
 	}
-	add( "etcs_ack", value_type::boolean, "", {}, {}, []( state_snapshot const &s ) { return make_value( s, value_type::boolean, s.train.etcs_acknowledgement, s.train.etcs ); } );
+	add( "etcs_ack_wanted", value_type::boolean, "", {}, {}, []( state_snapshot const &s ) { return make_value( s, value_type::boolean, s.train.etcs_acknowledgement, s.train.etcs ); } );
 
 	// enumerations and counters
 	add( "lights_position", value_type::uint8, "", {}, {}, []( state_snapshot const &s ) { return make_value( s, value_type::uint8, s.train.lights_position ); } );
@@ -149,8 +149,8 @@ state_registry::state_registry()
 	{
 		add( std::format( "wiper{}_position", wiper + 1 ), value_type::uint8, "", {}, {}, [ wiper ]( state_snapshot const &s ) { return make_value( s, value_type::uint8, s.train.wiper_positions[ wiper ] ); } );
 	}
-	add( "etcs_level", value_type::uint8, "", 0.0, 5.0, []( state_snapshot const &s ) { return make_value( s, value_type::uint8, s.train.etcs_level, s.train.etcs ); } );
-	add( "etcs_mode", value_type::uint8, "", 0.0, 16.0, []( state_snapshot const &s ) { return make_value( s, value_type::uint8, s.train.etcs_mode, s.train.etcs ); } );
+	add( "etcs_level_number", value_type::uint8, "", 0.0, 5.0, []( state_snapshot const &s ) { return make_value( s, value_type::uint8, s.train.etcs_level, s.train.etcs ); } );
+	add( "etcs_mode_number", value_type::uint8, "", 0.0, 16.0, []( state_snapshot const &s ) { return make_value( s, value_type::uint8, s.train.etcs_mode, s.train.etcs ); } );
 	add( "cab", value_type::uint8, "", 0.0, 2.0, []( state_snapshot const &s ) { return make_value( s, value_type::uint8, s.train.cab ); } );
 	add( "cab_indicator", value_type::uint8, "", 0.0, 1.0, []( state_snapshot const &s ) { return make_value( s, value_type::uint8, s.cab_indicator ); } );
 	add( "radio_channel", value_type::uint8, "", 0.0, 15.0, []( state_snapshot const &s ) { return make_value( s, value_type::uint8, s.train.radio_channel ); } );

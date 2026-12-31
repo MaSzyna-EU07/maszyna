@@ -46,6 +46,7 @@ The names of the commands are those of `eu07_input-keyboard.ini`, and they mean 
 |---|---|---|
 | `command/<name>` | to | a command, see below |
 | `state/<name>` | from | the state of the train and the clock, the names in `hardware/registry/state_registry.cpp`: `velocity` (km/h), `pipe_pressure` (bar), `shp`, `alerter`, `line_breaker` and so on; 1 is on, 0 is off |
+| `interface/version` | from | 1, of these topics and what they carry |
 | `vehicle/session` | from | a number that grows whenever the player is in another vehicle or cab, see below |
 | `vehicle/name` | from | the name of the vehicle in the scenery (text) |
 | `vehicle/type` | from | its type (text), the name of its `.fiz` |
@@ -61,8 +62,10 @@ The names of the commands are those of `eu07_input-keyboard.ini`, and they mean 
 `vehicle/session` tells a desk that its levers belong to another cab now, so that it can hold its power back until its lever was at
 zero. It comes before the other values of the new cab. Only the order in which a new subscription gets the values kept is not
 fixed. Compare it with the last one: it may grow by more than one, as on the way through the engine room. It starts anew with each
-run of the simulator, and a command sent just before the change may reach the new cab, so hold the power back after each connection
-too.
+run of the simulator, so hold the power back after each connection too.
+
+The simulator does so by itself as well: after a connection, and after each change of the cab, it takes no position of a controller
+which gives power until the client has sent one without (`mastercontrollerset` up to `nopower`, or `jointcontrollerset` up to 0.5).
 
 More of `state/`:
 
@@ -73,9 +76,9 @@ More of `state/`:
 | `state/headlight_rear_left`, `_rear_upper`, `_rear_right`, `state/redmarker_rear_left`, `_rear_right` | those of the other end, left and right as in the names of the commands (`headlighttogglerearleft`) |
 | `state/lights_position`, `state/dimmer_position` | the selector of the light presets and the one of the dimmed and high beams |
 | `state/wiper1_position` to `state/wiper4_position` | the switches of the wipers; all the same where one switch works them all |
-| `state/etcs_level` | 0 to 2, 4: NTC, 5: not known |
-| `state/etcs_mode` | 0: FS, 1: LS, 2: OS, 3: SR, 4: SH, 5: UN, 7: SL, 8: SB, 9: TR, 10: PT, 11: SF, 12: IS, 13: NP, 14: NL, 15: SN |
-| `state/etcs_ack` | 1: the ETCS asks for an acknowledgement |
+| `state/etcs_level_number` | 0 to 2, 4: NTC, 5: not known |
+| `state/etcs_mode_number` | 0: FS, 1: LS, 2: OS, 3: SR, 4: SH, 5: UN, 7: SL, 8: SB, 9: TR, 10: PT, 11: SF, 12: IS, 13: NP, 14: NL, 15: SN |
+| `state/etcs_ack_wanted` | 1: the ETCS asks for an acknowledgement, given on its screen in the cab |
 
 The ones of the ETCS are there only in a vehicle with it, the pantographs only in an electric one. The numbers of the ETCS are those of
 SimRail.
@@ -115,8 +118,12 @@ before that. At most 8 requests of a client wait.
 **Any other command is a button:** more than 0.5 presses it, less lets it go. Send both: the horn sounds as long as it is held. A command
 such as `pantographraisefront` acts when it's pressed. One which is held already isn't pressed again.
 
-These are the commands which drive the vehicle. Those of the simulator itself (the end of the game, the pause, the weather, the time,
-the events, the debug mode) and of the camera aren't offered.
+An empty message lets a lever go: one with a spring goes back. The simulator does it too when the client leaves.
+
+These are the commands of what a cab has. Those of the simulator itself (the end of the game, the pause, the weather, the time,
+the events, the debug mode), of the camera, of the AI driver and of the couplings aren't offered.
+
+In a pause the commands wait for its end. Of a lever, the simulator takes only the last value sent since the last frame.
 
 What the simulator can't use (an unknown command, a value that isn't 4 bytes long or is out of the range) is left out, and the log
 says so once for each topic. The acknowledgement of MQTT (QoS 1 and 2) says only that the message came, not that the lever moved: for
@@ -126,7 +133,7 @@ that look at `lever/<name>/position` and `state/`.
 
 However it ends (the client says goodbye, crashes, or is silent for one and a half times its keep-alive), the simulator:
 
-- lets go of the buttons the client held;
+- lets go of the buttons and the levers the client held;
 - takes the power off, if the client was the last one to set or increase a controller (`mastercontroller...`,
   `secondcontroller...`, `jointcontrollerset`) of the vehicle the player is in, and the controller gives power, even when the keyboard
   has moved it since. A controller that brakes and the brakes stay as they were.

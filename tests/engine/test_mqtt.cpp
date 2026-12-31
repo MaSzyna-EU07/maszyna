@@ -12,7 +12,6 @@
 #include "hardware/mqtt/mqttbroker.h"
 #include "hardware/mqtt/mqttinterface.h"
 #include "hardware/registry/command_registry.h"
-#include "input/commandrights.h"
 #include "simulation/simulation.h"
 #include "vehicle/cablever.h"
 
@@ -139,21 +138,28 @@ class CabWithDesk
 	CabWithDesk(CabWithDesk const &) = delete;
 	CabWithDesk &operator=(CabWithDesk const &) = delete;
 
+	// what the train is given for it at the next frame
 	std::string send(std::string const &Topic, std::string const &Value, std::uint64_t const Client = 1)
 	{
-		controls.Handle({.client = Client, .topic = Topic, .value = Value});
-		return test::takeJournal();
+		sendInPause(Topic, Value, Client);
+		return frame();
 	}
+	void sendInPause(std::string const &Topic, std::string const &Value, std::uint64_t const Client = 1) { controls.Handle({.client = Client, .topic = Topic, .value = Value}); }
 	std::string leave(std::uint64_t const Client = 1)
 	{
 		controls.Handle({.client = Client, .closed = true});
 		return frame();
 	}
-	// what is done in a frame, so long after the one before
-	std::string frame(double const Deltatime = 0.01)
+	std::string frame()
 	{
-		controls.Update(Deltatime);
+		controls.Post();
 		return test::takeJournal();
+	}
+	// a client shows the controller without power and takes it to the position
+	std::string drive(float const Position, std::uint64_t const Client = 1)
+	{
+		send("command/mastercontrollerset", sent(0.f), Client);
+		return send("command/mastercontrollerset", sent(Position), Client);
 	}
 	std::vector<MqttValue> changes()
 	{
@@ -199,7 +205,7 @@ TEST_CASE("mqtt filters")
 		CAPTURE(filter);
 		CHECK(MqttValidFilter(filter));
 	}
-	for (auto const *filter : {"", "a/#/b", "a#", "a/b+", "+a"})
+	for (auto const *filter : {"", "a/#/b", "a#", "a/b+", "+a", "$share/x/a"})
 	{
 		CAPTURE(filter);
 		CHECK_FALSE(MqttValidFilter(filter));
@@ -258,8 +264,8 @@ TEST_CASE("mqtt broker: a client of MQTT 5")
 	broker.Publish({{"a", "1"}});
 	Peer desk{broker};
 	desk.send(greeting("", 5));
-	// the session ends with the connection, no shared subscriptions, the longest packet, and a name for one without it
-	CHECK(desk.receive(29) == packet('\x20', "\0\0\x18\x11\0\0\0\0\x2A\0\x27\0\0\x40\0\x12"s + field("maszyna-1")));
+	// the session ends with the connection, no shared subscriptions nor identifiers of them, the longest packet, and a name for one without it
+	CHECK(desk.receive(31) == packet('\x20', "\0\0\x1A\x11\0\0\0\0\x2A\0\x29\0\x27\0\0\x40\0\x12"s + field("maszyna-1")));
 
 	// the values kept are wanted, then not
 	desk.send(packet('\x82', "\0\x01\0"s + field("a") + '\x01'));
@@ -361,6 +367,28 @@ TEST_CASE("mqtt broker: a port in use")
 	CHECK_THROWS_AS(MqttBroker{everywhere.local_endpoint().port()}, std::system_error);
 }
 
+TEST_CASE("mqtt broker: what the connections of a client gone wrong leave doesn't add up")
+{
+	MqttBroker const broker{0};
+	Peer good{broker, "good"};
+	std::string many{greeting("loud")};
+	for (int i = 0; i < 10000; ++i)
+	{
+		many += packet('\x30', field("command/a") + "1234");
+	}
+	auto isTaken{true};
+	for (int i = 0; i < 200 && isTaken; ++i)
+	{
+		Peer loud{broker};
+		asio::error_code ignored;
+		asio::write(loud.socket, asio::buffer(many), ignored);
+		isTaken = loud.receive(4) == welcome;
+	}
+	CHECK_FALSE(isTaken);
+	good.send("\xC0\0"s);
+	CHECK(good.receive(2) == "\xD0\0"s);
+}
+
 TEST_CASE("mqtt broker: a client gone wrong ends its own connection only")
 {
 	MqttBroker broker{0};
@@ -407,9 +435,9 @@ TEST_CASE("mqtt broker: a client gone wrong ends its own connection only")
 TEST_CASE("mqtt commands")
 {
 	CabWithDesk desk;
-	CHECK(desk.send("command/trainbrakeset", sent(0.25f)) == "  trainbrakeset 0.25 0 action 1 to 0\n");
-	CHECK(desk.send("command/mastercontrollerset", sent(7.f)) == "  mastercontrollerset 7 0 action 1 to 0\n");
-	CHECK(desk.send("command/genericset3", sent(0.5f)) == "  genericset3 0.5 0 action 1 to 0\n");
+	CHECK(desk.send("command/trainbrakeset", sent(0.25f)) == std::format("  trainbrakeset 0.25 0 action 1 to {}\n", desk.id));
+	CHECK(desk.drive(7.f) == std::format("  mastercontrollerset 7 0 action 1 to {}\n", desk.id));
+	CHECK(desk.send("command/genericset3", sent(0.5f)) == std::format("  genericset3 0.5 0 action 1 to {}\n", desk.id));
 
 	// a button is held in the train it was pressed in, and let go once; SimRail's desks send -1 for that
 	test::trainId() = 5;
@@ -428,7 +456,7 @@ TEST_CASE("mqtt commands")
 	CHECK(desk.send("command/nosuchthing", sent(1.f)).empty());
 	CHECK_FALSE(desk.send("state/velocity", sent(1.f)).empty());
 	CHECK(desk.send("command/independentbrakeset", sent(1.5f)).find("out of the range") != std::string::npos);
-	for (auto const &value : {""s, "0.5"s, "12345"s, told(0.5f), sent(std::numeric_limits<float>::quiet_NaN()), sent(std::numeric_limits<float>::infinity()), sent(3.0e38f), sent(-3.0e38f)})
+	for (auto const &value : {"0.5"s, "12345"s, told(0.5f), sent(std::numeric_limits<float>::quiet_NaN()), sent(std::numeric_limits<float>::infinity()), sent(3.0e38f), sent(-3.0e38f)})
 	{
 		CAPTURE(value);
 		CHECK(desk.send("command/trainbrakeset", value).find("trainbrakeset 0") == std::string::npos);
@@ -438,21 +466,38 @@ TEST_CASE("mqtt commands")
 TEST_CASE("mqtt: a client gets the commands which drive the vehicle, and no others")
 {
 	CabWithDesk desk;
-	int taken{0};
+	std::string notOffered;
+	std::string withValue;
 	for (auto const &command : hardware::command_registry::instance().entries())
 	{
 		CAPTURE(command.name);
-		if (command.command == user_command::none)
+		if (command.command == user_command::none || command.transform != hardware::command_transform::none)
 		{
 			continue;
 		}
-		auto const &description{simulation::Commands_descriptions[static_cast<std::size_t>(command.command)]};
-		auto const drives{description.target == command_target::vehicle && command_rights::given_by(command.command) == command_rights::giver::everyone};
-		auto const done{desk.send("command/" + command.name, sent(1.f))};
-		CHECK((done.find("action") != std::string::npos) == (drives && command.transform == hardware::command_transform::none));
-		taken += drives ? 1 : 0;
+		auto const isForVehicle{simulation::Commands_descriptions[static_cast<std::size_t>(command.command)].target == command_target::vehicle};
+		desk.send("command/mastercontrollerset", sent(0.f));
+		auto const done{desk.send("command/" + command.name, sent(0.25f))};
+		// a button is let go by it, which does nothing, and a lever set
+		auto const isRefused{done.find("no such command") != std::string::npos || desk.send("command/" + command.name, sent(1.f)).empty()};
+		CHECK((isForVehicle || isRefused));
+		if (isForVehicle && isRefused)
+		{
+			notOffered += command.name + ' ';
+		}
+		if (false == isRefused && done.find("action") != std::string::npos && command.name.starts_with("genericset") == false)
+		{
+			withValue += command.name + ' ';
+		}
+		desk.leave();
 	}
-	CHECK(taken > 300);
+	// a new command isn't offered by itself: it comes up here, to be put on this list or among those of the interface
+	CHECK(notOffered == "aidriverenable aidriverdisable nearestcarcouplingincrease nearestcarcouplingdisconnect nearestcarcoupleradapterattach "
+	                    "nearestcarcoupleradapterremove occupiedcarcouplingdisconnect occupiedcarcouplingdisconnectback vehiclemoveforwards vehiclemovebackwards "
+	                    "vehicleboost lightsset etcsdmi controllerpoweroff ");
+	CHECK(withValue == "jointcontrollerset mastercontrollerset dynamicbrakecontrollerset secondcontrollerset independentbrakeset trainbrakeset "
+	                   "radiovolumeset wiper1handleset wiper2handleset wiper3handleset wiper4handleset wiper1reducerset wiper2reducerset wiper3reducerset "
+	                   "wiper4reducerset fmradiovolumeset fmradiotuneset ");
 	for (auto const *name : {"quitsimulation", "setweather", "setdatetime", "debugtoggle", "timejump", "snapshotsave", "pausetoggle", "eventkey1", "viewturn", "queueevent"})
 	{
 		CAPTURE(name);
@@ -496,91 +541,100 @@ TEST_CASE("mqtt: a client lost lets go of what it held, and its power goes off")
 {
 	CabWithDesk desk;
 	test::trainId() = 5;
-	auto &vehicle{desk.cab.physics()};
 	desk.send("command/hornlowactivate", sent(1.f));
 	desk.send("command/sandboxactivate", sent(1.f), 2);
 	CHECK(desk.leave() == "  hornlowactivate 0 0 action 0 to 5\n");
 	CHECK(desk.leave().empty());
-
-	// the power set by another one stays
-	vehicle.SetMainCtrlPos(6);
 	CHECK(desk.leave(2) == "  sandboxactivate 0 0 action 0 to 5\n");
 
-	vehicle.SetScndCtrlPos(1);
-	desk.send("command/mastercontrollerset", sent(6.f));
-	auto const off{"  secondcontrollerset 0 0 action 1 to 5\n  mastercontrollerset 0 0 action 1 to 5\n  mastercontrollerset 0 0 action 0 to 5\n"s};
-	CHECK(desk.leave() == "  log: mqtt: the connection which set the controller has ended, the power is taken off\n" + off);
-	// again until it is off, logged once
-	CHECK(desk.frame() == off);
-	vehicle.SetScndCtrlPos(0);
-	vehicle.SetMainCtrlPos(0);
-	CHECK(desk.frame().empty());
-	// a command which was still on its way gives the power again
-	vehicle.SetMainCtrlPos(6);
-	CHECK_FALSE(desk.frame().empty());
-	vehicle.SetMainCtrlPos(0);
-	CHECK(desk.frame(2.0).empty());
-	// then the player may take over
-	vehicle.SetMainCtrlPos(3);
+	// the vehicle itself looks whether there's power to take off (crew::gives_power())
+	desk.drive(6.f);
+	auto const off{"  controllerpoweroff 0 0 action 1 to 5\n  mastercontrollerset 0 0 action 0 to 5\n"s};
+	CHECK(desk.leave() == off);
 	CHECK(desk.frame().empty());
 
-	// a controller which brakes stays where it is, one with power goes to its last position without it
-	vehicle.EIMCtrlType = 1;
-	desk.send("command/jointcontrollerset", sent(0.1f));
-	vehicle.SetMainCtrlPos(1);
-	CHECK(desk.leave().empty());
-	desk.send("command/jointcontrollerset", sent(0.9f));
-	vehicle.SetMainCtrlPos(5);
-	CHECK(desk.leave().find("mastercontrollerset 3 0 action 1 to 5") != std::string::npos);
-	// connected again, the desk decides
-	desk.send("command/mastercontrollerset", sent(5.f));
-	CHECK(desk.frame().empty());
-
-	// of two clients the one which set it last drives
-	desk.send("command/mastercontrollerset", sent(5.f), 2);
+	// of two clients the one which set it last drives, and holds the lever
+	desk.drive(5.f, 1);
+	desk.drive(5.f, 2);
 	CHECK(desk.leave(1).empty());
-	CHECK_FALSE(desk.leave(2).empty());
-	desk.frame(2.0);
-
-	// in a pause the command waits for the train, so it's no sign that the power is off. nor is it told over and over
-	vehicle.SetMainCtrlPos(0);
-	desk.send("command/mastercontrollerset", sent(5.f));
-	CHECK(desk.leave().empty());
-	for (int i = 0; i < 1000; ++i)
-	{
-		CHECK(desk.frame(0.0).empty());
-	}
-	vehicle.SetMainCtrlPos(5);
-	CHECK(desk.frame(0.0).empty());
-	CHECK_FALSE(desk.frame().empty());
-	vehicle.SetMainCtrlPos(0);
-	desk.frame(2.0);
+	CHECK(desk.leave(2) == off);
 
 	// the buttons of the controller drive too
 	desk.send("command/mastercontrollerincrease", sent(1.f));
-	vehicle.SetMainCtrlPos(5);
-	CHECK(desk.leave().find("the power is taken off") != std::string::npos);
-	vehicle.SetMainCtrlPos(0);
-	desk.frame(2.0);
+	CHECK(desk.leave() == "  controllerpoweroff 0 0 action 1 to 5\n  mastercontrollerincrease 0 0 action 0 to 5\n");
+
+	// a lever let go, which an empty message does too
+	desk.send("command/trainbrakeset", sent(0.5f));
+	CHECK(desk.send("command/trainbrakeset", "") == "  trainbrakeset 0 0 action 0 to 5\n");
+	CHECK(desk.send("command/trainbrakeset", "").empty());
+	CHECK(desk.leave().empty());
 
 	// all of them let go at once, as the player goes to the editor
 	desk.send("command/hornlowactivate", sent(1.f));
-	desk.send("command/mastercontrollerset", sent(5.f), 2);
-	vehicle.SetMainCtrlPos(5);
+	desk.drive(5.f, 2);
 	desk.controls.Reset();
-	CHECK(test::takeJournal() == "  hornlowactivate 0 0 action 0 to 5\n");
-	CHECK_FALSE(desk.frame().empty());
-	vehicle.SetMainCtrlPos(0);
-	desk.frame(2.0);
+	CHECK(test::takeJournal() == "  hornlowactivate 0 0 action 0 to 5\n" + off);
 
 	// the player in another vehicle, under the same number of the train: its power isn't the client's
-	desk.send("command/mastercontrollerset", sent(5.f));
-	test::Cab other;
-	other.physics().MainCtrlPosNo = 10;
-	other.physics().SetMainCtrlPos(6);
+	desk.drive(5.f);
+	test::Cab const other;
 	test::takeJournal();
-	CHECK(desk.leave().empty());
-	CHECK(desk.frame().empty());
+	CHECK(desk.leave() == "  mastercontrollerset 0 0 action 0 to 5\n");
+}
+
+TEST_CASE("mqtt: in a pause the commands wait in their order, of a lever the last one")
+{
+	CabWithDesk desk;
+	test::trainId() = 5;
+	desk.drive(1.f);
+	for (int i = 0; i < 1000; ++i)
+	{
+		desk.sendInPause("command/mastercontrollerset", sent(static_cast<float>(i % 7)));
+		desk.sendInPause("command/trainbrakeset", sent(static_cast<float>(i % 2)));
+	}
+	CHECK(desk.frame() == "  mastercontrollerset 5 0 action 1 to 5\n  trainbrakeset 1 0 action 1 to 5\n");
+	// a client gone in it: the power goes off after its last command, however late the train comes to them
+	desk.sendInPause("command/mastercontrollerset", sent(6.f));
+	CHECK(desk.leave() == "  mastercontrollerset 6 0 action 1 to 5\n  controllerpoweroff 0 0 action 1 to 5\n  mastercontrollerset 0 0 action 0 to 5\n  trainbrakeset 0 0 action 0 to 5\n");
+	// buttons and levers let go over and over
+	for (int i = 0; i < 1000; ++i)
+	{
+		desk.sendInPause("command/hornlowactivate", sent(static_cast<float>(i % 2)));
+		desk.sendInPause("command/trainbrakeset", i % 2 == 0 ? sent(1.f) : ""s);
+	}
+	auto const waited{desk.frame()};
+	CHECK(std::ranges::count(waited, '\n') < 140);
+	// what's held now is let go still
+	CHECK(desk.leave().find("action 1") == std::string::npos);
+}
+
+TEST_CASE("mqtt: a lever at power gives none before it was without it")
+{
+	CabWithDesk desk;
+	auto const gives = [](std::string const &Done) { return Done.find("action 1") != std::string::npos; };
+	auto const master{"command/mastercontrollerset"s};
+	CHECK(desk.send(master, sent(5.f)).find("without power first") != std::string::npos);
+	CHECK_FALSE(gives(desk.send("command/jointcontrollerset", sent(0.9f))));
+	CHECK_FALSE(gives(desk.send("command/secondcontrollerset", sent(1.f))));
+	// the brakes don't wait for it
+	CHECK(gives(desk.send("command/trainbrakeset", sent(1.f))));
+	CHECK(gives(desk.send("command/jointcontrollerset", sent(0.1f))));
+	CHECK(gives(desk.send(master, sent(5.f))));
+	CHECK(gives(desk.send("command/secondcontrollerset", sent(1.f))));
+	// another cab, told by the simulator or not yet
+	test::trainState().cab = 2;
+	CHECK_FALSE(gives(desk.send(master, sent(6.f))));
+	CHECK(gives(desk.send(master, sent(0.f))));
+	CHECK(gives(desk.send(master, sent(6.f))));
+	// a new connection
+	desk.leave();
+	CHECK_FALSE(gives(desk.send(master, sent(6.f))));
+	CHECK_FALSE(gives(desk.send(master, sent(6.f), 2)));
+	// a controller which brakes below its position without power
+	desk.cab.physics().EIMCtrlType = 1;
+	CHECK_FALSE(gives(desk.send(master, sent(4.f))));
+	CHECK(gives(desk.send(master, sent(3.f))));
+	CHECK(gives(desk.send(master, sent(4.f))));
 }
 
 TEST_CASE("mqtt: the state, the vehicle and its levers are told as they change")
@@ -696,7 +750,7 @@ TEST_CASE("mqtt: the lights, the pantographs, the wipers and the ETCS")
 	CHECK(CabWithDesk::of(first, "state/wiper3_position") == told(2.f));
 	// neither a pantograph nor the ETCS here
 	CHECK(CabWithDesk::of(first, "state/pantograph_rear") == "-");
-	CHECK(CabWithDesk::of(first, "state/etcs_mode") == "-");
+	CHECK(CabWithDesk::of(first, "state/etcs_mode_number") == "-");
 
 	desk.cab.physics().EngineType = TEngineType::ElectricSeriesMotor;
 	state.etcs = true;
@@ -706,9 +760,9 @@ TEST_CASE("mqtt: the lights, the pantographs, the wipers and the ETCS")
 	auto const second{desk.changes()};
 	CHECK(CabWithDesk::of(second, "state/pantograph_front") == told(0.f));
 	CHECK(CabWithDesk::of(second, "state/pantograph_rear") == told(1.f));
-	CHECK(CabWithDesk::of(second, "state/etcs_level") == told(2.f));
-	CHECK(CabWithDesk::of(second, "state/etcs_mode") == told(3.f));
-	CHECK(CabWithDesk::of(second, "state/etcs_ack") == told(1.f));
+	CHECK(CabWithDesk::of(second, "state/etcs_level_number") == told(2.f));
+	CHECK(CabWithDesk::of(second, "state/etcs_mode_number") == told(3.f));
+	CHECK(CabWithDesk::of(second, "state/etcs_ack_wanted") == told(1.f));
 
 	using physics::EtcsLevelNumber;
 	using physics::EtcsModeNumber;

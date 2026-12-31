@@ -22,23 +22,6 @@ char lower_ascii(char const Character) {
 	return Character >= 'A' && Character <= 'Z' ? static_cast<char>(Character - 'A' + 'a') : Character;
 }
 
-// the controllers of the vehicle to the positions giving no power, and the vehicles it controls told so
-void cut_power(physics::Vehicle &Vehicle) {
-	using VehicleCommand::mainController;
-	using VehicleCommand::secondaryController;
-	using VehicleCommand::integratedController;
-	Vehicle.SetMainCtrlPos(Vehicle.MainCtrlNoPowerPos());
-	Vehicle.SetScndCtrlPos(0);
-	// what the integrated handle and the cruise control asked for last stays in force until somebody drives
-	Vehicle.eimic = 0.0;
-	Vehicle.SetEimicReal(0.0);
-	Vehicle.SpeedCtrlValue = 0.0;
-	Vehicle.SpeedCtrlUnit.IsActive = false;
-	Vehicle.SendCtrlToNext(mainController, Vehicle.MainCtrlPosForCoupled(), Vehicle.CabActive);
-	Vehicle.SendCtrlToNext(secondaryController, Vehicle.ScndCtrlPos(), Vehicle.CabActive);
-	Vehicle.SendCtrlToNext(integratedController, 0.0, Vehicle.CabActive);
-}
-
 } // namespace
 
 bool is_command(std::string_view const Text) {
@@ -112,6 +95,27 @@ std::string_view describe(action const Action) {
 	default:
 		return "";
 	}
+}
+
+bool gives_power(physics::Vehicle const &Vehicle) {
+	auto const position{Vehicle.MainCtrlPowerPos()};
+	return position > 0 || (position == 0 && (Vehicle.eimic > 0.0 || Vehicle.IsSpeedCtrlEngaged()));
+}
+
+void cut_power(physics::Vehicle &Vehicle) {
+	using VehicleCommand::mainController;
+	using VehicleCommand::secondaryController;
+	using VehicleCommand::integratedController;
+	Vehicle.SetMainCtrlPos(Vehicle.MainCtrlNoPowerPos());
+	Vehicle.SetScndCtrlPos(0);
+	// what the integrated handle and the cruise control asked for last stays in force until somebody drives
+	Vehicle.eimic = 0.0;
+	Vehicle.SetEimicReal(0.0);
+	Vehicle.SpeedCtrlValue = 0.0;
+	Vehicle.SpeedCtrlUnit.IsActive = false;
+	Vehicle.SendCtrlToNext(mainController, Vehicle.MainCtrlPosForCoupled(), Vehicle.CabActive);
+	Vehicle.SendCtrlToNext(secondaryController, Vehicle.ScndCtrlPos(), Vehicle.CabActive);
+	Vehicle.SendCtrlToNext(integratedController, 0.0, Vehicle.CabActive);
 }
 
 void secure(physics::Vehicle &Occupied, physics::Vehicle &Controlling) {

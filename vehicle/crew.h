@@ -72,6 +72,12 @@ bool changes_crew(action Action);
 // the action in words, for the log
 std::string_view describe(action Action);
 
+// whether the controller asks for power, by its position, or by what it asked for before and still holds (an integrated controller, the
+// cruise control)
+bool gives_power(physics::Vehicle const &Vehicle);
+// the controllers of the vehicle to the positions giving no power, and the vehicles it controls told so
+void cut_power(physics::Vehicle &Vehicle);
+
 // the state a train is left in when the driver in charge of it goes: what the AI held is let go (as when it
 // hands over to a user, see handover.h), the power is off, the driver's brake valve is in the emergency position,
 // so a train on the move stops and stays braked, and the cab is neither active nor occupied. the engine, the

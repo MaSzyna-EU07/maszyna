@@ -40,9 +40,8 @@ class MqttControls
 	// the answer to the request for topics which waits the longest, none without one. one at a time: that of all the topics is
 	// long, and is made anew each time
 	std::optional<MqttValue> Answer();
-	// takes the power off for a client which left with it on. the time of the simulation passed [s]: in a pause nothing takes the
-	// commands, so nothing is decided either
-	void Update(double Deltatime);
+	// gives the train what the clients sent since the last call: of each lever the last value only
+	void Post();
 	// all the clients are gone, and new ones know nothing
 	void Reset();
 
@@ -55,6 +54,20 @@ class MqttControls
 	struct ClientState
 	{
 		std::vector<HeldCommand> held;
+		std::uint32_t shown{0}; // the session in which its controller was without power, see mayDrive()
+	};
+	struct Order
+	{
+		user_command command{user_command::none};
+		double value{0.0};
+		int action{0};
+		std::uint16_t recipient{0};
+	};
+	// the client which set a lever last, and in which train
+	struct Hand
+	{
+		std::uint64_t client{0};
+		std::uint16_t recipient{0};
 	};
 
 	// the client which set the controller last, and the vehicle whose one it is. not the number of the train: it stays the same as the
@@ -65,17 +78,13 @@ class MqttControls
 		physics::Vehicle const *vehicle{nullptr}; // only compared
 	};
 
-	// the power of a vehicle to be taken off
-	struct PowerOff
-	{
-		physics::Vehicle const *vehicle{nullptr}; // only compared
-		double watch{0.0}; // so long still at least [s]
-		bool logged{false};
-	};
-
 	void drives(std::uint64_t Client, user_command Command);
-	void press(ClientState &Client, user_command Command) const;
-	void release(ClientState &Client, user_command Command) const;
+	bool mayDrive(ClientState &Client, user_command Command, double Value);
+	void set(std::uint64_t Client, user_command Command, double Value);
+	void letGo(std::uint64_t Client, user_command Command);
+	bool press(ClientState &Client, user_command Command);
+	void release(ClientState &Client, user_command Command);
+	void noteSession(std::uint8_t Cab);
 	void leave(std::uint64_t Client);
 	// the topics which start so, with their values, in JSON
 	std::string list(std::string_view Start) const;
@@ -84,6 +93,8 @@ class MqttControls
 
 	[[no_unique_address]] command_relay relay;
 	std::map<std::uint64_t, ClientState> clients;
+	std::map<user_command, Hand> hands; // on the levers
+	std::vector<Order> orders; // not given yet
 	std::map<std::string, std::string, std::less<>> known; // the values given last
 	// the vehicle (only compared) and the cab the player is in, and how many times they changed
 	std::optional<std::pair<TDynamicObject const *, std::uint8_t>> place;
@@ -91,7 +102,6 @@ class MqttControls
 	std::vector<MqttEvent> requests; // for the topics
 	std::set<std::string, std::less<>> refused; // the topics logged already
 	std::optional<Driver> driver;
-	std::optional<PowerOff> powerOff;
 };
 
 // the broker, open while the player drives

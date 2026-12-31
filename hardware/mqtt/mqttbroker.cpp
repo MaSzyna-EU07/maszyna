@@ -38,6 +38,7 @@ constexpr std::size_t longestPacket{16 * 1024};
 constexpr std::size_t mostClients{16};
 constexpr std::size_t mostSubscriptions{256};
 constexpr std::size_t mostWaiting{256 * 1024}; // of the messages of a client the simulator hasn't taken yet
+constexpr std::size_t mostWaitingOfAll{1024 * 1024}; // over it no new connection is taken: those of a client connecting anew add up
 constexpr std::size_t mostUnsent{1024 * 1024};
 constexpr std::size_t mostUnreleased{1024};
 // the time a new connection has to introduce itself
@@ -66,9 +67,11 @@ constexpr std::uint8_t level5{5};
 constexpr std::uint8_t refusedLevel{1};
 constexpr std::uint8_t refusedIdentifier{2};
 constexpr std::uint8_t refusedSubscription{0x80};
-// the properties of the answer to a client of MQTT 5: the session ends with the connection, no shared subscriptions, the longest packet
+// the properties of the answer to a client of MQTT 5: the session ends with the connection, no shared subscriptions nor identifiers of
+// them, the longest packet
 constexpr std::string_view sessionEnds{"\x11\0\0\0\0", 5};
 constexpr std::string_view noSharing{"\x2a\0", 2};
+constexpr std::string_view noNumbering{"\x29\0", 2};
 constexpr std::string_view packetLimit{"\x27\0\0\x40\0", 5};
 constexpr char assignedIdentifier{0x12};
 constexpr std::uint8_t noSubscription{0x11};
@@ -229,17 +232,26 @@ struct Hub
 	std::mutex mutex;
 	std::vector<MqttEvent> events;
 	std::map<std::uint64_t, std::size_t> waiting; // how much of each client is among the events
+	std::size_t waitingOfAll{0};
+
+	bool IsFull()
+	{
+		std::scoped_lock const lock{mutex};
+		return waitingOfAll > mostWaitingOfAll;
+	}
 
 	// false when too much of the client waits already; what the others send doesn't count
 	bool Tell(MqttEvent Event)
 	{
 		std::scoped_lock const lock{mutex};
-		auto &size{waiting[Event.client]};
-		size += sizeof(MqttEvent) + Event.topic.size() + Event.value.size();
-		if (false == Event.closed && size > mostWaiting)
+		auto const size{sizeof(MqttEvent) + Event.topic.size() + Event.value.size()};
+		auto &ofClient{waiting[Event.client]};
+		if (false == Event.closed && ofClient + size > mostWaiting)
 		{
 			return false;
 		}
+		ofClient += size;
+		waitingOfAll += size;
 		events.push_back(std::move(Event));
 		return true;
 	}
@@ -486,6 +498,7 @@ class Client : public std::enable_shared_from_this<Client>
 		{
 			std::string properties{sessionEnds};
 			properties += noSharing;
+			properties += noNumbering;
 			properties += packetLimit;
 			if (name.empty())
 			{
@@ -659,7 +672,7 @@ bool MqttValidFilter(std::string_view const Filter)
 			return false;
 		}
 	}
-	return false == Filter.empty() && Filter.find('\0') == std::string_view::npos;
+	return false == Filter.empty() && false == Filter.starts_with("$share/") && Filter.find('\0') == std::string_view::npos;
 }
 
 struct MqttBroker::State
@@ -683,7 +696,7 @@ struct MqttBroker::State
 				retry.async_wait([this](asio::error_code const &) { Accept(); });
 				return;
 			}
-			if (hub.clients.size() < mostClients)
+			if (hub.clients.size() < mostClients && false == hub.IsFull())
 			{
 				(*hub.clients.insert(std::make_shared<Client>(std::move(Accepted), hub)).first)->Start();
 			}
@@ -736,8 +749,23 @@ MqttBroker::MqttBroker(std::uint16_t const Port) : impl{std::make_unique<State>(
 	{
 		// another broker on all the addresses wouldn't stop the one below from taking over its clients on this machine, but it stops
 		// this one. it's bound for the moment only and never listens
-		asio::ip::tcp::acceptor everywhere{impl->context};
-		bindTo(everywhere, {asio::ip::address_v4::any(), Port});
+		{
+			asio::ip::tcp::acceptor everywhere{impl->context};
+			bindTo(everywhere, {asio::ip::address_v4::any(), Port});
+		}
+		// one on those of IPv6 may take the ones of IPv4 too. a machine without IPv6 has none
+		try
+		{
+			asio::ip::tcp::acceptor everywhere6{impl->context};
+			bindTo(everywhere6, {asio::ip::address_v6::any(), Port});
+		}
+		catch (std::system_error const &error)
+		{
+			if (error.code() == asio::error::address_in_use)
+			{
+				throw;
+			}
+		}
 	}
 	bindTo(impl->acceptor, {asio::ip::address_v4::loopback(), Port});
 	impl->acceptor.listen();
@@ -765,6 +793,7 @@ std::vector<MqttEvent> MqttBroker::Take()
 {
 	std::scoped_lock const lock{impl->hub.mutex};
 	impl->hub.waiting.clear();
+	impl->hub.waitingOfAll = 0;
 	return std::exchange(impl->hub.events, {});
 }
 

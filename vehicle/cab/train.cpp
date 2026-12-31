@@ -522,7 +522,7 @@ TTrain::state_t TTrain::get_state() const
 	    hasEtcs,
 	    physics::EtcsLevelNumber(etcs.Level()),
 	    physics::EtcsModeNumber(etcs.Mode()),
-	    hasEtcs && etcs.Display().acknowledgement != physics::EtcsAcknowledgement::none,
+	    hasEtcs && etcs.Acknowledgement() != physics::EtcsAcknowledgement::none,
 	};
 }
 
