@@ -34,6 +34,7 @@ http://mozilla.org/MPL/2.0/.
 #include <functional>
 #include <map>
 #include <optional>
+#include <span>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -578,7 +579,7 @@ bool expect_shown(std::string_view const Kind, std::string const &What, std::ist
 class laid_expectation
 {
   public:
-	laid_expectation(std::string const &What, std::istringstream &Words, std::vector<TTrack *> const &Tracks, double const Length, trace::result const &Line) : m_what{What}, m_words{Words}, m_tracks{Tracks}, m_length{Length}, m_line{Line} {}
+	laid_expectation(std::string const &What, std::istringstream &Words, std::span<TTrack *const> const Tracks, double const Length, trace::result const &Line) : m_what{What}, m_words{Words}, m_tracks{Tracks}, m_length{Length}, m_line{Line} {}
 
 	// Which: what of the line
 	void check(std::string const &Which) const
@@ -730,12 +731,12 @@ class laid_expectation
 
 	std::string const &m_what;
 	std::istringstream &m_words;
-	std::vector<TTrack *> const &m_tracks;
+	std::span<TTrack *const> m_tracks;
 	double m_length;
 	trace::result const &m_line;
 };
 
-void expect_laid(std::string const &What, std::istringstream &Words, std::vector<TTrack *> const &Tracks, double const Length, std::optional<trace::result> const &Traced)
+void expect_laid(std::string const &What, std::istringstream &Words, std::span<TTrack *const> const Tracks, double const Length, std::optional<trace::result> const &Traced)
 {
 	std::string which;
 	Words >> which;
@@ -1057,7 +1058,11 @@ class editor_mode::selftest_expectation
 		{
 			x = std::stod(first);
 		}
-		catch (std::logic_error const &) // not a number, or one too large
+		catch (std::invalid_argument const &) // not a number
+		{
+			m_words.setstate(std::ios::failbit);
+		}
+		catch (std::out_of_range const &) // one too large
 		{
 			m_words.setstate(std::ios::failbit);
 		}
