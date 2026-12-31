@@ -9,13 +9,13 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "world/powerline_pole.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 
 #include "model/AnimModel.h"
 #include "scene/scenelayers.h"
 #include "simulation/simulation.h"
+#include "scene/scene.h"
 #include "utilities/Logs.h"
-#include "utilities/parser.h"
 #include "utilities/utilities.h"
 #include "world/powerline_node.h"
 #include "model/e3dtext.h"
@@ -458,13 +458,14 @@ PoleModelFile PoleModel(powerline::PoleSpec const &Spec, std::string &Error)
 
 powerpole_node::powerpole_node(scene::node_data const &Nodedata) : powerline_entry(Nodedata) {}
 
-bool powerpole_node::ImportFrom(cParser &Input, glm::dvec3 const &Offset)
+bool powerpole_node::ImportFrom(powerline::PoleEntry const &Pole, std::string_view const Error, std::string_view const Place)
 {
-	if (std::string error; false == powerline::ReadPole(Input, Offset, entry, error))
+	if (false == Error.empty())
 	{
-		ErrorLog(std::format(R"(Bad scenario: power pole "{}" in {}: {})", m_name, Input.Place(Input.Line()), error));
+		ErrorLog(std::format(R"(Bad scenario: power pole "{}" in {}: {})", m_name, Place, Error));
 		return false;
 	}
+	entry = Pole;
 	// world.planet: the entry stays in the axes of the scenery, where the lines find the fixings of the pole; its model is put onto the
 	// body as it's made while the scenery is read (state_serializer::create_model())
 	location(world_geometry::scenery_point(entry.position));
@@ -480,7 +481,7 @@ void powerpole_node::Define(powerline::PoleEntry const &Pole)
 
 void powerpole_node::Show()
 {
-	if (editorRemoved || simulation::Region == nullptr)
+	if (EditorRemoved() || simulation::Region == nullptr)
 	{
 		return;
 	}
@@ -572,7 +573,7 @@ void powerpole_node::refitInstance()
 
 std::optional<glm::dvec3> powerpole_node::NearestFixing(glm::dvec3 const &Point) const
 {
-	if (model == nullptr || editorRemoved)
+	if (model == nullptr || EditorRemoved())
 	{
 		return std::nullopt;
 	}
@@ -582,7 +583,7 @@ std::optional<glm::dvec3> powerpole_node::NearestFixing(glm::dvec3 const &Point)
 std::vector<glm::dvec3> powerpole_node::Fixings() const
 {
 	std::vector<glm::dvec3> fixings;
-	if (model == nullptr || editorRemoved)
+	if (model == nullptr || EditorRemoved())
 	{
 		return fixings;
 	}
@@ -600,16 +601,6 @@ std::vector<glm::dvec3> powerpole_node::Fixings() const
 float powerpole_node::radius_() const
 {
 	return 1.0f;
-}
-
-void powerpole_node::serialize_(std::ostream & /*Output*/) const
-{
-	// the poles aren't kept in the binary terrain file: their models are made anew on each load, as the roads are
-}
-
-void powerpole_node::deserialize_(std::istream & /*Input*/)
-{
-	// see serialize_()
 }
 
 void powerpole_node::export_as_text_(std::ostream &Output) const

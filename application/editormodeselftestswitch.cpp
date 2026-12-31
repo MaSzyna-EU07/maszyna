@@ -596,7 +596,8 @@ editor_mode::selftest_result editor_mode::selftest_switch_layhold(std::string_vi
 			else
 				point.y = m_lay.points.empty() ? 0.0 : m_lay.points.back().y;
 			m_lay.mouse_snap = editor_track::find_free_end(nullptr, 1, point, 3.0, {});
-			m_lay.mouse = m_lay.mouse_snap.track != nullptr ? point : lay_bed(point);
+			m_lay.mouse_height = click_heights::source::fixed;
+			m_lay.mouse = m_lay.mouse_snap.track != nullptr ? point : lay_bed(point, &m_lay.mouse_height);
 			lay_click();
 		}
 		if (false == points.empty())
@@ -752,6 +753,13 @@ editor_mode::selftest_result editor_mode::selftest_connection(std::string_view c
 	{
 		m_cursor_override = toward;
 		WriteLog("SELFTEST connectionhold: " + tool.status);
+		return selftest_result::handled;
+	}
+	// a crossover between two lines of the model: the solver of the model's, not the old planner's
+	if (command == "connection" && tool.connection >= 0 && model_track(start) != nullptr)
+	{
+		insert_connection();
+		WriteLog("SELFTEST connection built: " + tool.status);
 		return selftest_result::handled;
 	}
 	return selftest_connection_plan(command, kindword);

@@ -24,9 +24,8 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/particles.h"
 #include "rendering/renderer.h"
 #include "scene/scene.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/Logs.h"
-#include "utilities/parser.h"
 #include "utilities/utilities.h"
 #include "physics/vehicle.h"
 
@@ -34,6 +33,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <format>
 #include <iterator>
+#include <memory>
 #include <optional>
 #include <ranges>
 
@@ -245,6 +245,22 @@ TTrack *nearest_lane(glm::dvec3 const &Point, double const Reach, double &Statio
 			result = lane;
 			Station = curve.station(t);
 		}
+		// where the buses turn off into a bay the lane is a fork, which nothing can be put on: that's the end of the lane before it
+		for (auto *fork : road->links())
+		{
+			if (fork == nullptr || fork->m_busroute == 0 || fork->trPrev == nullptr || out_of_reach(fork->m_paths.front(), Point, Reach))
+			{
+				continue;
+			}
+			path_curve const curve{fork->m_paths.front()};
+			double distance{0.0};
+			if (auto const t{curve.nearest(Point, distance)}; distance < best && std::abs(height_over(curve.point(t), Point)) <= 3.0)
+			{
+				best = distance;
+				result = fork->trPrev;
+				Station = path_curve{result->m_paths.front()}.length();
+			}
+		}
 	}
 	return result;
 }
@@ -288,6 +304,12 @@ lane_place back_along(lane_place Place, double const Distance)
 		}
 		// it's on the piece before this one, if there's any
 		auto *previous{lane_before(*Place.lane)};
+		if (auto const *fork{Place.lane->trPrev}; previous == nullptr && fork != nullptr && fork->m_busroute != 0 && fork->trPrev != nullptr && false == fork->trPrev->m_paths.empty())
+		{
+			// the lane forks into a bay for the buses: the vehicles stop ahead of the fork, whichever way they go
+			remaining = std::max(Place.station, remaining - fork->Length());
+			previous = fork->trPrev;
+		}
 		if (previous == nullptr)
 		{
 			Place.station = 0.0;
@@ -522,162 +544,23 @@ std::vector<roadpoint_node::vehicle_data> roadpoint_node::parse_vehicles(std::st
 	return parseVehicleLines(Text);
 }
 
-// restores content of the node from provided input stream; reads up to and including the closing statement
-void roadpoint_node::import_from(cParser &Input, glm::dvec3 const &Offset)
+void roadpoint_node::import_from(roadpoint_reading::Statement const &Statement, glm::dvec3 const &Offset)
 {
-	auto const type{keyword(m_state.kind)};
-	auto const label{type + " \"" + m_name + "\""};
+	for (auto const &problem : Statement.problems)
+	{
+		ErrorLog(problem);
+	}
 	auto const kind{m_state.kind};
 	m_state = state{};
+	static_cast<roadpoint_reading::Values &>(m_state) = Statement.values;
 	m_state.kind = kind;
-	Input.getTokens(3);
-	Input >> m_state.position.x >> m_state.position.y >> m_state.position.z;
-	m_state.position = world_geometry::scenery_point( m_state.position + Offset );
-	int copies{0}; // of each vehicle, the way the first sceneries with spawn points gave the size of the set
-	auto counted{false};
-
-	auto token{Input.getToken<std::string>()};
-	while (false == token.empty() && token != "end" + type)
+	m_state.position = world_geometry::scenery_point(m_state.position + Offset);
+	if (false == Statement.counted && Statement.copies > 0)
 	{
-		if (token == "node")
-		{
-			if (importVehicle(Input, type, label))
-			{
-				break;
-			}
-		}
-		else if (false == importProperty(token, Input, copies, counted))
-		{
-			ErrorLog("Bad road point: unknown property: \"" + token + "\" defined for " + label);
-		}
-		token = Input.getToken<std::string>();
-	}
-	if (false == counted && copies > 0)
-	{
-		m_state.count = copies * static_cast<int>(std::max<std::size_t>(1, m_state.vehicles.size()));
+		m_state.count = Statement.copies * static_cast<int>(std::max<std::size_t>(1, m_state.vehicles.size()));
 	}
 	m_state.normalize();
 	location(m_state.position);
-}
-
-bool roadpoint_node::importProperty(std::string_view const Token, cParser &Input, int &Copies, bool &Counted)
-{
-	if (Token == "clearance")
-	{
-		Input.getTokens();
-		Input >> m_state.clearance;
-	}
-	else if (Token == "warning")
-	{
-		Input.getTokens();
-		Input >> m_state.warning;
-	}
-	else if (Token == "stoplines")
-	{
-		m_state.stoplines = (Input.getToken<std::string>() != "no");
-	}
-	else if (Token == "memcell")
-	{
-		m_state.memcell = Input.getToken<std::string>();
-		if (m_state.memcell == "none")
-		{
-			m_state.memcell.clear();
-		}
-	}
-	else if (Token == "interval")
-	{
-		Input.getTokens();
-		Input >> m_state.interval;
-	}
-	else if (Token == "variation")
-	{
-		Input.getTokens();
-		Input >> m_state.variation;
-	}
-	else if (Token == "velocity")
-	{
-		Input.getTokens();
-		Input >> m_state.velocity;
-	}
-	else if (Token == "count")
-	{
-		Input.getTokens();
-		Input >> m_state.count;
-		Counted = true;
-	}
-	else if (Token == "copies")
-	{
-		Input.getTokens();
-		Input >> Copies;
-	}
-	else if (Token == "length")
-	{
-		Input.getTokens();
-		Input >> m_state.length;
-	}
-	else if (Token == "radius")
-	{
-		Input.getTokens();
-		Input >> m_state.radius;
-	}
-	else
-	{
-		return false;
-	}
-	return true;
-}
-
-bool roadpoint_node::importVehicle(cParser &Input, std::string const &Type, std::string const &Label)
-{
-	// a vehicle, given the way vehicles are put in a scenery:
-	// node <max> <min> <name> dynamic <folder> <skin> <type> <path> <offset> <driver> <velocity> <load> [<load type>] enddynamic
-	std::string discard;
-	std::string nodetype;
-	Input.getTokens(4);
-	Input >> discard >> discard >> discard >> nodetype;
-	vehicle_data vehicle;
-	if (nodetype == "dynamic")
-	{
-		vehicle.folder = Input.getToken<std::string>();
-		vehicle.skin = Input.getToken<std::string>();
-		vehicle.type = Input.getToken<std::string>();
-		replace_slashes(vehicle.folder);
-		replace_slashes(vehicle.skin);
-		replace_slashes(vehicle.type);
-	}
-	else
-	{
-		ErrorLog("Bad road point: " + Label + " lists a \"" + nodetype + "\" where it takes vehicles only");
-	}
-	// where the vehicle is put and how it's driven is up to the point, what's left to take is its load
-	std::vector<std::string> rest;
-	auto part{Input.getToken<std::string>()};
-	while (false == part.empty() && part != "enddynamic" && part != "end" + Type)
-	{
-		rest.emplace_back(part);
-		part = Input.getToken<std::string>();
-	}
-	if (rest.size() > 4)
-	{
-		vehicle.load = std::atoi(rest[4].c_str());
-	}
-	if (rest.size() > 5 && vehicle.load > 0)
-	{
-		vehicle.loadtype = rest[5];
-	}
-	if (false == vehicle.type.empty())
-	{
-		m_state.vehicles.emplace_back(vehicle);
-	}
-	if (part != "enddynamic")
-	{
-		ErrorLog("Bad road point: a vehicle of " + Label + " isn't closed with \"enddynamic\"");
-		if (part == "end" + Type)
-		{
-			return true;
-		}
-	}
-	return false;
 }
 
 // replaces what the node knows about itself
@@ -829,10 +712,11 @@ void roadpoint_node::bind_memcell()
 	{
 		scene::node_data nodedata;
 		nodedata.name = name;
-		m_memcell = new TMemCell(nodedata);
+		auto cell{std::make_unique<TMemCell>(nodedata)};
 		// NOTE: it's made anew each time the scenery is loaded, so it isn't saved with it
-		m_memcell->is_exportable = false;
-		m_memcell->location(m_state.position);
+		cell->is_exportable = false;
+		cell->location(m_state.position);
+		m_memcell = cell.release();
 		simulation::Memory.insert(m_memcell);
 	}
 }
@@ -874,10 +758,20 @@ void roadpoint_node::bind_stops()
 		// NOTE: on such a piece a lane is a string of paths, and may fork; the vehicles are stopped ahead of all that
 		ErrorLog("Bad road point: crossing \"" + m_name + "\" lies on a piece of road which gains or loses lanes, the vehicles are stopped before that piece");
 	}
+	auto const add_stop = [this](TTrack *Lane, path_curve const &Curve, double const Station, float const Width) {
+		auto const t{Curve.parameter(Station)};
+		stop_data stop;
+		stop.track = Lane;
+		stop.position = Curve.point(t);
+		stop.direction = Curve.direction(t);
+		stop.width = Width;
+		m_stops.emplace_back(stop);
+	};
 	for (std::size_t idx = 0; idx < layout.lanes.size(); ++idx)
 	{
-		// the path the traffic of the lane gets on the piece by; on a piece which keeps its lanes it's the lane itself
-		auto *lane{crossed->lane_track(idx, idx >= static_cast<std::size_t>(layout.backward) ? 0 : 1)};
+		// the path the traffic of the lane gets on the piece by; on a piece which keeps its lanes it's the lane itself,
+		// or the part of it past the bays for the buses ahead of the crossing
+		auto *lane{crossed->lane_track_before(idx, where)};
 		if (lane == nullptr || lane->m_paths.empty())
 		{
 			continue;
@@ -886,13 +780,26 @@ void roadpoint_node::bind_stops()
 		double distance{0.0};
 		path_curve const curve{lane->m_paths.front()};
 		auto const place{back_along({lane, curve, curve.station(curve.nearest(m_state.position, distance))}, m_state.clearance)};
-		auto const t{place.curve.parameter(place.station)};
-		stop_data stop;
-		stop.track = place.lane;
-		stop.position = place.curve.point(t);
-		stop.direction = place.curve.direction(t);
-		stop.width = (idx < crossed->definition().lanes.size() ? crossed->definition().lanes[idx].width : crossed->definition().lanewidth);
-		m_stops.emplace_back(stop);
+		auto const width{idx < layout.lanes.size() ? layout.lanes[idx].width : layout.lanewidth};
+		add_stop(place.lane, place.curve, place.station, width);
+		// the buses in a bay beside that place don't come by it
+		auto const *owner{dynamic_cast<road_node const *>(place.lane->m_road)};
+		auto const [stand, out]{owner != nullptr ? owner->bay_tracks(place.lane) : std::array<TTrack *, 2>{}};
+		if (stand == nullptr || out == nullptr)
+		{
+			continue;
+		}
+		auto const across{place.curve.point(place.curve.parameter(place.station))};
+		path_curve const outcurve{out->m_paths.front()};
+		if (auto const station{outcurve.station(outcurve.nearest(across, distance))}; station > 0.1)
+		{
+			add_stop(out, outcurve, station, width);
+		}
+		else
+		{
+			path_curve const standcurve{stand->m_paths.front()};
+			add_stop(stand, standcurve, standcurve.station(standcurve.nearest(across, distance)), width);
+		}
 	}
 }
 
@@ -902,9 +809,9 @@ void roadpoint_node::bind_orders()
 	// the ones made before are used again, as a driver may still hold on to one
 	while (m_events.size() < m_stops.size())
 	{
-		auto *stopEvent{new stop_event()};
+		auto stopEvent{std::make_unique<stop_event>()};
 		stopEvent->m_name = std::format("{}:stop{}", m_name, m_events.size() + 1);
-		m_events.emplace_back(stopEvent);
+		m_events.emplace_back(stopEvent.release());
 	}
 	for (std::size_t idx = 0; idx < m_stops.size(); ++idx)
 	{
@@ -1054,7 +961,8 @@ void roadpoint_node::prepare()
 void roadpoint_node::make_vehicle(std::string const &Basename, vehicle_data const &Definition)
 {
 	// a vehicle like any other of the scenery, made where the point is and driven at the speed of the point...
-	auto *vehicle{new TDynamicObject()};
+	auto made{std::make_unique<TDynamicObject>()};
+	auto *vehicle{made.get()};
 	if (auto const length{vehicle->Init(std::format("{}:{}", Basename, ++m_made), Definition.folder, Definition.skin, Definition.type, m_lanes.front(), m_offset + front_room, "headdriver",
 	                                m_state.velocity, "", static_cast<float>(Definition.load), Definition.loadtype, false, "")}; length == 0.0)
 	{
@@ -1063,17 +971,17 @@ void roadpoint_node::make_vehicle(std::string const &Basename, vehicle_data cons
 		{
 			vehicle->MyTrack->RemoveDynamicObject(vehicle);
 		}
-		delete vehicle;
 		return;
 	}
 	if (vehicle->mdModel != nullptr)
 	{
 		for (auto const &[sourcename, offset] : vehicle->mdModel->smoke_sources())
 		{
-			simulation::Particles.insert(sourcename, vehicle, offset);
+			simulation::particles().insert(sourcename, vehicle, offset);
 		}
 	}
-	if (false == simulation::Vehicles.insert(vehicle))
+	// the table of the vehicles owns it from now on, also when its name is taken
+	if (false == simulation::Vehicles.insert(made.release()))
 	{
 		ErrorLog("Bad road point: vehicle name \"" + vehicle->name() + "\" made for spawn \"" + m_name + "\" is taken already");
 	}
@@ -1210,6 +1118,19 @@ void roadpoint_node::close(bool const Closed)
 	}
 }
 
+roadpoint_node::crossing_memory roadpoint_node::remembered() const
+{
+	return {.closed = m_closed, .hold = m_hold, .look = m_scan, .seen = m_seen};
+}
+
+void roadpoint_node::restore(crossing_memory const &Memory)
+{
+	m_hold = Memory.hold;
+	m_scan = Memory.look;
+	m_seen = Memory.seen;
+	close(Memory.closed);
+}
+
 // puts a waiting vehicle on the road when its time comes
 void roadpoint_node::update_spawn(double const Deltatime)
 {
@@ -1250,7 +1171,7 @@ void roadpoint_node::update_spawn(double const Deltatime)
 }
 
 // vehicles of the point which got stuck are taken off the road, to wait for their next turn: the ones standing still
-// for too long, unless it's a closed level crossing they wait at, and the ones which started to go backwards
+// for too long, unless it's a closed level crossing or a bus in its bay they wait at, and the ones which started to go backwards
 void roadpoint_node::take_stuck(double const Deltatime)
 {
 	for (auto &entry : m_pool)
@@ -1265,7 +1186,7 @@ void roadpoint_node::take_stuck(double const Deltatime)
 		auto const speed{vehicle->physics->V()};
 		// forward is the way it went when it was put on the road
 		auto const backwards{speed * entry.velocity < 0.0 && std::abs(speed) > reverse_speed};
-		if (std::abs(speed) > stuck_speed || simulation::Roadpoints.holds(*vehicle))
+		if (std::abs(speed) > stuck_speed || simulation::Roadpoints.holds(*vehicle) || simulation::Roads.busstop_holds(*vehicle))
 		{
 			entry.standing = 0.0;
 		}
@@ -1432,18 +1353,6 @@ float roadpoint_node::radius_() const
 		return m_state.clearance + 5.f;
 	}
 	return m_state.kind == kind_type::crosswalk ? static_cast<float>(m_halfwidth) + m_state.length : m_state.radius;
-}
-
-// serialize() subclass details, sends content of the subclass to provided stream
-void roadpoint_node::serialize_(std::ostream &Output) const
-{
-	// TODO: implement
-}
-
-// deserialize() subclass details, restores content of the subclass from provided stream
-void roadpoint_node::deserialize_(std::istream &Input)
-{
-	// TODO: implement
 }
 
 // export() subclass details, sends basic content of the class in legacy (text) format to provided stream

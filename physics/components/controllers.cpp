@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
 #include "utilities/parser.h"
+#include "utilities/utilities.h"
 #include "simulation/simulation.h"
 #include "vehicle/fieldshunting.h"
 #include <algorithm>
@@ -327,9 +328,19 @@ int physics::Vehicle::EIMCtrlEmergencyPositions() const
 	return (EIMCtrlType == 2 && eimCtrlMainEmergency) ? 1 : 0;
 }
 
+int physics::Vehicle::UniCtrlEmergencyPositions() const
+{
+	return (EIMCtrlType == 3 && uniCtrlEmergency != UniversalEmergency::none) ? 1 : 0;
+}
+
+bool physics::Vehicle::IsMainCtrlEmergencyLoop() const
+{
+	return mainCtrlPos < UniCtrlEmergencyPositions() && uniCtrlEmergency == UniversalEmergency::blending;
+}
+
 bool physics::Vehicle::IsMainCtrlEmergencyPos() const
 {
-	return mainCtrlPos < EIMCtrlEmergencyPositions();
+	return mainCtrlPos < EIMCtrlEmergencyPositions() + UniCtrlEmergencyPositions();
 }
 
 int physics::Vehicle::MainCtrlPosForCoupled() const
@@ -1101,13 +1112,14 @@ void physics::Vehicle::EIMICFromSteps(double dt)
 		eimic = 0;
 }
 
-// EIMCtrlType 2: the positions 0 to 4 move the value towards -1, 0 or 1, from the controller's delay on; the
-// emergency brake position below them, where the controller has one, brakes in full at once
+// EIMCtrlType 2: the position 0 brakes in full at once, and so does the emergency brake position below it, where the
+// controller has one; the positions 1 to 4 move the value towards -1, 0 or 1, from the controller's delay on. the full braking
+// stays in the positions 1 and 2 and goes down in 3 (eu07/maszyna#738)
 void physics::Vehicle::EIMICFromFourPositions(double dt)
 {
-	if (IsMainCtrlEmergencyPos())
+	if (mainCtrlPos <= EIMCtrlEmergencyPositions())
 	{
-		// hamowanie nagle: pelne hamowanie od razu, przewod glowny oproznia UpdatePipePressure()
+		// full braking at once. the brake pipe is vented by UpdatePipePressure(), in the emergency brake position only
 		eimic = -1.0;
 	}
 	else if (MainCtrlActualPos != mainCtrlPos || lineContactors.TimeSinceSwitch() > initialCtrlDelay)
@@ -1116,7 +1128,6 @@ void physics::Vehicle::EIMICFromFourPositions(double dt)
 		// the positions below are those of the controller without the emergency brake position
 		switch (mainCtrlPos - EIMCtrlEmergencyPositions())
 		{
-		case 0:
 		case 1:
 			eimic -= safe_clamp(1.0 + eimic, 0.0, delta); // odejmuj do -1
 			if (eimic > 0)
@@ -1154,7 +1165,12 @@ void physics::Vehicle::EIMICFromUniversalController(double dt, double const brak
 		UniversalControllerTrainBrake();
 	}
 
-	if (MainCtrlActualPos != mainCtrlPos || lineContactors.TimeSinceSwitch() > initialCtrlDelay)
+	if (IsMainCtrlEmergencyPos())
+	{
+		// the emergency brake position (UniCtrlEmergency) brakes in full at once, whatever the steps of its row
+		eimic = -1.0;
+	}
+	else if (MainCtrlActualPos != mainCtrlPos || lineContactors.TimeSinceSwitch() > initialCtrlDelay)
 	{
 		auto const &position{UniCtrlList[mainCtrlPos]};
 		double ramped{eimic};
@@ -1171,6 +1187,10 @@ void physics::Vehicle::EIMICFromUniversalController(double dt, double const brak
 	{
 		lineContactors.RestartSwitchTimer();
 		MainCtrlActualPos = mainCtrlPos;
+	}
+	if (IsMainCtrlEmergencyLoop())
+	{
+		return; // the demand is the emergency brake itself, whatever the pneumatic brake or the local one does
 	}
 	if (brakes.distributor->GetEDBCP() > 0.3 && eimic < 0 && !uniCtrlIntegratedLocalBrakeCtrl) // when braking with pneumatic brake
 		eimic = 0; // shut off retarder

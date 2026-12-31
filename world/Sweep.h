@@ -18,9 +18,15 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Classes.h"
 #include "utilities/Names.h"
 #include "scene/scenenode.h"
+#include "world/EditorRemovable.h"
 #include "world/Road.h"
 #include "world/Segment.h"
 #include "model/materialdata.h"
+
+namespace sweep_reading
+{
+struct Statement;
+}
 
 namespace scene
 {
@@ -47,7 +53,7 @@ struct scratch_data;
 // anchor sides: origin, near, far, centre, point; heights: origin, bottom, top, edge (the top of the side facing the curve), point,
 // tilt (bent copies lean with the cant of the curve; otherwise they stay upright, as the platforms and the walls by a track do,
 // at the height the plane of the cant has at their sideways offset)
-class sweep_node : public scene::basic_node
+class sweep_node : public scene::basic_node, public editor_removable
 {
 
   public:
@@ -92,6 +98,8 @@ class sweep_node : public scene::basic_node
 	explicit sweep_node(scene::node_data const &Nodedata);
 
 	void import_from(cParser &Input, glm::dvec3 const &Offset);
+	// the sweep laid out of the words of its statement as read (sweep_reading::Read()), from the text or from its record alike
+	void import_from(sweep_reading::Statement const &Read, glm::dvec3 const &Offset);
 	void define(state const &State);
 	state const &definition() const
 	{
@@ -158,13 +166,9 @@ class sweep_node : public scene::basic_node
 		return m_merged;
 	}
 
-	bool m_editorremoved{false};
-
   private:
 	void rebuild_samples();
 	float radius_() const override;
-	void serialize_(std::ostream &Output) const override;
-	void deserialize_(std::istream &Input) override;
 	void export_as_text_(std::ostream &Output) const override;
 
 	void beside_switches(std::vector<sample> &Samples) const;

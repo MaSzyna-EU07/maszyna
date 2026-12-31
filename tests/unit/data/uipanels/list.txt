@@ -1,0 +1,18 @@
+no panels:
+added:
+drawn: first closed second first own brief briefer last
+resized: first:800x600 second:800x600 first:800x600
+added again: -own
+updated: first second first first last briefer -briefer brief own
+drawn: first closed second first own brief last first
+updated: first second first first last -last brief -brief own
+drawn: first closed second first own first
+updated: first second first first own
+drawn: first closed second first own first
+updated: first second first first own
+drawn: first closed second first own first
+one which was closed, opened anew: first closed second first own first last
+cleared: -first -last -own
+one left:
+the list gone: -left
+the others gone: -second -first

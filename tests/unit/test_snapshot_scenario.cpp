@@ -90,7 +90,7 @@ TEST_CASE("snapshot: a file written before the scenario was kept has none")
 
 TEST_CASE("snapshot: a scenario outside of the folder of the sceneries, or another file, is refused")
 {
-	for (auto const *file : {"../eu07.scn", "C:/td.scn", "/td.scn", "\\\\host\\td.scn", "td.exe", "eu07.ini", ""})
+	for (auto const *file : {"../eu07.scn", "C:/td.scn", "/td.scn", R"(\\host\td.scn)", "td.exe", "eu07.ini", ""})
 	{
 		CAPTURE(file);
 		snapshot::document document;
@@ -131,7 +131,7 @@ TEST_CASE("snapshot: a scenario which is as it was loads from its own file, with
 	Global.SceneryFile = "td.scn";
 	Global.trainset_overrides = {{2, "trainset none t1 0 0\nendtrainset\n"}};
 	snapshot::scenario_loading();
-	auto const state{snapshot::loaded_scenario()};
+	auto const &state{snapshot::loaded_scenario()};
 	CHECK(state.text == "include a.scm end\ntrainset none t1 0 0\nendtrainset\n");
 
 	Global.SceneryFile = "other.scn";
@@ -152,7 +152,7 @@ TEST_CASE("snapshot: the copy of a launcher written over by a later start is put
 	snapshot::scenario_loading();
 	now.folder.write("$td.scn", "those of the second");
 	// what was loaded counts, not what the file has now
-	auto const state{snapshot::loaded_scenario()};
+	auto const &state{snapshot::loaded_scenario()};
 	CHECK(state.text == "the trainsets of the first start");
 
 	CHECK(snapshot::put_back_scenario(state).empty());

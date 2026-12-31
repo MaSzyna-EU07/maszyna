@@ -14,7 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "environment/weather.h"
 #include "rendering/common/watersurroundings.h"
 #include "simulation/simulationtime.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 
 #include <array>
 

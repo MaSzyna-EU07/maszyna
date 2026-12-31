@@ -11,7 +11,7 @@ http://mozilla.org/MPL/2.0/.
 // a vertical curve, over the ground or evened out by the class of the road
 
 #include "stdafx.h"
-#include "application/editormode.h"
+#include "application/editormoderoad.h"
 #include "application/editoruilayer.h"
 #include "editor/editorFormat.hpp"
 #include "editor/editorRoad.hpp"
@@ -600,10 +600,10 @@ void keep_joined_ends(chain_profile const &Profile, std::vector<char> const &Sel
 
 } // namespace
 
-void editor_mode::road_profile_smooth()
+void RoadTool::profileSmooth()
 {
-	auto &tool{m_roadtool};
-	auto *road{m_road_profile.road != nullptr ? m_road_profile.road : tool.selected};
+	auto &tool{toolState};
+	auto *road{profileView.road != nullptr ? profileView.road : tool.selected};
 	auto profile{build_profile(road)};
 	if (profile.empty() || profile.runs.back() < 5.0)
 	{
@@ -627,7 +627,7 @@ void editor_mode::road_profile_smooth()
 		steepest = std::max(steepest, std::abs(grades[i]));
 	}
 	// nothing is said of a change which wasn't made
-	if (false == road_profile_commit(road, heights, grades))
+	if (false == profileCommit(road, heights, grades))
 		return;
 	tool.status = format(STR_C("Profile evened out over %.0f m, nodes: %zu; steepest %.1f %%, moved by up to %.2f m. Ctrl+Z takes it back"), profile.runs.back(), heights.size(),
 	                     steepest * 100.0, moved);
@@ -637,7 +637,7 @@ void editor_mode::road_profile_smooth()
 		tool.status += std::string{". "} + STR_C("The road forks: only the run from its end to the fork was evened out");
 }
 
-bool editor_mode::road_profile_commit(road_node *Road, std::vector<double> const &Heights, std::vector<double> const &Grades)
+bool RoadTool::profileCommit(road_node *Road, std::vector<double> const &Heights, std::vector<double> const &Grades)
 {
 	auto profile{build_profile(Road)};
 	if (profile.empty() || Heights.size() != profile.runs.size() || Grades.size() != profile.runs.size())
@@ -645,12 +645,12 @@ bool editor_mode::road_profile_commit(road_node *Road, std::vector<double> const
 	std::vector<std::pair<road_node *, road_node::state>> changes;
 	std::vector<std::pair<junction_node *, junction_node::state>> junctions;
 	write_profile(profile, Heights, Grades, changes, junctions);
-	if (false == road_points_apply(changes, junctions))
+	if (false == pointsApply(changes, junctions))
 		return false;
-	road_profile_sample();
+	profileSample();
 	// the points selected in the view go up or down with the nodes
-	if (std::ranges::any_of(m_road_profile.selected, [](char const Selected) { return Selected != 0; }))
-		road_profile_select_points();
+	if (std::ranges::any_of(profileView.selected, [](char const Selected) { return Selected != 0; }))
+		profileSelectPoints();
 	return true;
 }
 
@@ -809,10 +809,10 @@ operation_result even_out(operation_context const &Context, float const MaxGrade
 
 } // namespace
 
-void editor_mode::road_profile_operation()
+void RoadTool::profileOperation()
 {
-	auto &view{m_road_profile};
-	auto &tool{m_roadtool};
+	auto &view{profileView};
+	auto &tool{toolState};
 	auto profile{build_profile(view.road)};
 	if (profile.empty() || view.selected.size() != profile.runs.size())
 		return;
@@ -853,7 +853,7 @@ void editor_mode::road_profile_operation()
 		result = vertical_curve(context, view.radius);
 		break;
 	case 3:
-		result = over_the_ground(context, view.offset, [this](double const X, double const Z, double &Ground) { return m_streamer.height_at(X, Z, Ground); });
+		result = over_the_ground(context, view.offset, [this](double const X, double const Z, double &Ground) { return streamer.height_at(X, Z, Ground); });
 		break;
 	case 4:
 		result = move_nodes(context, view.shift);
@@ -869,39 +869,38 @@ void editor_mode::road_profile_operation()
 		tool.status = result.failure;
 		return;
 	}
-	if (road_profile_commit(view.road, heights, grades))
+	if (profileCommit(view.road, heights, grades))
 		tool.status = result.done + ". " + STR_C("Ctrl+Z takes it back");
 }
 
-void editor_mode::road_profile_view::follow(road_node *const Road)
+void RoadTool::ProfileView::follow(road_node *const Road)
 {
 	road = Road;
 	road_id = Road != nullptr ? Road->uuid : UID{};
 }
 
-void editor_mode::road_profile_window_open()
+void RoadTool::profileWindowOpen()
 {
-	m_road_profile.open = true;
-	m_road_profile.follow(m_roadtool.selected);
-	road_profile_sample();
+	profileView.open = true;
+	profileView.follow(toolState.selected);
+	profileSample();
 }
 
-void editor_mode::road_profile_window_toggle()
+void RoadTool::ToggleProfile()
 {
-	if (m_road_profile.open)
-		m_road_profile.open = false;
+	if (profileView.open)
+		profileView.open = false;
 	else
-		road_profile_window_open();
+		profileWindowOpen();
 }
 
-void editor_mode::road_profile_sample()
+void RoadTool::profileSample()
 {
-	auto &view{m_road_profile};
+	auto &view{profileView};
 	view.runs.clear();
 	view.heights.clear();
 	view.ground.clear();
-	view.history = m_history.size();
-	view.history_changes = m_history_changes;
+	view.history = services.history_revision();
 	auto const profile{build_profile(view.road)};
 	if (profile.empty())
 	{
@@ -936,15 +935,15 @@ void editor_mode::road_profile_sample()
 		last = runs[i];
 		double ground{0.0};
 		view.ground_runs.push_back(static_cast<float>(runs[i]));
-		view.ground.push_back(m_streamer.height_at(points[i].x, points[i].z, ground) ? static_cast<float>(ground) : std::numeric_limits<float>::quiet_NaN());
+		view.ground.push_back(streamer.height_at(points[i].x, points[i].z, ground) ? static_cast<float>(ground) : std::numeric_limits<float>::quiet_NaN());
 	}
 }
 
 // the selection of the nodes in the graph given to the road tool as its selected points, so the view shows them too
-void editor_mode::road_profile_select_points()
+void RoadTool::profileSelectPoints()
 {
-	auto &view{m_road_profile};
-	auto &tool{m_roadtool};
+	auto &view{profileView};
+	auto &tool{toolState};
 	tool.points.clear();
 	for (std::size_t i = 0; i < view.selected.size() && i < view.node_positions.size(); ++i)
 		if (view.selected[i] != 0)
@@ -961,7 +960,7 @@ void editor_mode::road_profile_select_points()
 namespace
 {
 
-// the parts of render_road_profile_window(); View is editor_mode::road_profile_view, Tool editor_mode::road_tool
+// the parts of render_windows(); View is RoadTool::ProfileView, Tool RoadTool::ToolState
 
 // the road of the window gone (deleted, or another scenery): the window waits for another one
 template <typename View, typename Sample> void forget_gone_road(View &view, Sample const &sample)
@@ -1310,9 +1309,9 @@ template <typename View> void profile_operation_fields(View &view, std::size_t c
 }
 
 // the window follows its road: gone (deleted, or another scenery) it waits for another one; another piece selected, the
-// profile of its road read; undone or done again (History, Changes: the length of the history and its changes now), read
+// profile of its road read; undone or done again (History: the revision of the history now), read
 // anew; points selected in the view, the nodes of the graph with them
-template <typename View, typename Tool, typename Sample> void follow_road(View &view, Tool const &tool, std::size_t const History, std::size_t const Changes, Sample const &sample)
+template <typename View, typename Tool, typename Sample> void follow_road(View &view, Tool const &tool, std::size_t const History, Sample const &sample)
 {
 	if (view.road != nullptr)
 		forget_gone_road(view, sample);
@@ -1323,7 +1322,7 @@ template <typename View, typename Tool, typename Sample> void follow_road(View &
 		view.node_positions.clear();
 		sample();
 	}
-	if (view.road != nullptr && (view.history != History || view.history_changes != Changes))
+	if (view.road != nullptr && view.history != History)
 		sample();
 	if (tool.points != view.synced)
 		sync_road_points(view, tool.points, sample);
@@ -1367,15 +1366,15 @@ template <typename View, typename Tool> void road_class_fields(View &view, Tool 
 
 } // namespace
 
-void editor_mode::render_road_profile_window()
+void RoadTool::render_windows()
 {
-	auto &view{m_road_profile};
+	auto &view{profileView};
 	if (false == view.open)
 		return;
-	auto &tool{m_roadtool};
-	auto const sample = [this]() { road_profile_sample(); };
-	auto const select_points = [this]() { road_profile_select_points(); };
-	follow_road(view, tool, m_history.size(), m_history_changes, sample);
+	auto &tool{toolState};
+	auto const sample = [this]() { profileSample(); };
+	auto const select_points = [this]() { profileSelectPoints(); };
+	follow_road(view, tool, services.history_revision(), sample);
 	ImGui::SetNextWindowSize(ImVec2(820.0f, 560.0f), ImGuiCond_FirstUseEver);
 	if (false == ImGui::Begin(STR_C("Vertical profile of the road###roadprofile"), &view.open))
 	{
@@ -1384,7 +1383,7 @@ void editor_mode::render_road_profile_window()
 	}
 	if (view.road == nullptr || view.node_runs.size() < 2)
 	{
-		ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.82f, 0.24f, 1.0f));
+		ImGui::PushStyleColor(ImGuiCol_Text, ui_style::Ink(ImVec4(1.0f, 0.82f, 0.24f, 1.0f)));
 		ImGui::TextWrapped("%s", STR_C("Select a road (Roads, Select, LMB on a piece) and its profile shows here"));
 		ImGui::PopStyleColor();
 		ImGui::End();
@@ -1393,7 +1392,7 @@ void editor_mode::render_road_profile_window()
 	ImGui::TextUnformatted(view.road->name().c_str());
 	ImGui::SameLine();
 	if (ImGui::SmallButton(STR_C("Read again##roadprofile")))
-		road_profile_sample();
+		profileSample();
 	item_tooltip("Reads the heights of the road and of the ground under it anew, after they were changed outside of this window");
 	ImGui::SameLine();
 	std::array<char const *, 7> const exaggerations{STR_C("fit to the window"), "1 : 1", "1 : 2", "1 : 5", "1 : 10", "1 : 20", "1 : 50"};
@@ -1434,10 +1433,10 @@ void editor_mode::render_road_profile_window()
 	{
 		view.dragging = false;
 		auto const offset{drag_offset(view, io, mouse)};
-		if (drop_profile_nodes(view, offset, [this](road_node *Road, std::vector<double> const &Heights, std::vector<double> const &Grades) { return road_profile_commit(Road, Heights, Grades); }))
+		if (drop_profile_nodes(view, offset, [this](road_node *Road, std::vector<double> const &Heights, std::vector<double> const &Grades) { return profileCommit(Road, Heights, Grades); }))
 		{
 			tool.status = format(STR_C("Nodes moved by %+.2f m. Ctrl+Z takes it back"), offset);
-			road_profile_select_points();
+			profileSelectPoints();
 		}
 	}
 	if (view.boxing)
@@ -1451,7 +1450,7 @@ void editor_mode::render_road_profile_window()
 		profile_tooltip(draw, view, frame, mouse, hovered_node);
 
 	// the hints, yellow as everywhere
-	ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.82f, 0.24f, 1.0f));
+	ImGui::PushStyleColor(ImGuiCol_Text, ui_style::Ink(ImVec4(1.0f, 0.82f, 0.24f, 1.0f)));
 	ImGui::TextWrapped("%s", STR_C("LMB on a node: select it   Shift+LMB: add or take out   drag a node up or down: its height (Ctrl: finer)   drag over the graph: select a stretch   the selected nodes show in the view too"));
 	ImGui::PopStyleColor();
 	ImGui::TextDisabled(STR_C("%.0f m long, nodes: %zu, heights %.1f - %.1f m; the road grey, the ground brown"), length, view.node_runs.size(), low, high);
@@ -1464,7 +1463,7 @@ void editor_mode::render_road_profile_window()
 	if (selectall)
 	{
 		std::ranges::fill(view.selected, 1);
-		road_profile_select_points();
+		profileSelectPoints();
 	}
 	ImGui::SameLine();
 	auto const selectnone{ImGui::SmallButton(STR_C("Select none##roadprofile"))};
@@ -1472,7 +1471,7 @@ void editor_mode::render_road_profile_window()
 	if (selectnone)
 	{
 		std::ranges::fill(view.selected, 0);
-		road_profile_select_points();
+		profileSelectPoints();
 	}
 	ImGui::SameLine();
 	if (count == 0)
@@ -1488,19 +1487,19 @@ void editor_mode::render_road_profile_window()
 	profile_operation_fields(view, count, sum);
 	ImGui::BeginDisabled(count == 0);
 	if (change_button(STR_C("Apply to the selected nodes##roadprofile")))
-		road_profile_operation();
+		profileOperation();
 	item_tooltip("Makes the chosen change to the selected nodes; Ctrl+Z takes it back");
 	ImGui::EndDisabled();
 
 	road_class_fields(view, tool);
 	if (change_button(STR_C("Even out the whole road")))
-		road_profile_smooth();
+		profileSmooth();
 	item_tooltip("The heights of the whole road: grades no steeper and curves no sharper than set, as near the heights it had as that lets;\n"
 	             "its two ends stay where they are, so it keeps meeting the junctions. Ctrl+Z takes it back");
 
 	// the terrain and the structures work on the road shown
-	render_road_terrain_options(view.road);
-	render_road_structure_options(view.road);
+	renderTerrainOptions(view.road);
+	renderStructureOptions(view.road);
 	if (false == tool.status.empty())
 		ImGui::TextWrapped("%s", tool.status.c_str());
 	ImGui::End();

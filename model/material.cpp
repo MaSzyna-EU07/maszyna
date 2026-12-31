@@ -11,18 +11,22 @@ http://mozilla.org/MPL/2.0/.
 #include "application/modelview.h"
 
 #include "model/material.h"
+#include "model/materialkeys.h"
 #include "rendering/renderer.h"
 #include "utilities/parser.h"
 #include "utilities/utilities.h"
 #include "utilities/Logs.h"
+#include "environment/fieldpuddles.h"
 #include "scene/sn_utils.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
+#include "world/worldsourcelimits.h"
 #include "world/trees/treepool.h"
 
 #include <algorithm>
 #include <array>
 #include <format>
 #include <string_view>
+#include <utility>
 
 opengl_material::path_data opengl_material::paths;
 
@@ -77,12 +81,10 @@ int opengl_material::texture_slot( std::string const &Key )
     if( ( key.size() > 0 ) && ( key[ 0 ] != '_' ) )
     {
         // numbered binding, "textureN:" fills the slot N-1
-        key.erase( key.find_first_not_of( "-1234567890" ) );
-        size_t const num = std::stoi( key ) - 1;
-        if( num < gl::MAX_TEXTURES ) {
-            return static_cast<int>( num );
+        if( auto const slot { material_keys::slot_of( key, gl::MAX_TEXTURES ) }; slot.has_value() ) {
+            return static_cast<int>( *slot );
         }
-        log_error( std::format( "invalid texture binding: {}", num ) );
+        log_error( "invalid texture binding: " + key );
         is_good = false;
         return -1;
     }
@@ -189,7 +191,7 @@ void opengl_material::bind_textures( bool const Loadnow ) {
 // the shader of a material which doesn't name one, by the textures it has
 void opengl_material::assume_shader() {
 
-// TODO: add error severity to logging, re-enable these errors as low severity messages
+// GE#675: add error severity to logging, re-enable these errors as low severity messages
     if (textures[0] == null_handle)
     {
 //        log_error("shader not specified, assuming \"default_0\"");
@@ -212,11 +214,11 @@ void opengl_material::assign_param( std::string const &Binding, glm::vec4 const 
 
     if (Binding.size() > 1 && Binding[0] != '_')
     {
-        if (size_t const num = std::stoi(Binding) - 1; num < gl::MAX_PARAMS) {
-            params[num] = Value;
+        if (auto const slot { material_keys::slot_of(Binding, gl::MAX_PARAMS) }; slot.has_value()) {
+            params[*slot] = Value;
         }
         else {
-            log_error(std::format("invalid param binding: {}", num));
+            log_error("invalid param binding: " + Binding);
             is_good = false;
         }
         return;
@@ -275,7 +277,7 @@ void opengl_material::check_texture( std::string const &Name, gfx::shader_textur
     }
     texture_handle handle = textures[Entry.id];
     // NOTE: texture validation at this stage relies on forced texture load behaviour during its create() call
-    // TODO: move texture id validation to later stage if/when deferred texture loading is implemented
+    // GE#675: move texture id validation to later stage if/when deferred texture loading is implemented
     if( handle
      && GfxRenderer->Texture(handle).get_id() > 0 ) {
         GfxRenderer->Texture(handle).set_components_hint((GLint)Entry.components);
@@ -302,7 +304,7 @@ void opengl_material::check_legacy_textures() {
 void opengl_material::finalize(bool Loadnow)
 {
     is_good = true;
-    // TBD, TODO: move material validation to renderer, to eliminate branching?
+    // TBD, GE#675: move material validation to renderer, to eliminate branching?
     auto const legacy { ( Global.GfxRenderer != "default" ) && ( Global.GfxRenderer != "vulkan" ) };
 
     if (parse_info)
@@ -342,6 +344,14 @@ void opengl_material::finalize(bool Loadnow)
     for (auto const &[paramname, entry] : shader->param_conf)
     {
         default_param( paramname, entry );
+    }
+    bareField = ( textures[ 0 ] != null_handle ) && BareField( GfxRenderer->Texture( textures[ 0 ] ).get_name() );
+    // the shaders which lay the puddles on a material by its param (FIELD_SOIL) read it where a tint would have its colour. the others
+    // have a value of their own there, or don't look at it
+    if( auto const weathering { shader->param_conf.find( "weathering" ) };
+        bareField && ( weathering != shader->param_conf.end() ) && ( weathering->second.offset == 3 )
+     && std::isnan( params[ weathering->second.location ].x ) ) {
+        params[ weathering->second.location ].x = FIELD_MARK;
     }
 
     for (auto const &[texturename, entry] : shader->texture_conf)
@@ -399,6 +409,21 @@ bool is_weather( std::string const &String ) {
     return weather.contains(String);
 }
 
+namespace {
+
+// the number an attribute of a material is given. one which can't be read is logged and gives nothing, so the attribute stays as it was
+std::optional<float> attribute_number( cParser &Input, std::string_view const Key ) {
+
+    auto const text { deserialize_random_set( Input ) };
+    auto const number { data_number::to_float( text ) };
+    if( false == number.has_value() ) {
+        ErrorLog( std::format( R"(bad material: "{}" given for {} in {} isn't a number)", text, Key, data_number::where( Input ) ), logtype::material );
+    }
+    return number;
+}
+
+} // namespace
+
 // imports member data pair from the config file
 void opengl_material::deserialize_texture_mapping( cParser &Input, std::string const &Key, int const Priority ) {
 
@@ -438,16 +463,30 @@ void opengl_material::deserialize_texture_mapping( cParser &Input, std::string c
     }
 }
 
-// reads what's in a block, its opening bracket included. all work is done in the header of the loop
+void
+opengl_material::deserialize_pairs( cParser &Input, int const Priority, bool const Loadnow ) {
+
+    if( parse_info->open_blocks >= world_source_limits::most_open_blocks ) {
+        if( false == std::exchange( parse_info->blocks_told, true ) ) {
+            log_error( std::format( "more than {} blocks inside one another", world_source_limits::most_open_blocks ) );
+        }
+        return;
+    }
+    ++parse_info->open_blocks;
+    auto more { true };
+    while( more ) {
+        more = deserialize_mapping( Input, Priority, Loadnow );
+    }
+    --parse_info->open_blocks;
+}
+
+// reads what's in a block, its opening bracket included
 void
 opengl_material::deserialize_block( cParser &Input, int const Priority, bool const Loadnow ) {
 
     // skip the opening bracket
     static_cast<void>( Input.getToken<std::string>( true, "\n\r\t ;" ) );
-    auto more { true };
-    while( more ) {
-        more = deserialize_mapping( Input, Priority, Loadnow );
-    }
+    deserialize_pairs( Input, Priority, Loadnow );
 }
 
 // unrecognized or ignored token, which can come with attribute block and potential further nesting
@@ -456,10 +495,7 @@ opengl_material::discard_value( cParser &Input, bool const Loadnow ) {
 
     if( auto const value { Input.getToken<std::string>( true, "\n\r\t ;" ) }; value != "{" ) { return; }
     // go through the block and discard the content
-    auto more { true };
-    while( more ) {
-        more = deserialize_mapping( Input, -1, Loadnow );
-    }
+    deserialize_pairs( Input, -1, Loadnow );
 }
 
 void
@@ -495,13 +531,13 @@ opengl_material::deserialize_shader( cParser &Input, int const Priority ) {
 }
 
 void
-opengl_material::deserialize_attribute( cParser &Input, std::string const &Key, int const Priority, bool const Loadnow ) {
+opengl_material::deserialize_attribute( cParser &Input, std::string_view const Key, int const Priority, bool const Loadnow ) {
 
     if (Key.starts_with("texture")) {
-        deserialize_texture_mapping( Input, Key.substr( 7 ), Priority );
+        deserialize_texture_mapping( Input, std::string{ Key.substr( 7 ) }, Priority );
     }
     else if (Key.starts_with("param")) {
-        deserialize_param( Input, Key.substr( 5 ), Priority );
+        deserialize_param( Input, std::string{ Key.substr( 5 ) }, Priority );
     }
     else if (Key == "shader:" &&
             (!shader || Priority > m_shader_priority))
@@ -511,28 +547,32 @@ opengl_material::deserialize_attribute( cParser &Input, std::string const &Key, 
     else if (Key == "opacity:" &&
             Priority > m_opacity_priority)
     {
-        std::string value = deserialize_random_set( Input );
-        opacity = std::stof(value); //m7t: handle exception
-        m_opacity_priority = Priority;
+        if( auto const number { attribute_number( Input, Key ) }; number.has_value() ) {
+            opacity = number;
+            m_opacity_priority = Priority;
+        }
     }
     else if (Key == "selfillum:" &&
             Priority > m_selfillum_priority)
     {
-        std::string value = deserialize_random_set( Input );
-        selfillum = std::stof(value); //m7t: handle exception
-        m_selfillum_priority = Priority;
+        if( auto const number { attribute_number( Input, Key ) }; number.has_value() ) {
+            selfillum = number;
+            m_selfillum_priority = Priority;
+        }
     }
     else if (Key == "glossiness:" &&
             Priority > m_glossiness_priority)
     {
-        std::string value = deserialize_random_set( Input );
-        glossiness = std::stof(value); //m7t: handle exception
-        m_glossiness_priority = Priority;
+        if( auto const number { attribute_number( Input, Key ) }; number.has_value() ) {
+            glossiness = *number;
+            m_glossiness_priority = Priority;
+        }
     }
     else if (Key == "shadow_rank:")
     {
-        auto const value { deserialize_random_set( Input ) };
-        shadow_rank = static_cast<int>(std::stof(value)); //m7t: handle exception
+        if( auto const number { attribute_number( Input, Key ) }; number.has_value() ) {
+            shadow_rank = static_cast<int>( *number );
+        }
     }
     else if( Key == "size:" ) {
         Input.getTokens( 2 );
@@ -633,7 +673,7 @@ material_manager::create( std::string const &Filename, bool const Loadnow ) {
 
         // remove scheme indicator
         filename.erase( 0, filename.find(':') + 1 );
-        // TBD, TODO: allow shader specification as part of the query?
+        // TBD, GE#675: allow shader specification as part of the query?
         erase_leading_slashes( filename );
     }
     else {

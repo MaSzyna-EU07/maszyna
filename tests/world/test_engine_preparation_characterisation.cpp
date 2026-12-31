@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <format>
 #include <functional>
+#include <initializer_list>
 #include <map>
 #include <memory>
 #include <random>
@@ -66,6 +67,19 @@ union Wire
 	TTraction traction;
 };
 
+void warmUp(EngineHeat &Heat, float const Temperature)
+{
+	Heat.temperatura1 = Temperature;
+	Heat.temperatura2 = Temperature;
+	Heat.To = Temperature;
+}
+
+void stopCompressors(std::initializer_list<physics::Vehicle *> const Vehicles)
+{
+	for (auto *vehicle : Vehicles)
+		vehicle->air.compressor.config.speed = 0.0;
+}
+
 } // namespace
 
 // the driver lets a class of this name, one of the panels of the game, to what it keeps to itself; this one stands in for the panel. it
@@ -88,6 +102,12 @@ class scenario_panel
 	// one go of the driver: what is cued, and what comes of it
 	std::string prepare();
 	bool is_ready() const { return m_driver->iEngineActive; }
+	// the driver of the train standing with the engine as told and told to wait, before the direction is known
+	void stand(bool IsEngineOn, int Cab);
+	// on the genset the driver has taken by itself: what is cued of the pantographs
+	std::string const &pantographs_on_genset();
+	int direction() const { return m_driver->iDirection; }
+	std::string const &calls() const { return m_calls; }
 	// a few seconds of the vehicles, as the devices switched on make them
 	void elapse(double Seconds);
 	// the states a train may be in, set over the ones it is made with
@@ -136,6 +156,7 @@ void TController::control_field_shunting() { scenario_panel::current->note("[fie
 void TController::secure_standing_train() { scenario_panel::current->note("[train secured]"); } // NOSONAR(cpp:S5817) as above
 void TController::apply_independent_brake_only() { scenario_panel::current->note("[independent brake]"); } // NOSONAR(cpp:S5817) as above
 void TController::BrakeLevelSet(double const b) { scenario_panel::current->note(std::format("[brake level {}]", b)); } // NOSONAR(cpp:S5817) as above
+void TController::switch_engine_heating(bool, bool) { scenario_panel::current->note("[engine heating]"); } // NOSONAR(cpp:S5817) as above
 void TController::OrderNext(DriverOrders) { scenario_panel::current->note("[next order]"); } // NOSONAR(cpp:S5817) as above
 void TController::TableClear() { scenario_panel::current->note("[table cleared]"); } // NOSONAR(cpp:S5817) as above
 TDynamicObject *TDynamicObject::FindPantographCarrier() { return scenario_panel::current->pantograph_carrier(); } // NOSONAR(cpp:S5817) signature from vehicle/DynObj.h
@@ -216,7 +237,7 @@ void scenario_panel::outfit(physics::Vehicle &Vehicle, traction const Kind, bool
 	heat.water.config.temp_min = 40.f;
 	heat.water_aux.config.temp_min = 40.f;
 	heat.oil.config.temp_min = 40.f;
-	heat.temperatura1 = heat.temperatura2 = heat.To = IsRunning ? 70.f : 10.f;
+	warmUp(heat, IsRunning ? 70.f : 10.f);
 }
 
 // what the driver does -----------------------------------------------------------------------------------------------------------
@@ -267,6 +288,22 @@ std::string scenario_panel::prepare()
 	auto const &driver{*m_driver};
 	return std::format("{}\n    -> {}, engine {}, reaction {}/{}, direction {}, action {}, stop {}, {}\n{}", m_calls, isready ? "ready" : "not ready", driver.iEngineActive ? "on" : "off", driver.LastReactionTime,
 	                   driver.ReactionTime, driver.iDirection, static_cast<int>(driver.eAction), static_cast<int>(driver.eStopReason), driver.drivingFlags.active ? "awake" : "asleep", test::take_journal("    "));
+}
+
+void scenario_panel::stand(bool const IsEngineOn, int const Cab)
+{
+	cab().CabActive = Cab;
+	m_driver->iEngineActive = IsEngineOn;
+	m_driver->iDirection = 0;
+	m_driver->fActionTime = -1.0;
+}
+
+std::string const &scenario_panel::pantographs_on_genset()
+{
+	m_calls.clear();
+	m_driver->m_gensettakeover.Took();
+	m_driver->control_pantographs_on_genset();
+	return m_calls;
 }
 
 void scenario_panel::elapse(double const Seconds)
@@ -326,14 +363,15 @@ std::vector<scenario_panel::state> const &scenario_panel::states()
 	    {"no compressor", [](panel &p) { p.m_driver->IsAnyCompressorPresent = false; p.m_driver->IsAnyCompressorEnabled = false; }},
 	    {"compressor off", [](panel &p) { p.m_driver->IsAnyCompressorEnabled = false; }},
 	    {"compressors of the main circuit", [](panel &p) {
-		     p.cab().air.compressor.config.supply = p.engine().air.compressor.config.supply = p.wire().air.compressor.config.supply = physics::CompressorSupply::mainCircuit;
+		     for (auto *vehicle : {&p.cab(), &p.engine(), &p.wire()})
+			     vehicle->air.compressor.config.supply = physics::CompressorSupply::mainCircuit;
 	     }},
-	    {"compressor of the last vehicle alone", [](panel &p) { p.cab().air.compressor.config.speed = p.engine().air.compressor.config.speed = 0.0; }},
+	    {"compressor of the last vehicle alone", [](panel &p) { stopCompressors({&p.cab(), &p.engine()}); }},
 	    {"compressor of the coach alone", [](panel &p) {
-		     p.cab().air.compressor.config.speed = p.engine().air.compressor.config.speed = p.wire().air.compressor.config.speed = 0.0;
+		     stopCompressors({&p.cab(), &p.engine(), &p.wire()});
 		     p.coach().air.compressor.config.speed = 0.1;
 	     }},
-	    {"no compressor fitted", [](panel &p) { p.cab().air.compressor.config.speed = p.engine().air.compressor.config.speed = p.wire().air.compressor.config.speed = 0.0; }},
+	    {"no compressor fitted", [](panel &p) { stopCompressors({&p.cab(), &p.engine(), &p.wire()}); }},
 	    {"main pipe at 4.5", [](panel &p) { p.engine().mainPipe.SetPressure(4.5); }},
 	    {"main pipe at 4.4", [](panel &p) { p.engine().mainPipe.SetPressure(4.4); }},
 	    {"no main reservoir", [](panel &p) { p.engine().mainPipe.SetPressure(0.0); p.engine().air.config.mainReservoirVolume = 0.0; }},
@@ -363,7 +401,7 @@ std::vector<scenario_panel::state> const &scenario_panel::states()
 	    {"no vehicle with pantographs", [](panel &p) { p.m_hascarrier = false; }},
 	    // the diesel
 	    {"engine cold", [](panel &p) { p.engine().diesel.heat.To = 10.f; }},
-	    {"engine warm", [](panel &p) { auto &heat{p.engine().diesel.heat}; heat.temperatura1 = heat.temperatura2 = heat.To = 70.f; }},
+	    {"engine warm", [](panel &p) { warmUp(p.engine().diesel.heat, 70.f); }},
 	    {"water pump running", [](panel &p) { p.engine().WaterPump.is_active = true; }},
 	    // the brakes
 	    {"valve filling", [](panel &p) { p.cab().brakes.SetHandlePositionSmooth(p.cab().brakes.driverValve->GetPos(bh_FS)); }},
@@ -418,6 +456,24 @@ std::string start(std::string const &Title, traction const Kind, std::vector<std
 
 } // namespace
 
+namespace
+{
+
+// the trains of one traction in each of the states, got ready one after another
+template <typename Traction_> std::string prepared_in_states(Traction_ const Kind, bool const Isrunning, bool const Isai)
+{
+	std::string text;
+	for (auto const &[name, set] : scenario_panel::states())
+	{
+		scenario_panel train{Kind, Isrunning, Isai};
+		set(train);
+		text += std::format("== {}, {}, {}, {}\n{}", name_of(Kind), Isrunning ? "running" : "cold", Isai ? "AI" : "human", name, train.prepare());
+	}
+	return text;
+}
+
+} // namespace
+
 TEST_CASE("the driver prepares a train in each of its states as it did")
 {
 	std::string text;
@@ -426,14 +482,7 @@ TEST_CASE("the driver prepares a train in each of its states as it did")
 		for (auto const isrunning : {false, true})
 		{
 			for (auto const isai : {true, false})
-			{
-				for (auto const &[name, set] : scenario_panel::states())
-				{
-					scenario_panel train{kind, isrunning, isai};
-					set(train);
-					text += std::format("== {}, {}, {}, {}\n{}", name_of(kind), isrunning ? "running" : "cold", isai ? "AI" : "human", name, train.prepare());
-				}
-			}
+				text += prepared_in_states(kind, isrunning, isai);
 		}
 	}
 	test::check_golden_text("engine_preparation_states", text);
@@ -488,4 +537,38 @@ TEST_CASE("the driver starts a cold train as it did")
 	text += start("engine warm", diesel, {"engine warm"});
 	text += start("SN61", diesel, {"SN61", "engine warm"});
 	test::check_golden_text("engine_preparation_starts", text);
+}
+
+TEST_CASE("the driver who gets a standing train with the engine on finds the direction, though told to wait")
+{
+	for (auto const cab : {1, -1})
+	{
+		CAPTURE(cab);
+		scenario_panel train{traction::multipleUnit, true, true};
+		train.stand(true, cab);
+
+		train.prepare();
+
+		CHECK(train.direction() == cab);
+		CHECK(train.calls() == (cab > 0 ? "mastercontrollersetreverserunlock, directionforward" : "mastercontrollersetreverserunlock, directionbackward"));
+	}
+}
+
+TEST_CASE("on the genset it has taken the driver lowers the pantographs, and leaves them to a player who has taken over")
+{
+	scenario_panel driven{traction::electric, true, true};
+	CHECK(driven.pantographs_on_genset() == "rearpantographvalveoff");
+	scenario_panel played{traction::electric, true, false};
+	CHECK(played.pantographs_on_genset().empty());
+}
+
+TEST_CASE("the driver who gets a standing train with the engine off leaves everything alone while told to wait")
+{
+	scenario_panel train{traction::multipleUnit, false, true};
+	train.stand(false, 1);
+
+	train.prepare();
+
+	CHECK(train.direction() == 0);
+	CHECK(train.calls().empty());
 }

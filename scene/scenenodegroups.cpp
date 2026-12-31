@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "scene/scenenodegroups.h"
 #include "utilities/Globals.h"
+#include "scene/crossswitchname.h"
 #include "scene/sortednames.h"
 
 #include "utilities/transparenthash.h"
@@ -19,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "model/AnimModel.h"
 #include "widgets/map_objects.h"
 #include "world/worldgeometry.h"
+#include "world/Track.h"
 
 namespace scene {
 
@@ -82,32 +84,9 @@ bool node_groups::assign_cross_switch(map::track_switch& sw, std::string const &
     if (!multi)
         return false;
 
-    auto names = multi->dump_children_names();
-    for (auto &name : names) {
-        name = name.substr(sw_name.size());
-        if (name.size() > 4)
-            continue;
-
-        auto const pos_a = static_cast<int>(name.find_last_of('a'));
-        auto const pos_b = static_cast<int>(name.find_last_of('b'));
-        auto const pos_c = static_cast<int>(name.find_last_of('c'));
-        auto const pos_d = static_cast<int>(name.find_last_of('d'));
-
-        auto const pos_0 = static_cast<int>(name.find_last_of('0'));
-        auto const pos_1 = static_cast<int>(name.find_last_of('1'));
-
-        int pos;
-
-        if (pos_a > pos_b && pos_a > pos_c && pos_a > pos_d)
-            pos = 0;
-        else if (pos_b > pos_a && pos_b > pos_c && pos_b > pos_d)
-            pos = 1;
-        else if (pos_c > pos_a && pos_c > pos_b && pos_c > pos_d)
-            pos = 2;
-        else
-            pos = 3;
-
-        sw.preview[idx][pos] = pos_0 > pos_1 ? '0' : '1';
+    for (auto const &name : multi->dump_children_names()) {
+        if (auto const thrown { throw_of(name, sw_name) }; thrown.has_value())
+            sw.preview[idx][thrown->part] = thrown->state;
     }
 
     return true;
@@ -228,7 +207,7 @@ std::shared_ptr<map::track_switch> completedCrossSwitch(TTrack *Track, switch_ma
 
 void addLauncher(TEventLauncher *Launcher)
 {
-	if (!Launcher || !Launcher->Event1 || !Launcher->Event2)
+	if (!Launcher || !Launcher->first_event() || !Launcher->second_event())
 		return;
 
 	auto map_launcher = std::make_shared<map::launcher>();
@@ -236,12 +215,12 @@ void addLauncher(TEventLauncher *Launcher)
 
 	map_launcher->location = world_geometry::plan_point(Launcher->location());
 	map_launcher->name = Launcher->name();
-	map_launcher->first_event = Launcher->Event1;
-	map_launcher->second_event = Launcher->Event2;
+	map_launcher->first_event = Launcher->first_event();
+	map_launcher->second_event = Launcher->second_event();
 	if (map_launcher->name.empty())
-		map_launcher->name = Launcher->Event1->name();
+		map_launcher->name = Launcher->first_event()->name();
 
-	if (Launcher->Event1->name().find_first_of("-+:") != std::string::npos)
+	if (Launcher->first_event()->name().find_first_of("-+:") != std::string::npos)
 		map_launcher->type = map::launcher::type_e::track_switch;
 	else
 		map_launcher->type = map::launcher::type_e::level_crossing;
@@ -299,7 +278,7 @@ node_groups::handle() const {
 void
 node_groups::insert( scene::group_handle const Group, scene::basic_node *Node ) {
 
-    // TBD, TODO: automatically unregister the node from its current group?
+    // TBD, GE#618: automatically unregister the node from its current group?
     auto const previousgroup { Node->group() };
     Node->group( Group );
 
@@ -319,7 +298,7 @@ node_groups::insert( scene::group_handle const Group, scene::basic_node *Node ) 
 void
 node_groups::insert( scene::group_handle const Group, basic_event *Event ) {
 
-    // TBD, TODO: automatically unregister the event from its current group?
+    // TBD, GE#618: automatically unregister the event from its current group?
     auto const previousgroup { Event->group() };
     Event->group( Group );
 
@@ -343,7 +322,7 @@ node_groups::export_as_text( std::ostream &Output, bool Dirty ) const {
 			if (node->dirty() != Dirty)
 				continue;
             // HACK: auto-generated memory cells aren't exported, so we check for this
-            // TODO: is_exportable as basic_node method
+            // GE#618: is_exportable as basic_node method
             if( typeid(*node) == typeid(TMemCell)
              && false == static_cast<TMemCell *>(node)->is_exportable ) {
                 continue;
@@ -459,14 +438,10 @@ node_groups::rewritten() const {
     return { std::begin( m_rewrite ), std::end( m_rewrite ) };
 }
 
-std::vector<scene::basic_node *>
+std::vector<scene::basic_node const *>
 node_groups::loose() const {
 
-    std::vector<scene::basic_node *> nodes;
-    for( auto const *node : m_loose ) {
-        nodes.emplace_back( const_cast<scene::basic_node *>( node ) );
-    }
-    return nodes;
+    return { std::begin( m_loose ), std::end( m_loose ) };
 }
 
 void

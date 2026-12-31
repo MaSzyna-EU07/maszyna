@@ -14,8 +14,10 @@ Copyright (C) 2001-2004  Marcin Wozniak, Maciej Czapkiewicz and others
 
 #include "stdafx.h"
 #include "model/Model3d.h"
+#include "model/modelbox.h"
 #include "model/TreeGenXModels.h"
 #include "model/TextModelsAhead.h"
+#include "model/smokesource.h"
 #include "world/trees/treepool.h"
 
 #include "utilities/Globals.h"
@@ -29,6 +31,7 @@ Copyright (C) 2001-2004  Marcin Wozniak, Maciej Czapkiewicz and others
 #include "world/mtable.h"
 #include "scene/sn_utils.h"
 #include "utilities/wholefile.h"
+#include "utilities/parser.h"
 #include "application/modelview.h"
 
 #include <algorithm>
@@ -224,23 +227,13 @@ void TSubModel::SetSelfIllum(float const Threshold, bool const Includechildren, 
 	}
 }
 
-int TSubModel::SeekFaceNormal(std::vector<unsigned int> const &Masks, int const Startface, unsigned int const Mask, glm::vec3 const &Position, gfx::vertex_array const &Trianglevertices) const
-{ // szukanie punktu stycznego do (pt), zwraca numer wierzchołka, a nie trójkąta
-	int facecount = m_geometry.vertex_count / 3;
-	for (int faceidx = Startface; faceidx < facecount; ++faceidx)
+int TSubModel::SeekFaceNormal(std::vector<unsigned int> const &Masks, std::vector<int> const &Next, int const Vertex, unsigned int const Mask)
+{ // szukanie punktu stycznego, zwraca numer wierzchołka, a nie trójkąta
+	for (auto next{Next[Vertex]}; next >= 0; next = Next[next])
 	{
-		// pętla po trójkątach, od trójkąta (f)
-		if ((Masks[faceidx] & Mask) == 0)
+		if (next / 3 != Vertex / 3 && (Masks[next / 3] & Mask) != 0)
 		{
-			continue;
-		}
-		// jeśli wspólna maska powierzchni
-		for (int vertexidx = 0; vertexidx < 3; ++vertexidx)
-		{
-			if (Trianglevertices[3 * faceidx + vertexidx].position == Position)
-			{
-				return 3 * faceidx + vertexidx;
-			}
+			return next;
 		}
 	}
 	return -1; // nie znaleziono stycznego wierzchołka
@@ -679,6 +672,7 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 						auto facenormal = glm::cross(vertex->position - (vertex + 1)->position, vertex->position - (vertex + 2)->position);
 						facenormals.emplace_back(glm::length2(facenormal) > 0.0f ? glm::normalize(facenormal) : glm::vec3());
 					}
+					auto const nextvertices{gfx::vertices_at_same_place(Vertices, m_geometry.vertex_count)};
 					glm::vec3 vertexnormal; // roboczy wektor normalny
 					for (int targetidx = 0; targetidx < m_geometry.vertex_count; ++targetidx)
 					{
@@ -704,7 +698,7 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 									vertexnormal += facenormals[adjacenvertextidx / 3];
 								}
 								// i szukanie od kolejnego trójkąta
-								adjacenvertextidx = SeekFaceNormal(sg, adjacenvertextidx / 3 + 1, sg[faceidx], vertex->position, Vertices);
+								adjacenvertextidx = SeekFaceNormal(sg, nextvertices, adjacenvertextidx, sg[faceidx]);
 							}
 							// Ra 15-01: należało by jeszcze uwzględnić skalowanie wprowadzane przez transformy, aby normalne po przeskalowaniu były jednostkowe
 							if (glm::length2(vertexnormal) == 0.0f)
@@ -986,9 +980,7 @@ std::tuple<TSubModel *, bool> TSubModel::find_replacable4()
 void TSubModel::find_smoke_sources(nameoffset_sequence &Sourcelist) const
 {
 
-	auto const name{ToLower(pName)};
-
-	if (eType == TP_ROTATOR && pName.find("smokesource_") == 0)
+	if (is_emitter())
 	{
 		Sourcelist.emplace_back(pName, offset());
 	}
@@ -1358,6 +1350,14 @@ void TSubModel::serialize_geometry(std::ostream &Output, bool const Packed, bool
 	}
 };
 
+// the bytes the index of a mesh of so many indices takes
+static int indexBytes(std::size_t const Count)
+{
+	if (Count >= 1 << 16)
+		return 4;
+	return Count >= 1 << 8 ? 2 : 1;
+}
+
 int TSubModel::index_size() const
 {
 
@@ -1368,8 +1368,7 @@ int TSubModel::index_size() const
 	}
 	if (size < 4 && m_geometry.handle != null_handle)
 	{
-		auto const indexcount{GfxRenderer->Indices(m_geometry.handle).size()};
-		size = std::max(size, indexcount >= 1 << 16 ? 4 : indexcount >= 1 << 8 ? 2 : 1);
+		size = std::max(size, indexBytes(GfxRenderer->Indices(m_geometry.handle).size()));
 	}
 	if (size < 4 && Next)
 	{
@@ -1425,6 +1424,24 @@ void TSubModel::serialize_indices(std::ostream &Output, int const Size) const
 	}
 };
 
+void TSubModel::make_levels(gfx::geometrybank_handle const &Bank)
+{
+	if ((Global.gfx_models_simplify <= 0.f) || (eType != GL_TRIANGLES) || (m_skin != nullptr) || (m_geometry.handle == null_handle) || (false == GfxRenderer->UserData(m_geometry.handle).empty()))
+		return;
+	// the errors are in metres, the mesh in the units its transforms scale
+	auto scale{1.f};
+	for (auto const *submodel{this}; submodel != nullptr; submodel = submodel->Parent)
+	{
+		if (submodel->fMatrix == nullptr)
+			continue;
+		glm::mat3 const axes{glm::make_mat4(submodel->fMatrix->readArray())};
+		scale *= std::max({glm::length(axes[0]), glm::length(axes[1]), glm::length(axes[2])});
+	}
+	gfx::userdata_array nouserdata;
+	for (auto &level : gfx::MakeMeshLevels(GfxRenderer->Vertices(m_geometry.handle), GfxRenderer->Indices(m_geometry.handle), scale))
+		m_levels.emplace_back(level.error, GfxRenderer->Insert(level.indices, level.vertices, nouserdata, Bank, GL_TRIANGLES));
+}
+
 void TSubModel::create_geometry(std::size_t &Indexoffset, std::size_t &Vertexoffset, gfx::geometrybank_handle const &Bank)
 {
 
@@ -1445,6 +1462,7 @@ void TSubModel::create_geometry(std::size_t &Indexoffset, std::size_t &Vertexoff
 		// conveniently all relevant custom node types use GL_POINTS, or we'd have to determine the type on individual basis
 		auto type = eType < TP_ROTATOR ? eType : GL_POINTS;
 		m_geometry.handle = GfxRenderer->Insert(Indices, Vertices, Userdata, Bank, type);
+		make_levels(Bank);
 	}
 
 	if (m_geometry.handle != 0)
@@ -1494,7 +1512,7 @@ void TSubModel::ColorsSet(glm::vec3 const &Ambient, glm::vec3 const &Diffuse, gl
 bool TSubModel::is_emitter() const
 {
 
-	return eType == TP_ROTATOR && ToLower(pName).find("smokesource_") == 0;
+	return eType == TP_ROTATOR && NamesSmokeSource(pName);
 }
 
 // pobranie transformacji względem wstawienia modelu
@@ -1700,6 +1718,48 @@ nameoffset_sequence const &TModel3d::find_smoke_sources()
 	return smoke_sources();
 }
 
+gfx::position_array TSubModel::geometry_positions() const
+{
+
+	if (m_geometry.handle != null_handle)
+	{
+		return GfxRenderer->Positions(m_geometry.handle);
+	}
+	gfx::position_array positions;
+	positions.reserve(Vertices.size());
+	for (auto const &vertex : Vertices)
+	{
+		positions.push_back(vertex.position);
+	}
+	return positions;
+}
+
+void TSubModel::box(model_box &Box)
+{
+
+	if (iVisible == 0)
+	{
+		return;
+	}
+	if (eType < TP_ROTATOR)
+	{
+		auto const positions{geometry_positions()};
+		if ((positions.empty()) && (m_nodebounds != nullptr))
+		{
+			// the vertices of a streamed model may not be there: the bounds of its node will do
+			Box.add(*m_nodebounds, posed_transform());
+		}
+		else
+		{
+			Box.add(positions, posed_transform());
+		}
+	}
+	for (auto *child = Child; child != nullptr; child = child->Next)
+	{
+		child->box(Box);
+	}
+}
+
 // returns offset vector from root
 glm::vec3 TSubModel::offset(float const Geometrytestoffsetthreshold) const
 {
@@ -1715,19 +1775,7 @@ glm::vec3 TSubModel::offset(float const Geometrytestoffsetthreshold) const
 		// for such cases we resort to an estimate from submodel geometry
 		// TODO: do proper bounding area calculation for submodel when loading mesh and grab the centre point from it here
 		// the positions alone: the vertices of an EU07M model on Vulkan would be made and kept whole for them
-		gfx::position_array positions;
-		if (m_geometry.handle != null_handle)
-		{
-			positions = GfxRenderer->Positions(m_geometry.handle);
-		}
-		else
-		{
-			positions.reserve(Vertices.size());
-			for (auto const &vertex : Vertices)
-			{
-				positions.push_back(vertex.position);
-			}
-		}
+		auto const positions{geometry_positions()};
 		if (false == positions.empty())
 		{
 			// transformation matrix for the submodel can still contain rotation and/or scaling,
@@ -1953,6 +2001,24 @@ bool TModel3d::LoadFromFile(std::string const &FileName, bool dynamic)
 	}
 	return result;
 };
+
+bool TModel3d::LoadFromText(std::string const &Name, std::string const &Text)
+{
+	m_filename = Name;
+	// no binary copy is made of it
+	asBinary = "";
+	iFlags |= 0x0200; // as from a text file
+	cParser parser(Text, cParser::buffer_TEXT);
+	ParseText(parser, false);
+	Init();
+	m_lightpoints = has_light_points(Root);
+	auto const result{Root != nullptr && iSubModelsCount > 0};
+	if (false == result)
+	{
+		ErrorLog("Bad model: failed to load generated 3d model \"" + Name + "\"");
+	}
+	return result;
+}
 
 // E3D serialization
 // http://rainsted.com/pl/Format_binarny_modeli_-_E3D
@@ -2728,6 +2794,7 @@ void TModel3d::deserialize(std::istream &s, size_t size, bool dynamic)
 // the submodels read from a file (E3D or EU07M) tied together, their materials looked up and their geometry handed to the renderer
 void TModel3d::finish_binary(bool const dynamic, bool const hastangents)
 {
+	std::vector<TSubModel *> plain; // those whose vertices went to the renderer as basic_vertex
 	for (size_t i = 0; (int)i < iSubModelsCount; ++i)
 	{
 		Root[i].BinInit(Root, iSubModelsCount, Matrices.data(), Matrices.size(), &Textures, &Names, dynamic);
@@ -2779,7 +2846,21 @@ void TModel3d::finish_binary(bool const dynamic, bool const hastangents)
 		{
 			gfx::calculate_tangents(Root[i].Vertices, Root[i].Indices, type);
 		}
+		else
+		{
+			gfx::repair_tangents(Root[i].Vertices);
+		}
+		if ((Global.gfx_models_simplify > 0.f) && (type == GL_TRIANGLES))
+		{
+			gfx::OrderTriangles(Root[i].Indices, Root[i].Vertices.size());
+		}
 		Root[i].m_geometry.handle = GfxRenderer->Insert(Root[i].Indices, Root[i].Vertices, Root[i].Userdata, m_geometrybank, type);
+		plain.emplace_back(&Root[i]);
+	}
+	// once all of them know their parents, whose transforms scale them
+	for (auto *submodel : plain)
+	{
+		submodel->make_levels(m_geometrybank);
 	}
 }
 

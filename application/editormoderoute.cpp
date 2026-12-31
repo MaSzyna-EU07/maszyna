@@ -225,7 +225,7 @@ void editor_mode::route_reset()
 	design.norms = route.design.norms;
 	design.shape = route.design.shape;
 	design.transition_pieces = route.design.transition_pieces;
-	design.speed = chain.velocity > 0.0 ? chain.velocity : 100.0;
+	design.speed = chain.velocity > 0.0 ? chain.velocity : setup_now().speed;
 	route.design = design;
 	route_bind_ends();
 	design = route.design;
@@ -378,6 +378,10 @@ alignment::vertex editor_mode::route_vertex_of(editor_track::curve const &Curve)
 bool editor_mode::route_load(TTrack &Track)
 {
 	m_route.designed = 0;
+	// a line of the model: its curves as the model has them, applied as its commands
+	if (auto const *managed{model_track(&Track)})
+		return route_from_model(managed->line);
+	model_plan_drop();
 	if (false == (m_route.single ? route_from_curve(Track) : route_from_line(Track)))
 		return false;
 	route_read_stored(Track);
@@ -501,7 +505,7 @@ void editor_mode::render_route_stored()
 		return;
 	auto const &layer{scene::Layers.layer(records[route.departed].layer).name};
 	ImGui::PushTextWrapPos(0.0f);
-	ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), STR_C("The design kept in %s for this fragment departs from its paths by up to %.2f m"), layer.c_str(), route.departure);
+	ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.7f, 0.2f, 1.0f)), STR_C("The design kept in %s for this fragment departs from its paths by up to %.2f m"), layer.c_str(), route.departure);
 	ImGui::PopTextWrapPos();
 	if (ImGui::SmallButton(STR_C("Take the kept design")))
 	{
@@ -834,7 +838,15 @@ bool editor_mode::route_from_line(TTrack &Track)
 void editor_mode::route_apply()
 {
 	m_route.error.clear();
+	if (model_plan_apply())
+		return;
+	// old tracks made a line of the model, with the editing on the model
+	std::string oldway;
+	if (model_plan_convert(oldway))
+		return;
 	route_lay();
+	if (false == oldway.empty())
+		m_route.status += (m_route.status.empty() ? "" : "\n") + oldway;
 	if (false == m_route.error.empty())
 		refused(m_route.error);
 }
@@ -1026,10 +1038,11 @@ bool editor_mode::route_lay_crossovers(editor_track::chain const &chain)
 		show_track_tab(tab);
 		route_refresh_chain();
 		route.relaying = true;
-		auto const steps{m_history.size()};
+		// the last step, not their number: a full history drops one for each it takes
+		auto const step{history_state().first};
 		route_apply();
 		route.relaying = false;
-		if (m_history.size() == steps)
+		if (history_state().first == step)
 		{
 			undo_last();
 			return true;
@@ -1935,6 +1948,8 @@ void editor_mode::draw_route_overlay() const
 
 	pen.draw_ends(start, end);
 	pen.draw_vertices();
+	// a handle of a line of the model dragged: the line as the model lays it, its norms by the mouse
+	draw_model_plan_preview();
 	pen.draw_kept_points();
 	pen.draw_trace();
 }
@@ -1942,7 +1957,7 @@ void editor_mode::draw_route_overlay() const
 void editor_mode::render_route_trace()
 {
 	auto &trace{m_route.trace};
-	// the curve is traced on the photo with the laying (Tab), the plan has no button of its own for it
+	// the line is traced on the photo with the laying (From the photo), the plan has no button of its own for it
 	if (false == trace.active)
 		return;
 	ImGui::SeparatorText(STR_C("Tracing the curve"));
@@ -2108,9 +2123,14 @@ void editor_mode::render_route_gizmo()
 				continue;
 			auto const secant{1.0 / std::cos(curve.deflection * 0.5) - 1.0};
 			if (secant > 1e-6)
+			{
 				vertex.radius = std::max(10.0, std::round(distance / secant));
+				// the speed a trace laid the curve slower for was of the radius it fitted
+				vertex.speed = 0.0;
+			}
 		}
 		route_update();
+		model_plan_preview();
 		return;
 	}
 	auto &vertex{route.design.vertices[route.vertex]};
@@ -2125,13 +2145,14 @@ void editor_mode::render_route_gizmo()
 			vertex.position = point;
 	}
 	route_update();
+	model_plan_preview();
 }
 
 void editor_mode::render_route_ui()
 {
 	auto &route{m_route};
 	if (false == route.error.empty())
-		ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.3f, 1.0f), "%s", route.error.c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.35f, 0.3f, 1.0f)), "%s", route.error.c_str());
 	if (route.chain.tracks.empty())
 		return;
 
@@ -2147,6 +2168,13 @@ void editor_mode::render_route_ui()
 		return;
 	}
 	item_tooltip("Reads the curves of the line from the scenery again, dropping the changes not applied");
+	// a line of the model: what its last command came to, its split, join and delete
+	if (model_plan_line() != layout::line_id::none)
+	{
+		render_model_plan();
+		if (route.chain.tracks.empty())
+			return;
+	}
 	auto changed{render_route_band()};
 	render_route_trace();
 	render_route_stored();
@@ -2841,7 +2869,7 @@ void editor_mode::route_vertex_fields::render_heading() const
 	// the vertex picked in the view stands out
 	auto const picked{route.vertex == index || route.grip == index};
 	if (picked)
-		ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(overlay_color::highlight));
+		ImGui::PushStyleColor(ImGuiCol_Text, ui_style::Ink(ImGui::ColorConvertU32ToFloat4(overlay_color::highlight)));
 	ImGui::SeparatorText(title.c_str());
 	if (picked)
 		ImGui::PopStyleColor();
@@ -2894,12 +2922,12 @@ void editor_mode::route_vertex_fields::render_clicked()
 		// with no points clicked kept, the points are the ones of the old track
 		if (false == route.clicks.empty())
 		{
-			ImGui::TextColored(colour, STR_C("points clicked %zu: %.0f cm on average, at most %.0f cm"), clicked, average, worst * 100.0);
+			ImGui::TextColored(ui_style::Ink(colour), STR_C("points clicked %zu: %.0f cm on average, at most %.0f cm"), clicked, average, worst * 100.0);
 			item_tooltip("The points clicked along the curve when it was laid, kept in the scenery, and how far the curve is from them now");
 		}
 		else
 		{
-			ImGui::TextColored(colour, STR_C("off the old track: %.0f cm on average, at most %.0f cm"), average, worst * 100.0);
+			ImGui::TextColored(ui_style::Ink(colour), STR_C("off the old track: %.0f cm on average, at most %.0f cm"), average, worst * 100.0);
 			item_tooltip("How far the curve is from the paths as they were when the fragment was selected");
 		}
 		mark(part::whole, 0);
@@ -2941,7 +2969,14 @@ void editor_mode::route_vertex_fields::render_adjoining()
 void editor_mode::route_vertex_fields::render_sizes()
 {
 	ImU32 const transition{IM_COL32(255, 140, 30, 255)};
-	changed |= field("##radius", vertex.radius, 5.0f, vertex.compound ? STR_C("R1 %.0f m") : STR_C("R %.0f m"), overlay_color::grip, "Radius of the arc: drag sideways, or a double click to type it", part::bend);
+	// a curve a trace laid slower than the line: told, and laid at the speed of the line once its radius is changed, made wider say
+	if (vertex.speed > 0.0)
+		ImGui::TextDisabled("%s", format(STR_C("Laid for %.0f km/h, slower than the line: a change of its radius lays it at the speed of the line"), vertex.speed).c_str());
+	if (field("##radius", vertex.radius, 5.0f, vertex.compound ? STR_C("R1 %.0f m") : STR_C("R %.0f m"), overlay_color::grip, "Radius of the arc: drag sideways, or a double click to type it", part::bend))
+	{
+		changed = true;
+		vertex.speed = 0.0;
+	}
 	ImGui::SameLine();
 	changed |= field("##cant", vertex.cant, 1.0f, STR_C("cant %.0f mm"), IM_COL32(240, 170, 60, 255),
 	                 vertex.compound ? "Height of the outer rail above the inner one on the sharpest arc; the arcs with no cant of their own get it in proportion to their curvature"
@@ -2964,6 +2999,8 @@ void editor_mode::route_vertex_fields::render_kinds()
 	if (false == vertex.spirals && ImGui::Checkbox(STR_C("Compound curve (several radii)"), &vertex.compound))
 	{
 		changed = true;
+		// the radii change: the speed a trace laid the curve slower for was of the ones it fitted
+		vertex.speed = 0.0;
 		if (vertex.compound && vertex.arcs.empty())
 			vertex.arcs.emplace_back(std::max(10.0, std::round(vertex.radius * 0.6 / 10.0) * 10.0), 0.0, 1.0);
 	}
@@ -3005,7 +3042,12 @@ bool editor_mode::route_vertex_fields::render_arc(int const k)
 	auto &arc{vertex.arcs[k]};
 	ImGui::PushID(k);
 	ImGui::Separator();
-	changed |= ImGui::DragScalar(format(STR_C("Radius R%d (m)"), k + 2).c_str(), ImGuiDataType_Double, &arc.radius, 5.0f, nullptr, nullptr, "%.0f");
+	// any of the radii changed, as R1: the curve laid at the speed of the line again
+	if (ImGui::DragScalar(format(STR_C("Radius R%d (m)"), k + 2).c_str(), ImGuiDataType_Double, &arc.radius, 5.0f, nullptr, nullptr, "%.0f"))
+	{
+		changed = true;
+		vertex.speed = 0.0;
+	}
 	item_tooltip("Radius of this arc of the compound curve, in m");
 	mark(part::bend, k + 1);
 	ImGui::SameLine();
@@ -3052,12 +3094,14 @@ void editor_mode::route_vertex_fields::render_compound()
 		if (vertex.arcs.empty())
 			vertex.compound = false;
 		changed = true;
+		vertex.speed = 0.0;
 	}
 	if (ImGui::SmallButton(STR_C("Add a radius")))
 	{
 		auto const last{vertex.arcs.empty() ? vertex.radius : vertex.arcs.back().radius};
 		vertex.arcs.emplace_back(std::max(10.0, std::round(last * 0.8 / 10.0) * 10.0), 0.0, 1.0);
 		changed = true;
+		vertex.speed = 0.0;
 	}
 	item_tooltip("Another arc after the last one, the angle of the curve is shared out by the shares");
 	ImGui::Separator();
@@ -3196,9 +3240,9 @@ void editor_mode::render_route_result()
 	if (result.length > 0.0 && (result.start_extension > 0.0 || result.end_extension > 0.0))
 		ImGui::Text(STR_C("Takes over %.2f m of the straight at the start, %.2f m at the end"), result.start_extension, result.end_extension);
 	for (auto const &error : result.errors)
-		ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.3f, 1.0f), "%s", error.c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.35f, 0.3f, 1.0f)), "%s", error.c_str());
 	for (auto const &warning : result.warnings)
-		ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), "%s", warning.c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.7f, 0.2f, 1.0f)), "%s", warning.c_str());
 
 	ImGui::PushID("routeresult");
 	auto const details{result.length > 0.0 && ImGui::TreeNode(STR_C("Details"))};

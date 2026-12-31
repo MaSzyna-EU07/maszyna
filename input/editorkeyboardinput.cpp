@@ -62,26 +62,26 @@ editorkeyboard_input::rebind() {
 void
 editorkeyboard_input::recall_camera_keys( std::string_view const Path ) {
 
-    auto const defaults { m_bindingsetups };
-    m_recalled.clear();
+    auto const defaults { bindings() };
+    recalled().clear();
     if( false == recall_bindings( Path ) ) {
         return;
     }
-    std::erase_if( m_bindingsetups, [&]( auto const &Setup ) {
+    std::erase_if( bindings(), [ this, &defaults ]( auto const &Setup ) {
         auto const foreign { false == defaults.contains( Setup.first ) };
         if( foreign ) {
             WriteLog( std::format( "Editor keyboard binding for \"{}\" passed over, only the movement of the camera can be bound there", simulation::Commands_descriptions[ static_cast<std::size_t>( Setup.first ) ].name ) );
-            m_recalled.erase( Setup.first );
+            recalled().erase( Setup.first );
         }
         return foreign; } );
-    for( auto &[command, setup] : m_bindingsetups ) {
+    for( auto &[command, setup] : bindings() ) {
         // Shift and Ctrl speed the camera up, so they can't be a part of its keys
         auto &key { std::get<int>( setup ) };
         key &= 0xffff;
         if( is_taken( key ) ) {
             WriteLog( std::format( "Editor keyboard binding for \"{}\" passed over, the editor has a use of its own for that key", simulation::Commands_descriptions[ static_cast<std::size_t>( command ) ].name ) );
             key = std::get<int>( defaults.at( command ) );
-            m_recalled.erase( command );
+            recalled().erase( command );
         }
     }
     for( auto const &[command, setup] : defaults ) {
@@ -94,7 +94,7 @@ editorkeyboard_input::default_bindings() {
     using enum user_command;
 
     if (EditorSettings.movement() == editorSettings::movement_scheme::legacy) {
-        m_bindingsetups = {
+        bindings() = {
             { moveleft, {GLFW_KEY_LEFT, "Move left"} },
             { moveright, {GLFW_KEY_RIGHT, "Move right"} },
             { moveforward, {GLFW_KEY_UP, "Move forwards"} },
@@ -104,7 +104,7 @@ editorkeyboard_input::default_bindings() {
         };
     }
     else {
-        m_bindingsetups = {
+        bindings() = {
             { moveleft, {GLFW_KEY_A, "Move left"} },
             { moveright, {GLFW_KEY_D, "Move right"} },
             { moveforward, {GLFW_KEY_W, "Move forwards"} },

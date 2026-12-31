@@ -82,20 +82,21 @@ struct chord
 
 // where a command works: the fields of work of the editor, and the ride along a track, which takes the keys while it goes on; one bit
 // each, put together in the scopes of a command
-inline constexpr std::uint8_t surroundings{1 << 0};
-inline constexpr std::uint8_t tracks{1 << 1};
-inline constexpr std::uint8_t roads{1 << 2};
-inline constexpr std::uint8_t terrain{1 << 3};
-inline constexpr std::uint8_t catenary{1 << 4};
-inline constexpr std::uint8_t ride{1 << 5};
-inline constexpr std::uint8_t model_editor{1 << 6}; // the field of work of the models (EU07M) of the scenery and of the vehicles
-inline constexpr std::uint8_t power{1 << 7}; // the power lines
+inline constexpr std::uint16_t surroundings{1 << 0};
+inline constexpr std::uint16_t tracks{1 << 1};
+inline constexpr std::uint16_t roads{1 << 2};
+inline constexpr std::uint16_t terrain{1 << 3};
+inline constexpr std::uint16_t catenary{1 << 4};
+inline constexpr std::uint16_t ride{1 << 5};
+inline constexpr std::uint16_t model_editor{1 << 6}; // the field of work of the models (EU07M) of the scenery and of the vehicles
+inline constexpr std::uint16_t power{1 << 7}; // the power lines
+inline constexpr std::uint16_t geotools{1 << 8}; // the maps
 // all the fields of work
-inline constexpr std::uint8_t everywhere{surroundings | tracks | roads | terrain | catenary | model_editor | power};
+inline constexpr std::uint16_t everywhere{surroundings | tracks | roads | terrain | catenary | model_editor | power | geotools};
 // where models are edited: not in the tracks, where the same keys work on the tracks
-inline constexpr std::uint8_t models{surroundings | roads | terrain};
+inline constexpr std::uint16_t models{surroundings | roads | terrain};
 // the track tools, which the catenary shares
-inline constexpr std::uint8_t track_tools{tracks | catenary};
+inline constexpr std::uint16_t track_tools{tracks | catenary};
 
 // the menu or the bar a command is listed in, for the menus and the window of the shortcuts
 enum class group : std::uint8_t
@@ -128,6 +129,7 @@ enum class command : std::uint16_t
 	area_catenary,
 	area_models,
 	area_power,
+	area_geotools,
 	top_view,
 	orthophoto,
 	log,
@@ -233,6 +235,9 @@ enum class command : std::uint16_t
 	// added later, at the end: the numbers of the commands before it stay (self-test scripts)
 	catenary_hang,
 	catenary_next_remark,
+	// the norms of the geometry of the tracks, and what the scenery is drawn to: from the toolbar and the menus alone
+	tracks_norms,
+	project_setup,
 	count
 };
 
@@ -243,7 +248,7 @@ struct entry
 	char const *description{nullptr}; // what it does, with the units of what it sets; a msgid too
 	editor_icons::icon picture{editor_icons::icon::count};
 	chord key{};
-	std::uint8_t where{everywhere}; // the scopes it works in
+	std::uint16_t where{everywhere}; // the scopes it works in
 	group in{group::general};
 };
 
@@ -252,7 +257,7 @@ std::span<entry const> all();
 // one command
 entry const &of(command const Id);
 // the command a key held with these runs where the scopes active are, nullptr if none
-entry const *find(chord const &Key, std::uint8_t const Active);
+entry const *find(chord const &Key, std::uint16_t const Active);
 // the key as it's written for the user: "F7", "Ctrl+S", "Ctrl+Shift+L"; empty without a key
 std::string text(chord const &Key);
 // a key pressed alone, the camera not flown: the Ctrl+Shift key it stands for, as the keys were before the table (a letter, a
@@ -268,6 +273,6 @@ bool allowed(chord const &Key);
 // whether the command turns something on and off (a window, a view, a mode), shown with a tick in the menus, rather than doing a thing once
 bool toggles(command const Id);
 // the name of the scopes, for the window of the shortcuts and the messages of the tests
-std::string scopes_text(std::uint8_t const Where);
+std::string scopes_text(std::uint16_t const Where);
 
 } // namespace editor_commands

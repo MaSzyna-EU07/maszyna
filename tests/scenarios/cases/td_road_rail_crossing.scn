@@ -1,0 +1,98 @@
+// added by tests/scenarios/run.py to td.scn, whose own trainsets were removed: a road of the road editor laid along x on its own, 60 m up,
+// and a track along z which crosses it at x -2800 on a level crossing of the road (node ... crossing). the case says what the crossing
+// has (options) and what runs (trainsets)
+node -1 0 autotest_rail_0 track normal 200.0 1.435 0.15 25.0 20 0 flat unvis
+-2800.0 60.0 -1600.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-2800.0 60.0 -1400.0 0.0
+0.0
+endtrack
+node -1 0 autotest_rail_1 track normal 200.0 1.435 0.15 25.0 20 0 flat unvis
+-2800.0 60.0 -1400.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-2800.0 60.0 -1200.0 0.0
+0.0
+endtrack
+node -1 0 autotest_rail_2 track normal 200.0 1.435 0.15 25.0 20 0 flat unvis
+-2800.0 60.0 -1200.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-2800.0 60.0 -1000.0 0.0
+0.0
+endtrack
+node -1 0 autotest_rail_3 track normal 200.0 1.435 0.15 25.0 20 0 flat unvis
+-2800.0 60.0 -1000.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-2800.0 60.0 -800.0 0.0
+0.0
+endtrack
+node -1 0 autotest_rail_4 track normal 200.0 1.435 0.15 25.0 20 0 flat unvis
+-2800.0 60.0 -800.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-2800.0 60.0 -600.0 0.0
+0.0
+endtrack
+node -1 0 autotest_rail_5 track normal 200.0 1.435 0.15 25.0 20 0 flat unvis
+-2800.0 60.0 -600.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-2800.0 60.0 -400.0 0.0
+0.0
+endtrack
+node -1 0 autotest_rail_6 track normal 200.0 1.435 0.15 25.0 20 0 flat unvis
+-2800.0 60.0 -400.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-2800.0 60.0 -200.0 0.0
+0.0
+endtrack
+node -1 0 autotest_rail_7 track normal 200.0 1.435 0.15 25.0 20 0 flat unvis
+-2800.0 60.0 -200.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-2800.0 60.0 0.0 0.0
+0.0
+endtrack
+node -1 0 autotest_rail_8 track normal 200.0 1.435 0.15 25.0 20 0 flat unvis
+-2800.0 60.0 0.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-2800.0 60.0 200.0 0.0
+0.0
+endtrack
+node -1 0 autotest_rail_9 track normal 200.0 1.435 0.15 25.0 20 0 flat unvis
+-2800.0 60.0 200.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-2800.0 60.0 400.0 0.0
+0.0
+endtrack
+node -1 0 autotest_rail_10 track normal 200.0 1.435 0.15 25.0 20 0 flat unvis
+-2800.0 60.0 400.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-2800.0 60.0 600.0 0.0
+0.0
+endtrack
+node -1 0 autotest_rail_11 track normal 200.0 1.435 0.15 25.0 20 0 flat unvis
+-2800.0 60.0 600.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-2800.0 60.0 800.0 0.0
+0.0
+endtrack
+node -1 0 autotest_rail_12 track normal 200.0 1.435 0.15 25.0 20 0 flat unvis
+-2800.0 60.0 800.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-2800.0 60.0 1000.0 0.0
+0.0
+endtrack
+node -1 0 autotest_road road -3000.0 60.0 0.0 0 0 0 0 0 0 0 -2600.0 60.0 0.0 0 0 lanes 1 1 width 3.5 velocity 40 surface none texlength 4 side both none 0 none kerb 0 slope 0 0 markings none friction 0.9 environment flat endroad
+node -1 0 autotest_crossing crossing -2800.0 60.0 0.0 {{options}} endcrossing
+
+{{trainsets}}

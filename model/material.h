@@ -92,6 +92,7 @@ struct opengl_material : public IMaterial {
     int path{ -1 }; // index to material path
     bool update_on_weather_change{ false };
     bool update_on_season_change{ false };
+    bool bareField{ false }; // shows the soil of a ploughed or a harrowed field (BareField()), with puddles in a downpour
 
 private:
 // types
@@ -125,13 +126,16 @@ private:
         check_texture( std::string const &Name, gfx::shader_texture_entry const &Entry );
     void
         check_legacy_textures();
+    // the pairs of a block up to its end. past the limit the block isn't read as one, what is in it goes with the block around it
+    void
+        deserialize_pairs( cParser &Input, int const Priority, bool const Loadnow );
     // steps of deserialize_mapping(): the rest of a block, a value with the block it may open, and the attributes
     void
         deserialize_block( cParser &Input, int const Priority, bool const Loadnow );
     void
         discard_value( cParser &Input, bool const Loadnow );
     void
-        deserialize_attribute( cParser &Input, std::string const &Key, int const Priority, bool const Loadnow );
+        deserialize_attribute( cParser &Input, std::string_view Key, int const Priority, bool const Loadnow );
     void
         deserialize_param( cParser &Input, std::string const &Key, int const Priority );
     void
@@ -162,6 +166,8 @@ private:
         };
         std::unordered_map<std::string, tex_def, transparent_string_hash, std::equal_to<>> tex_mapping;
         std::unordered_map<std::string, param_def, transparent_string_hash, std::equal_to<>> param_mapping;
+        int open_blocks { 0 }; // the blocks being read, one inside another
+        bool blocks_told { false }; // whether the log tells of those past the limit
     };
     std::unique_ptr<parse_info_s> parse_info;
 };
@@ -201,7 +207,7 @@ public:
     std::size_t
         size() const { return m_materials.size(); }
     // material updates executed when environment changes
-    // TODO: registerable callbacks in environment manager
+    // GE#692: registerable callbacks in environment manager
     void
         on_weather_change();
     void

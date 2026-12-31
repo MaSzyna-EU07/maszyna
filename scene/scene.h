@@ -11,19 +11,23 @@ http://mozilla.org/MPL/2.0/.
 
 #include <atomic>
 #include <chrono>
+#include <limits>
 #include <numbers>
 #include <vector>
 #include <deque>
 #include <array>
+#include <span>
 #include <stack>
 #include <string_view>
 #include <unordered_set>
 #include <unordered_map>
 #include <map>
+#include <memory>
 #include <optional>
+#include <span>
 #include <utility>
 
-#include "utilities/parser.h"
+#include "utilities/Classes.h"
 #include "rendering/geometrybank.h"
 #include "scene/scenenode.h"
 #include "scene/shapeblocks.h"
@@ -31,9 +35,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/routeprefetch.h"
 #include "scene/sectiongrid.h"
 #include "scene/nodeends.h"
-#include "world/Track.h"
-#include "world/Traction.h"
-#include "audio/sound.h"
+#include "world/tractionreach.h"
 #include "input/command.h"
 #include "utilities/utilities.h"
 #include "utilities/detachedcache.h"
@@ -41,6 +43,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldimport.h"
 
 class opengl46_renderer;
+struct map_colored_paths; // world/Segment.h
 
 namespace ai_wire {
 struct pantograph_place;
@@ -175,6 +178,9 @@ struct scratch_data {
 
     bool initialized { false };
 	bool time_initialized { false };
+    // the reach of the cells of the catenary as the load of the text had it when it joined the catenary, for the packages it makes
+    // (world/tractionreach.h); none of a load which streams the surroundings
+    std::vector<traction_reach::Cell> tractionreach;
 };
 
 // the turn, the scale and the origin which hold where a point of the scenery is read applied to it, before it goes into the world
@@ -237,6 +243,13 @@ struct terrain_block {
     std::uint32_t size { 0 };
 };
 
+// the wire over a pantograph, as far as it was looked for
+struct found_wire {
+
+    TTraction *wire { nullptr };
+    double height { std::numeric_limits<double>::max() }; // over the base point of the pantograph [m]
+};
+
 // basic element of rudimentary partitioning scheme for the section. fixed size, no further subdivision
 // TBD, GE#670: replace with quadtree scheme?
 class basic_cell {
@@ -253,6 +266,9 @@ public:
     // legacy method, finds and assigns traction piece to specified pantograph of provided vehicle
     void
         update_traction( TDynamicObject *Vehicle, int const Pantographindex, ai_wire::pantograph_place const &Place ) const;
+    // the lowest wire of the cell over the pantograph at Place, within Halfwidth of its middle, when it's lower than the one found already
+    void
+        wire_above( ai_wire::pantograph_place const &Place, double const Halfwidth, found_wire &Found ) const;
     // checks whether a wire, not broken, is within reach of a pantograph at specified point: the plane of the pantograph's
     // movement, normal to Front, crosses it over the slide of half width Halfwidth, between Minheight and Maxheight along Up
     bool
@@ -298,6 +314,15 @@ public:
     // adds provided lines to the cell
     void
         insert( lines_node Lines );
+    // world.load.tiles: the shapes and lines of the Owner (shape_node::Owner()) let go of, with their geometry. returns: how many
+    std::size_t
+        DropOwned( std::uint32_t Owner );
+    // the shapes and lines of the owner From given to the owner To, each merged into one of To it would have gone into had it come so
+    void
+        Adopt( std::uint32_t From, std::uint32_t To );
+    // makes the geometry of the shapes and lines which came after those of the cell were made
+    void
+        MakeLateGeometry( gfx::geometrybank_handle const &Bank, gfx::geometrybank_handle const &shapeBank );
     // adds provided path to the cell
     void
         insert( TTrack *Path );
@@ -322,6 +347,14 @@ public:
     // registers provided traction piece in the lookup directory of the cell
     void
         register_end( TTraction *Traction );
+    // whether an end of a traction piece is registered in the cell, which find_traction() then looks at
+    bool
+        holds_traction_end() const {
+            return false == m_directories.traction.empty(); }
+    // makes the area of the cell reach at least as far from its middle as given (basic_region::RaiseCellReach())
+    void
+        reach( float const Radius ) {
+            m_area.radius = std::max( m_area.radius, Radius ); }
     void
         erase( TTrack *Path );
     void
@@ -359,7 +392,7 @@ public:
     void
         center( glm::dvec3 Center );
     // the paths of the cell
-    std::vector<TTrack *> const &
+    std::span<TTrack *const>
         paths() const {
             return m_paths; }
 	// generates renderable version of held non-instanced geometry in specified geometry bank, the shapes in shapeBank
@@ -372,9 +405,6 @@ public:
     // whether the geometry of the Path is made, the cell made whole or in part (MakeGeometry())
     bool
         PathMade( TTrack const &Path ) const;
-	// the planes of the clumps of grass moved out of the shapes, to be drawn as the blades of the grass near (scene/grassclumps.h)
-	void
-	    TakeGrassClumps();
 	void
 	    create_map_geometry(std::vector<gfx::basic_vertex> &Bank, const gfx::geometrybank_handle Extra) const;
 	void
@@ -458,7 +488,7 @@ public:
         bool recordkeepsmall { false }; // a visible record has instance_keep_small: the bucket isn't left out for its size
         unsigned int recordsversion { 0 };
         // the frame the light states of the instances of a model with lights were last put in the records (gfx.instancedlights).
-        // written under the lock of the walks (gfx::walk_sync), read without it by the walkers to tell whether to take it
+        // written last, with the model held (gfx::walk_sync::model_hold), read without it by the walkers to tell whether to take it
         std::atomic<unsigned int> lightsframe { 0 };
         // place of the records in the record buffer of the gpu culling: first record, room, and the generation of
         // the buffer it is good for. gpustale: the records changed since they were sent
@@ -480,7 +510,7 @@ public:
     using memorycell_sequence = std::vector<TMemCell *>;
 // methods
     void
-	    launch_event(TEventLauncher *Launcher, bool local_only) const;
+	    launch_event(TEventLauncher const *Launcher, bool local_only) const;
     void
         enclose_area( scene::basic_node *Node );
 // members
@@ -549,6 +579,9 @@ public:
     // legacy method, finds and assigns traction piece to specified pantograph of provided vehicle
     void
         update_traction( TDynamicObject *Vehicle, int const Pantographindex, ai_wire::pantograph_place const &Place ) const;
+    // the lowest wire of the section over the pantograph at Place, as basic_cell::wire_above()
+    void
+        wire_above( ai_wire::pantograph_place const &Place, double const Halfwidth, found_wire &Found ) const;
     // checks whether a wire, not broken, is within reach of a pantograph at specified point: the plane of the pantograph's
     // movement, normal to Front, crosses it over the slide of half width Halfwidth, between Minheight and Maxheight along Up
     bool
@@ -668,6 +701,15 @@ public:
     // terrain files, its shapes), not the geometry of its cells
     void
         MakeShapeGeometry();
+    // world.load.tiles: the shapes and lines of the Owner let go of, those of the section and of its cells (basic_cell::DropOwned())
+    std::size_t
+        DropOwned( std::uint32_t Owner );
+    // the shapes and lines of the owner From given to the owner To (basic_cell::Adopt())
+    void
+        Adopt( std::uint32_t From, std::uint32_t To );
+    // makes the geometry of the shapes and lines which came after that of the section, or of its cell, was made
+    void
+        MakeLateGeometry();
     // whether the geometry of the cell of Location is made: what is added there makes its own then, what is added to a cell not made yet
     // is made with the cell (MakeGeometry() makes the cells one after another, so a section can be made only in part)
     bool
@@ -790,6 +832,12 @@ public:
     bounding_area const &
         area() const {
             return m_area; }
+    // the cells with an end of a traction piece registered in them (basic_region::TractionCellReach())
+    std::vector<basic_cell *>
+        TractionEndCells();
+    // makes the area of the cell reach at least as far as given, and the area of the section enclose it, as a node put in the cell does
+    void
+        RaiseCellReach( basic_cell &Cell, float Radius );
     // the largest radius any section has reached, the reach the lookup of the sections near a point on the tiles of a curved body adds
     // to the radius it looks in
     static
@@ -856,6 +904,10 @@ public:
     // legacy method, finds and assigns traction piece to specified pantograph of provided vehicle
     void
         update_traction( TDynamicObject *Vehicle, int const Pantographindex );
+    // the lowest wire over the pantograph at Place, within Halfwidth of its middle, nullptr with none: the one update_traction()
+    // would give it, found without touching the pantograph
+    TTraction *
+        wire_above( ai_wire::pantograph_place const &Place, double const Halfwidth ) const;
     // checks whether there's a contact wire, not broken, over specified point of a track with heading Front, within reach of
     // a pantograph there: over its slide of half width Halfwidth, between Minheight and Maxheight above the point. the
     // geometry is the one the pantographs find their wire with (ai_wire::span_contact), with the vertical up
@@ -894,6 +946,25 @@ public:
     // inserts provided lines in the region
     void
         insert( lines_node Lines, scratch_data &Scratchpad );
+    // world.load.tiles: the shapes and lines inserted from now on belong to the Owner (shape_node::Owner()), 0 to the scenery
+    void
+        OwnShapes( std::uint32_t const Owner ) {
+            shapeOwner = Owner; }
+    // how many shapes and lines went in for an owner other than the scenery so far
+    std::size_t
+        OwnedInserted() const {
+            return ownedInserted; }
+    // the shapes and lines of the owner From given to the owner To, merged as they'd have been had they come so. given to the scenery
+    // (To 0), the geometry of those in sections whose geometry is made is made at once; for another owner by MakeOwnedGeometry()
+    void
+        AdoptShapes( std::uint32_t From, std::uint32_t To );
+    // the geometry of the shapes and lines of the Owner in sections whose geometry is made, once all of them are in: the ones which come
+    // later merge with those which came before till then
+    void
+        MakeOwnedGeometry( std::uint32_t Owner );
+    // the shapes and lines of the Owner let go of, with their geometry. returns: how many
+    std::size_t
+        DropShapes( std::uint32_t Owner );
     // inserts provided node in the region
     template <class Type_>
     void
@@ -944,6 +1015,18 @@ public:
     // finds a traction piece located nearest to specified point, sharing section with specified other piece and powered in specified direction. returns: located traction piece
     std::tuple<TTraction *, int>
         find_traction( glm::dvec3 const &Point, TTraction const *Other, int const Currentdirection );
+    // the reach of a cell with an end of a traction piece in it: its middle and the radius of its area. find_traction() above looks for the
+    // partner of the end of a section only in the cells whose area reaches the end, and the area grows with every node put in the cell, the
+    // models and the shapes too, so the catenary is joined by what else the cells hold when InitTraction() runs
+    using cell_reach = traction_reach::Cell;
+    // the reach of the cells with an end of a traction piece in them, in the order of their sections and cells
+    std::vector<cell_reach>
+        TractionCellReach();
+    // makes the area of each cell named by its middle reach at least as far as given (the reach of a load with every node of the
+    // scenery in it, TractionCellReach()). returns how many are refused: no cell with an end of a traction piece and that middle here, or
+    // a radius which is not finite, negative or larger than any cell gets
+    std::size_t
+        RaiseCellReach( std::span<cell_reach const> Reach );
     // finds sections inside specified sphere. returns: list of sections
     std::vector<basic_section *> const &
         sections( glm::dvec3 const &Point, float const Radius );
@@ -1045,7 +1128,7 @@ public:
         find_section( int const Row, int const Column ) const {
             return find_section( section_key { Row, Column } ); }
     // every section the region has, row by row
-    std::map<section_key, basic_section *> const &
+    std::map<section_key, std::unique_ptr<basic_section>> const &
         all_sections() const {
             return m_sections; }
 	gfx::geometrybank_handle
@@ -1055,7 +1138,7 @@ public:
 
 //private:
 // types
-    using section_array = std::map<section_key, basic_section *>;
+    using section_array = std::map<section_key, std::unique_ptr<basic_section>>;
 
     struct region_scratchpad {
 
@@ -1107,7 +1190,7 @@ public:
     static bool
         works_outside( TMemCell const & ) { return true; }
     static bool
-        works_outside( sound_source const &Sound ) { return Sound.range() <= 0.f; }
+        works_outside( sound_source const &Sound );
     // tells the log of a node placed outside the boundaries of the region, once however often it's moved there (the animals are, at
     // each frame), and of the first few alone
     void
@@ -1124,6 +1207,13 @@ public:
     bool shapesFlat { false }; // see KeepShapesFlat()
     bool shapesLeftOut { false }; // see LeaveShapesOut()
     std::unique_ptr<shape_spill::Spill> shapeSpill; // see SpillShapes()
+    // notes that the section holds shapes or lines of the owner inserted now (OwnShapes())
+    void
+        noteOwned( basic_section &Section );
+    std::uint32_t shapeOwner { 0 }; // see OwnShapes()
+    std::size_t ownedInserted { 0 }; // see OwnedInserted()
+    // the sections which hold shapes or lines of each owner other than the scenery
+    std::unordered_map<std::uint32_t, std::vector<basic_section *>> ownedSections;
     std::unique_ptr<shape_spill::TerrainSpill> terrainSpill; // see SpillShapes()
     // world.terrain.prefabs: the geometries of the shapes of template instances placed while the tape is recorded, for StoreShapes()
     prefab_blocks::Library prefabLibrary;
@@ -1134,6 +1224,10 @@ public:
 
 // global hierarchy map for scene nodes
 extern std::map<std::string, basic_node *, std::less<>> Hierarchy;
+
+// whether the name of a material has in it that of a texture of the old trackbeds of the switches, which the trackbed made by the
+// game replaces (createswitchtrackbeds)
+bool OldSwitchTrackbedTexture( std::string_view Name );
 } // scene
 
 //---------------------------------------------------------------------------

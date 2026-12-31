@@ -146,6 +146,8 @@ struct Record {
 // word as the game reads it where two spellings read the same (the targets of an event split by | or ,), for the check
 struct Type {
 	std::uint32_t tag{0};
+	// the newest layout, raised with a field added (Since()). a record is written in the oldest one still read (oldest) which holds the fields it has, so one
+	// without the fields added later has the bytes it had before them, and the builds before them read it
 	std::uint32_t version{1};
 	std::string_view name;
 	// the statements it takes: the keyword of the statement (event), or of a node its type (memcell); several words apart by spaces where
@@ -174,6 +176,9 @@ struct Type {
 	bool wholeWords{false};
 	// the oldest layout this build reads: the values of an older one don't mean the same any more
 	std::uint32_t oldest{1};
+	// the words which begin a statement elsewhere and are a property of this type's statements (event of a point of the train
+	// protection): Make() takes them inside it; any other such word still means its end word is missing
+	std::span<std::string_view const> innerWords{};
 };
 
 // the making of the schemas of the types (world/worldsource<type>.cpp): a field of the kind, which may hold a parameter of a prefab
@@ -339,7 +344,7 @@ std::string CheckFields(Record const &record);
 // the names a record refers to, each with what it names (Field::refers)
 std::vector<std::pair<std::string_view, std::string>> References(Record const &record);
 
-// the fields of a record in a region file of version 7, and back. Write: its tag, the version of the layout of its type, its form, its
+// the fields of a record in a region file of version 7, and back. Write: its tag, the layout it is written in (Type::version), its form, its
 // lead and the size of its values ahead of them. Read: the empty string on success, the reason otherwise (a type this build doesn't
 // know, a newer layout, broken fields)
 void Write(world_source_binary::FieldWriter &fields, Record const &record);

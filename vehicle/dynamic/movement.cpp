@@ -41,7 +41,7 @@ http://mozilla.org/MPL/2.0/.
 #include <unordered_set>
 #include <utility>
 #include <vector>
-#include "utilities/Globals.h"
+#include "utilities/globalsimulation.h"
 #include "utilities/Timer.h"
 #include "utilities/workerpool.h"
 #include "utilities/Logs.h"
@@ -459,7 +459,7 @@ bool TDynamicObject::FastUpdate(double dt)
         return false;
 
     // NOTE: coordinate system swap
-    // TODO: replace with regular glm vectors
+    // GE#694: replace with regular glm vectors
     TLocation const l {
         -vPosition.x,
          vPosition.z,
@@ -707,7 +707,7 @@ void TDynamicObject::fork_past( fork_watch &Watch, int const Side, std::string c
         return;
     }
     switch( Global.derailment ) {
-        case global_settings::derailment_model::physical: {
+        case GlobalSimulation::derailment_model::physical: {
             Watch.told = true;
             if( Watch.Switch->run_through()
              && switch_fork::configured_rules().splits ) {
@@ -719,7 +719,7 @@ void TDynamicObject::fork_past( fork_watch &Watch, int const Side, std::string c
             }
             break;
         }
-        case global_settings::derailment_model::monitor: {
+        case GlobalSimulation::derailment_model::monitor: {
             // the vehicle runs on forked, as it did before; the log tells what physics.derailment new does
             Watch.told = true;
             WriteLog( "derailment monitor: " + physics->Name + " derailed running forked, " + Why );

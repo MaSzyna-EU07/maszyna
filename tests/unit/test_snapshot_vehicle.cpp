@@ -5,6 +5,7 @@
 #include "drive.h"
 #include "physics/brakes.h"
 #include "physics/derailment.h"
+#include "physics/roadmotion.h"
 #include "real_vehicles.h"
 #include "simulation/simulationsnapshot.h"
 #include "simulation/simulationsnapshotmover.h"
@@ -14,6 +15,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <memory>
 #include <set>
 #include <string>
@@ -489,6 +491,91 @@ TEST_CASE("snapshot: positions of the controllers past the ranges of the vehicle
 	CHECK(snapshot::take_refusals().size() == 3);
 }
 
+TEST_CASE("snapshot: the driver's valve and the mode of the brake of a damaged file stay within what the vehicle has")
+{
+	snapshot::take_refusals();
+	vehicle locomotive{definition::fiz("4e_v1/4e"), 0.0, "test", 1};
+	REQUIRE(locomotive->brakes.driverValve != nullptr);
+	auto const last{locomotive->brakes.driverValve->GetPos(bh_MAX)};
+	auto entry{state_of(locomotive.physics())};
+
+	entry.set("brakectrlr", 1e6).set("brakectrlf", 1e300).set("brakectrl2", -40.0).set("brakeopmode", 0);
+	snapshot::apply_mover(locomotive.physics(), entry);
+	CHECK(locomotive->brakes.HandlePositionReal() == (last > 0.0 ? last : locomotive->brakes.config.handlePositions));
+	CHECK(locomotive->brakes.HandlePositionSmooth() == locomotive->brakes.HandlePositionReal());
+	CHECK(locomotive->brakes.HandleCapPosition() == -1.5);
+	CHECK(locomotive->brakes.operatingMode == bom_PS);
+	CHECK(snapshot::take_refusals().size() == 4);
+
+	entry.set("brakectrlr", -1e6).set("brakectrlf", -3.0).set("brakectrl2", 0.0).set("brakeopmode", std::numeric_limits<int>::max());
+	snapshot::apply_mover(locomotive.physics(), entry);
+	CHECK(locomotive->brakes.HandlePositionReal() == -2.0);
+	CHECK(locomotive->brakes.HandlePositionSmooth() == -2.0);
+	CHECK(locomotive->brakes.operatingMode == bom_MED);
+	CHECK(snapshot::take_refusals().size() == 3);
+
+	// between the positions, as the driver leaves it
+	entry.set("brakectrlr", 2.5).set("brakectrlf", 2.5).set("brakeopmode", bom_PN);
+	snapshot::apply_mover(locomotive.physics(), entry);
+	CHECK(locomotive->brakes.HandlePositionReal() == 2.5);
+	CHECK(locomotive->brakes.HandlePositionSmooth() == 2.5);
+	CHECK(locomotive->brakes.operatingMode == bom_PN);
+	CHECK(snapshot::take_refusals().empty());
+}
+
+TEST_CASE("snapshot: what no vehicle does isn't taken from a damaged file, and what it was doing stays")
+{
+	snapshot::take_refusals();
+	vehicle locomotive{definition::fiz("4e_v1/4e"), 0.0, "test", 1};
+	auto entry{state_of(locomotive.physics())};
+	entry.set("v", 20.0).set("vel", 72.0).set("acc", -0.5).set("ftotal", 1e5);
+	entry.set("x", 10.0).set("y", 1.0).set("z", 500.0).set("loc", "-10,499.5,1");
+	snapshot::apply_mover(locomotive.physics(), entry);
+	CHECK(snapshot::take_refusals().empty());
+	CHECK(locomotive->Vel == 72.0);
+	auto const before{state_of(locomotive.physics())};
+	CHECK(before.text("loc") == "-10,499.5,1");
+
+	auto damaged{entry};
+	damaged.set("v", 1e300).set("vel", -1e9).set("acc", 1e300).set("ftotal", 1e30).set("enrot", 1e300).set("loc", "1e300,0,0");
+	snapshot::apply_mover(locomotive.physics(), damaged);
+	CHECK(snapshot::take_refusals().size() == 6);
+	auto const after{state_of(locomotive.physics())};
+	CHECK_MESSAGE(after == before, differences(before, after));
+}
+
+TEST_CASE("snapshot: the friction which holds a vehicle derailed the legacy way is saved as a force the reader takes")
+{
+	snapshot::take_refusals();
+	vehicle first{definition::fiz("4e_v1/4e"), 0.0, "test", 1};
+	first->FStand = 5e23;
+	auto const saved{through_text(state_of(first.physics()))};
+	vehicle second{definition::fiz("4e_v1/4e"), 0.0, "test", 1};
+	snapshot::apply_mover(second.physics(), saved);
+	CHECK(snapshot::take_refusals().empty());
+	CHECK(second->FStand == 1e9);
+	auto const again{state_of(second.physics())};
+	CHECK_MESSAGE(again == saved, differences(saved, again));
+}
+
+TEST_CASE("snapshot: a figure of the drive which isn't finite doesn't take the others with it")
+{
+	snapshot::take_refusals();
+	vehicle first{definition::fiz("4e_v1/4e"), 0.0, "test", 1};
+	first->inductionMotor.state.force = 12.5;
+	first->inductionMotor.state.linkVoltage = 3000.0;
+	for (auto const efficiency : {std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()})
+	{
+		first->inductionMotor.state.efficiency = efficiency;
+		vehicle second{definition::fiz("4e_v1/4e"), 0.0, "test", 1};
+		snapshot::apply_mover(second.physics(), through_text(state_of(first.physics())));
+		CHECK(snapshot::take_refusals().empty());
+		CHECK(second->inductionMotor.state.force == 12.5);
+		CHECK(second->inductionMotor.state.linkVoltage == 3000.0);
+		CHECK(second->inductionMotor.state.efficiency == 0.0);
+	}
+}
+
 TEST_CASE("snapshot: the pullee mode and the timer of the release of the holding brake come back")
 {
 	// nobody in it: a vehicle with a cab taken isn't prepared for being hauled
@@ -496,6 +583,7 @@ TEST_CASE("snapshot: the pullee mode and the timer of the release of the holding
 	REQUIRE_FALSE(first->PulleeMode());
 	REQUIRE(first->PulleeModeSwitch(true));
 	first->brakes.holding.releaseTimer = 1.25;
+	first->brakes.holding.tractionLimit = 0.25;
 	auto const saved{through_text(state_of(first.physics()))};
 	CHECK(saved.text("pulleemode") == "1");
 	CHECK(saved.text("stopbrakereleasetimer") == "1.25");
@@ -504,6 +592,29 @@ TEST_CASE("snapshot: the pullee mode and the timer of the release of the holding
 	snapshot::apply_mover(second.physics(), saved);
 	CHECK(second->PulleeMode());
 	CHECK(second->brakes.holding.releaseTimer == 1.25);
+	CHECK(second->brakes.holding.tractionLimit == 0.25);
+	auto const restored{state_of(second.physics())};
+	CHECK_MESSAGE(restored == saved, differences(saved, restored));
+}
+
+TEST_CASE("snapshot: the handing over of the ED brake and the air of the springs come back")
+{
+	vehicle first{definition::fiz("4e_v1/4e")};
+	first->brakes.blending.edFadeTime = 0.75;
+	first->brakes.blending.edFadeForce = 80000.0;
+	first->brakes.blending.edFading = true;
+	first->air.suspension.config.volume = 75.0;
+	first->air.suspension.Fill(8.0);
+	auto const saved{through_text(state_of(first.physics()))};
+
+	vehicle second{definition::fiz("4e_v1/4e")};
+	second->air.suspension.config.volume = 75.0;
+	REQUIRE(second->air.suspension.Pressure() != 8.0);
+	snapshot::apply_mover(second.physics(), saved);
+	CHECK(second->brakes.blending.edFadeTime == 0.75);
+	CHECK(second->brakes.blending.edFadeForce == 80000.0);
+	CHECK(second->brakes.blending.edFading);
+	CHECK(second->air.suspension.Pressure() == 8.0);
 	auto const restored{state_of(second.physics())};
 	CHECK_MESSAGE(restored == saved, differences(saved, restored));
 }
@@ -799,6 +910,57 @@ TEST_CASE("snapshot: a vehicle on the rails has no derailment in its entry")
 	CHECK(saved.has("derailmentdistance"));
 }
 
+TEST_CASE("snapshot: the energy meter goes on from what it showed")
+{
+	vehicle first{definition::fiz("4e_v1/4e")};
+	// nothing drawn yet: nothing of it in the entry
+	CHECK_FALSE(state_of(first.physics()).has("energymeter"));
+
+	first->EnergyMeter = {123.456, -7.25};
+	auto const saved{through_text(state_of(first.physics()))};
+	vehicle second{definition::fiz("4e_v1/4e")};
+	snapshot::apply_mover(second.physics(), saved);
+	CHECK(second->EnergyMeter.first == 123.456);
+	CHECK(second->EnergyMeter.second == -7.25);
+
+	// a list which isn't of the two energies, or one no vehicle takes, leaves the meter as it is
+	for (auto const *text : {"5", "5 6 7", "1e30 0", "0 -1e30"})
+	{
+		CAPTURE(text);
+		auto edited{saved};
+		edited.set("energymeter", text);
+		vehicle third{definition::fiz("4e_v1/4e")};
+		third->EnergyMeter = {1.0, -2.0};
+		snapshot::apply_mover(third.physics(), edited);
+		CHECK(third->EnergyMeter.first == 1.0);
+		CHECK(third->EnergyMeter.second == -2.0);
+	}
+}
+
+TEST_CASE("snapshot: an automatic coupler locked until the vehicles part comes back locked")
+{
+	using enum VehicleEnd;
+	vehicle first{definition::fiz("4e_v1/4e")};
+	CHECK_FALSE(state_of(first.physics()).has("couplerslocked"));
+
+	first->Couplers[rear].AutomaticCouplingAllowed = false;
+	auto const saved{through_text(state_of(first.physics()))};
+	CHECK(snapshot::text_numbers(saved.text("couplerslocked")) == std::vector{0.0, 1.0});
+
+	vehicle second{definition::fiz("4e_v1/4e")};
+	snapshot::apply_mover(second.physics(), saved);
+	CHECK(second->Couplers[front].AutomaticCouplingAllowed);
+	CHECK_FALSE(second->Couplers[rear].AutomaticCouplingAllowed);
+
+	// a list which isn't one of two couplers leaves them as they are
+	auto edited{saved};
+	edited.set("couplerslocked", "1");
+	vehicle third{definition::fiz("4e_v1/4e")};
+	snapshot::apply_mover(third.physics(), edited);
+	CHECK(third->Couplers[front].AutomaticCouplingAllowed);
+	CHECK(third->Couplers[rear].AutomaticCouplingAllowed);
+}
+
 TEST_CASE("snapshot: a broken coupler comes back broken, and can be repaired")
 {
 	vehicle first{definition::fiz("4e_v1/4e")};
@@ -829,6 +991,54 @@ TEST_CASE("snapshot: a broken coupler comes back broken, and can be repaired")
 	snapshot::apply_mover(third.physics(), edited);
 	CHECK_FALSE(third->Couplers[VehicleEnd::front].broken);
 	CHECK_FALSE(third->Couplers[VehicleEnd::rear].broken);
+}
+
+TEST_CASE("snapshot: the adapter put on a coupler comes back")
+{
+	using enum VehicleEnd;
+	auto const put_on{[](physics::Vehicle &Vehicle, VehicleEnd const End) {
+		auto &coupler{Vehicle.Couplers[End]};
+		coupler.adapter_type = TCouplerType::Automatic;
+		coupler.adapter_length = 0.085;
+		coupler.adapter_height = 0.95;
+		coupler.adapter_handled = true;
+	}};
+	vehicle first{definition::fiz("4e_v1/4e")};
+	// no adapter put on nor taken off: nothing of them in the entry
+	auto const untouched{state_of(first.physics())};
+	CHECK_FALSE(untouched.has("coupleradapters"));
+
+	put_on(first.physics(), rear);
+	auto const saved{through_text(state_of(first.physics()))};
+	CHECK(snapshot::text_numbers(saved.text("coupleradapters")) == std::vector<double>{0.0, 0.0, 0.0, 1.0, 0.085, 0.95});
+
+	// on the end it was on, and off the one the scenery gave it to
+	vehicle second{definition::fiz("4e_v1/4e")};
+	put_on(second.physics(), front);
+	snapshot::apply_mover(second.physics(), saved);
+	CHECK_FALSE(second->Couplers[front].has_adapter());
+	CHECK(second->Couplers[front].adapter_length == 0.0);
+	CHECK(second->Couplers[front].type() == second->Couplers[front].CouplerType);
+	CHECK(second->Couplers[rear].type() == TCouplerType::Automatic);
+	CHECK(second->Couplers[rear].adapter_length == 0.085);
+	CHECK(second->Couplers[rear].adapter_height == 0.95);
+	auto const restored{state_of(second.physics())};
+	CHECK_MESSAGE(restored == saved, differences(saved, restored));
+
+	// a snapshot saved before the adapters were kept, and a list which isn't one of theirs, leave the one of the scenery
+	for (auto const *text : {"", "1", "0 0 0 1 0.085", "0 0 0 1 -1 0.95", "0 0 0 1 0.085 1e9"})
+	{
+		CAPTURE(text);
+		auto edited{untouched};
+		if (*text != '\0')
+			edited.set("coupleradapters", text);
+		vehicle third{definition::fiz("4e_v1/4e")};
+		put_on(third.physics(), front);
+		snapshot::apply_mover(third.physics(), edited);
+		CHECK(third->Couplers[front].has_adapter());
+		CHECK(third->Couplers[front].adapter_length == 0.085);
+		CHECK_FALSE(third->Couplers[rear].has_adapter());
+	}
 }
 
 TEST_CASE("snapshot: the brakes a vehicle fell asleep with come back")
@@ -925,4 +1135,351 @@ TEST_CASE("snapshot: the motion of a vehicle off the track, put on another one, 
 		wrong[1] = 0.5;
 		CHECK_FALSE(third.state(wrong));
 	}
+}
+
+namespace {
+
+// a bus the light model of the road vehicles (physics.roadsimple) takes, on its way up to 50 km/h
+void run_bus(vehicle &Bus)
+{
+	Bus->SetRoadSimple(true);
+	Bus->SetRoadDemand({50.0 / 3.6, 1.0, true}, 1);
+	Bus.run(4.0);
+	REQUIRE(Bus->RoadSimple());
+	REQUIRE(Bus.speed() > 5.0);
+	REQUIRE(Bus.speed() < 45.0);
+}
+
+// the entry without the light model, as the snapshots written before it was kept have it
+snapshot::record without_road_simple(snapshot::record Entry)
+{
+	Entry.settle();
+	std::erase_if(Entry.fields, [](auto const &field) { return field.first.starts_with("road"); });
+	return Entry;
+}
+
+} // namespace
+
+TEST_CASE("snapshot: a road vehicle of the light model goes on as the one it was saved from")
+{
+	auto const definition{definition::fiz("road/man/nl293")};
+	vehicle first{definition, 0.0, "bus", 1};
+	run_bus(first);
+	auto const saved{through_text(state_of(first.physics()))};
+
+	vehicle second{definition, 0.0, "bus", 1};
+	(void)snapshot::take_refusals();
+	snapshot::apply_mover(second.physics(), saved);
+	CHECK(snapshot::take_refusals().empty());
+	auto const restored{state_of(second.physics())};
+	CHECK_MESSAGE(restored == saved, differences(saved, restored));
+	CHECK(second->RoadSimple());
+	CHECK(second->RoadWay() == 1);
+	CHECK(second->RoadDemand().speed == first->RoadDemand().speed);
+	CHECK(second->RoadDemand().acceleration == first->RoadDemand().acceleration);
+	CHECK(second->RoadDemand().power);
+	// with no new decision of the driver, both go by what it asked for before
+	for (auto step{0}; step < 20; ++step)
+	{
+		first.run(0.5);
+		second.run(0.5);
+		CHECK(second->V() == first->V());
+		CHECK(second->AccS() == first->AccS());
+	}
+	CHECK(second.speed() > 45.0);
+}
+
+TEST_CASE("snapshot: the limits of the light model are those it took the vehicle with")
+{
+	auto const definition{definition::fiz("road/man/nl293")};
+	vehicle first{definition, 0.0, "bus", 1};
+	run_bus(first);
+	auto entry{state_of(first.physics())};
+	entry.set_numbers("roadlimits", std::vector{1.5, 2.5, 20.0, 6.0, 20.0});
+	vehicle second{definition, 0.0, "bus", 1};
+	snapshot::apply_mover(second.physics(), through_text(entry));
+	CHECK(second->RoadLimits().acceleration == 1.5);
+	CHECK(second->RoadLimits().drive == 2.5);
+	CHECK(second->RoadLimits().power == 20.0);
+	CHECK(second->RoadLimits().braking == 6.0);
+	CHECK(second->RoadLimits().speed == 20.0);
+}
+
+TEST_CASE("snapshot: an older entry without the light model of a road vehicle loads as before")
+{
+	auto const definition{definition::fiz("road/man/nl293")};
+	vehicle first{definition, 0.0, "bus", 1};
+	run_bus(first);
+	auto const older{through_text(without_road_simple(state_of(first.physics())))};
+	REQUIRE_FALSE(older.has("roadsimple"));
+
+	vehicle second{definition, 0.0, "bus", 1};
+	(void)snapshot::take_refusals();
+	snapshot::apply_mover(second.physics(), older);
+	CHECK(snapshot::take_refusals().empty());
+	CHECK(second->V() == first->V());
+	// by the forces, until its driver decides again
+	CHECK_FALSE(second->RoadSimple());
+	CHECK(second->RoadWay() == 0);
+	CHECK(second->RoadDemand().speed == 0.0);
+	CHECK_FALSE(second->RoadDemand().power);
+}
+
+TEST_CASE("snapshot: a damaged light model of a road vehicle is refused")
+{
+	auto const definition{definition::fiz("road/man/nl293")};
+	vehicle first{definition, 0.0, "bus", 1};
+	run_bus(first);
+	auto entry{state_of(first.physics())};
+	entry.set("roadway", 7).set("roadacc", 1e30);
+	entry.set_numbers("roaddemand", std::vector{-3.0, 1.0, 1.0});
+	entry.set_numbers("roadlimits", std::vector{1.0, 1.0, 1e30, 1.0, 1.0});
+
+	vehicle second{definition, 0.0, "bus", 1};
+	(void)snapshot::take_refusals();
+	snapshot::apply_mover(second.physics(), through_text(entry));
+	CHECK(snapshot::take_refusals().size() == 4);
+	// with nothing its driver asked for, it goes by the forces until the driver decides again
+	CHECK_FALSE(second->RoadSimple());
+	CHECK(second->RoadWay() == 0);
+	CHECK(second->RoadDemand().speed == 0.0);
+	// the limits of its mass then
+	auto const limits{road_motion::LimitsOf(second->TotalMass(), second->Vmax())};
+	CHECK(second->RoadLimits().power == limits.power);
+	CHECK(second->RoadLimits().speed == limits.speed);
+}
+
+TEST_CASE("snapshot: the light model doesn't take a road vehicle whose physics is asleep in the entry")
+{
+	auto const definition{definition::fiz("road/man/nl293")};
+	vehicle first{definition, 0.0, "bus", 1};
+	run_bus(first);
+	auto entry{state_of(first.physics())};
+	REQUIRE(entry.has("physicactivation"));
+	entry.set("physicactivation", false);
+
+	vehicle second{definition, 0.0, "bus", 1};
+	snapshot::apply_mover(second.physics(), through_text(entry));
+	// the light model wouldn't wake it
+	CHECK_FALSE(second->RoadSimple());
+	CHECK(second->RoadDemand().speed == first->RoadDemand().speed);
+}
+
+TEST_CASE("snapshot: a rail vehicle keeps nothing of the light model of the road vehicles")
+{
+	vehicle locomotive{definition::fiz("4e_v1/4e"), 0.0, "test", 1};
+	auto const entry{state_of(locomotive.physics())};
+	CHECK(std::ranges::none_of(through_text(entry).fields, [](auto const &field) { return field.first.starts_with("road"); }));
+}
+
+namespace {
+
+// physics.weather and physics.snow as a test sets them (off by default), given back as they were afterwards
+class weather_setting {
+public:
+	explicit weather_setting(bool const Enabled)
+	{
+		Global.physics_weather.enabled = Enabled;
+		Global.physics_snow = Enabled;
+	}
+	~weather_setting()
+	{
+		Global.physics_weather = m_weather;
+		Global.physics_snow = m_snow;
+	}
+	weather_setting(weather_setting const &) = delete;
+	weather_setting &operator=(weather_setting const &) = delete;
+
+private:
+	weather_physics::settings m_weather{Global.physics_weather};
+	bool m_snow{Global.physics_snow};
+};
+
+TWeatherParam blizzard()
+{
+	TWeatherParam weather;
+	weather.snow = 1.0;
+	weather.temperature = -10.0;
+	weather.wind_along = -15.0;
+	weather.wind_across = 5.0;
+	weather.air_density = 1.09;
+	return weather;
+}
+
+// a wagon at 90 km/h which has gone through a blizzard for a while, its brakes let off
+void run_wagon(vehicle &Wagon)
+{
+	Wagon->SetRunningWeather(blizzard());
+	Wagon.hold_brake_pipe(5.0);
+	Wagon.run(120.0);
+	REQUIRE(Wagon.speed() > 10.0);
+	REQUIRE(Wagon->BrakeWeather().ice > 0.01);
+}
+
+} // namespace
+
+TEST_CASE("snapshot: the AI speeds a road vehicle up no harder in the first step after the load")
+{
+	auto const definition{definition::fiz("road/man/nl293")};
+	test::track const road{0.6, 0.0, 0.0, 2};
+	vehicle first{definition, 0.0, "bus", 1};
+	auto const driven{test::driving(first)};
+	REQUIRE(test::start_up(driven, road));
+	test::release_brakes(driven.cab);
+	while (first->IncMainCtrl(1))
+	{
+		// up to the last position
+	}
+	first->AccelerationCap(0.5);
+	first.run(2.0, road);
+	auto const saved{through_text(state_of(first.physics()))};
+
+	vehicle second{definition, 0.0, "bus", 1};
+	snapshot::apply_mover(second.physics(), saved);
+	CHECK(second->AccelerationCap() == 0.5);
+	first.step(road);
+	second.step(road);
+	CHECK(second->AccS() == first->AccS());
+	CHECK(second->V() == first->V());
+}
+
+TEST_CASE("snapshot: the selectors of the pantographs and the switches of the fans, the mirrors and the water circuits come back")
+{
+	using enum VehicleEnd;
+	vehicle first{definition::fiz("ep05_v2/ep05")};
+	REQUIRE(first->pantographCircuit.presets.first == "0231");
+	first->pantographCircuit.presets.second[front] = 2;
+	first->pantographCircuit.presets.second[rear] = 1;
+	first->SetRVentForceOn(true);
+	first->SetMirrorForbidden(true);
+	auto saved{through_text(state_of(first.physics()))};
+	// this one has a single water circuit, whose switch does nothing, but the state is kept the same way
+	saved.set("watercircuitslink", true);
+
+	vehicle second{definition::fiz("ep05_v2/ep05")};
+	snapshot::apply_mover(second.physics(), saved);
+	CHECK(second->pantographCircuit.presets.second[front] == 2);
+	CHECK(second->pantographCircuit.presets.second[rear] == 1);
+	CHECK(second->RVentForceOn());
+	CHECK(second->MirrorForbidden());
+	CHECK(second->WaterCircuitsLink());
+	auto const restored{state_of(second.physics())};
+	CHECK_MESSAGE(restored == saved, differences(saved, restored));
+
+	// a position past the setups of the selector is brought within them: they are looked up by it
+	saved.set("pantselector0", 9).set("pantselector1", -3);
+	snapshot::apply_mover(second.physics(), saved);
+	CHECK(second->pantographCircuit.presets.second[front] == 3);
+	CHECK(second->pantographCircuit.presets.second[rear] == 0);
+	snapshot::take_refusals();
+
+	// a snapshot saved before they were kept leaves them as they are
+	std::erase_if(saved.fields, [](auto const &Field) {
+		return Field.first.starts_with("pantselector") || Field.first == "rventforceon" || Field.first == "mirrorsfolded" || Field.first == "watercircuitslink";
+	});
+	vehicle third{definition::fiz("ep05_v2/ep05")};
+	third->pantographCircuit.presets.second[front] = 1;
+	third->SetMirrorForbidden(true);
+	snapshot::apply_mover(third.physics(), saved);
+	CHECK(third->pantographCircuit.presets.second[front] == 1);
+	CHECK(third->MirrorForbidden());
+	CHECK_FALSE(third->RVentForceOn());
+}
+
+TEST_CASE("snapshot: a vehicle goes on through the weather it was saved in")
+{
+	weather_setting const on{true};
+	auto const definition{definition::load("wagon")};
+	// the times of the brakes are drawn as a vehicle is made
+	test::reseed_random();
+	vehicle first{definition, 90.0};
+	run_wagon(first);
+	first->RunningTrack.snow = 0.3;
+	first->RunningTrack.snow_density = 150.0;
+	first->RunningTrack.friction_dry = 0.25;
+	auto const saved{through_text(state_of(first.physics()))};
+
+	test::reseed_random();
+	vehicle second{definition, 0.0};
+	second.hold_brake_pipe(5.0);
+	(void)snapshot::take_refusals();
+	snapshot::apply_mover(second.physics(), saved);
+	CHECK(snapshot::take_refusals().empty());
+	auto const restored{state_of(second.physics())};
+	CHECK_MESSAGE(restored == saved, differences(saved, restored));
+	CHECK(second->SnowForce() == first->SnowForce());
+	CHECK(second->SnowForce() > 0.0);
+	CHECK(second->RunningTrack.friction_dry == 0.25);
+	CHECK(second->BrakeWeather().water == first->BrakeWeather().water);
+	CHECK(second->BrakeWeather().ice == first->BrakeWeather().ice);
+	// the wind against it, by the drag the step works out first
+	first.begin_step();
+	second.begin_step();
+	CHECK(second->WeatherDragForce() == first->WeatherDragForce());
+	CHECK(second->WeatherDragForce() < 0.0);
+	// the ice on the brakes takes as much of their force
+	first.hold_brake_pipe(3.5);
+	second.hold_brake_pipe(3.5);
+	for (auto step{0}; step < 10; ++step)
+	{
+		first.run(0.5);
+		second.run(0.5);
+		CHECK(second->V() == first->V());
+	}
+}
+
+TEST_CASE("snapshot: an older entry without the weather around a vehicle loads as before")
+{
+	weather_setting const on{true};
+	auto const definition{definition::load("wagon")};
+	vehicle first{definition, 90.0};
+	run_wagon(first);
+	auto older{state_of(first.physics())};
+	older.settle();
+	std::erase_if(older.fields, [](auto const &field) { return field.first == "runningweather" || field.first == "runningsnow" || field.first == "brakeweather"; });
+
+	vehicle second{definition, 0.0};
+	(void)snapshot::take_refusals();
+	snapshot::apply_mover(second.physics(), through_text(older));
+	CHECK(snapshot::take_refusals().empty());
+	CHECK(second->V() == first->V());
+	CHECK(second->RunningWeather().wind_along == 0.0);
+	CHECK(second->BrakeWeather().ice == 0.0);
+}
+
+TEST_CASE("snapshot: the weather around a vehicle is kept only with the weather in the physics")
+{
+	auto const definition{definition::load("wagon")};
+	auto const keys = [&definition](bool const Weather) {
+		weather_setting const chosen{Weather};
+		vehicle wagon{definition, 90.0};
+		wagon.run(1.0);
+		auto const entry{through_text(state_of(wagon.physics()))};
+		// a rail vehicle has nothing which holds the AI back
+		CHECK_FALSE(entry.has("accelerationcap"));
+		return (entry.has("runningweather") ? 1 : 0) + (entry.has("runningsnow") ? 1 : 0) + (entry.has("brakeweather") ? 1 : 0);
+	};
+	CHECK(keys(false) == 0);
+	CHECK(keys(true) == 3);
+}
+
+TEST_CASE("snapshot: a damaged weather around a vehicle is refused")
+{
+	weather_setting const on{true};
+	vehicle first{definition::fiz("road/man/nl293"), 0.0, "bus", 1};
+	first.run(1.0);
+	auto entry{state_of(first.physics())};
+	entry.set("accelerationcap", -1.0);
+	entry.set_numbers("runningweather", std::vector{0.0, 0.0, 15.0, 1e30, 0.0, 1.0});
+	entry.set_numbers("runningsnow", std::vector{-1.0, 100.0, 0.3});
+	entry.set_numbers("brakeweather", std::vector{0.0, 2.0});
+
+	vehicle second{definition::fiz("road/man/nl293"), 0.0, "bus", 1};
+	(void)snapshot::take_refusals();
+	snapshot::apply_mover(second.physics(), through_text(entry));
+	CHECK(snapshot::take_refusals().size() == 4);
+	CHECK(second->AccelerationCap() == 0.0);
+	CHECK(second->RunningWeather().wind_along == 0.0);
+	CHECK(second->RunningTrack.snow == 0.0);
+	CHECK(second->BrakeWeather().ice == 0.0);
 }

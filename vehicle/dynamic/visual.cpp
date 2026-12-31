@@ -57,6 +57,7 @@ http://mozilla.org/MPL/2.0/.
 #include "input/messaging.h"
 #include "application/application.h"
 #include "vehicle/dynamic/internal.h"
+#include "world/RailClatter.h"
 
 
 void TDynamicObject::ABuSetModelShake(glm::dvec3 mShake)
@@ -151,22 +152,24 @@ TDynamicObject::show_hoses() {
 // po staremu ABu'oewmu: przewody powietrzne, ABu: decyzja czy rysowac tylko na podstawie 'render'
 void
 TDynamicObject::show_hoses_by_owner() {
+    using enum VehicleEnd;
+    using enum Coupling;
 
-    if( physics->Couplers[ VehicleEnd::front ].CouplingFlag.HasAll( Coupling::brakeHose ) ) {
-        turn_hose_by_owner( btCPneumatic1, btCPneumatic1r, physics->Couplers[ VehicleEnd::front ].Render );
+    if( physics->Couplers[ front ].CouplingFlag.HasAll( brakeHose ) ) {
+        turn_hose_by_owner( btCPneumatic1, btCPneumatic1r, physics->Couplers[ front ].Render );
         btnOn = true;
     }
-    if( physics->Couplers[ VehicleEnd::rear ].CouplingFlag.HasAll( Coupling::brakeHose ) ) {
-        turn_hose_by_owner( btCPneumatic2, btCPneumatic2r, physics->Couplers[ VehicleEnd::rear ].Render );
+    if( physics->Couplers[ rear ].CouplingFlag.HasAll( brakeHose ) ) {
+        turn_hose_by_owner( btCPneumatic2, btCPneumatic2r, physics->Couplers[ rear ].Render );
         btnOn = true;
     }
     // zasilajace
-    if( physics->Couplers[ VehicleEnd::front ].CouplingFlag.HasAll( Coupling::mainHose ) ) {
-        turn_hose_by_owner( btPneumatic1, btPneumatic1r, physics->Couplers[ VehicleEnd::front ].Render );
+    if( physics->Couplers[ front ].CouplingFlag.HasAll( mainHose ) ) {
+        turn_hose_by_owner( btPneumatic1, btPneumatic1r, physics->Couplers[ front ].Render );
         btnOn = true;
     }
-    if( physics->Couplers[ VehicleEnd::rear ].CouplingFlag.HasAll( Coupling::mainHose ) ) {
-        turn_hose_by_owner( btPneumatic2, btPneumatic2r, physics->Couplers[ VehicleEnd::rear ].Render );
+    if( physics->Couplers[ rear ].CouplingFlag.HasAll( mainHose ) ) {
+        turn_hose_by_owner( btPneumatic2, btPneumatic2r, physics->Couplers[ rear ].Render );
         btnOn = true;
     }
 }
@@ -358,7 +361,7 @@ TDynamicObject::show_parts( double const ObjSqrDist ) {
 void
 TDynamicObject::show_headlights() {
 
-    auto const setlamp { [this]( AirCoupler &Lamp, VehicleEnd const End, light const Headlight, bool const Off ) {
+    auto const setlamp { [this]( AirCoupler &Lamp, VehicleEnd const End, int const Headlight, bool const Off ) {
         if( TestFlag( physics->LitLights()[ End ], Headlight ) && !Off ) {
             turn_lamp( Lamp, DimHeadlights );
             btnOn = true;
@@ -377,7 +380,7 @@ TDynamicObject::show_headlights() {
     setlamp( m_headsignal22, VehicleEnd::rear, light::auxiliary_right, HeadlightsBoff );
 
     // logika dlugich: a high beam takes the place of the headlamp of its side, lit by the same light
-    auto const sethighbeam { [this]( AirCoupler &Lamp, VehicleEnd const End, light const Headlight ) {
+    auto const sethighbeam { [this]( AirCoupler &Lamp, VehicleEnd const End, int const Headlight ) {
         auto const isoff { End == VehicleEnd::front ? HeadlightsAoff : HeadlightsBoff };
         if( HighBeamLights && !isoff && TestFlag( physics->LitLights()[ End ], Headlight ) ) {
             Lamp.TurnOnDimmed( DimHeadlights );
@@ -469,12 +472,12 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
     // the submodels set below are shared with whatever else is drawn with the same models
     for( auto *model : { mdModel, mdLoad, mdLowPolyInt, mdKabina } ) {
         if( model != nullptr ) {
-            model->state_changed();
+            model->StateSet();
         }
     }
     for( auto *model : mdAttachments ) {
         if( model != nullptr ) {
-            model->state_changed();
+            model->StateSet();
         }
     }
 
@@ -608,13 +611,143 @@ TDynamicObject::update_shake( double const Timedelta ) {
     }
 }
 
+namespace {
+
+bool railsPath( TTrack const *track ) {
+
+    return track != nullptr && ( track->eType == tt_Normal || track->eType == tt_Switch || track->eType == tt_Table );
+}
+
+// the tracks as the axles run over them (rail_clatter::Place): the paths of a switch, and the tracks with rails joined to their ends
+struct TrackLayout {
+    static int paths( TTrack const *track ) {
+        return track->path_count(); }
+    static int setPath( TTrack const *track ) {
+        return ( track->eType == tt_Switch && track->SwitchExtension != nullptr ) ? ( track->SwitchExtension->CurrentIndex & 1 ) : 0; }
+    static double length( TTrack const *track, int const path ) {
+        auto const *segment { track->path_segment( path ) };
+        return segment != nullptr ? segment->GetLength() : 0.0; }
+    static TTrack *neighbour( TTrack const *track, int const path, int const end ) {
+        auto *other { track->path_neighbour( path, end ) };
+        return railsPath( other ) ? other : nullptr; }
+    static bool leadsToSlip( TTrack *track ) {
+        return track->eType == tt_Normal && track->ClatterGroup() != nullptr; }
+    static bool silent( TTrack const *track ) {
+        return track->fSoundDistance == -1.f; }
+};
+
+using AxlePlace = rail_clatter::Place<TTrack *>;
+
+// the path of the track the follower is on: on a switch the one it ran onto, whichever way the switch is thrown under it
+int followerPath( TTrackFollower const &follower ) {
+
+    if( follower.GetTrack()->eType != tt_Switch ) {
+        return 0;
+    }
+    auto const path { follower.GetPath() };
+    return path >= 0 ? path : TrackLayout::setPath( follower.GetTrack() );
+}
+
+// whether a boundary between the tracks has rail joints: where a switch or a double slip meets another track, none within a double slip nor
+// between plain tracks
+bool jointBetween( TTrack &last, TTrack &next ) {
+
+    auto const *ours { last.ClatterGroup() };
+    auto const *theirs { next.ClatterGroup() };
+    return ( ours != nullptr || theirs != nullptr ) && ours != theirs;
+}
+
+// whether an axle ran over a rail joint or a gap on the Stretches of the tracks it ran over on a step
+bool ranOverJointOrGap( rail_clatter::Stretches<TTrack *> const &stretches ) {
+
+    auto const joint { std::ranges::adjacent_find( stretches, []( auto const &last, auto const &next ) {
+        return jointBetween( *last.track, *next.track ); } ) };
+    return joint != stretches.end()
+        || std::ranges::any_of( stretches, []( auto const &stretch ) {
+            return rail_clatter::PassesAny( stretch.track->ClatterGaps( stretch.path ), stretch.from, stretch.to ); } );
+}
+
+// the length of the rails counted on the Track: 0 on a switch or a double slip, which have their joints where they are, and on a track
+// without clatter; Previous where there is no track
+double railLengthUnder( TTrack *track, double const previous ) {
+
+    if( track == nullptr ) {
+        return previous;
+    }
+    if( track->fSoundDistance == -1.f ) {
+        // no joints counted on a track without clatter, as with the centre of the vehicle on it
+        return 0.0;
+    }
+    if( track->ClatterGroup() != nullptr ) {
+        return 0.0;
+    }
+    return std::max( 0.0, static_cast<double>( track->fSoundDistance ) );
+}
+
+} // namespace
+
+bool
+TDynamicObject::passedSwitchFeature( axle_sounds &axle, TTrackFollower const &follower, double const offset, double const step ) {
+
+    auto *track { follower.GetTrack() };
+    AxlePlace const last { axle.under, axle.path, axle.along };
+    auto const place { railsPath( track ) ?
+        rail_clatter::PlaceAt( TrackLayout {}, track, followerPath( follower ), follower.GetTranslation() + follower.GetDirection() * offset, last ) :
+        AxlePlace {} };
+    axle.under = place.track;
+    axle.path = place.path;
+    axle.along = place.along;
+    if( place.track == nullptr || last.track == nullptr ) {
+        return false;
+    }
+    // the tracks run over on the step, along the paths the axle runs whichever way their switches are set
+    return ranOverJointOrGap( rail_clatter::Route( TrackLayout {}, last, place, step ) );
+}
+
+bool
+TDynamicObject::axlePassedRails( axle_sounds &axle, TTrackFollower const &follower, double const offset, double const move, int const direction ) {
+
+    auto *lastUnder { axle.under };
+    auto const atSwitch { passedSwitchFeature( axle, follower, offset, std::abs( move ) ) };
+    if( axle.under == nullptr ) {
+        return false;
+    }
+    if( auto const railLength { railLengthUnder( axle.under, axle.railLength ) }; railLength != axle.railLength ) {
+        axle.railLength = railLength;
+        if( railLength > 0.0 ) {
+            // off a switch or a double slip the joints of the rails start at its end. Between plain tracks they run on as they were: where one
+            // track ends and the next one begins says nothing of where the joints are
+            axle.distance = clamp_circular( axle.distance, railLength );
+            if( lastUnder != nullptr && lastUnder->ClatterGroup() != nullptr ) {
+                axle.distance = ( move * direction >= 0.0 ? 0.0 : railLength );
+            }
+            else if( axle.sinceSwitch >= 0.0 ) {
+                // it ran off the switch while its follower was still on it
+                axle.distance = rail_clatter::CountedPast( axle.sinceSwitch + std::abs( move ), railLength, move * direction >= 0.0 );
+            }
+        }
+        axle.sinceSwitch = -1.0;
+        return atSwitch;
+    }
+    if( axle.railLength <= 0.0 ) {
+        return atSwitch;
+    }
+    axle.distance += move * direction;
+    if( axle.distance >= 0.0 && axle.distance <= axle.railLength ) {
+        return atSwitch;
+    }
+    axle.distance = clamp_circular( axle.distance, axle.railLength );
+    return true;
+}
+
 bool
 TDynamicObject::axle_passed_joint( axle_sounds &Axle, double const Move, int const Direction ) const {
 
     // from the follower on its side of the vehicle, as the two can be on different tracks. They stand fAxleDist apart, at the bogie pivots, and
     // the offset of the axle is the place of its wheel set, so the two of a bogie come out half of ADist to either side of the pivot
     auto const &follower { Axle.offset >= 0.0 ? Axle0 : Axle1 };
-    if( auto const railphase { follower.RailPhase( Axle.offset - std::copysign( 0.5 * fAxleDist, Axle.offset ) ) }; railphase >= 0.0 ) {
+    auto const offset { Axle.offset - std::copysign( 0.5 * fAxleDist, Axle.offset ) };
+    if( auto const railphase { follower.RailPhase( offset ) }; railphase >= 0.0 ) {
         // the rails under the axle, which aren't always those under the track the vehicle is on
         auto const *rails { follower.GetTrack() };
         auto const inswitch { rails->eType == tt_Switch };
@@ -627,9 +760,14 @@ TDynamicObject::axle_passed_joint( axle_sounds &Axle, double const Move, int con
         Axle.inswitch = inswitch;
         Axle.distance = railphase;
         Axle.atjoints = true;
+        // the rails are counted anew once the axle goes by them again
+        Axle.railLength = 0.0;
         return passed;
     }
     Axle.atjoints = false;
+    if( Global.switchClatter ) {
+        return axlePassedRails( Axle, follower, offset, Move, Direction );
+    }
     Axle.distance += Move * Direction;
     if( Axle.distance >= 0 && Axle.distance <= dRailLength ) {
         return false;
@@ -639,7 +777,25 @@ TDynamicObject::axle_passed_joint( axle_sounds &Axle, double const Move, int con
 }
 
 bool
-TDynamicObject::axle_passed_switch_end( axle_sounds &Axle ) const {
+TDynamicObject::axlePassedGap( axle_sounds &axle, double const move ) const {
+
+    auto const &follower { axle.offset >= 0.0 ? Axle0 : Axle1 };
+    auto *lastUnder { axle.under };
+    auto const passed { passedSwitchFeature( axle, follower, axle.offset - std::copysign( 0.5 * fAxleDist, axle.offset ), std::abs( move ) ) };
+    if( axle.under == nullptr || axle.under->ClatterGroup() != nullptr ) {
+        axle.sinceSwitch = -1.0;
+    }
+    else if( lastUnder != nullptr && lastUnder->ClatterGroup() != nullptr ) {
+        axle.sinceSwitch = 0.0;
+    }
+    else if( axle.sinceSwitch >= 0.0 ) {
+        axle.sinceSwitch += std::abs( move );
+    }
+    return passed;
+}
+
+bool
+TDynamicObject::axle_passed_switch_end( axle_sounds &Axle, bool const slipAsOne ) const {
 
     auto const &follower { Axle.offset >= 0.0 ? Axle0 : Axle1 };
     auto const *rails { follower.GetTrack() };
@@ -650,7 +806,10 @@ TDynamicObject::axle_passed_switch_end( axle_sounds &Axle ) const {
     auto const joint { rails->joint_of_switch( follower.GetTranslation() + follower.GetDirection() * ahead, follower.GetPath() ) };
     auto const passed { joint.PassedSince( Axle.switchjoint ) };
     Axle.switchjoint = joint;
-    return passed;
+    if( false == passed || false == slipAsOne || false == joint.track->DoubleSlip() ) {
+        return passed;
+    }
+    return false == rail_clatter::SlipGoesOn( TrackLayout {}, joint.track, joint.end );
 }
 
 std::pair<double, double>

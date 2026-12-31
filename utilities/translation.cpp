@@ -14,7 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "utilities/translation.h"
 #include "utilities/Logs.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "physics/vehicle.h"
 #include <format>
 
@@ -39,12 +39,16 @@ void locale::init()
 	if (std::fstream phone("lang/phone_" + Global.asLang + ".po", std::ios_base::in | std::ios_base::binary); phone.is_open())
 		while (parse_translation(phone));
 
+	// and those of the lesson of driving
+	if (std::fstream lesson("lang/lesson_" + Global.asLang + ".po", std::ios_base::in | std::ios_base::binary); lesson.is_open())
+		while (parse_translation(lesson));
+
 	WriteLog(std::format("translation: {} strings and {} plural strings loaded", strings(), plural_strings()));
 }
 
 const char* locale::lookup_n(const char *singular, const char *plural, long long n)
 {
-	return translation_catalogue::lookup_n(singular, plural, n, Global.asLang);
+	return translation_catalogue::lookup_plural(singular, plural, n, Global.asLang);
 }
 
 std::string locale::label_cab_control(std::string const &Label)
@@ -84,7 +88,7 @@ std::string locale::label_cab_control(std::string const &Label)
 	    { "brakeprofile_sw:", STRN("brake acting speed") },
 	    { "brakeprofileg_sw:", STRN("brake acting speed: cargo") },
 	    { "brakeprofiler_sw:", STRN("brake acting speed: rapid") },
-	    { "brakeopmode_sw", STRN("brake operation mode") },
+	    { "brakeopmode_sw:", STRN("brake operation mode") },
 	    { "maxcurrent_sw:", STRN("motor overload relay threshold") },
 	    { "emergencymotors_sw:", STRN("running on part of the motors") },
 	    { "emergencyexcitation_sw:", STRN("emergency excitation") },
@@ -138,7 +142,7 @@ std::string locale::label_cab_control(std::string const &Label)
 	    { "doorallon_sw:", STRN("all doors (open)") },
 	    { "dooralloff_sw:", STRN("all doors (close)") },
 	    { "doorstep_sw:", STRN("doorstep") },
-	    { "doormode_sw", STRN("door control mode") },
+	    { "doormode_sw:", STRN("door control mode") },
 	    { "departure_signal_bt:", STRN("departure signal") },
 	    { "upperlight_sw:", STRN("upper headlight") },
 	    { "leftlight_sw:", STRN("left headlight") },
@@ -296,4 +300,8 @@ const std::string& locale::coupling_name(int c)
 		return lookup_s(unknown);
 }
 
-locale Translations;
+locale &Translations()
+{
+	static locale instance;
+	return instance;
+}

@@ -9,8 +9,8 @@ http://mozilla.org/MPL/2.0/.
 
 // the water on the windscreens in the vulkan renderer (gfx::windscreen_water, opengl46_windscreen_water): the storage of the water,
 // which the pass sets hold for the glasses (WATER_SSBO), and the compute kernels of the simulation, run with the commands of the
-// frame before its passes (outside a rendering). the kernels push everything they read (set COMPUTE_SET: the storage, the block of
-// the step in the ring of the frame, the mask of the wipers being baked)
+// frame before its passes (outside a rendering). the kernels push everything they read (set COMPUTE_SET: the storage as words, the
+// block of the step in the ring of the frame, the storage as vectors, the mask of the wipers being baked or the textures of the snow)
 
 #pragma once
 
@@ -41,8 +41,7 @@ class windscreen_water : public gfx::windscreen_water
 	~windscreen_water() override;
 
 	// called once, before the pass sets are made: the storage made (the pass sets hold it from then on). false: no storage
-	bool init(VkDevice Device, pipeline_library &Pipelines, shader_library &Shaders, VkDescriptorSetLayout Passlayout, allocator &Memory, uploader &Uploads, deletion_queue &Deletions, frame_ring &Ring,
-	          VkDeviceSize Alignment, host Host);
+	bool init(compute_resources const &Resources, host Host);
 	// everything goes (the device is idle)
 	void destroy();
 	// the storage the pass sets hold

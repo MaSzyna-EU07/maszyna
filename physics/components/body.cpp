@@ -13,7 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/vehicle.h"
 #include "vehicle/DynObj.h"
 #include "physics/oerlikonest.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsimulation.h"
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
 #include "utilities/parser.h"
@@ -49,7 +49,7 @@ namespace
 // whatever pushes it, and the train behind it stopped at once against it, in a hit no train had
 bool legacy_derailed_slides(physics::Vehicle const &Vehicle)
 {
-	return Global.collisions == global_settings::collision_model::physical && TestFlag(Vehicle.CategoryFlag, 1) && Vehicle.DamageFlag.HasAll(VehicleDamage::derailed) &&
+	return Global.collisions == GlobalSimulation::collision_model::physical && TestFlag(Vehicle.CategoryFlag, 1) && Vehicle.DamageFlag.HasAll(VehicleDamage::derailed) &&
 	       Vehicle.Derailed() == derailment::outcome::none;
 }
 
@@ -409,7 +409,7 @@ void physics::Vehicle::derailByTrack(TTrackParam const &Track)
 			Derail(END_OF_TRACK);
 		// too fast in a curve: the legacy draw in every step (physics.derailment old), or the physical criteria
 		// once the step's distance is known, in stepMovement()
-		if ((Global.derailment == global_settings::derailment_model::old || Global.derailment == global_settings::derailment_model::monitor) && FuzzyLogic(accN / g * (1.0 + 0.1 * (Track.DamageFlag & dtrack_freerail)), TrackW / Dim.H, 1))
+		if ((Global.derailment == GlobalSimulation::derailment_model::old || Global.derailment == GlobalSimulation::derailment_model::monitor) && FuzzyLogic(accN / g * (1.0 + 0.1 * (Track.DamageFlag & dtrack_freerail)), TrackW / Dim.H, 1))
 			Derail(TOO_HIGH_SPEED);
 		// wykolejanie na poszerzeniu toru
 		if (FuzzyLogic(abs(Track.Width - TrackW), TrackW / 10.0, 1))
@@ -427,7 +427,7 @@ void physics::Vehicle::stepMovement(TTrackShape const &Shape, TTrackParam const 
 
 	// przyrost dlugosci czyli przesuniecie
 	dL = (3.0 * travelSpeed - Vprev) * dt / 2.0; // metoda Adamsa-Bashfortha}
-	if (Global.derailment == global_settings::derailment_model::physical || Global.derailment == global_settings::derailment_model::monitor)
+	if (Global.derailment == GlobalSimulation::derailment_model::physical || Global.derailment == GlobalSimulation::derailment_model::monitor)
 	{
 		// over the distance of this step and of the simpler ones of the frame before it
 		check_derailment(Shape, Track, derailmentDistance + std::abs(dL));
@@ -589,7 +589,15 @@ void physics::Vehicle::updateResistorFans(double const Deltatime)
 	// Prad oddawany na rezystor
 
 	// Wlacz wentylator jesli prad rekuperacji przekroczy maksymalny dla pasywnego chlodzenia rezystora
-	if (double Irh = abs(inductionMotor.state.electricalPower) - abs(inductionMotor.state.lineCurrent); Irh > brakes.electrodynamic.resistorPassiveMaxCurrent && inductionMotor.state.lineCurrent < 0)
+	auto const needed{[this]() {
+		if (brakes.electrodynamic.resistorFansByCurrent)
+		{
+			return brakingResistorCurrent() > brakes.electrodynamic.resistorPassiveMaxCurrent;
+		}
+		double const Irh = abs(inductionMotor.state.electricalPower) - abs(inductionMotor.state.lineCurrent);
+		return Irh > brakes.electrodynamic.resistorPassiveMaxCurrent && inductionMotor.state.lineCurrent < 0;
+	}};
+	if (needed())
 	{
 		brakes.electrodynamic.resistorFansTimer = 0;
 		brakes.electrodynamic.resistorFansRunning = true;
@@ -626,6 +634,7 @@ void physics::Vehicle::compute_movement_(double const Deltatime)
 		SetFlag(soundFlag, sound::relay);
 	}
 
+	Genset.auxiliary_load = GensetAuxiliaryPower();
 	// TODO: gather and move current calculations to dedicated method
 	TotalCurrent = 0;
 
@@ -753,6 +762,13 @@ bool physics::Vehicle::SandboxManual(bool const State, range_t const Notify)
 // *************************************************************************************************
 bool physics::Vehicle::SandboxAuto(bool const State, range_t const Notify)
 {
+	// with AutoSand=No nothing sands or stops sanding by itself: the sand is the driver's, of the button or of the AI
+	if (false == sandsBySlip)
+	{
+		// a game saved before the vehicle got the key may bring it back on, and the driver's button couldn't take the sand off
+		SandDoseAuto = false;
+		return false;
+	}
 	bool result{false};
 	if (bool NewState = State && SandDoseAutoAllow; SandDoseAuto != NewState)
 	{
@@ -852,7 +868,7 @@ void physics::Vehicle::ComputeConstans(void)
 	double HideModifier;
 	double Curvature; // Ra 2014-07: odwrotność promienia
 
-	TotalMassxg = totalMass * g; // TotalMass*g
+	TotalMassxg = WeighedMass() * g; // [N], the rotating masses in it or not by MredWeight
 	BearingF = DamageFlag.HasAny(VehicleDamage::bearing) ? 2.0 : 0;
 
 	HideModifier = 0;
@@ -943,7 +959,7 @@ void physics::Vehicle::updateActivation()
 	if (brakes_changed_asleep())
 		switch_physics(true, other);
 
-	auto const vehicleisactive{CabActive != 0 || Vel > 0.0001 || accelerating() || LastSwitchingTime < 5 || is_multiple_unit()};
+	auto const vehicleisactive{CabActive != 0 || Vel > 0.0001 || accelerating() || LastSwitchingTime < 5 || is_multiple_unit() || exchanging_load_by_command()};
 
 	auto const movingvehicleahead{Neighbours[front].vehicle != nullptr &&
 	                              (Neighbours[front].vehicle->physics->Vel > 0.0001 || Neighbours[front].vehicle->physics->accelerating())};

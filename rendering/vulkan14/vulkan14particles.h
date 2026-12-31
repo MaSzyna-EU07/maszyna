@@ -49,8 +49,7 @@ class gpu_particles : public gfx::gpu_particles
 	~gpu_particles() override;
 
 	// called once, before anything is made. Frames: the frames in flight
-	void init(VkDevice Device, pipeline_library &Pipelines, shader_library &Shaders, VkDescriptorSetLayout Passlayout, allocator &Memory, uploader &Uploads, deletion_queue &Deletions, frame_ring &Ring,
-	          VkDeviceSize Alignment, std::uint32_t Frames, host Host);
+	void init(compute_resources const &Resources, std::uint32_t Frames, host Host);
 	// everything goes (the device is idle)
 	void destroy();
 
@@ -65,6 +64,16 @@ class gpu_particles : public gfx::gpu_particles
 	void gpu_clear() override;
 
   private:
+	// what the smoke and the precipitation are each drawn with
+	struct DrawnParticles
+	{
+		compute_kernel prepare; // writes the instances and their count
+		std::shared_ptr<scene_program> program;
+		std::shared_ptr<buffer> output; // the instances
+		std::shared_ptr<buffer> command; // of the indirect draw
+		readback_ring readback; // of the command, for the count of the instances
+	};
+
 	std::shared_ptr<buffer> make_buffer(VkDeviceSize const Size, VkBufferUsageFlags const Usage, char const *Name) const;
 	void let_go(std::shared_ptr<buffer> &Buffer);
 	// the command of a draw reset before the compute pass counts its instances
@@ -83,23 +92,15 @@ class gpu_particles : public gfx::gpu_particles
 	std::uint32_t m_frames{0};
 	host m_host;
 
-	compute_kernel m_smokesimulate;
-	compute_kernel m_smokeprepare;
-	compute_kernel m_precipitationprepare;
-	std::shared_ptr<scene_program> m_smokedraw;
-	std::shared_ptr<scene_program> m_precipitationdraw;
-
 	// smoke
+	DrawnParticles drawnSmoke;
+	compute_kernel m_smokesimulate;
 	std::shared_ptr<buffer> m_particles;
 	std::shared_ptr<buffer> m_sources;
 	std::shared_ptr<buffer> m_owners;
-	std::shared_ptr<buffer> m_smokeoutput;
-	std::shared_ptr<buffer> m_smokecommand;
-	readback_ring m_smokereadback;
+	glm::vec4 smokeWind{0.f}; // the wind of the last update of the smoke, for the velocities of its particles
 	// rain and snow
-	std::shared_ptr<buffer> m_precipitationoutput;
-	std::shared_ptr<buffer> m_precipitationcommand;
-	readback_ring m_precipitationreadback;
+	DrawnParticles drawnPrecipitation;
 };
 
 } // namespace vk14

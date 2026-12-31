@@ -352,9 +352,9 @@ eu07 off ai linebreakerclose(0): waits 0
 eu07 off ai linebreakeropen(0): done
 eu07 off ai compressoron(0): v0.compressorallow:0>1 waits 0
 eu07 off ai compressoroff(0): done
-eu07 off ai frontmotorblowerson(0): v0.blower0:2>1 done
+eu07 off ai frontmotorblowerson(0): v0.blower0:2>1 v1.blower0:2>1 done
 eu07 off ai frontmotorblowersoff(0): done
-eu07 off ai rearmotorblowerson(0): v0.blower1:2>1 done
+eu07 off ai rearmotorblowerson(0): v0.blower1:2>1 v1.blower1:2>1 done
 eu07 off ai rearmotorblowersoff(0): done
 eu07 off ai springbrakeon(0): waits 0
 eu07 off ai springbrakeoff(0): done
@@ -370,7 +370,7 @@ eu07 off ai waterpumpon(0): v0.waterpump:2>3 v1.waterpump:2>3 waits 0
 eu07 off ai waterpumpoff(0): done
 eu07 off ai waterpumpbreakeron(0): v0.waterpumpbreaker:0>1 v1.waterpumpbreaker:0>1 done
 eu07 off ai waterpumpbreakeroff(0): done
-eu07 off ai watercircuitslinkon(0): v0.waterlink:0>1 v1.waterlink:0>1 done
+eu07 off ai watercircuitslinkon(0): v0.watercircuitslink:0>1 v0.waterlink:0>1 v1.watercircuitslink:0>1 v1.waterlink:0>1 done
 eu07 off ai watercircuitslinkoff(0): done
 eu07 off ai waittemperaturetoolow(0): waits 0
 eu07 off ai mastercontrollersetzerospeed(0): ZeroSpeed(false) v0.mainctrl:3>0 v0.scndctrl:1>0 done
@@ -603,7 +603,7 @@ eu07 on ai waterpumpoff(0): v0.waterpump:5>4 v1.waterpump:5>4 waits 0
 eu07 on ai waterpumpbreakeron(0): done
 eu07 on ai waterpumpbreakeroff(0): v0.waterpumpbreaker:1>0 v1.waterpumpbreaker:1>0 done
 eu07 on ai watercircuitslinkon(0): done
-eu07 on ai watercircuitslinkoff(0): v0.waterlink:1>0 v1.waterlink:1>0 done
+eu07 on ai watercircuitslinkoff(0): v0.watercircuitslink:1>0 v0.waterlink:1>0 v1.watercircuitslink:1>0 v1.waterlink:1>0 done
 eu07 on ai waittemperaturetoolow(0): done
 eu07 on ai mastercontrollersetzerospeed(0): ZeroSpeed(false) done
 eu07 on ai mastercontrollersetreverserunlock(0): done
@@ -1480,9 +1480,9 @@ sm42 off ai linebreakerclose(0): waits 0
 sm42 off ai linebreakeropen(0): done
 sm42 off ai compressoron(0): v0.compressorallow:0>1 waits 0
 sm42 off ai compressoroff(0): done
-sm42 off ai frontmotorblowerson(0): v0.blower0:2>1 done
+sm42 off ai frontmotorblowerson(0): v0.blower0:2>1 v1.blower0:2>1 done
 sm42 off ai frontmotorblowersoff(0): done
-sm42 off ai rearmotorblowerson(0): v0.blower1:2>1 done
+sm42 off ai rearmotorblowerson(0): v0.blower1:2>1 v1.blower1:2>1 done
 sm42 off ai rearmotorblowersoff(0): done
 sm42 off ai springbrakeon(0): waits 0
 sm42 off ai springbrakeoff(0): done
@@ -1498,7 +1498,7 @@ sm42 off ai waterpumpon(0): v0.waterpump:2>3 v1.waterpump:2>3 waits 0
 sm42 off ai waterpumpoff(0): done
 sm42 off ai waterpumpbreakeron(0): v0.waterpumpbreaker:0>1 v1.waterpumpbreaker:0>1 done
 sm42 off ai waterpumpbreakeroff(0): done
-sm42 off ai watercircuitslinkon(0): v0.waterlink:0>1 v1.waterlink:0>1 done
+sm42 off ai watercircuitslinkon(0): v0.watercircuitslink:0>1 v0.waterlink:0>1 v1.watercircuitslink:0>1 v1.waterlink:0>1 done
 sm42 off ai watercircuitslinkoff(0): done
 sm42 off ai waittemperaturetoolow(0): waits 0
 sm42 off ai mastercontrollersetzerospeed(0): ZeroSpeed(false) v0.mainctrl:3>0 v0.scndctrl:1>0 done
@@ -1731,7 +1731,7 @@ sm42 on ai waterpumpoff(0): v0.waterpump:5>4 v1.waterpump:5>4 waits 0
 sm42 on ai waterpumpbreakeron(0): done
 sm42 on ai waterpumpbreakeroff(0): v0.waterpumpbreaker:1>0 v1.waterpumpbreaker:1>0 done
 sm42 on ai watercircuitslinkon(0): done
-sm42 on ai watercircuitslinkoff(0): v0.waterlink:1>0 v1.waterlink:1>0 done
+sm42 on ai watercircuitslinkoff(0): v0.watercircuitslink:1>0 v0.waterlink:1>0 v1.watercircuitslink:1>0 v1.waterlink:1>0 done
 sm42 on ai waittemperaturetoolow(0): done
 sm42 on ai mastercontrollersetzerospeed(0): ZeroSpeed(false) done
 sm42 on ai mastercontrollersetreverserunlock(0): done
@@ -2608,9 +2608,9 @@ en57 off ai linebreakerclose(0): waits 0
 en57 off ai linebreakeropen(0): done
 en57 off ai compressoron(0): v0.compressorallow:0>1 v1.compressorallow:0>1 v2.compressorallow:0>1 waits 0
 en57 off ai compressoroff(0): done
-en57 off ai frontmotorblowerson(0): v0.blower0:2>1 done
+en57 off ai frontmotorblowerson(0): v0.blower0:2>1 v1.blower0:2>1 v2.blower0:2>1 done
 en57 off ai frontmotorblowersoff(0): done
-en57 off ai rearmotorblowerson(0): v0.blower1:2>1 done
+en57 off ai rearmotorblowerson(0): v0.blower1:2>1 v1.blower1:2>1 v2.blower1:2>1 done
 en57 off ai rearmotorblowersoff(0): done
 en57 off ai springbrakeon(0): waits 0
 en57 off ai springbrakeoff(0): done
@@ -2626,7 +2626,7 @@ en57 off ai waterpumpon(0): v1.waterpump:2>3 v2.waterpump:2>3 waits 0
 en57 off ai waterpumpoff(0): done
 en57 off ai waterpumpbreakeron(0): v1.waterpumpbreaker:0>1 v2.waterpumpbreaker:0>1 done
 en57 off ai waterpumpbreakeroff(0): done
-en57 off ai watercircuitslinkon(0): v1.waterlink:0>1 v2.waterlink:0>1 done
+en57 off ai watercircuitslinkon(0): v1.watercircuitslink:0>1 v1.waterlink:0>1 v2.watercircuitslink:0>1 v2.waterlink:0>1 done
 en57 off ai watercircuitslinkoff(0): done
 en57 off ai waittemperaturetoolow(0): waits 0
 en57 off ai mastercontrollersetzerospeed(0): ZeroSpeed(false) v1.mainctrl:3>0 v1.scndctrl:1>0 done
@@ -2859,7 +2859,7 @@ en57 on ai waterpumpoff(0): v1.waterpump:5>4 v2.waterpump:5>4 waits 0
 en57 on ai waterpumpbreakeron(0): done
 en57 on ai waterpumpbreakeroff(0): v1.waterpumpbreaker:1>0 v2.waterpumpbreaker:1>0 done
 en57 on ai watercircuitslinkon(0): done
-en57 on ai watercircuitslinkoff(0): v1.waterlink:1>0 v2.waterlink:1>0 done
+en57 on ai watercircuitslinkoff(0): v1.watercircuitslink:1>0 v1.waterlink:1>0 v2.watercircuitslink:1>0 v2.waterlink:1>0 done
 en57 on ai waittemperaturetoolow(0): done
 en57 on ai mastercontrollersetzerospeed(0): ZeroSpeed(false) done
 en57 on ai mastercontrollersetreverserunlock(0): done
@@ -3439,7 +3439,7 @@ en57 off brakingforceincrease(2) given: 0000000000000000000000000000000000000000
 en57 off brakingforceincrease(2) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000
 en57 off brakingforcesetzero(0) given: 000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000
 en57 off brakingforcesetzero(0) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000
-en57 off brakingforcelap(0) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111
+en57 off brakingforcelap(0) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111101111111111111111111111111111111111111111111111111111111111111111111111111111111
 en57 off brakingforcelap(0) kept:  ...............................................................................................................................................................................................................
 en57 off independentbrakeapply(0) given: 000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000000000000
 en57 off independentbrakeapply(0) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000000000000
@@ -3671,7 +3671,7 @@ en57 on brakingforceincrease(2) given: 00000000000000000000000000000000000000000
 en57 on brakingforceincrease(2) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000010000000000000000000000000000000000000000000000000000000000000000000000000000
 en57 on brakingforcesetzero(0) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111001111111111111111111111111111111110000011110101111111111111111111111111111111111111111111111111111111111111111111111111
 en57 on brakingforcesetzero(0) kept:  ...............................................................................................................................................................................................................
-en57 on brakingforcelap(0) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111
+en57 on brakingforcelap(0) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111110100011111111111111111111111111111111111111111111111111111111111111111111111111111111
 en57 on brakingforcelap(0) kept:  ...............................................................................................................................................................................................................
 en57 on independentbrakeapply(0) given: 000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000000000000
 en57 on independentbrakeapply(0) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000000000000
@@ -3736,9 +3736,9 @@ impuls off ai linebreakerclose(0): waits 0
 impuls off ai linebreakeropen(0): done
 impuls off ai compressoron(0): v0.compressorallow:0>1 v1.compressorallow:0>1 v2.compressorallow:0>1 v3.compressorallow:0>1 waits 0
 impuls off ai compressoroff(0): done
-impuls off ai frontmotorblowerson(0): v0.blower0:2>1 done
+impuls off ai frontmotorblowerson(0): v0.blower0:2>1 v1.blower0:2>1 v2.blower0:2>1 v3.blower0:2>1 done
 impuls off ai frontmotorblowersoff(0): done
-impuls off ai rearmotorblowerson(0): v0.blower1:2>1 done
+impuls off ai rearmotorblowerson(0): v0.blower1:2>1 v1.blower1:2>1 v2.blower1:2>1 v3.blower1:2>1 done
 impuls off ai rearmotorblowersoff(0): done
 impuls off ai springbrakeon(0): waits 0
 impuls off ai springbrakeoff(0): done
@@ -3754,7 +3754,7 @@ impuls off ai waterpumpon(0): v1.waterpump:2>3 v2.waterpump:2>3 v3.waterpump:2>3
 impuls off ai waterpumpoff(0): done
 impuls off ai waterpumpbreakeron(0): v1.waterpumpbreaker:0>1 v2.waterpumpbreaker:0>1 v3.waterpumpbreaker:0>1 done
 impuls off ai waterpumpbreakeroff(0): done
-impuls off ai watercircuitslinkon(0): v1.waterlink:0>1 v2.waterlink:0>1 v3.waterlink:0>1 done
+impuls off ai watercircuitslinkon(0): v1.watercircuitslink:0>1 v1.waterlink:0>1 v2.watercircuitslink:0>1 v2.waterlink:0>1 v3.watercircuitslink:0>1 v3.waterlink:0>1 done
 impuls off ai watercircuitslinkoff(0): done
 impuls off ai waittemperaturetoolow(0): waits 0
 impuls off ai mastercontrollersetzerospeed(0): ZeroSpeed(false) v1.mainctrl:3>0 done
@@ -3987,7 +3987,7 @@ impuls on ai waterpumpoff(0): v1.waterpump:5>4 v2.waterpump:5>4 v3.waterpump:5>4
 impuls on ai waterpumpbreakeron(0): done
 impuls on ai waterpumpbreakeroff(0): v1.waterpumpbreaker:1>0 v2.waterpumpbreaker:1>0 v3.waterpumpbreaker:1>0 done
 impuls on ai watercircuitslinkon(0): done
-impuls on ai watercircuitslinkoff(0): v1.waterlink:1>0 v2.waterlink:1>0 v3.waterlink:1>0 done
+impuls on ai watercircuitslinkoff(0): v1.watercircuitslink:1>0 v1.waterlink:1>0 v2.watercircuitslink:1>0 v2.waterlink:1>0 v3.watercircuitslink:1>0 v3.waterlink:1>0 done
 impuls on ai waittemperaturetoolow(0): done
 impuls on ai mastercontrollersetzerospeed(0): ZeroSpeed(false) done
 impuls on ai mastercontrollersetreverserunlock(0): done

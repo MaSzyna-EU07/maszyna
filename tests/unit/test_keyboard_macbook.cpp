@@ -22,10 +22,11 @@ struct PresetKeyboard : driverkeyboard_input
 {
 	explicit PresetKeyboard(std::string_view const path)
 	{
+		using enum user_command;
 		driverkeyboard_input::default_bindings();
 		loaded = recall_bindings(path);
-		yield_default(user_command::flashlighttoggle);
-		for (auto command{static_cast<int>(user_command::eventkey0)}; command <= static_cast<int>(user_command::eventkey9); ++command)
+		yield_default(flashlighttoggle);
+		for (auto command{static_cast<int>(eventkey0)}; command <= static_cast<int>(eventkey9); ++command)
 		{
 			yield_default(static_cast<user_command>(command));
 		}
@@ -208,10 +209,10 @@ TEST_CASE("macbook keyboard preset: the keys of the driving commands give them")
 TEST_CASE("keyboard bindings: saved and read back, they are the same, entries without a description too")
 {
 	ScratchFolder const folder{"keyboard_bindings_save"};
-	auto const file{(folder.path / "eu07_input-keyboard.ini").generic_string()};
+	auto const file{folder.path / "eu07_input-keyboard.ini"};
 	std::filesystem::copy_file(EU07_GAME_DATA "/eu07_input-keyboard-macbook.ini", file);
 
-	PresetKeyboard saved{file};
+	PresetKeyboard saved{file.generic_string()};
 	REQUIRE(saved.loaded);
 	// every other entry without a description, the first one among them
 	bool clear{true};
@@ -225,9 +226,9 @@ TEST_CASE("keyboard bindings: saved and read back, they are the same, entries wi
 	}
 	saved.dump_bindings();
 
-	PresetKeyboard readBack{file};
+	PresetKeyboard readBack{file.generic_string()};
 	CHECK(readBack.loaded);
 	CHECK(std::filesystem::exists(file));
-	CHECK_FALSE(std::filesystem::exists(file + ".tmp"));
+	CHECK_FALSE(std::filesystem::exists(folder.path / "eu07_input-keyboard.ini.tmp"));
 	CHECK(readBack.bindings() == saved.bindings());
 }

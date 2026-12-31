@@ -42,6 +42,7 @@ using world_source_record::Optional;
 using world_source_record::RealValue;
 using world_source_record::Record;
 using world_source_record::Scalar;
+using world_source_record::Since;
 using world_source_record::TextValue;
 using world_source_record::Value;
 using world_source_record::WholeValue;
@@ -384,7 +385,9 @@ constexpr std::array model_fields{range_max,
                                   Optional(Listed(MakeField("light colours", FieldKind::text, "the colour of each light, after the word lightcolors: RGB in hexadecimal, -1 the model's own"))),
                                   Optional(Grouping("angles", angles_members, "the turn about each axis, after the word angles; none without it")),
                                   Optional(Grouping("scale", scale_members, "the scale along each axis, after the word scale; none without it")),
-                                  MakeField("no transition", FieldKind::flag, "notransition: the lights of the model switch at once, not fading from one state to the other")};
+                                  MakeField("no transition", FieldKind::flag, "notransition: the lights of the model switch at once, not fading from one state to the other"),
+                                  // of the record alone, not of its statement: absent, it isn't in the bytes either
+                                  Since(MakeField("keep", FieldKind::flag, "never left out where the settings of the picture draw fewer things of its kind"), 2)};
 constexpr std::array model_forms{Form{"model", model_fields}};
 
 bool modelKeyword(std::string_view const word) {
@@ -480,8 +483,14 @@ std::string readModel(std::vector<std::string> const &words, Record &record, std
 	record.values.push_back(std::move(read.angles));
 	record.values.push_back(std::move(read.scale));
 	record.values.push_back(WholeValue(read.notransition ? 1 : 0));
+	record.values.push_back(AbsentValue());
 	return {};
 }
+
+// the places of the name of the model and of the mark which keeps it among the fields of a model
+constexpr std::size_t model_name{7};
+constexpr std::size_t model_keep{14};
+static_assert(model_fields[model_name].name == "model" && model_fields[model_keep].name == "keep");
 
 std::vector<std::string> modelWords(Record const &record) {
 	auto words{headerWords(record, model_forms)};
@@ -837,8 +846,27 @@ std::string verticesConsistent(Record const &record) {
 
 } // namespace
 
+std::optional<std::string_view> ModelName(Record const &record) {
+	if (record.type != model_tag || record.values.size() <= model_name || record.values[model_name].items.empty())
+		return std::nullopt;
+	auto const *name{std::get_if<std::string>(&record.values[model_name].items.front())};
+	return name == nullptr ? std::nullopt : std::optional{std::string_view{*name}};
+}
+
+bool Kept(Record const &record) {
+	if (record.type != model_tag || record.values.size() <= model_keep || false == record.values[model_keep].present || record.values[model_keep].items.empty())
+		return false;
+	auto const *keep{std::get_if<std::int64_t>(&record.values[model_keep].items.front())};
+	return keep != nullptr && *keep != 0;
+}
+
+void Keep(Record &record) {
+	if (record.type == model_tag && record.values.size() > model_keep)
+		record.values[model_keep] = WholeValue(1);
+}
+
 world_source_record::Type const &ModelType() {
-	static world_source_record::Type const type{model_tag, 1, "model", "node", "model", model_forms, &readModel, &modelWords, &modelCanonical};
+	static world_source_record::Type const type{model_tag, 2, "model", "node", "model", model_forms, &readModel, &modelWords, &modelCanonical};
 	return type;
 }
 
@@ -891,6 +919,18 @@ world_source_record::Type const &PlacementType() {
 	static world_source_record::Type const type{
 	    placement_tag, 1, "placement", "origin endorigin rotate scale endscale group endgroup", {}, placement_forms, &readPlacement, &placementWords, &placementCanonical};
 	return type;
+}
+
+std::string_view ColourWord(std::size_t const colour) {
+	return colour < colour_words.size() ? colour_words[colour] : std::string_view{};
+}
+
+std::size_t ShapeVertexNumbers() {
+	return shape_vertex.size();
+}
+
+std::size_t LineVertexNumbers() {
+	return line_vertex.size();
 }
 
 } // namespace world_source_scenery

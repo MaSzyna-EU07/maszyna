@@ -11,6 +11,8 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/scene.h"
 
 #include "simulation/simulation.h"
+#include "audio/sound.h"
+#include "world/Traction.h"
 #include "utilities/Globals.h"
 #include "vehicle/Camera.h"
 #include "model/AnimModel.h"
@@ -28,17 +30,16 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/placedblocks.h"
 #include "scene/heightlayer.h"
 #include "scene/sharedcache.h"
-#include "scene/grassclumps.h"
-#include "scene/grassground.h"
+#include "scene/ownednodes.h"
 #include "world/TrackRails.h"
 #include "rendering/renderer.h"
 #include "rendering/geometrystreamer.h"
 #include "rendering/common/walksync.h"
-#include "rendering/common/fieldinsects.h"
 #include "widgets/map_objects.h"
 #include "vehicle/aiwire.h"
 #include "physics/vehicle.h"
 #include "vehicle/DynObj.h"
+#include "world/worldcache.h"
 #include "world/worldgeometry.h"
 #include "world/worldtiles.h"
 #include "world/worldimport.h"
@@ -48,6 +49,7 @@ http://mozilla.org/MPL/2.0/.
 #include <atomic>
 #include <cctype>
 #include <chrono>
+#include <cmath>
 #include <filesystem>
 #include <format>
 #include <iterator>
@@ -55,6 +57,7 @@ http://mozilla.org/MPL/2.0/.
 #include <span>
 #include <stdexcept>
 #include <set>
+#include <tuple>
 
 namespace scene {
 
@@ -155,7 +158,7 @@ basic_cell::on_click( TAnimModel const *Instance ) const {
 
     for( auto *launcher : m_eventlaunchers ) {
         if( launcher->name() == Instance->name()
-         && glm::length2(launcher->location() - Instance->location()) < launcher->dRadius
+         && glm::length2(launcher->location() - Instance->location()) < launcher->range_squared()
          && true == launcher->check_conditions() ) {
             launch_event( launcher, true );
         }
@@ -239,6 +242,20 @@ basic_cell::update_traction( TDynamicObject *Vehicle, int const Pantographindex,
     }
 }
 
+// the lowest wire of the cell over the pantograph, when it's lower than the one found already
+void
+basic_cell::wire_above( ai_wire::pantograph_place const &Place, double const Halfwidth, found_wire &Found ) const {
+
+    for( auto *traction : m_directories.traction ) {
+        auto const contact { ai_wire::span_contact( traction->pPoint1, traction->vParametric, Place.base, Place.front, Place.up, Place.left, Halfwidth ) };
+        if( false == contact.within ) { continue; }
+        auto const swayed { ai_wire::moved( contact, traction->sway_at( contact.parameter ), Place.up, Place.left, Halfwidth ) };
+        if( ( swayed.horizontal <= 0.0 ) && ( swayed.vertical >= 0.0 ) && ( swayed.vertical < Found.height ) ) {
+            Found = { traction, swayed.vertical };
+        }
+    }
+}
+
 // checks whether a wire of the cell, not broken, is within reach of a pantograph at specified point
 bool
 basic_cell::wire_over( glm::dvec3 const &Point, glm::dvec3 const &Front, glm::dvec3 const &Up, glm::dvec3 const &Left, double const Halfwidth, double const Minheight, double const Maxheight ) const {
@@ -262,15 +279,15 @@ basic_cell::update_events() const {
     // event launchers
     for( auto *launcher : m_eventlaunchers ) {
         glm::dvec3 campos = Global.pCamera.Pos;
-        double radius = launcher->dRadius;
-        if (launcher->train_triggered && simulation::Train) {
+        double radius = launcher->range_squared();
+        if (launcher->is_train_triggered() && simulation::Train) {
             campos = simulation::Train->Dynamic()->HeadPosition();
             radius *= Timer::GetDeltaTime() * simulation::Train->Dynamic()->GetVelocity() * 0.277;
         }
 
         if( launcher->check_conditions()
             && ( radius < 0.0
-                || glm::distance2( launcher->location(), campos ) < launcher->dRadius ) ) {
+                || glm::distance2( launcher->location(), campos ) < launcher->range_squared() ) ) {
             if( launcher->check_activation() )
                 launch_event( launcher, true );
             if( launcher->check_activation_key() )
@@ -286,7 +303,7 @@ basic_cell::update_sounds() const {
     for( auto *sound : m_sounds ) {
         sound->play_event();
     }
-    // TBD, TODO: move to sound renderer
+    // TBD, GE#670: move to sound renderer
     for( auto const *path : m_paths ) {
         // dźwięki pojazdów, również niewidocznych
         path->RenderDynSounds();
@@ -484,11 +501,25 @@ basic_cell::insert( lines_node Lines ) {
     m_lines.emplace_back( Lines );
 }
 
+namespace {
+
+// what's kept of the rails of the tracks (their crossings, the shapes of the blades) goes as a track with rails comes in or leaves. the
+// roads streamed with the scenery come in a few times a second, and have no part in it
+void forget_rails_around( TTrack const &Path ) {
+
+    if( ( Path.iCategoryFlag & 15 ) == 1 ) {
+        track_rails::forget();
+    }
+}
+
+} // namespace
+
 // adds provided path to the cell
 void
 basic_cell::insert( TTrack *Path ) {
 
     m_active = true;
+    forget_rails_around( *Path );
 
     Path->origin( m_area.center );
     m_paths.emplace_back( Path );
@@ -630,6 +661,7 @@ basic_cell::erase( TTrack *Path ) {
 void
 basic_cell::unregister_end( TTrack *Path ) {
 
+    forget_rails_around( *Path );
     std::erase( m_directories.paths, Path );
 }
 
@@ -704,6 +736,7 @@ basic_cell::erase( sound_source *Sound ) {
 void
 basic_cell::register_end( TTrack *Path ) {
 
+    forget_rails_around( *Path );
     m_directories.paths.emplace_back( Path );
     // eliminate potential duplicates
     auto const duplicates { std::ranges::unique( m_directories.paths ) };
@@ -853,9 +886,6 @@ basic_cell::MakeGeometry( gfx::geometrybank_handle const &Bank, gfx::geometryban
 
     if( false == made.shapes ) {
         made.shapes = true;
-        if( true == ClassicGrassClumps::Wanted() ) {
-            TakeGrassClumps();
-        }
         for( auto &shape : m_shapesopaque )      { shape.create_geometry( shapeBank ); }
         for( auto &shape : m_shapestranslucent ) { shape.create_geometry( shapeBank ); }
     }
@@ -887,6 +917,75 @@ basic_cell::MakeGeometry( gfx::geometrybank_handle const &Bank, gfx::geometryban
     return true;
 }
 
+namespace {
+
+// lets go of the geometry of a shape or lines let go of (owned_nodes::Drop())
+void
+eraseGeometry( gfx::geometry_handle const &Geometry ) {
+
+    GfxRenderer->Erase( Geometry );
+}
+
+// the geometry of the nodes which have none yet made in the Bank
+template <class Node_>
+void
+makeLateNodes( std::vector<Node_> &Nodes, gfx::geometrybank_handle const &Bank ) {
+
+    for( auto &node : Nodes ) {
+        if( node.data().geometry == null_handle && false == node.data().vertices.empty() ) {
+            node.create_geometry( Bank );
+        }
+    }
+}
+
+// whether a shape of a cell may merge into the Target: the same ranges, close to each other (basic_cell::insert())
+bool
+cellShapesJoin( shape_node::shapenode_data const &Target, shape_node::shapenode_data const &Shape ) {
+
+    return Shape.rangesquared_min == Target.rangesquared_min
+        && Shape.rangesquared_max == Target.rangesquared_max
+        && shape_spill::MergeReach( Shape.area.center, Target.area.center );
+}
+
+// whether lines of a cell may merge into the Target: the same ranges, within 10 m (basic_cell::insert())
+bool
+cellLinesJoin( lines_node::linesnode_data const &Target, lines_node::linesnode_data const &Lines ) {
+
+    return Lines.rangesquared_min == Target.rangesquared_min
+        && Lines.rangesquared_max == Target.rangesquared_max
+        && glm::length2( Lines.area.center - Target.area.center ) < sq( 10.0 );
+}
+
+} // namespace
+
+std::size_t
+basic_cell::DropOwned( std::uint32_t const Owner ) {
+
+    return owned_nodes::Drop( m_shapesopaque, Owner, eraseGeometry ) + owned_nodes::Drop( m_shapestranslucent, Owner, eraseGeometry )
+         + owned_nodes::Drop( m_lines, Owner, eraseGeometry );
+}
+
+void
+basic_cell::Adopt( std::uint32_t const From, std::uint32_t const To ) {
+
+    owned_nodes::Adopt( m_shapesopaque, From, To, cellShapesJoin );
+    owned_nodes::Adopt( m_shapestranslucent, From, To, cellShapesJoin );
+    owned_nodes::Adopt( m_lines, From, To, cellLinesJoin );
+}
+
+void
+basic_cell::MakeLateGeometry( gfx::geometrybank_handle const &Bank, gfx::geometrybank_handle const &shapeBank ) {
+
+    // the shapes are made first, the lines last (MakeGeometry())
+    if( made.shapes || made.all ) {
+        makeLateNodes( m_shapesopaque, shapeBank );
+        makeLateNodes( m_shapestranslucent, shapeBank );
+    }
+    if( made.all ) {
+        makeLateNodes( m_lines, Bank );
+    }
+}
+
 bool
 basic_cell::PathMade( TTrack const &Path ) const {
 
@@ -894,59 +993,6 @@ basic_cell::PathMade( TTrack const &Path ) const {
     auto const found { std::ranges::find( m_paths, &Path ) };
     // a path the cell doesn't hold goes by the cell, as GeometryMadeAt() does
     return ( found == m_paths.end() ) || ( static_cast<std::size_t>( found - m_paths.begin() ) < made.paths );
-}
-
-namespace {
-
-// the kind of the clumps of grass a shape may hold, by its material: gfx::ModelKind()
-int
-clumpKind( shape_node const &shape ) {
-
-    auto const *material { ( shape.data().material != null_handle ) ? GfxRenderer->Material( shape.data().material ) : nullptr };
-    if( material == nullptr ) { return -1; }
-    auto name { material->GetName() };
-    std::ranges::transform( name, name.begin(), []( unsigned char const Character ) { return static_cast<char>( std::tolower( Character ) ); } );
-    return gfx::ModelKind( name );
-}
-
-// the planes of the clumps of grass of the shape moved into planes, one shape for each square of the clumps, drawn beyond the reach
-// of the blades (scene_walk), and the places of the clumps kept. returns: whether the shape has nothing left
-bool
-takeClumpsOf( shape_node &shape, std::vector<shape_node> &planes ) {
-
-    auto const kind { clumpKind( shape ) };
-    if( kind < 0 ) { return false; }
-    auto parts { shape.SplitOff( [ kind ]( world_vertex const *triangle ) -> std::optional<std::int64_t> {
-        auto const plane { ClassicGrassClumps::PlaneOf( triangle ) };
-        if( false == plane.has_value() ) { return std::nullopt; }
-        GrassClumps.Add( plane->foot, kind );
-        return ClassicGrassClumps::Square( plane->foot ); } ) };
-    if( true == parts.empty() ) { return false; }
-    for( auto &part : parts ) {
-        part.ClumpPlanes();
-        planes.push_back( std::move( part ) );
-    }
-    return shape.data().vertices.empty();
-}
-
-} // namespace
-
-void
-basic_cell::TakeGrassClumps() {
-
-    for( auto *shapes : { &m_shapesopaque, &m_shapestranslucent } ) {
-        std::vector<shape_node> planes;
-        std::vector<std::size_t> emptied;
-        for( std::size_t index = 0; index < shapes->size(); ++index ) {
-            if( takeClumpsOf( ( *shapes )[ index ], planes ) ) {
-                emptied.push_back( index );
-            }
-        }
-        for( auto const index : emptied | std::views::reverse ) {
-            shapes->erase( shapes->begin() + static_cast<std::ptrdiff_t>( index ) );
-        }
-        std::ranges::move( planes, std::back_inserter( *shapes ) );
-    }
 }
 
 void basic_cell::create_map_geometry(std::vector<gfx::basic_vertex> &Bank, const gfx::geometrybank_handle Extra) const
@@ -973,7 +1019,7 @@ glm::vec3 basic_cell::find_nearest_track_point(const glm::dvec3 &pos) const
 	for (auto const *path : m_paths) {
 		glm::dvec3 ep = path->get_nearest_point(pos);
 
-		float dist2 = static_cast<float>(glm::distance2(ep, pos));
+		auto const dist2 = static_cast<float>(glm::distance2(ep, pos));
 		if (dist2 < minDistance) {
 			point = ep;
 			minDistance = dist2;
@@ -988,18 +1034,18 @@ glm::vec3 basic_cell::find_nearest_track_point(const glm::dvec3 &pos) const
 
 // executes event assigned to specified launcher
 void
-basic_cell::launch_event( TEventLauncher *Launcher, bool local_only ) const {
+basic_cell::launch_event( TEventLauncher const *Launcher, bool local_only ) const {
 	WriteLog( "Eventlauncher: " + Launcher->name() );
 	if (!local_only) {
-		if( Launcher->Event1 ) {
-			simulation::Events.AddToQuery( Launcher->Event1, nullptr );
+		if( Launcher->first_event() ) {
+			simulation::Events.AddToQuery( Launcher->first_event(), nullptr );
 		}
 	} else {
         command_relay commandrelay;
-        if (Global.shiftState && Launcher->Event2 != nullptr)
-			commandrelay.post(user_command::queueevent, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &Launcher->Event2->name());
-		else if (Launcher->Event1)
-			commandrelay.post(user_command::queueevent, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &Launcher->Event1->name());
+        if (Global.shiftState && Launcher->second_event() != nullptr)
+			commandrelay.post(user_command::queueevent, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &Launcher->second_event()->name());
+		else if (Launcher->first_event())
+			commandrelay.post(user_command::queueevent, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &Launcher->first_event()->name());
 	}
 }
 
@@ -1028,6 +1074,19 @@ basic_section::update_traction( TDynamicObject *Vehicle, int const Pantographind
         // we reject early cells which aren't within our area of interest
         if( glm::length2( cell.area().center - Place.base ) < sq(cell.area().radius + radius) ) {
             cell.update_traction( Vehicle, Pantographindex, Place );
+        }
+    }
+}
+
+// the lowest wire of the section's cells around the pantograph over it, when it's lower than the one found already
+void
+basic_section::wire_above( ai_wire::pantograph_place const &Place, double const Halfwidth, found_wire &Found ) const {
+
+    auto const radius { EU07_CELLSIZE * 0.5 }; // the same area of interest the pantographs look for their wire in
+
+    for( auto const &cell : m_cells ) {
+        if( glm::length2( cell.area().center - Place.base ) < sq( cell.area().radius + radius ) ) {
+            cell.wire_above( Place, Halfwidth, Found );
         }
     }
 }
@@ -1413,6 +1472,36 @@ basic_section::MakeGeometry( std::chrono::steady_clock::time_point const Deadlin
         }
     }
     return cellsMade == m_cells.size();
+}
+
+std::size_t
+basic_section::DropOwned( std::uint32_t const Owner ) {
+
+    auto dropped { owned_nodes::Drop( m_shapes, Owner, eraseGeometry ) };
+    for( auto &cell : m_cells ) {
+        dropped += cell.DropOwned( Owner );
+    }
+    return dropped;
+}
+
+void
+basic_section::Adopt( std::uint32_t const From, std::uint32_t const To ) {
+
+    // the large shapes of the section merge into any they can (insert())
+    owned_nodes::Adopt( m_shapes, From, To, []( shape_node::shapenode_data const &, shape_node::shapenode_data const & ) { return true; } );
+    for( auto &cell : m_cells ) {
+        cell.Adopt( From, To );
+    }
+}
+
+void
+basic_section::MakeLateGeometry() {
+
+    if( false == m_geometrycreated ) { return; }
+    makeLateNodes( m_shapes, ShapeBank() );
+    for( std::size_t index = 0; index < cellsMade; ++index ) {
+        m_cells[ index ].MakeLateGeometry( m_geometrybank, ShapeBank() );
+    }
 }
 
 void
@@ -2340,10 +2429,7 @@ basic_region::basic_region() = default;
 
 basic_region::~basic_region() {
 
-    GrassClumps.Clear();
-    GrassGround.Clear();
-
-    for( auto const &[ key, section ] : m_sections ) { delete section; }
+    m_sections.clear();
     // no section waits on a damaged file any more, and the next start writes it anew
     for( auto const &file : damaged_region_files() ) {
         remove_damaged_region_file( file );
@@ -2355,7 +2441,7 @@ basic_section *
 basic_region::find_section( section_key const Key ) const {
 
     auto const found { m_sections.find( Key ) };
-    return found != m_sections.end() ? found->second : nullptr;
+    return found != m_sections.end() ? found->second.get() : nullptr;
 }
 
 // potentially activates event handler with the same name as provided node, and within handler activation range
@@ -2409,6 +2495,20 @@ basic_region::update_traction( TDynamicObject *Vehicle, int const Pantographinde
     for( auto const *section : sectionlist ) {
         section->update_traction( Vehicle, Pantographindex, place );
     }
+}
+
+// the lowest wire over the pantograph, nullptr with none
+TTraction *
+basic_region::wire_above( ai_wire::pantograph_place const &Place, double const Halfwidth ) const {
+
+    // a list of its own, not the shared scratchpad of the region
+    std::vector<basic_section *> sectionlist;
+    sections( Place.base, EU07_CELLSIZE * 0.5, sectionlist );
+    found_wire found;
+    for( auto const *section : sectionlist ) {
+        section->wire_above( Place, Halfwidth, found );
+    }
+    return found.wire;
 }
 
 // checks whether there's a contact wire over specified point, within reach of a pantograph there
@@ -2557,8 +2657,8 @@ basic_region::deserialize( std::string const &Scenariofile, bool const Ownfile )
         auto const key { classic_section_key( sectionindex ) };
         auto &target { m_sections[ key ] };
         if( target == nullptr ) {
-            target = section.release();
-            index_section( key, target );
+            target = std::move( section );
+            index_section( key, target.get() );
         }
         else {
             target->merge( std::move( *section ) );
@@ -2609,7 +2709,7 @@ makeShapeBlock( std::span<shape_node *const> const Shapes, MaterialNames &Names,
 // read apart and go on waiting, so their vertices aren't kept for the rest of the session; the others (which hold shapes of their
 // own already) have their waiting geometry loaded for it. returns: whether it was written
 bool
-writeShapeBlocks( std::map<section_key, basic_section *> const &Sections, std::string const &Filename, std::uint64_t const Engine, std::uint64_t const Source ) {
+writeShapeBlocks( std::map<section_key, std::unique_ptr<basic_section>> const &Sections, std::string const &Filename, std::uint64_t const Engine, std::uint64_t const Source ) {
 
     auto const start { std::chrono::steady_clock::now() };
     std::vector<std::pair<world_geometry::tile_id, shape_blocks::SectionBlock>> blocks;
@@ -2620,7 +2720,7 @@ writeShapeBlocks( std::map<section_key, basic_section *> const &Sections, std::s
         auto const tile { shape_blocks::SectionTile( key.face, key.row, key.column ) };
         if( ( false == tile.has_value() ) || ( true == section->m_geometrycreated ) ) { continue; }
         basic_section apart;
-        auto *source { section };
+        auto *source { section.get() };
         if( section->ReadDeferredGeometry( apart ) ) {
             source = &apart;
         }
@@ -2637,7 +2737,7 @@ writeShapeBlocks( std::map<section_key, basic_section *> const &Sections, std::s
     }
     if( auto const error { region_file::write_through_temporary( FileOnDiskToWrite( Filename ), [ &blocks, &names, Engine, Source ]( std::ostream &Output ) {
         if( auto const failure { shape_blocks::Write( Output, blocks, names.names, Engine, Source ) }; false == failure.empty() ) {
-            throw std::runtime_error( failure );
+            throw world_cache::write_failure( failure );
         } } ) };
         false == error.empty() ) {
         ErrorLog( "Bad shape cache: \"" + Filename + "\" couldn't be written: " + error );
@@ -3036,7 +3136,7 @@ basic_region::StoreShapes( std::string const &Filename, std::uint64_t const Engi
     for( auto const &[ key, section ] : m_sections ) {
         auto const tile { shape_blocks::SectionTile( key.face, key.row, key.column ) };
         if( ( false == tile.has_value() ) || ( false == holdsShapes( *section ) ) ) { continue; }
-        sections.emplace_back( *tile, section );
+        sections.emplace_back( *tile, section.get() );
         table.emplace_back( *tile, section->area().radius );
     }
     MaterialNumbers materials;
@@ -3057,7 +3157,7 @@ basic_region::StoreShapes( std::string const &Filename, std::uint64_t const Engi
     std::string shared;
     auto const error { shared_cache::Write( FileOnDiskToWrite( Filename ), Source, [ &table, &order, &head, &pack ]( std::ostream &Output ) {
         if( auto const failure { shape_blocks::Write( Output, table, order, head, pack ) }; false == failure.empty() ) {
-            throw std::runtime_error( failure );
+            throw world_cache::write_failure( failure );
         } }, shared ) };
     if( false == packer.Failure().empty() ) {
         ErrorLog( std::format( "Bad shape cache: \"{}\" couldn't be written: {}", Filename, packer.Failure() ) );
@@ -3193,7 +3293,7 @@ basic_region::StoreHeights( std::string const &Filename, std::uint64_t const Eng
     std::string shared;
     if( auto const error { shared_cache::Write( FileOnDiskToWrite( Filename ), Source, [ &surfaces, &Terrain, &names, Engine, &summary ]( std::ostream &Output ) {
         if( auto const failure { height_layer::Write( Output, surfaces, Terrain, names.names, Engine, 0, summary ) }; false == failure.empty() ) {
-            throw std::runtime_error( failure );
+            throw world_cache::write_failure( failure );
         } }, shared ) };
         false == error.empty() ) {
         ErrorLog( std::format( "Bad height layer: \"{}\" couldn't be written: {}", Filename, error ) );
@@ -3222,13 +3322,13 @@ basic_region::AttachStoredShapes( std::shared_ptr<shape_blocks::Reader> const &R
         // world.planet: a section of the plane of the scenery goes onto the body whole (scene/placedblocks.h)
         auto const flat { sections_on_tiles() && ( key.face == world_geometry::plane_face ) };
         if( target == nullptr ) {
-            target = new basic_section();
+            target = std::make_unique<basic_section>();
             if( flat ) {
                 target->KeepFlat();
             }
             target->center( section_center( key ) );
             if( false == flat ) {
-                index_section( key, target );
+                index_section( key, target.get() );
             }
         }
         if( flat ) {
@@ -3243,7 +3343,7 @@ basic_region::AttachStoredShapes( std::shared_ptr<shape_blocks::Reader> const &R
         basic_section::note_radius( target->m_area.radius );
         if( streams ) {
             auto shapes { std::make_shared<basic_section::StreamedShapes>() };
-            shapes->section = target;
+            shapes->section = target.get();
             shapes->source = basic_section::ShapeBlockSource { Reader, tile, true, target->BodyFrame() };
             shapes->job = std::make_shared<StreamedShapesJob>( shapes, shapes->source );
             target->streamedShapes = std::move( shapes );
@@ -3289,9 +3389,9 @@ basic_region::defer_sections( std::ifstream &Input, std::string const &Filename,
         auto const key { classic_section_key( sectionindex ) };
         auto &target { m_sections[ key ] };
         if( target == nullptr ) {
-            target = new basic_section();
+            target = std::make_unique<basic_section>();
             target->center( section_center( key ) );
-            index_section( key, target );
+            index_section( key, target.get() );
         }
         target->defer( region_block { file, dataoffset, datasize, Ownfile }, area );
         ++deferred;
@@ -3365,22 +3465,27 @@ basic_region::RadioStop( glm::dvec3 const &Location ) {
     }
 }
 
-std::vector<std::string> switchtrackbedtextures {
-    "rkpd34r190-tpd1",
-    "rkpd34r190-tpd2",
-    "rkpd34r190-tpd-oil2",
-    "rozkrz8r150-1pods-new",
-    "rozkrz8r150-2pods-new",
-    "rozkrz34r150-tpbps-new2",
-    "rozkrz34r150-tpd1",
-    "rz-1200-185",
-    "zwr41r500",
-    "zwrot-tpd-oil1",
-    "zwrot34r300pods",
-    "zwrot34r300pods-new",
-    "zwrot34r300pods-old",
-    "zwrotl65r1200pods-new",
-    "zwrotp65r1200pods-new" };
+bool
+OldSwitchTrackbedTexture( std::string_view const Name ) {
+
+    static std::vector<std::string> const textures {
+        "rkpd34r190-tpd1",
+        "rkpd34r190-tpd2",
+        "rkpd34r190-tpd-oil2",
+        "rozkrz8r150-1pods-new",
+        "rozkrz8r150-2pods-new",
+        "rozkrz34r150-tpbps-new2",
+        "rozkrz34r150-tpd1",
+        "rz-1200-185",
+        "zwr41r500",
+        "zwrot-tpd-oil1",
+        "zwrot34r300pods",
+        "zwrot34r300pods-new",
+        "zwrot34r300pods-old",
+        "zwrotl65r1200pods-new",
+        "zwrotp65r1200pods-new" };
+    return std::ranges::any_of( textures, [ Name ]( std::string_view const Texture ) { return contains( Name, Texture ); } );
+}
 
 namespace {
 
@@ -3389,7 +3494,7 @@ bool
 old_switch_trackbed( shape_node const &Shape ) {
 
     auto const materialname { GfxRenderer->Material( Shape.data().material )->GetName() };
-    return std::ranges::any_of( switchtrackbedtextures, [ &materialname ]( std::string const &Texture ) { return contains( materialname, Texture ); } );
+    return OldSwitchTrackbedTexture( materialname );
 }
 
 } // namespace
@@ -3473,6 +3578,8 @@ basic_region::insert_piece( shape_node &Piece, bool const Flat ) {
     }
     auto &target { Flat ? flatSection( center ) : section( center ) };
     if( shapeSpill == nullptr ) {
+        Piece.Owner( shapeOwner );
+        noteOwned( target );
         target.insert( Piece );
     }
     else {
@@ -3488,6 +3595,58 @@ basic_region::SpillShape( shape_node &Shape, basic_section &Section ) {
         // a full disk: the shapes spilled so far go back into their sections, and the rest goes there as it comes
         ErrorLog( std::format( "Bad file: the spill \"{}\" can't be written, the shapes are held in their sections while the scenery loads", shapeSpill->Path().string() ) );
         RestoreSpilledShapes();
+    }
+}
+
+void
+basic_region::AdoptShapes( std::uint32_t const From, std::uint32_t const To ) {
+
+    auto const found { ownedSections.find( From ) };
+    if( found == ownedSections.end() ) { return; }
+    auto const sections { std::move( found->second ) };
+    ownedSections.erase( found );
+    for( auto *section : sections ) {
+        section->Adopt( From, To );
+        if( To == 0 ) {
+            section->MakeLateGeometry();
+            continue;
+        }
+        if( auto &owned { ownedSections[ To ] }; std::ranges::find( owned, section ) == owned.end() ) {
+            owned.push_back( section );
+        }
+    }
+}
+
+void
+basic_region::MakeOwnedGeometry( std::uint32_t const Owner ) {
+
+    if( auto const found { ownedSections.find( Owner ) }; found != ownedSections.end() ) {
+        for( auto *section : found->second ) {
+            section->MakeLateGeometry();
+        }
+    }
+}
+
+std::size_t
+basic_region::DropShapes( std::uint32_t const Owner ) {
+
+    auto const found { ownedSections.find( Owner ) };
+    if( found == ownedSections.end() ) { return 0; }
+    std::size_t dropped { 0 };
+    for( auto *section : found->second ) {
+        dropped += section->DropOwned( Owner );
+    }
+    ownedSections.erase( found );
+    return dropped;
+}
+
+void
+basic_region::noteOwned( basic_section &Section ) {
+
+    if( shapeOwner == 0 ) { return; }
+    ++ownedInserted;
+    if( auto &owned { ownedSections[ shapeOwner ] }; std::ranges::find( owned, &Section ) == owned.end() ) {
+        owned.push_back( &Section );
     }
 }
 
@@ -3525,7 +3684,10 @@ basic_region::insert( lines_node Lines, scratch_data &Scratchpad ) {
     note_insert( Lines.m_data.area.center );
     if( point_inside( Lines.m_data.area.center ) ) {
         // NOTE: nodes placed outside of region boundaries are discarded
-        section( Lines.m_data.area.center ).insert( Lines );
+        auto &target { section( Lines.m_data.area.center ) };
+        Lines.Owner( shapeOwner );
+        noteOwned( target );
+        target.insert( Lines );
     }
     else {
         ErrorLog(
@@ -3535,6 +3697,12 @@ basic_region::insert( lines_node Lines, scratch_data &Scratchpad ) {
                     " \"" + Lines.m_name + "\"" )
             + " placed in location outside region bounds (" + to_string( Lines.m_data.area.center ) + ")" );
     }
+}
+
+bool
+basic_region::works_outside( sound_source const &Sound ) {
+
+    return Sound.range() <= 0.f;
 }
 
 void
@@ -3622,6 +3790,72 @@ basic_region::find_traction( glm::dvec3 const &Point, TTraction const *Other, in
     return { tractionnearest, endpointnearest };
 }
 
+namespace {
+
+// the place of the middle of a cell in centimetres, to find the cell a reach names
+std::tuple<long long, long long, long long> centreKey( glm::dvec3 const &Centre ) {
+
+    return { std::llround( Centre.x * 100.0 ), std::llround( Centre.y * 100.0 ), std::llround( Centre.z * 100.0 ) };
+}
+
+} // namespace
+
+std::vector<basic_cell *>
+basic_section::TractionEndCells() {
+
+    std::vector<basic_cell *> cells;
+    for( auto &cell : m_cells ) {
+        if( cell.holds_traction_end() ) { cells.push_back( &cell ); }
+    }
+    return cells;
+}
+
+void
+basic_section::RaiseCellReach( basic_cell &Cell, float const Radius ) {
+
+    Cell.reach( Radius );
+    m_area.radius = std::max(
+        m_area.radius,
+        static_cast<float>( glm::length( m_area.center - Cell.area().center ) + Cell.area().radius ) );
+    note_radius( m_area.radius );
+}
+
+std::vector<basic_region::cell_reach>
+basic_region::TractionCellReach() {
+
+    std::vector<cell_reach> reach;
+    for( auto const &section : m_sections | std::views::values ) {
+        if( section == nullptr ) { continue; }
+        for( auto const *cell : section->TractionEndCells() ) {
+            reach.emplace_back( cell->area().center, cell->area().radius );
+        }
+    }
+    return reach;
+}
+
+std::size_t
+basic_region::RaiseCellReach( std::span<cell_reach const> const Reach ) {
+
+    std::map<std::tuple<long long, long long, long long>, std::pair<basic_section *, basic_cell *>> cells;
+    for( auto const &section : m_sections | std::views::values ) {
+        if( section == nullptr ) { continue; }
+        for( auto *cell : section->TractionEndCells() ) {
+            cells.try_emplace( centreKey( cell->area().center ), section.get(), cell );
+        }
+    }
+    std::size_t refused { 0 };
+    for( auto const &reach : Reach ) {
+        auto const found { traction_reach::Sane( reach ) ? cells.find( centreKey( reach.centre ) ) : cells.end() };
+        if( found == cells.end() ) {
+            ++refused;
+            continue;
+        }
+        auto const &[ section, cell ] { found->second };
+        section->RaiseCellReach( *cell, reach.radius );
+    }
+    return refused;
+}
+
 // finds sections inside specified sphere. returns: list of sections
 std::vector<basic_section *> const &
 basic_region::sections( glm::dvec3 const &Point, float const Radius ) {
@@ -3637,7 +3871,7 @@ basic_region::PrefetchShapes( glm::dvec3 const &Point, std::vector<route_prefetc
     auto drawRange { mainDrawRange().load() };
     if( drawRange <= 0.f ) {
         // the main view wasn't drawn yet (the loading screen): as far as it reaches without the fog
-        drawRange = Global.BaseDrawRange * Global.fDistanceFactor * Global.fDistanceFactor;
+        drawRange = Global.BaseDrawRange * Global.fDistanceFactor;
     }
     auto const ring { static_cast<double>( drawRange ) + EU07_SECTIONSIZE };
     auto const edgeDistance = [ &Point ]( basic_section const &Section ) {
@@ -3719,11 +3953,11 @@ basic_region::RouteAhead( TDynamicObject *Vehicle ) {
 namespace {
 
 // the sections within the radius of the point put on the list, each section looked at once
-void take_sections_near( std::map<section_key, basic_section *> const &All, glm::dvec3 const &Point, float const Radius, std::vector<basic_section *> &Sections ) {
+void take_sections_near( std::map<section_key, std::unique_ptr<basic_section>> const &All, glm::dvec3 const &Point, float const Radius, std::vector<basic_section *> &Sections ) {
 
     for( auto const &[ key, section ] : All ) {
         if( glm::length2( section->area().center - Point ) <= sq( section->area().radius + Radius ) ) {
-            Sections.emplace_back( section );
+            Sections.emplace_back( section.get() );
         }
     }
 }
@@ -3858,7 +4092,7 @@ cut_side( world_vertex &Point, world_vertex const &Begin, world_vertex const &En
 } // namespace
 
 // trims provided shape to fit into a section, adds trimmed part at the end of provided list
-// NOTE: legacy function. TBD, TODO: clean it up?
+// NOTE: legacy function. TBD, GE#670: clean it up?
 bool
 basic_region::RaTriangleDivider( shape_node &Shape, std::deque<shape_node> &Shapes, bool const Plane ) {
 
@@ -3943,10 +4177,10 @@ basic_region::section( glm::dvec3 const &Location ) {
 
     if( section == nullptr ) {
         // there's no guarantee the section exists at this point, so check and if needed, create it
-        section = new basic_section();
+        section = std::make_unique<basic_section>();
         // assign center of the section. NOTE: the column and the row before the clamp, as it always was
         section->center( section_center( located ) );
-        index_section( key, section );
+        index_section( key, section.get() );
     }
 
     return *section;
@@ -3958,7 +4192,7 @@ basic_region::flatSection( glm::dvec3 const &Location ) {
     auto const key { plane_section_key( Location ) };
     auto &section { m_sections[ key ] };
     if( section == nullptr ) {
-        section = new basic_section();
+        section = std::make_unique<basic_section>();
         section->KeepFlat();
         section->center( section_center( key ) );
     }

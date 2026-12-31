@@ -11,7 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/opengl46/opengl46shadowfit.h"
 
 #include "model/Texture.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
 
@@ -127,7 +127,7 @@ void opengl46_shadow_fit::measure(GLuint const Depth, GLuint const Source, int c
 	m_readback->push(m_buffer->Handle());
 }
 
-opengl46_shadow_fit::result const *opengl46_shadow_fit::latest()
+opengl46_shadow_fit::result const *opengl46_shadow_fit::take_newest()
 {
 	if (gl::shadow_fit_data data; m_readback && m_readback->pop(&data))
 		arrived(data);

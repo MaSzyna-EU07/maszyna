@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "rendering/renderer.h"
 #include "scene/scenenode.h"
+#include "utilities/functionref.h"
 
 namespace gfx
 {
@@ -77,6 +78,8 @@ class grass_field
 		glm::mat4 turn{1.f};
 		// the modelview of the chunk under View: moved to its corner, and turned into the world when it's placed
 		glm::mat4 modelview(glm::mat4 const &View) const;
+		// the table of the kinds given to another draw
+		void kindsInto(chunk_draw &Draw) const;
 	};
 	// a tile drawn: Count instances of a strip of Vertices vertices, the plant with the most of them of the kinds of the tile (see
 	// plant_vertices()); the plants of the others repeat their last vertex
@@ -88,10 +91,23 @@ class grass_field
 		int segments{0};
 		float distance{0.f}; // to the box of the tile; the tiles of a chunk are drawn from the nearest one
 		int vertices{0};
+		bool hosts{true}; // the insects of the tile go by this draw: one of the draws of the tile
 	};
 	// the vertices of the strip of a plant of the archetype (heightmap::grass_archetype) made of Segments segments of its stalk; the
 	// same as plant_vertices() of grass.vert
 	static int plant_vertices(int const Archetype, int const Segments);
+	// gfx.grass.natural: what a draw of a tile holds, in the segments of tile_draw::part as grass_natural.glsl reads it
+	enum class Layer
+	{
+		plants, // the crops, and all the grass without the setting
+		blades,
+		stems
+	};
+	static int constexpr layerStep{16};
+	static int constexpr swardParts{4}; // the sward is drawn by the squares a tile is cut into, so many along its side
+	// the spikelets of a stem of so many segments, and the vertices of the strip of a blade or a stem; as natural_plant() has them
+	static int Spikelets(int Segments);
+	static int SwardVertices(Layer Kind, int Segments);
 	// the draws of the grass seen from Camera: false when there is nothing to draw (grass off, no chunks or kinds), the draws of
 	// the last call are left then. Visible: whether the bounds of a tile are seen
 	bool prepare(glm::dvec3 const &Camera, std::function<bool(scene::bounding_area const &)> const &Visible);
@@ -158,7 +174,37 @@ class grass_field
 	// Nearest: the distance of its first tile seen
 	chunk_draw &begin_chunk(std::uint64_t Id, chunk const &Chunk, prepare_pass const &Pass, float Nearest);
 	// the draws of the tiles of a chunk seen, added to those of prepare()
-	void prepare_chunk(std::uint64_t const Id, chunk const &Chunk, prepare_pass const &Pass, std::function<bool(scene::bounding_area const &)> const &Visible);
+	void prepare_chunk(std::uint64_t const Id, chunk const &Chunk, prepare_pass const &Pass, function_ref<bool(scene::bounding_area const &)> const Visible);
+	// a layer of the sward as the kinds of a chunk give it
+	struct SwardLayer
+	{
+		Layer layer{Layer::blades};
+		glm::vec4 share{0.f}; // of each kind against the densest
+		float densest{0.f}; // plants per square metre
+		float whole{0.f}; // metres it is drawn whole up to
+	};
+	// a square of a tile the sward is drawn by
+	struct SwardSquare
+	{
+		glm::vec4 most{0.f}; // the densest place of each kind in the tile
+		glm::vec4 place{0.f}; // x, y: the corner in the chunk; z, w: the number of the square in the world
+		float side{0.f};
+		float distance{0.f};
+	};
+	// a chunk whose sward is drawn
+	struct ChunkSeen
+	{
+		std::uint64_t id{0};
+		chunk const &source;
+		glm::dvec3 camera{0.0}; // in the axes of the chunk
+		float tallest{0.f}; // of its plants
+		bool drawn{false}; // it has a draw in this frame already
+		std::array<bool, tiles * tiles> const &planted; // the tiles whose crops are drawn, which have the insects of the tile already
+	};
+	// the draw of a layer of the sward in the square, after the others; false when nothing of it is drawn there
+	bool addSward(SwardSquare const &Square, SwardLayer const &Sward, prepare_pass const &Pass, bool Hosts);
+	// the draws of the sward of a chunk seen, after those of its crops
+	void prepareSward(ChunkSeen const &Seen, chunk_draw const &Table, std::array<SwardLayer, 2> const &Sward, prepare_pass const &Pass, function_ref<bool(scene::bounding_area const &)> const Visible);
 	void upload(std::uint64_t const Id, chunk &Chunk, gfx::grass_chunk const &Source);
 	void release(std::uint64_t const Id, chunk &Chunk);
 

@@ -77,6 +77,8 @@ class terrain_streamer
 	bool height_at(double X, double Z, double &Height) const;
 	// the same, the chunk read from its file first if it isn't in memory
 	bool height_at(double X, double Z, double &Height, bool Load);
+	// height of the ground there under what the modifiers shape, the chunk read from its file first if it isn't in memory
+	bool ground_at(double X, double Z, double &Height);
 	// the first point of the ground along the ray from the origin, within the reach; false if it meets none
 	bool raycast(glm::dvec3 const &Origin, glm::dvec3 const &Direction, double Reach, glm::dvec3 &Hit) const;
 	// triangles of the full grid of the chunks in memory overlapping the rectangle (x, z)
@@ -118,6 +120,10 @@ class terrain_streamer
 	// a chunk made elsewhere, at the place its key says; its layers are indices of the palette
 	bool add_chunk(std::shared_ptr<heightmap::chunk_data> Data);
 	void remove_chunk(int Cx, int Cz);
+	// what's shaped from now on is made of the terrain model of the name (heightmap::chunk_data::origin) rather than by hand; empty: by
+	// hand again
+	void shaping_origin(std::string_view const Origin) { m_origin = Origin; }
+	void origin(chunk_key const &Key, std::string_view const Origin);
 	// changes the point spacing of the chunk at (Cx, Cz), heights resampled; Paint: paint samples along a side less one
 	// the chunk gets, 0 keeps the ones it has. returns: true if the chunk changed
 	bool spacing(int Cx, int Cz, float Spacing, int Paint = 0);
@@ -189,6 +195,12 @@ class terrain_streamer
 	{
 		return paint_area(Min, Max, Layer, true, Amount);
 	}
+	// the same two for the samples of one chunk alone, with none of the chunks beside, which have the samples of the shared edge too:
+	// for what is laid chunk by chunk
+	bool PaintChunk(chunk_key const &Key, std::uint16_t Layer, function_ref<double(double X, double Z)> Amount);
+	bool GrassChunk(chunk_key const &Key, std::uint16_t Kind, bool Erase, function_ref<double(double X, double Z)> Amount);
+	// the textures and the grass of the chunk as those of the data given, which is a copy of the chunk with these two changed
+	void CoverChunk(chunk_key const &Key, heightmap::chunk_ptr Data);
 	// the grass palette
 	std::vector<heightmap::grass_def> const &grass_kinds() const { return m_manifest.grass; }
 	// adds a kind to the grass palette; returns: its index
@@ -252,8 +264,13 @@ class terrain_streamer
 	// puts the terrain back in the state recorded. returns: the state it replaced, to go forward again
 	change restore(change const &Change);
 
-	// writes the description and the changed pack files. returns: true on success, Error describing the failure
+	// writes the description and the changed pack files. returns: true on success, Error describing the failure. A description which
+	// couldn't be read whole is left as it is, with the packs: what's known of it here would take the place of all of it
 	bool save(std::string *Error = nullptr);
+	// why the description in the file couldn't be read whole as the terrain was opened, empty if it was
+	std::string const &description_error() const { return m_manifesterror; }
+	// the save leaves the terrain alone: such a description is still there
+	bool save_refused() const;
 
   private:
 	// where a piece of the terrain made in the axes of the scenery goes into the world: as it is on the plane; on a scenery put onto a
@@ -410,6 +427,8 @@ class terrain_streamer
 	// grows the kind Kind of the grass palette (or takes all grass away, Erase) over the grass samples within the rectangle,
 	// Amount (0..1) of the way at each
 	bool grass_area(glm::dvec2 const &Min, glm::dvec2 const &Max, std::uint16_t Kind, bool Erase, bool Load, function_ref<double(double X, double Z)> Amount);
+	// the part of it for one chunk; false when nothing changed
+	bool grassChunk(editor_terrain &Chunk, glm::dvec2 const &Min, glm::dvec2 const &Max, std::uint16_t Kind, bool Erase, function_ref<double(double X, double Z)> Amount);
 	// hands the renderer the grass of the chunks near the camera
 	void publish_grass(glm::dvec3 const &Camera) const;
 	// the grass of the chunk as the renderer takes it
@@ -426,6 +445,9 @@ class terrain_streamer
 	glm::dvec3 scenery_camera(glm::dvec3 const &Eye) const;
 	// chunk loaded right away from its pack file, for editing far from the camera
 	editor_terrain *load_now(chunk_key const &Key);
+	// the ground of the chunk shaped within the rectangle: who did it
+	void note_origin(heightmap::chunk_data &Data, glm::dvec2 const &Min, glm::dvec2 const &Max) const;
+	std::string m_origin;
 	// chunks in memory or in the files overlapping the rectangle, loaded if needed
 	std::vector<editor_terrain *> chunks_in(glm::dvec2 const &Min, glm::dvec2 const &Max, bool const Load);
 	// leads the heights of the chunk from its base heights through the modifiers, within the rectangle
@@ -455,6 +477,7 @@ class terrain_streamer
 	std::string m_directory;
 	heightmap::manifest m_manifest;
 	bool m_manifestchanged{false};
+	std::string m_manifesterror; // why the description in the file couldn't be read whole: it isn't written over then
 	float m_detail{120.f};
 	bool m_touchup{true};
 	int m_radius{2};

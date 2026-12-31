@@ -1,0 +1,11 @@
+// added by tests/scenarios/run.py to td.scn, whose own trainsets were removed: a vehicle whose definition gives no length, on
+// a track whose event waits 3 s in the queue once a vehicle stands there. An EU07 with an AI driver and no timetable stands on
+// track 1 of Stacja1, as the vehicle under test
+node -1 0 autotest_cell memcell 0 0 0 none 0 0 none endmemcell
+event autotest_later updatevalues 3 autotest_cell run 0 0 endevent
+trainset none tdo_n35 50.0 0.0
+node -1 0 autotest_nolength dynamic pkp\4e_v1 4e-004 {{variant_nolength}} 0 nobody 0 0 enddynamic
+endtrainset
+trainset none tdo_n1734 0.0 0.0
+node -1 0 {{vehicle}} dynamic pkp\4e_v1 4e-004 4e 0 headdriver 0 0 enddynamic
+endtrainset

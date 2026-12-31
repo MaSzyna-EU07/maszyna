@@ -19,6 +19,8 @@ http://mozilla.org/MPL/2.0/.
 #include <string_view>
 #include <vector>
 
+#include "utilities/functionref.h"
+#include "world/budgetcategory.h"
 #include "world/worldcache.h"
 #include "world/worldsourcebinary.h"
 
@@ -46,6 +48,9 @@ struct Instance {
 	std::vector<std::string> separators;
 	// of the traction (tr/, tra/): the parser leaves it out with loadtraction off, as it does the directive
 	bool traction{false};
+	// never left out by the budget of its category (budget_category). not in its directive, so a run made anew of its text has it from
+	// world_source::run::kept
+	bool keep{false};
 
 	friend bool operator==(Instance const &, Instance const &) = default;
 };
@@ -135,6 +140,9 @@ struct Definition {
 	// the body as records with slots, packed (world_source_prefab_records::PackBody()): a definition with it holds no text of its
 	// template, its places none, and is of version 8 of the binary form
 	std::string body;
+	// what it is, for the settings of the picture (budget_category): none held where its name tells nothing. held, the definition is of
+	// version 9 of the binary form, and it goes into its name, as two templates of the same bytes may be of two categories
+	std::optional<budget_category::Category> category;
 
 	friend bool operator==(Definition const &, Definition const &) = default;
 };
@@ -148,7 +156,7 @@ std::string_view StatementEnd(std::string_view keyword);
 std::uint64_t Hash(std::string_view bytes);
 // the name of a definition: the hash of the bytes of its template (its source, where it has no bytes) and of the names of the
 // definitions of the templates it includes, so that a template whose nested one changed is another definition; then of its declared
-// parameters, where it has them
+// parameters and of its category, where it has them
 std::uint64_t Name(Definition const &definition);
 
 // gives the definition of the template its directive names (the name relative to the folder of the sceneries), made and stored, none
@@ -187,7 +195,7 @@ struct Census {
 	std::size_t texts{0};
 	// the templates an include directive which stays text names (TextUseName()), and whether one names none (a random set, a file
 	// named by a parameter, a directive without its end): the parser reads their files
-	std::set<std::string> textUses;
+	std::set<std::string, std::less<>> textUses;
 	bool unnamedTextUse{false};
 };
 Census TakeCensus();
@@ -207,8 +215,23 @@ std::vector<Piece> Pieces(std::string_view text);
 // (ReadNoted()). Note: a record read; Forget: all of them, as a new load starts
 void Note(std::string const &file, std::uint64_t definition);
 void Forget();
+// takes back a definition noted for the file (an edit undone)
+void Unnote(std::string const &file, std::uint64_t definition);
 // the definition the records read name for the template (as a directive names it): the first one read. none if no record named it
 std::optional<std::uint64_t> Noted(std::string const &file);
+// while it stands, Noted() gives these definitions alone on this thread (by the NotedName() of their templates), whatever is noted by the
+// others: a tool with a package open reads others meanwhile
+class OnlyDefinitions {
+public:
+	explicit OnlyDefinitions(std::map<std::string, std::uint64_t, std::less<>> definitions);
+	OnlyDefinitions(OnlyDefinitions const &) = delete;
+	OnlyDefinitions &operator=(OnlyDefinitions const &) = delete;
+	~OnlyDefinitions();
+
+private:
+	std::map<std::string, std::uint64_t, std::less<>> m_definitions;
+	std::map<std::string, std::uint64_t, std::less<>> const *m_before;
+};
 // whether the word (in lower case) is the end word of a statement the scan of the statements knows (endmodel, endevent, endcatenary,
 // ...), "end" left out
 bool IsEndWord(std::string_view word);
@@ -217,7 +240,8 @@ std::string NotedName(std::string_view file);
 // the bytes of the template of the file (as the parser names it: in the folder of the sceneries) from its definition, when a record
 // read named it (of a definition of records, the text of its records; false where they can't be read); the definitions of the templates it includes are noted then. the records read naming other definitions of the same
 // template are an error in the log, once for the template, and the first one read is used. Path: the file of a definition as it is on
-// the disk. Read: the definition read, where the caller wants it
-bool ReadNoted(std::string const &sceneryFolder, std::string const &name, std::function<std::string(std::string const &)> const &path, std::string &bytes, Definition *read = nullptr);
+// the disk. Read: the definition read, where the caller wants it. Text: false where the caller only asks whether it's there, so that
+// the text of a definition of records isn't made
+bool ReadNoted(std::string const &sceneryFolder, std::string const &name, function_ref<std::string(std::string const &)> path, std::string &bytes, Definition *read = nullptr, bool text = true);
 
 } // namespace world_source_prefab

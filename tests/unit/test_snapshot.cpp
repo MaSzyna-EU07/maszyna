@@ -5,14 +5,19 @@
 #include "physics/bufferstop.h"
 #include "simulation/simulationsnapshot.h"
 #include "utilities/parser.h"
+#include "world/JunctionSignals.h"
+#include "world/RoadBusService.h"
+#include "world/TrackBuckle.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <filesystem>
 #include <format>
 #include <fstream>
 #include <limits>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -49,6 +54,67 @@ TEST_CASE("snapshot: a document written and read back is the same, and so is its
 	REQUIRE(read.header() != nullptr);
 	CHECK(read.header()->text("scenery") == "td.scn");
 	CHECK(read.header()->value("seed", 0U) == 1234567890U);
+}
+
+namespace {
+
+// values of every kind put into the document, with a key given again and some looked for on the way
+void fill(snapshot::document &Document)
+{
+	enum class few : unsigned char { none, some = 200 };
+	auto &numbers{Document.add("vehicle", "a name")};
+	numbers.set("yes", true).set("no", false).set("enum", few::some).set("letter", 'a').set("small", static_cast<signed char>(-3));
+	numbers.set("least", std::numeric_limits<long long>::min()).set("most", std::numeric_limits<unsigned long long>::max()).set("short", static_cast<unsigned short>(65535));
+	for (auto const value : {0.0, -0.0, 0.1, 1.0 / 3.0, -1e-300, 5e-324, 1e300, 1e16, 123456789.125, std::numeric_limits<double>::infinity(), -std::numeric_limits<double>::infinity(), std::nan("")})
+	{
+		auto const index{numbers.name.size()};
+		numbers.set(std::format("double{}", index), value).set(std::format("float{}", index), static_cast<float>(value));
+		numbers.name += 'x';
+	}
+	numbers.set_numbers("list", std::array{1.0, 0.1, -2.5e-9}).set_numbers("one", std::array{7.0}).set_numbers("nothing", {});
+	auto &texts{Document.add("driver", "")};
+	std::string const zero{"a\0b", 3};
+	texts.set("empty", "").set("spaces", "two words").set("word", std::string{"enddriver"}).set("view", std::string_view{"quote\"inside"}).set("zero", zero).set("", "no key");
+	// a key given again keeps its place, whatever its values are, and one which only starts alike is another
+	texts.set("again", 1).set("agai", 2).set("again", "text").set_numbers("again", std::array{0.5, 2.0}).set("last", 1.5f);
+	Document.add("memcell", "nothing in it");
+	// what's looked for ends the gathering of what there is so far, and more can come after it
+	auto &asked{Document.add("event", "e")};
+	asked.set("at", 12.5).set("left", 3);
+	CHECK(asked.value("at", 0.0) == 12.5);
+	CHECK_FALSE(asked.has("sibling"));
+	asked.set("sibling", 4).set("at", 13.5);
+}
+
+} // namespace
+
+TEST_CASE("snapshot: the values put away while the state is gathered give the same text, byte for byte")
+{
+	snapshot::document plain;
+	fill(plain);
+	snapshot::document gathered;
+	gathered.gathering = true;
+	fill(gathered);
+	// nothing is made into text yet
+	CHECK(gathered.records.front().fields.empty());
+	auto const text{snapshot::to_text(plain)};
+	CHECK(snapshot::to_text(gathered) == text);
+	CHECK(snapshot::to_text(gathered) == text);
+	CHECK(gathered.records == plain.records);
+
+	snapshot::document again;
+	again.gathering = true;
+	fill(again);
+	CHECK(again.records == plain.records);
+	auto const moved{std::move(again)};
+	CHECK(snapshot::to_text(moved) == text);
+	// a copy taken before the text is made has all of it
+	snapshot::document copied;
+	copied.gathering = true;
+	fill(copied);
+	auto const copy{copied};
+	CHECK(snapshot::to_text(copied) == text);
+	CHECK(snapshot::to_text(copy) == text);
 }
 
 TEST_CASE("snapshot: the values keep their case, their spaces and whatever else they hold")
@@ -259,6 +325,129 @@ TEST_CASE("snapshot: entries and keys of a newer version pass through a reader w
 	CHECK(loose.problems.empty());
 	REQUIRE(loose.records.size() == 2);
 	CHECK(loose.records[1] == *read.find("memcell", "a"));
+}
+
+TEST_CASE("snapshot: a level crossing of a road comes back as its last look at the rails left it")
+{
+	snapshot::level_crossing const waiting{.closed = true, .hold = 3.8000000000000003, .look = 0.12, .seen = {{"EU07-424", 312.5}, {"#17", 330.25}}};
+	SUBCASE("through the text of the file")
+	{
+		snapshot::document document;
+		document.add("snapshot", "1").set("scenery", "td.scn");
+		snapshot::set_level_crossing(document.add("levelcrossing", "autotest_crossing"), waiting);
+		snapshot::set_level_crossing(document.add("levelcrossing", "open"), {.hold = -1234.5});
+		auto const read{snapshot::parse(snapshot::to_text(document))};
+		CHECK(read.problems.empty());
+		REQUIRE(read.records.size() == 3);
+		CHECK(snapshot::read_level_crossing(read.records[1]) == waiting);
+		CHECK(snapshot::read_level_crossing(read.records[2]) == snapshot::level_crossing{.hold = -1234.5});
+		CHECK(snapshot::take_refusals().empty());
+	}
+	SUBCASE("a time no crossing has isn't taken, nor is an entry without a word of it being closed")
+	{
+		for (auto const &[key, value] : {std::pair{"hold", "1e6"}, std::pair{"hold", "nan"}, std::pair{"look", "5"}, std::pair{"look", "soon"}, std::pair{"closed", "word"}})
+		{
+			CAPTURE(key);
+			CAPTURE(value);
+			snapshot::record entry{"levelcrossing", "autotest_crossing"};
+			snapshot::set_level_crossing(entry, waiting);
+			entry.set(key, std::string{value});
+			CHECK_FALSE(snapshot::read_level_crossing(entry).has_value());
+			CHECK_FALSE(snapshot::take_refusals().empty());
+		}
+		CHECK_FALSE(snapshot::read_level_crossing(snapshot::record{"levelcrossing", "autotest_crossing"}).has_value());
+	}
+	SUBCASE("a train at a place it can't be at is left out, and a count past the entry takes none")
+	{
+		snapshot::record entry{"levelcrossing", "autotest_crossing"};
+		snapshot::set_level_crossing(entry, waiting);
+		entry.set("seen1at", -5.0);
+		auto const crossing{snapshot::read_level_crossing(entry)};
+		REQUIRE(crossing.has_value());
+		REQUIRE(crossing->seen.size() == 1);
+		CHECK(crossing->seen.front().first == "#17");
+		CHECK_FALSE(snapshot::take_refusals().empty());
+		entry.set("seen", 1000000);
+		auto const none{snapshot::read_level_crossing(entry)};
+		REQUIRE(none.has_value());
+		CHECK(none->seen.empty());
+		CHECK_FALSE(snapshot::take_refusals().empty());
+	}
+}
+
+TEST_CASE("snapshot: a state of another type of vehicle is told, but for one which isn't put back")
+{
+	snapshot::record entry{"vehicle", "autotest_cars:1"};
+	entry.set("type", std::string{"dynamic/road/berliet/pr110"});
+	CHECK_FALSE(snapshot::of_another_type(entry, "dynamic/road/berliet/pr110", false));
+	CHECK(snapshot::of_another_type(entry, "dynamic/road/golf/golf", false));
+	// a car waiting at its spawn point takes no state, so any will do
+	CHECK_FALSE(snapshot::of_another_type(entry, "dynamic/road/golf/golf", true));
+	// an entry without a type has none to compare
+	CHECK_FALSE(snapshot::of_another_type(snapshot::record{"vehicle", "autotest_cars:1"}, "dynamic/road/golf/golf", false));
+}
+
+TEST_CASE("snapshot: a car of the road traffic is told by its key, or by the name of its spawn point")
+{
+	auto const isspawn = [](std::string_view const Name) { return Name == "spawn_5" || Name == "a:b"; };
+	auto const told = [&isspawn](std::string_view const Name) { return snapshot::of_road_traffic(snapshot::record{"vehicle", Name}, isspawn); };
+	// a snapshot which keeps it needs no point of the name
+	snapshot::record kept{"vehicle", "gone:3"};
+	CHECK_FALSE(snapshot::of_road_traffic(kept, isspawn));
+	kept.set("traffic", true);
+	CHECK(snapshot::of_road_traffic(kept, isspawn));
+	// an older one
+	CHECK(told("spawn_5:12"));
+	CHECK(told("a:b:1"));
+	CHECK_FALSE(told("spawn_6:12"));
+	CHECK_FALSE(told("spawn_5"));
+	CHECK_FALSE(told("spawn_5:"));
+	CHECK_FALSE(told("spawn_5:12a"));
+	CHECK_FALSE(told(":12"));
+}
+
+TEST_CASE("snapshot: what a junction keeps of a lane comes back, and a damaged entry leaves it as it was")
+{
+	junction_signals::LaneMemory const waiting{.velocity = 0.0, .sign = 1, .blocked = true, .stopped = true, .waited = 12.200000000000003};
+	junction_signals::LaneMemory const going{.velocity = 0.0, .sign = 2, .alone = true, .committed = true, .idle = 0.4, .light = {.closed = false, .decided = true, .passing = true, .redTime = 1.2}};
+	SUBCASE("through the text of the file, each lane under its own key")
+	{
+		snapshot::document document;
+		document.add("snapshot", "1").set("scenery", "td.scn");
+		auto &entry{document.add("junction", "autotest_junction")};
+		snapshot::set_junction_lane(entry, 0, waiting);
+		snapshot::set_junction_lane(entry, 1, going);
+		snapshot::set_junction_lane(entry, 2, {});
+		auto const read{snapshot::parse(snapshot::to_text(document))};
+		CHECK(read.problems.empty());
+		auto const *back{read.find("junction", "autotest_junction")};
+		REQUIRE(back != nullptr);
+		for (auto const &[lane, saved] : {std::pair{std::size_t{0}, waiting}, std::pair{std::size_t{1}, going}, std::pair{std::size_t{2}, junction_signals::LaneMemory{}}})
+		{
+			CAPTURE(lane);
+			junction_signals::LaneMemory memory{.velocity = 30.0, .stopped = true, .waited = 5.0};
+			REQUIRE(snapshot::read_junction_lane(*back, lane, memory));
+			CHECK(memory == saved);
+		}
+		junction_signals::LaneMemory none{.waited = 5.0};
+		CHECK_FALSE(snapshot::read_junction_lane(*back, 3, none));
+		CHECK(none.waited == 5.0);
+		CHECK(snapshot::take_refusals().empty());
+	}
+	SUBCASE("values which can't be ones of a lane are refused whole")
+	{
+		for (auto const *damaged : {"0,1,0", "0,3,0,1,0,1,12,0,0,0,0,0", "0,0.5,0,1,0,1,12,0,0,0,0,0", "-5,1,0,1,0,1,12,0,0,0,0,0", "1e9,1,0,1,0,1,12,0,0,0,0,0", "0,1,0,1,0,1,-12,0,0,0,0,0",
+		                            "0,1,0,1,0,1,12,-1,0,0,0,0", "0,1,0,1,0,1,12,0,0,0,0,-1", "nan,1,0,1,0,1,12,0,0,0,0,0", "word"})
+		{
+			CAPTURE(damaged);
+			snapshot::record entry{"junction", "autotest_junction"};
+			entry.set("lane1", std::string{damaged});
+			auto memory{waiting};
+			CHECK_FALSE(snapshot::read_junction_lane(entry, 0, memory));
+			CHECK(memory == waiting);
+			CHECK_FALSE(snapshot::take_refusals().empty());
+		}
+	}
 }
 
 TEST_CASE("snapshot: a buffer stop a vehicle met comes back as it was left, one of an older snapshot as built")
@@ -680,17 +869,37 @@ TEST_CASE("snapshot: a value out of the range of what it's read into is refused 
 		CHECK(refused(refusals, "huge \"1e18\""));
 		CHECK(refused(refusals, "eu07-424"));
 	}
-	SUBCASE("a measure takes what isn't a number and the infinities, but not more than its type holds")
+	SUBCASE("a measure has to be finite, and not more than its type holds")
 	{
-		auto value{0.0};
-		CHECK(entry.get("nan", value));
-		CHECK(std::isnan(value));
-		CHECK(entry.get("inf", value));
-		CHECK(std::isinf(value));
+		auto value{2.0};
+		CHECK_FALSE(entry.get("nan", value));
+		CHECK_FALSE(entry.get("inf", value));
+		CHECK_FALSE(entry.get_clamped("inf", value, 0.0, 1.0));
+		CHECK(value == 2.0);
+		CHECK(entry.get("big", value));
+		CHECK(value == 1e300);
 		auto single{1.f};
+		CHECK_FALSE(entry.get("nan", single));
 		CHECK_FALSE(entry.get("big", single));
 		CHECK(single == 1.f);
-		CHECK(snapshot::take_refusals().size() == 1);
+		CHECK(snapshot::take_refusals().size() == 5);
+	}
+	SUBCASE("a list with something else in it than finite numbers is refused whole")
+	{
+		entry.set("good", "1,-2.5,3").set("lone", "4").set("empty", "").set("hasnan", "1,nan,3").set("hasinf", "1,2,-inf").set("word", "1,x,3").set("gap", "1,,3");
+		CHECK(entry.numbers("good") == std::vector<double>{1.0, -2.5, 3.0});
+		CHECK(entry.numbers("lone") == std::vector<double>{4.0});
+		CHECK(entry.numbers("empty").empty());
+		CHECK(entry.numbers("notthere").empty());
+		CHECK(snapshot::take_refusals().empty());
+		for (auto const *key : {"hasnan", "hasinf", "word", "gap"})
+		{
+			CAPTURE(key);
+			CHECK(entry.numbers(key).empty());
+			auto const refusals{snapshot::take_refusals()};
+			REQUIRE(refusals.size() == 1);
+			CHECK(refused(refusals, key));
+		}
 	}
 	SUBCASE("a value which has to be in a range")
 	{
@@ -699,6 +908,10 @@ TEST_CASE("snapshot: a value out of the range of what it's read into is refused 
 		CHECK(end == 0);
 		auto measure{0.5};
 		CHECK_FALSE(entry.get("nan", measure, 0.0, 1.0));
+		// an infinity is taken where the range ends with it: some measures of a driver without a train are infinite
+		auto endless{0.5};
+		CHECK(entry.get("inf", endless, -HUGE_VAL, HUGE_VAL));
+		CHECK(std::isinf(endless));
 		CHECK(measure == 0.5);
 		CHECK(entry.value("three", -1, 0, 1) == -1);
 		CHECK(entry.value("three", -1, 0, 5) == 3);
@@ -925,6 +1138,17 @@ TEST_CASE("snapshot: a file is written whole or not at all")
 		CHECK(file_text(file) == snapshot::to_text(other));
 		CHECK_FALSE(std::filesystem::exists(temporary));
 	}
+	SUBCASE("an exception ends the writing: it gets to the caller, the file stays as it was, and nothing's left beside it")
+	{
+		CHECK_THROWS_AS(snapshot::write_file(file.string(),
+		                                     [](std::ostream &Output) {
+			                                     Output << "snapshot 1 scenery td.scn endsnapshot\nmemcell a te";
+			                                     throw std::runtime_error{"out of memory"};
+		                                     }),
+		                std::runtime_error);
+		CHECK(file_text(file) == snapshot::to_text(other));
+		CHECK_FALSE(std::filesystem::exists(temporary));
+	}
 	SUBCASE("the file can't be made at all: the old one stays")
 	{
 		std::filesystem::create_directory(temporary);
@@ -954,8 +1178,14 @@ TEST_CASE("snapshot: a vehicle put further than a metre from the place in the wo
 	CHECK(snapshot::placed_where_saved(unsaid, 0.0, 0.0, 0.0));
 	unsaid.set("x", 1.0).set("y", 2.0);
 	CHECK(snapshot::placed_where_saved(unsaid, 500.0, 0.0, 0.0));
-	unsaid.set("z", "nan");
-	CHECK(snapshot::placed_where_saved(unsaid, 500.0, 0.0, 0.0));
+	// one whose place isn't made of numbers isn't taken at its word
+	for (auto const *damaged : {"nan", "inf", "x"})
+	{
+		snapshot::record broken{"vehicle", "eu07-424"};
+		broken.set("x", 1.0).set("y", 2.0).set("z", damaged);
+		CHECK_FALSE(snapshot::placed_where_saved(broken, 1.0, 2.0, 0.0));
+	}
+	CHECK(snapshot::take_refusals().size() == 3);
 }
 
 TEST_CASE("snapshot: the fingerprint of a changed scenery says what changed")
@@ -1167,6 +1397,61 @@ TEST_CASE("snapshot: what a region let go of keeps reads back the same through t
 	CHECK(back->launchers == state.launchers);
 }
 
+TEST_CASE("snapshot: a region let go of with numbers its things can't have is refused")
+{
+	auto const read = [](std::string_view const Key, std::string_view const Value) {
+		snapshot::record entry{"released", "2"};
+		entry.set("tracks", 1).set("track0", "1,40,0,0,0,0,1").set("traction", "f").set("cells", 1).set("cell0text", "").set("cell0", "0,0,0,1");
+		entry.set("models", 1).set("model0", 1).set("model0lights", "1").set("model0lit", "f1").set("model0poses", 1);
+		entry.set("model0pose0part", "ramie").set("model0pose0", "1,0,45,0,0,0,0").set("launchers", "");
+		entry.set(Key, Value);
+		return snapshot::read_region_state(entry, [](std::string const &) { return 0; }).has_value();
+	};
+	(void)snapshot::take_refusals();
+	CHECK(read("launchers", "1,2"));
+	CHECK(snapshot::take_refusals().empty());
+	using change = std::pair<std::string_view, std::string_view>;
+	for (auto const &[key, value] : {change{"track0", "nan,40,0,0,0,0,1"}, change{"track0", "1e300,40,0,0,0,0,1"}, change{"track0", "2,40,0,0,0,0,1"}, change{"track0", "1,inf,0,0,0,0,1"},
+	                                 change{"track0", "1,40,1e18,0,0,0,1"}, change{"cell0", "nan,0,0,1"}, change{"model0lights", "1e300"}, change{"model0pose0", "7,0,45,0,0,0,0"},
+	                                 change{"model0pose0", "1,0,nan,0,0,0,0"}, change{"model0pose0", "1,0,45,0,1e300,0,0"}, change{"tracks", "1000000000"}, change{"models", "-1"}})
+	{
+		CAPTURE(key);
+		CAPTURE(value);
+		CHECK_FALSE(read(key, value));
+		CHECK_FALSE(snapshot::take_refusals().empty());
+	}
+}
+
+TEST_CASE("snapshot: a file larger than any the game writes isn't read")
+{
+	test::scratch_folder const scratch{"snapshot_large"};
+	auto const file{(scratch.root() / "large.snapshot").string()};
+	std::ofstream{file} << "snapshot 5 endsnapshot";
+	CHECK(snapshot::load(file).problems.empty());
+	std::filesystem::resize_file(file, snapshot::largest_file + 1);
+	constexpr std::array<std::string_view, 1> types{"time"};
+	for (auto const &document : {snapshot::load(file), snapshot::load_until(file, types)})
+	{
+		REQUIRE(document.problems.size() == 1);
+		CHECK(document.problems.front().find("bytes") != std::string::npos);
+		CHECK_FALSE(snapshot::accepted(document, false));
+		CHECK_FALSE(snapshot::accepted(document, true));
+	}
+}
+
+TEST_CASE("snapshot: what's told of a damaged file doesn't repeat the whole of it")
+{
+	std::string const word(100000, 'x');
+	for (auto const &text : {word, word + " a", "vehicle " + word + " x 1", "vehicle a " + word + " endvehicle"})
+	{
+		auto const document{snapshot::parse(text)};
+		REQUIRE_FALSE(document.problems.empty());
+		CHECK_FALSE(snapshot::accepted(document, false));
+		for (auto const &problem : document.problems)
+			CHECK(problem.size() < 400);
+	}
+}
+
 TEST_CASE("snapshot: a region let go of whose entry lists less than it counts is refused")
 {
 	snapshot::document document;
@@ -1174,4 +1459,72 @@ TEST_CASE("snapshot: a region let go of whose entry lists less than it counts is
 	(void)snapshot::take_refusals();
 	CHECK_FALSE(snapshot::read_region_state(*document.of("released").front(), [](std::string const &) { return 0; }).has_value());
 	CHECK_FALSE(snapshot::take_refusals().empty());
+}
+
+TEST_CASE("snapshot: how far a stop in a bay got with its bus comes back, and a damaged entry gives none")
+{
+	using road_busstop::phase;
+	road_busstop::service_memory const standing{.now = phase::standing, .settled = 5.1000000000000005, .stood = 41.3};
+	road_busstop::service_memory const paused{.now = phase::waiting, .stood = 60.0, .waited = -58.7, .idle = 10.1, .pause = 60.0};
+	SUBCASE("through the text of the file")
+	{
+		snapshot::document document;
+		document.add("snapshot", "1").set("scenery", "td.scn");
+		snapshot::set_bus_stop(document.add("busstop", "autotest_road"), standing);
+		snapshot::set_bus_stop(document.add("busstop", "autotest_road"), paused);
+		auto const read{snapshot::parse(snapshot::to_text(document))};
+		CHECK(read.problems.empty());
+		REQUIRE(read.records.size() == 3);
+		CHECK(snapshot::read_bus_stop(read.records[1]) == standing);
+		CHECK(snapshot::read_bus_stop(read.records[2]) == paused);
+		CHECK(snapshot::take_refusals().empty());
+	}
+	SUBCASE("a phase or a time no stop has isn't taken")
+	{
+		for (auto const &[key, value] : {std::pair{"phase", "4"}, std::pair{"phase", "-1"}, std::pair{"phase", "1.5"}, std::pair{"settled", "-1"}, std::pair{"stood", "nan"}, std::pair{"stood", "soon"},
+		                                 std::pair{"waited", "-601"}, std::pair{"idle", "-0.1"}, std::pair{"pause", "601"}})
+		{
+			CAPTURE(key);
+			CAPTURE(value);
+			snapshot::record entry{"busstop", "autotest_road"};
+			snapshot::set_bus_stop(entry, paused);
+			entry.set(key, std::string{value});
+			CHECK_FALSE(snapshot::read_bus_stop(entry).has_value());
+			CHECK_FALSE(snapshot::take_refusals().empty());
+		}
+		CHECK_FALSE(snapshot::read_bus_stop(snapshot::record{"busstop", "autotest_road"}).has_value());
+	}
+}
+
+TEST_CASE("snapshot: the buckle of a track comes back as it was, and a damaged entry gives none")
+{
+	track_buckle::shape const buckled{.amplitude = -0.6, .length = 8.0, .centre = 79.400000000000006};
+	SUBCASE("through the text of the file, a straightened track too")
+	{
+		snapshot::document document;
+		document.add("snapshot", "1").set("scenery", "td.scn");
+		snapshot::set_buckle(document.add("trackbuckle", "tdo_n222"), buckled);
+		snapshot::set_buckle(document.add("trackbuckle", "#17"), {});
+		auto const read{snapshot::parse(snapshot::to_text(document))};
+		CHECK(read.problems.empty());
+		REQUIRE(read.records.size() == 3);
+		CHECK(snapshot::read_buckle(read.records[1]) == buckled);
+		CHECK(snapshot::read_buckle(read.records[2]) == track_buckle::shape{});
+		CHECK(snapshot::take_refusals().empty());
+	}
+	SUBCASE("a size or a place no buckle has isn't taken")
+	{
+		for (auto const &[key, value] : {std::pair{"amplitude", "1.01"}, std::pair{"amplitude", "nan"}, std::pair{"length", "0"}, std::pair{"length", "61"}, std::pair{"centre", "-1"},
+		                                 std::pair{"centre", "middle"}})
+		{
+			CAPTURE(key);
+			CAPTURE(value);
+			snapshot::record entry{"trackbuckle", "tdo_n222"};
+			snapshot::set_buckle(entry, buckled);
+			entry.set(key, std::string{value});
+			CHECK_FALSE(snapshot::read_buckle(entry).has_value());
+			CHECK_FALSE(snapshot::take_refusals().empty());
+		}
+		CHECK_FALSE(snapshot::read_buckle(snapshot::record{"trackbuckle", "tdo_n222"}).has_value());
+	}
 }

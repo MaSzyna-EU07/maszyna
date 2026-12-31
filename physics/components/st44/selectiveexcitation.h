@@ -47,32 +47,48 @@ class SelectiveExcitation
 		int settingFromPosition{4};
 		// the setting of the positions under it [V] at the revolutions of their own, going with the speed of the engine
 		std::array<double, positions> lowSettings{};
-		// the share of the setting the regulating winding takes with the core of ID all in
-		double regulatingShare{0.187};
-		int regulatorFromPosition{4}; // the load regulator works from it on (RU10)
-		double regulatorTime{6.0}; // of the whole stroke of ID [s]
-		double regulatorDeadBand{0.01}; // of the rack set, the share it doesn't move for
-		// the amplistat: its least and greatest output [A], its bias [A], the gain [A/V] and its time constant with the
-		// field of the exciter [s]
-		double outputMin{0.5};
-		double outputMax{8.5};
-		double outputBias{4.25};
-		double gain{0.25};
-		double time{0.15};
-		// the stabilising transformer: its gain [A/(V/s)] and time constant [s]
-		double stabilisingGain{0.12};
-		double stabilisingTime{0.3};
-		// the exciter: the turns of its magnetising and demagnetising windings, the current of the latter [A], its
-		// electromotive force E = ExciterEmf tanh(AT/ExciterAT) at ExciterRpm, the speed ratio to the engine, the resistance
-		// of its armature [ohm]
-		double magnetisingTurns{188.0};
-		double demagnetisingTurns{140.0};
-		double demagnetisingCurrent{1.3};
-		double exciterEmf{240.0};
-		double exciterAT{1200.0};
-		double exciterRpm{1800.0};
-		double exciterRatio{2.408};
-		double exciterResistance{0.08};
+		struct Regulator
+		{
+			// the share of the setting the regulating winding takes with the core of ID all in
+			double share{0.187};
+			int fromPosition{4}; // the load regulator works from it on (RU10)
+			double time{6.0}; // of the whole stroke of ID [s]
+			double deadBand{0.01}; // of the rack set, the share it doesn't move for
+		};
+		Regulator regulator;
+		struct Amplistat
+		{
+			// the amplistat: its least and greatest output [A], its bias [A], the gain [A/V] and its time constant with the
+			// field of the exciter [s]
+			double outputMin{0.5};
+			double outputMax{8.5};
+			double bias{4.25};
+			double gain{0.25};
+			double time{0.15};
+		};
+		Amplistat amplistat;
+		struct Stabiliser
+		{
+			// the stabilising transformer: its gain [A/(V/s)] and time constant [s]
+			double gain{0.12};
+			double time{0.3};
+		};
+		Stabiliser stabiliser;
+		struct Exciter
+		{
+			// the exciter: the turns of its magnetising and demagnetising windings, the current of the latter [A], its
+			// electromotive force E = ExciterEmf tanh(AT/ExciterAT) at ExciterRpm, the speed ratio to the engine, the resistance
+			// of its armature [ohm]
+			double magnetisingTurns{188.0};
+			double demagnetisingTurns{140.0};
+			double demagnetisingCurrent{1.3};
+			double emf{240.0};
+			double ampereTurns{1200.0};
+			double rpm{1800.0};
+			double ratio{2.408};
+			double resistance{0.08};
+		};
+		Exciter exciter;
 		// the field of the generator: its resistance at 20 degrees [ohm] and time constant there [s]
 		double fieldResistance{1.2};
 		double fieldTime{0.9};
@@ -81,11 +97,15 @@ class SelectiveExcitation
 		double emfB{120.0};
 		double emfC{0.8};
 		double generatorRpm{750.0};
-		// the emergency excitation: the magnetising current from the 75 V circuit through its resistor [A], on the first
-		// positions and on the others
-		double emergencyLow{1.0};
-		double emergencyHigh{4.6};
-		int emergencyLowPositions{2};
+		struct Emergency
+		{
+			// the emergency excitation: the magnetising current from the 75 V circuit through its resistor [A], on the first
+			// positions and on the others
+			double low{1.0};
+			double high{4.6};
+			int lowPositions{2};
+		};
+		Emergency emergency;
 	};
 	Config config;
 

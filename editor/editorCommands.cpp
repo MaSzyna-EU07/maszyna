@@ -61,7 +61,8 @@ constexpr std::array<entry, static_cast<std::size_t>(command::count)> table{{
     {command::area_terrain, STRN("Terrain"), STRN("The field of work of the terrain: shaping it, its materials, grass, water, holes and the chunks it is made of."), icon::work_terrain, fkey(5), everywhere, group::work_areas},
     {command::area_catenary, STRN("Catenary"), STRN("The field of work of the catenary: poles with cantilevers, gantries and the wires between them."), icon::work_catenary, fkey(6), everywhere, group::work_areas},
     {command::area_models, STRN("Models"), STRN("The models of the vehicles and of the scenery: their lights, the parts of a vehicle, moving and turning their parts"), icon::work_models, fkey(7), everywhere, group::work_areas},
-    {command::area_power, STRN("Power lines"), STRN("The field of work of the power lines (energetyka), by their voltage: nN, the low voltage lines and the street lighting, with their poles and conductors; SN, the medium voltage; WN, the high voltage."), icon::work_power, fkey(8), everywhere, group::work_areas},
+    {command::area_power, STRN("Power lines"), STRN("The field of work of the power lines (energetyka), by their voltage: nN, the low voltage lines and the street lighting; SN, the medium voltage; WN, the lattice towers of the high voltage. Each with its poles and conductors."), icon::work_power, fkey(8), everywhere, group::work_areas},
+    {command::area_geotools, STRN("GeoTools"), STRN("The field of work of the maps: the layers of the map services shown on the ground, the roads, the forests and the tracks laid from the map, the photos taken in the field with a phone."), icon::work_geotools, fkey(10), everywhere, group::work_areas},
     {command::top_view, STRN("Top view, orthographic"), STRN("Switches between the perspective camera and the view straight down without perspective, as on a map. Pressed again, it brings the camera back as it was. In the top view the wheel zooms."), icon::ortho, cs('A'), everywhere, group::view},
     {command::orthophoto, STRN("Orthophoto"), STRN("Turns on the aerial imagery of geoportal.gov.pl under the scenery. It is downloaded around the camera, kept in a cache on the disk and laid out by the origin of the scenery, its place on the map."), icon::orthophoto, {keys::grave_accent, held::nothing}, everywhere, group::map},
     {command::log, STRN("Log"), STRN("The window with the messages of the simulator as they are written to its log file, the newest at the bottom. Warnings and errors of the scenery show up here too."), icon::log, fkey(9), everywhere, group::windows},
@@ -99,7 +100,7 @@ constexpr std::array<entry, static_cast<std::size_t>(command::count)> table{{
     {command::context_card, STRN("Context card on right click"), STRN("A short click of the right mouse button in the view opens a card of the one selected element beside it: its most used properties to change, and its commands. Held, the button turns the camera as before. Off, the right button works as it did without the card."), icon::context_card, cs(keys::home), everywhere, group::view},
     // map
     {command::orthophoto_first, STRN("Download what the camera sees first"), STRN("The tiles of the orthophoto the camera looks at are downloaded before all the others waiting."), icon::download_first, cs(keys::grave_accent), everywhere, group::map},
-    {command::orthophoto_settings, STRN("Orthophoto settings..."), STRN("Opens the window of the settings of the orthophoto, and closes it."), icon::orthophoto_settings, csf(8), everywhere, group::map},
+    {command::orthophoto_settings, STRN("External data..."), STRN("Opens External data in GeoTools: where the scenery lies, the download area, the aerial photos and the terrain model."), icon::orthophoto_settings, csf(8), everywhere, group::map},
     {command::drop_instances, STRN("Put all instances of the selected model on the ground"), STRN("Every model in the scenery made from the same file as the selected one is moved straight down or up to the ground under it. Useful after the terrain has changed under many copies of one model."), icon::drop_instances, cs(keys::slash), models, group::map},
     // windows
     {command::tutorial, STRN("Tutorial"), STRN("Short lessons, each with a picture of the keys and the mouse, from the camera and the first track to a whole line, the terrain and saving. The lessons done are ticked off."), icon::tutorial, csf(1), everywhere, group::help},
@@ -119,7 +120,7 @@ constexpr std::array<entry, static_cast<std::size_t>(command::count)> table{{
     // general
     {command::logging, STRN("Logging to log.txt"), STRN("Writes the messages of the simulator to its log file: log.txt in the game folder, or a file for each run in the logs folder when the simulator keeps them apart. Turned off, nothing more is written there until it's turned on again. The choice lasts until the simulator is closed."), icon::logging, csf(9), everywhere, group::general},
     {command::screenshot, STRN("Screenshot"), STRN("Saves the picture of the window as a PNG file in the screenshots folder, named by the date and time. The file is written in the background, a moment after the click."), icon::screenshot, csf(10), everywhere, group::general},
-    {command::debug_mode, STRN("Debug mode"), STRN("Turns the debug mode of the simulator on or off. It shows more in the windows and the log and allows the debug commands, such as the jump in time. In the Windows menu it adds the ImGui Demo and the Headlight config."), icon::debug_mode, csf(12), everywhere, group::general},
+    {command::debug_mode, STRN("Debug mode"), STRN("Turns the debug mode of the simulator on or off. It shows more in the windows and the log and allows the debug commands, such as the jump in time. In View > Interface > Windows it adds the ImGui Demo and the Headlight config."), icon::debug_mode, csf(12), everywhere, group::general},
     // the gizmo
     {command::gizmo_translate, STRN("Translate"), STRN("The gizmo moves what is selected: drag an arrow along its axis or a square in its plane, in m."), icon::translate, cs('Q'), everywhere, group::gizmo},
     {command::gizmo_rotate, STRN("Rotate"), STRN("The gizmo turns what is selected: drag a ring around its axis, in degrees."), icon::rotate, cs('W'), everywhere, group::gizmo},
@@ -162,10 +163,13 @@ constexpr std::array<entry, static_cast<std::size_t>(command::count)> table{{
     {command::ride_start, STRN("Ride along the track"), STRN("The camera rides along the track under the cursor, as a train would: W and S drive, A and D go to the track alongside. Press again to leave it."), icon::ride, cs('Y'), everywhere, group::ride_tools},
     {command::ride_way, STRN("Choose the way at the switch"), STRN("Which way the ride goes at the next switch ahead."), icon::ride_way, cs('Z'), ride, group::ride_tools},
     // the power lines
-    {command::power_pole, STRN("Pole"), STRN("LMB on the ground puts a pole of the low voltage line chosen in the tool options there; with the conductor carried on, the line runs on to it from the pole put down before."), icon::power_pole, cs('S'), power, group::power_tools},
+    {command::power_pole, STRN("Pole"), STRN("LMB on the ground puts the pole chosen in the tool options there; with the conductor carried on, the line runs on to it from the pole put down before."), icon::power_pole, cs('S'), power, group::power_tools},
     {command::power_wire, STRN("Conductor"), STRN("The poles clicked one after another with LMB get the conductor chosen in the tool options hung between them; Enter or Esc ends the line."), icon::power_wire, cs('P'), power, group::power_tools},
     {command::catenary_hang, STRN("Hang the wires to another pole"), STRN("The span from the selected pole is hung to the poles clicked after it; pressed again, it stops."), icon::wires, cs('H'), catenary, group::catenary_tools},
     {command::catenary_next_remark, STRN("Next remark"), STRN("The camera flies to the pole of the next remark of the checks of the catenary, in turn."), icon::place, cs('N'), catenary, group::catenary_tools},
+    // of the menus and the toolbar alone
+    {command::tracks_norms, STRN("Norms check"), STRN("The geometry of the tracks checked against the norms of the line: which straights, curves, ramps and grades don't meet them, and by how much. Nothing is changed by it."), icon::norms, {}, tracks, group::tracks_tools},
+    {command::project_setup, STRN("Norms..."), STRN("The norms, the speed of the line, the traffic, the kind of the track, the gauge and the rail the track tools go by. Kept with the scenery."), icon::project_setup, {}, everywhere, group::map},
 }};
 
 // the table is in the order of the commands, so a command is found by its number
@@ -247,7 +251,7 @@ entry const &of(command const Id)
 	return table[static_cast<std::size_t>(Id)];
 }
 
-entry const *find(chord const &Key, std::uint8_t const Active)
+entry const *find(chord const &Key, std::uint16_t const Active)
 {
 	if (Key.key == 0)
 		return nullptr;
@@ -370,12 +374,12 @@ bool toggles(command const Id)
 	return std::ranges::find(once, Id) == once.end();
 }
 
-std::string scopes_text(std::uint8_t const Where)
+std::string scopes_text(std::uint16_t const Where)
 {
 	if ((Where & everywhere) == everywhere)
 		return "everywhere";
 	std::string result;
-	auto const add = [&result, Where](std::uint8_t const Bit, char const *Name) {
+	auto const add = [&result, Where](std::uint16_t const Bit, char const *Name) {
 		if ((Where & Bit) == 0)
 			return;
 		if (false == result.empty())
@@ -389,6 +393,7 @@ std::string scopes_text(std::uint8_t const Where)
 	add(catenary, "catenary");
 	add(model_editor, "models");
 	add(power, "power lines");
+	add(geotools, "GeoTools");
 	add(ride, "ride");
 	return result;
 }

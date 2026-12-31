@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/brakingcurve.h"
 #include "vehicle/fieldshunting.h"
 #include "vehicle/handover.h"
+#include "vehicle/multipletraction.h"
 #include "vehicle/signalpassing.h"
 #include "vehicle/timetableservice.h"
 #include "world/mtable.h"
@@ -227,7 +228,14 @@ bool TController::PrepareEngine()
 { // odpalanie silnika
     using enum driver_hint;
     // HACK: don't immediately activate inert vehicle in case the simulation is about to replace us with human driver
-    if( occupied->Vel < 1.0 && fActionTime < 0.0 ) { return false; }
+    if( occupied->Vel < 1.0 && fActionTime < 0.0 ) {
+        // with the engine on nobody asks again, and the AI given the controls back at a stand (TakeControl()) would be left without
+        // the direction, taking its speed for zero
+        if( iEngineActive && iDirection == 0 ) {
+            PrepareDirection();
+        }
+        return false;
+    }
 
     LastReactionTime = 0.0;
     ReactionTime = occupied->Vel < 5 ? PrepareTime : EasyReactionTime; // react faster with rolling start
@@ -255,16 +263,21 @@ bool TController::PrepareEngine()
         + 0.1 }; // leeway margin
 
     if( pantographUnit->EnginePowerSource.SourceType == TPowerSource::CurrentCollector
-     && pantographUnit->EnginePowerSource.CollectorParameters.CollectorsNo > 0 ) {
+     && pantographUnit->EnginePowerSource.CollectorParameters.CollectorsNo > 0
+     && false == m_gensettakeover.KeepsPantographsDown() ) {
         prepare_pantographs( sufficientpantographpressure );
     }
 
+    // from the wire, or from the genset of a dual-mode vehicle with its traction selector there
     auto const ispoweravailable =
         mvControlling->EnginePowerSource.SourceType != TPowerSource::CurrentCollector
-     || std::max(mvControlling->GetTrainsetHighVoltage(), mvControlling->pantographCircuit.SupplyVoltage()) > mvControlling->EnginePowerSource.CollectorParameters.MinV;
-    // standing with the pantographs up and no voltage, nothing the driver does starts the vehicle. it says so, and keeps
-    // trying: towed back under the wire, or with the power switched on, the vehicle gets prepared after all
-    report_power_stall( ispoweravailable, sufficientpantographpressure );
+     || traction_voltage() > traction_min_voltage();
+    // standing with the pantographs up and no voltage, nothing the driver does starts the vehicle, unless it has a genset.
+    // it says so, and keeps trying: towed back under the wire, or with the power switched on, the vehicle gets prepared
+    // after all
+    auto const stall { power_stall( ispoweravailable, sufficientpantographpressure ) };
+    report_power_stall( stall );
+    control_genset( stall );
 
     bool isready = false;
 
@@ -288,15 +301,23 @@ bool TController::PrepareEngine()
     return iEngineActive;
 }
 
-// tells in the log, once, of standing with the pantographs up and no voltage at them, past the end of the overhead
-// wire or under a wire switched off (eu07/maszyna#421). Poweravailable is what PrepareEngine() found, Pantographpressure
-// the air the pantographs need to rise
-void
-TController::report_power_stall( bool const Poweravailable, double const Pantographpressure ) {
+// standing with the pantographs up and no voltage at them, past the end of the overhead wire or under a wire switched off
+// (eu07/maszyna#421). Poweravailable is what PrepareEngine() found, Pantographpressure the air the pantographs need to rise
+ai_power::stall
+TController::power_stall( bool const Poweravailable, double const Pantographpressure ) const {
 
     ai_power::state state;
-    state.collector = mvControlling->EnginePowerSource.SourceType == TPowerSource::CurrentCollector;
-    state.power = Poweravailable;
+    // on a genset the AI may take, running or starting, the vehicle doesn't wait for the wire, unless an engine in multiple
+    // can't do without it
+    auto const isongenset { runsOnGenset() };
+    auto const waitsforwire { isongenset && false == multiple_traction::runs_on_genset( *mvControlling ) };
+    state.collector =
+        mvControlling->EnginePowerSource.SourceType == TPowerSource::CurrentCollector
+     && false == (
+            isongenset
+         && false == waitsforwire
+         && ( mvControlling->Genset.is_active || mvControlling->Genset.is_cranking ) );
+    state.power = Poweravailable && false == waitsforwire;
     state.standing = occupied->Vel < EU07_AI_NOMOVEMENT;
     if( pantographUnit->pantographAir.Pressure() >= Pantographpressure ) {
         state.pantographs_up =
@@ -314,8 +335,15 @@ TController::report_power_stall( bool const Poweravailable, double const Pantogr
             }
         }
     }
+    return ai_power::check( state );
+}
+
+// tells of it in the log, once
+void
+TController::report_power_stall( ai_power::stall const Stall ) {
+
     // a user driving the vehicle sees the voltmeters for themselves
-    if( auto const stall { m_powerstall.update( aiControlled ? ai_power::check( state ) : ai_power::stall::waiting, ElapsedTime ) };
+    if( auto const stall { m_powerstall.update( aiControlled ? Stall : ai_power::stall::waiting, ElapsedTime ) };
         stall.has_value() ) {
         ErrorLog( ai_power::message( *stall, pVehicle->asName, pVehicle->GetPosition() ), logtype::traction );
     }
@@ -352,6 +380,10 @@ bool TController::ReleaseEngine() {
     cue_action( converteroff );
     // line breaker/engine
     cue_action( linebreakeropen );
+    // the genset it runs on by its own choice; the selector moves once the line breaker is open
+    if( aiControlled && m_gensettakeover.HasTaken() ) {
+        switch_traction_source( false, "the vehicle is shut down" );
+    }
     // pantographs
     cue_action( frontpantographvalveoff );
     cue_action( rearpantographvalveoff );

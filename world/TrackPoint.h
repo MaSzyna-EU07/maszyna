@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "scene/scenenode.h"
 #include "utilities/Names.h"
+#include "world/EditorRemovable.h"
 #include "world/TrackPointDefinition.h"
 
 class TTrack;
@@ -27,12 +28,14 @@ class TDynamicObject;
 class TAnimModel;
 class cParser;
 
-class TrackPoint : public scene::basic_node
+class TrackPoint : public scene::basic_node, public editor_removable
 {
   public:
 	explicit TrackPoint(scene::node_data const &Nodedata);
 	// restores the point from its scenery entry, after the keyword of the node, up to and including the closing statement
 	void ImportFrom(cParser &Input, glm::dvec3 const &Offset);
+	// the point of its definition as read (ReadTrackPoint()), from the text or from its record alike, with what couldn't be read
+	void ImportFrom(TrackPointDefinition Definition, std::vector<std::string> const &Problems, glm::dvec3 const &Offset);
 	TrackPointDefinition const &Definition() const { return definition; }
 	// replaces what the point is. what it lies on stays: it's up to the caller to bind it again and show its model
 	void Define(TrackPointDefinition const &Definition);
@@ -67,14 +70,10 @@ class TrackPoint : public scene::basic_node
 	bool Shows(scene::basic_node const *Node) const;
 	// the models of the point in view, out of it while its cell says "hide"
 	void FollowCell() const;
-	// members
-	bool m_editorremoved{false}; // removed in the editor; kept around so the removal can be undone
 
   private:
 	void showModel(TrackPointModel const &Look);
 	float radius_() const override;
-	void serialize_(std::ostream &Output) const override;
-	void deserialize_(std::istream &Input) override;
 	void export_as_text_(std::ostream &Output) const override;
 
 	TrackPointDefinition definition;

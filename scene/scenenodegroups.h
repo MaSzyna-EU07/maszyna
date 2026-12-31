@@ -69,7 +69,7 @@ public:
         relocating( scene::basic_node const *Node ) const;
     std::vector<scene::group_handle>
         rewritten() const;
-    std::vector<scene::basic_node *>
+    std::vector<scene::basic_node const *>
         loose() const;
     // the scenery files match the groups now
     void

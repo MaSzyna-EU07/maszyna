@@ -72,6 +72,11 @@ classDiagram
         update(dt, iterations)
         update_brake_pipes()
         update_coupler_physics()
+        contacts()
+    }
+    class vehicle_contacts {
+        update(vehicles, dt)
+        CrossingClosed() CrossingZones()
     }
     class train_table {
         simulation::Trains
@@ -110,6 +115,7 @@ classDiagram
     }
 
     vehicle_table "1" o-- "*" TDynamicObject
+    vehicle_table "1" *-- "1" vehicle_contacts : the vehicles running into each other
     train_table "1" o-- "*" TTrain
     TDynamicObject "1" *-- "1" Vehicle : creates (lifecycle.cpp)
     TDynamicObject "1" *-- "0..1" TController : Mechanik (lifecycle.cpp)
@@ -157,6 +163,7 @@ sequenceDiagram
         VT->>VT: update_brake_pipes(dt)
     end
     VT->>DO: UpdateForce(dt)
+    VT->>VT: contacts().update(vehicles, dt1): off the track, at the switches, on the roads
     VT->>DO: Update(dt, dt1) (the full step)
     DO->>DO: updateTrackParameters, updateCouplingState, updateTractionVoltage
     DO->>AI: updateDriver: Mechanik->Update(dt1)
@@ -291,6 +298,7 @@ flowchart LR
 | `brakes` | `Braking` (the distributor `TBrake`, the driver's valves `TDriverHandle`) | `components/braking.h`, `brakes.h` |
 | `diesel`, `torqueConverter`, `retarder` | `DieselEngine`, `TorqueConverter`, `Retarder` | `components/dieselengine.h` |
 | `inductionMotor` | `InductionMotor` | `components/inductionmotor.h` |
+| `tractionCut` | `TractionCut` | `components/tractioncut.h` |
 | `Drive()` | `TractionDrive const &` (`DriveOf(EngineType)`) | `components/drive.h` |
 | `wipers` | `Wipers` (`WiperSupply` in, `WiperMotion` out for the sounds) | `components/wipers.h` |
 | `SecuritySystem` | `TSecuritySystem` | `vehicle.h`, `components/securitysystem.cpp` |
@@ -305,6 +313,7 @@ they share are in `components/internal.h`, which only they include.
 |---|---|
 | `body.cpp` | construction, the forces on the body, the movement along the track, adhesion, sand, the step (`ComputeTotalForce`, `ComputeMovement`) |
 | `traction.cpp` | the traction motors and their forces for each kind of drive, the relays, the fuses, the dynamic brake |
+| `trainpower.cpp` | the most power of a train of units in multiple (`TrainPmax`), shared out over its vehicles |
 | `controllers.cpp` | the master and the secondary controllers, the camshaft, the integrated controller, the speed control |
 | `electrics.cpp` | the batteries, the main switch, the pantographs, the converter, heating, lights, the genset |
 | `pneumatics.cpp` | the brake controls, the pipes, the valves, the compressor, the spring brake |
@@ -326,6 +335,7 @@ flowchart TB
     subgraph dynamic["vehicle/dynamic/  (TDynamicObject, vehicle_table)"]
         dlife["lifecycle.cpp, mmd.cpp, load.cpp<br/>creation, the .mmd, the load"]
         dupd["update.cpp, movement.cpp, vehicletable.cpp<br/>the step of a vehicle and of the whole table"]
+        dcont["vehiclecontacts.cpp, roadcontacts.cpp,<br/>flankzones.cpp, roadzones.cpp<br/>the vehicles running into each other"]
         dcons["consist.cpp, couplers.cpp, neighbours.cpp<br/>the consist, the couplers, the neighbours"]
         dvis["visual.cpp, animations.cpp, lights.cpp,<br/>sounds.cpp, destinations.cpp, offtrack.cpp"]
     end
@@ -333,7 +343,7 @@ flowchart TB
     subgraph aidir["vehicle/ai/  (TController, Driver.h)"]
         adrv["driver.cpp, orders.cpp<br/>construction, Update, orders"]
         aroute["routescan.cpp, speedtable.cpp, speedpos.cpp,<br/>obstacles.cpp, situation.cpp<br/>the speed table, the signals, the obstacles"]
-        acontrol["speed.cpp, force.cpp, controls.cpp,<br/>engine.cpp, doors.cpp, consist.cpp<br/>target speed, controllers, brakes, doors, consist"]
+        acontrol["speed.cpp, force.cpp, controls.cpp,<br/>engine.cpp, doors.cpp, consist.cpp, changevehicle.cpp<br/>target speed, controllers, brakes, doors, consist"]
         alog["physicslog.cpp"]
     end
 
@@ -344,7 +354,7 @@ flowchart TB
     end
 
     subgraph small["vehicle/*.h, *.cpp: modules testable without the scene"]
-        sai["for the AI: brakesetting, brakecharge, brakereleaser,<br/>brakingcurve, uphillstart, aipower, aiwire,<br/>signalpassing, timetableservice, handover,<br/>driverorders, fieldshunting"]
+        sai["for the AI: brakesetting, brakecharge, brakereleaser,<br/>brakingcurve, uphillstart, aipower, aiwire,<br/>gensettakeover, signalpassing, timetableservice, handover,<br/>universalpositions, driverorders, fieldshunting"]
         scab["for the cab: horn, linebreaker, holdcoillever,<br/>enginestart, mainctrlact, compartmentlightsswitch,<br/>gaugescale, gaugewrap, gaugepositions,<br/>gaugeduplicates, universaldrag, drivingaid"]
         sdyn["for the vehicle in the scene: derailmotion, doorwings,<br/>mirrors, lightsprogrammer, pulleemode, smoke,<br/>odometer, driverfigure, cameraviews"]
         sother["crew, crewchange, blackbox,<br/>Camera, Gauge, Button, AirCoupler"]

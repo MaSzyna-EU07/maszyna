@@ -1,0 +1,169 @@
+// added by tests/scenarios/run.py to td.scn, whose own trainsets were removed.
+// a line of its own, away from the tracks of td.scn: 2600 m level, with an overhead wire only from 700 m past the start of the
+// train on, its head being 10 m before the W4 of Gora. the train runs on the timetable {{timetable}} (no stop). the signal gt_sem,
+// 1600 m from the start and under the wire, stays at stop. the line goes on 500 m past it
+node -1 0 gt_00 track normal 500.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 60.00 -600.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 60.00 -100.0 0.0
+0
+endtrack
+node -1 0 gt_01 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 60.00 -100.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 60.00 0.0 0.0
+0
+event2 gora#1_stopinfo {{start_event}}
+endtrack
+node -1 0 gt_02 track normal 500.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 60.00 0.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 60.00 500.0 0.0
+0
+{{no_power}}
+endtrack
+node -1 0 gt_03 track normal 500.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 60.00 500.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 60.00 1000.0 0.0
+0
+endtrack
+node -1 0 gt_04 track normal 500.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 60.00 1000.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 60.00 1500.0 0.0
+0
+event2 gt_sem_info
+endtrack
+node -1 0 gt_05 track normal 500.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 60.00 1500.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 60.00 2000.0 0.0
+0
+endtrack
+// the overhead wire over the second half of the line, 5.6 m above the rail, fed by a substation of its own
+node -1 0 gt_pwr tractionpowersource -3000.0 60.00 0.0 3400 0 0.01 2000 1.0 3 60.0 end
+node -1 0 none traction gt_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 65.60 600.0
+-3000.0 65.60 700.0
+-3000.0 67.30 600.0
+-3000.0 67.30 700.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction gt_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 65.60 700.0
+-3000.0 65.60 800.0
+-3000.0 67.30 700.0
+-3000.0 67.30 800.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction gt_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 65.60 800.0
+-3000.0 65.60 900.0
+-3000.0 67.30 800.0
+-3000.0 67.30 900.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction gt_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 65.60 900.0
+-3000.0 65.60 1000.0
+-3000.0 67.30 900.0
+-3000.0 67.30 1000.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction gt_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 65.60 1000.0
+-3000.0 65.60 1100.0
+-3000.0 67.30 1000.0
+-3000.0 67.30 1100.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction gt_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 65.60 1100.0
+-3000.0 65.60 1200.0
+-3000.0 67.30 1100.0
+-3000.0 67.30 1200.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction gt_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 65.60 1200.0
+-3000.0 65.60 1300.0
+-3000.0 67.30 1200.0
+-3000.0 67.30 1300.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction gt_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 65.60 1300.0
+-3000.0 65.60 1400.0
+-3000.0 67.30 1300.0
+-3000.0 67.30 1400.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction gt_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 65.60 1400.0
+-3000.0 65.60 1500.0
+-3000.0 67.30 1400.0
+-3000.0 67.30 1500.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction gt_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 65.60 1500.0
+-3000.0 65.60 1600.0
+-3000.0 67.30 1500.0
+-3000.0 67.30 1600.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction gt_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 65.60 1600.0
+-3000.0 65.60 1700.0
+-3000.0 67.30 1600.0
+-3000.0 67.30 1700.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction gt_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 65.60 1700.0
+-3000.0 65.60 1800.0
+-3000.0 67.30 1700.0
+-3000.0 67.30 1800.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction gt_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 65.60 1800.0
+-3000.0 65.60 1900.0
+-3000.0 67.30 1800.0
+-3000.0 67.30 1900.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction gt_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 65.60 1900.0
+-3000.0 65.60 2000.0
+-3000.0 67.30 1900.0
+-3000.0 67.30 2000.0
+0.4 4.0 3 0.04 vis
+endtraction
+// the W4 of the station of the timetable
+include ip/pkp/w4n.inc gora#1 -2997.3 60.00 -90.0 180 0 0 -10 202 end
+// a signal at stop: what the AI reads of one, a memory cell with SetVelocity 0 0 and the event that reads it
+node -1 0 gt_sem_mem memcell -2997.3 68.00 1500.0 SetVelocity 0.0 0.0 none endmemcell
+event gt_sem_info getvalues 5.0 gt_sem_mem endevent
+// with event0 gt_select in {{start_event}} the traction selector is put on the genset, once, and nobody starts it
+node -1 0 gt_select_done memcell -2997.3 68.00 -90.0 done 0 0 none endmemcell
+event gt_select multiple 0 gt_select_done gt_select_mode gt_select_mark condition memcompare * 0 * endevent
+event gt_select_mode PutValues 0 none 0 0 0 TractionMode 1 0 endevent
+event gt_select_mark UpdateValues 0 gt_select_done * 1 * endevent
+
+trainset {{timetable}} gt_01 0.0 0.1
+{{consist}}
+endtrainset

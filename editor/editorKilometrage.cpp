@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "editor/editorKilometrage.hpp"
+#include "editor/editorRecords.hpp"
 #include "editor/editorAlignmentStore.hpp"
 #include "editor/editorFormat.hpp"
 #include "editor/editorGeometry.hpp"
@@ -50,69 +51,47 @@ double const kBlend{100.0}; // m, the axis takes to go over from between the tra
 double const kLonger{1.0}; // m, of the track beside longer than the track of the line, for the axis to follow it
 double const kDetour{20000.0}; // m, of the tracks followed each way from a via back onto the line
 
-std::vector<mark> g_marks;
-std::vector<via> g_vias;
-state g_base; // as it was before the changes not yet in the undo history
-bool g_changed{false};
-bool g_loaded{false};
-std::size_t g_edits{0};
-std::map<std::string, std::optional<axis>, std::less<>> g_axes;
-std::size_t g_revision{0};
+struct marks_book
+{
+	std::vector<mark> marks;
+	std::vector<via> vias;
+	state base; // as it was before the changes not yet in the undo history
+	bool changed{false};
+	bool loaded{false};
+	std::size_t edits{0};
+	std::map<std::string, std::optional<axis>, std::less<>> axes;
+	std::size_t revision{0};
+};
+
+marks_book &book()
+{
+	static marks_book instance;
+	return instance;
+}
 
 void drop_axes()
 {
-	g_axes.clear();
-	++g_revision;
+	book().axes.clear();
+	++book().revision;
 }
 
 using span = editor_track::route_span;
 
-std::string word(std::string const &Text)
-{
-	return Text.empty() ? std::string{"-"} : Text;
-}
-
-// format of the lines, coordinates in the space of the file:
-//   mark <line> <x y z> way <x z> km <km> [beyond <km>]
-//   via <line> <x y z>
+// the lines and their format: editor_records::read_kilometrage() and kilometrage_lines()
 void store(scene::layer_handle const Layer)
 {
 	if (false == scene::Layers.valid(Layer))
 		return;
-	auto const &context{scene::Layers.layer(Layer).context_insert()};
-	std::vector<std::string> lines;
-	auto const heading = [&]() {
-		if (lines.empty())
-			lines.emplace_back("# kilometrage of the lines set in the track editor, the simulation skips these lines");
-	};
-	for (auto const &entry : g_marks)
-	{
-		if (entry.layer != Layer)
-			continue;
-		heading();
-		auto const point{context.to_local(entry.point)};
-		auto const ahead{context.to_local(entry.point + glm::dvec3{entry.way.x, 0.0, entry.way.y})};
-		auto way{plan_of(ahead - point)};
-		way = glm::length(way) > 1e-12 ? glm::normalize(way) : entry.way;
-		auto text{format("mark %s %.4f %.4f %.4f way %.9f %.9f km %.3f", word(entry.line).c_str(), point.x, point.y, point.z, way.x, way.y, entry.km)};
-		if (entry.beyond.has_value())
-			text += format(" beyond %.3f", *entry.beyond);
-		lines.push_back(text);
-	}
-	for (auto const &entry : g_vias)
-	{
-		if (entry.layer != Layer)
-			continue;
-		heading();
-		auto const point{context.to_local(entry.point)};
-		lines.push_back(format("via %s %.4f %.4f %.4f", word(entry.line).c_str(), point.x, point.y, point.z));
-	}
-	scene::Layers.mark(Layer, kMark, std::move(lines));
+	std::vector<mark> marks;
+	std::ranges::copy_if(book().marks, std::back_inserter(marks), [Layer](mark const &Entry) { return Entry.layer == Layer; });
+	std::vector<via> vias;
+	std::ranges::copy_if(book().vias, std::back_inserter(vias), [Layer](via const &Entry) { return Entry.layer == Layer; });
+	scene::Layers.mark(Layer, kMark, editor_records::kilometrage_lines(marks, vias, scene::Layers.layer(Layer).context_insert()));
 }
 
 void changed(std::set<scene::layer_handle> const &Layers)
 {
-	g_changed = true;
+	book().changed = true;
 	drop_axes();
 	for (auto const layer : Layers)
 		store(layer);
@@ -159,7 +138,7 @@ std::vector<span> once(std::vector<span> const &Spans)
 bool runs_by(editor_track::route const &Route, std::size_t const Via)
 {
 	int path{0};
-	auto const *track{track_near(g_vias[Via].point, kNear, path)};
+	auto const *track{track_near(book().vias[Via].point, kNear, path)};
 	return track != nullptr && std::ranges::any_of(Route.spans, [&](span const &Entry) { return Entry.track == track && Entry.path == path; });
 }
 
@@ -242,7 +221,7 @@ void through(editor_track::route &Route, std::vector<std::size_t> const &Vias)
 	for (auto const index : Vias)
 	{
 		int path{0};
-		auto *track{track_near(g_vias[index].point, kNear, path)};
+		auto *track{track_near(book().vias[index].point, kNear, path)};
 		if (track == nullptr || runs_by(Route, index))
 			continue;
 		auto const run{editor_track::run_route(*track, kDetour, path)};
@@ -640,7 +619,7 @@ std::size_t LineCourse::firstAway(std::set<std::size_t> const &Tried) const
 {
 	std::size_t away{own.size()};
 	for (std::size_t k = 0; k < own.size() && away == own.size(); ++k)
-		if (tracks[k] != nullptr && false == Tried.contains(k) && plan_gap(samples, g_marks[own[k]].point) > kOnAxis && plan_gap(pairs.partner, g_marks[own[k]].point) > kOnAxis)
+		if (tracks[k] != nullptr && false == Tried.contains(k) && plan_gap(samples, book().marks[own[k]].point) > kOnAxis && plan_gap(pairs.partner, book().marks[own[k]].point) > kOnAxis)
 			away = k;
 	return away;
 }
@@ -699,14 +678,14 @@ void anchorMarks(axis &Result, std::vector<std::size_t> const &Own)
 	{
 		axis::anchor anchor;
 		anchor.mark = index;
-		anchor.chainage = chainage_at(Result, g_marks[index].point, anchor.gap);
+		anchor.chainage = chainage_at(Result, book().marks[index].point, anchor.gap);
 		if (anchor.gap > kOnAxis)
 		{
 			Result.astray.push_back(index);
 			continue;
 		}
-		anchor.before = g_marks[index].km;
-		anchor.after = g_marks[index].beyond.value_or(g_marks[index].km);
+		anchor.before = book().marks[index].km;
+		anchor.after = book().marks[index].beyond.value_or(book().marks[index].km);
 		Result.anchors.push_back(anchor);
 	}
 }
@@ -717,23 +696,23 @@ int growthOf(axis const &Axis)
 	auto const &low{Axis.anchors.front()};
 	if (auto const &high{Axis.anchors.back()}; Axis.anchors.size() > 1 && std::abs(high.before - low.before) > 1e-6)
 		return high.before > low.before ? 1 : -1;
-	return glm::dot(g_marks[low.mark].way, direction_on(Axis, low.chainage)) >= 0.0 ? 1 : -1;
+	return glm::dot(book().marks[low.mark].way, direction_on(Axis, low.chainage)) >= 0.0 ? 1 : -1;
 }
 
 std::optional<axis> build(std::string const &Line)
 {
-	auto const own{indicesOf(g_marks, Line)};
+	auto const own{indicesOf(book().marks, Line)};
 	if (own.empty())
 		return std::nullopt;
 	std::vector<TTrack *> tracks;
 	for (auto const index : own)
-		tracks.push_back(track_near(g_marks[index].point, kNear));
+		tracks.push_back(track_near(book().marks[index].point, kNear));
 	auto const start{std::ranges::find_if(tracks, [](TTrack const *Track) { return Track != nullptr; })};
 	if (start == tracks.end())
 		return std::nullopt;
 	auto *first{*start};
 	auto const first_mark{own[static_cast<std::size_t>(start - tracks.begin())]};
-	auto const passes{indicesOf(g_vias, Line)};
+	auto const passes{indicesOf(book().vias, Line)};
 	LineCourse course{own, tracks, passes};
 	auto const &route{course.route};
 	auto const &pairs{course.pairs};
@@ -741,7 +720,7 @@ std::optional<axis> build(std::string const &Line)
 	through(course.route, passes);
 	if (route.spans.empty())
 		return std::nullopt;
-	course.lead(first, g_marks[first_mark].point);
+	course.lead(first, book().marks[first_mark].point);
 	if (course.samples.size() < 2)
 		return std::nullopt;
 	axis result;
@@ -768,111 +747,45 @@ std::optional<axis> build(std::string const &Line)
 
 void reset()
 {
-	g_marks.clear();
-	g_vias.clear();
-	g_base = {};
+	book().marks.clear();
+	book().vias.clear();
+	book().base = {};
 	drop_axes();
-	g_changed = false;
-	g_loaded = false;
+	book().changed = false;
+	book().loaded = false;
 }
-
-namespace
-{
-
-// what goes on after the keyword of a line, in the space of the file
-std::optional<via> readVia(std::istringstream &Line, scene::layer_context const &Context)
-{
-	via entry;
-	glm::dvec3 point{0.0};
-	Line >> entry.line >> point.x >> point.y >> point.z;
-	if (Line.fail() || entry.line.empty())
-		return std::nullopt;
-	entry.point = Context.to_world(point);
-	return entry;
-}
-
-std::optional<mark> readMark(std::istringstream &Line, scene::layer_context const &Context)
-{
-	std::string keyword;
-	mark entry;
-	glm::dvec3 point{0.0};
-	glm::dvec2 way{0.0, 1.0};
-	Line >> entry.line >> point.x >> point.y >> point.z >> keyword >> way.x >> way.y >> keyword >> entry.km;
-	if (Line.fail() || entry.line.empty() || false == std::isfinite(entry.km))
-		return std::nullopt;
-	while (Line >> keyword)
-		if (keyword == "beyond")
-		{
-			double beyond{0.0};
-			if (Line >> beyond)
-				entry.beyond = beyond;
-		}
-	entry.point = Context.to_world(point);
-	entry.way = plan_of(Context.to_world(point + glm::dvec3{way.x, 0.0, way.y}) - entry.point);
-	entry.way = glm::length(entry.way) > 1e-12 ? glm::normalize(entry.way) : glm::dvec2{0.0, 1.0};
-	return entry;
-}
-
-void readLine(std::string const &Text, scene::layer_handle const Layer, scene::layer_context const &Context)
-{
-	std::istringstream line{Text};
-	std::string keyword;
-	line >> keyword;
-	if (keyword == "via")
-	{
-		if (auto entry{readVia(line, Context)})
-		{
-			entry->layer = Layer;
-			g_vias.push_back(std::move(*entry));
-		}
-	}
-	else if (keyword == "mark")
-	{
-		if (auto entry{readMark(line, Context)})
-		{
-			entry->layer = Layer;
-			g_marks.push_back(std::move(*entry));
-		}
-	}
-}
-
-} // namespace
 
 void load()
 {
-	if (g_loaded || scene::Layers.empty())
+	if (book().loaded || scene::Layers.empty())
 		return;
-	g_loaded = true;
-	g_marks.clear();
-	g_vias.clear();
+	book().loaded = true;
+	book().marks.clear();
+	book().vias.clear();
 	drop_axes();
 	for (auto const layer : scene::Layers.marked_layers(kMark))
-	{
-		auto const &context{scene::Layers.layer(layer).context_insert()};
-		for (auto const &text : scene::Layers.marked(layer, kMark))
-			readLine(text, layer, context);
-	}
-	g_base = current();
-	g_changed = false;
-	if (false == g_marks.empty())
-		WriteLog(std::format("Editor: {} kilometrage mark(s) and {} via(s) read from the scenery", g_marks.size(), g_vias.size()), logtype::generic);
+		editor_records::read_kilometrage(scene::Layers.marked(layer, kMark), scene::Layers.layer(layer).context_insert(), layer, book().marks, book().vias);
+	book().base = current();
+	book().changed = false;
+	if (false == book().marks.empty())
+		WriteLog(std::format("Editor: {} kilometrage mark(s) and {} via(s) read from the scenery", book().marks.size(), book().vias.size()), logtype::generic);
 }
 
 std::vector<mark> const &marks()
 {
 	load();
-	return g_marks;
+	return book().marks;
 }
 
 std::vector<via> const &vias()
 {
 	load();
-	return g_vias;
+	return book().vias;
 }
 
 state current()
 {
-	return {g_marks, g_vias};
+	return {book().marks, book().vias};
 }
 
 void put(mark Entry)
@@ -883,27 +796,27 @@ void put(mark Entry)
 	if (false == scene::Layers.valid(Entry.layer))
 		Entry.layer = 1;
 	auto const layer{Entry.layer};
-	g_marks.push_back(std::move(Entry));
+	book().marks.push_back(std::move(Entry));
 	changed({layer});
 }
 
 void change(std::size_t const Index, mark Entry)
 {
 	load();
-	if (Index >= g_marks.size())
+	if (Index >= book().marks.size())
 		return;
-	Entry.layer = g_marks[Index].layer;
-	g_marks[Index] = std::move(Entry);
-	changed({g_marks[Index].layer});
+	Entry.layer = book().marks[Index].layer;
+	book().marks[Index] = std::move(Entry);
+	changed({book().marks[Index].layer});
 }
 
 void remove(std::size_t const Index)
 {
 	load();
-	if (Index >= g_marks.size())
+	if (Index >= book().marks.size())
 		return;
-	auto const layer{g_marks[Index].layer};
-	g_marks.erase(g_marks.begin() + static_cast<std::ptrdiff_t>(Index));
+	auto const layer{book().marks[Index].layer};
+	book().marks.erase(book().marks.begin() + static_cast<std::ptrdiff_t>(Index));
 	changed({layer});
 }
 
@@ -916,69 +829,69 @@ void put(via Entry)
 	if (false == scene::Layers.valid(Entry.layer))
 		Entry.layer = 1;
 	auto const layer{Entry.layer};
-	g_vias.push_back(std::move(Entry));
+	book().vias.push_back(std::move(Entry));
 	changed({layer});
 }
 
 void remove_via(std::size_t const Index)
 {
 	load();
-	if (Index >= g_vias.size())
+	if (Index >= book().vias.size())
 		return;
-	auto const layer{g_vias[Index].layer};
-	g_vias.erase(g_vias.begin() + static_cast<std::ptrdiff_t>(Index));
+	auto const layer{book().vias[Index].layer};
+	book().vias.erase(book().vias.begin() + static_cast<std::ptrdiff_t>(Index));
 	changed({layer});
 }
 
 std::optional<state> take_changes()
 {
-	if (false == g_changed)
+	if (false == book().changed)
 		return std::nullopt;
-	auto before{std::move(g_base)};
-	g_base = current();
-	g_changed = false;
+	auto before{std::move(book().base)};
+	book().base = current();
+	book().changed = false;
 	return before;
 }
 
 void settle()
 {
-	g_base = current();
-	g_changed = false;
+	book().base = current();
+	book().changed = false;
 }
 
 void restore(state State)
 {
 	std::set<scene::layer_handle> layers;
-	for (auto const *list : {&g_marks, &State.marks})
+	for (auto const *list : {&book().marks, &State.marks})
 		for (auto const &entry : *list)
 			layers.insert(entry.layer);
-	for (auto const *list : {&g_vias, &State.vias})
+	for (auto const *list : {&book().vias, &State.vias})
 		for (auto const &entry : *list)
 			layers.insert(entry.layer);
-	g_marks = std::move(State.marks);
-	g_vias = std::move(State.vias);
+	book().marks = std::move(State.marks);
+	book().vias = std::move(State.vias);
 	changed(layers);
 	settle();
 }
 
 void follow(std::size_t const Edits)
 {
-	if (Edits == g_edits)
+	if (Edits == book().edits)
 		return;
-	g_edits = Edits;
+	book().edits = Edits;
 	drop_axes();
 }
 
 std::size_t revision()
 {
-	return g_revision;
+	return book().revision;
 }
 
 std::vector<std::string> lines()
 {
 	load();
 	std::vector<std::string> result;
-	for (auto const &entry : g_marks)
+	for (auto const &entry : book().marks)
 		if (std::ranges::find(result, entry.line) == result.end())
 			result.push_back(entry.line);
 	std::ranges::sort(result);
@@ -988,9 +901,9 @@ std::vector<std::string> lines()
 axis const *axis_of(std::string const &Line)
 {
 	load();
-	auto found{g_axes.find(Line)};
-	if (found == g_axes.end())
-		found = g_axes.try_emplace(Line, build(Line)).first;
+	auto found{book().axes.find(Line)};
+	if (found == book().axes.end())
+		found = book().axes.try_emplace(Line, build(Line)).first;
 	return found->second.has_value() ? &*found->second : nullptr;
 }
 

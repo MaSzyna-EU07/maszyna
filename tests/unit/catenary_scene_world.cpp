@@ -7,6 +7,7 @@
 
 #include "model/AnimModel.h"
 #include "simulation/simulation.h"
+#include "simulation/simulationstateserializer.h"
 #include "utilities/parser.h"
 #include "world/Traction.h"
 #include "world/catenary_network.h"
@@ -57,6 +58,7 @@ struct span_network {
 
 struct kept_world {
 	bool active{false};
+	bool registers{false}; // catenary_fittings_register gives the points made up
 	std::vector<placed_model> models;
 	std::vector<placed_span> spans;
 	std::unordered_map<TTraction const *, span_network> networks;
@@ -199,6 +201,10 @@ namespace simulation {
 instance_table Instances; // NOSONAR(cpp:S5421) the engine's extern global, declared in the headers; it can't be const
 state_manager State; // NOSONAR(cpp:S5421) the engine's extern global, declared in the headers; it can't be const
 
+// nothing here loads a scenery: no serializer
+state_manager::state_manager() = default;
+state_manager::~state_manager() = default;
+
 TAnimModel *state_manager::create_model(std::string const &src, std::string const &name, glm::dvec3 const &position, scene::layer_handle) { // NOSONAR(cpp:S6009) signature from simulation/simulation.h
 	scene::node_data data;
 	data.name = name;
@@ -292,7 +298,7 @@ void catenary_span_delete(TTraction *Span) {
 }
 
 // a span is loaded anew in its place while its name stays, as in the game
-bool catenary_span_reload(TTraction *Span, std::string const &Name, std::string const &Body) { // NOSONAR(cpp:S6009) signature from world/catenary_scene.cpp
+bool catenary_span_reload(TTraction *Span, std::string_view const Name, std::string const &Body) {
 	auto *placed{placedOf(Span)};
 	if (placed == nullptr || Span->name() != Name) {
 		return false;
@@ -392,7 +398,7 @@ bool catenary_span_messenger_solid(TTraction const &Traction, double const Lift,
 	return true;
 }
 
-bool catenary_span_attach(TTraction &Traction, std::array<std::vector<catenary::solid_vertex>, kRopeLooks> const &Triangles, std::vector<catenary::solid_vertex> const &Copper, // NOSONAR(cpp:S995) signature from world/catenary_span.h
+bool catenary_span_attach(TTraction const &Traction, std::array<std::vector<catenary::solid_vertex>, kRopeLooks> const &Triangles, std::vector<catenary::solid_vertex> const &Copper,
 	std::array<std::vector<catenary::solid_vertex>, kAluStates> const &Alu, std::vector<catenary::vec3> const &Lines,
 	std::array<std::vector<catenary::solid_vertex>, kPaintLooks> const &Paint) {
 	auto *placed{placedOf(&Traction)};
@@ -407,7 +413,7 @@ bool catenary_span_attach(TTraction &Traction, std::array<std::vector<catenary::
 	return true;
 }
 
-void catenary_span_refresh(TTraction &Traction) { // NOSONAR(cpp:S995) signature from world/catenary_span.h
+void catenary_span_refresh(TTraction const &Traction) {
 	if (auto *placed{placedOf(&Traction)}; placed != nullptr) {
 		++placed->refreshed;
 	}
@@ -431,12 +437,19 @@ std::vector<glm::dvec3> catenary_thimble_path(glm::dvec3 const &Eye, glm::dvec3 
 		Eye + Side * Rope + Into * Tip, Eye + Side * Rope + Into * (crimp + 0.02), Eye + Into * (crimp + 0.07)};
 }
 
+void catenary_fittings_register() {
+	if (kept().registers) {
+		CatenaryFittings.point = &madePoint;
+	}
+}
+
 namespace test::catenary_world {
 
 session::session(fittings const Fittings) {
+	CatenaryFittings.point = Fittings == fittings::made ? &madePoint : nullptr;
+	kept().registers = Fittings == fittings::registered;
 	catenary_scene_clear();
 	kept().active = true;
-	CatenaryFittings.point = Fittings == fittings::made ? &madePoint : nullptr;
 }
 
 session::~session() {
@@ -542,7 +555,7 @@ std::string describeAnchors() {
 		if (auto const *result{catenary_anchor_result(index)}; result != nullptr) {
 			out += std::format("  grounded {} shortening {} warnings {}\n", result->grounded, text(result->shortening), listOf(result->warnings));
 		}
-		if (double shape[4][3]; catenary_anchor_shape(index, shape)) { // NOSONAR(cpp:S5945) the query takes such an array
+		if (catenary_anchor_outline shape{}; catenary_anchor_shape(index, shape)) {
 			for (auto const &point : shape) {
 				out += std::format("  shape {}\n", text(glm::dvec3{point[0], point[1], point[2]}));
 			}

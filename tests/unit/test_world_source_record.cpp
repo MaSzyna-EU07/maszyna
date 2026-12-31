@@ -22,6 +22,7 @@
 #include <regex>
 #include <set>
 #include <span>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -282,7 +283,7 @@ TEST_CASE("a region file of version 7 holds the same fields on any machine, read
 	// a build of version 6 refuses it as a newer version than it reads, as this one refuses the next
 	auto newer{region.packed};
 	newer[8] = static_cast<char>(world_source_binary::version + 1);
-	CHECK(world_source_binary::Unpack(newer, world_source_binary::region_type, region.fields).find("newer than this build reads (8)") != std::string::npos);
+	CHECK(world_source_binary::Unpack(newer, world_source_binary::region_type, region.fields).find(std::format("newer than this build reads ({})", world_source_binary::version)) != std::string::npos);
 }
 
 TEST_CASE("a package asked for in the newest version is of it whole, the regions an older version left too, and reads to the same words") {
@@ -644,7 +645,7 @@ TEST_CASE("a record of an older layout of its type is read without the fields ad
 	older.U32(1);
 	older.U8(0);
 	older.Text("b");
-	auto const olderBytes{older.Bytes()};
+	auto const &olderBytes{older.Bytes()};
 	world_source_binary::FieldWriter newer;
 	newer.U8(0);
 	newer.Text("a");
@@ -657,7 +658,7 @@ TEST_CASE("a record of an older layout of its type is read without the fields ad
 	newer.U8(1);
 	newer.U8(0);
 	newer.U8(1);
-	auto const newerBytes{newer.Bytes()};
+	auto const &newerBytes{newer.Bytes()};
 
 	std::vector<Value> values;
 	REQUIRE(ReadValues(olderBytes, fields, 1, values));
@@ -684,5 +685,49 @@ TEST_CASE("the fields of every type came in with a layout no later than its own,
 		INFO(type->name);
 		for (auto const &form : type->forms)
 			CHECK(layoutsHold(form.fields, type->version));
+	}
+}
+
+TEST_CASE("every kind of a node the loader reads has its end word known to the scan, and a type of records") {
+	// the kinds state_serializer::deserialize_node() reads, from the table of its readers in the source, and the kinds
+	// of the points of the roads (roadpoint_node::is_keyword())
+	auto const root{std::filesystem::path{EU07_UNIT_TESTS_DATA} / ".." / ".." / ".."};
+	auto const read{[](std::filesystem::path const &file) {
+		std::ifstream stream{file, std::ios::binary};
+		REQUIRE(stream.good());
+		return std::string{std::istreambuf_iterator<char>{stream}, std::istreambuf_iterator<char>{}};
+	}};
+	auto const text{read(root / "simulation" / "simulationstateserializer.cpp")};
+	auto const begin{text.find("state_serializer::deserialize_node( cParser")};
+	REQUIRE(begin != std::string::npos);
+	auto const body{text.substr(begin, text.find("\n}", begin) - begin)};
+	std::set<std::string, std::less<>> kinds;
+	std::regex const kind{R"re(\{ "([a-z_]+)", &state_serializer::read_)re"};
+	for (std::sregex_iterator found{body.begin(), body.end(), kind}, end; found != end; ++found)
+		kinds.insert((*found)[1].str());
+	auto const points{read(root / "world" / "RoadPoint.cpp")};
+	auto const keyword{points.find("roadpoint_node::is_keyword(")};
+	REQUIRE(keyword != std::string::npos);
+	auto const test{points.substr(keyword, points.find('}', keyword) - keyword)};
+	std::regex const point{R"re(Type == "([a-z_]+)")re"};
+	for (std::sregex_iterator found{test.begin(), test.end(), point}, end; found != end; ++found)
+		kinds.insert((*found)[1].str());
+	REQUIRE(kinds.size() > 25);
+	CHECK(kinds.contains("sweep"));
+	CHECK(kinds.contains("crosswalk"));
+	auto const typed{[](std::string_view const node) {
+		return std::ranges::any_of(world_source_record::Types(), [node](world_source_record::Type const *type) {
+			std::istringstream words{std::string{type->node}};
+			for (std::string word; words >> word;) {
+				if (word == node)
+					return true;
+			}
+			return false;
+		});
+	}};
+	for (auto const &node : kinds) {
+		INFO(node);
+		CHECK_FALSE(world_source_prefab::NodeEnd(node).empty());
+		CHECK(typed(node));
 	}
 }

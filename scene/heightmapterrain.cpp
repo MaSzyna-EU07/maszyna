@@ -16,11 +16,13 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstring>
 #include <filesystem>
 #include <format>
 #include <fstream>
 #include <limits>
+#include <span>
 #include <sstream>
 #include <string_view>
 #include <cstdio>
@@ -46,6 +48,7 @@ std::uint32_t constexpr tag_heights{fourcc('H', 'G', 'H', 'T')};
 std::uint32_t constexpr tag_base{fourcc('H', 'B', 'A', 'S')};
 std::uint32_t constexpr tag_paint{fourcc('S', 'P', 'L', 'T')};
 std::uint32_t constexpr tag_adjust{fourcc('H', 'A', 'D', 'J')};
+std::uint32_t constexpr tag_origin{fourcc('O', 'R', 'G', 'N')};
 std::uint32_t constexpr tag_holes{fourcc('H', 'O', 'L', 'E')};
 std::uint32_t constexpr tag_grass{fourcc('G', 'R', 'A', 'S')};
 
@@ -86,12 +89,12 @@ class reader
 		m_offset += sizeof(Type_);
 		return true;
 	}
-	bool get(void *Out, std::size_t const Size)
+	bool fill(std::span<std::byte> const Out)
 	{
-		if (m_offset + Size > m_size)
+		if (m_offset + Out.size() > m_size)
 			return false;
-		std::memcpy(Out, m_data + m_offset, Size);
-		m_offset += Size;
+		std::memcpy(Out.data(), m_data + m_offset, Out.size());
+		m_offset += Out.size();
 		return true;
 	}
 	std::size_t left() const { return m_size - m_offset; }
@@ -141,7 +144,7 @@ bool decode_heights(std::vector<std::uint8_t> const &Data, std::size_t const Cou
 	{
 		if (input.left() != Count * sizeof(float))
 			return false;
-		return input.get(Out.data(), Count * sizeof(float));
+		return input.fill(std::as_writable_bytes(std::span{Out}));
 	}
 	if (encoding != 0)
 		return false;
@@ -868,7 +871,7 @@ SlopeBand slopeBandOf(modifier const &Modifier, double const Offset, SlopeProbe 
 } // namespace
 
 double SlopeKeptAlong(modifier const &Modifier, double const Formation, bool const Fill, double const Tolerance, int const Steps, double const Step,
-                      std::function<std::optional<SlopeProbe>(double)> const &Probe)
+                      function_ref<std::optional<SlopeProbe>(double)> const Probe)
 {
 	auto const soften{std::max(0.0, Modifier.natural.soften)};
 	double kept{0.0};
@@ -935,6 +938,9 @@ void read_plant(YAML::Node const &Entry, grass_def &Kind)
 	number("translucency", Kind.translucency, 0.f, 1.f);
 	number("sheen", Kind.sheen, 0.f, 1.f);
 	number("reach", Kind.reach, 0.f, 1000.f);
+	number("stems", Kind.stems, 0.f, 400.f);
+	number("stem_height", Kind.stemHeight, 0.f, 3.f);
+	number("dead", Kind.dead, 0.f, 1.f);
 }
 
 // written only where the kind has them, so a palette of blades of grass is written as it always was
@@ -950,11 +956,46 @@ void write_plant(YAML::Emitter &Out, grass_def const &Kind)
 	};
 	number("head_length", Kind.head_length);
 	number("head_width", Kind.head_width);
-	number("head_droop", Kind.head_droop);
+	// an upright ear is what a crop has without the key, for a grass it is told from the droop worked out
+	if (Kind.head_droop > 0.f || (Kind.head_droop == 0.f && Kind.archetype == grass_archetype::blade))
+		Out << YAML::Key << "head_droop" << YAML::Value << Kind.head_droop;
 	number("awns", Kind.awns);
 	number("translucency", Kind.translucency);
 	number("sheen", Kind.sheen);
 	number("reach", Kind.reach);
+	auto const given = [&Out](char const *Key, float const Value) {
+		if (Value >= 0.f)
+			Out << YAML::Key << Key << YAML::Value << Value;
+	};
+	given("stems", Kind.stems);
+	given("stem_height", Kind.stemHeight);
+	given("dead", Kind.dead);
+}
+
+// the colour as it's seen, in linear rgb
+glm::vec3 linearColour(glm::vec3 const &Seen)
+{
+	return glm::pow(glm::clamp(Seen, glm::vec3{0.f}, glm::vec3{1.f}), glm::vec3{2.2f});
+}
+
+// the stems and the dead blades of a kind of grass for gfx.grass.natural: as the kind has them, or such as grass of its height has
+void swardOf(grass_def const &Kind, gfx::grass_kind &Entry)
+{
+	if (Kind.archetype != grass_archetype::blade || Kind.reach > 0.f)
+		return;
+	// a lawn is mown before it flowers
+	auto const worked{Kind.height >= 0.2f ? 22.f : 0.f};
+	Entry.dead = Kind.dead >= 0.f ? Kind.dead : 0.10f;
+	Entry.stems = Kind.stems >= 0.f ? Kind.stems : worked;
+	Entry.stemHeight = Kind.stemHeight >= 0.f ? Kind.stemHeight : Kind.height * 1.5f;
+	if (Kind.head == glm::vec3{0.f})
+		Entry.head = linearColour(glm::mix(Kind.tip, Kind.dry, 0.6f));
+	if (Kind.head_length <= 0.f)
+		Entry.head_length = Entry.stemHeight * 0.3f;
+	if (Kind.head_width <= 0.f)
+		Entry.head_width = 0.005f;
+	if (Kind.head_droop < 0.f)
+		Entry.head_droop = 0.35f;
 }
 } // namespace
 
@@ -987,13 +1028,44 @@ gfx::grass_kind GrassKind(grass_def const &kind)
 	entry.head = glm::pow(glm::clamp(kind.head, glm::vec3{0.f}, glm::vec3{1.f}), glm::vec3{2.2f});
 	entry.head_length = kind.head_length;
 	entry.head_width = kind.head_width;
-	entry.head_droop = kind.head_droop;
+	entry.head_droop = std::max(0.f, kind.head_droop);
 	entry.awns = kind.awns;
 	entry.translucency = kind.translucency;
 	entry.sheen = kind.sheen;
 	entry.reach = kind.reach;
+	swardOf(kind, entry);
 	return entry;
 }
+
+namespace
+{
+// a kind of the presets with flowering stems (gfx.grass.natural). Head: its colour; Shape: its length, width, droop and awns; Sward: the
+// stems on a square metre, their height and the share of the dead blades
+grass_def flowering(grass_def Kind, glm::vec3 const &Head, glm::vec4 const &Shape, glm::vec3 const &Sward)
+{
+	Kind.head = Head;
+	Kind.head_length = Shape.x;
+	Kind.head_width = Shape.y;
+	Kind.head_droop = Shape.z;
+	Kind.awns = Shape.w;
+	Kind.stems = Sward.x;
+	Kind.stemHeight = Sward.y;
+	Kind.dead = Sward.z;
+	return Kind;
+}
+
+// a kind of the presets which is a herb with a cap of flowers, drawn up to Reach metres
+grass_def herb(grass_def Kind, glm::vec3 const &Head, float const Length, float const Width, float const Reach)
+{
+	Kind.archetype = grass_archetype::rape;
+	Kind.head = Head;
+	Kind.head_length = Length;
+	Kind.head_width = Width;
+	Kind.translucency = 0.5f;
+	Kind.reach = Reach;
+	return Kind;
+}
+} // namespace
 
 std::vector<grass_def> const &grass_presets()
 {
@@ -1004,6 +1076,15 @@ std::vector<grass_def> const &grass_presets()
 	    {"dry grass", {0.36f, 0.32f, 0.16f}, {0.80f, 0.72f, 0.45f}, 0.30f, 0.45f, 0.016f, 70.f, 0.40f, {0.82f, 0.74f, 0.50f}, 0.5f},
 	    {"tall grass", {0.18f, 0.27f, 0.07f}, {0.60f, 0.66f, 0.30f}, 0.70f, 0.35f, 0.022f, 40.f, 0.45f, {0.76f, 0.66f, 0.40f}, 1.f},
 	    {"weeds", {0.16f, 0.25f, 0.08f}, {0.45f, 0.55f, 0.22f}, 0.16f, 0.60f, 0.030f, 30.f, 0.25f, {0.52f, 0.44f, 0.28f}, 1.f},
+	    // the grasses of the line side, matched to photographs with gfx.grass.natural
+	    flowering({"lush grass", {0.13f, 0.24f, 0.05f}, {0.42f, 0.62f, 0.17f}, 0.46f, 0.6f, 0.020f, 120.f, 0.32f, {0.70f, 0.66f, 0.40f}, 1.f}, {0.62f, 0.64f, 0.34f}, {0.18f, 0.004f, 0.35f, 0.f}, {10.f, 0.62f, 0.05f}),
+	    flowering({"brome", {0.20f, 0.28f, 0.09f}, {0.55f, 0.63f, 0.28f}, 0.34f, 0.5f, 0.010f, 130.f, 0.42f, {0.78f, 0.72f, 0.48f}, 0.7f}, {0.76f, 0.77f, 0.50f}, {0.15f, 0.003f, 0.7f, 0.006f}, {90.f, 0.50f, 0.12f}),
+	    flowering({"dry fescue", {0.26f, 0.28f, 0.12f}, {0.66f, 0.62f, 0.34f}, 0.33f, 0.6f, 0.008f, 60.f, 0.38f, {0.72f, 0.62f, 0.42f}, 0.4f}, {0.76f, 0.62f, 0.45f}, {0.12f, 0.0022f, 0.15f, 0.f}, {70.f, 0.52f, 0.28f}),
+	    flowering({"reed grass", {0.30f, 0.32f, 0.14f}, {0.66f, 0.65f, 0.36f}, 0.44f, 0.6f, 0.008f, 120.f, 0.40f, {0.80f, 0.72f, 0.48f}, 0.5f}, {0.76f, 0.70f, 0.48f}, {0.15f, 0.0025f, 0.35f, 0.f}, {75.f, 0.68f, 0.35f}),
+	    flowering({"broad-leaved grass", {0.16f, 0.29f, 0.06f}, {0.50f, 0.68f, 0.20f}, 0.36f, 0.5f, 0.034f, 90.f, 0.40f, {0.72f, 0.66f, 0.38f}, 0.3f}, {0.f, 0.f, 0.f}, {}, {0.f, 0.5f, 0.03f}),
+	    flowering({"mown path", {0.40f, 0.42f, 0.20f}, {0.62f, 0.65f, 0.34f}, 0.06f, 0.5f, 0.010f, 260.f, 0.50f, {0.72f, 0.66f, 0.42f}, 0.5f}, {0.f, 0.f, 0.f}, {}, {0.f, 0.1f, 0.38f}),
+	    herb({"goldenrod", {0.16f, 0.26f, 0.08f}, {0.34f, 0.46f, 0.16f}, 1.15f, 0.25f, 0.010f, 60.f, 0.15f, {0.74f, 0.66f, 0.40f}, 0.f}, {0.90f, 0.76f, 0.12f}, 0.24f, 0.03f, 120.f),
+	    herb({"yellow herbs", {0.16f, 0.25f, 0.08f}, {0.34f, 0.48f, 0.18f}, 0.42f, 0.35f, 0.006f, 30.f, 0.20f, {0.74f, 0.66f, 0.40f}, 0.f}, {0.88f, 0.84f, 0.16f}, 0.10f, 0.018f, 45.f),
 	};
 	return presets;
 }
@@ -1011,13 +1092,50 @@ std::vector<grass_def> const &grass_presets()
 namespace
 {
 
-// the outline of a patch, and the grid of its heights where it has one of its own
-void readShape(YAML::Node const &entry, surface_patch &patch)
+// what an entry needs to be read back. one without it is told of when the description is read, and isn't written
+bool isWhole(surface_patch const &Patch)
 {
-	if (auto const outline{entry["outline"]}; outline && outline.IsSequence())
-		for (auto const &point : outline)
-			if (point.IsSequence() && point.size() >= 2)
-				patch.outline.emplace_back(point[0].as<double>(), point[1].as<double>());
+	return Patch.outline.size() >= 3 && (Patch.follow || (Patch.columns >= 2 && Patch.rows >= 2 && Patch.heights.size() == static_cast<std::size_t>(Patch.columns) * Patch.rows));
+}
+
+bool isWhole(water_body const &Water)
+{
+	return Water.outline.size() >= 3;
+}
+
+bool isWhole(modifier const &Modifier)
+{
+	return Modifier.points.size() >= 2;
+}
+
+// the first thing which couldn't be read is the one told of
+void noteUnread(std::string *Unread, std::string_view const What)
+{
+	if (Unread != nullptr && Unread->empty())
+		*Unread = What;
+}
+
+// the outline of a patch or of a water body. false where a point of it isn't one
+bool readOutline(YAML::Node const &Node, std::vector<glm::dvec2> &Outline)
+{
+	if (false == Node.IsSequence())
+		return false;
+	auto whole{true};
+	for (auto const &point : Node)
+	{
+		if (point.IsSequence() && point.size() >= 2)
+			Outline.emplace_back(point[0].as<double>(), point[1].as<double>());
+		else
+			whole = false;
+	}
+	return whole;
+}
+
+// the outline of a patch, and the grid of its heights where it has one of its own. false where a point of the outline isn't one
+bool readShape(YAML::Node const &entry, surface_patch &patch)
+{
+	auto const outline{entry["outline"]};
+	auto const whole{outline && readOutline(outline, patch.outline)};
 	if (auto const grid{entry["grid"]}; grid && grid.IsSequence() && grid.size() >= 5)
 	{
 		patch.origin = {grid[0].as<double>(), grid[1].as<double>()};
@@ -1031,10 +1149,11 @@ void readShape(YAML::Node const &entry, surface_patch &patch)
 		for (auto const &height : heights)
 			patch.heights.push_back(height.as<float>());
 	}
+	return whole;
 }
 
-// a patch of the manifest, kept where it has an outline and heights to follow or of its own
-void readPatch(YAML::Node const &entry, std::vector<surface_patch> &patches)
+// a patch of the manifest, kept where it has an outline and heights to follow or of its own. false where not all of it was read
+bool readPatch(YAML::Node const &entry, std::vector<surface_patch> &patches)
 {
 	surface_patch patch;
 	if (auto const name{entry["name"]})
@@ -1047,7 +1166,7 @@ void readPatch(YAML::Node const &entry, std::vector<surface_patch> &patches)
 		patch.rotation = rotation.as<float>();
 	if (auto const lift{entry["lift"]})
 		patch.lift = lift.as<float>();
-	readShape(entry, patch);
+	auto const whole{readShape(entry, patch)};
 	if (auto const follow{entry["follow"]})
 		patch.follow = follow.as<bool>();
 	if (auto const paint{entry["paint"]})
@@ -1071,12 +1190,14 @@ void readPatch(YAML::Node const &entry, std::vector<surface_patch> &patches)
 		patch.spacing = 2.0;
 	if (auto const spacing{entry["spacing"]})
 		patch.spacing = std::max(0.1, spacing.as<double>());
-	if (patch.outline.size() >= 3 && (patch.follow || (patch.columns >= 2 && patch.rows >= 2 && patch.heights.size() == static_cast<std::size_t>(patch.columns) * patch.rows)))
-		patches.push_back(std::move(patch));
+	if (false == isWhole(patch))
+		return false;
+	patches.push_back(std::move(patch));
+	return whole;
 }
 
-// a modifier of the manifest, kept where it has two points or more
-void readModifier(YAML::Node const &entry, std::vector<modifier> &modifiers)
+// a modifier of the manifest, kept where it has two points or more. false where not all of it was read
+bool readModifier(YAML::Node const &entry, std::vector<modifier> &modifiers)
 {
 	modifier item;
 	if (auto const name{entry["name"]})
@@ -1105,21 +1226,29 @@ void readModifier(YAML::Node const &entry, std::vector<modifier> &modifiers)
 		item.open_start = open.as<bool>();
 	if (auto const open{entry["open_end"]})
 		item.open_end = open.as<bool>();
+	auto whole{true};
 	if (auto const points{entry["points"]}; points && points.IsSequence())
 		for (auto const &point : points)
+		{
 			if (point.IsSequence() && point.size() >= 4)
 				item.points.push_back({{point[0].as<double>(), point[1].as<double>()}, point[2].as<double>(), point[3].as<double>()});
-	if (item.points.size() >= 2)
-		modifiers.push_back(std::move(item));
+			else
+				whole = false;
+		}
+	if (false == isWhole(item))
+		return false;
+	modifiers.push_back(std::move(item));
+	return whole;
 }
 
-// a layer of the manifest: a material name, or a map with the material, the size its textures repeat at and the angle they're turned by
-void readLayer(YAML::Node const &layer, std::vector<layer_def> &layers)
+// a layer of the manifest: a material name, or a map with the material, the size its textures repeat at and the angle they're turned by.
+// false for a map which names no material
+bool readLayer(YAML::Node const &layer, std::vector<layer_def> &layers)
 {
 	if (false == layer.IsMap())
 	{
 		layers.emplace_back(layer.as<std::string>(), 0.f);
-		return;
+		return true;
 	}
 	layer_def entry;
 	if (auto const material{layer["material"]})
@@ -1128,12 +1257,14 @@ void readLayer(YAML::Node const &layer, std::vector<layer_def> &layers)
 		entry.size = std::max(0.f, size.as<float>());
 	if (auto const rotation{layer["rotation"]})
 		entry.rotation = rotation.as<float>();
-	if (false == entry.material.empty())
-		layers.push_back(entry);
+	if (entry.material.empty())
+		return false;
+	layers.push_back(entry);
+	return true;
 }
 
-// a water body of the manifest, kept where it has an outline
-void readWater(YAML::Node const &entry, std::vector<water_body> &waters)
+// a water body of the manifest, kept where it has an outline. false where not all of it was read
+bool readWater(YAML::Node const &entry, std::vector<water_body> &waters)
 {
 	water_body water;
 	if (auto const name{entry["name"]})
@@ -1144,12 +1275,20 @@ void readWater(YAML::Node const &entry, std::vector<water_body> &waters)
 		water.material = material.as<std::string>();
 	if (auto const size{entry["size"]})
 		water.size = std::max(0.f, size.as<float>());
-	if (auto const outline{entry["outline"]}; outline && outline.IsSequence())
-		for (auto const &point : outline)
-			if (point.IsSequence() && point.size() >= 2)
-				water.outline.emplace_back(point[0].as<double>(), point[1].as<double>());
-	if (water.outline.size() >= 3)
-		waters.push_back(std::move(water));
+	auto const outline{entry["outline"]};
+	auto whole{outline && readOutline(outline, water.outline)};
+	if (auto const levels{entry["levels"]}; levels && levels.IsSequence())
+		for (auto const &height : levels)
+			water.levels.push_back(height.as<double>());
+	if (false == water.levels.empty() && 2 * water.levels.size() != water.outline.size())
+	{
+		water.levels.clear();
+		whole = false;
+	}
+	if (false == isWhole(water))
+		return false;
+	waters.push_back(std::move(water));
+	return whole;
 }
 
 void readColour(YAML::Node const &Node, glm::vec3 &Colour)
@@ -1159,7 +1298,7 @@ void readColour(YAML::Node const &Node, glm::vec3 &Colour)
 }
 
 // a kind of the grass palette of the manifest
-void readGrass(YAML::Node const &entry, std::vector<grass_def> &kinds)
+bool readGrass(YAML::Node const &entry, std::vector<grass_def> &kinds)
 {
 	grass_def kind;
 	if (auto const name{entry["name"]})
@@ -1181,14 +1320,28 @@ void readGrass(YAML::Node const &entry, std::vector<grass_def> &kinds)
 		kind.seasonal = std::clamp(seasonal.as<float>(), 0.f, 1.f);
 	read_plant(entry, kind);
 	kinds.push_back(std::move(kind));
+	return true;
 }
 
-// the entries of a sequence of the manifest, each read into the list; anything but a sequence is left out
-template <typename Item_> void readEntries(YAML::Node const &Node, std::vector<Item_> &Items, void (*Read)(YAML::Node const &, std::vector<Item_> &))
+// the entries of a sequence of the manifest under its key, each read into the list. what isn't read whole goes to Unread
+template <typename Item_, typename Read_>
+void readEntries(YAML::Node const &Document, char const *Key, std::vector<Item_> &Items, Read_ const &Read, std::string &Unread)
 {
-	if (Node && Node.IsSequence())
-		for (auto const &entry : Node)
-			Read(entry, Items);
+	auto const list{Document[Key]};
+	if (!list || list.IsNull())
+		return;
+	if (false == list.IsSequence())
+	{
+		noteUnread(&Unread, std::format("\"{}\" isn't a list", Key));
+		return;
+	}
+	auto number{0};
+	for (auto const &entry : list)
+	{
+		++number;
+		if (false == Read(entry, Items))
+			noteUnread(&Unread, std::format("entry {} of \"{}\" isn't whole", number, Key));
+	}
 }
 
 } // namespace
@@ -1198,7 +1351,14 @@ bool load_manifest(std::filesystem::path const &Path, manifest &Manifest, std::s
 	try
 	{
 		auto const document{YAML::LoadFile(Path.string())};
+		if (false == document.IsMap())
+		{
+			// an empty file as well, what is left of one which wasn't written to its end
+			noteUnread(Error, "there's no description in it");
+			return false;
+		}
 		manifest result;
+		std::string unread;
 		result.layers.clear();
 		if (auto const node{document["version"]})
 			result.version = node.as<int>();
@@ -1208,21 +1368,27 @@ bool load_manifest(std::filesystem::path const &Path, manifest &Manifest, std::s
 			result.spacing = valid_spacing(node.as<float>());
 		if (auto const node{document["water_material"]})
 			result.water_material = node.as<std::string>();
-		readEntries(document["layers"], result.layers, readLayer);
+		readEntries(document, "layers", result.layers, readLayer, unread);
 		if (result.layers.empty())
 			result.layers.emplace_back("grass", 0.f);
-		readEntries(document["water"], result.water, readWater);
-		readEntries(document["patches"], result.patches, readPatch);
+		readEntries(document, "water", result.water, readWater, unread);
+		readEntries(document, "patches", result.patches, readPatch, unread);
 		if (auto const node{document["patches_file"]})
 		{
 			result.patches_file = patches_file_name(node.as<std::string>());
 			auto const folder{Path.parent_path()};
-			load_patches((folder / result.patches_file).string(), result.patches);
+			if (std::string error; false == load_patches((folder / result.patches_file).string(), result.patches, &error))
+				noteUnread(&unread, error);
 		}
-		readEntries(document["modifiers"], result.modifiers, readModifier);
-		readEntries(document["grass"], result.grass, readGrass);
+		readEntries(document, "modifiers", result.modifiers, readModifier, unread);
+		readEntries(document, "grass", result.grass, readGrass, unread);
+		// the rest of the terrain is there to be drawn, without what couldn't be read
 		Manifest = std::move(result);
-		return true;
+		if (unread.empty())
+			return true;
+		if (Error != nullptr)
+			*Error = unread;
+		return false;
 	}
 	catch (YAML::Exception const &exception)
 	{
@@ -1307,6 +1473,8 @@ void writeWater(YAML::Emitter &out, water_body const &water)
 	for (auto const &point : water.outline)
 		out << YAML::Flow << YAML::BeginSeq << point.x << point.y << YAML::EndSeq;
 	out << YAML::EndSeq;
+	if (false == water.levels.empty())
+		out << YAML::Key << "levels" << YAML::Value << YAML::Flow << water.levels;
 	out << YAML::EndMap;
 }
 
@@ -1355,21 +1523,28 @@ void writeGrass(YAML::Emitter &out, grass_def const &kind)
 	out << YAML::EndMap;
 }
 
-// a list of the manifest under its key, left out where it's empty
-template <typename Item_> void writeEntries(YAML::Emitter &out, char const *Key, std::vector<Item_> const &Items, void (*Write)(YAML::Emitter &, Item_ const &))
+// kinds of grass have nothing they can't be read back without
+bool isWhole(grass_def const &)
 {
-	if (Items.empty())
+	return true;
+}
+
+// a list of the manifest under its key, left out where it's empty
+template <typename Item_, typename Write_> void writeEntries(YAML::Emitter &out, char const *Key, std::vector<Item_> const &Items, Write_ const &Write)
+{
+	if (std::ranges::none_of(Items, [](Item_ const &Item) { return isWhole(Item); }))
 		return;
 	out << YAML::Key << Key << YAML::Value << YAML::BeginSeq;
 	for (auto const &item : Items)
-		Write(out, item);
+		if (isWhole(item))
+			Write(out, item);
 	out << YAML::EndSeq;
 }
 
 // the patches written in the manifest itself: with the file, only the ones with heights of their own stay here
 void writeInlinePatches(YAML::Emitter &out, std::vector<surface_patch> const &Patches, std::string const &Sidecar)
 {
-	auto const inline_patch = [&Sidecar](surface_patch const &Patch) { return Sidecar.empty() || false == Patch.follow; };
+	auto const inline_patch = [&Sidecar](surface_patch const &Patch) { return isWhole(Patch) && (Sidecar.empty() || false == Patch.follow); };
 	if (std::ranges::none_of(Patches, inline_patch))
 		return;
 	out << YAML::Key << "patches" << YAML::Value << YAML::BeginSeq;
@@ -1379,7 +1554,7 @@ void writeInlinePatches(YAML::Emitter &out, std::vector<surface_patch> const &Pa
 	out << YAML::EndSeq;
 }
 
-bool failWith(std::string *Error, std::string const &Message)
+bool failWith(std::string *Error, std::string_view const Message)
 {
 	if (Error != nullptr)
 		*Error = Message;
@@ -1387,6 +1562,19 @@ bool failWith(std::string *Error, std::string const &Message)
 }
 
 } // namespace
+
+std::string UnusedPatchesFile(std::filesystem::path const &Folder)
+{
+	std::string name{"patches.txt"};
+	std::error_code ec;
+	auto number{2};
+	while (std::filesystem::exists(Folder / name, ec))
+	{
+		name = std::format("patches_{}.txt", number);
+		++number;
+	}
+	return name;
+}
 
 bool save_manifest(std::filesystem::path const &Path, manifest const &Manifest, std::string *Error)
 {
@@ -1582,6 +1770,7 @@ template <typename Slice_> struct ChunkSlices
 	Slice_ const *paint{nullptr};
 	Slice_ const *holes{nullptr};
 	Slice_ const *grass{nullptr};
+	Slice_ const *origin{nullptr};
 
 	void take(Slice_ const &Slice)
 	{
@@ -1597,6 +1786,8 @@ template <typename Slice_> struct ChunkSlices
 			holes = &Slice;
 		else if (Slice.tag == tag_grass)
 			grass = &Slice;
+		else if (Slice.tag == tag_origin)
+			origin = &Slice;
 		// slices of unknown kinds are left for newer versions of the simulator
 	}
 };
@@ -1642,7 +1833,7 @@ template <typename Slice_> bool readHoles(std::ifstream &File, Slice_ const &Sli
 	auto const count{static_cast<std::size_t>(samples + 1) * (samples + 1)};
 	Chunk.holes = samples;
 	Chunk.hole_mask.resize(count);
-	return samples != 0 && input.left() == count && input.get(Chunk.hole_mask.data(), count);
+	return samples != 0 && input.left() == count && input.fill(std::as_writable_bytes(std::span{Chunk.hole_mask}));
 }
 
 template <typename Slice_> bool readGrassDensity(std::ifstream &File, Slice_ const &Slice, chunk_data &Chunk)
@@ -1658,7 +1849,17 @@ template <typename Slice_> bool readGrassDensity(std::ifstream &File, Slice_ con
 	Chunk.grass = samples;
 	auto const count{static_cast<std::size_t>(samples + 1) * (samples + 1) * Chunk.grass_count()};
 	Chunk.grass_density.resize(count);
-	return samples != 0 && input.left() == count && input.get(Chunk.grass_density.data(), count);
+	return samples != 0 && input.left() == count && input.fill(std::as_writable_bytes(std::span{Chunk.grass_density}));
+}
+
+// of no use to the terrain itself: a damaged one is as good as none
+template <typename Slice_> void readOrigin(std::ifstream &File, Slice_ const &Slice, chunk_data &Chunk)
+{
+	std::vector<std::uint8_t> data;
+	if (false == load_slice(File, Slice, data) || data.empty())
+		return;
+	Chunk.by_hand = data.front() != 0;
+	Chunk.origin.assign(data.begin() + 1, data.end());
 }
 
 // the slices of the chunk after its header read into it; returns: what is wrong with them, null when nothing is
@@ -1677,6 +1878,8 @@ template <typename Slice_> char const *readSlices(std::ifstream &File, ChunkSlic
 		return "damaged holes";
 	if (Slices.grass != nullptr && false == readGrassDensity(File, *Slices.grass, Chunk))
 		return "damaged grass";
+	if (Slices.origin != nullptr)
+		readOrigin(File, *Slices.origin, Chunk);
 	return nullptr;
 }
 
@@ -1802,6 +2005,12 @@ struct SliceWriter
 			data.insert(data.end(), Chunk.grass_density.begin(), Chunk.grass_density.end());
 			add(Table, tag_grass, data);
 		}
+		if (Chunk.by_hand || false == Chunk.origin.empty())
+		{
+			data.assign(1, Chunk.by_hand ? 1 : 0);
+			data.insert(data.end(), Chunk.origin.begin(), Chunk.origin.end());
+			add(Table, tag_origin, data);
+		}
 	}
 };
 
@@ -1921,9 +2130,27 @@ std::vector<std::string> tabFields(std::string_view const line)
 	return fields;
 }
 
-// the patch of a line of the patches file, of its 7 fields or more
-surface_patch patchOfFields(std::vector<std::string> const &fields)
+// the outline of a patch of the patches file, x z pairs apart by spaces, as far as they're pairs of numbers. false where something isn't
+bool outlineOfField(std::string const &Field, std::vector<glm::dvec2> &Outline)
 {
+	std::istringstream points{Field};
+	double x{0.0};
+	double z{0.0};
+	while (points >> x)
+	{
+		if (!(points >> z))
+			return false;
+		Outline.emplace_back(x, z);
+	}
+	return points.eof();
+}
+
+// the patch of a line of the patches file, nothing where it can't be one. Whole tells whether all of the line was read
+std::optional<surface_patch> patchOfFields(std::vector<std::string> const &fields, bool &Whole)
+{
+	Whole = false;
+	if (fields.size() < 7)
+		return std::nullopt;
 	auto const kinded{fields.size() >= 11 && (fields[6] == "paint" || fields[6] == "surface")};
 	surface_patch patch;
 	patch.follow = true;
@@ -1940,17 +2167,16 @@ surface_patch patchOfFields(std::vector<std::string> const &fields)
 		patch.noise = std::max(0.f, static_cast<float>(std::atof(fields[8].c_str())));
 		patch.noise_scale = std::max(0.5f, static_cast<float>(std::atof(fields[9].c_str())));
 	}
-	std::istringstream points{fields[kinded ? 10 : 6]};
 	if (kinded && fields.size() >= 12)
 		patch.shape = fields[11];
 	if (kinded && fields.size() >= 13)
 		patch.grass = std::max(-2, std::atoi(fields[12].c_str()));
 	if (kinded && fields.size() >= 14)
 		patch.field = fields[13];
-	double x{0.0};
-	double z{0.0};
-	while (points >> x >> z)
-		patch.outline.emplace_back(x, z);
+	auto const pairs{outlineOfField(fields[kinded ? 10 : 6], patch.outline)};
+	if (false == isWhole(patch))
+		return std::nullopt;
+	Whole = pairs;
 	return patch;
 }
 
@@ -1958,27 +2184,41 @@ surface_patch patchOfFields(std::vector<std::string> const &fields)
 
 // the patches file: a line a patch, its fields apart by tabs: name, material, repeat, rotation, lift, spacing, kind (paint or
 // surface), transition, noise, the waves of the noise, then the outline as x z pairs apart by spaces. Lines starting with # are
-// left out. The patches of it follow the terrain. The files written before the kind came have the outline right after the spacing
-bool load_patches(std::string const &Path, std::vector<surface_patch> &Patches)
+// left out. The patches of it follow the terrain. The files written before the kind came have the outline right after the spacing.
+// a line which isn't a patch, or has something else in its outline, is told of; what can be drawn is there
+bool load_patches(std::string const &Path, std::vector<surface_patch> &Patches, std::string *Error)
 {
+	auto const name{std::filesystem::path{Path}.filename().string()};
 	std::ifstream file{Path};
 	if (false == file.is_open())
+	{
+		noteUnread(Error, "can't read " + name);
 		return false;
+	}
+	auto whole{true};
+	auto number{0};
 	std::string line;
 	while (std::getline(file, line))
 	{
-		if (line.empty() || line[0] == '#')
+		++number;
+		if (line[0] == '#' || line.find_first_not_of(" \t\r") == std::string::npos)
 			continue;
 		if (line.back() == '\r')
 			line.pop_back();
-		auto const fields{tabFields(line)};
-		if (fields.size() < 7)
+		auto wholeline{false};
+		if (auto patch{patchOfFields(tabFields(line), wholeline)}; patch.has_value())
+			Patches.push_back(std::move(*patch));
+		if (wholeline)
 			continue;
-		auto patch{patchOfFields(fields)};
-		if (patch.outline.size() >= 3)
-			Patches.push_back(std::move(patch));
+		whole = false;
+		noteUnread(Error, std::format("line {} of {} isn't a whole patch", number, name));
 	}
-	return true;
+	if (file.bad())
+	{
+		whole = false;
+		noteUnread(Error, "can't read " + name + " to its end");
+	}
+	return whole;
 }
 
 bool save_patches(std::string const &Path, std::vector<surface_patch> const &Patches)
@@ -1987,7 +2227,7 @@ bool save_patches(std::string const &Path, std::vector<surface_patch> const &Pat
 	file << "# surfaces cut out of the terrain: name, material, repeat, rotation, lift, spacing, kind (paint/surface), transition, noise, waves of the noise, outline x z ... (tabs between the fields)\n";
 	for (auto const &patch : Patches)
 	{
-		if (false == patch.follow)
+		if (false == patch.follow || false == isWhole(patch))
 			continue; // the ones with heights of their own stay in the manifest
 		file << patch.name << '\t' << patch.material << '\t' << patch.size << '\t' << patch.rotation << '\t' << patch.lift << '\t' << patch.spacing << '\t' << (patch.paint ? "paint" : "surface") << '\t'
 		     << patch.feather << '\t' << patch.noise << '\t' << patch.noise_scale << '\t';
@@ -2102,6 +2342,47 @@ std::vector<std::uint32_t> triangulate(std::vector<glm::dvec2> const &Outline)
 	}
 	for (std::size_t i = 1; i + 1 < ring.size(); ++i)
 		result.insert(result.end(), {ring[0], ring[i], ring[i + 1]});
+	return result;
+}
+
+double water_body::level_near(glm::dvec2 const &Place) const
+{
+	auto nearest{std::numeric_limits<double>::max()};
+	auto found{level};
+	for (std::size_t i = 0; i < levels.size(); ++i)
+		if (auto const distance{glm::distance(Place, 0.5 * (outline[i] + outline[outline.size() - 1 - i]))}; distance < nearest)
+		{
+			nearest = distance;
+			found = levels[i];
+		}
+	return found;
+}
+
+void water_body::move_to(double const Level)
+{
+	for (auto &along : levels)
+		along += Level - level;
+	level = Level;
+}
+
+std::vector<std::uint32_t> water_triangles(water_body const &Water)
+{
+	if (Water.levels.empty())
+		return triangulate(Water.outline);
+	// from pair to pair of the banks
+	std::vector<std::uint32_t> result;
+	auto const last{static_cast<std::uint32_t>(Water.outline.size() - 1)};
+	auto const add = [&Water, &result](std::uint32_t const A, std::uint32_t const B, std::uint32_t const C) {
+		if (cross(Water.outline[A], Water.outline[B], Water.outline[C]) >= 0.0)
+			result.insert(result.end(), {A, B, C});
+		else
+			result.insert(result.end(), {A, C, B});
+	};
+	for (std::uint32_t i = 1; i < Water.levels.size(); ++i)
+	{
+		add(i - 1, i, last - i);
+		add(i - 1, last - i, last - i + 1);
+	}
 	return result;
 }
 

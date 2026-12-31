@@ -19,11 +19,13 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/vehicle.h"
 #include "vehicle/lightsprogrammer.h"
 #include "simulation/simulation.h"
+#include "world/Track.h"
 #include "simulation/blackboxrecorder.h"
 #include "rendering/lightarray.h"
 #include "vehicle/Camera.h"
 #include "vehicle/Train.h"
 #include "vehicle/odometer.h"
+#include "vehicle/parameternumber.h"
 #include "vehicle/pulleemode.h"
 #include "vehicle/Driver.h"
 #include <algorithm>
@@ -38,7 +40,7 @@ http://mozilla.org/MPL/2.0/.
 #include <unordered_set>
 #include <utility>
 #include <vector>
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/Timer.h"
 #include "utilities/workerpool.h"
 #include "utilities/Logs.h"
@@ -104,7 +106,6 @@ TDynamicObject::TDynamicObject() {
 TDynamicObject::~TDynamicObject() {
     SafeDelete( Mechanik );
     SafeDelete( physics );
-    SafeDeleteArray( pAnimated ); // lista animowanych submodeli
 }
 
 void TDynamicObject::place_on_track(TTrack *Track, double fDist, bool Reversed)
@@ -257,6 +258,7 @@ void TDynamicObject::readBrakeParameters( std::string const &ActPar ) {
         physics->brakes.distributor->ForceEmptiness();
         physics->brakePipe.reservoir->CreatePress(0);
         physics->mainPipe.reservoir->CreatePress(0);
+        physics->air.suspension.Fill(0.0);
     }
     if ( contains( ActPar, 'Q' ) ) // oprozniony
     {
@@ -265,6 +267,7 @@ void TDynamicObject::readBrakeParameters( std::string const &ActPar ) {
         physics->brakePipe.SetPressure(0.0);
         physics->mainPipe.reservoir->CreatePress(0.0);
         physics->mainPipe.SetPressure(0.0);
+        physics->air.suspension.Fill(0.0);
         physics->pantographAir.Empty();
         physics->air.Fill(0.0);
     }
@@ -302,15 +305,6 @@ void TDynamicObject::readBrakeParameters( std::string const &ActPar ) {
     }
 }
 
-// the number after the key the parameter starts with; both are taken off it
-static int take_number( std::string &Parameter ) {
-    auto const indexstart { 1 };
-    auto const indexend { Parameter.find_first_not_of( "1234567890", indexstart ) };
-    auto const number { std::atoi( Parameter.substr( indexstart, indexend ).c_str() ) };
-    Parameter.erase( 0, indexend );
-    return number;
-}
-
 // the flat spots and the hunting of the wheels in the additional parameters of the vehicle
 void TDynamicObject::readWheelParameters( std::string ActPar ) {
     // wheel
@@ -321,8 +315,10 @@ void TDynamicObject::readWheelParameters( std::string ActPar ) {
     auto flatchance { 100 };
 
     while( false == ActPar.empty() ) {
-        // TODO: convert this whole copy and paste mess to something more elegant one day
-        switch( ActPar.front() ) {
+        // one letter, a number after it where the key has one; an unrecognized letter is passed over
+        auto const key { ActPar.front() };
+        ActPar.erase( 0, 1 );
+        switch( key ) {
             case 'F': {
                 // fixed flat size
                 fixedflatsize = take_number( ActPar );
@@ -345,8 +341,6 @@ void TDynamicObject::readWheelParameters( std::string ActPar ) {
                 break;
             }
             default: {
-                // unrecognized key
-                ActPar.erase( 0, 1 );
                 break;
             }
         }
@@ -380,18 +374,8 @@ void TDynamicObject::readTemperatureParameters( std::string ActPar ) {
 void TDynamicObject::readLoadParameters( std::string ActPar ) {
     // load
     ActPar.erase( 0, 1 );
-    // immediately followed by max load override
-    // TBD: make it instead an optional sub-parameter?
-    {
-        auto const indexstart { 0 };
-        auto const indexend { ActPar.find_first_not_of( "1234567890", indexstart ) };
-        physics->SetMaxLoad(static_cast<float>( std::atoi( ActPar.substr( indexstart, indexend ).c_str() ) ));
-        ActPar.erase( 0, indexend );
-    }
-    while( false == ActPar.empty() ) {
-        // unrecognized key
-        ActPar.erase( 0, 1 );
-    }
+    // immediately followed by max load override, nothing else of it is read
+    physics->SetMaxLoad( static_cast<float>( take_number( ActPar ) ) );
 }
 
 // the additional parameters the scenery gives the vehicle, separated by dots
@@ -541,7 +525,7 @@ void TDynamicObject::findCouplingsAndLights() {
 // the parts of the low poly interior: the cabs, the compartments and the inside of the doors
 void TDynamicObject::findInteriorSections() {
     // check the low poly interior for potential compartments of interest, ie ones which can be individually lit
-    // TODO: definition of relevant compartments in the .mmd file
+    // GE#630: definition of relevant compartments in the .mmd file
     TSubModel *submodel { nullptr };
     if( ( submodel = mdLowPolyInt->GetFromName( "cab0" ) ) != nullptr ) {
         Sections.emplace_back( submodel, nullptr, 0, 0.0f );
@@ -739,6 +723,12 @@ TDynamicObject::Init(std::string const &Name, // nazwa pojazdu, np. "EU07-424"
     if( false == loadDefinition( BaseDir, Type_Name ) ) {
         return 0.0; // zerowa długość to brak pojazdu
     }
+    if( false == ( physics->Dim.L > 0.0 ) ) {
+        // as in a definition which can't find the file it includes. refused before it's put on the track: it's going to be
+        // deleted, and the events it would launch there would be left with a vehicle which is gone
+        ErrorLog( std::format( R"(Bad vehicle: "{}" has no length in definition file "{}/{}.fiz")", asName, BaseDir, Type_Name ) );
+        return 0.0; // zerowa długość to brak pojazdu
+    }
     // load the cargo now that we know whether the vehicle will allow it
     physics->AssignLoad( LoadType, Load );
     physics->ComputeMass();
@@ -783,6 +773,7 @@ TDynamicObject::Init(std::string const &Name, // nazwa pojazdu, np. "EU07-424"
 
     findSections();
     placeAxleSounds( *Track, Reversed, fDist );
+    placeAxleRails( *Track );
     // McZapkie-250202 end.
     Track->AddDynamicObject(this); // wstawiamy do toru na pozycję 0, a potem przesuniemy
     // McZapkie: zmieniono na ilosc osi brane z chk

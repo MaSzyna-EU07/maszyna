@@ -12,7 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "physics/vehicle.h"
 #include "physics/oerlikonest.h"
-#include "utilities/Globals.h"
+#include "utilities/globalsimulation.h"
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
 #include "utilities/parser.h"
@@ -458,6 +458,7 @@ bool physics::Vehicle::BrakeReleaser(int state)
 bool physics::Vehicle::UniversalBrakeButton(int button, int state)
 {
 	bool OK = true; // false tylko jeśli nie uda się wysłać, GF 20161124
+	auto const pressedNow{state > 0 && false == brakes.universalButtonPressed[button]};
 	brakes.universalButtonPressed[button] = state > 0;
 	int flag = 0;
 	if (lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable())
@@ -472,6 +473,15 @@ bool physics::Vehicle::UniversalBrakeButton(int button, int state)
 	brakes.driverValve->SetUniversalFlag(flag);
 	brakes.independentValve->SetUniversalFlag(flag);
 	brakes.pipeLock.unlockPressed = (flag & TUniversalBrake::ub_UnlockPipe) > 0;
+	// each press switches the limit over, holding the button doesn't
+	if (pressedNow && (flag & brakes.config.universalButtonActions[button] & TUniversalBrake::ub_EDLimit) > 0)
+	{
+		inductionMotor.ToggleBrakingLimit();
+		if (inductionMotor.braking.driverLimit > 0.0)
+			WriteLog(std::format("{}: the limit of the electrodynamic brake {}", Name, inductionMotor.brakingLimited ? "on" : "off"));
+		else
+			WriteLog(std::format("{}: the button of the limit of the electrodynamic brake does nothing, EDLimitPN isn't given", Name));
+	}
 
 	// if the releaser can be activated by switch
 	if (TestFlag(brakes.config.universalButtonActions[0] & brakes.config.universalButtonActions[1] & brakes.config.universalButtonActions[2], TUniversalBrake::ub_Release))
@@ -855,11 +865,11 @@ void physics::Vehicle::UpdateEmergencyValve(double dt)
 
 
 	// EngDmgFlag 32 (load destroyed) used to trigger this too; dropped, it has nothing to do with
-	// the emergency brake (a broken coupler sets AlarmChainFlag instead). the Elf's emergency brake position
-	// vents the pipe only from the vehicle driven from, whatever the controllers of the others show.
+	// the emergency brake (a broken coupler sets AlarmChainFlag instead). the emergency brake position of the
+	// controller (but for UniCtrlEmergency=Blending) vents the pipe only from the vehicle driven from, whatever the controllers of the others show.
 	// a vehicle prepared for hauling (PulleeMode) vents it for nothing of its own, only for the alarm chain,
 	// which a train parting sets too
-	if (auto const ownemergency{radioStopFlag || (eimCtrlEmergency && brakes.IndependentPosition() >= 1.0) || (IsMainCtrlEmergencyPos() && IsCabMaster()) || SecuritySystem.is_braking() || atp.Demand().emergencyBrake ||
+	if (auto const ownemergency{radioStopFlag || (eimCtrlEmergency && brakes.IndependentPosition() >= 1.0) || (IsMainCtrlEmergencyPos() && false == IsMainCtrlEmergencyLoop() && IsCabMaster()) || SecuritySystem.is_braking() || atp.Demand().emergencyBrake ||
 	                            (brakes.spring.driveEmergencySpeed >= 0 && Vel > brakes.spring.driveEmergencySpeed && brakes.spring.isActive) ||
 	                            (0 == CabActive && (InactiveCabFlag & activation::emergencybrake) != 0)};
 	    brakes.alarmChain || (ownemergency && false == pulleeMode))
@@ -1016,6 +1026,19 @@ void physics::Vehicle::UpdateScndPipePressure(double dt)
 	{
 		double const dV = PF(air.MainReservoirPressure(), mainPipe.Pressure(), Spz) * dt;
 		air.AddAir(dV / 1000.0);
+		mainPipe.reservoir->Flow(-dV);
+	}
+	if (pulleeMode && brakes.config.haulSupplyArea > 0.0 && brakePipe.Pressure() > mainPipe.Pressure())
+	{
+		// hauled dead with the brake pipe alone: its air feeds the main pipe, through a cock and a check valve
+		auto const dV{PF(brakePipe.Pressure(), mainPipe.Pressure(), brakes.config.haulSupplyArea) * dt};
+		brakePipe.reservoir->Flow(dV);
+		mainPipe.reservoir->Flow(-dV);
+	}
+	if (air.suspension.Takes(mainPipe.Pressure()))
+	{
+		auto const dV{PF(air.suspension.Pressure(), mainPipe.Pressure(), air.suspension.config.valveArea) * dt};
+		air.suspension.AddAir(dV);
 		mainPipe.reservoir->Flow(-dV);
 	}
 	// the air the main reservoir hoses carry to and from the neighbours comes once all vehicles have stepped, UpdatePipeCouplers()

@@ -14,6 +14,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Names.h"
 #include "utilities/comparison.h"
 
+struct MemCellWords;
+
 class TMemCell : public scene::basic_node {
 
 public:
@@ -24,6 +26,9 @@ public:
         UpdateValues( std::string_view szNewText, double const fNewValue1, double const fNewValue2, int const CheckMask );
     bool
         Load(cParser *parser);
+    // the cell made of its words, read from its text or its record of version 8 (world/worldloadlogic.cpp)
+    void
+        Load( MemCellWords const &Words );
     void
         PutCommand( TController *Mech, glm::dvec3 const *Loc ) const;
     bool
@@ -62,10 +67,6 @@ public:
 
 private:
 // methods
-    // serialize() subclass details, sends content of the subclass to provided stream
-    void serialize_( std::ostream &Output ) const override;
-    // deserialize() subclass details, restores content of the subclass from provided stream
-    void deserialize_( std::istream &Input ) override;
     // export() subclass details, sends basic content of the class in legacy (text) format to provided stream
     void export_as_text_( std::ostream &Output ) const override;
 

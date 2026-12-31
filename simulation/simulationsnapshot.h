@@ -26,10 +26,20 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 
 #include "simulation/regionrelease.h"
+#include "utilities/functionref.h"
 
 class cParser;
+namespace junction_signals {
+struct LaneMemory;
+}
 namespace bufferstop {
 struct state;
+}
+namespace road_busstop {
+struct service_memory;
+}
+namespace track_buckle {
+struct shape;
 }
 
 // snapshot of a running simulation (stage A of the saved game): a text file in the syntax of the scenery files, which
@@ -45,15 +55,19 @@ namespace simulation::snapshot {
 // 2: what the events changed of the models, and what they showed or hid
 // 3: the weather changed since the start, the lights and the radio of the cab, the couplers broken
 // 4: the scenario with its trainsets
-inline constexpr int format_version{4};
+// 5: the places of the things without a name and of the tracks, the events used, the types of the vehicles
+// 6: the orders of the roads the drivers go by, at the bays for the buses and at the junctions
+inline constexpr int format_version{6};
 
 // writes a number so that reading it back gives the very same value
 std::string number_text(double Value);
 // a single precision value takes fewer digits to come back the same
 std::string number_text(float Value);
-// reads a number written by number_text(), or any other the standard reads. returns: empty if the text isn't a number
+// reads a number written by number_text(), or any other the standard reads, not a number and the infinities among them: a value
+// of an entry isn't taken from these (record::get(), text_numbers()). returns: empty if the text isn't a number
 std::optional<double> text_number(std::string_view Text);
-// a few numbers as one value, with commas between them, and back; what isn't a number is left out
+// a few numbers as one value, with commas between them, and back; a list with something else in it than finite numbers is refused
+// whole, and comes back empty
 std::string numbers_text(std::span<double const> Numbers);
 std::vector<double> text_numbers(std::string_view Text);
 // a number of the file as a whole number between Min and Max. returns: empty if it isn't one (not finite, a fraction,
@@ -79,9 +93,23 @@ public:
 
 	// adds the value, or replaces the one the key has
 	template <typename Type_> record &set(std::string_view Key, Type_ const &Value);
+	// the same for a few numbers as one value (numbers_text())
+	record &set_numbers(std::string_view Key, std::span<double const> Numbers);
+	// from now on set() only puts the key and the value away as they are, which takes a fraction of the time: the values are made into
+	// text, and one replaces another of the same key, once the entry is written or something is looked for in it (settle()). until then
+	// fields doesn't have them. for the state of the simulation, which the game waits for while the file is written on another thread
+	void gather() { m_gathering = true; }
+	// puts what was gathered into fields. an entry is used by one thread at a time, so it's done for one which is only read too
+	void settle() const;
 	// the value of the key, or nullptr
 	std::string const *find(std::string_view Key) const;
 	bool has(std::string_view Key) const { return find(Key) != nullptr; }
+	// whether the entry has no value at all, gathered ones as well: fields.empty() is true for one with nothing but those
+	bool empty() const
+	{
+		settle();
+		return fields.empty();
+	}
 	// the value of the key in the type of Target, which stays as it is when the entry has no such key or the value
 	// can't be read as that type (a whole number for a whole one, within the range of the type). a value which can't
 	// be read is refused (refuse()). returns: true if Target was set
@@ -95,17 +123,33 @@ public:
 	// the value of the key between Min and Max, or Fallback
 	template <typename Type_> Type_ value(std::string_view Key, Type_ Fallback, Type_ Min, Type_ Max) const;
 	std::string text(std::string_view Key, std::string_view Fallback = {}) const;
+	// the numbers of the key (text_numbers()): empty without it, and one with something else in it than finite numbers is refused whole
+	std::vector<double> numbers(std::string_view Key) const;
 	// tells of a value of the entry the reader didn't take, and why (refuse())
 	void refuse(std::string_view Key, std::string_view Why) const;
 
-	bool operator==(record const &) const = default;
+	bool operator==(record const &Other) const;
 
 	std::string type;
 	std::string name;
-	std::vector<std::pair<std::string, std::string>> fields;
+	mutable std::vector<std::pair<std::string, std::string>> fields;
 
 private:
+	// what a gathered value is, for the text it's made into
+	enum class kind : char {
+		whole, // long long
+		natural, // unsigned long long
+		real, // double
+		single, // float
+		text,
+		numbers // any number of doubles
+	};
 	void set_text(std::string_view Key, std::string Value);
+	void put_away(std::string_view Key, kind Kind, void const *Data, std::size_t Size);
+	template <typename Type_> void put_away_value(std::string_view Key, Type_ const &Value);
+
+	bool m_gathering{false};
+	mutable std::string m_gathered; // one after another: the length of the key, that of the value, the kind of it, the key, the value
 };
 
 // a count the entry gives of things it lists, each under a key of its own (the points of a table of a driver: "table"
@@ -124,6 +168,8 @@ struct document {
 	std::vector<std::string> problems;
 	// what a reader should know, but which doesn't keep the document from being used: a file of an older version
 	std::vector<std::string> warnings;
+	// whether the entries added gather their values (record::gather())
+	bool gathering{false};
 
 	record &add(std::string_view Type, std::string_view Name);
 	// the entries of the type, in the order of the file
@@ -143,7 +189,8 @@ std::string to_text(document const &Document);
 // reads the entries until the input ends
 document read(cParser &Input);
 document parse(std::string const &Text);
-// reads the file; a file which can't be opened gives a document with that as its problem
+// reads the file; a file which can't be opened, or is larger than any the game writes, gives a document with that as its problem
+inline constexpr std::uintmax_t largest_file{128U * 1024U * 1024U};
 document load(std::string const &File);
 // whether the document is to be put over the scenery: it has to start with a header, and to have no problems unless
 // Force says to use what could be read of it all the same (--load-snapshot-force)
@@ -152,18 +199,29 @@ bool accepted(document const &Document, bool Force);
 // returns: what went wrong, empty if nothing did
 std::string open_temporary(std::string const &File, std::ofstream &Output);
 std::string put_in_place(std::string const &File, std::ofstream &Output);
+// in place of put_in_place(), for a write which didn't get to its end: closes "<file>.tmp" and removes it
+void drop_temporary(std::string const &File, std::ofstream &Output);
 // the entries of the file up to the one which makes it the types given, all of the file if some of them isn't in it: what a list of
 // snapshots shows is at the start of them (capture()), and the rest is long. an entry which can't be read ends it, told in problems
 document load_until(std::string const &File, std::span<std::string_view const> Types);
 // writes the text Writer gives to the file, whole or not at all: to "<file>.tmp" first, which takes the place of the
-// file only once it's all written. a write which fails leaves the file as it was, and no .tmp behind.
+// file only once it's all written. a write which fails leaves the file as it was, and no .tmp behind, also one ended by an
+// exception, which goes on to the caller.
 // returns: what went wrong, empty if nothing did
 template <typename Writer_> std::string write_file(std::string const &File, Writer_ const &Writer)
 {
 	std::ofstream output;
 	if (auto error{open_temporary(File, output)}; false == error.empty())
 		return error;
-	Writer(output);
+	try
+	{
+		Writer(output);
+	}
+	catch (...)
+	{
+		drop_temporary(File, output);
+		throw;
+	}
 	return put_in_place(File, output);
 }
 std::string write_file(std::string const &File, document const &Document);
@@ -234,7 +292,7 @@ std::vector<coupling_link> read_couplings(std::vector<record const *> const &Ent
 // it. further off, the track the entry names is another one now: the scenery changed since the snapshot was taken
 inline constexpr double misplaced_distance{1.0};
 // whether the vehicle, put at X Y Z, is where the entry has it. an entry without its place in the world can't tell, and
-// is taken at its word
+// is taken at its word; one with a place which isn't made of finite numbers isn't
 bool placed_where_saved(record const &Entry, double X, double Y, double Z);
 // what differs between the fingerprint of the scenery in the header of a snapshot (Saved) and the one of the scenery
 // it's put over (Now): "tracks 812 (snapshot 811), names ...". returns: empty if they're the same
@@ -251,8 +309,8 @@ double frame_leftover(record const &Header);
 // with world.regions: what a region let go of keeps of its objects (region_release::region_state), written into an entry and read
 // back. the skins go by the names of their materials: Skinname gives the name of a handle (empty for none), Skinhandle the handle of a
 // name. returns: empty if the entry doesn't hold a whole state, which is refused (refuse())
-void write_region_state(record &Entry, region_release::region_state const &State, std::function<std::string(int)> const &Skinname);
-std::optional<region_release::region_state> read_region_state(record const &Entry, std::function<int(std::string const &)> const &Skinhandle);
+void write_region_state(record &Entry, region_release::region_state const &State, function_ref<std::string(int)> Skinname);
+std::optional<region_release::region_state> read_region_state(record const &Entry, function_ref<int(std::string const &)> Skinhandle);
 // the regions of the logic a session loaded after its start (world.regions), in groups each loaded at once, in the order they were
 // loaded in. the tables of the scenery fill in that order, and the places in them ("#12") and the fingerprint hold only for a scenery
 // loaded the same way, so a snapshot of a session loaded by regions keeps them in its header ("regions"), and a session which puts
@@ -270,6 +328,14 @@ void set_buffer_stop(record &Entry, int End, bufferstop::state const &State);
 // the state the entry gives for the stop at the end (0 or 1) into State. returns: false, State as it was, without the
 // key or for one refused (not eleven numbers, a negative depth)
 bool read_buffer_stop(record const &Entry, int End, bufferstop::state &State);
+// what a junction of roads keeps of a lane leading in (junction_node::gates(), world/Road.h): the entry "junction" of the junction has "lane1"
+// for the first one, the numbers of the order its drivers have and of what its first vehicle was told: the speed, the sign shown, whether
+// that vehicle goes on alone, whether it's told to wait, was let through, made its stop at the stop sign, how long it waited [s] and
+// stands since it was let through [s], and what the traffic lights are to it: closed, decided, passing, the time of the red light [s]
+void set_junction_lane(record &Entry, std::size_t Lane, junction_signals::LaneMemory const &Memory);
+// what the entry gives for the lane (from 0) into Memory. returns: false, Memory as it was, without the key or for one refused (not
+// twelve numbers, a sign there's none of, a time below zero, a speed no driver is told)
+bool read_junction_lane(record const &Entry, std::size_t Lane, junction_signals::LaneMemory &Memory);
 // the hit of an end of a vehicle on a buffer stop under way (track_end_contact of physics/vehicle.h): the vehicle entry
 // has "bufferstop0" / "bufferstop1" for its front / rear end, the track of the stop, and "bufferstop0hit" with the
 // end of the track, the speed at the first touch [km/h], the worst outcome so far (its code), the crush of the end of
@@ -305,6 +371,43 @@ struct switch_damage {
 void set_switch_damage(record &Entry, switch_damage const &Damage);
 // the damage the entry gives; a refusal told of a switch which wasn't run through can't be, and is left out
 switch_damage read_switch_damage(record const &Entry);
+// the buckle of a track buckled or straightened during the game (world/TrackBuckle.h): the entry "trackbuckle" of the track has "amplitude",
+// "length" and "centre" [m], a straightened one "amplitude 0" alone. the other tracks have no entry, as has every one of the snapshots
+// taken before: those come back as the scenery has them
+void set_buckle(record &Entry, track_buckle::shape const &Shape);
+// the buckle the entry gives. returns: empty without a value or for one refused (larger or longer than a buckle can be)
+std::optional<track_buckle::shape> read_buckle(record const &Entry);
+// how far the stop in a bay for the buses got with its bus (road_busstop::service, world/RoadBusService.h): the entry "busstop" of the piece
+// of road has "phase", what the bus is at (0: getting to its place, 1: standing its time, 2: waiting for a gap, 3: let out), and the times
+// "settled", "stood", "waited", "idle" and "pause" [s]. a stop with no bus has no entry. the snapshots taken before have none, and a bus
+// standing in a bay stands its time anew there
+void set_bus_stop(record &Entry, road_busstop::service_memory const &Memory);
+// returns: empty for a phase or a time refused (one no stop has), or without them
+std::optional<road_busstop::service_memory> read_bus_stop(record const &Entry);
+// a level crossing of a road (roadpoint_node, world/RoadPoint.h), as it was left by its last look at the rails: the entry "levelcrossing"
+// has "closed", "hold", the time left for it to stay closed after the last train was seen [s], "look", the time left to the next look
+// [s], and "seen <count>" with "seen<n>" for each rail vehicle near and "seen<n>at" for how far it was [m]. one getting closer closes
+// the crossing, and it takes two looks to tell. the snapshots taken before have no such entry: their crossings start open
+struct level_crossing {
+	bool closed{false};
+	double hold{0.0};
+	double look{0.0};
+	std::vector<std::pair<std::string, double>> seen; // the references of the vehicles (vehicle_reference())
+
+	bool operator==(level_crossing const &) const = default;
+};
+void set_level_crossing(record &Entry, level_crossing const &Crossing);
+// the crossing the entry gives. returns: empty without "closed", or for a time refused (one no crossing has). a vehicle with a
+// distance which can't be one is left out
+std::optional<level_crossing> read_level_crossing(record const &Entry);
+// whether the state of the entry of a vehicle is of another type than the vehicle of its name is now (Type), so it means nothing to it.
+// Left: the vehicle takes no state of the entry, whatever its type, as a car of the road traffic waiting at its spawn point. an entry
+// without a type, of a snapshot taken before they were kept or of a vehicle gone from the simulation, has none to compare
+bool of_another_type(record const &Entry, std::string_view Type, bool Left);
+// whether the entry is of a car of the road traffic, one a spawn point puts on the road and takes back to its set: it has "traffic 1".
+// a snapshot taken before that was kept has only the name the point gave the car, "<name of the point>:<number>"; Isspawn tells
+// whether the scenery has a spawn point of the name given
+bool of_road_traffic(record const &Entry, function_ref<bool(std::string const &)> Isspawn);
 // the file to write in place of File, which is taken already: "<stem>_2<extension>", "<stem>_3<extension>"... the first
 // one which isn't. returns: File itself if it isn't taken
 std::string free_file(std::string const &File);
@@ -380,7 +483,8 @@ template <typename Integer_> bool fits_integer(double const Number)
 	return std::isfinite(Number) && std::trunc(Number) == Number && Number >= lowest && Number < past;
 }
 
-template <typename Type_> bool text_value(std::string const &Text, Type_ &Target)
+// Unbounded: whether a measure may be infinite or not a number, for a reader which looks at its range next
+template <typename Type_> bool text_value(std::string const &Text, Type_ &Target, bool const Unbounded = false)
 {
 	using type = std::remove_cvref_t<Type_>;
 	if constexpr (std::is_same_v<type, std::string>)
@@ -409,11 +513,11 @@ template <typename Type_> bool text_value(std::string const &Text, Type_ &Target
 		}
 		else
 		{
-			// not a number and the infinities are values like any other, a finite number too big for the type isn't: one
-			// which rounds past its largest value
+			// a measure is finite: neither not a number nor an infinity, which would go on into everything reckoned from it,
+			// nor a number too big for the type, one which rounds past its largest value
 			auto const top{static_cast<double>(std::numeric_limits<type>::max())};
 			if (auto const step{top - static_cast<double>(std::nextafter(std::numeric_limits<type>::max(), type{0}))};
-			    std::isfinite(*number) && std::abs(*number) >= top + step / 2)
+			    (false == Unbounded && false == std::isfinite(*number)) || (std::isfinite(*number) && std::abs(*number) >= top + step / 2))
 				return false;
 			Target = static_cast<type>(*number);
 		}
@@ -432,9 +536,32 @@ template <typename Type_> std::string bound_text(Type_ const Value)
 
 } // namespace detail
 
+// the kinds as detail::value_text() tells them apart
+template <typename Type_> void record::put_away_value(std::string_view const Key, Type_ const &Value)
+{
+	using type = std::remove_cvref_t<Type_>;
+	auto const put = [&](kind const Kind, auto const &Number) { put_away(Key, Kind, &Number, sizeof(Number)); };
+	if constexpr (std::is_enum_v<type> || (std::is_integral_v<type> && std::is_signed_v<type>))
+		put(kind::whole, static_cast<long long>(Value));
+	else if constexpr (std::is_integral_v<type>)
+		put(kind::natural, static_cast<unsigned long long>(Value));
+	else if constexpr (std::is_same_v<type, float>)
+		put(kind::single, Value);
+	else if constexpr (std::is_floating_point_v<type>)
+		put(kind::real, static_cast<double>(Value));
+	else
+	{
+		std::string_view const text{Value};
+		put_away(Key, kind::text, text.data(), text.size());
+	}
+}
+
 template <typename Type_> record &record::set(std::string_view const Key, Type_ const &Value)
 {
-	set_text(Key, detail::value_text(Value));
+	if (m_gathering)
+		put_away_value(Key, Value);
+	else
+		set_text(Key, detail::value_text(Value));
 	return *this;
 }
 
@@ -451,10 +578,16 @@ template <typename Type_> bool record::get(std::string_view const Key, Type_ &Ta
 
 template <typename Type_> bool record::get(std::string_view const Key, Type_ &Target, Type_ const Min, Type_ const Max) const
 {
-	auto value{Target};
-	if (false == get(Key, value))
+	auto const *text{find(Key)};
+	if (text == nullptr)
 		return false;
-	// written so that not a number fails too
+	auto value{Target};
+	if (false == detail::text_value(*text, value, true))
+	{
+		refuse(Key, "it can't be read as a value of its kind");
+		return false;
+	}
+	// written so that not a number fails too; an infinity is taken only where the range ends with it
 	if (false == (value >= Min && value <= Max))
 	{
 		refuse(Key, std::format("it's out of the range {} .. {}", detail::bound_text(Min), detail::bound_text(Max)));
@@ -469,14 +602,6 @@ template <typename Type_> bool record::get_clamped(std::string_view const Key, T
 	auto value{Target};
 	if (false == get(Key, value))
 		return false;
-	if constexpr (std::is_floating_point_v<Type_>)
-	{
-		if (std::isnan(value))
-		{
-			refuse(Key, "it's not a number");
-			return false;
-		}
-	}
 	if (value < Min || value > Max)
 	{
 		auto const clamped{value < Min ? Min : Max};

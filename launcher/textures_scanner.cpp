@@ -2,41 +2,43 @@
 #include "textures_scanner.h"
 #include "utilities/utilities.h"
 
-void ui::vehicles_bank::scan_textures()
+namespace
 {
-	std::error_code error;
-	for (std::filesystem::recursive_directory_iterator f{"dynamic", std::filesystem::directory_options::skip_permission_denied, error}, end; f != end; f.increment(error)) {
-		if (f->path().filename() != "textures.txt")
-			continue;
 
-		auto const folder{std::filesystem::relative(f->path().parent_path(), "dynamic/", error)};
-		try {
-			// the vehicles are kept by narrow names. on Windows a folder named with a character the code page lacks
-			// can't be given one and would throw at the first vehicle; the game couldn't load it by that name anyway
-			[[maybe_unused]] auto const name{folder.generic_string()};
-		}
-		catch (std::system_error const &) {
-			continue;
-		}
-		ctx_path = folder;
+using ui::coupling_rule;
+using ui::skin_meta;
+using ui::skin_set;
+using ui::texture_rule;
+using ui::vehicle_desc;
+using ui::vehicle_type;
+using ui::vehicles_bank;
 
-		std::fstream stream(f->path(), std::ios_base::binary | std::ios_base::in);
+// puts what the textures.txt files tell of the vehicles into the bank
+class textures_reader {
+public:
+	explicit textures_reader(vehicles_bank &Bank) : m_bank{Bank} {}
 
-		std::string line;
-		while (std::getline(stream, line))
-		{
-			if (line.size() < 3)
-				continue;
+	// the folder of the file read next
+	void folder(std::filesystem::path const &Path) { m_path = Path; }
+	void parse_entry(const std::string &line);
 
-			if (line.back() == '\r')
-				line.pop_back();
+private:
+	void parse_category_entry(const std::string &param);
+	void parse_controllable_entry(const std::string &target, const std::string &param);
+	void parse_coupling_rule(const std::string &target, const std::string &param);
+	void parse_texture_rule(const std::string &target, const std::string &param);
+	void parse_texture_info(const std::string &target, const std::string &param, std::shared_ptr<skin_meta> meta);
 
-			parse_entry(line);
-		}
-	}
-}
+	std::shared_ptr<skin_meta> parse_meta(const std::string &str) const;
+	std::shared_ptr<vehicle_desc> get_vehicle(const std::string &name);
 
-void ui::vehicles_bank::parse_entry(const std::string &line)
+	vehicles_bank &m_bank;
+	// of the last category entry, for the vehicles named after it, in the files read later as well
+	vehicle_type m_type{vehicle_type::unknown};
+	std::filesystem::path m_path;
+};
+
+void textures_reader::parse_entry(const std::string &line)
 {
 	std::string content;
 	std::shared_ptr<skin_meta> meta;
@@ -69,7 +71,7 @@ void ui::vehicles_bank::parse_entry(const std::string &line)
 	}
 }
 
-void ui::vehicles_bank::parse_category_entry(const std::string &param)
+void textures_reader::parse_category_entry(const std::string &param)
 {
 	using enum ui::vehicle_type;
 	static std::unordered_map<char, vehicle_type> type_map = {
@@ -88,7 +90,7 @@ void ui::vehicles_bank::parse_category_entry(const std::string &param)
 	    { 'f', animal },
 	};
 
-	ctx_type = unknown;
+	m_type = unknown;
 
 	std::istringstream stream(param);
 
@@ -99,23 +101,23 @@ void ui::vehicles_bank::parse_category_entry(const std::string &param)
 		return;
 
 	if (auto it = type_map.find(tok[0]); it != type_map.end())
-		ctx_type = it->second;
+		m_type = it->second;
 	else if (tok[0] >= 'A' && tok[0] <= 'Z')
-		ctx_type = carriage;
+		m_type = carriage;
 
 	std::string mini;
 	std::getline(stream, mini, ',');
 
-	category_icons.try_emplace(ctx_type, "textures/mini/" + ToLower(mini) + ".bmp");
+	m_bank.category_icons.try_emplace(m_type, "textures/mini/" + ToLower(mini) + ".bmp");
 }
 
-void ui::vehicles_bank::parse_controllable_entry(const std::string &target, const std::string &param)
+void textures_reader::parse_controllable_entry(const std::string &target, const std::string &param)
 {
 	get_vehicle(target)->controllable =
 	        param.size() >= 1 && param[0] == '1';
 }
 
-void ui::vehicles_bank::parse_texture_info(const std::string &target, const std::string &param, std::shared_ptr<skin_meta> meta)
+void textures_reader::parse_texture_info(const std::string &target, const std::string &param, std::shared_ptr<skin_meta> meta)
 {
 	std::istringstream stream(param);
 
@@ -135,21 +137,20 @@ void ui::vehicles_bank::parse_texture_info(const std::string &target, const std:
 	set.meta = meta;
 
 	if (!mini.empty())
-		group_icons.try_emplace(mini, "textures/mini/" + ToLower(mini) + ".bmp");
+		m_bank.group_icons.try_emplace(mini, "textures/mini/" + ToLower(mini) + ".bmp");
 
-	if (!miniplus.empty())
-		set.mini = deferred_image("textures/mini/" + ToLower(miniplus) + ".bmp");
-	else if (!mini.empty())
-		set.mini = deferred_image("textures/mini/" + ToLower(mini) + ".bmp");
+	set.mini_name = ToLower(miniplus.empty() ? mini : miniplus);
+	if (!set.mini_name.empty())
+		set.mini = deferred_image("textures/mini/" + set.mini_name + ".bmp");
 
 	set.skin = ToLower(target);
 	erase_extension(set.skin);
 
-	group_map[set.group].insert(vehicle);
+	m_bank.group_map[set.group].insert(vehicle);
 	vehicle->matching_skinsets.push_back(std::make_shared<skin_set>(std::move(set)));
 }
 
-std::shared_ptr<ui::skin_meta> ui::vehicles_bank::parse_meta(const std::string &str) const
+std::shared_ptr<ui::skin_meta> textures_reader::parse_meta(const std::string &str) const
 {
 	std::istringstream stream(str);
 
@@ -196,7 +197,7 @@ std::shared_ptr<ui::skin_meta> ui::vehicles_bank::parse_meta(const std::string &
 	return meta;
 }
 
-void ui::vehicles_bank::parse_coupling_rule(const std::string &target, const std::string &param)
+void textures_reader::parse_coupling_rule(const std::string &target, const std::string &param)
 {
 	auto target_vehicle = get_vehicle(target);
 
@@ -224,7 +225,7 @@ void ui::vehicles_bank::parse_coupling_rule(const std::string &target, const std
 	get_vehicle(connected)->coupling_rules.push_back(rule);
 }
 
-void ui::vehicles_bank::parse_texture_rule(const std::string &target, const std::string &param)
+void textures_reader::parse_texture_rule(const std::string &target, const std::string &param)
 {
 	auto target_vehicle = get_vehicle(target);
 
@@ -253,20 +254,57 @@ void ui::vehicles_bank::parse_texture_rule(const std::string &target, const std:
 	}
 }
 
-std::shared_ptr<ui::vehicle_desc> ui::vehicles_bank::get_vehicle(const std::string &name)
+std::shared_ptr<ui::vehicle_desc> textures_reader::get_vehicle(const std::string &name)
 {
-	auto path = ctx_path / ToLower(name);
+	auto path = m_path / ToLower(name);
 	path = std::filesystem::path(path.generic_string());
 
-	auto it = vehicles.find(path);
-	if (it != vehicles.end()) {
+	auto it = m_bank.vehicles.find(path);
+	if (it != m_bank.vehicles.end()) {
 		return it->second;
 	}
 	else {
 		auto desc = std::make_shared<vehicle_desc>();
-		desc->type = ctx_type;
+		desc->type = m_type;
 		desc->path = path;
-		vehicles.try_emplace(path, desc);
+		m_bank.vehicles.try_emplace(path, desc);
 		return desc;
+	}
+}
+
+} // namespace
+
+void ui::vehicles_bank::scan_textures()
+{
+	textures_reader reader{*this};
+	std::error_code error;
+	for (std::filesystem::recursive_directory_iterator f{"dynamic", std::filesystem::directory_options::skip_permission_denied, error}, end; f != end; f.increment(error)) {
+		if (f->path().filename() != "textures.txt")
+			continue;
+
+		auto const folder{std::filesystem::relative(f->path().parent_path(), "dynamic/", error)};
+		try {
+			// the vehicles are kept by narrow names. on Windows a folder named with a character the code page lacks
+			// can't be given one and would throw at the first vehicle; the game couldn't load it by that name anyway
+			[[maybe_unused]] auto const name{folder.generic_string()};
+		}
+		catch (std::system_error const &) {
+			continue;
+		}
+		reader.folder(folder);
+
+		std::fstream stream(f->path(), std::ios_base::binary | std::ios_base::in);
+
+		std::string line;
+		while (std::getline(stream, line))
+		{
+			if (line.size() < 3)
+				continue;
+
+			if (line.back() == '\r')
+				line.pop_back();
+
+			reader.parse_entry(line);
+		}
 	}
 }

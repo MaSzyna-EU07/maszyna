@@ -18,7 +18,9 @@ http:
 #include <vector>
 #include <glm/glm.hpp>
 
+#include "world/SunkenTrackBed.h"
 #include "world/Segment.h"
+#include "world/TrackSleepers.h"
 #include "editor/editorAlignment.hpp"
 #include "editor/editorSwitchDesign.hpp"
 #include "world/TrackUneven.h"
@@ -74,6 +76,7 @@ class editor_track
 		std::string sleeper_skin;
 		glm::vec3 sleeper_offset{0.f};
 		float sleeper_ballast{0.f};
+		track_bed::Sunken sunken;
 		std::string timber_model;
 		std::string timber_skin;
 		std::array<std::array<float, 3>, 2> blend{{{track_blend::default_length, track_blend::default_length, track_blend::default_length},
@@ -219,7 +222,26 @@ class editor_track
 		glm::dvec2 tilt{0.0};
 		bool rightswitch{false};
 	};
-	// the drive of the switch by the tips of its blades, where the rods throw them over
+	// how a model of a drive is made
+	struct drive_model
+	{
+		// m along the switch from its zero to the middle between the two timbers it's screwed to, with its rods; none: its zero goes by the
+		// tips of the blades
+		std::optional<double> bay;
+		double height{0.0}; // of its zero over the points of the track, which lie at the foot of the rail
+		std::optional<double> seat; // how high in it the undersides of its plates are, which lie on the timbers
+		double across{1.15}; // how far from the middle of the track the middles of those plates are
+	};
+	// how far past the tips of the blades the rods of the drive go at least, and where they go with no timbers to go between
+	static double constexpr rods_least{0.1};
+	static double constexpr rods_plain{0.325};
+	// how far from the joint before the blades, along the main track of the switch, the rods of its drive go: the middle of the first bay with
+	// room for them past the tips of the blades, between two of the timbers as they lie under the plates of the drive, turned to the track or
+	// not; none where they leave none. Across: from the middle of the track to those plates, to the right looking from the joint, below 0 to
+	// the left
+	static std::optional<double> timber_bay(TTrack const &Switch, std::vector<track_sleepers::beam> const &Timbers, double const Across);
+	// where the zero of the drive goes: its rods at the Bay of the timbers of the switch, or where they go without
+	static std::optional<drive_spot> drive_spot_of(TTrack const &Switch, drive_model const &Model, std::optional<double> Bay = std::nullopt);
 	static std::optional<drive_spot> drive_spot_of(TTrack const &Switch);
 	// how far along the main track of the switch the tips of its blades lie, where the pre-blade stretch from the joint ends: as the
 	// blades are shaped, else where the diverging track is broken at the tip of a blade planed back from the start; 0 at the start
@@ -403,8 +425,8 @@ class editor_track
 	static route run_route(TTrack &Track, double const Maximum, int const Path = -1);
 	static route route_of(chain const &Chain);
 	// the speed most of the sampled route is laid for, by the length: a few tracks set faster or slower don't set the curves of
-	// all of it. 100 where none is set
-	static double route_speed(route const &Route);
+	// all of it. Default where none is set
+	static double route_speed(route const &Route, double const Default = 100.0);
 	struct route_sample
 	{
 		double chainage{0.0};
@@ -459,10 +481,11 @@ class editor_track
 		bool double_slip{false};
 		std::string type{"Rz"};
 		std::string rail{"-"};
-		// the second switch of a double one, starting on the main track of the first at the stagger
+		// the second switch of a double one, starting on the main track of the first at the stagger, or branched on its diverging track
 		std::array<segment_data, 2> second;
-		segment_data link; // plain track from the main track of the first switch to the start of the second one
+		segment_data link; // plain track from the first switch to the start of the second one
 		double stagger{0.0};
+		bool branched{false};
 		bool own{false};
 		bool movable{false}; // the frog with a movable nose
 		double heel{0.0}; // where the moving blades end, 0: as long as the flangeway behind them needs
@@ -475,33 +498,12 @@ class editor_track
 		// the full label gives
 		std::string title() const;
 	};
-	// the diverging curve of a slip turning by Angle: arcs of Radius at both ends, each Ends long, and the arc of Middle,
-	// Between long, between them; a straight when Middle is 0. With blades cutting into the stock rails the curve starts and ends
-	// with a straight Lead long along them, the arcs of Radius meeting it at Entry
-	struct slip_curve
+	// the diverging curve of a slip, of the catalogue (switch_design), which the domain model lays its slips with too
+	using slip_curve = switch_design::slip_curve;
+	static slip_curve slip_of(double const Radius, double const Middle, double const Angle, double const Pass, double const Lead = 0.0, double const Entry = 0.0)
 	{
-		double radius{0.0};
-		double ends{0.0};
-		double middle{0.0};
-		double between{0.0};
-		double angle{0.0};
-		double tip{0.0}; // of the blades from each end of the curve, 0: where the blades get as thin as they may
-		double lead{0.0};
-		double entry{0.0}; // radians
-		double length() const { return 2.0 * (lead + ends) + between; }
-		// the point and the heading at Along of the curve starting at the origin along x and turning towards y; the heading at the ends
-		// of the leads is the one of the arcs
-		glm::dvec2 point(double const Along) const;
-		double heading(double const Along) const;
-		// from the start of the curve to the crossing of its tangents
-		double tangent() const;
-		// from the middle of the curve to the crossing of its tangents
-		double offset() const;
-		slip_curve scaled(double const Factor) const { return {radius * Factor, ends * Factor, middle * Factor, between * Factor, angle, Factor == 1.0 ? tip : 0.0, lead * Factor, entry}; }
-	};
-	// one arc of Radius, or with Middle the slip curves of a double slip with the blades outside of the diamond, their near rails
-	// touching in its middle: Pass from the crossing, half of the gauge and the width of the head; a straight there when Middle < 0
-	static slip_curve slip_of(double const Radius, double const Middle, double const Angle, double const Pass, double const Lead = 0.0, double const Entry = 0.0);
+		return switch_design::slip_of(Radius, Middle, Angle, Pass, Lead, Entry);
+	}
 	static std::vector<switch_template> standard_switch_templates();
 	// the rail of the switch templates fitting the track, by the rail profile it's laid with; empty where the profile doesn't tell
 	static std::string rail_of(TTrack const *Track);
@@ -510,6 +512,9 @@ class editor_track
 	// the switch of the scenery as a template of its own shape; none when its tracks don't start at one point
 	static std::optional<switch_template> template_of_switch(TTrack *Track);
 	static TTrack *load_path(std::string const &Text, TTrack const &Template, std::string const &Name = {});
+	// a path of the entry as the scenery has it from its type on ("normal ... endtrack"), in the layer receiving the items created in the
+	// editor, under the name unless another path has it already; committed by the caller
+	static TTrack *load_entry(std::string const &Text, std::string const &Name) { return load_text(Text, nullptr, Name); }
 	static TTrack *create_path(TTrack const &Style, segment_data const &Path, std::string const &Name = {});
 	// parameters of a path laid where there's no other path to copy them from
 	struct path_style
@@ -518,6 +523,7 @@ class editor_track
 		std::string rail{"rail_screw_used1"};
 		std::string ballast{"1435mm/tpbps-new2"};
 		std::string rail_profile;
+		double gauge{1.435}; // m
 	};
 	// the path goes to the layer receiving the items created in the editor
 	static TTrack *create_path(path_style const &Style, segment_data const &Path);

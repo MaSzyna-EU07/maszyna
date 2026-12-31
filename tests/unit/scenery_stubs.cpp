@@ -102,8 +102,6 @@ void TAnimModel::export_as_text_(std::ostream &Output) const
 }
 
 TMemCell::TMemCell(scene::node_data const &Nodedata) : basic_node(Nodedata) {}
-void TMemCell::serialize_(std::ostream &) const { /* not kept in a binary file here */ }
-void TMemCell::deserialize_(std::istream &) { /* not kept in a binary file here */ }
 void TMemCell::export_as_text_(std::ostream &) const { /* the save of the layers patches the cells, it never writes one anew */ }
 
 std::vector<test::memcell_question> &test::memcellQuestions()
@@ -124,8 +122,6 @@ TTrack::TTrack(scene::node_data const &Nodedata) : basic_node(Nodedata) {}
 TTrack::~TTrack() = default;
 std::string TTrack::tooltip() const { return name(); }
 float TTrack::radius_() const { return 0.f; }
-void TTrack::serialize_(std::ostream &) const { /* not kept in a binary file here */ }
-void TTrack::deserialize_(std::istream &) { /* not kept in a binary file here */ }
 void TTrack::export_as_text_(std::ostream &Output) const
 {
 	Output << "track normal";
@@ -140,13 +136,20 @@ track_uneven::amounts TTrack::uneven_at(double const, int const) { return {}; } 
 double TTrack::uneven_bed_share(double const) const { return 0.0; }
 double TTrack::joint_dip(double const) { return 0.0; } // NOSONAR(cpp:S5817) signature from world/Track.h
 void TTrack::MovedUp1(float const) { /* no track to move */ } // NOSONAR(cpp:S5817) signature from world/Track.h
+// a switch with nothing beside it, its paths given by the test
+TSwitchExtension::TSwitchExtension(TTrack *, int const) : pNexts{}, pPrevs{}, iNextDirection{}, iPrevDirection{}
+{
+	fOffset1 = 0.f;
+	fOffset2 = 0.f;
+	RightSwitch = false;
+}
+TSwitchExtension::~TSwitchExtension() = default;
 path_table::~path_table() = default;
 
 road_node::road_node(scene::node_data const &Nodedata) : basic_node(Nodedata) {}
+road_node::~road_node() = default;
 void road_node::define(state const &State) { m_state = State; }
 float road_node::radius_() const { return 0.f; }
-void road_node::serialize_(std::ostream &) const { /* not kept in a binary file here */ }
-void road_node::deserialize_(std::istream &) { /* not kept in a binary file here */ }
 void road_node::export_as_text_(std::ostream &Output) const
 {
 	Output << "road " << placed(m_state.axis.points[segment_data::point::start]) << ' ' << placed(m_state.axis.points[segment_data::point::end]) << " endroad\n";
@@ -155,8 +158,6 @@ void road_node::export_as_text_(std::ostream &Output) const
 junction_node::junction_node(scene::node_data const &Nodedata) : basic_node(Nodedata) {}
 void junction_node::define(state const &State) { m_state = State; }
 float junction_node::radius_() const { return 0.f; }
-void junction_node::serialize_(std::ostream &) const { /* not kept in a binary file here */ }
-void junction_node::deserialize_(std::istream &) { /* not kept in a binary file here */ }
 void junction_node::export_as_text_(std::ostream &Output) const
 {
 	Output << "junction " << placed(m_state.centre);
@@ -170,8 +171,6 @@ void junction_node::export_as_text_(std::ostream &Output) const
 roadpoint_node::roadpoint_node(scene::node_data const &Nodedata) : basic_node(Nodedata) {}
 void roadpoint_node::define(state const &State) { m_state = State; }
 float roadpoint_node::radius_() const { return 0.f; }
-void roadpoint_node::serialize_(std::ostream &) const { /* not kept in a binary file here */ }
-void roadpoint_node::deserialize_(std::istream &) { /* not kept in a binary file here */ }
 void roadpoint_node::export_as_text_(std::ostream &Output) const
 {
 	Output << "crossing " << placed(m_state.position) << " endcrossing\n";
@@ -180,8 +179,6 @@ void roadpoint_node::export_as_text_(std::ostream &Output) const
 TrackPoint::TrackPoint(scene::node_data const &Nodedata) : basic_node(Nodedata) {}
 void TrackPoint::Define(TrackPointDefinition const &Definition) { definition = Definition; }
 float TrackPoint::radius_() const { return 0.f; }
-void TrackPoint::serialize_(std::ostream &) const { /* not kept in a binary file here */ }
-void TrackPoint::deserialize_(std::istream &) { /* not kept in a binary file here */ }
 void TrackPoint::export_as_text_(std::ostream &Output) const
 {
 	Output << "trackpoint " << placed(definition.position) << " endtrackpoint\n";
@@ -309,13 +306,7 @@ namespace scene
 {
 
 basic_region::basic_region() = default;
-basic_region::~basic_region()
-{
-	for (auto const &[key, section] : m_sections)
-	{
-		delete section; // NOSONAR(cpp:S5025) owned by the region as a plain pointer, as in scene/scene.cpp
-	}
-}
+basic_region::~basic_region() = default;
 
 bool basic_region::point_inside(glm::dvec3 const &Location) const
 {
@@ -329,7 +320,7 @@ basic_section &basic_region::section(glm::dvec3 const &Location)
 	auto &section{m_sections[key]};
 	if (section == nullptr)
 	{
-		section = new basic_section(); // NOSONAR(cpp:S5025) owned by the region as a plain pointer, as in scene/scene.cpp
+		section = std::make_unique<basic_section>();
 	}
 	return *section;
 }
@@ -422,14 +413,9 @@ std::vector<group_handle> node_groups::rewritten() const
 	return {std::begin(m_rewrite), std::end(m_rewrite)};
 }
 
-std::vector<basic_node *> node_groups::loose() const
+std::vector<basic_node const *> node_groups::loose() const
 {
-	std::vector<basic_node *> nodes;
-	for (auto const *node : m_loose)
-	{
-		nodes.emplace_back(const_cast<basic_node *>(node)); // NOSONAR(cpp:S859): as in scene/scenenodegroups.cpp
-	}
-	return nodes;
+	return {std::begin(m_loose), std::end(m_loose)};
 }
 
 void node_groups::saved()

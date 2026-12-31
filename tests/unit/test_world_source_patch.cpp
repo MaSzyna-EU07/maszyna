@@ -156,9 +156,9 @@ std::vector<world_source::package> build(test::scratch_folder const &folder) {
 }
 
 // the bytes of each file of the package written into the folder, by its name in the folder
-std::map<std::string, std::string, std::less<>> written(std::string const &folder, world_source::package const &package) {
+std::map<std::string, std::string, std::less<>> written(std::filesystem::path const &folder, world_source::package const &package) {
 	std::filesystem::remove_all(folder);
-	REQUIRE(world_source::write(folder, package).empty());
+	REQUIRE(world_source::write(folder.string(), package).empty());
 	std::map<std::string, std::string, std::less<>> result;
 	for (auto const &entry : std::filesystem::recursive_directory_iterator{folder}) {
 		if (false == entry.is_regular_file())
@@ -662,8 +662,8 @@ TEST_CASE("a package of the binary form is patched after an edit in its form, in
 	auto earlier{build(folder)};
 	REQUIRE(earlier.size() == 1);
 	earlier.front().binary = true;
-	auto const packagefolder{world_source::folder_name(folder.path(), earlier.front().file)};
-	REQUIRE(world_source::write(packagefolder, earlier.front()).empty());
+	std::filesystem::path const packagefolder{world_source::folder_name(folder.path(), earlier.front().file)};
+	REQUIRE(world_source::write(packagefolder.string(), earlier.front()).empty());
 	// the times of the files put back, so a file written again is seen by its time whatever the resolution of the clock
 	std::map<std::string, std::filesystem::file_time_type, std::less<>> times;
 	for (auto const &entry : std::filesystem::recursive_directory_iterator{packagefolder}) {
@@ -680,7 +680,7 @@ TEST_CASE("a package of the binary form is patched after an edit in its form, in
 	REQUIRE(world_source_patch::PatchPackages(folder.path(), folder.path() + "main.scn", scenario, edits.files, settings, &counts) == "");
 	CHECK(counts.patched == 1);
 	world_source::package patched;
-	REQUIRE(world_source::ReadPackage(packagefolder, patched).empty());
+	REQUIRE(world_source::ReadPackage(packagefolder.string(), patched).empty());
 	CHECK(patched.binary);
 	CHECK(patched.key == 0);
 	// the files of the regions not edited are left as they were, none of the text form is written

@@ -46,6 +46,10 @@ void UpdateTimers(bool pause);
 // 0 with the fixed step of the test mode, whose frames last as long as said
 double GetSinceUpdate();
 
+// real time the game stood still for since UpdateTimers(), seconds: the taking of a saved game. it's left out of the next frame and of
+// GetSinceUpdate(), so that the game goes on from where it stood and doesn't make up for it
+void leave_out(double Seconds);
+
 class stopwatch {
 
 public:
@@ -267,7 +271,14 @@ struct subsystem_stopwatches {
     };
     vehicle_counts vehicles; // of the frame under way
     switching_counter switching;
-    vehicle_counts vehicleslast; // of the last frame
+    vehicle_counts vehicleslast; // of the last frame, see watch_vehicles()
+    // the counts of the vehicles by their kind and the times of each of them are taken only while something shows them (the debug
+    // panel, debug.perflog): it asks for them with each reading, and for a second or so after they're still kept
+    vehicle_counts const &
+        watch_vehicles() {
+            vehicleswatched = 120;
+            return vehicleslast; }
+    int vehicleswatched { 0 }; // frames the counts are still taken for
     // ends the frame of the frame_stopwatches and of the counts
     void
         commit_frame() {
@@ -280,7 +291,8 @@ struct subsystem_stopwatches {
             // with physics.fixedstep a drawn frame may run no step of the simulation: the counts of the last one that did are kept
             if( vehicles.steps > 0 ) {
                 vehicleslast = vehicles; }
-            vehicles = {}; }
+            vehicles = {};
+            if( vehicleswatched > 0 ) { --vehicleswatched; } }
     stopwatch mainloop_total;
     // parts of the main loop outside the simulation and Render(), for the debug panel
     stopwatch loop_input; // events, head tracking

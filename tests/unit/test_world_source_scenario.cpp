@@ -340,7 +340,7 @@ TEST_CASE("a record of a statement over many lines keeps its lines where they ma
 	auto const lineOf{[](std::string_view const Text) { return std::ranges::count(Text.substr(0, Text.find("FirstInit")), '\n'); }};
 	CHECK(lineOf(again) == lineOf(text));
 	CHECK(again.starts_with("// ahead\n// the fog\natmo 0 0 0\n"));
-	// a /* */ on a line of the words goes ahead of the statement on its line; one over two lines, whose line end isn't there to take,
+	// a block comment on a line of the words goes ahead of the statement on its line; one over two lines, whose line end isn't there to take,
 	// keeps the statement text
 	world_source_record::Record record;
 	std::vector<std::uint32_t> lineEnds;
@@ -549,9 +549,9 @@ TEST_CASE("the index of a scenario is a file of the binary form of fields, read 
 	stored.lastLine = 2;
 	stored.name = "a";
 	stored.track = "b";
-	auto const path{folder.path("source/main.scenario.eu07")};
+	std::filesystem::path const path{folder.path("source/main.scenario.eu07")};
 	REQUIRE(scenario_index::Write(path, index).empty());
-	auto const bytes{bytes_of(path)};
+	auto const bytes{bytes_of(path.string())};
 	CHECK(world_source_binary::IsKind(bytes, world_source_binary::index_type));
 	scenario_index::Index read;
 	REQUIRE(scenario_index::Read(path, read).empty());

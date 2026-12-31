@@ -14,7 +14,10 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 
+#include "vehicle/dynamic/sceneryground.h"
 #include "world/Track.h"
+#include "world/crossways.h"
+#include "world/trackrunoff.h"
 #include <algorithm>
 #include <iterator>
 #include "world/worldgeometry.h"
@@ -22,6 +25,9 @@ http://mozilla.org/MPL/2.0/.
 #include "world/TrackCheck.h"
 #include "world/TrackReading.h"
 #include "world/RailProfileFile.h"
+#include "world/SunkenTrackBed.h"
+#include "world/SunkenTrackRoads.h"
+#include "world/RoadCrossing.h"
 #include "world/SleeperWorker.h"
 #include "world/switchjoints.h"
 #include "world/switchside.h"
@@ -54,11 +60,9 @@ static float const fMaxOffset = 0.1f; // double(0.1f)==0.100000001490116
 std::array<int, 4> const iLewo4 = {5, 3, 4, 6}; // segmenty (1..6) do skręcania w lewo
 std::array<int, 4> const iPrawo4 = {-4, -6, -3, -5}; // segmenty (1..6) do skręcania w prawo
 std::array<int, 4> const iProsto4 = {1, -1, 2, -2}; // segmenty (1..6) do jazdy prosto
-std::array<int, 13> const iEnds4 = {3, 0, 2, 1, 2, 0, -1, 1, 3, 2, 0, 3, 1}; // numer sąsiedniego toru na końcu segmentu "-1"
 std::array<int, 4> const iLewo3 = {1, 3, 2, 1}; // segmenty do skręcania w lewo
 std::array<int, 4> const iPrawo3 = {-2, -1, -3, -2}; // segmenty do skręcania w prawo
 std::array<int, 4> const iProsto3 = {1, -1, 2, 1}; // segmenty do jazdy prosto
-std::array<int, 13> const iEnds3 = {3, 0, 2, 1, 2, 0, -1, 1, 0, 2, 0, 3, 1}; // numer sąsiedniego toru na końcu segmentu "-1"
 TIsolated *TIsolated::pRoot = nullptr;
 
 namespace {
@@ -146,6 +150,8 @@ char const *environment_word( TEnvironmentType const Environment ) {
 
 TTrack::profiles_array TTrack::m_profiles;
 TTrack::profiles_map TTrack::m_profilesmap;
+bool TTrack::m_anycoverable { false };
+bool TTrack::m_anysunken { false };
 int TTrack::s_layoutstamp { 0 };
 std::uint64_t TTrack::s_changestamp { 0 };
 
@@ -184,9 +190,8 @@ TIsolated::TIsolated(std::string const &n, TIsolated *i) :
 void TIsolated::DeleteAll() {
 
     while( pRoot ) {
-        auto *next = pRoot->Next();
-        delete pRoot;
-        pRoot = next;
+        std::unique_ptr<TIsolated> const removed { pRoot };
+        pRoot = removed->Next();
     }
 }
 
@@ -282,16 +287,15 @@ void TIsolated::Modify(int i, TDynamicObject *o)
 
 // tworzenie nowego odcinka ruchu
 TTrack::TTrack( scene::node_data const &Nodedata ) : basic_node( Nodedata ) {
-
-    track_rails::forget();
+    // what's kept of the rails around goes once the track comes into the scenery with its rails (scene::basic_cell::insert())
 }
 
 TTrack::~TTrack()
 { // likwidacja odcinka
-    track_rails::forget();
-	if( eType == tt_Cross ) {
-		delete[] SwitchExtension->vPoints; // skrzyżowanie może mieć punkty
-	}
+    // nothing is kept of a road or a river, but for the blades of a switch: they come and go with the scenery streamed
+    if( ( iCategoryFlag & 15 ) == 1 || eType == tt_Switch ) {
+        track_rails::forget();
+    }
 }
 
 void TTrack::Init()
@@ -303,7 +307,6 @@ void TTrack::Init()
         break;
     case tt_Cross: // tylko dla skrzyżowania dróg
 		SwitchExtension = std::make_shared<TSwitchExtension>( this, 6 ); // 6 po³¹czeñ
-        SwitchExtension->vPoints = nullptr; // brak tablicy punktów
         SwitchExtension->bPoints = false; // tablica punktów nie wypełniona
         SwitchExtension->iRoads = 4; // domyślnie 4
         break;
@@ -343,6 +346,7 @@ TTrack * TTrack::NullCreate(int dir)
 	glm::dvec3 p2; // będziem tworzyć trajektorię lotu
     if (iCategoryFlag & 1)
     { // tylko dla kolei
+        trk->iCategoryFlag = track_run_off::flags_past( *this ); // the last one in a row takes the vehicle away
         trk->iDamageFlag = 128; // wykolejenie
         trk->fVelocity = 0.0; // koniec jazdy
         trk->Init(); // utworzenie segmentu
@@ -720,6 +724,12 @@ bool TTrack::loadRailAttribute( track_reading::Attribute const &attribute ) {
             m_uneven = track_uneven::read_attribute( attribute.word, eType == tt_Switch );
         }
     }
+    else if( str == "sunken" ) {
+        // sunken <between>[;<left>;<right>[;<patches>[;<rough>]]]: the ground up over the sleepers and along the rails, see SunkenTrackBed.h
+        if( ( eType == tt_Normal || eType == tt_Switch ) && iCategoryFlag == 1 ) {
+            sunken( track_bed::ReadSunken( attribute.word ) );
+        }
+    }
     else if( str == "buckle" ) {
         // buckle <mm>;<m>;<m>[;<side>]: the track buckled by the heat, see TrackBuckle.h
         if( eType == tt_Normal && iCategoryFlag == 1 ) {
@@ -840,7 +850,11 @@ void TTrack::Load(cParser *parser, glm::dvec3 const &pOrigin)
     // track made of them
     track_reading::Statement statement;
     static_cast<void>( track_reading::Read( *parser, statement ) );
+    Load( statement, pOrigin );
+}
 
+void TTrack::Load(track_reading::Statement const &statement, glm::dvec3 const &pOrigin)
+{
     loadKind( statement );
     if (Global.iWriteLogEnabled & 4)
         WriteLog(statement.kind);
@@ -905,7 +919,7 @@ void TTrack::Load(cParser *parser, glm::dvec3 const &pOrigin)
     if( auto const i { m_name.find("@") }; i != std::string::npos && i < m_name.length() )
     {
         Isolated.push_back(TIsolated::Find(m_name.substr(i + 1, m_name.length())));
-        m_name = m_name.substr(0, i - 1); // usunięcie z nazwy
+        m_name = m_name.substr(0, i); // usunięcie z nazwy
     }
 
     if( CurrentSegment() == nullptr ) {
@@ -1568,9 +1582,33 @@ void TTrack::rebuild_geometry( gfx::geometrybank_handle const &Bank ) {
         }
         GfxRenderer->Erase( Chunk );
     };
+    for( std::size_t path = 0; path < GeometryFar.size(); ++path ) {
+        // the chunks drawn near the camera too go with those below
+        std::ranges::for_each( GeometryFar[ path ], [ &erase, &nearby = path ? Geometry2 : Geometry1 ]( gfx::geometry_handle const &Chunk ) {
+            if( std::ranges::find( nearby, Chunk ) == nearby.end() ) {
+                erase( Chunk );
+            } } );
+        GeometryFar[ path ].clear();
+    }
     for( auto const *geometry : { &Geometry1, &Geometry2, &GeometryCut1, &GeometryCut2 } ) {
         std::ranges::for_each( *geometry, erase );
     }
+    for( auto const &cover : GeometryCovers ) {
+        erase( cover.geometry );
+    }
+    GeometryCovers.clear();
+    std::ranges::for_each( GeometryFringes, erase );
+    GeometryFringes.clear();
+    for( auto const &piece : GeometryBed ) {
+        for( auto const &level : piece.levels ) {
+            erase( level.bed );
+            erase( level.fringe );
+            erase( level.cover );
+        }
+    }
+    GeometryBed.clear();
+    erase( GeometryCover );
+    GeometryCover = gfx::geometry_handle {};
     for( auto const &tread : GeometryTreads ) {
         std::ranges::for_each( tread.geometry, erase );
         std::ranges::for_each( tread.cuts, erase );
@@ -1582,6 +1620,14 @@ void TTrack::rebuild_geometry( gfx::geometrybank_handle const &Bank ) {
     GeometryTreads.clear();
     if( SwitchExtension ) {
         erase( SwitchExtension->Geometry3 );
+        for( auto const &pushed : SwitchExtension->m_pushedground ) {
+            erase( pushed.geometry );
+        }
+        for( auto const &blanket : SwitchExtension->m_blankets ) {
+            erase( blanket.geometry );
+        }
+        SwitchExtension->m_pushedground.clear();
+        SwitchExtension->m_blankets.clear();
         SwitchExtension->Geometry3 = gfx::geometry_handle{};
     }
     m_sleeper_local_transforms.clear();
@@ -1592,6 +1638,14 @@ void TTrack::rebuild_geometry( gfx::geometrybank_handle const &Bank ) {
     if( Bank == null_handle ) { return; }
 
     create_geometry( Bank );
+}
+
+TTrack::geometryhandle_sequence &TTrack::DrawnGeometry( bool const Second, bool const Far ) {
+
+    if( auto &uncut { GeometryFar[ Second ? 1 : 0 ] }; Far && false == uncut.empty() ) {
+        return uncut;
+    }
+    return Second ? Geometry2 : Geometry1;
 }
 
 // what the meshes of the track are made with in create_geometry()
@@ -1652,6 +1706,7 @@ void TTrack::create_geometry( gfx::geometrybank_handle const &Bank ) {
     }
     share_joints();
     m_sleepers3d.active = track_sleepers::lays( *this );
+    m_sleepers3d.lowered = track_sleepers::bed_lowering( *this );
     if( joint_phase( 0.0 ) >= 0.0 ) {
         m_drawnrun = m_railrun;
     }
@@ -1715,18 +1770,39 @@ void TTrack::createTrackGeometry( GeometryJob const &job ) {
         if (m_material1)
         { // szyny - generujemy dwie, najwyżej rysować się będzie jedną
             createPlainRails( rails );
+            dropUselessFar();
         }
         break;
     case tt_Switch: // dla zwrotnicy dwa razy szyny
         if( m_material1 || m_material2 ) {
             createSwitchRails( rails );
+            dropUselessFar();
         }
         // auto-generated switch trackbed
         if( true == Global.CreateSwitchTrackbeds ) {
             gfx::vertex_array vertices;
-            create_switch_trackbed( vertices );
+            track_bed::Sunk laid;
+            std::vector<track_bed::BedPiece> pieces;
+            create_switch_trackbed( vertices, laid, pieces );
             track_blend::weighing const weighing { &job.ballastblend };
+            layPieces( pieces, job.bank );
             SwitchExtension->Geometry3 = track_rails::insert_chunk(vertices, job.userdata, job.bank, GL_TRIANGLE_STRIP);
+            lay_fringe( laid, job.bank );
+            if( false == SwitchExtension->m_pushedground.empty() ) {
+                SwitchExtension->m_pushedblend = std::make_shared<track_blend::blending const>( job.ballastblend );
+                for( auto &pushed : SwitchExtension->m_pushedground ) {
+                    auto ground { pushed.ground.Mesh( *SwitchExtension->m_sweeps[ pushed.blade ] ) };
+                    pushed.geometry = track_rails::insert_chunk( ground, job.userdata, job.bank, GL_TRIANGLE_STRIP );
+                }
+                for( auto &blanket : SwitchExtension->m_blankets ) {
+                    auto ground { blanket.ground.Mesh( *SwitchExtension->m_sweeps[ blanket.blade ] ) };
+                    auto marks { blanket.ground.Marks( *SwitchExtension->m_sweeps[ blanket.blade ] ) };
+                    blanket.geometry = track_rails::insert_chunk( ground, marks, job.bank, GL_TRIANGLE_STRIP );
+                }
+            }
+            for( auto &cover : laid.covers ) {
+                GeometryCovers.push_back( { track_rails::insert_chunk( cover.vertices, job.userdata, job.bank, GL_TRIANGLE_STRIP ), cover.from, cover.to } );
+            }
             vertices.clear();
         }
         break;
@@ -1751,6 +1827,71 @@ void TTrack::keepRailLayout( track_rails::rail_layout const &layout ) {
     track_sleepers::forget_rails( *this );
 }
 
+// whether the stones of its ballast thin out over the ground at its foot: not on a bridge, with no ground there
+bool TTrack::scatters_ballast() const {
+
+    return Global.ballastScatter && iCategoryFlag == 1 && eEnvironment != e_bridge && eEnvironment != e_tunnel;
+}
+
+void TTrack::lay_fringe( track_bed::Sunk &Laid, gfx::geometrybank_handle const &Bank ) {
+
+    if( false == Laid.fringe.empty() ) {
+        GeometryFringes.push_back( track_rails::insert_chunk( Laid.fringe, Laid.marks, Bank, GL_TRIANGLE_STRIP ) );
+    }
+}
+
+namespace {
+
+// the axes of the sunk tracks leaving the switches this track leaves, along it, in the plan of its mesh
+std::vector<std::vector<glm::vec2>> tracksBeside( TTrack const &Track ) {
+
+    std::vector<std::vector<glm::vec2>> lines;
+    for( int end = 0; end < 2; ++end ) {
+        auto const turnout { track_blend::ballast_at( Track, end ) };
+        if( turnout.track == nullptr || turnout.track->eType != tt_Switch || turnout.end < 1 ) {
+            continue;
+        }
+        auto const other { track_blend::ballast_at( *turnout.track, 3 - turnout.end ) };
+        if( other.track == nullptr || other.track == &Track || other.track->eType != tt_Normal || false == other.track->is_sunken() ) {
+            continue;
+        }
+        gfx::vertex_array const axis { { glm::vec3 { 0.f }, glm::vec3 { 0.f, 1.f, 0.f }, glm::vec2 { 0.f } } };
+        gfx::vertex_array points; // the two ends of each piece
+        other.track->CurrentSegment()->RenderLoft( points, Track.m_origin, axis, false, 1.0 );
+        std::vector<glm::vec2> line;
+        for( auto const &point : points ) {
+            if( line.empty() || glm::distance( line.back(), { point.position.x, point.position.z } ) > 0.01f ) {
+                line.emplace_back( point.position.x, point.position.z );
+            }
+        }
+        if( line.size() > 1 ) {
+            lines.push_back( std::move( line ) );
+        }
+    }
+    return lines;
+}
+
+} // namespace
+
+void TTrack::layPieces( std::vector<track_bed::BedPiece> &Pieces, gfx::geometrybank_handle const &Bank ) {
+
+    gfx::userdata_array none;
+    auto const chunk = [ &Bank ]( gfx::vertex_array &Vertices, gfx::userdata_array &Marks ) {
+        return Vertices.empty() ? gfx::geometry_handle {} : track_rails::insert_chunk( Vertices, Marks, Bank, GL_TRIANGLE_STRIP ); };
+    for( auto &piece : Pieces ) {
+        bed_piece laid {
+            .middle = world_geometry::world_point( m_origin + glm::dvec3 { piece.middle } ),
+            .radius = piece.radius,
+            .from = piece.from,
+            .to = piece.to };
+        for( std::size_t level = 0; level < track_bed::bedLevels; ++level ) {
+            auto &from { piece.levels[ level ] };
+            laid.levels[ level ] = { chunk( from.strip, none ), chunk( from.fringe, from.marks ), chunk( from.cover, none ) };
+        }
+        GeometryBed.push_back( laid );
+    }
+}
+
 void TTrack::createBallastGeometry( GeometryJob const &job ) {
 
     gfx::vertex_array bpts1;
@@ -1770,8 +1911,27 @@ void TTrack::createBallastGeometry( GeometryJob const &job ) {
         auto const limit { 0.5 * Segment->GetLength() };
         track_bed::LayRamp( vertices, ballast_ramp( 0, limit ), false );
         track_bed::LayRamp( vertices, ballast_ramp( 1, limit ), true );
+        track_bed::Sunk sunk;
+        std::vector<track_bed::BedPiece> pieces;
+        if( is_sunken() ) {
+            auto how { sinking( 0 ) };
+            how.ground = ground_beside();
+            how.neighbours = tracksBeside( *this );
+            sunk = track_bed::Sink( vertices, how, &pieces );
+        }
+        else if( scatters_ballast() ) {
+            sunk = track_bed::Scatter( vertices );
+        }
         track_blend::weighing const weighing { &job.ballastblend };
         Geometry2.emplace_back(track_rails::insert_chunk(vertices, job.userdata, job.bank, GL_TRIANGLE_STRIP));
+        lay_fringe( sunk, job.bank );
+        layPieces( pieces, job.bank );
+        if( false == sunk.cover.empty() ) {
+            GeometryCover = track_rails::insert_chunk( sunk.cover, job.userdata, job.bank, GL_TRIANGLE_STRIP );
+        }
+        for( auto &cover : sunk.covers ) {
+            GeometryCovers.push_back( { track_rails::insert_chunk( cover.vertices, job.userdata, job.bank, GL_TRIANGLE_STRIP ), cover.from, cover.to } );
+        }
     }
     if( job.bank == 0 && false == Geometry2.empty() ) {
         // special variant, replace existing data for a turntable track
@@ -1800,13 +1960,33 @@ void TTrack::createPlainRails( RailJob const &rails ) {
     }
 }
 
+// a rail left whole, or the one drawn from afar in place of a cut one
+void TTrack::keepRail( int const path, bool const cut, gfx::geometry_handle const &chunk ) {
+
+    if( false == cut ) {
+        ( path ? Geometry2 : Geometry1 ).emplace_back( chunk );
+    }
+    GeometryFar[ path ].emplace_back( chunk );
+}
+
+// the rails drawn from afar are kept only where they differ from the ones drawn near the camera
+void TTrack::dropUselessFar() {
+
+    for( std::size_t path = 0; path < GeometryFar.size(); ++path ) {
+        if( false == track_rails::cut_rails( *this ) || std::ranges::equal( GeometryFar[ path ], path ? Geometry2 : Geometry1 ) ) {
+            GeometryFar[ path ].clear();
+        }
+    }
+}
+
 void TTrack::createPlainRail( RailJob const &rails, int const side, float const texturelength, gfx::vertex_array &vertices ) {
 
     auto const &job { rails.job };
     auto const nnumPts { track_rail_profile( m_profile1.second ).size() / 2 };
     auto const open { eType == tt_Normal && ( trPrev == nullptr || trNext == nullptr ) };
     auto const &profile { side > 0 ? rails.right : rails.left };
-    if( eType == tt_Normal && iTrapezoid == 0 && lay_rail( rails.layout, rails.drawing, profile, { .path = 0, .side = side, .texturelength = texturelength, .from = track_rails::blade_runon( *this, side ), .openstart = ( trPrev == nullptr ), .openend = ( trNext == nullptr ) }, Geometry1, GeometryCut1 ) ) {
+    auto const cut { eType == tt_Normal && iTrapezoid == 0 && lay_rail( rails.layout, rails.drawing, profile, { .path = 0, .side = side, .texturelength = texturelength, .from = track_rails::blade_runon( *this, side ), .openstart = ( trPrev == nullptr ), .openend = ( trNext == nullptr ) }, Geometry1, GeometryCut1 ) };
+    if( cut && false == track_rails::cut_rails( *this ) ) {
         return;
     }
     vertices.clear(); // reuse the scratchpad
@@ -1817,12 +1997,14 @@ void TTrack::createPlainRail( RailJob const &rails, int const side, float const 
     else {
         Segment->RenderLoft( vertices, m_origin, profile, iTrapezoid > 0, texturelength );
     }
-    cut_rail_joints( vertices, nnumPts, texturelength, eType == tt_Normal && iTrapezoid == 0 ? track_rails::blade_runon( *this, side ) : 0.0, side );
-    if( open ) {
+    if( false == cut ) {
+        cut_rail_joints( vertices, nnumPts, texturelength, eType == tt_Normal && iTrapezoid == 0 ? track_rails::blade_runon( *this, side ) : 0.0, side );
+    }
+    if( open && false == cut ) {
         // no wheel runs over the open ends of a track, they aren't worn
         track_rails::cut_faces( vertices, nnumPts, trPrev == nullptr, trNext == nullptr, job.bank, GeometryCut1, false );
     }
-    Geometry1.emplace_back(track_rails::insert_chunk(vertices, job.userdata, job.bank, GL_TRIANGLE_STRIP));
+    keepRail( 0, cut, track_rails::insert_chunk( vertices, job.userdata, job.bank, GL_TRIANGLE_STRIP ) );
 }
 
 void TTrack::createSwitchRails( RailJob const &rails ) {
@@ -1845,7 +2027,7 @@ void TTrack::createSwitchRails( RailJob const &rails ) {
         loft_blade( Path, side > 0 ? rails.right : rails.left, side > 0 ? rpts3 : rpts4, texture_length( Material ), vertices );
         // no wheel runs over the tips of the blades, they aren't worn
         track_rails::cut_faces( vertices, nnumPts, true, false, job.bank, Path ? GeometryCut2 : GeometryCut1, false );
-        ( Path ? Geometry2 : Geometry1 ).emplace_back( track_rails::insert_chunk( vertices, job.userdata, job.bank, GL_TRIANGLE_STRIP ) );
+        keepRail( Path, false, track_rails::insert_chunk( vertices, job.userdata, job.bank, GL_TRIANGLE_STRIP ) );
         vertices.clear(); } );
     for_each_railed_path( *this, [ this, &rails, &vertices ]( int const Path, material_handle const Material ) {
         auto const texturelength { texture_length( Material ) };
@@ -1863,8 +2045,8 @@ void TTrack::createSwitchRails( RailJob const &rails ) {
 void TTrack::createFixedRail( RailJob const &rails, int const path, gfx::vertex_array const &profile, int const side, float const texturelength ) {
 
     auto const &job { rails.job };
-    auto &geometry { path ? Geometry2 : Geometry1 };
-    if( lay_rail( rails.layout, rails.drawing, profile, { .path = path, .side = side, .texturelength = texturelength, .from = track_rails::blade_length( *this, path ) }, geometry, path ? GeometryCut2 : GeometryCut1 ) ) {
+    auto const cut { lay_rail( rails.layout, rails.drawing, profile, { .path = path, .side = side, .texturelength = texturelength, .from = track_rails::blade_length( *this, path ) }, path ? Geometry2 : Geometry1, path ? GeometryCut2 : GeometryCut1 ) };
+    if( cut && false == track_rails::cut_rails( *this ) ) {
         return;
     }
     gfx::vertex_array vertices;
@@ -1874,21 +2056,26 @@ void TTrack::createFixedRail( RailJob const &rails, int const path, gfx::vertex_
     else {
         SwitchExtension->Segments[ path ]->RenderLoft( vertices, m_origin, profile, false, texturelength, 1.0, track_rails::blade_steps( *this, path ) );
     }
-    cut_switch_joints( vertices, track_rail_profile( m_profile1.second ).size() / 2, texturelength, track_rails::blade_length( *this, path ), path, side );
-    geometry.emplace_back( track_rails::insert_chunk( vertices, job.userdata, job.bank, GL_TRIANGLE_STRIP ) );
+    if( false == cut ) {
+        cut_switch_joints( vertices, track_rail_profile( m_profile1.second ).size() / 2, texturelength, track_rails::blade_length( *this, path ), path, side );
+    }
+    keepRail( path, cut, track_rails::insert_chunk( vertices, job.userdata, job.bank, GL_TRIANGLE_STRIP ) );
 }
 
 // rail along the whole path
 void TTrack::createWholeRail( RailJob const &rails, int const path, gfx::vertex_array const &profile, int const side, float const texturelength ) {
 
     auto const &job { rails.job };
-    auto &geometry { path ? Geometry2 : Geometry1 };
-    if( false == lay_rail( rails.layout, rails.drawing, profile, { .path = path, .side = side, .texturelength = texturelength, .from = 0.0 }, geometry, path ? GeometryCut2 : GeometryCut1 ) ) {
-        gfx::vertex_array vertices;
-        SwitchExtension->Segments[ path ]->RenderLoft( vertices, m_origin, profile, false, texturelength, 1.0, jointLength );
-        cut_switch_joints( vertices, track_rail_profile( m_profile1.second ).size() / 2, texturelength, 0.0, path, side );
-        geometry.emplace_back( track_rails::insert_chunk( vertices, job.userdata, job.bank, GL_TRIANGLE_STRIP ) );
+    auto const cut { lay_rail( rails.layout, rails.drawing, profile, { .path = path, .side = side, .texturelength = texturelength, .from = 0.0 }, path ? Geometry2 : Geometry1, path ? GeometryCut2 : GeometryCut1 ) };
+    if( cut && false == track_rails::cut_rails( *this ) ) {
+        return;
     }
+    gfx::vertex_array vertices;
+    SwitchExtension->Segments[ path ]->RenderLoft( vertices, m_origin, profile, false, texturelength, 1.0, jointLength );
+    if( false == cut ) {
+        cut_switch_joints( vertices, track_rail_profile( m_profile1.second ).size() / 2, texturelength, 0.0, path, side );
+    }
+    keepRail( path, cut, track_rails::insert_chunk( vertices, job.userdata, job.bank, GL_TRIANGLE_STRIP ) );
 }
 
 // part of the diverging rail touched by wheels of vehicle going straight, laid with the first path
@@ -1980,15 +2167,15 @@ void TTrack::createCrossroadsGeometry( GeometryJob const &job ) {
             + SwitchExtension->Segments[ 4 ]->RaSegCount()
             + SwitchExtension->Segments[ 5 ]->RaSegCount();
     }
-    if (!SwitchExtension->vPoints)
+    if (SwitchExtension->vPoints.empty())
     { // jeśli tablica punktów nie jest jeszcze utworzona, zliczamy punkty i tworzymy ją
         // we'll need to add couple extra points for the complete fan we'll build
-        SwitchExtension->vPoints = new glm::vec3[pointcount + SwitchExtension->iRoads];
+        SwitchExtension->vPoints.resize(pointcount + SwitchExtension->iRoads);
     }
     glm::vec3 *b =
         SwitchExtension->bPoints ?
             nullptr :
-            SwitchExtension->vPoints; // zmienna robocza, NULL gdy tablica punktów już jest wypełniona
+            SwitchExtension->vPoints.data(); // zmienna robocza, NULL gdy tablica punktów już jest wypełniona
     gfx::vertex_array bpts1; // punkty głównej płaszczyzny przydają się do robienia boków
     if (m_material1 || m_material2) { // punkty się przydadzą, nawet jeśli nawierzchni nie ma
         create_road_profile( bpts1, true );
@@ -2531,6 +2718,78 @@ int TTrack::blade_side( int const Path ) const {
     return ( SwitchExtension->RightSwitch == ( Path == 0 ) ? 1 : -1 );
 }
 
+float TTrack::blade_opening_most() const {
+
+    return blade( 0 ).valid || blade( 1 ).valid ? static_cast<float>( blades_throw() ) : fMaxOffset;
+}
+
+float TTrack::blade_opening( int const Path ) const {
+
+    auto const opening { Path == 0 ? SwitchExtension->fOffset2 : fMaxOffset - SwitchExtension->fOffset1 };
+    if( false == blade( Path ).valid ) {
+        return opening;
+    }
+    return static_cast<float>( blades_throw() * std::clamp( static_cast<double>( opening ) / ( fMaxOffset + SwitchExtension->fOffsetDelay ), 0.0, 1.0 ) );
+}
+
+void TTrack::push_ground() {
+
+    if( SwitchExtension->m_pushedground.empty() ) {
+        return;
+    }
+    for( auto &pushed : SwitchExtension->m_pushedground ) {
+        auto &sweep { SwitchExtension->m_sweeps[ pushed.blade ] };
+        auto const opening { blade_opening( pushed.blade ) };
+        track_bed::Sweep now { opening, opening, opening };
+        if( simulation::is_ready && sweep.has_value() ) {
+            now = { std::min( sweep->least, opening ), std::max( sweep->most, opening ), sweep->start };
+        }
+        // before the simulation goes the blades only come to where the scenery has them, and the ground lies as they stand
+        if( sweep == now ) {
+            continue;
+        }
+        sweep = now;
+        if( simulation::is_ready ) {
+            // for the snapshot
+            m_sweptground.Clear( 0.0, blade_reach(), 1.0 );
+        }
+        relay_ground( pushed.blade );
+    }
+}
+
+void TTrack::relay_ground( int const Blade ) {
+
+    auto const &sweep { *SwitchExtension->m_sweeps[ Blade ] };
+    track_blend::weighing const weighing { SwitchExtension->m_pushedblend.get() };
+    auto const replace = []( gfx::vertex_array &&Vertices, gfx::userdata_array &&Userdata, gfx::geometry_handle const &Geometry ) {
+        if( auto const *blending { track_blend::weighed() }; blending != nullptr ) {
+            blending->weigh( Vertices, Userdata );
+        }
+        world_geometry::replace_in_world( Vertices, Userdata, Geometry, GL_TRIANGLE_STRIP ); };
+    for( auto const &pushed : SwitchExtension->m_pushedground ) {
+        if( pushed.blade == Blade ) { replace( pushed.ground.Mesh( sweep ), {}, pushed.geometry ); }
+    }
+    for( auto const &blanket : SwitchExtension->m_blankets ) {
+        if( blanket.blade == Blade ) { replace( blanket.ground.Mesh( sweep ), blanket.ground.Marks( sweep ), blanket.geometry ); }
+    }
+}
+
+void TTrack::swept_ground( DrawnSnow const &Stretches ) {
+
+    m_sweptground = Stretches;
+    if( eType != tt_Switch || Stretches.Stretches().empty() ) {
+        return;
+    }
+    // the way the blades went isn't kept but that they did, so it's taken as the whole of it
+    world_geometry::view_scope const view { m_origin };
+    for( int blade = 0; blade < 2; ++blade ) {
+        if( auto &sweep { SwitchExtension->m_sweeps[ blade ] }; sweep.has_value() ) {
+            sweep = track_bed::Sweep { 0.f, std::max( blade_opening_most(), blade_opening( blade ) ), 0.f };
+            relay_ground( blade );
+        }
+    }
+}
+
 void TTrack::loft_blade( int const Path, gfx::vertex_array const &Rail, gfx::vertex_array const &Blade, float const Texturelength, gfx::vertex_array &Vertices ) const {
 
     auto const opening { Path == 0 ? SwitchExtension->fOffset2 : fMaxOffset - SwitchExtension->fOffset1 };
@@ -2630,11 +2889,17 @@ bool TTrack::animate_switch()
      && false == Geometry1.empty() ) {
         // the nose of the frog goes over to the wing rail of the other track along with the blades, laid again in steps
         gfx::geometrybank_handle const bank { Geometry1.front().bank, 0 };
+        GeometryFar = {};
         Geometry1.clear();
         Geometry2.clear();
         GeometryCut1.clear();
         GeometryCut2.clear();
         GeometryTreads.clear();
+        GeometryCovers.clear();
+        GeometryFringes.clear();
+        GeometryBed.clear();
+        SwitchExtension->m_pushedground.clear();
+        SwitchExtension->m_blankets.clear();
         SwitchExtension->Geometry3 = gfx::geometry_handle{};
         create_geometry( bank );
     }
@@ -2644,8 +2909,47 @@ bool TTrack::animate_switch()
      && ( false == Geometry1.empty()
        || false == Geometry2.empty() ) ) {
         relay_blades();
+        push_ground();
     }
     return m;
+}
+
+void TTrack::lay_turntable( float const Angle, glm::dvec3 const &Shift )
+{
+    SwitchExtension->fOffset = Angle;
+    SwitchExtension->vTrans = Shift;
+    double const hlen = 0.5 * SwitchExtension->Segments[ 0 ]->GetLength(); // połowa długości
+    double const sina = -hlen * std::sin( glm::radians( Angle ) );
+    double const cosa = -hlen * std::cos( glm::radians( Angle ) );
+    // the angle and the shift of the model are in the local axes at the turntable: on a curved body the ends are worked
+    // out in the view there and taken back into the world, the new segment is made outside it
+    std::array<glm::dvec3, 2> ends;
+    {
+        world_geometry::view_scope const view{location()};
+        auto const middle{location() + Shift}; // SwitchExtension->Segments[0]->FastGetPoint(0.5);
+        ends[0] = world_geometry::world_point(middle + glm::dvec3(sina, 0.0, cosa));
+        ends[1] = world_geometry::world_point(middle - glm::dvec3(sina, 0.0, cosa));
+    }
+    Segment->Init(ends[0], ends[1], 10.0); // nowy odcinek
+    for( auto dynamic : Dynamics ) {
+        // minimalny ruch, aby przeliczyć pozycję
+        dynamic->Move( 0.000001 );
+    }
+    // NOTE: passing empty handle is a bit of a hack here. could be refactored into something more elegant
+    create_geometry( {} );
+}
+
+void TTrack::restore_turntable( bool const Locked, float const Angle, glm::dvec3 const &Shift )
+{
+    set_turntable( 1 );
+    if( Angle != SwitchExtension->fOffset || Shift != SwitchExtension->vTrans ) {
+        lay_turntable( Angle, Shift );
+    }
+    if( Locked ) {
+        // locked where it lies, not where its model says
+        SwitchExtension->CurrentIndex = 0;
+        set_turntable( 0 );
+    }
 }
 
 // RaAnimate() for a turntable, returns: whether the animation goes on
@@ -2662,29 +2966,10 @@ bool TTrack::animate_turntable()
          && ( ac->AngleGet() != SwitchExtension->fOffset
            || !( ac->TransGet() == SwitchExtension->vTrans ) ) ) { // czy przemieściło się od ostatniego sprawdzania
 
-            double hlen = 0.5 * SwitchExtension->Segments[ 0 ]->GetLength(); // połowa długości
-            SwitchExtension->fOffset =
+            lay_turntable(
                 static_cast<float>( SwitchExtension->pModel->Angles().y // take into account orientation of the model
-                + ac->AngleGet() ); // pobranie kąta z submodelu
-            double sina = -hlen * std::sin( glm::radians( SwitchExtension->fOffset ) );
-            double cosa = -hlen * std::cos( glm::radians( SwitchExtension->fOffset ) );
-            SwitchExtension->vTrans = ac->TransGet();
-            // the angle and the shift of the model are in the local axes at the turntable: on a curved body the ends are worked
-            // out in the view there and taken back into the world, the new segment is made outside it
-            std::array<glm::dvec3, 2> ends;
-            {
-                world_geometry::view_scope const view{location()};
-                auto const middle{location() + SwitchExtension->vTrans}; // SwitchExtension->Segments[0]->FastGetPoint(0.5);
-                ends[0] = world_geometry::world_point(middle + glm::dvec3(sina, 0.0, cosa));
-                ends[1] = world_geometry::world_point(middle - glm::dvec3(sina, 0.0, cosa));
-            }
-            Segment->Init(ends[0], ends[1], 10.0); // nowy odcinek
-            for( auto dynamic : Dynamics ) {
-                // minimalny ruch, aby przeliczyć pozycję
-                dynamic->Move( 0.000001 );
-            }
-            // NOTE: passing empty handle is a bit of a hack here. could be refactored into something more elegant
-            create_geometry( {} );
+                + ac->AngleGet() ), // pobranie kąta z submodelu
+                ac->TransGet() );
         } // animacja trwa nadal
     }
     else
@@ -2741,8 +3026,10 @@ namespace {
 int switch_end_at( TTrack &track, glm::dvec3 const *Point ) {
 
     int state = track.GetSwitchState(); // po co?
-    // Ra: TODO: jak się zmieni na bezpośrednie odwołania do segmentow zwrotnicy,
+    // GE#716, Ra: jak się zmieni na bezpośrednie odwołania do segmentow zwrotnicy,
     // to się wykoleja, ponieważ track.trNext zależy od przełożenia
+    // the throws also set the velocity of the switch to the limit of its path: after the load it holds the entry of the scenery as
+    // written until the first of them, so reading the ends of the segments alone would change it
     track.Switch(0);
     if (track.trPrev == nullptr && Equal(track.Segment->FastGetPoint_0(), Point))
     {
@@ -2761,7 +3048,7 @@ int switch_end_at( TTrack &track, glm::dvec3 const *Point ) {
         track.Switch(state);
         return 4;
     }
-    // TODO: to zależy od przełożenia zwrotnicy
+    // GE#716: to zależy od przełożenia zwrotnicy
     if (track.trNext == nullptr && Equal(track.Segment->FastGetPoint_1(), Point))
     {
         track.Switch(state);
@@ -2844,19 +3131,6 @@ TTrack::radius_() const {
     return radius;
 }
 
-// serialize() subclass details, sends content of the subclass to provided stream
-void
-TTrack::serialize_( std::ostream &Output ) const {
-
-    // TODO: implement
-}
-// deserialize() subclass details, restores content of the subclass from provided stream
-void
-TTrack::deserialize_( std::istream &Input ) {
-
-    // TODO: implement
-}
-
 // the keyword the track is written with, by its type and for a plain one by what runs on it
 char const *
 TTrack::type_keyword() const {
@@ -2928,6 +3202,11 @@ void export_events( std::ostream &output, TTrack const &track ) {
 
     for( auto &[keyword, sequence] : eventsequences ) {
         for( auto &[eventname, event] : *sequence ) {
+            if( eventname.empty() && event != nullptr && event->m_name == track.name() + ':' + keyword ) {
+                // bound by the name of the track (TTrack::AssignEvents()), and it will be again when the scenery is read:
+                // written out it'd be bound twice
+                continue;
+            }
             // NOTE: actual event name can be potentially different from its cached name, if it was renamed in the editor
             // therefore on export we pull the name from the event itself, if the binding isn't broken
             output
@@ -3124,6 +3403,10 @@ TTrack::export_as_text_( std::ostream &Output ) const {
     }
     export_sleeper_models( Output, *this );
     export_blends( Output, m_blend );
+    if( m_sunken.any() ) {
+        // the last one, where the record of the track in the binary form gives it back
+        Output << "sunken " << track_bed::WriteSunken( m_sunken ) << ' ';
+    }
     // footer
     Output
         << "endtrack"
@@ -3309,19 +3592,41 @@ double constexpr SNOW_PASSAGE_GAP { 30.0 };
 // how much higher than on the open ground the snow gets on a track the wind fills up (sunk in the snow around, in a cutting)
 double constexpr SNOW_TRACK_DRIFT { 1.5 };
 
+// the snow lying on a track cleared when so much had been Brought, m: what came since, no more than lies around it
+double snow_since( double const Brought ) {
+
+    auto const &snow { simulation::Environment.weather().snow() };
+    auto const around { static_cast<double>( snow.depth() ) * ( 1.0 + SNOW_TRACK_DRIFT * static_cast<double>( snow.drift() ) ) };
+    return std::clamp( snow.brought() - Brought, 0.0, around );
+}
+
 } // namespace
 
 double TTrack::snow_at( double const Distance, double const Slack ) const {
 
     if( false == Global.physics_snow ) { return 0.0; }
-    auto const &snow { simulation::Environment.weather().snow() };
     auto const cleared {
         ( m_snow.from <= m_snow.to )
      && ( Distance >= m_snow.from - Slack )
      && ( Distance <= m_snow.to + Slack ) };
-    auto const since { snow.brought() - ( cleared ? m_snow.now : m_snow.before ) };
-    auto const around { static_cast<double>( snow.depth() ) * ( 1.0 + SNOW_TRACK_DRIFT * static_cast<double>( snow.drift() ) ) };
-    return std::clamp( since, 0.0, around );
+    return snow_since( cleared ? m_snow.now : m_snow.before );
+}
+
+double TTrack::snow_drawn( double const Distance ) const {
+
+    if( false == Global.physics_snow ) { return 0.0; }
+    auto const snow { snow_since( m_snowdrawn.BroughtAt( Distance ) ) };
+    if( false == is_sunken() ) { return snow; }
+    // told from the sleepers, while on a sunk track it lies on the ground over them. none where the wheels have just cleared it
+    double constexpr whole { 0.05 };
+    return snow + std::clamp( snow / whole, 0.0, 1.0 ) * m_sunken.between * sunken_room();
+}
+
+void TTrack::snow_driven( double const First, double const Last ) {
+
+    if( m_snowdrawn.Clear( std::min( First, Last ), std::max( First, Last ), simulation::Environment.weather().snow().brought() ) ) {
+        m_snowdrive = ++m_snowdrives;
+    }
 }
 
 void TTrack::snow_cleared( double const Distance ) {
@@ -3416,8 +3721,7 @@ TTrack *switch_path_neighbour( TSwitchExtension const &Extension, int const s, d
 // the track joined at the end of the crossroads left in the direction (s) gives, turning (d) where it runs the other way
 TTrack *crossroads_neighbour( TSwitchExtension const &Extension, int const s, double &d ) {
 
-    switch (Extension.iRoads == 4 ? iEnds4[s + 6] :
-                                    iEnds3[s + 6]) // numer końca 0..3, -1 to błąd
+    switch (cross_ways::End(Extension.iRoads, s)) // numer końca 0..3, -1 to błąd
     { // zjazd ze skrzyżowania
     case 0:
         if (Extension.pPrevs[0] && (s > 0) == Extension.iPrevDirection[0])
@@ -3687,6 +3991,161 @@ float texture_share( float const length, float const texturewidth, float const o
 
 } // namespace
 
+bool TTrack::is_sunken() const {
+
+    return m_sunken.any() && ( eType == tt_Normal || eType == tt_Switch );
+}
+
+void TTrack::sunken( track_bed::Sunken const &Values ) {
+
+    m_sunken = Values;
+    m_anysunken = m_anysunken || is_sunken();
+    m_anycoverable = m_anycoverable || coverable();
+}
+
+float TTrack::blade_reach() const {
+
+    return static_cast<float>( std::max( track_rails::blade_length( *this, 0 ), track_rails::blade_length( *this, 1 ) ) );
+}
+
+bool TTrack::coverable() const {
+
+
+    auto const deepest { std::max( { m_sunken.between, m_sunken.left, m_sunken.right } ) };
+    if( eType == tt_Switch ) {
+        return deepest > track_bed::mostUngrooved;
+    }
+    return eType == tt_Normal && deepest > 0.f && deepest + 0.5f * m_sunken.patches > 1.f;
+}
+
+void TTrack::uncover( double const First, double const Last ) {
+
+    if( coverable() ) {
+        m_uncovered.Clear( std::min( First, Last ), std::max( First, Last ), 1.0 );
+    }
+}
+
+namespace {
+
+// whether the rails of other tracks cross those of the track, or come near enough to its ends. found from the paths alone, so it's the
+// same before the geometry of the track is made and after it, whichever of two joined tracks is laid first
+bool isCrossed( TTrack const &Track ) {
+
+    return Track.eType == tt_Normal && false == Track.rail_crossings().empty();
+}
+
+} // namespace
+
+track_bed::Levels TTrack::sunken_levels( int const End ) const {
+
+    auto const room { sunken_room() };
+    if( false == is_sunken() ) {
+        return { room, room, room };
+    }
+    // as sinking() lays it. a switch comes up at its ends to what covers it
+    return track_bed::LevelsOf( isCrossed( *this ) ? track_bed::Capped( m_sunken, track_bed::mostUngrooved ) : m_sunken, room );
+}
+
+// how the bed along a path of the track is sunk
+namespace {
+
+// the ground of the scenery beside the track, for the sides of its bed. none on a curved body, whose plan isn't the axes of the track
+std::function<std::optional<float>( glm::vec3 const & )> groundBeside( TTrack const &Track, glm::dvec3 const &Origin, float const Room ) {
+
+    if( world_geometry::current_body().curved() ) {
+        return {};
+    }
+    double constexpr margin { 6.0 };
+    auto const reach { static_cast<double>( Track.radius() ) + margin };
+    glm::dvec2 const least { Track.location().x - reach, Track.location().z - reach };
+    glm::dvec2 const most { Track.location().x + reach, Track.location().z + reach };
+    auto const triangles { vehicle_dynamic::SceneryGround( least, most ) };
+    if( triangles.empty() ) {
+        return {};
+    }
+    // not that of a bridge over the track
+    auto const over { static_cast<double>( Room ) + 1.0 };
+    return [ ground = std::make_shared<derail_motion::mesh_ground const>( triangles, least, most ), Origin, over ]( glm::vec3 const &Place ) -> std::optional<float> {
+        auto const point { Origin + glm::dvec3 { Place } };
+        auto const height { ground->height( point.x, point.z, point.y + over ) };
+        return height.has_value() ? std::optional { static_cast<float>( *height - Origin.y ) } : std::nullopt; };
+}
+
+} // namespace
+
+track_bed::Sinking TTrack::sinking( int const Path ) const {
+
+    auto const turnout { eType == tt_Switch };
+    auto const size { rail_dimensions() };
+    // no grooves where the wheels go more than one way: in a switch, and where another track crosses this one
+    auto const grooves { false == turnout && false == isCrossed( *this ) };
+    track_bed::Sinking result {
+        .origin = m_origin,
+        .room = sunken_room(),
+        .values = grooves ? m_sunken : track_bed::Capped( m_sunken, track_bed::mostUngrooved ),
+        .gauge = std::abs( fTrackWidth ),
+        .head = static_cast<float>( size.head ) };
+    if( turnout ) {
+        // what lies between the two paths is one ground
+        auto const one = [ this, Path ]( track_bed::Sunken &Values ) {
+            ( SwitchExtension->RightSwitch == ( Path == 0 ) ? Values.right : Values.left ) = Values.between; };
+        one( result.values );
+        if( coverable() ) {
+            result.covered = m_sunken;
+            one( *result.covered );
+        }
+        // the blade of the other path moves beside the stock rail, on the side away from that path
+        result.swept = track_bed::SweptZone {
+            .from = static_cast<float>( std::min( blade( 0 ).tip, blade( 1 ).tip ) ) - 0.3f,
+            .to = blade_reach(),
+            .side = SwitchExtension->RightSwitch == ( Path == 0 ) ? -1.f : 1.f,
+            .depth = rail_height() - 0.01f,
+            .bends = {} };
+        for( auto const &bend : blade( 1 - Path ).bends ) {
+            result.swept->bends.emplace_back( static_cast<float>( bend.x ), static_cast<float>( bend.y ) );
+        }
+    }
+    if( grooves ) {
+        // the room the structure gauge leaves the wheel, 58 mm wide down to 38 mm, in a groove as wide at the top as those of the roads. a
+        // grooved rail has its own, and the ground ends at its lip
+        float constexpr wall { 0.015f };
+        auto const radius { m_paths.empty() ? 0.0 : static_cast<double>( m_paths.front().radius ) };
+        result.grooveTop = size.grooved ?
+            static_cast<float>( std::max( 0.02, -size.rim ) ) :
+            static_cast<float>( road_crossing::flangeway_width( radius ) ) + wall * 0.35f;
+        result.grooveBottom = size.grooved ? result.grooveTop - 0.001f : result.grooveTop - wall;
+    }
+    for( int end = 0; end < 2; ++end ) {
+        auto const number { end == 1 && Path == 1 ? 2 : end };
+        auto const joined { track_blend::ballast_at( *this, number ) };
+        if( joined.track == nullptr ) {
+            continue;
+        }
+        auto levels { joined.track->sunken_levels( joined.end ) };
+        if( ( end == 0 ) == ( joined.end == 0 ) ) {
+            // it runs the other way
+            std::swap( levels.left, levels.right );
+        }
+        result.joined[ end ] = levels;
+    }
+    if( auto const deepest { std::max( { m_sunken.between, m_sunken.left, m_sunken.right } ) }; deepest + 0.5f * m_sunken.patches > 0.6f && false == turnout ) {
+        std::ranges::copy( RoadsOver( *this ), std::back_inserter( result.clear ) );
+    }
+    return result;
+}
+
+std::function<std::optional<float>( glm::vec3 const & )> TTrack::ground_beside() const {
+
+    return groundBeside( *this, m_origin, sunken_room() );
+}
+
+float TTrack::sunken_room() const {
+
+    // the bed lies at the foot of the rails, or lower under the sleepers laid on it or by the shift set for them
+    auto const shift { eType == tt_Normal && m_sleeper_enabled ? m_sleeper_ballast_z : 0.f };
+    return std::abs( track_rail_profile( m_profile1.second ).front().position.y ) + static_cast<float>( track_sleepers::bed_lowering( *this ) ) - shift;
+}
+
 // creates trackbed profile data for current track
 void
 TTrack::create_track_bed_profile( gfx::vertex_array &Output, TTrack const *Previous, TTrack const *Next, bool const Level ) {
@@ -3874,11 +4333,12 @@ TTrack::create_track_bed_profile( gfx::vertex_array &Output, TTrack const *Previ
         }
     }
     // asked anew: the profile is also taken by a track joined to this one, before this one is laid itself
-    if( false == ( m_sleeper_enabled && false == m_sleeper_model_name.empty() ) && track_sleepers::lays( *this ) ) {
+    auto const lowering { track_sleepers::bed_lowering( *this ) };
+    if( lowering != 0.0 ) {
         // the ballast lowered under the sleepers laid on it, so they stick out of it; the ballast under the sleepers of
-        // the model of the track itself is moved by its own trackbed shift, as without the 3D sleepers
+        // the model of the track itself is moved by its own trackbed shift, and only as deep as the timbers need over it
         for( auto &point : Output ) {
-            point.position.y -= static_cast<float>( track_sleepers::bed_drop );
+            point.position.y -= static_cast<float>( lowering );
         }
     }
 }
@@ -4166,7 +4626,7 @@ TTrack::ballast_ramp( int const End, double const Limit ) {
 }
 
 void
-TTrack::create_switch_trackbed( gfx::vertex_array &Output ) {
+TTrack::create_switch_trackbed( gfx::vertex_array &Output, track_bed::Sunk &Laid, std::vector<track_bed::BedPiece> &Pieces ) {
     settle_switch_trackbed_material();
     // without material don't bother, nor when the ballast isn't laid under the 3D sleepers
     if( SwitchExtension->m_material3 == null_handle || ( m_sleepers3d.active && false == Global.Sleepers3DBed ) ) { return; }
@@ -4204,6 +4664,51 @@ TTrack::create_switch_trackbed( gfx::vertex_array &Output ) {
     track_bed::LayRamp( trackbedvertices2, startramp, false );
     track_bed::LayRamp( trackbedvertices1, endramp1, true );
     track_bed::LayRamp( trackbedvertices2, endramp2, true );
+    if( is_sunken() && false == trackbedvertices1.empty() && false == trackbedvertices2.empty() ) {
+        // the ground stays down along the blades of both paths, and the two strips are kept apart by themselves
+        auto const main { trackbedvertices1 };
+        auto const side { trackbedvertices2 };
+        auto const ground { ground_beside() };
+        auto how { sinking( 0 ) };
+        how.ground = ground;
+        how.beside = &side;
+        Laid = track_bed::Sink( trackbedvertices1, how, &Pieces );
+        how = sinking( 1 );
+        how.ground = ground;
+        how.beside = &main;
+        auto laid2 { track_bed::Sink( trackbedvertices2, how, &Pieces ) };
+        Output = std::move( trackbedvertices1 );
+        track_bed::Append( Output, trackbedvertices2 );
+        track_bed::AppendFringe( Laid, laid2 );
+        // each path has the stock rail the blade of the other one goes by
+        SwitchExtension->m_pushedground.clear();
+        SwitchExtension->m_blankets.clear();
+        for( auto const blade : { 1, 0 } ) {
+            for( auto &blanket : ( blade == 1 ? Laid : laid2 ).blankets ) {
+                if( blanket.bladed() ) {
+                    SwitchExtension->m_blankets.push_back( { std::move( blanket ), {}, blade } );
+                }
+                else {
+                    Laid.covers.push_back( { blanket.from, blanket.to, blanket.Mesh() } );
+                }
+            }
+            auto &ground { blade == 1 ? Laid.pushed : laid2.pushed };
+            if( ground.has_value() ) {
+                SwitchExtension->m_pushedground.push_back( { std::move( *ground ), {}, blade } );
+            }
+            if( auto &sweep { SwitchExtension->m_sweeps[ blade ] }; false == sweep.has_value() ) {
+                auto const opening { blade_opening( blade ) };
+                // after a snapshot of a switch thrown before it the whole way of the blades is swept
+                sweep = m_sweptground.Stretches().empty() ? track_bed::Sweep { opening, opening, opening } : track_bed::Sweep { 0.f, std::max( blade_opening_most(), opening ), 0.f };
+            }
+        }
+        return;
+    }
+    if( scatters_ballast() ) {
+        Laid = track_bed::Scatter( trackbedvertices1 );
+        auto const other { track_bed::Scatter( trackbedvertices2 ) };
+        track_bed::AppendFringe( Laid, other );
+    }
     // ...then combine them into a single geometry sequence
     auto const segmentsize { 10 };
     auto const segmentcount { std::min( trackbedvertices1.size(), trackbedvertices2.size() ) / segmentsize };
@@ -4310,9 +4815,10 @@ path_table::init_isolated( TIsolated *isolated ) {
         // TODO: determine suitable location for this one, create and add world reference node
         scene::node_data nodedata;
         nodedata.name = isolated->asName;
-        memorycell = new TMemCell( nodedata ); // to nie musi mieć nazwy, nazwa w wyszukiwarce wystarczy
+        auto made { std::make_unique<TMemCell>( nodedata ) }; // to nie musi mieć nazwy, nazwa w wyszukiwarce wystarczy
         // NOTE: autogenerated cells aren't exported; they'll be autogenerated anew when exported file is loaded
-        memorycell->is_exportable = false;
+        made->is_exportable = false;
+        memorycell = made.release();
         simulation::Memory.insert( memorycell );
     }
     // przypisanie powiązanej komórki
@@ -4654,6 +5160,20 @@ path_table::InitTracks( std::size_t const First ) {
     }
 }
 
+void
+path_table::forget( TAnimModel const *Model ) const {
+
+    for( auto const *track : m_items ) {
+        // the model shares its place with the fields of the switches and of the crossroads
+        if( track != nullptr
+         && track->eType == tt_Table
+         && track->SwitchExtension != nullptr
+         && track->SwitchExtension->pModel == Model ) {
+            track->SwitchExtension->pModel = nullptr;
+        }
+    }
+}
+
 std::vector<TTrack *>
 path_table::release( std::unordered_set<TTrack const *> const &Released ) {
 
@@ -4669,7 +5189,11 @@ path_table::release( std::unordered_set<TTrack const *> const &Released ) {
             continue;
         }
         auto changed { drop( track->trPrev ) };
-        changed = drop( track->trNext ) || changed;
+        if( drop( track->trNext ) ) {
+            // nothing to narrow or widen to any more: the drawing of the track takes the next one for there with this bit
+            track->iTrapezoid &= ~2;
+            changed = true;
+        }
         if( track->SwitchExtension != nullptr ) {
             for( auto &link : track->SwitchExtension->pPrevs ) {
                 changed = drop( link ) || changed;
@@ -4896,6 +5420,20 @@ std::optional<glm::mat4> sleeper_transform( TSegment const &Segment, double cons
 // Per-instance orientation is built from an explicit tangent-based basis (right, up, forward)
 // rather than RPY-decomposed angles, so curves and switches stay aligned with the path
 // regardless of where they live in the parameter space.
+void TTrack::settle_sleepers()
+{
+    if( false == m_sleeper_enabled || m_sleeper_model_name.empty() || ( Geometry1.empty() && Geometry2.empty() ) ) { return; }
+
+    auto const lays { track_sleepers::lays( *this ) };
+    if( lays == m_sleepers3d.active ) { return; }
+
+    m_sleepers3d.active = lays;
+    m_sleepers3d.dirty = true;
+    if( false == lays && m_sleeper_local_transforms.empty() ) {
+        build_sleeper_transforms();
+    }
+}
+
 void TTrack::build_sleeper_transforms()
 {
     m_sleeper_local_transforms.clear();

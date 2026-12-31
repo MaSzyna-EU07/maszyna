@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <map>
 #include <regex>
+#include <string_view>
 
 namespace catenary::conversion {
 
@@ -50,15 +51,14 @@ std::optional<int> parameterNumber(std::string_view const Text)
 	return value;
 }
 
-void readModels(std::string const &Body, Template &Info)
+void readModels(std::string_view const Body, Template &Info)
 {
 	static std::regex const node{R"(node\s+\S+\s+\S+\s+\S+\s+model\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+))", std::regex::icase};
 	static std::regex const support{"(sts|stb|zwis|kotwa)"};
-	for (auto match{std::sregex_iterator(Body.begin(), Body.end(), node)}; match != std::sregex_iterator{}; ++match)
+	for (auto match{std::cregex_iterator(Body.data(), Body.data() + Body.size(), node)}; match != std::cregex_iterator{}; ++match)
 	{
 		auto const model{lower((*match)[5].str())};
-		auto const first{(*match)[1].str()};
-		if (false == Info.width.has_value() && lower(first).starts_with("(p") && first.size() > 3)
+		if (auto const first{(*match)[1].str()}; false == Info.width.has_value() && lower(first).starts_with("(p") && first.size() > 3)
 			Info.width = parameterNumber(std::string_view{first}.substr(2, first.size() - 3));
 		if (Info.support.has_value() || false == std::regex_search(model, support))
 			continue;
@@ -83,17 +83,18 @@ void readBeam(std::string const &Body, Template &Info)
 
 Role roleOf(std::string_view const Name, Template const &Info)
 {
+	using enum Role;
 	if (has(Name, "polbramka"))
-		return Role::halfGantry;
+		return halfGantry;
 	if (has(Name, "bramka"))
-		return Role::gantry;
+		return gantry;
 	if (has(Name, "kotwa"))
-		return Role::anchor;
+		return anchor;
 	if (Info.support.has_value())
-		return has(Info.support->model, "zwis") ? Role::drop : Role::pole;
+		return has(Info.support->model, "zwis") ? drop : pole;
 	if (has(Name, "/-l-") || has(Name, "/-p-"))
-		return Role::second;
-	return Role::none;
+		return second;
+	return none;
 }
 
 // the values of the header "//rainsted,h0=-2.4,v0=0,...": h0 and t0 are the place of the contact wire
@@ -129,17 +130,19 @@ void readPhLook(std::string_view const Name, Look &Result)
 // the role of a cantilever, by the support before the "+": <distance>_<wires><d|k|z>[n|nn|nnn]
 Role phCantileverRole(std::string_view const Kind, std::string_view const Rest)
 {
+	using enum Role;
 	if (Kind.starts_with("zw"))
-		return Role::drop;
+		return drop;
 	if (false == Kind.empty())
-		return Role::pole;
-	return Rest.starts_with('_') ? Role::arms : Role::second;
+		return pole;
+	return Rest.starts_with('_') ? arms : second;
 }
 
 // siec_trakcyjna_ph: [support+]<distance from the track>_<wires><d|k|z>[n|nn|nnn], placed at the face of the pole; its header says where
 // the wires are
 void describePh(std::string const &Name, std::string const &Header, Template &Info)
 {
+	using enum Role;
 	static std::regex const cantilever{"[0-9-]*_[23]?[dkz]n*"};
 	static std::regex const alone{"st[bs][12]|zw_w"};
 	auto const plus{Name.find('+')};
@@ -154,13 +157,13 @@ void describePh(std::string const &Name, std::string const &Header, Template &In
 	Info.wire = std::pair{-headerValue(Header, "h0="), std::abs(headerValue(Header, "t0="))};
 	if (has(Name, "bramka-2t"))
 	{
-		Info.role = Role::halfGantry;
+		Info.role = halfGantry;
 		Info.beamArms = has(Name, "t-bramka") ? 2 : 1;
 	}
 	else if (Name.starts_with("est-"))
-		Info.role = Role::gantry; // also one with one leg (est-polbramka770) or with none (est-przeslo): the new beam gets both its legs
+		Info.role = gantry; // also one with one leg (est-polbramka770) or with none (est-przeslo): the new beam gets both its legs
 	else if (has(Name, "kotwa"))
-		Info.role = Role::anchor;
+		Info.role = anchor;
 	else if (std::regex_match(rest, cantilever))
 	{
 		Info.role = phCantileverRole(kind, rest);
@@ -169,8 +172,8 @@ void describePh(std::string const &Name, std::string const &Header, Template &In
 		Info.single = has(rest, "_2");
 	}
 	else if (std::regex_match(Name, alone))
-		Info.role = Role::bare;
-	if (Info.role == Role::gantry || Info.role == Role::halfGantry || Info.role == Role::none)
+		Info.role = bare;
+	if (Info.role == gantry || Info.role == halfGantry || Info.role == none)
 		Info.wire.reset();
 }
 
@@ -276,7 +279,7 @@ std::string MirrorName(std::string_view const Name)
 	return result.replace(slash, 3, side->second);
 }
 
-Template Mirrored(Template Other, std::string const &Name)
+Template Mirrored(Template Other, std::string_view const Name)
 {
 	Other.name = Name;
 	if (Other.support.has_value())

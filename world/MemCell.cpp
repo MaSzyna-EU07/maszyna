@@ -15,12 +15,15 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "world/MemCell.h"
+#include "scene/exactplaces.h"
 #include "world/MemCellReading.h"
 
 #include "simulation/simulation.h"
+#include "world/Track.h"
 #include "vehicle/Driver.h"
 #include "world/Event.h"
 #include "utilities/Logs.h"
+#include "utilities/parser.h"
 
 //---------------------------------------------------------------------------
 
@@ -107,7 +110,12 @@ TCommandType TMemCell::CommandCheck()
 
 bool TMemCell::Load(cParser *parser)
 {
-    auto const words { ReadMemCellWords( *parser ) };
+    Load( ReadMemCellWords( *parser ) );
+    return true;
+}
+
+void TMemCell::Load( MemCellWords const &words )
+{
     m_area.center = words.center;
     szText = words.text;
     fValue1 = words.value1;
@@ -117,7 +125,6 @@ bool TMemCell::Load(cParser *parser)
     if (false == words.ended)
         Error("endmemcell statement missing");
     CommandCheck();
-    return true;
 }
 
 void TMemCell::PutCommand( TController *Mech, glm::dvec3 const *Loc ) const
@@ -201,19 +208,6 @@ void TMemCell::LogValues() const {
     WriteLog( "Memcell " + name() + ": " + Values() );
 }
 
-// serialize() subclass details, sends content of the subclass to provided stream
-void
-TMemCell::serialize_( std::ostream &Output ) const {
-
-    // TODO: implement
-}
-// deserialize() subclass details, restores content of the subclass from provided stream
-void
-TMemCell::deserialize_( std::istream &Input ) {
-
-    // TODO: implement
-}
-
 // export() subclass details, sends basic content of the class in legacy (text) format to provided stream
 void
 TMemCell::export_as_text_( std::ostream &Output ) const {
@@ -222,10 +216,11 @@ TMemCell::export_as_text_( std::ostream &Output ) const {
     // header
     Output << "memcell ";
     // location
+    {
+        scene::exact_places const exact { Output };
+        Output << location().x << ' ' << location().y << ' ' << location().z << ' ';
+    }
     Output
-        << location().x << ' '
-        << location().y << ' '
-        << location().z << ' '
     // cell data
         << szText << ' '
         << fValue1 << ' '

@@ -7,6 +7,12 @@ layout(location = 6) in vec4 f_canopy;
 // the colour as lit: the deeper in the canopy, the less of the sun gets down there, the less so the higher the sun stands
 vec3 canopy_albedo(vec3 albedo)
 {
+	// gfx.grass.natural: w is -2 less the leaf area of the sward
+	if ((f_canopy.w < -1.5) && (lights_count != 0U))
+	{
+		float height = max(-normalize(mat3(inv_view) * lights[0].dir).y, 0.35);
+		return albedo * mix(1.0, exp(0.4 * (f_canopy.w + 2.0) * f_canopy.z / height), 0.85);
+	}
 	if ((f_canopy.w <= 0.0) || (lights_count == 0U))
 		return albedo;
 	vec3 sun = -normalize(mat3(inv_view) * lights[0].dir);
@@ -27,7 +33,7 @@ vec3 canopy_light(vec3 fragnormal, vec3 albedo)
 	float top = 1.0 - f_canopy.z;
 	float against = pow(max(dot(-V, L), 0.0), 4.0);
 	vec3 through = albedo * vec3(1.05, 1.15, 0.7) * (f_canopy.x * against * (0.3 + 0.7 * top));
-	float grazing = pow(1.0 - max(dot(fragnormal, V), 0.0), 4.0);
+	float grazing = pow(1.0 - clamp(dot(fragnormal, V), 0.0, 1.0), 4.0);
 	// the sheen of a blade lit as a blade (gfx.grass.light) takes the colour of the leaf, as the tint of a principled sheen
 	vec3 sheentint = vec3(0.85, 0.9, 1.0);
 	if (f_canopy.w < -0.5)

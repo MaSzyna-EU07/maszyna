@@ -11,11 +11,16 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationsnapshot.h"
 
 #include "physics/bufferstop.h"
+#include "utilities/functionref.h"
 #include "utilities/parser.h"
+#include "world/JunctionSignals.h"
+#include "world/RoadBusService.h"
+#include "world/TrackBuckle.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -23,6 +28,7 @@ http://mozilla.org/MPL/2.0/.
 #include <set>
 #include <sstream>
 #include <system_error>
+#include <utility>
 
 namespace simulation::snapshot {
 
@@ -97,12 +103,19 @@ std::string_view heading(std::string_view const Type)
 	    entry{"random", "random number engine"},
 	    entry{"memcell", "memory cells: text, value 1, value 2"},
 	    entry{"switch", "switches: the path set, the damage of a run through"},
+	    entry{"turntable", "turntables and traversers: 0 locked or 1 let go of, the speed limit, the angle and the shift of the track, the parts of the model away from their rest"},
 	    entry{"track", "tracks changed by events: speed limit, damage"},
+	    entry{"trackbuckle", "tracks buckled or straightened during the game: how far to the side, the length and the centre of the buckle"},
 	    entry{"trackweather", "tracks the vehicles cleared of the snow, and when their wheels went over them"},
 	    entry{"bufferstop", "buffer stops a vehicle met: absorber, slid, crush, demolished, overrun, ridden up, peak force, the contact under way"},
 	    entry{"crossing", "road crossings: the way through which was taken last"},
+	    entry{"junction", "road junctions: when each looks at the traffic next, and of each lane leading in its first vehicle and what it was told"},
+	    entry{"crossinglook", "level crossings the drivers of the cars looked at in the last second: where, when, closed by a train or not"},
+	    entry{"levelcrossing", "level crossings of the roads: closed or not, the seconds left to stay so and to the next look at the rails, the trains near"},
+	    entry{"busstop", "bays for the buses: the bus the stop deals with, what it's at, how long it stood, waited for a gap and was let out"},
 	    entry{"madetrack", "tracks made on the run where a track of the scenery ends: turning loops, derailing tracks"},
 	    entry{"powersource", "traction power sources: voltage, current, admittance now and before, output, fuses, their timer and count"},
+	    entry{"disconnector", "disconnectors of the catenary: 0 closed, 1 open, 2 earthed"},
 	    entry{"isolated", "isolated sections: axles counted in"},
 	    entry{"event", "queued events: seconds left, the vehicle which set them off"},
 	    entry{"launcher", "event launchers: their timers"},
@@ -113,6 +126,7 @@ std::string_view heading(std::string_view const Type)
 	    entry{"vehicle", "vehicles: place, speed, couplings, load, machinery, flank contacts"},
 	    entry{"driver", "drivers: orders, timetable"},
 	    entry{"player", "the vehicle of the player, the lights and the radio of its cab"},
+	    entry{"camera", "the free camera, with the player in no vehicle: place, angles in radians"},
 	};
 	auto const lookup{std::ranges::find(headings, Type, &entry::first)};
 	return lookup != headings.end() ? lookup->second : std::string_view{};
@@ -120,6 +134,7 @@ std::string_view heading(std::string_view const Type)
 
 void write_record(std::ostream &Output, record const &Record)
 {
+	Record.settle();
 	auto const terminator{"end" + Record.type};
 	std::string line{Record.type + ' ' + encode(Record.name, terminator)};
 	for (auto const &[key, value] : Record.fields)
@@ -141,6 +156,13 @@ void write_record(std::ostream &Output, record const &Record)
 	Output << line << ' ' << terminator << '\n';
 }
 
+// a value of the file in what's told of it: a damaged file can have anything in a value, a whole other file too
+std::string shortened(std::string_view const Text)
+{
+	constexpr std::size_t length{40};
+	return Text.size() <= length ? std::string(Text) : std::string(Text.substr(0, length)) + "...";
+}
+
 // reads the keys and values of an entry, up to its end. returns: what went wrong, if anything
 std::string read_fields(cParser &Input, record &Record)
 {
@@ -151,10 +173,10 @@ std::string read_fields(cParser &Input, record &Record)
 		if (key == terminator)
 			return {};
 		if (key.empty())
-			return std::format("entry \"{} {}\" isn't closed with {}", Record.type, Record.name, terminator);
+			return std::format("entry \"{} {}\" isn't closed with {}", shortened(Record.type), shortened(Record.name), shortened(terminator));
 		auto const value{next_token(Input)};
 		if (value.empty() || value == terminator)
-			return std::format("entry \"{} {}\" has key {} without a value", Record.type, Record.name, key);
+			return std::format("entry \"{} {}\" has key {} without a value", shortened(Record.type), shortened(Record.name), shortened(key));
 		Record.fields.emplace_back(std::move(key), decode(value));
 	}
 }
@@ -255,11 +277,13 @@ refusal_list &refusals()
 	return list;
 }
 
-// a value of the file in what's told of it: a damaged file can have anything in a value, a whole other file too
-std::string shortened(std::string_view const Text)
+// the numbers put away as their bytes
+std::vector<double> numbers_of(std::string_view const Bytes)
 {
-	constexpr std::size_t length{40};
-	return Text.size() <= length ? std::string(Text) : std::string(Text.substr(0, length)) + "...";
+	std::vector<double> numbers(Bytes.size() / sizeof(double));
+	if (false == numbers.empty())
+		std::memcpy(numbers.data(), Bytes.data(), Bytes.size());
+	return numbers;
 }
 
 } // namespace
@@ -343,8 +367,11 @@ std::vector<double> text_numbers(std::string_view Text)
 	while (false == Text.empty())
 	{
 		auto const comma{Text.find(',')};
-		if (auto const number{text_number(Text.substr(0, comma))}; number.has_value())
-			numbers.emplace_back(*number);
+		auto const number{text_number(Text.substr(0, comma))};
+		// without the one which can't be used those after it would be other ones
+		if (false == number.has_value() || false == std::isfinite(*number))
+			return {};
+		numbers.emplace_back(*number);
 		Text.remove_prefix(comma == std::string_view::npos ? Text.size() : comma + 1);
 	}
 	return numbers;
@@ -352,6 +379,7 @@ std::vector<double> text_numbers(std::string_view Text)
 
 std::string const *record::find(std::string_view const Key) const
 {
+	settle();
 	auto const lookup{std::ranges::find(fields, Key, &std::pair<std::string, std::string>::first)};
 	return lookup != fields.end() ? &lookup->second : nullptr;
 }
@@ -362,9 +390,98 @@ std::string record::text(std::string_view const Key, std::string_view const Fall
 	return value != nullptr ? *value : std::string(Fallback);
 }
 
+std::vector<double> record::numbers(std::string_view const Key) const
+{
+	auto const *value{find(Key)};
+	if (value == nullptr || value->empty())
+		return {};
+	auto numbers{text_numbers(*value)};
+	if (numbers.empty())
+		refuse(Key, "it isn't a list of finite numbers");
+	return numbers;
+}
+
 void record::refuse(std::string_view const Key, std::string_view const Why) const
 {
 	snapshot::refuse(std::format("{} {}: {} \"{}\" refused, {}", type, shortened(name), Key, shortened(text(Key)), Why));
+}
+
+bool record::operator==(record const &Other) const
+{
+	settle();
+	Other.settle();
+	return type == Other.type && name == Other.name && fields == Other.fields;
+}
+
+record &record::set_numbers(std::string_view const Key, std::span<double const> const Numbers)
+{
+	if (m_gathering)
+		put_away(Key, kind::numbers, Numbers.data(), Numbers.size_bytes());
+	else
+		set_text(Key, numbers_text(Numbers));
+	return *this;
+}
+
+void record::put_away(std::string_view const Key, kind const Kind, void const *const Data, std::size_t const Size)
+{
+	std::array<std::size_t, 2> const sizes{Key.size(), Size};
+	std::array<char, sizeof(sizes) + 1> head{};
+	std::memcpy(head.data(), sizes.data(), sizeof(sizes));
+	head.back() = static_cast<char>(Kind);
+	m_gathered.append(head.data(), head.size()).append(Key);
+	if (Size != 0)
+		m_gathered.append(static_cast<char const *>(Data), Size);
+}
+
+void record::settle() const
+{
+	if (m_gathered.empty())
+		return;
+	auto const gathered{std::exchange(m_gathered, {})};
+	std::string_view rest{gathered};
+	auto const take = [&rest](std::size_t const Size) {
+		auto const taken{rest.substr(0, Size)};
+		rest.remove_prefix(Size);
+		return taken;
+	};
+	auto const number = []<typename Number_>(std::string_view const Bytes, Number_ Number) {
+		std::memcpy(&Number, Bytes.data(), sizeof(Number));
+		return Number;
+	};
+	auto const text_of = [&number](kind const Kind, std::string_view const Value) {
+		using enum kind;
+		switch (Kind)
+		{
+		case whole:
+			return std::to_string(number(Value, 0LL));
+		case natural:
+			return std::to_string(number(Value, 0ULL));
+		case real:
+			return number_text(number(Value, 0.0));
+		case single:
+			return number_text(number(Value, 0.f));
+		case numbers:
+			return numbers_text(numbers_of(Value));
+		default:
+			return std::string(Value);
+		}
+	};
+	// where each key is, for one given again takes the place of the first as with set_text()
+	std::map<std::string, std::size_t, std::less<>> places;
+	for (std::size_t index{0}; index < fields.size(); ++index)
+		places.try_emplace(fields[index].first, index);
+	while (false == rest.empty())
+	{
+		auto const keysize{number(take(sizeof(std::size_t)), std::size_t{0})};
+		auto const size{number(take(sizeof(std::size_t)), std::size_t{0})};
+		auto const what{static_cast<kind>(take(1).front())};
+		std::string key{take(keysize)};
+		auto value{text_of(what, take(size))};
+		if (auto const [place, added]{places.try_emplace(key, fields.size())}; added)
+			fields.emplace_back(std::move(key), std::move(value));
+		else
+			fields[place->second].second = std::move(value);
+	}
 }
 
 void record::set_text(std::string_view const Key, std::string Value)
@@ -399,7 +516,10 @@ std::optional<std::size_t> read_index(record const &Entry, std::string_view cons
 
 record &document::add(std::string_view const Type, std::string_view const Name)
 {
-	return records.emplace_back(Type, Name);
+	auto &entry{records.emplace_back(Type, Name)};
+	if (gathering)
+		entry.gather();
+	return entry;
 }
 
 std::vector<record const *> document::of(std::string_view const Type) const
@@ -473,7 +593,7 @@ bool read_entry(cParser &Input, document &Document)
 	auto name{next_token(Input)};
 	if (name.empty())
 	{
-		Document.problems.emplace_back(std::format("the file ends after \"{}\"", type));
+		Document.problems.emplace_back(std::format("the file ends after \"{}\"", shortened(type)));
 		return false;
 	}
 	auto &entry{Document.records.emplace_back(type, decode(name))};
@@ -482,8 +602,16 @@ bool read_entry(cParser &Input, document &Document)
 	return true;
 }
 
-std::optional<std::string> text_of_file(std::string const &File)
+// the text of the file, or what keeps it from being read, in Problem
+std::optional<std::string> text_of_file(std::string const &File, std::string &Problem)
 {
+	Problem = std::format("file \"{}\" can't be opened", File);
+	std::error_code error;
+	if (auto const size{std::filesystem::file_size(File, error)}; false == static_cast<bool>(error) && size > largest_file)
+	{
+		Problem = std::format("file \"{}\" has {} bytes, more than any the game writes", File, size);
+		return std::nullopt;
+	}
 	std::ifstream input(File, std::ios::binary);
 	if (false == input.is_open())
 		return std::nullopt;
@@ -492,10 +620,10 @@ std::optional<std::string> text_of_file(std::string const &File)
 	return text.str();
 }
 
-document not_opened(std::string const &File)
+document not_read(std::string Problem)
 {
 	document result;
-	result.problems.emplace_back(std::format("file \"{}\" can't be opened", File));
+	result.problems.emplace_back(std::move(Problem));
 	return result;
 }
 
@@ -583,6 +711,13 @@ std::string put_in_place(std::string const &File, std::ofstream &Output)
 	return {};
 }
 
+void drop_temporary(std::string const &File, std::ofstream &Output)
+{
+	Output.close();
+	std::error_code error;
+	std::filesystem::remove(temporary_file(File), error);
+}
+
 std::string write_file(std::string const &File, document const &Document)
 {
 	return write_file(File, [&Document](std::ostream &Output) { write(Output, Document); });
@@ -590,15 +725,17 @@ std::string write_file(std::string const &File, document const &Document)
 
 document load(std::string const &File)
 {
-	auto const text{text_of_file(File)};
-	return text.has_value() ? parse(*text) : not_opened(File);
+	std::string problem;
+	auto const text{text_of_file(File, problem)};
+	return text.has_value() ? parse(*text) : not_read(std::move(problem));
 }
 
 document load_until(std::string const &File, std::span<std::string_view const> const Types)
 {
-	auto const text{text_of_file(File)};
+	std::string problem;
+	auto const text{text_of_file(File, problem)};
 	if (false == text.has_value())
-		return not_opened(File);
+		return not_read(std::move(problem));
 	cParser input(*text, cParser::buffer_TEXT);
 	input.expandIncludes = false;
 	document result;
@@ -765,13 +902,13 @@ std::vector<coupling_link> read_couplings(std::vector<record const *> const &Ent
 
 bool placed_where_saved(record const &Entry, double const X, double const Y, double const Z)
 {
-	auto const x{text_number(Entry.text("x"))};
-	auto const y{text_number(Entry.text("y"))};
-	auto const z{text_number(Entry.text("z"))};
-	if (false == x.has_value() || false == y.has_value() || false == z.has_value() || false == std::isfinite(*x + *y + *z))
+	if (false == Entry.has("x") || false == Entry.has("y") || false == Entry.has("z"))
 		return true;
+	glm::dvec3 saved{0.0};
+	if (false == Entry.get("x", saved.x) || false == Entry.get("y", saved.y) || false == Entry.get("z", saved.z))
+		return false;
 	// written so that a vehicle put at a place which isn't a number is off
-	return std::hypot(X - *x, Y - *y, Z - *z) <= misplaced_distance;
+	return std::hypot(X - saved.x, Y - saved.y, Z - saved.z) <= misplaced_distance;
 }
 
 std::string fingerprint_changes(record const &Saved, record const &Now)
@@ -850,16 +987,27 @@ std::optional<std::vector<double>> counted_numbers(record const &Entry, std::str
 	return numbers;
 }
 
+// whether a light, an angle or a shift of a part of a model is one a model can have
+bool measures_of_model(double const Value)
+{
+	constexpr double most{1e9};
+	return std::abs(Value) <= most;
+}
+
 std::optional<region_release::region_state::track> read_track(record const &Entry, std::size_t const Index)
 {
 	auto const numbers{counted_numbers(Entry, std::format("track{}", Index), 7)};
 	if (false == numbers.has_value())
 		return std::nullopt;
 	auto const &value{*numbers};
+	auto const switchstate{whole_number(value[0], -1, 1)};
+	auto const damage{whole_number(value[2], std::numeric_limits<int>::min(), std::numeric_limits<int>::max())};
+	if (false == switchstate.has_value() || false == damage.has_value())
+		return std::nullopt;
 	region_release::region_state::track track;
-	track.switchstate = static_cast<int>(value[0]);
+	track.switchstate = *switchstate;
 	track.velocity = value[1];
-	track.damage = static_cast<int>(value[2]);
+	track.damage = *damage;
 	track.runthrough = value[3] != 0.0;
 	track.refusaltold = value[4] != 0.0;
 	track.splittold = value[5] != 0.0;
@@ -876,7 +1024,7 @@ std::optional<region_release::region_state::cell> read_cell(record const &Entry,
 	return region_release::region_state::cell{Entry.text(std::format("cell{}text", Index)), value[0], value[1], value[2] != 0.0, value[3] != 0.0};
 }
 
-void write_model(record &Entry, std::size_t const Index, region_release::region_state::model const &Model, std::function<std::string(int)> const &Skinname)
+void write_model(record &Entry, std::size_t const Index, region_release::region_state::model const &Model, function_ref<std::string(int)> const Skinname)
 {
 	std::vector<double> lights;
 	std::vector<bool> lit;
@@ -886,7 +1034,7 @@ void write_model(record &Entry, std::size_t const Index, region_release::region_
 		lights.push_back(light.has_value() ? static_cast<double>(*light) : 0.0);
 	}
 	Entry.set(std::format("model{}", Index), Model.visible ? 1 : 0);
-	Entry.set(std::format("model{}lights", Index), numbers_text(lights));
+	Entry.set_numbers(std::format("model{}lights", Index), lights);
 	Entry.set(std::format("model{}lit", Index), flags_text(lit));
 	Entry.set(std::format("model{}poses", Index), Model.poses.size());
 	for (std::size_t pose = 0; pose < Model.poses.size(); ++pose)
@@ -895,7 +1043,7 @@ void write_model(record &Entry, std::size_t const Index, region_release::region_
 		std::array const numbers{static_cast<double>(kept.kinds), static_cast<double>(kept.angles.x), static_cast<double>(kept.angles.y),
 		                         static_cast<double>(kept.angles.z), kept.shift.x, kept.shift.y, kept.shift.z};
 		Entry.set(std::format("model{}pose{}part", Index, pose), kept.part);
-		Entry.set(std::format("model{}pose{}", Index, pose), numbers_text(numbers));
+		Entry.set_numbers(std::format("model{}pose{}", Index, pose), numbers);
 	}
 	for (std::size_t skin = 0; skin < Model.skins.size(); ++skin)
 	{
@@ -910,18 +1058,21 @@ std::optional<region_release::region_state::pose> read_pose(record const &Entry,
 	if (false == numbers.has_value())
 		return std::nullopt;
 	auto const &value{*numbers};
-	return region_release::region_state::pose{Entry.text(std::format("model{}pose{}part", Index, Pose)), static_cast<int>(value[0]),
+	auto const kinds{whole_number(value[0], 0, 3)};
+	if (false == kinds.has_value() || false == std::ranges::all_of(value, measures_of_model))
+		return std::nullopt;
+	return region_release::region_state::pose{Entry.text(std::format("model{}pose{}part", Index, Pose)), *kinds,
 	                                           glm::vec3{static_cast<float>(value[1]), static_cast<float>(value[2]), static_cast<float>(value[3])},
 	                                           glm::dvec3{value[4], value[5], value[6]}};
 }
 
-std::optional<region_release::region_state::model> read_model(record const &Entry, std::size_t const Index, std::function<int(std::string const &)> const &Skinhandle)
+std::optional<region_release::region_state::model> read_model(record const &Entry, std::size_t const Index, function_ref<int(std::string const &)> const Skinhandle)
 {
 	region_release::region_state::model model;
 	auto const lit{text_flags(Entry.text(std::format("model{}lit", Index)))};
 	auto const lights{text_numbers(Entry.text(std::format("model{}lights", Index)))};
 	auto const poses{read_count(Entry, std::format("model{}poses", Index))};
-	if (false == Entry.has(std::format("model{}", Index)) || false == lit.has_value() || lit->size() != lights.size() || false == poses.has_value())
+	if (false == Entry.has(std::format("model{}", Index)) || false == lit.has_value() || lit->size() != lights.size() || false == poses.has_value() || false == std::ranges::all_of(lights, measures_of_model))
 		return std::nullopt;
 	model.visible = Entry.value(std::format("model{}", Index), 1) != 0;
 	for (std::size_t light = 0; light < lights.size(); ++light)
@@ -943,7 +1094,7 @@ std::optional<region_release::region_state::model> read_model(record const &Entr
 
 } // namespace
 
-void write_region_state(record &Entry, region_release::region_state const &State, std::function<std::string(int)> const &Skinname)
+void write_region_state(record &Entry, region_release::region_state const &State, function_ref<std::string(int)> const Skinname)
 {
 	Entry.set("tracks", State.tracks.size());
 	for (std::size_t index = 0; index < State.tracks.size(); ++index)
@@ -956,7 +1107,7 @@ void write_region_state(record &Entry, region_release::region_state const &State
 		                         track.refusaltold ? 1.0 : 0.0,
 		                         track.splittold ? 1.0 : 0.0,
 		                         track.visible ? 1.0 : 0.0};
-		Entry.set(std::format("track{}", index), numbers_text(numbers));
+		Entry.set_numbers(std::format("track{}", index), numbers);
 	}
 	Entry.set("traction", flags_text(State.traction));
 	Entry.set("cells", State.cells.size());
@@ -965,15 +1116,15 @@ void write_region_state(record &Entry, region_release::region_state const &State
 		auto const &cell{State.cells[index]};
 		std::array const numbers{cell.value1, cell.value2, cell.sent ? 1.0 : 0.0, cell.visible ? 1.0 : 0.0};
 		Entry.set(std::format("cell{}text", index), cell.text);
-		Entry.set(std::format("cell{}", index), numbers_text(numbers));
+		Entry.set_numbers(std::format("cell{}", index), numbers);
 	}
 	Entry.set("models", State.models.size());
 	for (std::size_t index = 0; index < State.models.size(); ++index)
 		write_model(Entry, index, State.models[index], Skinname);
-	Entry.set("launchers", numbers_text(State.launchers));
+	Entry.set_numbers("launchers", State.launchers);
 }
 
-std::optional<region_release::region_state> read_region_state(record const &Entry, std::function<int(std::string const &)> const &Skinhandle)
+std::optional<region_release::region_state> read_region_state(record const &Entry, function_ref<int(std::string const &)> const Skinhandle)
 {
 	region_release::region_state state;
 	auto const tracks{read_count(Entry, "tracks")};
@@ -1059,6 +1210,13 @@ constexpr std::size_t buffer_stop_numbers{11};
 constexpr std::array buffer_stop_magnitudes{std::size_t{0}, std::size_t{1}, std::size_t{2}, std::size_t{6}, std::size_t{7}};
 // the numbers of a hit: the end of the track, the speed, the worst outcome, the crush of the end, reported, pending
 constexpr std::size_t buffer_stop_hit_numbers{6};
+// what a junction keeps of a lane, in the order of its key: the speed of the order, the sign shown, going on alone, told to wait, let
+// through, its stop made, waited, idle, and of the lights: closed, decided, passing, the time of the red one
+constexpr std::size_t junction_lane_numbers{12};
+// of those, the times
+constexpr std::array junction_lane_times{std::size_t{6}, std::size_t{7}, std::size_t{11}};
+constexpr int last_road_sign{2}; // road_order::sign_kind::lights
+constexpr double fastest_road_order{1000.0}; // [km/h]
 
 double flag(bool const Value)
 {
@@ -1071,8 +1229,8 @@ void set_buffer_stop(record &Entry, int const End, bufferstop::state const &Stat
 {
 	if (false == State.touched())
 		return;
-	Entry.set(std::format("end{}", End + 1), numbers_text(std::array{State.absorber, State.slid, State.crush, flag(State.demolished), flag(State.overrun), flag(State.climbed), State.peak_force,
-	                                                                  State.absorbed, State.elastic.force, State.elastic.deflection, flag(State.sliding)}));
+	Entry.set_numbers(std::format("end{}", End + 1), std::array{State.absorber, State.slid, State.crush, flag(State.demolished), flag(State.overrun), flag(State.climbed), State.peak_force,
+	                                                                  State.absorbed, State.elastic.force, State.elastic.deflection, flag(State.sliding)});
 }
 
 bool read_buffer_stop(record const &Entry, int const End, bufferstop::state &State)
@@ -1106,11 +1264,48 @@ bool read_buffer_stop(record const &Entry, int const End, bufferstop::state &Sta
 	return true;
 }
 
+void set_junction_lane(record &Entry, std::size_t const Lane, junction_signals::LaneMemory const &Memory)
+{
+	Entry.set_numbers(std::format("lane{}", Lane + 1),
+	                  std::array{Memory.velocity, static_cast<double>(Memory.sign), flag(Memory.alone), flag(Memory.blocked), flag(Memory.committed), flag(Memory.stopped), Memory.waited, Memory.idle,
+	                             flag(Memory.light.closed), flag(Memory.light.decided), flag(Memory.light.passing), Memory.light.redTime});
+}
+
+bool read_junction_lane(record const &Entry, std::size_t const Lane, junction_signals::LaneMemory &Memory)
+{
+	auto const key{std::format("lane{}", Lane + 1)};
+	if (false == Entry.has(key))
+		return false;
+	auto const values{text_numbers(Entry.text(key))};
+	if (values.size() != junction_lane_numbers)
+	{
+		Entry.refuse(key, "it isn't the twelve numbers of a lane of a junction");
+		return false;
+	}
+	auto const sign{whole_number(values[1], 0, last_road_sign)};
+	if (false == sign.has_value() || values[0] < -1.0 || values[0] > fastest_road_order ||
+	    std::ranges::any_of(junction_lane_times, [&values](std::size_t const Index) { return values[Index] < 0.0; }))
+	{
+		Entry.refuse(key, "the order of the lane isn't one, or a time is below zero");
+		return false;
+	}
+	Memory = {.velocity = values[0],
+	          .sign = *sign,
+	          .alone = values[2] != 0.0,
+	          .blocked = values[3] != 0.0,
+	          .committed = values[4] != 0.0,
+	          .stopped = values[5] != 0.0,
+	          .waited = values[6],
+	          .idle = values[7],
+	          .light = {.closed = values[8] != 0.0, .decided = values[9] != 0.0, .passing = values[10] != 0.0, .redTime = values[11]}};
+	return true;
+}
+
 void set_buffer_stop_hit(record &Entry, int const Side, buffer_stop_hit const &Hit)
 {
 	auto const key{std::format("bufferstop{}", Side)};
 	Entry.set(key, Hit.track);
-	Entry.set(key + "hit", numbers_text(std::array{static_cast<double>(Hit.end), Hit.speed, static_cast<double>(Hit.worst), Hit.crush, flag(Hit.reported), flag(Hit.pending)}));
+	Entry.set_numbers(key + "hit", std::array{static_cast<double>(Hit.end), Hit.speed, static_cast<double>(Hit.worst), Hit.crush, flag(Hit.reported), flag(Hit.pending)});
 }
 
 std::optional<buffer_stop_hit> read_buffer_stop_hit(record const &Entry, int const Side)
@@ -1164,6 +1359,95 @@ switch_damage read_switch_damage(record const &Entry)
 	return damage;
 }
 
+void set_buckle(record &Entry, track_buckle::shape const &Shape)
+{
+	if (false == track_buckle::active(Shape))
+	{
+		Entry.set("amplitude", 0.0);
+		return;
+	}
+	Entry.set("amplitude", Shape.amplitude).set("length", Shape.length).set("centre", Shape.centre);
+}
+
+std::optional<track_buckle::shape> read_buckle(record const &Entry)
+{
+	constexpr double longest_track{1e6}; // m, whether it lies on its track is for the track to tell
+	track_buckle::shape shape;
+	if (false == Entry.get("amplitude", shape.amplitude, -track_buckle::most_amplitude, track_buckle::most_amplitude))
+		return std::nullopt;
+	if (shape.amplitude == 0.0)
+		return track_buckle::shape{};
+	if (false == Entry.get("length", shape.length, track_buckle::least_length, track_buckle::most_length) || false == Entry.get("centre", shape.centre, 0.0, longest_track))
+		return std::nullopt;
+	return shape;
+}
+
+void set_bus_stop(record &Entry, road_busstop::service_memory const &Memory)
+{
+	Entry.set("phase", static_cast<int>(Memory.now)).set("settled", Memory.settled).set("stood", Memory.stood).set("waited", Memory.waited);
+	Entry.set("idle", Memory.idle).set("pause", Memory.pause);
+}
+
+std::optional<road_busstop::service_memory> read_bus_stop(record const &Entry)
+{
+	constexpr double longest{1e9}; // s, a bus waits for a gap for as long as there's none
+	road_busstop::service_memory memory;
+	using enum road_busstop::phase;
+	if (false == Entry.get("phase", memory.now, arriving, released) || false == Entry.get("settled", memory.settled, 0.0, longest) ||
+	    false == Entry.get("stood", memory.stood, 0.0, longest) || false == Entry.get("waited", memory.waited, -road_busstop::longest_pause, longest) ||
+	    false == Entry.get("idle", memory.idle, 0.0, longest) || false == Entry.get("pause", memory.pause, 0.0, road_busstop::longest_pause))
+		return std::nullopt;
+	return memory;
+}
+
+void set_level_crossing(record &Entry, level_crossing const &Crossing)
+{
+	Entry.set("closed", Crossing.closed).set("hold", Crossing.hold).set("look", Crossing.look).set("seen", Crossing.seen.size());
+	auto index{0};
+	for (auto const &[vehicle, distance] : Crossing.seen)
+	{
+		auto const key{std::format("seen{}", ++index)};
+		Entry.set(key, vehicle).set(key + "at", distance);
+	}
+}
+
+std::optional<level_crossing> read_level_crossing(record const &Entry)
+{
+	constexpr double longest_hold{60.0}; // s, far past the time a crossing stays closed after a train
+	constexpr double longest_open{1e9}; // s, the time goes on below zero while there's no train
+	constexpr double longest_look{1.0}; // s, past the time from one look to the next
+	constexpr double farthest{1e6}; // m
+	level_crossing crossing;
+	if (false == Entry.get("closed", crossing.closed) || false == Entry.get("hold", crossing.hold, -longest_open, longest_hold) ||
+	    false == Entry.get("look", crossing.look, -longest_look, longest_look))
+		return std::nullopt;
+	auto const count{read_count(Entry, "seen").value_or(0)};
+	for (std::size_t index{1}; index <= count; ++index)
+	{
+		auto const key{std::format("seen{}", index)};
+		auto distance{0.0};
+		if (false == Entry.get(key + "at", distance, 0.0, farthest))
+			continue;
+		crossing.seen.emplace_back(Entry.text(key), distance);
+	}
+	return crossing;
+}
+
+bool of_another_type(record const &Entry, std::string_view const Type, bool const Left)
+{
+	return false == Left && Entry.has("type") && Entry.text("type") != Type;
+}
+
+bool of_road_traffic(record const &Entry, function_ref<bool(std::string const &)> const Isspawn)
+{
+	if (Entry.value("traffic", false))
+		return true;
+	auto const colon{Entry.name.rfind(':')};
+	if (colon == std::string::npos || colon + 1 == Entry.name.size() || Entry.name.find_first_not_of("0123456789", colon + 1) != std::string::npos)
+		return false;
+	return Isspawn(Entry.name.substr(0, colon));
+}
+
 std::string free_file(std::string const &File)
 {
 	std::error_code error;
@@ -1212,11 +1496,9 @@ std::vector<flank_contact> read_flank_contacts(record const &Entry)
 			Entry.refuse(key, "a flank contact without the other vehicle");
 			continue;
 		}
-		// each of the six has to be a number, finite and not below 0: text_numbers() leaves out what isn't a number
-		auto const state{Entry.text(statekey)};
-		auto const numbers{text_numbers(state)};
-		if (auto const parts{state.empty() ? std::size_t{0} : static_cast<std::size_t>(std::ranges::count(state, ',')) + 1}; parts != numbers.size() || numbers.size() != 6 ||
-		    false == std::ranges::all_of(numbers, [](double const Number) { return std::isfinite(Number) && Number >= 0.0; }))
+		// each of the six has to be a number, finite (text_numbers()) and not below 0
+		auto const numbers{text_numbers(Entry.text(statekey))};
+		if (numbers.size() != 6 || false == std::ranges::all_of(numbers, [](double const Number) { return Number >= 0.0; }))
 		{
 			Entry.refuse(statekey, "the state of a flank contact has to be six numbers, finite and not below 0");
 			continue;

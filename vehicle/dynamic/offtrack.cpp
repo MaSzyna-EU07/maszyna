@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/vehicle.h"
 #include "vehicle/lightsprogrammer.h"
 #include "simulation/simulation.h"
+#include "scene/scene.h"
 #include "simulation/blackboxrecorder.h"
 #include "rendering/lightarray.h"
 #include "vehicle/Camera.h"
@@ -38,7 +39,7 @@ http://mozilla.org/MPL/2.0/.
 #include <unordered_set>
 #include <utility>
 #include <vector>
-#include "utilities/Globals.h"
+#include "utilities/globalsession.h"
 #include "utilities/Timer.h"
 #include "utilities/workerpool.h"
 #include "utilities/Logs.h"
@@ -55,6 +56,7 @@ http://mozilla.org/MPL/2.0/.
 #include "input/messaging.h"
 #include "application/application.h"
 #include "vehicle/dynamic/internal.h"
+#include "vehicle/dynamic/sceneryground.h"
 #include "world/worldgeometry.h"
 
 namespace
@@ -202,6 +204,10 @@ double compression_of( physics::Vehicle const &Vehicle, VehicleEnd const End ) {
 }
 
 } // namespace
+
+std::vector<derail_motion::mesh_ground::triangle> vehicle_dynamic::SceneryGround( glm::dvec2 const &Min, glm::dvec2 const &Max ) {
+    return scenery_ground( Min, Max );
+}
 
 double vehicle_dynamic::seconds_since( off_track_clock::time_point const Start ) {
     return std::chrono::duration<double>( off_track_clock::now() - Start ).count();

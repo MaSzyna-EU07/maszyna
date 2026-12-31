@@ -39,6 +39,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "utilities/mappedfile.h"
 #include "utilities/utilities.h"
+#include "utilities/parser.h"
 #include "world/worldsourcepaths.h"
 
 namespace world_logic_cache {
@@ -1277,26 +1278,26 @@ std::string unpack_tape(std::string const &Filename, std::uint64_t const Engine,
 // the tape of the shared segment unpacked into a temporary file next to its own and mapped: the replay reads its pages, which the
 // system can drop again, rather than private memory. the file goes with the mapping, also when the game ends without letting it go
 std::string map_tape(std::string const &Filename, std::uint64_t const Engine, segment &Part, std::uint64_t &Source) {
-	auto const temporary{std::format("{}.{:x}.tmp", Filename, unique_number())};
+	std::filesystem::path const temporary{std::format("{}.{:x}.tmp", Filename, unique_number())};
 	std::string error;
 	{
-		std::ofstream output{std::filesystem::path{temporary}, std::ios::binary | std::ios::trunc};
+		std::ofstream output{temporary, std::ios::binary | std::ios::trunc};
 		if (!output)
-			return std::format("can't write file \"{}\"", temporary);
+			return std::format("can't write file \"{}\"", temporary.string());
 		error = unpack_tape(Filename, Engine, output, Source);
 		output.close();
 		if (error.empty() && !output)
-			error = std::format("can't write file \"{}\"", temporary);
+			error = std::format("can't write file \"{}\"", temporary.string());
 	}
 	if (error.empty()) {
-		Part.mapped = std::make_shared<MappedFile const>(std::filesystem::path{temporary}, true);
+		Part.mapped = std::make_shared<MappedFile const>(temporary, true);
 		if (Part.mapped->IsMapped())
 			return {};
 		Part.mapped.reset();
-		error = std::format("can't read file \"{}\"", temporary);
+		error = std::format("can't read file \"{}\"", temporary.string());
 	}
 	std::error_code ignored;
-	std::filesystem::remove(std::filesystem::path{temporary}, ignored);
+	std::filesystem::remove(temporary, ignored);
 	return error;
 }
 
@@ -1660,33 +1661,33 @@ bool endsPastInclude(std::vector<statement_origin> const &origins, Opened const 
 
 } // namespace
 
-std::string split_tape(std::string_view const Tape, std::vector<std::string> const &Files, std::vector<std::size_t> const &Includes, statement_table &Table, std::vector<segment> &Segments, std::string const &Spillfiles, earlier_cache const *Earlier, std::vector<std::size_t> const &Cuts) {
+std::string split_tape(tape_source const &Tape, statement_table &Table, std::vector<segment> &Segments, std::string const &Spillfiles, earlier_cache const *Earlier, std::vector<std::size_t> const &Cuts) {
 	Segments.clear();
 	auto &statements{Table.statements};
-	if (statements.empty() || Tape.empty())
+	if (statements.empty() || Tape.bytes.empty())
 		return "no statements";
 	// with the include entries, which the tapes of the segments keep (copy_other)
-	parser_tape::reader reader{Tape, true};
+	parser_tape::reader reader{Tape.bytes, true};
 	std::vector<statement_origin> origins(statements.size());
 	for (std::size_t index = 0; index < statements.size(); ++index) {
 		auto const begin{static_cast<std::size_t>(statements[index].offset)};
-		auto const end{statement_end(Table, index, Tape.size())};
-		reader.seek(begin, end, statements[index].start, Files);
+		auto const end{statement_end(Table, index, Tape.bytes.size())};
+		reader.seek(begin, end, statements[index].start, Tape.files);
 		origins[index] = origin_of(reader);
 	}
 	// the include the statement begins, if any: the last place an include of the outermost file opened at within its entries
-	auto const tapesize{Tape.size()};
-	auto const opened{[&statements, &Table, &Includes, tapesize](std::size_t const Index) {
-		return include_opened(Includes, static_cast<std::size_t>(statements[Index].offset), statement_end(Table, Index, tapesize)); // NOSONAR: statements isn't empty here (the early return above), so the element exists
+	auto const tapesize{Tape.bytes.size()};
+	auto const opened{[&statements, &Table, &Tape, tapesize](std::size_t const Index) {
+		return include_opened(Tape.includes, static_cast<std::size_t>(statements[Index].offset), statement_end(Table, Index, tapesize)); // NOSONAR: statements isn't empty here (the early return above), so the element exists
 	}};
-	auto const fileshash{files_hash(Files)};
+	auto const fileshash{files_hash(Tape.files)};
 	// the runs of statements of the same origin, each into a tape of its own; a run of the included files ends where another
 	// include of the outermost file opens. the entries at the boundary (the end of the group of a template, as an include closes,
 	// comes on the tape ahead of the first token after it) go with the run they end: those ahead of the opening of the next include,
 	// or ahead of the first token of a statement of the scenario file after a run of the included files. so the bytes of a run are
 	// the same whatever the scenario has around it. each statement moves to its segment in place once it was copied: what the
 	// copying and opened() read of the statements after it is still their place on the whole tape
-	run_source const source{reader, Table, Files, Spillfiles};
+	run_source const source{reader, Table, Tape.files, Spillfiles};
 	auto const cut{[&Cuts](std::size_t const Index) { return std::ranges::binary_search(Cuts, Index); }};
 	run_span run;
 	while (run.first < statements.size()) {
@@ -1699,7 +1700,7 @@ std::string split_tape(std::string_view const Tape, std::vector<std::string> con
 		auto const index{static_cast<std::uint32_t>(Segments.size())};
 		segment part;
 		if (shared)
-			part.key = run_key(reader, Tape, Table, Files, run, fileshash);
+			part.key = run_key(reader, Tape.bytes, Table, Tape.files, run, fileshash);
 		auto scenariotokens{false};
 		if (auto const error{fillSegment(source, Earlier, run, shared ? std::optional{origins[run.first].file} : std::nullopt, index, part, scenariotokens)}; !error.empty())
 			return error;
@@ -1760,7 +1761,7 @@ bool takes_whole_segment(reused_run const &Run, std::vector<segment> const &Reus
 
 } // namespace
 
-std::string split_reused(std::string_view const Tape, std::vector<std::string> const &Files, std::vector<std::size_t> const &Includes, std::vector<reused_run> const &Runs, std::vector<segment> &Reused, statement_table const &Source, statement_table &Table, std::vector<segment> &Segments, std::string const &Spillfiles) {
+std::string split_reused(tape_source const &Tape, std::vector<reused_run> const &Runs, std::vector<segment> &Reused, statement_table const &Source, statement_table &Table, std::vector<segment> &Segments, std::string const &Spillfiles) {
 	Segments.clear();
 	auto &statements{Table.statements};
 	std::vector<std::size_t> recordedindices;
@@ -1779,7 +1780,7 @@ std::string split_reused(std::string_view const Tape, std::vector<std::string> c
 		recorded.statements.push_back(statements[index]);
 	std::vector<segment> parts;
 	if (!recorded.statements.empty()) {
-		if (auto const error{split_tape(Tape, Files, Includes, recorded, parts, Spillfiles, nullptr, cuts)}; !error.empty())
+		if (auto const error{split_tape(Tape, recorded, parts, Spillfiles, nullptr, cuts)}; !error.empty())
 			return error;
 	}
 	// the segments in the order of the statements: those recorded as their first statement comes, those taken over as their run does
@@ -1902,15 +1903,15 @@ bool segment_is_current(std::string const &Name, std::uint64_t const Engine, std
 // write into one temporary file. the same bytes give the same file, so when the other game put its copy in place first, that one
 // is kept
 std::string write_segment(std::string const &Name, world_cache::file_contents const &Contents, std::uint64_t const Engine, std::uint64_t const Hash) {
-	auto const own{std::format("{}.{:x}", Name, unique_number())};
-	if (auto const failure{write_contents(own, Contents)}; !failure.empty())
+	std::filesystem::path const own{std::format("{}.{:x}", Name, unique_number())};
+	if (auto const failure{write_contents(own.string(), Contents)}; !failure.empty())
 		return failure;
 	std::error_code error;
-	std::filesystem::rename(std::filesystem::path{own}, std::filesystem::path{Name}, error);
+	std::filesystem::rename(own, std::filesystem::path{Name}, error);
 	if (!error)
 		return {};
 	std::error_code ignored;
-	std::filesystem::remove(std::filesystem::path{own}, ignored);
+	std::filesystem::remove(own, ignored);
 	if (segment_is_current(Name, Engine, Hash))
 		return {};
 	return std::format("can't replace file \"{}\": {}", Name, error.message());
@@ -2025,15 +2026,15 @@ std::vector<std::string> file_names(std::string const &Block) {
 
 std::string write_split(std::string const &Filename, std::string const &Sceneryfolder, std::vector<segment> const &Segments, std::vector<std::string> const &Files, std::uint64_t const Engine, load_settings const &Settings, statement_table const &Statements) {
 	auto const stamps{stamp_files(Files)};
-	return write_split(Filename, Sceneryfolder, Segments, Files, stamps, Engine, Settings, Statements);
+	return write_split(Filename, Sceneryfolder, Segments, stamped_files{Files, stamps}, Engine, Settings, Statements);
 }
 
-std::string write_split(std::string const &Filename, std::string const &Sceneryfolder, std::vector<segment> const &Segments, std::vector<std::string> const &Files, std::vector<file_stamp> const &Stamps, std::uint64_t const Engine, load_settings const &Settings, statement_table const &Statements) {
+std::string write_split(std::string const &Filename, std::string const &Sceneryfolder, std::vector<segment> const &Segments, stamped_files const &Files, std::uint64_t const Engine, load_settings const &Settings, statement_table const &Statements) {
 	std::string list;
 	std::string keys;
 	std::string inline_tapes;
 	std::string segmentfiles;
-	if (auto const failure{encode_segment_files(Segments, Files, segmentfiles)}; !failure.empty())
+	if (auto const failure{encode_segment_files(Segments, Files.files, segmentfiles)}; !failure.empty())
 		return failure;
 	std::string includes;
 	put_varint(list, Segments.size());
@@ -2077,13 +2078,13 @@ std::string write_split(std::string const &Filename, std::string const &Sceneryf
 			return failure;
 	}
 	std::string names;
-	for (auto const &name : Files) {
+	for (auto const &name : Files.files) {
 		names += name;
 		names.push_back('\n');
 	}
-	auto contents{logic_contents(Engine, source_hash(Files, Stamps, Settings))};
+	auto contents{logic_contents(Engine, source_hash(Files.files, Files.stamps, Settings))};
 	put_blocks(contents, files_tag, names);
-	put_blocks(contents, stamps_tag, encode_stamps(Stamps));
+	put_blocks(contents, stamps_tag, encode_stamps(Files.stamps));
 	put_blocks(contents, segments_tag, list);
 	put_blocks(contents, keys_tag, keys);
 	put_blocks(contents, segment_files_tag, segmentfiles);

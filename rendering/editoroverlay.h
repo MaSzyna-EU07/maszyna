@@ -38,4 +38,8 @@ struct editor_overlay
 
 } // namespace gfx
 
-inline gfx::editor_overlay EditorOverlay;
+inline gfx::editor_overlay &EditorOverlay()
+{
+	static gfx::editor_overlay instance;
+	return instance;
+}

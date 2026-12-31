@@ -515,21 +515,30 @@ bool render_task::finish_upload() const
 
 void render_task::cancel() const { /* nothing to do */ }
 
+namespace
+{
+
+// the folder of the python which goes with this build of the game
+wchar_t const *python_home()
+{
+#ifdef _WIN32
+	return sizeof(void *) == 8 ? L"python64" : L"python";
+#elif __linux__
+	return sizeof(void *) == 8 ? L"linuxpython64" : L"linuxpython";
+#elif __APPLE__
+	return sizeof(void *) == 8 ? L"macpython64" : L"macpython";
+#endif
+}
+
+} // namespace
+
 // initializes the module. returns true on success
 auto python_taskqueue::init() -> bool
 {
 
 	crashreport_add_info("python.threadedupload", Global.python_threadedupload ? "yes" : "no");
 	crashreport_add_info("python.uploadmain", Global.python_uploadmain ? "yes" : "no");
-#ifdef _WIN32
-	const wchar_t *pythonhome = sizeof(void *) == 8 ? L"python64" : L"python";
-#elif __linux__
-	const wchar_t *pythonhome = (sizeof(void *) == 8) ? L"linuxpython64" : L"linuxpython";
-#elif __APPLE__
-	const wchar_t *pythonhome = (sizeof(void *) == 8) ? L"macpython64" : L"macpython";
-#endif
-
-	if (false == start_interpreter(pythonhome))
+	if (false == start_interpreter(python_home()))
 	{
 		return false;
 	}
@@ -978,8 +987,8 @@ void logBufferedError(PyObject *Stderr)
 			ErrorLog(errstr);
 		Py_DECREF(errortext);
 	}
-	PyObject_CallMethod(Stderr, "truncate", "L", (long long)0);
-	PyObject_CallMethod(Stderr, "seek", "L", (long long)0);
+	Py_XDECREF(PyObject_CallMethod(Stderr, "truncate", "L", (long long)0));
+	Py_XDECREF(PyObject_CallMethod(Stderr, "seek", "L", (long long)0));
 }
 
 // the error python raised, the type, the value and the traceback of it
@@ -1008,6 +1017,10 @@ void logFetchedError()
 	{
 		WriteLog("Python Interpreter: failed to retrieve the stack traceback");
 	}
+	// PyErr_Fetch() gave them to us; the traceback holds the frames of the script with all their variables
+	Py_XDECREF(type);
+	Py_XDECREF(value);
+	Py_XDECREF(traceback);
 }
 } // namespace
 

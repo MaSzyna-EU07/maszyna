@@ -420,6 +420,9 @@ void TController::TakeControl( bool const Aidriver, bool const Forcevehiclecheck
         pVehicle->HeadlightsBoff = false;
         pVehicle->DimHeadlights = false;
         pVehicle->HighBeamLights = false;
+        // the same with the power a control desk asked for in per cent: it goes over the position of the controller, which is all
+        // the AI has to drive with
+        occupied->SetEimicAnalog( 0.0 );
 		control_lights();   // reinicjalizacja swiatel
 		occupied->CabActivisation(true);
         iDirection = 0; // kierunek jazdy trzeba dopiero zgadnąć
@@ -564,7 +567,8 @@ std::vector<std::string_view> DrivingFlags::ActiveNames() const {
         { oerlikons, "Oerlikons" }, { incSpeed, "IncSpeed" }, { trackEnd, "TrackEnd" }, { switchFound, "SwitchFound" },
         { guardSignal, "GuardSignal" }, { visibility, "Visibility" }, { doorOpened, "DoorOpened" },
         { pushPull, "PushPull" }, { signalFound, "SignalFound" }, { stopPointFound, "StopPointFound" },
-        { guardOpenDoor, "GuardOpenDoor" }, { departureWarned, "DepartureWarned" }, { shuntHold, "ShuntHold" } };
+        { guardOpenDoor, "GuardOpenDoor" }, { departureWarned, "DepartureWarned" }, { shuntHold, "ShuntHold" },
+        { shuntPastStop, "ShuntPastStop" } };
     std::vector<std::string_view> names;
     for( auto const &[ set, name ] : flags ) {
         if( set ) {

@@ -18,6 +18,8 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -41,6 +43,7 @@ class PhonePanel : public ui_panel
 	void publish();
 	void publishScreens();
 	void takeTouches();
+	void publishRadio();
 	void refreshAddresses();
 	void renderContents();
 	void renderScreenChoice();
@@ -71,4 +74,9 @@ class PhonePanel : public ui_panel
 	std::array<std::uint64_t, PhoneServer::mostScreens> sent{};
 	// of the monitors the images sent are of
 	int generation{0};
+	// the numbers of the monitors which are displays of a radiotelephone
+	std::vector<int> radioScreens;
+	// what the radio was told to play last, and the numbers the files of its sounds are served under
+	std::string radioPlaying;
+	std::map<std::string, int, std::less<>> soundNumbers;
 };

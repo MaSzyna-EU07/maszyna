@@ -63,9 +63,8 @@ std::optional<std::vector<double>> read_numbers(record const &Entry, std::string
 	auto const *text{Entry.find(Key)};
 	if (text == nullptr)
 		return std::nullopt;
-	auto numbers{text_numbers(*text)};
 	// written so that not a number fails too
-	if (numbers.size() == Count && std::ranges::all_of(numbers, [Least, Most](double const Number) { return Number >= Least && Number <= Most; }))
+	if (auto numbers{text_numbers(*text)}; numbers.size() == Count && std::ranges::all_of(numbers, [Least, Most](double const Number) { return Number >= Least && Number <= Most; }))
 		return numbers;
 	Entry.refuse(Key, "its numbers can't be read or are out of their range");
 	return std::nullopt;
@@ -286,6 +285,43 @@ void set_passages(record &Entry, track_snow const &Snow, track_wheels const &Whe
 		Entry.set("snow", text_of(std::array<double, 5>{Snow.before, Snow.now, Snow.from, Snow.to, Snow.touched}));
 	if (false == (Wheels == track_wheels{}))
 		Entry.set("wheels", text_of(std::array<double, 4>{Wheels.whole, Wheels.from, Wheels.to, Wheels.touched}));
+}
+
+// the stretches one after another, three numbers each
+void set_drawn_snow(record &Entry, DrawnSnow const &Snow, std::string_view const Key)
+{
+	std::vector<double> numbers;
+	for (auto const &stretch : Snow.Stretches())
+		numbers.insert(numbers.end(), {stretch.from, stretch.to, stretch.brought});
+	if (false == numbers.empty())
+		Entry.set(std::string{Key}, numbers_text(numbers));
+}
+
+std::optional<DrawnSnow> read_drawn_snow(record const &Entry, std::string_view const Key)
+{
+	auto const *text{Entry.find(std::string{Key})};
+	if (text == nullptr)
+		return std::nullopt;
+	auto const numbers{text_numbers(*text)};
+	std::vector<DrawnSnow::Stretch> stretches;
+	auto end{-longest};
+	for (std::size_t index{0}; index + 2 < numbers.size(); index += 3)
+	{
+		DrawnSnow::Stretch const stretch{numbers[index], numbers[index + 1], numbers[index + 2]};
+		// written so that not a number fails too
+		if (false == (stretch.from >= end && stretch.to >= stretch.from && stretch.to <= longest && stretch.brought >= 0.0 && stretch.brought <= longest))
+			break;
+		end = stretch.to;
+		stretches.push_back(stretch);
+	}
+	if (stretches.empty() || stretches.size() * 3 != numbers.size())
+	{
+		Entry.refuse(std::string{Key}, "its numbers can't be read or are out of their range");
+		return std::nullopt;
+	}
+	DrawnSnow snow;
+	snow.Restore(stretches);
+	return snow;
 }
 
 std::optional<track_snow> read_track_snow(record const &Entry)

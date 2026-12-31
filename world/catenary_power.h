@@ -146,6 +146,8 @@ private:
         std::vector<link> links;                // branches (row > column)
         std::vector<double> value;
         std::vector<char> pattern;              // state of the feeders the factorization was made with
+        std::vector<double> input;              // currents of the last solution, and the solution (islandLinear())
+        std::vector<double> output;
         bool factored { false };
     };
 
@@ -212,6 +214,8 @@ struct source_input {
     source parameters;                  // name, voltage, resistance, breaker (node doesn't matter)
     std::array<double, 3> location {};
     bool section { false };             // sectioning cabin (the entry "section"): a busbar without a source
+    bool each_part { false };           // without connections: a cable to each part of the line with its name, not to the nearest one only
+                                        // (a power source of the scenery, which feeds all the chains naming it)
     // connections (disconnectors with a cable): the feeder enters the line only there. Without connections: by a cable in one place, to the end
     // of a span with its name nearest to the feeder; a sectioning cabin without connections: in each part of the line with its name (it joins the lines of the tracks)
     std::vector<feed_input> feeds;
@@ -232,6 +236,7 @@ struct link_input {
     int b { -1 };
     int b_end { 0 };
     int state { 0 };
+    double resistance { 0.0 };          // Ω, of a cable between the ends, on top of the contacts (a closed one)
 };
 
 struct mapping {
@@ -241,6 +246,15 @@ struct mapping {
     std::vector<int> branch_after;      // a span with an insulator: the branch of the part behind the gap; -1: no gap
     std::vector<std::string> sources;   // source of the circuit -> name of the feeder
     std::vector<span_input> spans;      // spans it was built of (the gaps)
+    // the sections: parts of the line joined by the spans, the jumpers and the closed disconnectors, not through the busbar of a substation or
+    // a cabin; each has the feeder the current comes in by (of several the one of a substation, then of the first name and outlet)
+    struct section_feed {
+        std::string source;             // name of the substation / cabin
+        int outlet { -1 };              // number of its outlet; -1: straight from the busbar
+        bool cabin { false };
+    };
+    std::vector<section_feed> feeds;
+    std::vector<int> section;           // node of the circuit -> its section_feed in feeds; -1: a busbar, a part with no feeder
     // branch and the point on it for a pantograph at the point Along of a span (0: the end 0, 1: the end 1); false: the span is out of the
     // circuit (or that part of it is). A collector strip in the gap of an insulator: on the nearer side (bridging the gap: later, stage G)
     bool locate( std::size_t Span, double Along, int &Branch, double &Position ) const;
@@ -250,8 +264,9 @@ struct mapping {
 //   (as in the old network); different feeders: a gap (a section insulator, an insulated overlap span);
 // - the spans of a common run with the same feeder are connected by the ends less than 3 m apart (jumpers 0640 at the crossing masts),
 //   and when none are that near (the masts of the chains are shifted against each other), by the nearest pair of ends;
-// - a feeder is connected by a cable to the nearest end of a span with its name, in each part of the line which has such ends;
-//   a sectioning cabin likewise, but its busbar has no source: it joins the parts (the lines of both tracks);
+// - a feeder without connections is connected by a cable to the nearest end of a span with its name; one of the scenery (each_part) in
+//   each part of the line which has such ends, a sectioning cabin likewise, but its busbar has no source: it joins the parts (the lines
+//   of both tracks);
 // - resistance of a span: the wires + the track (rails) over the length of the span.
 // Previous: state of the breakers of the old circuit (by name), so that rebuilding it during a run doesn't clear it
 // PreviousBreakers: state of the breakers of the outlets of the old circuit (by name)

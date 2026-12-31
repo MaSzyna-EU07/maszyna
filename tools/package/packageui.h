@@ -75,7 +75,7 @@ void SmallHeading(std::string const &text);
 // how many of a list are shown: "12 of 340", or "340" for all of them
 std::string CountText(std::size_t shown, std::size_t all);
 // the text cut in the middle to the width with an ellipsis, whole letters of UTF-8 only; whole if it fits
-std::string CutMiddle(std::string_view text, float width, std::function<float(std::string_view)> const &measure);
+std::string CutMiddle(std::string_view text, float width, function_ref<float(std::string_view)> measure);
 std::string CutMiddle(std::string_view text, float width);
 // a line of text cut in the middle to the width left, all of it in a tooltip when it is cut
 void CutText(std::string const &text, float width);
@@ -97,6 +97,8 @@ struct Row {
 	// the colour of the text, that of the interface for none
 	ImVec4 colour{0.f, 0.f, 0.f, 0.f};
 	float indent{0.f};
+	// the colour of the detail, the faint one for none
+	ImVec4 detailColour{0.f, 0.f, 0.f, 0.f};
 };
 // the height of a row, for the clipper of the lists and their scrolling
 float RowHeight();

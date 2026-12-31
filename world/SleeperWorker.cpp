@@ -89,6 +89,13 @@ std::vector<beam> beams_of( cluster_beams const &Cluster, TTrack const &Track ) 
     return ( beams != Cluster.beams.end() ? beams->second : std::vector<beam> {} );
 }
 
+// the cluster of the track, worked out where it isn't yet
+std::shared_ptr<cluster_beams> cluster_with( TTrack const &Track ) {
+
+    auto cluster { cached_cluster( Track ) };
+    return ( cluster != nullptr ? cluster : work_out( Track ) );
+}
+
 // the clusters of the tracks coming near worked out in a thread of their own, one after another.
 // the thread reads the scene with no lock against the main thread, which runs meanwhile. what it reads mostly doesn't change after
 // the load: the tracks of the cells, the curves of the plain tracks and of both paths of the switches, and the tracks joined to
@@ -140,7 +147,7 @@ public:
             for( auto const *track : simulation::Paths.sequence() ) {
                 if( track != nullptr && bedded( *track ) ) {
                     plain_model( *track );
-                    timber_model( *track );
+                    own_timber_model( *track );
                 }
             }
         }
@@ -221,11 +228,16 @@ background_worker &worker() {
 
 std::vector<beam> place( TTrack const &Track ) {
 
-    auto cluster { cached_cluster( Track ) };
-    if( cluster == nullptr ) {
-        cluster = work_out( Track );
+    return beams_of( *cluster_with( Track ), Track );
+}
+
+std::vector<beam> place_around( TTrack const &Track ) {
+
+    std::vector<beam> result;
+    for( auto const cluster { cluster_with( Track ) }; auto const &[ track, beams ] : cluster->beams ) {
+        result.insert( result.end(), beams.begin(), beams.end() );
     }
-    return beams_of( *cluster, Track );
+    return result;
 }
 
 void lay_in_background( bool const Background ) {
@@ -246,6 +258,11 @@ void prefetch( TTrack &Track ) {
 void outdate_layouts() {
 
     ++layout_epoch();
+}
+
+std::uint64_t layout_version() {
+
+    return layout_epoch();
 }
 
 std::optional<std::vector<beam>> laid_out( TTrack const &Track ) {

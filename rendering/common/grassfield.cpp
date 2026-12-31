@@ -13,7 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/common/fargrass.h"
 #include "simulation/simulationenvironment.h"
 #include "simulation/simulationtime.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "utilities/Timer.h"
 
 #include <algorithm>
@@ -46,6 +46,19 @@ float drawnDensity(gfx::grass_kind const &Kind)
 	return (Global.gfx_grass_light && false == GrassKindIsCrop(Kind)) ? Kind.density * grassLightDensity : Kind.density;
 }
 
+// whether the kind is drawn as the sward of gfx.grass.natural: the grasses, not the crops
+bool isSward(gfx::grass_kind const &Kind)
+{
+	return Global.grassNatural && false == GrassKindIsCrop(Kind);
+}
+
+// the blades of the sward of a kind on a square metre: they are thinner than those the kind is made for (grass_natural.glsl), and so
+// more of them cover the ground
+float swardBlades(gfx::grass_kind const &Kind)
+{
+	return 1100.f + 6.f * Kind.density;
+}
+
 // what of the kinds of a chunk is the same in every tile: the table of the kinds (chunk_draw) and the shares of their blades
 struct chunk_kinds
 {
@@ -62,6 +75,28 @@ struct chunk_kinds
 	glm::vec4 share{0.f};
 	float densest{0.f};
 	float tallest{0.f};
+	// gfx.grass.natural: the blades and the stems of the grasses on a square metre, which are drawn as the sward and not by the shares
+	glm::vec4 blades{0.f};
+	glm::vec4 stems{0.f};
+
+	// the shares of the blades and of the stems of the kinds against the densest of them, in the table where the shader reads them
+	void shareSward()
+	{
+		auto const most = [](glm::vec4 const &Values) { return std::max({Values.x, Values.y, Values.z, Values.w, 1e-3f}); };
+		for (std::size_t i = 0; i < light.size(); ++i)
+		{
+			auto const slot{static_cast<glm::length_t>(i)};
+			light[i].z = blades[slot] / most(blades);
+			light[i].w = stems[slot] / most(stems);
+		}
+	}
+
+	grass_field::chunk_draw table() const
+	{
+		grass_field::chunk_draw draw;
+		into(draw);
+		return draw;
+	}
 
 	// the table of the kinds, as a chunk is drawn with it
 	void into(grass_field::chunk_draw &Draw) const
@@ -77,13 +112,11 @@ struct chunk_kinds
 		Draw.lods = lods;
 	}
 
-	chunk_kinds(std::vector<gfx::grass_kind> const &Kinds, std::array<int, 4> const &Indices, glm::vec4 const &Frame)
+	chunk_kinds(std::vector<gfx::grass_kind> const &Kinds, std::array<int, 4> const &Indices, glm::vec4 const &Frame, float const Dormant)
 	{
 		for (auto const index : Indices)
-			if (index >= 0 && index < static_cast<int>(Kinds.size()) && GrassKindDrawn(Kinds[index], Global.gfx_grass_crops))
+			if (index >= 0 && index < static_cast<int>(Kinds.size()) && GrassKindDrawn(Kinds[index], Global.gfx_grass_crops) && false == isSward(Kinds[index]))
 				densest = std::max(densest, drawnDensity(Kinds[index]));
-		if (densest <= 0.f)
-			return;
 		for (std::size_t i = 0; i < Indices.size(); ++i)
 		{
 			if (Indices[i] < 0 || Indices[i] >= static_cast<int>(Kinds.size()))
@@ -92,7 +125,7 @@ struct chunk_kinds
 			if (false == GrassKindDrawn(kind, Global.gfx_grass_crops))
 				continue;
 			crop[i] = GrassKindIsCrop(kind);
-			base[i] = glm::vec4{kind.base, 0.f};
+			base[i] = glm::vec4{kind.base, GrassKindDormancy(kind, Dormant)};
 			tip[i] = glm::vec4{kind.tip, 0.f};
 			shape[i] = glm::vec4{kind.height, kind.variation, kind.width, kind.bend};
 			dry[i] = glm::vec4{kind.dry, kind.seasonal};
@@ -101,12 +134,39 @@ struct chunk_kinds
 			light[i] = glm::vec4{kind.translucency, kind.sheen, 0.f, 0.f};
 			lods[i] = GrassKindLod(kind, Frame, Global.gfx_grass_crops);
 			archetype[i] = kind.archetype;
-			share[static_cast<glm::length_t>(i)] = drawnDensity(kind) / densest;
+			auto const slot{static_cast<glm::length_t>(i)};
+			if (isSward(kind))
+			{
+				blades[slot] = swardBlades(kind);
+				stems[slot] = kind.stems;
+				tip[i].a = kind.dead;
+				lods[i] = glm::vec4{grassNaturalWhole, Frame.y, Frame.z, kind.stemHeight};
+				tallest = std::max(tallest, std::max(kind.height, kind.stemHeight) * 1.6f);
+				continue;
+			}
+			share[slot] = densest > 0.f ? drawnDensity(kind) / densest : 0.f;
 			// the awns and a hanging ear reach above the height too
 			tallest = std::max(tallest, (kind.height + kind.awns) * 1.5f);
 		}
+		shareSward();
 	}
 };
+
+// how many segments a plant of the sward has at a distance
+int swardSegments(grass_field::Layer const Layer, float const Distance)
+{
+	if (Layer == grass_field::Layer::stems)
+	{
+		if (Distance < 10.f)
+			return 3;
+		return Distance < 28.f ? 2 : 1;
+	}
+	if (Distance < 6.f)
+		return 6;
+	if (Distance < 14.f)
+		return 4;
+	return Distance < 35.f ? 2 : 1;
+}
 
 // how a tile at a distance is drawn: the share of the blades of the kinds which grow in it drawn there (the most of them), its
 // segments and the vertices of its plants
@@ -191,7 +251,7 @@ float farthestKind(chunk_kinds const &Kinds, float const Reach)
 // grass_chunk of a chunk of Size metres along a side; w: the blades lit as blades (gfx.grass.light, grass_plant.glsl)
 glm::vec4 chunkShape(float const Size, int const Cells, int const Samples)
 {
-	return glm::vec4{Size, static_cast<float>(Cells), static_cast<float>(Samples), Global.gfx_grass_light ? 1.f : 0.f};
+	return glm::vec4{Size, static_cast<float>(Cells), static_cast<float>(Samples), (Global.gfx_grass_light || Global.grassNatural) ? 1.f : 0.f};
 }
 
 } // namespace
@@ -216,6 +276,45 @@ int grass_field::plant_vertices(int const Archetype, int const Segments)
 	}
 }
 
+int grass_field::Spikelets(int const Segments)
+{
+	if (Segments >= 3)
+		return 30;
+	return Segments == 2 ? 10 : 2;
+}
+
+int grass_field::SwardVertices(Layer const Kind, int const Segments)
+{
+	// the stem with its last vertex repeated and its spikelets as cards, as the panicle; the blade to its tip
+	return Kind == Layer::stems ? 2 * (Segments + 1) + 1 + 6 * Spikelets(Segments) : 2 * Segments + 1;
+}
+
+bool grass_field::addSward(SwardSquare const &Square, SwardLayer const &Sward, prepare_pass const &Pass, bool const Hosts)
+{
+	auto const fill{std::min(1.f, glm::dot(Square.most, Sward.share))};
+	if (fill <= 0.f || Sward.densest <= 0.f)
+		return false;
+	// as many as are drawn at the nearest place of the square, as natural_plant() leaves them out
+	auto const t{std::clamp((Square.distance - m_frame.lod.y) / std::max(m_frame.lod.z - m_frame.lod.y, 1e-3f), 0.f, 1.f)};
+	auto const share{std::min(1.f, Sward.whole / std::max(Square.distance, 0.01f)) * (1.f - t * t * (3.f - 2.f * t))};
+	auto const full{Square.side * Square.side * Sward.densest * Pass.multiplier * fill};
+	auto const count{std::min(max_plants, static_cast<int>(std::ceil(full * share)))};
+	if (count <= 0)
+		return false;
+	auto const segments{swardSegments(Sward.layer, Square.distance)};
+	tile_draw draw;
+	draw.tile = glm::vec4{Square.place.x, Square.place.y, Square.side, std::max(1.f, full)};
+	draw.part = glm::vec4{fill, static_cast<float>(static_cast<int>(Sward.layer) * layerStep + segments), Square.place.z, Square.place.w};
+	draw.count = count;
+	draw.segments = segments;
+	draw.vertices = SwardVertices(Sward.layer, segments);
+	draw.distance = Square.distance;
+	draw.hosts = Hosts;
+	m_tiledraws.push_back(draw);
+	m_triangles += static_cast<std::size_t>(count) * static_cast<std::size_t>(std::max(0, draw.vertices - 2));
+	return true;
+}
+
 void grass_field::release(std::uint64_t const Id, chunk &Chunk)
 {
 	if (Chunk.uploaded)
@@ -228,6 +327,19 @@ void grass_field::clear()
 	for (auto &[chunkId, owned] : m_chunks)
 		release(chunkId, owned);
 	m_chunks.clear();
+}
+
+void grass_field::chunk_draw::kindsInto(chunk_draw &Draw) const
+{
+	Draw.base = base;
+	Draw.tip = tip;
+	Draw.shape = shape;
+	Draw.dry = dry;
+	Draw.head = head;
+	Draw.headshape = headshape;
+	Draw.light = light;
+	Draw.lods = lods;
+	Draw.share = share;
 }
 
 glm::mat4 grass_field::chunk_draw::modelview(glm::mat4 const &View) const
@@ -375,11 +487,22 @@ grass_field::chunk_draw &grass_field::begin_chunk(std::uint64_t const Id, chunk 
 	return m_chunkdraws.emplace_back(draw);
 }
 
-void grass_field::prepare_chunk(std::uint64_t const Id, chunk const &Chunk, prepare_pass const &Pass, std::function<bool(scene::bounding_area const &)> const &Visible)
+void grass_field::prepare_chunk(std::uint64_t const Id, chunk const &Chunk, prepare_pass const &Pass, function_ref<bool(scene::bounding_area const &)> const Visible)
 {
 	// the kinds of the chunk, the share of the blades of each against its densest, and the plants and the distances of each
-	chunk_kinds const kinds(m_kinds, Chunk.kinds, m_frame.lod);
-	if (kinds.densest <= 0.f)
+	chunk_kinds const kinds(m_kinds, Chunk.kinds, m_frame.lod, Global.grassWinter ? GrassDormancy(glm::vec3{m_frame.season}) : 0.f);
+	std::array<SwardLayer, 2> sward;
+	sward[0].whole = grassNaturalWhole;
+	sward[1].layer = Layer::stems;
+	sward[1].whole = grassNaturalWhole * 1.5f;
+	for (glm::length_t i = 0; i < 4; ++i)
+	{
+		sward[0].densest = std::max(sward[0].densest, kinds.blades[i]);
+		sward[1].densest = std::max(sward[1].densest, kinds.stems[i]);
+		sward[0].share[i] = kinds.light[static_cast<std::size_t>(i)].z;
+		sward[1].share[i] = kinds.light[static_cast<std::size_t>(i)].w;
+	}
+	if (kinds.densest <= 0.f && sward[0].densest <= 0.f)
 		return;
 	auto const tallest{kinds.tallest + blade_reach};
 	auto const farthest{farthestKind(kinds, Pass.reach)};
@@ -388,6 +511,7 @@ void grass_field::prepare_chunk(std::uint64_t const Id, chunk const &Chunk, prep
 
 	auto const tilesize{Chunk.size / tiles};
 	bool set{false};
+	std::array<bool, tiles * tiles> planted{};
 	for (int tile = 0; tile < tiles * tiles; ++tile)
 	{
 		auto const tz{tile / tiles};
@@ -430,9 +554,54 @@ void grass_field::prepare_chunk(std::uint64_t const Id, chunk const &Chunk, prep
 		draw.vertices = plan.vertices;
 		draw.distance = distance;
 		m_tiledraws.push_back(draw);
+		planted[static_cast<std::size_t>(tile)] = true;
 		++m_chunkdraws.back().count;
 		m_chunkdraws.back().nearest = std::min(m_chunkdraws.back().nearest, distance);
 		m_triangles += static_cast<std::size_t>(count) * static_cast<std::size_t>(std::max(0, plan.vertices - 2));
+	}
+	if (sward[0].densest > 0.f)
+		prepareSward(ChunkSeen{Id, Chunk, camera, tallest, set, planted}, kinds.table(), sward, Pass, Visible);
+}
+
+void grass_field::prepareSward(ChunkSeen const &Seen, chunk_draw const &Table, std::array<SwardLayer, 2> const &Sward, prepare_pass const &Pass, function_ref<bool(scene::bounding_area const &)> const Visible)
+{
+	auto const &chunk{Seen.source};
+	auto constexpr parts{tiles * swardParts}; // along a side of the chunk
+	auto const side{chunk.size / parts};
+	auto drawn{Seen.drawn};
+	for (int square = 0; square < parts * parts; ++square)
+	{
+		auto const row{square / parts};
+		auto const column{square % parts};
+		auto const tile{static_cast<std::size_t>(row / swardParts) * tiles + static_cast<std::size_t>(column / swardParts)};
+		auto const &ground{chunk.parts[tile]};
+		glm::vec4 const most{ground.most[0], ground.most[1], ground.most[2], ground.most[3]};
+		if (glm::dot(most, Sward[0].share + Sward[1].share) <= 0.f)
+			continue;
+		glm::dvec3 const low{chunk.corner.x + static_cast<float>(column) * side, ground.low, chunk.corner.y + static_cast<float>(row) * side};
+		glm::dvec3 const high{low.x + side, ground.high + Seen.tallest, low.z + side};
+		auto const distance{static_cast<float>(glm::length(glm::clamp(Seen.camera, low, high) - Seen.camera))};
+		if (distance > Pass.reach || false == Visible(scene::bounding_area{chunk.to_world((low + high) * 0.5), static_cast<float>(glm::length(high - low) * 0.5)}))
+			continue;
+		if (false == drawn)
+		{
+			drawn = true;
+			Table.kindsInto(begin_chunk(Seen.id, chunk, Pass, distance));
+		}
+		// the number of the square in the world, the seed of its plants
+		auto const seedx{static_cast<float>(std::floor(chunk.corner.x / side + 0.5) + column)};
+		auto const seedz{static_cast<float>(std::floor(chunk.corner.y / side + 0.5) + row)};
+		SwardSquare const place{most, {static_cast<float>(column) * side, static_cast<float>(row) * side, seedx, seedz}, side, distance};
+		auto &draw{m_chunkdraws.back()};
+		auto hosts{false == Seen.planted[tile]};
+		for (auto const &layer : Sward)
+		{
+			if (false == addSward(place, layer, Pass, hosts))
+				continue;
+			hosts = false;
+			++draw.count;
+		}
+		draw.nearest = std::min(draw.nearest, distance);
 	}
 }
 

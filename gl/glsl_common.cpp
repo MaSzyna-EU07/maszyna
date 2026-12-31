@@ -1,6 +1,6 @@
 #include "stdafx.h"
 #include "glsl_common.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "rendering/common/shadersource.h"
 #include <format>
 #include <iterator>
@@ -68,16 +68,32 @@ void gl::glsl_common_setup()
     std::format_to(out, "#define WATER_MAP {}\n", WATER_MAP);
     std::format_to(out, "#define WATER_GROUP_SIZE {}\n", WATER_GROUP_SIZE);
     std::format_to(out, "#define WATER_SSBO_BINDING {}\n", WATER_SSBO_BINDING);
+    std::format_to(out, "#define WATER_VECTORS_SSBO_BINDING {}\n", WATER_VECTORS_SSBO_BINDING);
     std::format_to(out, "#define RAIN_CELLS_SSBO_BINDING {}\n", RAIN_CELLS_SSBO_BINDING);
     std::format_to(out, "#define WATER_UBO_BINDING {}\n", WATER_UBO_BINDING);
     std::format_to(out, "#define WATER_MASK_TEX {}\n", WATER_MASK_TEX);
     std::format_to(out, "#define WATER_LAYER_TEXELS {}\n", WATER_LAYER_TEXELS);
     std::format_to(out, "#define WATER_LAYER_BANDS {}\n", WATER_LAYER_BANDS);
+    std::format_to(out, "#define WATER_HEADER_VECTOR {}U\n", WATER_HEADER_VECTOR);
+    std::format_to(out, "#define WATER_DROPS_VECTOR {}U\n", WATER_DROPS_VECTOR);
+    std::format_to(out, "#define WATER_AXES_VECTOR {}U\n", WATER_AXES_VECTOR);
+    std::format_to(out, "#define WATER_BLADES_VECTOR {}U\n", WATER_BLADES_VECTOR);
+    std::format_to(out, "#define WATER_EXTRA_VECTOR {}U\n", WATER_EXTRA_VECTOR);
+    std::format_to(out, "#define WATER_COUNTS_WORD {}U\n", WATER_COUNTS_WORD);
+    std::format_to(out, "#define WATER_STATE_WORD {}U\n", WATER_STATE_WORD);
+    std::format_to(out, "#define WATER_TARGET_WORD {}U\n", WATER_TARGET_WORD);
+    std::format_to(out, "#define WATER_GATHER_WORD {}U\n", WATER_GATHER_WORD);
+    std::format_to(out, "#define WATER_CELLS_WORD {}U\n", WATER_CELLS_WORD);
+    std::format_to(out, "#define WATER_TRAIL_WORD {}U\n", WATER_TRAIL_WORD);
+    std::format_to(out, "#define WATER_SNOW_WORD {}U\n", WATER_SNOW_WORD);
+    std::format_to(out, "#define WATER_LAYER_INFO_WORD {}U\n", WATER_LAYER_INFO_WORD);
+    std::format_to(out, "#define WATER_LAYER_WORD {}U\n", WATER_LAYER_WORD);
     std::format_to(out, "#define WATER_SNOW_ATLAS_TEX {}\n", WATER_SNOW_ATLAS_TEX);
     std::format_to(out, "#define WATER_SNOW_NORMAL_TEX {}\n", WATER_SNOW_NORMAL_TEX);
     std::format_to(out, "#define INSTANCE_COUNTER_HEADER {}\n", INSTANCE_COUNTER_HEADER);
     std::format_to(out, "#define INSTANCE_JOB_SLEEPERS {}U\n", static_cast<GLuint>(instance_cull_job_flags::INSTANCE_JOB_SLEEPERS));
     std::format_to(out, "#define LIGHT_SSBO_BINDING {}\n", LIGHT_SSBO_BINDING);
+    std::format_to(out, "#define LIGHT_HEADER_UBO_BINDING {}\n", LIGHT_HEADER_UBO_BINDING);
     std::format_to(out, "#define CLUSTER_GRID_X {}\n", CLUSTER_GRID_X);
     std::format_to(out, "#define CLUSTER_GRID_Y {}\n", CLUSTER_GRID_Y);
     std::format_to(out, "#define CLUSTER_GRID_Z {}\n", CLUSTER_GRID_Z);
@@ -154,10 +170,11 @@ std::string gl::glsl_settings_defines()
         "#define MOTIONBLUR_ENABLED_VALUE " + value(Global.gfx_motion_vectors()) + "\n"
         "#define POSTFX_ENABLED_VALUE " + value(!Global.gfx_skippipeline) + "\n"
         "#define EXTRAEFFECTS_ENABLED_VALUE " + value(Global.gfx_extraeffects) + "\n"
-        "#define OUTPUT_GAMMA_VALUE " + value(Global.gfx_shadergamma) + "\n";
+        "#define OUTPUT_GAMMA_VALUE " + value(Global.gfx_shadergamma) + "\n"
+        "#define SIMPLE_SHADING_VALUE " + value(Global.gfxSimpleShading) + "\n";
 }
 
-std::array<GLuint, 6> gl::glsl_settings_values()
+std::array<GLuint, 7> gl::glsl_settings_values()
 {
     // in the order of gl::shader_setting
     return {
@@ -166,7 +183,8 @@ std::array<GLuint, 6> gl::glsl_settings_values()
         static_cast<GLuint>(Global.gfx_motion_vectors()),
         static_cast<GLuint>(!Global.gfx_skippipeline),
         static_cast<GLuint>(Global.gfx_extraeffects),
-        static_cast<GLuint>(Global.gfx_shadergamma) };
+        static_cast<GLuint>(Global.gfx_shadergamma),
+        static_cast<GLuint>(Global.gfxSimpleShading) };
 }
 
 bool gl::glsl_common_matches(std::string const &Basedir, std::vector<std::string> &Differences)

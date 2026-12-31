@@ -85,7 +85,7 @@ void drawRow(ImVec2 const position, float const width, Row const &row) {
 		auto const room{std::max((right - left) * .2f, right - left - textWidth - 2.f * pad)};
 		auto const detailWidth{std::min(ImGui::CalcTextSize(row.detail.c_str()).x, room)};
 		ImVec2 const at{right - detailWidth, y};
-		ImGui::PushStyleColor(ImGuiCol_Text, QuietColour());
+		ImGui::PushStyleColor(ImGuiCol_Text, row.detailColour.w > 0.f ? row.detailColour : QuietColour());
 		ImGui::RenderTextEllipsis(&list, at, {right, y + ImGui::GetFontSize()}, right, right, row.detail.c_str(), nullptr, nullptr);
 		ImGui::PopStyleColor();
 		right = at.x - pad;
@@ -230,7 +230,7 @@ std::string CountText(std::size_t const shown, std::size_t const all) {
 	return shown == all ? std::format("{}", all) : Format("{} of {}", shown, all);
 }
 
-std::string CutMiddle(std::string_view const text, float const width, std::function<float(std::string_view)> const &measure) {
+std::string CutMiddle(std::string_view const text, float const width, function_ref<float(std::string_view)> const measure) {
 	if (measure(text) <= width)
 		return std::string{text};
 	// the most letters which fit, more of them from the end: a path ends with the name of its file

@@ -15,7 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include <numbers>
 #include <string>
 #include "world/animals.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "utilities/utilities.h"
 #include "utilities/Timer.h"
 #include "utilities/Logs.h"
@@ -227,7 +227,11 @@ bool wiresAhead(animals::TrainFront const &Front, double const Speed, WirePlace 
 
 } // namespace
 
-simulation::SparrowFlocks simulation::Sparrows;
+simulation::SparrowFlocks &simulation::Sparrows()
+{
+	static simulation::SparrowFlocks instance;
+	return instance;
+}
 
 std::size_t simulation::SparrowFlocks::Count() const
 {

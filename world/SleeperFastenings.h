@@ -65,6 +65,8 @@ public:
     };
 
     explicit fastened_rails( TTrack const &Track );
+    // a piece of the rails of the tracks around the track found ahead of the constructor; false once none are left to find
+    static bool find_one( TTrack const &Track );
     // the fastenings of the rails on the timber, of the parts the model has
     std::vector<fastening> on( beam const &Beam, beam_model const &Model ) const;
     // the rails lying on the timber, in the order along it
@@ -134,12 +136,27 @@ private:
     std::vector<std::reference_wrapper<rail const>> m_rails;
 };
 
+// where along the timber, from start along axis, the fastening reaches, from and to
+glm::dvec2 fastening_reach( fastening const &Fastening, glm::dvec2 const &start, glm::dvec2 const &axis, beam_model const &Model );
+// a plain plate on the timber where the fastening is, along its across over the Reach, up from Bottom to Top in the model: the slide plate
+// of the model, or its plate
+fastening plain_plate( fastening const &Over, glm::dvec2 const &Reach, float Bottom, float Top, beam_model const &Model );
+// the clips of the fastening reach into a rail: it's scaled, or a rail lies over it off its seats
+bool clips_sunk( fastening const &Fastening, std::vector<fastened_rails::hit> const &Rails, glm::dvec2 const &start, glm::dvec2 const &axis, beam_model const &Model );
+// the fastenings whose clips would reach into the rails, as those narrowed or stretched among the rails of a frog, made a plain plate,
+// and the rails on it held by clips of their own on the sides with the room for them, where the model has these
+void part_clips( std::vector<fastening> &Fastenings, std::vector<fastened_rails::hit> const &Rails, beam const &Beam, beam_model const &Model );
+// where a rail or a check rail on the timber has the room for a clip reaching so far from its middle and none of the fastenings holds it
+std::vector<glm::dvec2> missing_clips( std::vector<fastening> const &Fastenings, std::vector<fastened_rails::hit> const &Rails, beam const &Beam, beam_model const &Model, double Clip );
+
 // the fastenings of a track with them in the model of its timbers, as laid on the timbers laid with it
 struct fastening_row {
     std::string track;
     std::size_t beams { 0 };
     std::array<std::size_t, part_count> parts {};
     std::size_t overlaps { 0 }; // fastenings lying over one another on a timber, along it
+    std::size_t sunk { 0 }; // fastenings with their clips reaching into a rail
+    std::vector<glm::dvec2> loose; // where a rail has room for a clip and isn't held
     std::vector<glm::dvec2> bares; // where rails lie on a timber over no fastening
     double worst { 0.0 };
     glm::dvec3 worstat { 0.0 };

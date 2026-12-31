@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "rendering/renderer.h"
 #include "scene/scenelayers.h"
+#include "simulation/signals.h"
 #include "simulation/simulation.h"
 #include "utilities/Globals.h"
 #include "utilities/utilities.h"
@@ -45,6 +46,7 @@ http://mozilla.org/MPL/2.0/.
 #include <memory>
 #include <ranges>
 #include <string_view>
+#include <system_error>
 #include <tuple>
 #include <span>
 #include <unordered_map>
@@ -57,6 +59,9 @@ using geometry::bezier;
 using geometry::heading_of;
 using geometry::plan_of;
 
+// the parameter of the templates of main signals which tells an entry signal from an exit one (docs/signalling.md, place)
+constexpr int kPlaceParameter{9};
+char const *const kPlaceValue{"#9"};
 double const kRailTop{0.18};
 // m, a signal lowered at most so far onto the ground under it; more is no ground of its own, under a bridge
 double const kGroundReach{3.0};
@@ -394,8 +399,9 @@ std::vector<std::string> const &plate_textures()
 		{
 			stem = ToLower(file->path().stem().string());
 		}
-		catch (std::exception const &)
+		catch (std::system_error const &)
 		{
+			// the name can't be put in the characters of the system
 			continue;
 		}
 		if (std::ranges::find(plates, stem) == plates.end())
@@ -589,6 +595,8 @@ std::optional<editor_mode::signal_template> editor_mode::signal_template_read(st
 		// the signal it's linked to: a link, or a text as the older descriptions give it, not a texture or another value
 		if (parameter.id == 7 && (parameter.role == "link" || parameter.role == "text"))
 			item.linked = true;
+		if (parameter.id == kPlaceParameter && parameter.role == "text")
+			item.placed = true;
 	}
 	editor_includes::signal_speeds(File, item.speeds);
 	if (item.kind == "block")
@@ -1339,7 +1347,8 @@ bool editor_mode::signal_move_to(signal_standing const &Standing, signal_spot co
 	auto const read{next != nullptr && false == next->read.empty() ? editor_includes::substitute(next->read, values) : Standing.read};
 	auto directive{scene::Layers.directive(instance)};
 	std::vector<std::pair<TTrack *, editor_track::state>> states;
-	if (false == Standing.read.empty() && Spot.reader->Dynamics.empty())
+	// a track of a template or of a locked layer can't take the event, as one with vehicles on it: the change wouldn't be saved
+	if (false == Standing.read.empty() && Spot.reader->Dynamics.empty() && scene::Layers.editable(Spot.reader))
 		signal_move_reads(Standing, Spot, stood ? &before : nullptr, read, states);
 	auto const name{Standing.name};
 	auto const node{Standing.include.file};
@@ -1625,7 +1634,7 @@ void editor_mode::signal_gizmo_begin()
 	gizmo.instance = m_instance;
 	gizmo.from = *standing;
 	gizmo.frame = frame_of(include_models(m_instance, standing->include.location));
-	gizmo.history = m_history.size();
+	gizmo.history = history_state().first;
 	gizmo.directives.clear();
 	for (auto const &mark : standing->indicators)
 		if (scene::Layers.tracked(mark.instance) && scene::Layers.removable(mark.instance))
@@ -1638,7 +1647,7 @@ void editor_mode::signal_gizmo_step()
 	if (gizmo.instance == 0 || gizmo.instance != m_instance)
 		return;
 	// none before the gizmo made its step: grabbed and let go it changes nothing
-	if (m_history.size() != gizmo.history + 1)
+	if (false == one_step_since(gizmo.history))
 		return;
 	std::vector<std::pair<scene::instance_handle, std::string>> carried;
 	signal_indicators_follow(gizmo.from, gizmo.frame, carried);
@@ -1656,7 +1665,7 @@ void editor_mode::signal_gizmo_end()
 	auto const history{gizmo.history};
 	gizmo.instance = 0;
 	gizmo.directives.clear();
-	if (m_history.size() != history + 1 || false == m_history.back().tracks.empty() || false == scene::Layers.tracked(instance) || false == scene::Layers.removable(instance))
+	if (false == one_step_since(history) || false == m_history.back().tracks.empty() || false == scene::Layers.tracked(instance) || false == scene::Layers.removable(instance))
 	{
 		signal_refresh(true);
 		return;
@@ -2009,7 +2018,7 @@ void signal_looks(basic_event *First, double const At, std::vector<std::pair<dou
 		auto const *multiple{dynamic_cast<multi_event const *>(current)};
 		if (multiple == nullptr)
 		{
-			if (dynamic_cast<animation_event *>(current) != nullptr || dynamic_cast<lights_event *>(current) != nullptr || dynamic_cast<visible_event *>(current) != nullptr)
+			if (dynamic_cast<animation_event *>(current) != nullptr || dynamic_cast<lights_event *>(current) != nullptr || dynamic_cast<visible_event *>(current) != nullptr || dynamic_cast<simulation::SignalEvent *>(current) != nullptr)
 				Looks.emplace_back(at, current);
 			continue;
 		}
@@ -2132,6 +2141,8 @@ bool editor_mode::signal_place(signal_spot const &Spot, signal_template const &C
 		item.values["#6"] = tool.plate[0] != '\0' ? std::string{tool.plate.data()} : signal_plate(name, set_plate_style(tool.plate_index.data(), tool.plate_m));
 	if (Template.linked)
 		item.values["#7"] = tool.linked[0] != '\0' ? std::string{tool.linked.data()} : std::string{"none"};
+	if (Template.placed && tool.place > 0)
+		item.values[kPlaceValue] = tool.place == 1 ? "entry" : "exit";
 	if (std::string error; place_templates({item}, error, output_layer("srk")) == 0)
 	{
 		tool.status = refused(STR_C("The signal couldn't be placed: ") + error);
@@ -2730,7 +2741,7 @@ std::size_t editor_mode::signal_reattach(std::vector<scene::instance_handle> con
 		if (standing == nullptr || standing->read.empty() || standing->track != nullptr || simulation::Events.FindEvent(ToLower(standing->read)) == nullptr)
 			continue;
 		signal_spot spot;
-		if (false == signal_standing_spot(*standing, spot) || spot.reader == nullptr || false == spot.reader->Dynamics.empty())
+		if (false == signal_standing_spot(*standing, spot) || spot.reader == nullptr || false == spot.reader->Dynamics.empty() || false == scene::Layers.editable(spot.reader))
 			continue;
 		if (std::ranges::none_of(states, [&](auto const &State) { return State.first == spot.reader; }))
 			states.emplace_back(spot.reader, editor_track::capture(*spot.reader));
@@ -3039,6 +3050,8 @@ void editor_mode::signal_batch_orders(std::vector<signal_order> const &Orders, s
 			placing.values["#6"] = signal_plate(order.plate, set_plate_style());
 		if (variant->linked)
 			placing.values["#7"] = order.linked.empty() ? std::string{"none"} : order.linked;
+		if (variant->placed)
+			placing.values[kPlaceValue] = order.place;
 		Items.push_back(std::move(placing));
 		Reads.emplace_back(spot, variant->read.empty() ? std::string{} : editor_includes::substitute(variant->read, {order.name}));
 	}
@@ -3126,6 +3139,8 @@ std::vector<std::string> editor_mode::signal_values_for(signal_template const &I
 		value = value_of_role(had, role, Values);
 		if (id == 7 && Variant.linked)
 			value = Item.linked && Values.size() > 6 ? Values[6] : std::string{"none"};
+		if (id == kPlaceParameter && Variant.placed)
+			value = Item.placed && Values.size() >= kPlaceParameter ? Values[kPlaceParameter - 1] : std::string{"none"};
 		if (value.empty() && id == 6 && Variant.plate)
 			value = signal_plate(signal_plate_text(Values[0]), set_plate_style());
 		if (value.empty())
@@ -3600,7 +3615,11 @@ bool editor_mode::render_signal_height(signal_standing const &Found, signal_metr
 	auto height{static_cast<float>(Found.include.location.y - (Shape != nullptr ? signal_default_height(*Shape, Metre.spot.axis, Found.include.location) : Metre.spot.axis.y + kRailTop) + lift)};
 	auto const before{height};
 	ImGui::SetNextItemWidth(-1.0f);
+	// an id of its own for each signal: a field left by a click on another signal hands its text over in the frame the other one is
+	// selected already, and it is not meant for that one
+	ImGui::PushID(static_cast<int>(Found.include.instance));
 	ImGui::InputFloat("##signalfoot", &height, 0.05f, 0.25f, "%.2f m");
+	ImGui::PopID();
 	if (ImGui::IsItemDeactivatedAfterEdit() && std::abs(height - before) > 0.005f)
 	{
 		ImGui::EndTable();
@@ -3622,7 +3641,9 @@ bool editor_mode::render_signal_metre(signal_standing const &Found, signal_metre
 		auto offset{static_cast<float>(Metre.spot.offset)};
 		auto const before{offset};
 		ImGui::SetNextItemWidth(-1.0f);
+		ImGui::PushID(static_cast<int>(Found.include.instance)); // see render_signal_height()
 		ImGui::InputFloat("##signalacross", &offset, 0.05f, 0.25f, "%.2f m");
+		ImGui::PopID();
 		if (ImGui::IsItemDeactivatedAfterEdit() && std::abs(offset - before) > 0.005f)
 		{
 			ImGui::EndTable();
@@ -3640,7 +3661,7 @@ bool editor_mode::render_signal_metre(signal_standing const &Found, signal_metre
 	if (Metre.danger.what == track_trace::danger::kind::none)
 		ImGui::TextDisabled("%s", text.c_str());
 	else if (Metre.danger.distance < 0.0)
-		ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.3f, 1.0f), "%s", text.c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.4f, 0.3f, 1.0f)), "%s", text.c_str());
 	else
 		ImGui::TextWrapped("%s", text.c_str());
 	item_tooltip("Along the track the trains it faces run: to the start of the first switch they run onto, or to the fouling point of one they run onto from behind, where the axes of its tracks are 3.50 m apart, more in a curve under 250 m by the widening of the gauge and on a cant by the leaning of the cars, a W17 marker there or not. Dragged or placed the signal goes to 50, 100, 150 m... from it when that near, Alt keeps it where it is");
@@ -3664,7 +3685,7 @@ bool editor_mode::render_signal_gauge(signal_standing const &Found)
 	}
 	if (gauge.hit.depth > kGaugeSlack && gauge.hit.track != nullptr)
 	{
-		ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.3f, 1.0f), STR_C("In the gauge of %s by %.0f cm"), name_of(*gauge.hit.track).c_str(), gauge.hit.depth * 100.0);
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.4f, 0.3f, 1.0f)), STR_C("In the gauge of %s by %.0f cm"), name_of(*gauge.hit.track).c_str(), gauge.hit.depth * 100.0);
 		if (auto const *item{signal_template_of(Found.include.file)}; (item == nullptr || item->mount != "gantry") && ImGui::Button(STR_C("Move it out of the gauge"), ImVec2(-1.0f, 0.0f)))
 		{
 			if (signal_spot spot; signal_standing_spot(Found, spot))
@@ -3738,7 +3759,7 @@ bool editor_mode::render_signal_read(signal_standing const &Found, std::size_t c
 	auto const bound{std::ranges::any_of(events, [&](auto const &Event) { return Event.second != nullptr && ToLower(Event.first) == ToLower(Found.read); })};
 	ImGui::Bullet();
 	ImGui::SameLine();
-	ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kReadColour), "%s %s", editor_track::event_keyword(list), name_of(*track).c_str());
+	ImGui::TextColored(ui_style::Ink(ImGui::ColorConvertU32ToFloat4(kReadColour)), "%s %s", editor_track::event_keyword(list), name_of(*track).c_str());
 	if (false == bound)
 		item_tooltip("Bound to its event when the scenery is saved and opened again");
 	ImGui::SameLine();
@@ -3764,7 +3785,7 @@ bool editor_mode::render_signal_reads(signal_standing const &Found)
 {
 	auto &tool{m_signal};
 	if (Found.reads.empty())
-		ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), STR_C("No path has %s among its events: the train doesn't see it"), Found.read.c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.5f, 0.3f, 1.0f)), STR_C("No path has %s among its events: the train doesn't see it"), Found.read.c_str());
 	else
 		ImGui::TextDisabled(STR_C("Read by %s on:"), Found.read.c_str());
 	for (std::size_t i = 0; i < Found.reads.size(); ++i)
@@ -3907,7 +3928,7 @@ void editor_mode::render_signal_ui()
 void editor_mode::render_signal_own_settings(signal_template const *Armed)
 {
 	auto &tool{m_signal};
-	if (Armed == nullptr || (false == Armed->plate && false == Armed->linked))
+	if (Armed == nullptr || (false == Armed->plate && false == Armed->linked && false == Armed->placed))
 		return;
 	ImGui::SeparatorText(STR_C("This signal"));
 	item_tooltip("Of the signal placed next, the one named above. A signal already standing keeps its own, they are in its node properties");
@@ -3921,6 +3942,12 @@ void editor_mode::render_signal_own_settings(signal_template const *Armed)
 			field_row("Linked signal");
 			ImGui::InputText("##linked", tool.linked.data(), tool.linked.size());
 			item_tooltip("(p7) of the template: the warning signal a semaphore drives, the previous block signal, \"none\" for no link");
+		}
+		if (Armed->placed)
+		{
+			field_row("Place##signal");
+			segmented("signalplace", tool.place, {{0, STR_C("not given")}, {1, STR_C("entry signal")}, {2, STR_C("exit signal")}});
+			item_tooltip("An entry signal or an exit one: the substitute signal Sz holds to the next signal from an entry one, to the end of the switches from an exit one");
 		}
 		ImGui::EndTable();
 	}
@@ -3942,7 +3969,7 @@ bool editor_mode::render_signal_plate_fields()
 	auto const typed{ToLower(tool.plate.data())};
 	auto const exists{typed.empty() || std::ranges::binary_search(plates, typed)};
 	if (false == exists)
-		ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), "%s", STR_C("no such texture"));
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.5f, 0.3f, 1.0f)), "%s", STR_C("no such texture"));
 	if (typed.empty())
 	{
 		field_row("Speed index");

@@ -12,8 +12,8 @@ http://mozilla.org/MPL/2.0/.
 #include <cstdint>
 #include <functional>
 #include <limits>
-#include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -26,6 +26,11 @@ http://mozilla.org/MPL/2.0/.
 
 namespace gfx {
 struct CompactMesh;
+}
+
+namespace scene::node_words {
+struct ShapeSource;
+struct LinesSource;
 }
 
 struct lighting_data {
@@ -111,8 +116,6 @@ public:
         // the shapes of template instances among its vertices, as the loader placed them, in the order of their vertices
         // (world.terrain.prefabs, while the tape is recorded). not kept by serialize()
         std::vector<scene::prefab_blocks::Piece> pieces;
-        // the planes of the clumps of grass (ClassicGrassClumps), drawn only beyond the reach of the blades. not kept by serialize()
-        bool clumpPlanes { false };
     // methods:
         // sends content of the struct to provided stream
         void
@@ -132,6 +135,9 @@ public:
     // restores content of the node from provided input stream
     shape_node &
         import_from( cParser &Input, scene::node_data const &Nodedata );
+    // the node of the triangles as written (from the text or from a record of the world source)
+    shape_node &
+        make( node_words::ShapeSource const &Source, scene::node_data const &Nodedata );
     // imports data from provided submodel
     shape_node &
         convert( TSubModel const *Submodel );
@@ -191,19 +197,12 @@ public:
     // geometry made in more than one detail)
     void
         range( double const Min, double const Max );
-    // the triangles keyOf gives a key for, moved out of the shape into shapes of their own, one a key, of the same look and range;
-    // the shape keeps the rest. nothing moves out of a shape made already, nor of one whose vertices carry data of their own
-    std::vector<shape_node>
-        SplitOff( std::function<std::optional<std::int64_t>( world_vertex const *triangle )> const &keyOf );
     // notes the terrain file the shape comes from
     void
         source_file( std::uint16_t const Reference ) { m_data.terrainfile = Reference; }
     // notes whether the shape comes from a terrain file the height layer is made of
     void
         terrain( bool const Terrain ) { m_data.terrain = Terrain; }
-    // notes that the shape holds the planes of clumps of grass (ClassicGrassClumps)
-    void
-        ClumpPlanes() { m_data.clumpPlanes = true; }
     // the shape as the cache of the shapes keeps it when that holds the shapes of a section whole (world.terrain): its name and its
     // data without the vertices, the geometry made of its mesh in the block (CreateGeometry())
     shape_node &
@@ -218,6 +217,14 @@ public:
     bool
         Restored() const {
             return restored; }
+    // what the shape belongs to: 0 the scenery, otherwise a tile the streaming makes (basic_region::OwnShapes()), whose shapes go with
+    // it. shapes of different owners aren't merged, nor is anything merged into a shape of a tile whose geometry is made
+    std::uint32_t
+        Owner() const {
+            return owner; }
+    void
+        Owner( std::uint32_t const Value ) {
+            owner = Value; }
     std::string const &
         Name() const {
             return m_name; }
@@ -233,6 +240,7 @@ private:
     std::string m_name;
     shapenode_data m_data;
     bool restored { false }; // see Restored()
+    std::uint32_t owner { 0 }; // see Owner()
 };
 
 // set visibility
@@ -317,9 +325,10 @@ public:
     // restores content of the node from provided input stream
     lines_node &
         deserialize( std::istream &Input );
-    // restores content of the node from provided input stream
+    // the node of the lines as written (from the text or from a record of the world source); Place, where it's written, for the log
+    // (cParser::Place())
     lines_node &
-        import_from( cParser &Input, scene::node_data const &Nodedata );
+        make( node_words::LinesSource const &Source, scene::node_data const &Nodedata, std::string_view Place );
     // adds content of provided node to already enclosed geometry. returns: true if merge could be performed
     bool
         merge( lines_node &Lines );
@@ -338,11 +347,20 @@ public:
     // data access
     linesnode_data const &
         data() const;
+    // what the lines belong to: 0 the scenery, otherwise a tile the streaming makes (basic_region::OwnShapes()), whose lines go with
+    // it. lines of different owners aren't merged, nor is anything merged into lines of a tile whose geometry is made
+    std::uint32_t
+        Owner() const {
+            return owner; }
+    void
+        Owner( std::uint32_t const Value ) {
+            owner = Value; }
 
 private:
 // members
     std::string m_name;
     linesnode_data m_data;
+    std::uint32_t owner { 0 }; // see Owner()
 };
 
 // set visibility
@@ -380,12 +398,6 @@ public:
 // destructor
     virtual ~basic_node() = default;
 // methods
-    // sends content of the class to provided stream
-    void
-        serialize( std::ostream &Output ) const;
-    // restores content of the class from provided stream
-    void
-        deserialize( std::istream &Input );
     // sends basic content of the class in legacy (text) format to provided stream
     void
         export_as_text( std::ostream &Output ) const;
@@ -451,10 +463,6 @@ private:
 // methods
     // radius() subclass details, calculates node's bounding radius
     virtual float radius_() const;
-    // serialize() subclass details, sends content of the subclass to provided stream
-    virtual void serialize_( std::ostream &Output ) const = 0;
-    // deserialize() subclass details, restores content of the subclass from provided stream
-    virtual void deserialize_( std::istream &Input ) = 0;
     // export() subclass details, sends basic content of the class in legacy (text) format to provided stream
     virtual void export_as_text_( std::ostream &Output ) const = 0;
 };

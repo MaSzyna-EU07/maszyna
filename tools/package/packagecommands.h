@@ -39,6 +39,18 @@ std::string PackPackage(std::filesystem::path const &text, std::filesystem::path
 std::string RegisterAssociation(std::filesystem::path const &program);
 std::string UnregisterAssociation();
 
+// what is wrong in the statements of a file (.scn, .scm, .ctr, .inc), or of the files of a folder and its folders, checked as the
+// script of the window is (Script): a line of each, <file>:<line>:<column>: error|warning|note: <message>. the number of the errors
+struct ScriptReport {
+	std::size_t files{0};
+	// those which couldn't be read, not among the files checked
+	std::size_t unreadable{0};
+	std::size_t errors{0};
+	std::size_t warnings{0};
+	std::size_t notes{0};
+	std::string text;
+};
+ScriptReport CheckScripts(std::filesystem::path const &path);
 // what the records leave as text in the files of the sceneries of a folder and its folders, by the kind of the file (.scn, .scm, .ctr,
 // .inc, .txtf): each file read whole into its pieces as its stored file is made (world_source_record::RecordPieces(), to the end of the
 // file). words: those the parser reads in the pieces of text, which the target of E3 has none of; left: the statements they are in, by

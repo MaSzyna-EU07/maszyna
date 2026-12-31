@@ -15,10 +15,8 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/renderer.h"
 #include "rendering/common/fargrass.h"
 #include "scene/scene.h"
-#include "scene/grassclumps.h"
-#include "scene/grassground.h"
 #include "simulation/simulation.h"
-#include "utilities/Globals.h"
+#include "utilities/globalgraphics.h"
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
 #include "world/worldgeometry.h"
@@ -401,7 +399,10 @@ bool terrain_streamer::open(std::string const &Name)
 	if (std::error_code ec; std::filesystem::exists(manifestpath, ec))
 	{
 		if (std::string error; false == heightmap::load_manifest(manifestpath, m_manifest, &error))
+		{
+			m_manifesterror = error.empty() ? "unknown error" : error;
 			ErrorLog("Bad file: heightmap terrain description \"" + manifestpath + "\": " + error, logtype::file);
+		}
 	}
 	else if (false == std::filesystem::exists(m_directory, ec))
 		WriteLog("Heightmap terrain \"" + m_directory + "\" has no files yet", logtype::generic);
@@ -433,6 +434,7 @@ void terrain_streamer::close()
 	m_active = false;
 	m_name.clear();
 	m_directory.clear();
+	m_manifesterror.clear();
 	m_placement.reset();
 	if (GfxRenderer)
 		GfxRenderer->Terrain_Grass({}, {});
@@ -462,6 +464,7 @@ void terrain_streamer::reset()
 	m_active = false;
 	m_name.clear();
 	m_directory.clear();
+	m_manifesterror.clear();
 	m_placement.reset();
 	m_hascamera = false;
 	if (GfxRenderer)
@@ -1128,7 +1131,7 @@ void terrain_streamer::remesh(chunk_key const &Here, chunk_key const &There, int
 	std::size_t meshing{meshing_jobs()};
 	std::vector<std::pair<double, editor_terrain *>> wanted;
 	int materials{0};
-	if (auto const fargrass{Global.gfx_grass && Global.gfx_grass_far}; fargrass != m_fargrass)
+	if (auto const fargrass{Global.gfx_grass && (Global.gfx_grass_far || Global.grassNatural)}; fargrass != m_fargrass)
 	{
 		m_fargrass = fargrass;
 		forgetFarGrass();
@@ -1190,12 +1193,6 @@ void terrain_streamer::publish_grass(glm::dvec3 const &Camera) const
 			chunks.push_back(chunk_grass(chunkKey, chunk));
 		}
 	}
-	// and the clumps of grass of the classic scenery around (gfx.grass.classic)
-	if (scene::ClassicGrassClumps::Wanted())
-		scene::GrassClumps.Publish(Camera, scene::ClassicGrassClumps::Reach(), kinds, chunks);
-	// and the grass of its ground (gfx.grass.ground)
-	if (scene::ClassicGrassGround::Wanted())
-		scene::GrassGround.Publish(Camera, scene::ClassicGrassClumps::Reach(), kinds, chunks);
 	GfxRenderer->Terrain_Grass(kinds, chunks);
 }
 
@@ -1384,6 +1381,17 @@ bool terrain_streamer::height_at(double const X, double const Z, double &Height,
 	if (chunks.empty())
 		return false;
 	Height = chunks.front()->height_at(X, Z);
+	return true;
+}
+
+bool terrain_streamer::ground_at(double const X, double const Z, double &Height)
+{
+	if (double seen{0.0}; false == height_at(X, Z, seen, true))
+		return false;
+	auto const *chunk{terrain_at(X, Z)};
+	if (chunk == nullptr)
+		return false;
+	Height = chunk->data().ground_at(X, Z);
 	return true;
 }
 
@@ -1732,6 +1740,32 @@ bool terrain_streamer::spacing(int Cx, int Cz, float Spacing, int Paint)
 	return true;
 }
 
+void terrain_streamer::origin(chunk_key const &Key, std::string_view const Origin)
+{
+	if (auto const found{m_chunks.find(Key)}; found != m_chunks.end())
+	{
+		auto &data{found->second->edit(false, false)};
+		data.origin = Origin;
+		data.by_hand = false;
+	}
+}
+
+void terrain_streamer::note_origin(heightmap::chunk_data &Data, glm::dvec2 const &Min, glm::dvec2 const &Max) const
+{
+	if (m_origin.empty())
+	{
+		Data.by_hand = true;
+		return;
+	}
+	// a chunk beside only has the edge it shares changed, and is of what it was
+	auto const low{Data.corner()};
+	auto const high{low + glm::dvec2{heightmap::chunk_size}};
+	if (low.x < Min.x || low.y < Min.y || high.x > Max.x || high.y > Max.y)
+		return;
+	Data.origin = m_origin;
+	Data.by_hand = false;
+}
+
 bool terrain_streamer::reshape(glm::dvec2 const &Min, glm::dvec2 const &Max, function_ref<bool(double X, double Z, float &Height)> const Shaper)
 {
 	bool changed{false};
@@ -1765,6 +1799,7 @@ bool terrain_streamer::reshape_ground(editor_terrain &Chunk, glm::dvec2 const &M
 	remember(Chunk);
 	auto &data{Chunk.edit(true, false)};
 	(data.base.empty() ? data.heights : data.base) = std::move(heights);
+	note_origin(data, Min, Max);
 	if (false == data.base.empty())
 		apply_modifiers(Chunk, Min, Max);
 	return true;
@@ -1809,6 +1844,7 @@ bool terrain_streamer::reshape_seen(editor_terrain &Chunk, glm::dvec2 const &Min
 	remember(Chunk);
 	auto &data{Chunk.edit(true, false)};
 	data.base = std::move(base);
+	note_origin(data, Min, Max);
 	if (touched)
 		data.adjust = std::move(adjust);
 	data.heights = std::move(heights);
@@ -2194,40 +2230,67 @@ bool terrain_streamer::grass_area(glm::dvec2 const &Min, glm::dvec2 const &Max, 
 		return false;
 	bool changed{false};
 	for (auto *chunk : chunks_in(Min, Max, Load))
-	{
-		auto const &current{chunk->data()};
-		if (Erase && current.grass_count() == 0)
-			continue; // nothing to take away
-		auto data{std::make_shared<heightmap::chunk_data>(current)};
-		data->ensure_grass();
-		auto const samples{data->grass};
-		auto const plane{static_cast<std::size_t>(samples + 1) * (samples + 1)};
-		grass_window window;
-		window.step = heightmap::chunk_size / samples;
-		window.low = data->corner();
-		window.samples = samples;
-		window.xs = index_range(window.low.x, window.step, samples + 1, Min.x, Max.x);
-		window.zs = index_range(window.low.y, window.step, samples + 1, Min.y, Max.y);
-		int slot{-1};
-		if (false == Erase)
-		{
-			slot = data->grass_slot_of(Kind);
-			// a chunk the grass doesn't reach, only its rectangle, takes no slot and isn't told to have no room for one
-			if (slot < 0 && false == grass_reaches(window, Amount))
-				continue;
-			if (slot < 0)
-				slot = take_grass_slot(*data, Kind, plane);
-			if (slot < 0)
-				continue;
-		}
-		if (false == paint_grass(*data, window, slot, Erase, Amount))
-			continue;
-		data->compact_grass();
-		remember(*chunk);
-		chunk->replace(std::move(data), false, false, true);
-		changed = true;
-	}
+		if (grassChunk(*chunk, Min, Max, Kind, Erase, Amount))
+			changed = true;
 	return changed;
+}
+
+bool terrain_streamer::grassChunk(editor_terrain &Chunk, glm::dvec2 const &Min, glm::dvec2 const &Max, std::uint16_t const Kind, bool const Erase, function_ref<double(double X, double Z)> const Amount)
+{
+	auto const &current{Chunk.data()};
+	if (Erase && current.grass_count() == 0)
+		return false; // nothing to take away
+	auto data{std::make_shared<heightmap::chunk_data>(current)};
+	data->ensure_grass();
+	auto const samples{data->grass};
+	auto const plane{static_cast<std::size_t>(samples + 1) * (samples + 1)};
+	grass_window window;
+	window.step = heightmap::chunk_size / samples;
+	window.low = data->corner();
+	window.samples = samples;
+	window.xs = index_range(window.low.x, window.step, samples + 1, Min.x, Max.x);
+	window.zs = index_range(window.low.y, window.step, samples + 1, Min.y, Max.y);
+	int slot{-1};
+	if (false == Erase)
+	{
+		slot = data->grass_slot_of(Kind);
+		// a chunk the grass doesn't reach, only its rectangle, takes no slot and isn't told to have no room for one
+		if (slot < 0 && false == grass_reaches(window, Amount))
+			return false;
+		if (slot < 0)
+			slot = take_grass_slot(*data, Kind, plane);
+		if (slot < 0)
+			return false;
+	}
+	if (false == paint_grass(*data, window, slot, Erase, Amount))
+		return false;
+	data->compact_grass();
+	remember(Chunk);
+	Chunk.replace(std::move(data), false, false, true);
+	return true;
+}
+
+bool terrain_streamer::PaintChunk(chunk_key const &Key, std::uint16_t const Layer, function_ref<double(double X, double Z)> const Amount)
+{
+	auto *painted{chunk(Key, true)};
+	auto const low{heightmap::chunk_corner(Key)};
+	return painted != nullptr && paint_chunk(*painted, low, low + heightmap::chunk_size, Layer, Amount);
+}
+
+void terrain_streamer::CoverChunk(chunk_key const &Key, heightmap::chunk_ptr Data)
+{
+	auto *covered{chunk(Key, true)};
+	if (covered == nullptr)
+		return;
+	remember(*covered);
+	covered->replace(std::move(Data), false, true, true);
+}
+
+bool terrain_streamer::GrassChunk(chunk_key const &Key, std::uint16_t const Kind, bool const Erase, function_ref<double(double X, double Z)> const Amount)
+{
+	auto *grown{chunk(Key, true)};
+	auto const low{heightmap::chunk_corner(Key)};
+	return grown != nullptr && (Erase || Kind < m_manifest.grass.size()) && grassChunk(*grown, low, low + heightmap::chunk_size, Kind, Erase, Amount);
 }
 
 std::uint16_t terrain_streamer::add_grass_kind(heightmap::grass_def Kind)
@@ -2640,7 +2703,9 @@ bool terrain_streamer::bake_modifier(std::string const &Name)
 		if (false == shaped)
 			continue;
 		remember(*chunk);
-		chunk->edit(true, false).base = std::move(base);
+		auto &data{chunk->edit(true, false)};
+		data.base = std::move(base);
+		data.by_hand = true;
 	}
 	m_manifest.modifiers.erase(std::ranges::find_if(m_manifest.modifiers, [&](heightmap::modifier const &Item) { return Item.name == Name; }));
 	m_manifestchanged = true;
@@ -2763,6 +2828,15 @@ terrain_streamer::change terrain_streamer::restore(change const &Change)
 	return opposite;
 }
 
+bool terrain_streamer::save_refused() const
+{
+	if (m_manifesterror.empty())
+		return false;
+	// moved away by the user, nothing is lost with the terrain written anew
+	std::error_code ec;
+	return std::filesystem::exists(FileOnDisk(m_directory + "terrain.yaml"), ec) || (false == m_manifest.patches_file.empty() && std::filesystem::exists(FileOnDisk(m_directory + m_manifest.patches_file), ec));
+}
+
 bool terrain_streamer::save(std::string *Error)
 {
 	if (false == m_active)
@@ -2777,9 +2851,21 @@ bool terrain_streamer::save(std::string *Error)
 	// written over as it's named on the disk, not joined by a second one next to it
 	if (auto const manifestpath{FileOnDisk(m_directory + "terrain.yaml")}; m_manifestchanged || modified() || false == std::filesystem::exists(manifestpath, ec))
 	{
+		if (save_refused())
+			return fail("the description \"" + manifestpath + "\" couldn't be read when the scenery was loaded (" + m_manifesterror + "), so it isn't written over");
+		// the description moved away may have named patches.txt, which is still here: the new one doesn't take its place
+		auto const kept{false == m_manifesterror.empty() && m_manifest.patches_file.empty() && std::filesystem::exists(FileOnDisk(m_directory + "patches.txt"), ec)};
+		if (kept)
+			m_manifest.patches_file = heightmap::UnusedPatchesFile(m_directory);
 		if (std::string error; false == heightmap::save_manifest(manifestpath, m_manifest, &error))
+		{
+			// what's written of it so far isn't taken for a file of the terrain at the next save
+			if (kept)
+				m_manifest.patches_file.clear();
 			return fail(error);
+		}
 		m_manifestchanged = false;
+		m_manifesterror.clear();
 	}
 
 	// the packs holding changed chunks are written whole
@@ -3175,7 +3261,7 @@ void terrain_streamer::build_water_body(heightmap::water_body const &Body)
 {
 	if (Body.outline.size() < 3)
 		return;
-	auto const indices{heightmap::triangulate(Body.outline)};
+	auto const indices{heightmap::water_triangles(Body)};
 	if (indices.empty())
 		return;
 	glm::dvec2 centroid{0.0};
@@ -3205,28 +3291,30 @@ void terrain_streamer::build_water_body(heightmap::water_body const &Body)
 	gfx::vertex_array vertices;
 	vertices.reserve(indices.size());
 	double reach{0.0};
+	auto highest{Body.level};
 	// the outline is turned counterclockwise in the plan, the triangles go the other way round to face up
 	for (std::size_t i = 0; i + 2 < indices.size(); i += 3)
 		for (auto const index : {indices[i + 2], indices[i + 1], indices[i]})
 		{
 			auto const &point{Body.outline[index]};
 			gfx::basic_vertex vertex;
-			vertex.position = glm::vec3(piece.point(glm::dvec3{point.x, Body.level, point.y}) - origin);
+			vertex.position = glm::vec3(piece.point(glm::dvec3{point.x, Body.level_at(index), point.y}) - origin);
 			vertex.normal = piece.direction(glm::vec3{0.f, 1.f, 0.f});
 			vertex.texture = {static_cast<float>((point.x - centroid.x) / repeat), static_cast<float>((centroid.y - point.y) / repeat)};
 			vertex.tangent = glm::vec4{piece.direction(glm::vec3{1.f, 0.f, 0.f}), 1.f};
 			vertices.push_back(vertex);
 			reach = std::max(reach, glm::length(point - centroid));
+			highest = std::max(highest, Body.level_at(index));
 		}
 	water_shape entry;
 	entry.geometry = water_geometry(std::move(vertices));
 	if (entry.geometry.chunk == 0)
 		return;
 	// two bounding vertices give the shape its area, the triangles are in the geometry
-	auto const [lowest, highest]{piece.box(glm::dvec3{centroid.x - reach, Body.level, centroid.y - reach}, glm::dvec3{centroid.x + reach, Body.level, centroid.y + reach})};
+	auto const [low, high]{piece.box(glm::dvec3{centroid.x - reach, Body.level, centroid.y - reach}, glm::dvec3{centroid.x + reach, highest, centroid.y + reach})};
 	std::vector<world_vertex> bounds(2);
-	bounds[0].position = lowest;
-	bounds[1].position = highest;
+	bounds[0].position = low;
+	bounds[1].position = high;
 	scene::shape_node shape;
 	shape.make_terrain(material, std::move(bounds), origin);
 	shape.geometry(entry.geometry);

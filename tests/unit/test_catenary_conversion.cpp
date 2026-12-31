@@ -249,8 +249,12 @@ TEST_CASE("catenary conversion: the network follows the cantilevers, the anchors
 		return line.substr(at, line.find(' ', at) - at);
 	}};
 	auto tubes{straight()};
-	for (auto at{tubes.find("sts1-3d.inc")}; at != std::string::npos; at = tubes.find("sts1-3d.inc"))
+	auto at{tubes.find("sts1-3d.inc")};
+	while (at != std::string::npos)
+	{
 		tubes.replace(at, 11, "sts1-3d160.inc");
+		at = tubes.find("sts1-3d.inc");
+	}
 	CHECK(type(convert(straight())) == "C120-2C");
 	// the silver tubes, for 160 km/h
 	CHECK(type(convert(tubes)) == "YwsC120-2C");
@@ -259,8 +263,12 @@ TEST_CASE("catenary conversion: the network follows the cantilevers, the anchors
 	CHECK(type(apart) == "YwsC120-2C-M");
 	CHECK(std::ranges::any_of(apart.lines, [](std::string const &L) { return L.find(" anchor device 0482 network YwsC120-2C-M ") != std::string::npos; }));
 	auto one{straight()};
-	for (auto at{one.find("10 3 0.06")}; at != std::string::npos; at = one.find("10 3 0.06"))
+	at = one.find("10 3 0.06");
+	while (at != std::string::npos)
+	{
 		one.replace(at, 9, "10 2 0.06");
+		at = one.find("10 3 0.06");
+	}
 	CHECK(type(convert(one)) == "C95-C");
 }
 
@@ -431,6 +439,18 @@ TEST_CASE("catenary conversion: a section cabin with no rectifier gets a substat
 	CHECK(result.lines[5].starts_with("node -1 0 line_c1 chain power line_pt1 voltage 3000"));
 	CHECK(problem(result, "power source pwr is a section cabin with no rectifier: substation line_pt1 written for its chains") == 1);
 	CHECK(readErrors(result).empty());
+}
+
+TEST_CASE("catenary conversion: the case of the letters of a power source doesn't matter")
+{
+	auto const result{convert(straight() + "node -1 0 PWR tractionpowersource 0 0 0 3400 0 0.01 2000 1.0 3 60.0 section end\r\n")};
+	REQUIRE(result.lines.size() == 6);
+	CHECK(result.lines[5].starts_with("node -1 0 line_c1 chain power line_pt1 voltage 3000"));
+	// spans of one source written in two ways are of one source
+	auto const mixed{convert(span(1, 0, 60, "Section_A") + span(2, 60, 120, "section_a") + pole(0) + pole(60) + pole(120))};
+	REQUIRE_FALSE(mixed.lines.empty());
+	CHECK(mixed.lines.back().starts_with("node -1 0 line_c1 chain power section_a "));
+	CHECK(problem(mixed, "chain over spans of different power sources (the first one taken)") == 0);
 }
 
 TEST_CASE("catenary conversion: a power source with a rectifier stays as it is")

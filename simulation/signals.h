@@ -77,6 +77,8 @@ class SignalTable
 	// lights the models which weren't there when their signal last lit them: they may have come with a region of the logic. what else
 	// the signals write, and the models lit already, stay as the scenery has them
 	void LightMissing();
+	// the models the signals light
+	std::vector<std::string> Models() const;
 	// the models the signals name which weren't there, each after its signal
 	std::vector<std::pair<std::string, std::string>> Missing() const;
 	// the signals the statements tell which have no event of a warning disc or a repeater, each after the signal which tells it
@@ -124,7 +126,7 @@ class SignalTable
 	std::map<std::string, std::unique_ptr<signalling::SignalNetwork>, std::less<>> m_networks;
 };
 
-extern SignalTable Signals;
+SignalTable &Signals();
 
 // the event of an aspect of a signal, as the events of the templates: asks the signal for it
 class SignalEvent : public basic_event
@@ -132,13 +134,13 @@ class SignalEvent : public basic_event
   public:
 	SignalEvent(std::string Signal, std::string Alias);
 
-	void init() override {} // the signal is looked up when the event runs
+	void init() override { /* the signal is looked up when the event runs */ }
 
   private:
 	std::string type() const override { return "signal"; }
-	void deserialize_(cParser &Input, scene::scratch_data &Scratchpad) override {} // made by the signals, not read from a file
+	void deserialize_(cParser &Input, scene::scratch_data &Scratchpad) override { /* made by the signals, not read from a file */ }
 	void run_() override;
-	void export_as_text_(std::ostream &Output) const override {} // written with its signal
+	void export_as_text_(std::ostream &Output) const override { /* written with its signal */ }
 
 	std::string m_signal;
 	std::string m_alias;

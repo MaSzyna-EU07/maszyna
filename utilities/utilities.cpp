@@ -40,7 +40,8 @@ Copyright (C) 2007-2014 Maciej Cierniak
 
 
 
-// GE#671: This shouldn't be in Globals?
+// the modes the program is in now, which change as it runs, so they stand apart from the settings of Globals. eu07.ini gives
+// two of them the value they start with (freefly, debugmode)
 bool DebugModeFlag = false;
 bool FreeFlyModeFlag = false;
 bool EditorModeFlag = false;
@@ -314,26 +315,6 @@ std::optional<std::uint32_t> seed_given(std::string const &Text)
 	return seed_of(Text);
 }
 
-std::string generate_uuid_v4()
-{
-	std::uniform_int_distribution dist(0, 255);
-
-	std::array<std::byte, 16> bytes;
-	for (auto &b : bytes)
-		b = static_cast<std::byte>(dist(Global.random_engine));
-
-	// UUID v4 (RFC 4122)
-	bytes[6] = bytes[6] & std::byte{0x0F} | std::byte{0x40};
-	bytes[8] = bytes[8] & std::byte{0x3F} | std::byte{0x80};
-
-	return std::format("{:02x}{:02x}{:02x}{:02x}-"
-	                   "{:02x}{:02x}-"
-	                   "{:02x}{:02x}-"
-	                   "{:02x}{:02x}-"
-	                   "{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
-	                   std::to_integer<unsigned>(bytes[0]), std::to_integer<unsigned>(bytes[1]), std::to_integer<unsigned>(bytes[2]), std::to_integer<unsigned>(bytes[3]), std::to_integer<unsigned>(bytes[4]), std::to_integer<unsigned>(bytes[5]), std::to_integer<unsigned>(bytes[6]), std::to_integer<unsigned>(bytes[7]), std::to_integer<unsigned>(bytes[8]), std::to_integer<unsigned>(bytes[9]), std::to_integer<unsigned>(bytes[10]), std::to_integer<unsigned>(bytes[11]), std::to_integer<unsigned>(bytes[12]), std::to_integer<unsigned>(bytes[13]), std::to_integer<unsigned>(bytes[14]), std::to_integer<unsigned>(bytes[15]));
-}
-
 double LocalRandom(double a, double b)
 {
 	if (b < a) { std::swap(a, b); } // std::uniform_real_distribution requires a <= b (inverted bounds are UB)
@@ -344,14 +325,6 @@ double LocalRandom(double a, double b)
 bool FuzzyLogic(double Test, double Threshold, double Probability)
 {
 	if (Test > Threshold && !DebugModeFlag)
-		return Random() < Probability * Threshold * 1.0 / Test /*im wiekszy Test tym wieksza szansa*/;
-	else
-		return false;
-}
-
-bool FuzzyLogicAI(double Test, double Threshold, double Probability)
-{
-	if (Test > Threshold)
 		return Random() < Probability * Threshold * 1.0 / Test /*im wiekszy Test tym wieksza szansa*/;
 	else
 		return false;
@@ -801,7 +774,7 @@ constexpr std::array written_kinds{std::string_view{".ng3d"}, std::string_view{"
 // or of a kind they write
 bool written(std::string_view const Name)
 {
-	if (auto const inFolder{[Name](std::string_view const Folder) { return Name.starts_with(Folder) || Name == Folder.substr(0, Folder.size() - 1); }};
+	if (auto const inFolder{[Name](std::string_view const Folder) { return Name.starts_with(Folder) || (Name.size() + 1 == Folder.size() && Folder.starts_with(Name)); }};
 	    std::ranges::any_of(written_folders, inFolder) || std::ranges::any_of(written_kinds, [Name](std::string_view const Kind) { return Name.ends_with(Kind); }))
 		return true;
 	// TModel3d::Init() writes the binary copy of a text model where convertmodels has its first bit
@@ -853,6 +826,12 @@ std::optional<bool> listed(std::string const &name)
 		return std::nullopt;
 	auto const slash{name.rfind('/')};
 	return listing(name.substr(0, slash)).contains(std::string_view{name}.substr(slash + 1));
+}
+#else
+// the case of the names matters here, so the listing answers for none
+std::optional<bool> listed(std::string_view /*name*/)
+{
+	return std::nullopt;
 }
 #endif
 } // namespace
@@ -915,11 +894,7 @@ std::optional<bool> exists(std::string const &Name)
 		return std::nullopt;
 	if (auto const found{cached.existing.find(Name)}; found != cached.existing.end())
 		return found->second;
-#ifdef _WIN32
 	return listed(name);
-#else
-	return std::nullopt;
-#endif
 }
 
 void keep_exists(std::string const &Name, bool const Exists)
@@ -1497,17 +1472,6 @@ std::pair<std::string, std::string> DataFileExists(std::vector<std::string> cons
 	return FileExists(allowed, Extensions);
 }
 
-// returns time of last modification for specified file
-std::time_t last_modified(std::string const &Filename)
-{
-	std::string fn = Filename;
-	struct stat filestat;
-	if (::stat(fn.c_str(), &filestat) == 0)
-		return filestat.st_mtime;
-	else
-		return 0;
-}
-
 std::tm local_tm(std::time_t Time)
 {
 	std::tm tm{};
@@ -1600,8 +1564,6 @@ bool contains(std::string_view const String, char Character)
 }
 
 // helper, restores content of a 3d vector from provided input stream
-// GE#671: review and clean up the helper routines, there's likely some redundant ones
-
 glm::dvec3 LoadPoint(cParser &Input)
 {
 	// pobranie współrzędnych punktu
@@ -1614,34 +1576,42 @@ glm::dvec3 LoadPoint(cParser &Input)
 // extracts a group of tokens from provided data stream, returns one of them picked randomly
 std::string deserialize_random_set(cParser &Input, char const *Break)
 {
+	auto tokens{deserialize_shuffled_set(Input, Break)};
+	// an empty set shouldn't ever get here but, eh
+	return tokens.empty() ? std::string{} : std::move(tokens.front());
+}
+
+// extracts a group of tokens from provided data stream, returns all of them, the one picked randomly first
+std::vector<std::string> deserialize_shuffled_set(cParser &Input, char const *Break)
+{
 
 	auto token{Input.getToken<std::string>(true, Break)};
 	std::ranges::replace(token, '\\', '/');
 	if (token != "[")
 	{
 		// simple case, single token
-		return token;
+		return {token};
 	}
 	// if instead of a single token we've encountered '[' this marks a beginning of a random set
-	// we retrieve all entries, then return a random one
+	// we retrieve all entries, then put them in a random order
 	std::vector<std::string> tokens;
-	while ((token = deserialize_random_set(Input, Break)) != "" && token != "]")
+	// the set counts as open until all of its entries are read
+	if (cParser::random_set_scope const set{Input}; set.taken())
 	{
-		tokens.emplace_back(token);
-	}
-	if (false == tokens.empty())
-	{
-		// scenery random set: must replay from the shared run seed, not a security concern. a thread reading ahead of the load
-		// leaves the engine to the load, which draws the same sets
-		if (false == cParser::ReadingAhead())
-			std::shuffle(std::begin(tokens), std::end(tokens), Global.random_engine); // NOSONAR
-		return tokens.front();
+		for (token = deserialize_random_set(Input, Break); false == token.empty() && token != "]"; token = deserialize_random_set(Input, Break))
+		{
+			tokens.emplace_back(token);
+		}
 	}
 	else
 	{
-		// shouldn't ever get here but, eh
-		return "";
+		return {token};
 	}
+	// scenery random set: must replay from the shared run seed, not a security concern. a thread reading ahead of the load
+	// leaves the engine to the load, which draws the same sets
+	if (false == tokens.empty() && false == cParser::ReadingAhead())
+		std::shuffle(std::begin(tokens), std::end(tokens), Global.random_engine); // NOSONAR
+	return tokens;
 }
 
 // returns hash of provided string, combined with provided seed

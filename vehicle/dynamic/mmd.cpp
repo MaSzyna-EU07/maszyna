@@ -54,12 +54,14 @@ http://mozilla.org/MPL/2.0/.
 #include "model/Model3d.h"
 #include "vehicle/doorwings.h"
 #include "vehicle/driverfigure.h"
+#include "vehicle/pantographsounds.h"
 #include "vehicle/continuousload.h"
 #include "rendering/renderer.h"
 #include "editor/editorTerrainStreamer.hpp"
 #include "application/uitranscripts.h"
 #include "input/messaging.h"
 #include "application/application.h"
+#include "vehicle/destinationsign.h"
 #include "vehicle/dynamic/internal.h"
 
 // Model3d.cpp: the next model loaded is read for its layout only, in a test run without the assets
@@ -81,6 +83,17 @@ void deserialize_script_sign( cParser &Parser, script_screens::screen_config &Si
         ErrorLog( "Bad script sign: \"" + Sign.script + "\" leads outside the game's folder" );
         Sign.script.clear();
     }
+}
+
+// the word of destinationsigntype:, reported when it's none of the kinds of signs
+std::optional<bool> read_sign_kind( cParser &Parser, std::string_view const Vehicletype ) {
+
+    auto const word { Parser.getToken<std::string>() };
+    auto const electronic { destination_sign::electronic_from( word ) };
+    if( false == electronic.has_value() ) {
+        ErrorLog( std::format( "Bad config: unknown destinationsigntype: \"{}\" in the .mmd of {}", word, Vehicletype ) );
+    }
+    return electronic;
 }
 
 struct driver_position_key {
@@ -505,9 +518,9 @@ void TDynamicObject::loadAnimationCounts( cParser &parser ) {
         }
     if (sm) // o ile są bardziej złożone animacje
     {
-        pAnimated = new TSubModel *[sm]; // tabela na animowane submodele
+        pAnimated.assign( sm, nullptr ); // tabela na animowane submodele
         for (k = 0; k < iAnimations; ++k)
-            pAnimations[k].smElement = pAnimated + pAnimations[k].iShift; // przydzielenie wskaźnika do tabelki
+            pAnimations[k].smElement = pAnimated.data() + pAnimations[k].iShift; // przydzielenie wskaźnika do tabelki
     }
 }
 
@@ -1294,6 +1307,9 @@ bool TDynamicObject::loadSoundsEngineKeyword( cParser &parser, std::string &toke
                         axle.clatter.deserialize( parser, sound_type::single );
                         axle.clatter.owner( this );
                         axle.clatter.offset( { 0, 0, axle.offset } );
+                        if( Global.clatterInside ) {
+                            axle.clatter.RolloffInside( clatterRolloffInside, 1.f );
+                        }
                         m_axlesounds.emplace_back( axle );
                     }
                     // arrange the axles in case they're listed out of order
@@ -1564,7 +1580,7 @@ bool TDynamicObject::loadSoundsDeviceKeyword( cParser &parser, std::string_view 
 					// pliki z trabieniem wysokoton.
                     sHorn2.deserialize( parser, sound_type::multipart, sound_parameters::range );
                     sHorn2.owner( this );
-                    // TBD, TODO: move horn selection to ai config file
+                    // TBD, GE#653: move horn selection to ai config file
                     if( iHornWarning ) {
                         iHornWarning = 2; // numer syreny do użycia po otrzymaniu sygnału do jazdy
                     }
@@ -1745,36 +1761,7 @@ bool TDynamicObject::loadSoundsOtherKeyword( cParser &parser, std::string_view t
 
                     noisetemplate.m_amplitudefactor = static_cast<float>( noisetemplate.m_amplitudefactor / ( 1 + physics->Vmax() ) );
                     noisetemplate.m_frequencyfactor = static_cast<float>( noisetemplate.m_frequencyfactor / ( 1 + physics->Vmax() ) );
-#ifdef EU07_SOUND_BOGIESOUNDS
-                    if( true == m_bogiesounds.empty() ) {
-                        // fallback for cases without specified noise locations, convert sound template to a single sound source
-                        m_bogiesounds.emplace_back( noisetemplate );
-                    }
-                    else {
-                        // apply configuration to all defined bogies
-                        for( auto &bogie : m_bogiesounds ) {
-                            // combine potential x- and y-axis offsets of the sound template with z-axis offsets of individual motors
-                            auto bogieoffset{ noisetemplate.offset() };
-                            bogieoffset.z = bogie.offset().z;
-                            bogie = noisetemplate;
-                            bogie.offset( bogieoffset );
-                        }
-                    }
-                    // apply randomized playback start offset for each bogie, to reduce potential reverb with identical nearby sources
-                    auto bogieidx( 0 );
-                    for( auto &bogie : m_bogiesounds ) {
-                        bogie.start( static_cast<float>( (
-                            bogieidx % 2 ?
-                                LocalRandom(  0.0, 30.0 ) :
-                                LocalRandom( 50.0, 80.0 ) )
-                            * 0.01 ) );
-                        ++bogieidx;
-                    }
-#else
-                    m_outernoise = noisetemplate;
-                    // apply randomized playback start offset, to reduce potential reverb with identical nearby sources
-                    m_outernoise.start( Random( 0.0, 80.0 ) * 0.01 );
-#endif
+                    m_bogiesounds.SetNoise( noisetemplate );
                 }
 
                 else if( token == "wheelflat:" ) {
@@ -1793,15 +1780,16 @@ bool TDynamicObject::loadSoundsOtherKeyword( cParser &parser, std::string_view t
 void TDynamicObject::loadSoundsAnnouncementKeyword( cParser &parser, std::string &token ) {
     if( token != "announcements:" ) { return; }
 
+    using enum announcement_t;
     // announcement sounds
     // content provided as "key: value" pairs together enclosed in "{}"
     // value can be optionally set of values enclosed in "[]" in which case one value will be picked randomly
     std::unordered_map<std::string, announcement_t, transparent_string_hash, std::equal_to<>> const announcements = {
-        { "near_stop:", announcement_t::approaching },
-        { "stop:", announcement_t::current },
-        { "next_stop:", announcement_t::next },
-        { "destination:", announcement_t::destination },
-        { "chime:", announcement_t::chime } };
+        { "near_stop:", approaching },
+        { "stop:", current },
+        { "next_stop:", next },
+        { "destination:", destination },
+        { "chime:", chime } };
     while( (token = parser.getToken<std::string>()) != ""
         && token != "}" ) {
         if( token.back() == ':' ) {
@@ -1816,9 +1804,9 @@ void TDynamicObject::loadSoundsAnnouncementKeyword( cParser &parser, std::string
             auto const announcementtype { (
                 lookup != announcements.end() ?
                     lookup->second :
-                    announcement_t::idle ) };
+                    idle ) };
             // NOTE: we retrieve key value for all keys, not just recognized ones
-            if( announcementtype == announcement_t::idle ) {
+            if( announcementtype == idle ) {
                 token = parser.getToken<std::string>();
                 continue;
             }
@@ -1933,13 +1921,7 @@ void TDynamicObject::loadBogieLocations( cParser &parser, std::string &token ) {
         // vehicle faces +Z in 'its' space, for bogie locations negative value means ahead of centre
         auto const offset { std::atof( token.c_str() ) * -1.f };
         // NOTE: we skip setting owner of the sounds, it'll be done during individual sound deserialization
-        sound_source bogienoise { sound_placement::external, EU07_SOUND_RUNNINGNOISECUTOFFRANGE };
-        // add entry to the list
-        auto const location { glm::vec3 { 0.f, 0.f, offset } };
-        bogienoise.offset( location );
-#ifdef EU07_SOUND_BOGIESOUNDS
-        m_bogiesounds.emplace_back( bogienoise );
-#endif
+        m_bogiesounds.AddBogie( static_cast<float>( offset ) );
     }
 }
 
@@ -2277,6 +2259,9 @@ void TDynamicObject::loadInternalDataCabKeyword( cParser &parser, std::string_vi
                     parser.getTokens();
                     parser >> DestinationSign.background;
                 }
+                else if( token == "destinationsigntype:" ) {
+                    DestinationSign.electronic = read_sign_kind( parser, physics->TypeName );
+                }
                 else {
                     read_driver_position( parser, token, cabplaces );
                 }
@@ -2367,13 +2352,18 @@ void TDynamicObject::positionMMediaSoundEmitters() {
 
     // pantographs
     if( pants != nullptr ) {
+        // whether the model has the pantograph: its strip, or the clip in place of the parts. the arms alone don't make one: the first
+        // pantograph of some cars has only the lower ones
+        auto const shown = []( TAnim const &Pantograph ) {
+            return Pantograph.smElement[ 4 ] != nullptr || Pantograph.fParamPants->clip.has_value(); };
+        auto const anyshown { std::any_of( pants, pants + iAnimType[ ANIM_PANTS ], shown ) };
         std::size_t pantographindex { 0 };
         for( auto &pantographsounds : m_pantographsounds ) {
-            auto const pantographoffset {
-                glm::vec3(
-                    0.f,
-                    pants[ pantographindex ].fParamPants->vPos.y,
-                    -pants[ pantographindex ].fParamPants->vPos.x ) };
+            auto const &pantograph { pants[ pantographindex ] };
+            auto const pantographoffset { pantograph_sound::offset( pantograph.fParamPants->vPos ) };
+            if( pantograph_sound::heard( shown( pantograph ), anyshown ) ) {
+                pantographsounds.heard_at = PantographEnd( static_cast<int>( pantographindex ) );
+            }
             pantographsounds.sPantUp.offset( pantographoffset );
             pantographsounds.sPantDown.offset( pantographoffset );
             if( pantographsounds.arc.empty() ) {

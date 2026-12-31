@@ -234,9 +234,11 @@ TDynamicObject::attach_coupler_adapter( VehicleEnd const Side, bool const Enforc
     coupler.adapter_type = TCouplerType::Automatic;
     coupler.adapter_length = adapterdata.position.x;
     coupler.adapter_height = adapterdata.position.y;
+    coupler.adapter_handled = true;
     // audio flag, visuals update
     coupler.sounds |= sound::attachadapter;
     m_coupleradapters[ Side ] = TModelsManager::GetModel( adapterdata.model );
+    m_coupleradaptermodels[ Side ] = adapterdata.model;
 
     return true;
 }
@@ -255,9 +257,11 @@ TDynamicObject::remove_coupler_adapter( VehicleEnd const Side ) {
     coupler.adapter_type = TCouplerType::NoCoupler;
     coupler.adapter_length = 0.0;
     coupler.adapter_height = 0.0;
+    coupler.adapter_handled = true;
     // audio flag, visuals update
     coupler.sounds |= sound::removeadapter;
     m_coupleradapters[ Side ] = nullptr;
+    m_coupleradaptermodels[ Side ].clear();
 
     return true;
 }

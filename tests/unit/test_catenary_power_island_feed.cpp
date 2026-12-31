@@ -3,6 +3,8 @@
 
 #include "world/catenary_power.h"
 
+#include <vector>
+
 // the colour of a part of the circuit in the editor comes from the source that feeds it, not from the order of the parts (the user
 // 2026-12-13: a track cut off by a disconnector shifted the colours of half the scenery)
 
@@ -50,4 +52,36 @@ TEST_CASE("catenary power: a part with no source and one only shorted to the rai
 	circuit.prepare();
 	CHECK(circuit.island_feed(0).empty());
 	CHECK(circuit.island_feed(1).empty());
+}
+
+// a source of the scenery with no disconnector of its own fed only the nearest of the chains which name it, the other track was left
+// without a voltage (the review of #1463)
+TEST_CASE("catenary power: a source of the scenery feeds each separate part which names it, not one behind an open disconnector") {
+	auto const span = [](int const Chain, double const From, double const Aside) {
+		catenary_power::span_input item;
+		item.power = "S";
+		item.chain = Chain;
+		item.ends = {{{From, 0.0, Aside}, {From + 60.0, 0.0, Aside}}};
+		return item;
+	};
+	// two tracks beside each other, and a part of the first one behind an open disconnector
+	std::vector const spans{span(0, 0.0, 0.0), span(1, 0.0, 4.0), span(2, 60.0, 0.0)};
+	catenary_power::link_input disconnector;
+	disconnector.a = 0;
+	disconnector.a_end = 1;
+	disconnector.b = 2;
+	disconnector.state = 1;
+	catenary_power::source_input source;
+	source.parameters.name = "S";
+	catenary_power::mapping one;
+	catenary_power::build(spans, {source}, one, {}, {disconnector});
+	CHECK(one.branch[0] >= 0);
+	CHECK(one.branch[1] < 0);
+	CHECK(one.branch[2] < 0);
+	source.each_part = true;
+	catenary_power::mapping all;
+	catenary_power::build(spans, {source}, all, {}, {disconnector});
+	CHECK(all.branch[0] >= 0);
+	CHECK(all.branch[1] >= 0);
+	CHECK(all.branch[2] < 0);
 }

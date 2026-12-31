@@ -50,6 +50,8 @@ int constexpr mostStreams{48};
 int constexpr mostPerDevice{12};
 // messages waiting for a device which doesn't take them, before it is dropped
 std::size_t constexpr longestQueue{32};
+// sounds of the radio kept, so that a slow device still gets one which has just ended
+std::size_t constexpr mostSounds{8};
 auto constexpr replyTime{std::chrono::seconds(10)};
 auto constexpr pingTime{std::chrono::seconds(10)};
 
@@ -90,11 +92,16 @@ void limitUnconfirmed(asio::ip::tcp::socket &socket, std::chrono::seconds const 
 // what the sessions share. the thread of the server alone touches it, but for the atomics and what handover guards
 struct Hub
 {
-	std::string page;
-	std::string timetable{"{}"};
-	std::string state{"{}"};
-	std::string screens{"[]"};
-	std::string fullNote{R"("full")"};
+	// what every device is told alike
+	struct Texts
+	{
+		std::string page;
+		std::string timetable{"{}"};
+		std::string state{"{}"};
+		std::string screens{"[]"};
+		std::string fullNote{R"("full")"};
+	};
+	Texts texts;
 	// the last image of a screen as a jpeg, and its number among all of them
 	struct Frame
 	{
@@ -104,6 +111,15 @@ struct Hub
 	std::array<Frame, PhoneServer::mostScreens> frames;
 	std::uint64_t serial{0};
 	std::atomic<std::uint64_t> watched{0};
+	// the sounds of the radio as wav files, by their numbers, and what of them plays since when
+	struct Radio
+	{
+		std::string playing{"{}"};
+		std::chrono::steady_clock::time_point since{};
+		std::map<int, std::string> sounds;
+	};
+	Radio radio;
+	std::atomic<std::size_t> listening{0};
 	// a bit for each screen whose image waits to be made
 	std::atomic<std::uint64_t> waiting{0};
 	std::vector<std::weak_ptr<Session>> streams;
@@ -120,6 +136,9 @@ struct Hub
 	std::string Binary(std::string_view const plain) { return secrets.key.empty() ? std::string{plain} : phone_crypto::Seal(plain, secrets.key, ++sealed); }
 	std::string Text(std::string_view const plain) { return secrets.key.empty() ? std::string{plain} : phone_crypto::Base64(Binary(plain)); }
 	std::string Event(std::string_view name, std::string_view plain);
+	// what the radio plays, with the time since it was told of it, in ms
+	std::string RadioEvent();
+	void KeepSounds(std::map<int, PhoneServer::Sound> const &wanted);
 	void Count();
 	void Broadcast(std::string const &message) const;
 	// false for a touch which isn't from a device watching the screen, or was taken before
@@ -168,13 +187,20 @@ std::string frameNote(int const screen, std::uint64_t const serial)
 	return std::format(R"({{"id":{},"v":{}}})", screen, serial);
 }
 
-// the number of a screen written in digits alone, -1 for anything else
-int screenNumber(std::string_view const text)
+// a number written in digits alone, -1 for anything else
+int numberIn(std::string_view const text, std::size_t const longest)
 {
 	int number{-1};
-	if (text.empty() || text.size() > 2 || false == std::ranges::all_of(text, [](char const c) { return c >= '0' && c <= '9'; }))
+	if (text.empty() || text.size() > longest || false == std::ranges::all_of(text, [](char const c) { return c >= '0' && c <= '9'; }))
 		return -1;
 	std::from_chars(text.data(), text.data() + text.size(), number);
+	return number;
+}
+
+// the number of a screen, -1 for anything else
+int screenNumber(std::string_view const text)
+{
+	auto const number{numberIn(text, 2)};
 	return number < PhoneServer::mostScreens ? number : -1;
 }
 
@@ -252,6 +278,8 @@ class Session : public std::enable_shared_from_this<Session>
 	asio::ip::address_v4 Peer() const { return address; }
 	// the screen the device shows, -1 for none
 	int Screen() const { return screen; }
+	// the device plays the radio of the cab
+	bool Listening() const { return listening; }
 	// what the page calls itself, to be known when it comes back
 	std::string const &Name() const { return name; }
 	// the secret of this stream, which its touches carry
@@ -309,15 +337,17 @@ class Session : public std::enable_shared_from_this<Session>
 		if (false == hub.secrets.token.empty() && valueOf(query, "t") != hub.secrets.token)
 			Send(responseOf("403 Forbidden", "text/plain; charset=utf-8", "scan the QR code shown by the simulator"));
 		else if (path == "/" || path == "/rozklad" || path == "/ekran")
-			Send(responseOf("200 OK", "text/html; charset=utf-8", hub.page));
+			Send(responseOf("200 OK", "text/html; charset=utf-8", hub.texts.page));
 		else if (path == "/api/timetable.json")
-			Send(responseOf("200 OK", hub.secrets.key.empty() ? "application/json; charset=utf-8" : "text/plain", hub.Text(std::format(R"({{"timetable":{},"state":{}}})", hub.timetable, hub.state))));
+			Send(responseOf("200 OK", hub.secrets.key.empty() ? "application/json; charset=utf-8" : "text/plain", hub.Text(std::format(R"({{"timetable":{},"state":{}}})", hub.texts.timetable, hub.texts.state))));
 		else if (path == "/events")
-			stream(screenNumber(valueOf(query, "screen")), valueOf(query, "me").substr(0, longestName));
+			stream(screenNumber(valueOf(query, "screen")), valueOf(query, "me").substr(0, longestName), valueOf(query, "radio") == "1");
 		else if (path == "/touch")
 			touch(valueOf(query, "m"));
 		else if (path.starts_with("/screen/") && path.ends_with(".jpg"))
 			image(screenNumber(path.substr(8, path.size() - 12)));
+		else if (path.starts_with("/sound/") && path.ends_with(".wav"))
+			sound(numberIn(path.substr(7, path.size() - 11), 9));
 		else
 			Send(responseOf("404 Not Found", "text/plain", "not found"));
 	}
@@ -334,6 +364,14 @@ class Session : public std::enable_shared_from_this<Session>
 			Send(responseOf("404 Not Found", "text/plain", "not found"));
 		else
 			Send(responseOf("200 OK", hub.secrets.key.empty() ? "image/jpeg" : "application/octet-stream", hub.frames[number].jpeg));
+	}
+
+	void sound(int const number)
+	{
+		if (auto const found{hub.radio.sounds.find(number)}; found == hub.radio.sounds.end())
+			Send(responseOf("404 Not Found", "text/plain", "not found"));
+		else
+			Send(responseOf("200 OK", hub.secrets.key.empty() ? "audio/wav" : "application/octet-stream", found->second));
 	}
 
 	// false when the screen, or the timetable (-1), has as many watching as it takes
@@ -362,7 +400,7 @@ class Session : public std::enable_shared_from_this<Session>
 				session->Close();
 	}
 
-	void stream(int const watchedScreen, std::string_view const pageName)
+	void stream(int const watchedScreen, std::string_view const pageName, bool const playsRadio)
 	{
 		replace(pageName);
 		if (false == roomFor(watchedScreen))
@@ -370,10 +408,11 @@ class Session : public std::enable_shared_from_this<Session>
 			// the page is told, with the texts of its buttons and the screens to pick from, then the connection closes; it asks again
 			// after a while
 			Send("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\nretry: 5000\n\n" +
-			     hub.Event("timetable", hub.timetable) + hub.Event("screens", hub.screens) + hub.Event("full", hub.fullNote));
+			     hub.Event("timetable", hub.texts.timetable) + hub.Event("screens", hub.texts.screens) + hub.Event("full", hub.texts.fullNote));
 			return;
 		}
 		screen = watchedScreen;
+		listening = playsRadio;
 		name = pageName;
 		seat = phone_crypto::Hex(phone_crypto::Random(8));
 		streaming = true;
@@ -384,9 +423,10 @@ class Session : public std::enable_shared_from_this<Session>
 		Send("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nX-Accel-Buffering: no\r\n"
 		     "X-Content-Type-Options: nosniff\r\nConnection: keep-alive\r\n\r\nretry: 2000\n\n");
 		Send(hub.Event("seat", std::format(R"("{}")", seat)));
-		Send(hub.Event("timetable", hub.timetable));
-		Send(hub.Event("state", hub.state));
-		Send(hub.Event("screens", hub.screens));
+		Send(hub.Event("timetable", hub.texts.timetable));
+		Send(hub.Event("state", hub.texts.state));
+		Send(hub.Event("screens", hub.texts.screens));
+		Send(hub.RadioEvent());
 		if (screen >= 0 && false == hub.frames[screen].jpeg.empty())
 			Send(hub.Event("frame", frameNote(screen, hub.frames[screen].serial)));
 		watchForClose();
@@ -429,6 +469,7 @@ class Session : public std::enable_shared_from_this<Session>
 	bool streaming{false};
 	bool closed{false};
 	int screen{-1};
+	bool listening{false};
 	std::string name;
 	std::string seat;
 	double touched{0.0};
@@ -477,22 +518,51 @@ std::string Hub::Event(std::string_view const name, std::string_view const plain
 	return eventOf(name, Text(plain));
 }
 
+std::string Hub::RadioEvent()
+{
+	auto const age{std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - radio.since)};
+	return Event("radio", std::format(R"({{"age":{},"radio":{}}})", age.count(), radio.playing));
+}
+
+void Hub::KeepSounds(std::map<int, PhoneServer::Sound> const &wanted)
+{
+	if (radio.sounds.size() + wanted.size() > mostSounds)
+		std::erase_if(radio.sounds, [&wanted](auto const &sound) { return false == wanted.contains(sound.first); });
+	for (auto const &[number, make] : wanted)
+	{
+		if (radio.sounds.contains(number))
+			continue;
+		try
+		{
+			radio.sounds.try_emplace(number, Binary(make()));
+		}
+		catch (std::exception const &error)
+		{
+			// the device which doesn't get it leaves the radio to the simulator
+			Failed(error.what());
+		}
+	}
+}
+
 void Hub::Count()
 {
 	std::vector<asio::ip::address_v4> machines;
 	std::uint64_t screensWatched{0};
-	std::erase_if(streams, [&machines, &screensWatched](std::weak_ptr<Session> const &stream) {
+	std::size_t radios{0};
+	std::erase_if(streams, [&machines, &screensWatched, &radios](std::weak_ptr<Session> const &stream) {
 		auto const session{stream.lock()};
 		if (session == nullptr || false == session->Watching())
 			return true;
 		if (std::ranges::find(machines, session->Peer()) == machines.end())
 			machines.push_back(session->Peer());
+		radios += session->Listening() ? 1 : 0;
 		if (session->Screen() >= 0)
 			screensWatched |= std::uint64_t{1} << session->Screen();
 		return false;
 	});
 	devices = machines.size();
 	watched = screensWatched;
+	listening = radios;
 }
 
 void Hub::Broadcast(std::string const &message) const
@@ -599,21 +669,23 @@ PhoneServer::PhoneServer(std::uint16_t const port, int const attempts, std::stri
 	impl->hub.secrets = std::move(secrets);
 	impl->hub.times = times;
 	auto const address{localOnly ? asio::ip::address_v4::loopback() : asio::ip::address_v4::any()};
-	impl->hub.page = std::move(page);
+	impl->hub.texts.page = std::move(page);
 	auto listening{false};
-	for (auto attempt{0}; attempt < attempts && false == listening && port + attempt <= 0xFFFF; ++attempt)
+	auto attempt{0};
+	while (attempt < attempts && false == listening && port + attempt <= 0xFFFF)
 	{
 		auto reason{listenOn(impl->acceptor, address, static_cast<std::uint16_t>(port + attempt))};
 		listening = reason.empty();
 		if (false == listening)
 			impl->rejected.push_back(std::move(reason));
+		++attempt;
 	}
 	if (false == listening)
 	{
 		std::string reasons;
 		for (auto const &reason : impl->rejected)
 			reasons += (reasons.empty() ? "" : "; ") + reason;
-		throw std::runtime_error{reasons};
+		throw NoFreePort{reasons};
 	}
 	impl->port = impl->acceptor.local_endpoint().port();
 	impl->Accept();
@@ -658,36 +730,36 @@ std::vector<std::string> const &PhoneServer::Rejected() const
 void PhoneServer::PublishTimetable(std::string json)
 {
 	asio::post(impl->context, [state = impl.get(), text = std::move(json)]() mutable {
-		if (text == state->hub.timetable)
+		if (text == state->hub.texts.timetable)
 			return;
-		state->hub.timetable = std::move(text);
-		state->hub.Broadcast(state->hub.Event("timetable", state->hub.timetable));
+		state->hub.texts.timetable = std::move(text);
+		state->hub.Broadcast(state->hub.Event("timetable", state->hub.texts.timetable));
 	});
 }
 
 void PhoneServer::PublishState(std::string json)
 {
 	asio::post(impl->context, [state = impl.get(), text = std::move(json)]() mutable {
-		if (text == state->hub.state)
+		if (text == state->hub.texts.state)
 			return;
-		state->hub.state = std::move(text);
-		state->hub.Broadcast(state->hub.Event("state", state->hub.state));
+		state->hub.texts.state = std::move(text);
+		state->hub.Broadcast(state->hub.Event("state", state->hub.texts.state));
 	});
 }
 
 void PhoneServer::PublishFullNote(std::string json)
 {
-	asio::post(impl->context, [state = impl.get(), text = std::move(json)]() mutable { state->hub.fullNote = std::move(text); });
+	asio::post(impl->context, [state = impl.get(), text = std::move(json)]() mutable { state->hub.texts.fullNote = std::move(text); });
 }
 
 void PhoneServer::PublishScreens(std::vector<std::string> const &names)
 {
 	auto list{nlohmann::json(names).dump(-1, ' ', false, nlohmann::json::error_handler_t::replace)};
 	asio::post(impl->context, [state = impl.get(), text = std::move(list)]() mutable {
-		if (text == state->hub.screens)
+		if (text == state->hub.texts.screens)
 			return;
-		state->hub.screens = std::move(text);
-		state->hub.Broadcast(state->hub.Event("screens", state->hub.screens));
+		state->hub.texts.screens = std::move(text);
+		state->hub.Broadcast(state->hub.Event("screens", state->hub.texts.screens));
 	});
 }
 
@@ -723,6 +795,17 @@ void PhoneServer::PublishFrame(int const screen, Picture picture)
 	});
 }
 
+void PhoneServer::PublishRadio(std::string json, std::map<int, Sound> sounds)
+{
+	asio::post(impl->context, [state = impl.get(), text = std::move(json), wanted = std::move(sounds), now = std::chrono::steady_clock::now()]() mutable {
+		auto &hub{state->hub};
+		hub.radio.playing = std::move(text);
+		hub.radio.since = now;
+		hub.KeepSounds(wanted);
+		hub.Broadcast(hub.RadioEvent());
+	});
+}
+
 bool PhoneServer::Ready(int const screen) const
 {
 	return screen >= 0 && screen < mostScreens && (impl->hub.waiting & (std::uint64_t{1} << screen)) == 0;
@@ -736,6 +819,11 @@ std::uint64_t PhoneServer::Watched() const
 std::size_t PhoneServer::Devices() const
 {
 	return impl->hub.devices;
+}
+
+std::size_t PhoneServer::Listening() const
+{
+	return impl->hub.listening;
 }
 
 std::vector<PhoneTouch> PhoneServer::TakeTouches()

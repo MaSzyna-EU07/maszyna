@@ -149,7 +149,7 @@ Recorded record(test::scratch_folder const &Folder) {
 void build(test::scratch_folder const &Folder) {
 	auto recorded{record(Folder)};
 	std::vector<world_logic_cache::segment> segments;
-	REQUIRE(world_logic_cache::split_tape(recorded.tape, recorded.files, recorded.includes, recorded.table, segments).empty());
+	REQUIRE(world_logic_cache::split_tape({recorded.tape, recorded.files, recorded.includes}, recorded.table, segments).empty());
 	REQUIRE(world_logic_cache::write_split(Folder.path() + "a.logic.eu07", Folder.path(), segments, recorded.files, engine, {}, recorded.table).empty());
 }
 

@@ -47,6 +47,10 @@ std::uint32_t constexpr builds_per_frame{96};
 // the structures which couldn't be made (no memory for them) a frame gives up after
 std::uint32_t constexpr failures_per_frame{4};
 std::uint64_t constexpr triangles_per_frame{2000000};
+// the structures of the figures moved by the gpu which are updated in a frame at most (those updated longest ago first), and how far
+// from the camera, m: farther ones keep the pose they had
+std::uint32_t constexpr updatesPerFrame{64};
+float constexpr updateRange{100.f};
 // the instances of the top level structure at most (the records take 24 bits of the custom index)
 std::uint32_t constexpr max_instances{1u << 20};
 // a bottom level structure not met in this many frames goes, and a texture keeps its index in the array this long
@@ -101,6 +105,21 @@ VkWriteDescriptorSet &add_write(std::vector<VkWriteDescriptorSet> &Writes, VkDes
 	return write;
 }
 
+// the triangles of a chunk drawn as a list, a strip or a fan
+std::uint32_t trianglesOf(chunk_source const &Source)
+{
+	if ((Source.topology == VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP) || (Source.topology == VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN))
+	{
+		return (Source.count >= 3 ? Source.count - 2 : 0);
+	}
+	return Source.count / 3;
+}
+
+VkDeviceSize alignedTo(VkDeviceSize const Size, VkDeviceSize const Alignment)
+{
+	return (Size + Alignment - 1) / Alignment * Alignment;
+}
+
 // the instance of a draw, its record under Index
 VkAccelerationStructureInstanceKHR instance_of(ray_draw const &Draw, std::uint32_t const Index, bool const Alpha, VkDeviceAddress const Structure)
 {
@@ -136,8 +155,8 @@ bool ray_tracing::init(device const &Device, allocator &Memory, deletion_queue &
 	m_device = &Device;
 	m_memory = &Memory;
 	m_deletions = &Deletions;
-	m_scratchalignment = Device.caps().scratch_alignment;
-	m_texturecount = std::min<std::uint32_t>(Device.caps().max_indexed_textures, 16384);
+	m_scratchalignment = Device.caps().rays.scratch_alignment;
+	m_texturecount = std::min<std::uint32_t>(Device.caps().rays.max_indexed_textures, 16384);
 	auto const handle{Device.handle()};
 
 	// the structure, the records, the layers of the terrain (written once a chunk of it is met) and the textures, the last binding as
@@ -258,6 +277,16 @@ void ray_tracing::clear(std::uint64_t const Value)
 	}
 	m_bottoms.clear();
 	m_bottombytes = 0;
+	movedChunks.clear();
+}
+
+void ray_tracing::NoteMoved(std::uint64_t const Key)
+{
+	movedChunks.insert(Key);
+	if (auto const lookup{m_bottoms.find(Key)}; lookup != m_bottoms.end())
+	{
+		lookup->second.moved = true;
+	}
 }
 
 bool ray_tracing::ensure(std::shared_ptr<buffer> &Buffer, VkDeviceSize const Size, VkBufferUsageFlags const Usage, memory_kind const Kind, char const *Name, std::uint64_t const Value)
@@ -471,6 +500,9 @@ struct ray_tracing::build_pass
 	// aren't all tried in this one
 	std::uint32_t failed{0};
 	VkDeviceSize scratchsize{0};
+	// the structures whose vertices moved, with a draw of each, and how many of them the builds update
+	std::vector<std::pair<bottom *, ray_draw const *>> moved;
+	std::uint32_t updates{0};
 	// the structure of each draw, looked up once (null: none, the draw is left out); the map keeps its entries in place
 	std::vector<bottom const *> found;
 
@@ -613,7 +645,7 @@ void ray_tracing::retire(bottom const &Structure, std::uint64_t const Value)
 }
 
 // the triangles of a strip or a fan as indices; none: no memory for them
-std::shared_ptr<buffer> ray_tracing::make_indices(std::uint32_t const Primitives, bool const Strip)
+std::shared_ptr<buffer> ray_tracing::make_indices(std::uint32_t const Primitives, bool const Strip) const
 {
 	auto const bytes{sizeof(std::uint32_t) * 3 * static_cast<VkDeviceSize>(Primitives)};
 	auto generated{std::make_shared<buffer>()};
@@ -646,8 +678,7 @@ ray_tracing::bottom const *ray_tracing::make_structure(ray_draw const &Draw, bui
 	{
 		return nullptr;
 	}
-	auto const stripprimitives{source.count >= 3 ? source.count - 2 : 0};
-	auto const primitives{(strip || fan) ? stripprimitives : source.count / 3};
+	auto const primitives{trianglesOf(source)};
 	if ((primitives == 0) || (source.vertex_address == 0) || (indexed && (source.index_address == 0)) || (source.vertexcount == 0))
 	{
 		return nullptr;
@@ -663,6 +694,11 @@ ray_tracing::bottom const *ray_tracing::make_structure(ray_draw const &Draw, bui
 		}
 	}
 	auto build{build_pass::describe(source, primitives, generated)};
+	auto const updatable{movedChunks.contains(Draw.key)};
+	if (updatable)
+	{
+		build.info.flags |= VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT_KHR;
+	}
 	VkAccelerationStructureBuildSizesInfoKHR sizes{};
 	sizes.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR;
 	build.info.pGeometries = &build.geometry;
@@ -702,14 +738,77 @@ ray_tracing::bottom const *ray_tracing::make_structure(ray_draw const &Draw, bui
 	entry.bytes = sizes.accelerationStructureSize + (generated ? generated->size() : 0);
 	entry.index_address = (generated ? generated->address() : 0);
 	entry.indices = std::move(generated);
+	entry.updatable = updatable;
+	entry.moved = false;
+	entry.updated = Pass.frame;
+	entry.updateScratch = sizes.updateScratchSize;
 	m_bottombytes += entry.bytes;
-	auto const scratchalignment{static_cast<VkDeviceSize>(m_scratchalignment)};
 	build.info.dstAccelerationStructure = structure;
 	build.scratch = Pass.scratchsize;
-	Pass.scratchsize += (sizes.buildScratchSize + scratchalignment - 1) / scratchalignment * scratchalignment;
+	Pass.scratchsize += alignedTo(sizes.buildScratchSize, m_scratchalignment);
 	Pass.builds.push_back(build);
 	Pass.triangles += primitives;
 	return &entry;
+}
+
+// the structure of the draw, made when it isn't there or is out of date, as many as a frame lets; none: the draw is left out
+ray_tracing::bottom const *ray_tracing::findStructure(ray_draw const &Draw, build_pass &Pass)
+{
+	auto const lookup{m_bottoms.find(Draw.key)};
+	if ((lookup == m_bottoms.end()) || (lookup->second.generation != Draw.source.generation))
+	{
+		if (Pass.full())
+		{
+			++Pass.waiting;
+			return nullptr;
+		}
+		return make_structure(Draw, Pass);
+	}
+	auto &found{lookup->second};
+	auto const met{found.used == Pass.frame};
+	found.used = Pass.frame;
+	if (met || (false == found.moved) || (glm::length(glm::vec3{Draw.transform[3]}) > updateRange))
+	{
+		return &found;
+	}
+	if (found.updatable)
+	{
+		Pass.moved.emplace_back(&found, &Draw);
+	}
+	else if (false == Pass.full())
+	{
+		// built before the gpu moved the chunk the first time: once more, to be updated from then on
+		if (auto const *made{make_structure(Draw, Pass)}; made != nullptr)
+		{
+			return made;
+		}
+	}
+	return &found;
+}
+
+// the updates of the structures whose vertices moved added to the builds of the pass
+void ray_tracing::updateMoved(build_pass &Pass) const
+{
+	auto &moved{Pass.moved};
+	if (moved.size() > updatesPerFrame)
+	{
+		std::ranges::nth_element(moved, moved.begin() + updatesPerFrame, {}, [](auto const &Item) { return Item.first->updated; });
+		moved.resize(updatesPerFrame);
+	}
+	for (auto const &[structure, draw] : moved)
+	{
+		auto build{build_pass::describe(draw->source, trianglesOf(draw->source), structure->indices)};
+		build.info.flags |= VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT_KHR;
+		build.info.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_UPDATE_KHR;
+		build.info.srcAccelerationStructure = structure->handle;
+		build.info.dstAccelerationStructure = structure->handle;
+		build.scratch = Pass.scratchsize;
+		Pass.scratchsize += alignedTo(structure->updateScratch, m_scratchalignment);
+		Pass.builds.push_back(build);
+		structure->moved = false;
+		structure->updated = Pass.frame;
+	}
+	Pass.updates = static_cast<std::uint32_t>(moved.size());
 }
 
 // the bottom level structures the draws need: the ones not there yet or out of date are made, as many as a frame lets
@@ -727,21 +826,7 @@ void ray_tracing::find_structures(std::vector<ray_draw> const &Draws, build_pass
 			Pass.found[drawindex] = last;
 			continue;
 		}
-		bottom const *structure{nullptr};
-		if (auto const lookup{m_bottoms.find(draw.key)}; (lookup != m_bottoms.end()) && (lookup->second.generation == draw.source.generation))
-		{
-			lookup->second.used = Pass.frame;
-			structure = &lookup->second;
-		}
-		else if (Pass.full())
-		{
-			++Pass.waiting;
-		}
-		else
-		{
-			structure = make_structure(draw, Pass);
-		}
-		if (structure != nullptr)
+		if (auto const *structure{findStructure(draw, Pass)}; structure != nullptr)
 		{
 			Pass.found[drawindex] = structure;
 			last = structure;
@@ -758,6 +843,12 @@ void ray_tracing::give_up_builds(build_pass &Pass)
 		auto const made{std::ranges::find_if(m_bottoms, [&build](auto const &Item) { return Item.second.handle == build.info.dstAccelerationStructure; })};
 		if (made == m_bottoms.end())
 		{
+			continue;
+		}
+		if (build.info.mode == VK_BUILD_ACCELERATION_STRUCTURE_MODE_UPDATE_KHR)
+		{
+			// it stays as it was
+			made->second.moved = true;
 			continue;
 		}
 		retire(made->second, Pass.value);
@@ -779,6 +870,12 @@ void ray_tracing::record_builds(command_stream *Commands, frame_data &Frame, bui
 	{
 		give_up_builds(Pass);
 		return;
+	}
+	if (Pass.updates > 0)
+	{
+		// the frames before are done with the structures updated in place: their rays, and the builds which read them
+		build_barrier(Commands, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
+		              VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR | VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR);
 	}
 	auto const scratchbase{aligned_scratch(Frame)};
 	std::vector<VkAccelerationStructureBuildGeometryInfoKHR> infos;
@@ -914,6 +1011,7 @@ void ray_tracing::build(command_stream *Commands, std::uint32_t const Slot, std:
 
 	build_pass pass{.value = Value, .frame = Frame};
 	find_structures(Draws, pass);
+	updateMoved(pass);
 	record_builds(Commands, frame, pass);
 
 	shading_pass shading{.owner = *this, .images = Images, .frame = Frame};
@@ -934,19 +1032,22 @@ void ray_tracing::build(command_stream *Commands, std::uint32_t const Slot, std:
 			return false;
 		}
 		retire(structure, Value);
+		movedChunks.erase(Item.first);
 		return true;
 	});
 
 	m_lastinstances = written;
 	m_lastrecords = written;
-	m_lastbuilt = static_cast<std::uint32_t>(pass.builds.size());
+	// none of them where there was no memory for the builds
+	lastUpdated = std::min(pass.updates, static_cast<std::uint32_t>(pass.builds.size()));
+	m_lastbuilt = static_cast<std::uint32_t>(pass.builds.size()) - lastUpdated;
 	m_lastwaiting = pass.waiting;
 	m_lasttextures = static_cast<std::uint32_t>(shading.usedtextures.size());
 }
 
 std::string ray_tracing::info() const
 {
-	return std::format("ray traced reflections: {} instances, {} chunks ({}), built {}, waiting {}, textures {}", m_lastinstances, m_bottoms.size(), memory_size_string(m_bottombytes), m_lastbuilt, m_lastwaiting,
+	return std::format("ray traced reflections: {} instances, {} chunks ({}), built {}, updated {}, waiting {}, textures {}", m_lastinstances, m_bottoms.size(), memory_size_string(m_bottombytes), m_lastbuilt, lastUpdated, m_lastwaiting,
 	                   m_lasttextures);
 }
 

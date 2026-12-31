@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/DynObj.h"
 #include "world/Segment.h"
 #include "world/Track.h"
+#include "world/tracknoise.h"
 
 #include <algorithm>
 #include <cmath>
@@ -200,16 +201,6 @@ void advance( rail_singing::path &Way, TTrack const &Track, double const Length 
     }
 }
 
-// the volume of the rail is that of the vehicles: louder in a tunnel and on a bridge
-double environment_factor( TTrack const &Track ) {
-
-    switch( Track.eEnvironment ) {
-        case e_tunnel: { return 1.3; }
-        case e_bridge: { return 1.5; }
-        default: { return 1.0; }
-    }
-}
-
 // goes along the rails from a point, by the switches as they are set, up to the first train that sounds
 class line_walk {
 
@@ -249,16 +240,17 @@ public:
         return {};
     }
 
-    track_list const &covered() const {
-        return m_covered; }
+    // the tracks covered, given away: the walk is over then
+    track_list take_covered() {
+        return std::move( m_covered ); }
 
 private:
     // what the rail by the listener gives for the train at the far end of the way, the given track being where it runs
     TrainFound hear( rail_singing::path const &Way, TTrack const &Track, TDynamicObject &Vehicle ) const {
 
-        auto loss { m_tuning.decay_welded };
+        auto loss { m_tuning.loss.welded };
         if( Track.fSoundDistance > 0.f ) {
-            loss += m_tuning.loss_joint / Track.fSoundDistance;
+            loss += m_tuning.loss.joint / Track.fSoundDistance;
         }
         auto const axles { axlesOf( Vehicle, loss ) };
         rail_singing::train const consist { Vehicle.GetVelocity(), axles.load, axles.axles };
@@ -275,7 +267,7 @@ private:
             }
             auto const speed { vehicle->GetVelocity() };
             auto const ahead { Direction > 0 ? vehicle->RaTranslationGet() - From : From - vehicle->RaTranslationGet() };
-            if( std::abs( speed ) <= m_tuning.speed_silent || ahead < 0.0 ) {
+            if( std::abs( speed ) <= m_tuning.speed.silent || ahead < 0.0 ) {
                 continue;
             }
             if( false == nearest.has_value() || ahead < nearest->ahead ) {
@@ -310,10 +302,10 @@ std::vector<rail_line> hear_lines( rail_singing::tuning const &Tuning, std::size
         auto const behind { walk.walk( rail.track, rail.position, -1 ) };
         if( ahead.vehicle != nullptr && behind.vehicle != nullptr && trainHead( *ahead.vehicle ) == trainHead( *behind.vehicle ) ) {
             // both ways find the same train: the listener is beside it or under it, where its noise drowns the singing
-            lines.emplace_back( rail, rail_singing::heard {}, rail_singing::heard {}, walk.covered() );
+            lines.emplace_back( rail, rail_singing::heard {}, rail_singing::heard {}, walk.take_covered() );
             continue;
         }
-        lines.emplace_back( rail, ahead.sound, behind.sound, walk.covered() );
+        lines.emplace_back( rail, ahead.sound, behind.sound, walk.take_covered() );
     }
     return lines;
 }
@@ -383,7 +375,7 @@ rail_singing_effect::scan() {
         [ this, &taken ]( std::size_t const Index, rail_line const &Line ) {
             auto &slot { m_emitters[ Index ] };
             slot.track = Line.rail.track;
-            auto const environment { environment_factor( *Line.rail.track ) };
+            auto const environment { track_noise::Environment( Line.rail.track->eEnvironment ) };
             auto const louder { [ environment ]( double const Gain ) { return Gain * environment; } };
             std::ranges::transform( rail_singing::combine( Line.ahead, Line.behind ), std::begin( slot.target ), louder );
             slot.ahead = Line.ahead;
