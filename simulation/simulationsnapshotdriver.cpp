@@ -698,6 +698,8 @@ void TController::snapshot_load(simulation::snapshot::record const &Entry, funct
 	members::timers(*this, converted, load);
 	members::levels(*this, converted, load_visit{Entry, most_level});
 	members::put(*this, converted);
+	// the stop in a bay asks for it anew with each step, never for longer: a damaged time doesn't hold the driver for good
+	busStopHoldEnd = std::min(busStopHoldEnd, ElapsedTime + bus_stop_hold);
 	load("exchangetime", ExchangeTime);
 	genset_takeover::load(Entry, m_gensettakeover);
 	load_numbers(fBrake_a0, Entry, "brakea0");

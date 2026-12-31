@@ -17,6 +17,7 @@ namespace road_busstop
 
 void service::step(sight const &Sight, double const Deltatime)
 {
+	using enum traffic;
 	if (Sight.bus != m_bus)
 	{
 		m_bus = Sight.bus;
@@ -26,9 +27,9 @@ void service::step(sight const &Sight, double const Deltatime)
 		advance(Sight, Deltatime);
 	m_holds = (m_bus != nullptr && (m_memory.now == phase::standing || m_memory.now == phase::waiting || (m_memory.now == phase::arriving && Sight.braking)));
 	if (m_memory.now == phase::released || Sight.leaving || (m_memory.now == phase::waiting && m_memory.waited > long_patience))
-		m_lane = traffic::stopped;
+		m_lane = stopped;
 	else
-		m_lane = (m_memory.now == phase::waiting && m_memory.waited > patience ? traffic::slowed : traffic::free);
+		m_lane = (m_memory.now == phase::waiting && m_memory.waited > patience ? slowed : free);
 }
 
 void service::advance(sight const &Sight, double const Deltatime)
