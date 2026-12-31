@@ -260,20 +260,9 @@ public:
         }
         light( grid, width );
         Output.clear();
-        // the sides broken up at their foot apart from the rest, from the column where hardly anything of the ground is gone yet, which is drawn
-        // whole: the columns of the side from its foot which go apart, none of a side not broken
-        auto const breaks = [ this, &marks, width ]( bool const Right ) {
-            auto const least = [ this, &marks, width, Right ]( std::size_t const Column ) {
-                auto found { 0.f };
-                for( std::size_t row = 0; row < m_stations.size(); ++row ) {
-                    found = std::min( found, marks[ row * width + ( Right ? Column : width - 1 - Column ) ].data.x );
-                }
-                return found; };
-            std::size_t column { 0 };
-            while( column < m_slopes && least( column ) < -wholeTo ) { ++column; }
-            return column; };
-        auto const right { breaks( true ) };
-        auto const left { breaks( false ) };
+        // the sides broken up at their foot are drawn apart from the rest
+        auto const right { brokenColumns( marks, width, true ) };
+        auto const left { brokenColumns( marks, width, false ) };
         auto const cover { static_cast<std::size_t>( std::lround( coverLength / m_cell ) ) };
         auto const strip = [ this, &grid, width, right, left, cover ]( std::size_t const From, std::size_t const To, std::size_t const Step, gfx::vertex_array &Into ) {
             lace( grid, width, { From, To, right, width - 1 - left, Step, thinned( Step, cover ) }, Into ); };
@@ -331,6 +320,20 @@ private:
         std::size_t step { 1 }; // every which row of it, with the first and the last one
         int thin { 0 }; // 1: without every other column where the ground is one, 2: without any the shape of the section can do without
     };
+    // how many columns of a side go apart from the rest, from its foot to the column where hardly anything of the ground is gone yet, which
+    // is drawn whole: none of a side not broken
+    std::size_t brokenColumns( gfx::userdata_array const &Marks, std::size_t const Width, bool const Right ) const {
+
+        auto const least = [ this, &Marks, Width, Right ]( std::size_t const Column ) {
+            auto found { 0.f };
+            for( std::size_t row = 0; row < m_stations.size(); ++row ) {
+                found = std::min( found, Marks[ row * Width + ( Right ? Column : Width - 1 - Column ) ].data.x );
+            }
+            return found; };
+        std::size_t column { 0 };
+        while( column < m_slopes && least( column ) < -wholeTo ) { ++column; }
+        return column;
+    }
     void makeStations( gfx::vertex_array const &Strip ) {
 
         auto const pieces { Strip.size() / pieceSize };
@@ -358,6 +361,15 @@ private:
             passed += lengths[ piece ];
         }
     }
+    // the columns between two places across, no further apart than a cell, with the Last one or up to it
+    static void addCells( std::vector<Column> &Side, float const From, float const To, Kind const What, bool const Last ) {
+
+        auto const count { std::max( 1, static_cast<int>( std::ceil( std::abs( To - From ) / cellAcross ) ) ) };
+        for( int cell = 0; cell < count + ( Last ? 1 : 0 ); ++cell ) {
+            auto const share { static_cast<float>( cell ) / static_cast<float>( count ) };
+            Side.push_back( { std::lerp( From, To, share ), What, What == Kind::slope ? share : 1.f } );
+        }
+    }
     void makeColumns() {
 
         auto const &ring { m_stations.front().ring };
@@ -367,13 +379,7 @@ private:
         auto const edge { glm::distance( ring[ edgePoint ].position, ring[ middlePoint ].position ) };
         auto const foot { edge + glm::distance( ring[ 0 ].position, ring[ edgePoint ].position ) };
         std::vector<Column> side;
-        auto const cells = [ &side ]( float const From, float const To, Kind const What, bool const Last ) {
-            auto const count { std::max( 1, static_cast<int>( std::ceil( std::abs( To - From ) / cellAcross ) ) ) };
-            for( int cell = 0; cell < count + ( Last ? 1 : 0 ); ++cell ) {
-                auto const share { static_cast<float>( cell ) / static_cast<float>( count ) };
-                side.push_back( { std::lerp( From, To, share ), What, What == Kind::slope ? share : 1.f } );
-            }
-        };
+        auto const cells = [ &side ]( float const From, float const To, Kind const What, bool const Last ) { addCells( side, From, To, What, Last ); };
         if( m_how.ground ) {
             for( int cell = 0; cell < groundColumns; ++cell ) {
                 auto const share { static_cast<float>( cell ) / static_cast<float>( groundColumns ) };
@@ -434,18 +440,24 @@ private:
         for( auto const &column : left | std::views::reverse ) {
             m_columns.push_back( { -column.across, column.kind, column.amount } );
         }
+        keepColumns();
+    }
+    // which columns a strip thinned out keeps
+    void keepColumns() {
+
+        using enum Kind;
         // the columns the shape of the section can't do without: where one kind of ground goes over into another, the middle, and
         // two by the foot of a side, where it goes down
         for( std::size_t index = 0; index < m_columns.size(); ++index ) {
             auto const kind { m_columns[ index ].kind };
             auto const inside { index > 0 && index + 1 < m_columns.size() && m_columns[ index - 1 ].kind == kind && m_columns[ index + 1 ].kind == kind };
             auto const fromfoot { std::min( index, m_columns.size() - 1 - index ) };
-            auto const down { kind == Kind::slope && ( fromfoot == 1 || fromfoot == 3 ) };
-            if( kind != Kind::under && ( false == inside || down || m_columns[ index ].across == 0.f ) ) {
+            auto const down { kind == slope && ( fromfoot == 1 || fromfoot == 3 ) };
+            if( kind != under && ( false == inside || down || m_columns[ index ].across == 0.f ) ) {
                 m_kept.push_back( 2 );
             }
             else {
-                m_kept.push_back( kind != Kind::under && fromfoot % 2 == 1 ? 1 : 0 );
+                m_kept.push_back( kind != under && fromfoot % 2 == 1 ? 1 : 0 );
             }
         }
     }
@@ -533,6 +545,26 @@ private:
         auto const &left { Place.ring[ ringSize - 1 - edgePoint ].position };
         return std::lerp( left.y, right.y, 0.5f + 0.5f * std::clamp( Across / reach, -1.f, 1.f ) ) + m_how.room;
     }
+    // how high over the plane of the tops of the rails the column lies: at the surface of the ground there, or under it by the rails.
+    // Across: its place with the edge of the groove crumbled
+    float heightOf( Station const &Place, Column const &Where, float const Surface, float const Across, float const Level ) const {
+
+        switch( Where.kind ) {
+        using enum Kind;
+        case lip:
+            return Surface - raggedFall * std::abs( Where.across - Across ) * std::clamp( ( m_how.room - Level ) / fullRise, 0.f, 1.f );
+        case field:
+            return std::min( Surface, -headGap );
+        case under:
+            return std::min( Surface, -shoulder );
+        case groove:
+            return std::min( Surface, -grooveFloor );
+        case swept:
+            return std::lerp( Surface, std::min( Surface, -m_how.room ), sweptShare( Place ) );
+        default:
+            return Surface;
+        }
+    }
     gfx::basic_vertex placed( Station const &Place, Column const &Where ) const {
 
         auto const across { crumbled( Place, Where ) };
@@ -564,12 +596,7 @@ private:
             if( auto const comes { coveredShare( Place, Where.across ) }; comes > 0.f ) {
                 surface = std::lerp( surface, coveredAt( Place, vertex.position, Where.across ), comes );
             }
-            auto height { surface };
-            if( Where.kind == Kind::lip ) { height -= raggedFall * std::abs( Where.across - across ) * std::clamp( ( m_how.room - level ) / fullRise, 0.f, 1.f ); }
-            if( Where.kind == Kind::field ) { height = std::min( height, -headGap ); }
-            if( Where.kind == Kind::under ) { height = std::min( height, -shoulder ); }
-            if( Where.kind == Kind::groove ) { height = std::min( height, -grooveFloor ); }
-            if( Where.kind == Kind::swept ) { height = std::lerp( height, std::min( height, -m_how.room ), sweptShare( Place ) ); }
+            auto const height { heightOf( Place, Where, surface, across, level ) };
             vertex.position.y = top + height;
             if( Where.kind == Kind::groove || Where.kind == Kind::swept ) {
                 // the texture goes on down the wall rather than being stretched over it
@@ -668,7 +695,8 @@ private:
         auto const reach { glm::distance( Place.ring[ edgePoint ].position, Place.ring[ middlePoint ].position ) };
         auto const top { edge.y + edgeSurface( Place, edge, Right ? reach : -reach ) + m_how.room };
         // towards the other path of a switch no further than the bed itself
-        auto const most { false == m_other.empty() && ( Right ? 1.f : -1.f ) == m_rightway ? width : groundReach };
+        auto const way { Right ? 1.f : -1.f };
+        auto const most { false == m_other.empty() && way == m_rightway ? width : groundReach };
         std::optional<float> lowest;
         for( std::size_t sample = 0; sample < groundSamples; ++sample ) {
             auto const distance { std::lerp( groundNear, most, static_cast<float>( sample ) / static_cast<float>( groundSamples - 1 ) ) };
@@ -686,32 +714,43 @@ private:
         }
         return std::clamp( ( top - *lowest ) / groundSteep, std::min( width, most ), most );
     }
-    // finds where the sides meet the ground, at places a metre apart, evened out along the track. at the ends of the track as found, so
-    // the tracks joined there come to the same
+    // where a side meets the ground: the distances along the track, a metre apart, and where it meets at each. none when that's unknown
+    // somewhere along it
+    std::vector<std::pair<float, float>> meetingsAlong( bool const Right ) const {
+
+        std::vector<std::pair<float, float>> found;
+        for( auto const &station : m_stations ) {
+            if( false == found.empty() && station.distance - found.back().first < groundCell && &station != &m_stations.back() ) {
+                continue;
+            }
+            auto const meets { meeting( station, Right ) };
+            if( false == meets.has_value() ) {
+                return {};
+            }
+            found.emplace_back( station.distance, *meets );
+        }
+        return found;
+    }
+    // the places found evened out along the track. at the ends of the track as found, so the tracks joined there come to the same
+    static std::vector<std::pair<float, float>> evenedOut( std::vector<std::pair<float, float>> const &Found ) {
+
+        auto evened { Found };
+        for( std::size_t index = 0; index < Found.size(); ++index ) {
+            auto const reach { std::min( { index, Found.size() - 1 - index, std::size_t { 2 } } ) };
+            auto total { 0.f };
+            for( auto beside_it = index - reach; beside_it <= index + reach; ++beside_it ) { total += Found[ beside_it ].second; }
+            evened[ index ].second = total / static_cast<float>( 2 * reach + 1 );
+        }
+        return evened;
+    }
+    // finds where the sides of the stations meet the ground
     void meetGround() {
 
         for( std::size_t side = 0; side < 2; ++side ) {
-            std::vector<std::pair<float, float>> found; // the distance along the track, and where it meets
-            for( auto const &station : m_stations ) {
-                if( found.empty() || station.distance - found.back().first >= groundCell || &station == &m_stations.back() ) {
-                    auto const meets { meeting( station, side == 0 ) };
-                    if( false == meets.has_value() ) {
-                        found.clear();
-                        break;
-                    }
-                    found.emplace_back( station.distance, *meets );
-                }
-            }
-            if( found.empty() ) {
+            auto const evened { evenedOut( meetingsAlong( side == 0 ) ) };
+            if( evened.empty() ) {
                 // unknown somewhere along the side: it keeps to its own foot
                 continue;
-            }
-            auto evened { found };
-            for( std::size_t index = 0; index < found.size(); ++index ) {
-                auto const reach { std::min( { index, found.size() - 1 - index, std::size_t { 2 } } ) };
-                auto total { 0.f };
-                for( auto beside_it = index - reach; beside_it <= index + reach; ++beside_it ) { total += found[ beside_it ].second; }
-                evened[ index ].second = total / static_cast<float>( 2 * reach + 1 );
             }
             std::size_t next { 1 };
             for( auto &station : m_stations ) {
@@ -720,10 +759,10 @@ private:
                     station.meets[ side ] = evened.front().second;
                     continue;
                 }
-                auto const &from { evened[ next - 1 ] };
-                auto const &to { evened[ next ] };
-                auto const share { std::clamp( ( station.distance - from.first ) / std::max( 1e-4f, to.first - from.first ), 0.f, 1.f ) };
-                station.meets[ side ] = std::lerp( from.second, to.second, share );
+                auto const &[ from, metfrom ] { evened[ next - 1 ] };
+                auto const &[ to, metto ] { evened[ next ] };
+                auto const share { std::clamp( ( station.distance - from ) / std::max( 1e-4f, to - from ), 0.f, 1.f ) };
+                station.meets[ side ] = std::lerp( metfrom, metto, share );
             }
         }
     }
@@ -856,7 +895,8 @@ private:
 
         auto const levels { LevelsOf( *m_how.covered, m_how.room ) };
         auto const half { 0.5f * ( m_how.gauge + m_how.head ) };
-        auto level { std::abs( Across ) <= half ? levels.between : ( Across > 0.f ? levels.right : levels.left ) };
+        auto const beside { Across > 0.f ? levels.right : levels.left };
+        auto level { std::abs( Across ) <= half ? levels.between : beside };
         // at the ends as the tracks joined there have it, where they lie shallower
         for( int end = 0; end < 2; ++end ) {
             if( auto const &other { m_how.joined[ end ] }; other.has_value() ) {
@@ -876,8 +916,7 @@ private:
         }
         auto const half { 0.5f * m_how.gauge };
         auto const field { half + m_how.head };
-        auto const across { std::abs( Across ) };
-        if( across >= half - coveredClear ) {
+        if( auto const across { std::abs( Across ) }; across >= half - coveredClear ) {
             auto share { std::clamp( ( across - field - coveredFrom ) / ( coveredTo - coveredFrom ), 0.f, 1.f ) };
             if( m_how.swept.has_value() && Across * m_how.swept->side < 0.f ) {
                 // towards the other path only where it has gone off far enough
@@ -941,9 +980,9 @@ private:
         for( std::size_t index = 0; index < m_stations.size(); ++index ) {
             auto const &station { m_stations[ index ] };
             // with a row past either end
-            auto const near_it = [ this, &zone ]( std::size_t const Index ) {
-                return Index < m_stations.size() && m_stations[ Index ].distance > zone.from - sweptLead && m_stations[ Index ].distance < zone.to + sweptLead; };
-            if( false == ( near_it( index ) || near_it( index + 1 ) || ( index > 0 && near_it( index - 1 ) ) ) ) {
+            if( auto const near_it = [ this, &zone ]( std::size_t const Index ) {
+                    return Index < m_stations.size() && m_stations[ Index ].distance > zone.from - sweptLead && m_stations[ Index ].distance < zone.to + sweptLead; };
+                false == ( near_it( index ) || near_it( index + 1 ) || ( index > 0 && near_it( index - 1 ) ) ) ) {
                 continue;
             }
             auto const &middle { station.ring[ middlePoint ] };
@@ -1333,7 +1372,8 @@ void Append( gfx::vertex_array &Strip, gfx::vertex_array const &Added ) {
         return;
     }
     if( false == Strip.empty() ) {
-        Strip.push_back( gfx::basic_vertex { Strip.back() } );
+        auto const last { Strip.back() };
+        Strip.push_back( last );
         Strip.push_back( Added.front() );
     }
     Strip.insert( Strip.end(), Added.begin(), Added.end() );
@@ -1345,9 +1385,16 @@ void AppendFringe( Sunk &Laid, Sunk const &Added ) {
     Append( Laid.fringe, Added.fringe );
 }
 
-Sunk Scatter( gfx::vertex_array const &Strip ) {
+namespace {
 
-    Sunk result;
+// what is scattered past the foot of one side of a piece of the bed, none of a bed without sides, or of a wall
+std::optional<Sunk> scatteredBeside( gfx::basic_vertex const *Ring, bool const Right ) {
+
+    auto const *foot { Ring + ( Right ? 0 : 2 * ( ringSize - 1 ) ) };
+    auto const *edge { Ring + 2 * ( Right ? edgePoint : ringSize - 1 - edgePoint ) };
+    if( glm::distance( plan( edge[ 0 ].position ), plan( foot[ 0 ].position ) ) < 0.05f || glm::distance( plan( edge[ 1 ].position ), plan( foot[ 1 ].position ) ) < 0.05f ) {
+        return std::nullopt;
+    }
     // past the foot by the way the side goes in the plan, level, a little over the ground
     auto const past = []( gfx::basic_vertex const &Edge, gfx::basic_vertex const &Foot, float const Share ) {
         auto const way { plan( Foot.position ) - plan( Edge.position ) };
@@ -1359,24 +1406,26 @@ Sunk Scatter( gfx::vertex_array const &Strip ) {
         vertex.texture += ( Foot.texture - Edge.texture ) * ( scattered * Share / glm::distance( Foot.position, Edge.position ) );
         return vertex;
     };
+    Sunk result;
+    for( auto const share : Right ? std::array { 1.f, 0.f } : std::array { 0.f, 1.f } ) {
+        for( std::size_t end = 0; end < 2; ++end ) {
+            result.fringe.push_back( past( edge[ end ], foot[ end ], share ) );
+            result.marks.push_back( { glm::vec4 { -share, 0.f, 0.f, 0.f } } );
+        }
+    }
+    return result;
+}
+
+} // namespace
+
+Sunk Scatter( gfx::vertex_array const &Strip ) {
+
+    Sunk result;
     for( std::size_t piece = 0; piece < Strip.size() / pieceSize; ++piece ) {
-        auto const *ring { &Strip[ pieceSize * piece ] };
         for( auto const right : { true, false } ) {
-            auto const *foot { ring + ( right ? 0 : 2 * ( ringSize - 1 ) ) };
-            auto const *edge { ring + 2 * ( right ? edgePoint : ringSize - 1 - edgePoint ) };
-            if( glm::distance( plan( edge[ 0 ].position ), plan( foot[ 0 ].position ) ) < 0.05f || glm::distance( plan( edge[ 1 ].position ), plan( foot[ 1 ].position ) ) < 0.05f ) {
-                // a bed without sides, or a wall
-                continue;
+            if( auto const side { scatteredBeside( &Strip[ pieceSize * piece ], right ) }; side.has_value() ) {
+                AppendFringe( result, *side );
             }
-            gfx::vertex_array strip;
-            gfx::userdata_array marks;
-            for( auto const share : right ? std::array { 1.f, 0.f } : std::array { 0.f, 1.f } ) {
-                for( std::size_t end = 0; end < 2; ++end ) {
-                    strip.push_back( past( edge[ end ], foot[ end ], share ) );
-                    marks.push_back( { glm::vec4 { -share, 0.f, 0.f, 0.f } } );
-                }
-            }
-            AppendFringe( result, { .fringe = std::move( strip ), .marks = std::move( marks ), .covers = {} } );
         }
     }
     return result;
