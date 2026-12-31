@@ -851,7 +851,7 @@ existing data.
   the moment it took to see the train again, so the cars standing at it could move up a little, and one closed for the last seconds
   after a train opened at once, while its memory cell went on telling the scenery it was closed, until the next train. Games saved
   before load as they did. Notices: whoever loads a game at such a crossing. Needs: nothing.
-- **A game saved with cars of a spawn point on the road loads every time** (#1637). A point with vehicles of several types draws
+- **A game saved with cars of a spawn point on the road loads every time** (#1638). A point with vehicles of several types draws
   anew, as the scenery loads, which of its cars is of which type, and the saved game was refused when a car on the road was of
   another type than its name has now ("the vehicle ... was a ..., it's a ... now"). A scenery with a few such points hardly ever
   loaded. The cars aren't put back, as before: the points send new ones, so their types don't matter any more. The game loads for
