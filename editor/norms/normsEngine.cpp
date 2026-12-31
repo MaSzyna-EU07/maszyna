@@ -129,7 +129,7 @@ class checker
 
 	std::vector<profile_id> profiles(element const &Element) const
 	{
-		std::vector<profile_id> result{m_areas.at(Element.from, m_line.name)};
+		std::vector result{m_areas.at(Element.from, m_line.name)};
 		if (auto const other{m_areas.at(Element.to, m_line.name)}; other != result.front())
 			result.push_back(other);
 		return result;
@@ -187,12 +187,12 @@ class checker
 	{
 		std::vector<station> result;
 		auto const end{Element.end()};
-		result.push_back({Element.start, Element.curvature_start, cant_at(m_line.cant, Element.start, true)});
+		result.emplace_back(Element.start, Element.curvature_start, cant_at(m_line.cant, Element.start, true));
 		for (auto const &point : m_line.cant)
 		{
 			if (point.chainage <= Element.start + kSame || point.chainage >= end - kSame)
 				continue;
-			result.push_back({point.chainage, curvature_at(Element, point.chainage), point.cant});
+			result.emplace_back(point.chainage, curvature_at(Element, point.chainage), point.cant);
 		}
 		// the curvature of a Bloss curve doesn't change evenly: eight pieces of it, for its steeper middle to be seen
 		if (Element.bloss)
@@ -200,11 +200,11 @@ class checker
 			for (int i = 1; i < kBlossPieces; ++i)
 			{
 				auto const chainage{Element.start + Element.length * i / kBlossPieces};
-				result.push_back({chainage, curvature_at(Element, chainage), cant_at(m_line.cant, chainage, true)});
+				result.emplace_back(chainage, curvature_at(Element, chainage), cant_at(m_line.cant, chainage, true));
 			}
 			std::ranges::sort(result, {}, &station::chainage);
 		}
-		result.push_back({end, Element.curvature_end, cant_at(m_line.cant, end, false)});
+		result.emplace_back(end, Element.curvature_end, cant_at(m_line.cant, end, false));
 		return result;
 	}
 
@@ -245,21 +245,22 @@ class checker
 
 	void check_element(std::size_t const Index)
 	{
+		using enum parameter;
 		auto const &element{m_line.elements[Index]};
 		auto const fast{speed(element)};
 		auto const sharpest{std::max(std::abs(element.curvature_start), std::abs(element.curvature_end))};
-		auto const radius{sharpest >= kCurve ? 1.0 / sharpest : 0.0};
-		auto const here{where(element, fast, radius, abrupt(Index) ? feature::abrupt : 0u)};
+		auto const least_radius{sharpest >= kCurve ? 1.0 / sharpest : 0.0};
+		auto const here{where(element, fast, least_radius, abrupt(Index) ? feature::abrupt : 0u)};
 		auto const points{stations(element)};
 		auto const vmin{slow(fast)};
-		peak cant;
+		peak most_cant;
 		peak most_deficiency;
 		peak most_excess;
 		peak fastest_change;
 		for (std::size_t i = 0; i < points.size(); ++i)
 		{
 			auto const &point{points[i]};
-			cant.take(std::abs(point.cant), point.chainage);
+			most_cant.take(std::abs(point.cant), point.chainage);
 			most_deficiency.take(deficiency(fast, point.curvature, point.cant), point.chainage);
 			most_excess.take(excess(vmin, point.curvature, point.cant), point.chainage);
 			if (i == 0)
@@ -273,24 +274,24 @@ class checker
 			fastest_change.take(change * fast / (3.6 * run), previous.chainage, run);
 		}
 		auto const own_curve{false == beside_arc(Index)};
-		if (radius > 0.0 && own_curve)
-			check(parameter::radius, radius, Index, here, element.start, element.length);
-		if (cant.value > kStep)
-			check(parameter::cant, cant.value, Index, here, cant.chainage);
-		if (element.kind == element_kind::arc && cant.value > kStep)
-			check(parameter::cant_min, cant.value, Index, here, element.start, element.length);
+		if (least_radius > 0.0 && own_curve)
+			check(radius, least_radius, Index, here, element.start, element.length);
+		if (most_cant.value > kStep)
+			check(cant, most_cant.value, Index, here, most_cant.chainage);
+		if (element.kind == element_kind::arc && most_cant.value > kStep)
+			check(cant_min, most_cant.value, Index, here, element.start, element.length);
 		if (most_deficiency.value > 0.0 && own_curve)
-			check(parameter::cant_deficiency, most_deficiency.value, Index, here, most_deficiency.chainage);
+			check(cant_deficiency, most_deficiency.value, Index, here, most_deficiency.chainage);
 		if (most_excess.value > 0.0 && own_curve)
 		{
 			// the limits by the speed band of the element, the excess at the speed of the slow trains
 			auto const before{m_found.size()};
-			check(parameter::cant_excess, most_excess.value, Index, here, most_excess.chainage);
+			check(cant_excess, most_excess.value, Index, here, most_excess.chainage);
 			if (m_found.size() > before)
 				m_found.back().speed = vmin;
 		}
 		if (fastest_change.value > 0.0)
-			check(parameter::deficiency_rate, fastest_change.value, Index, here, fastest_change.chainage, fastest_change.length);
+			check(deficiency_rate, fastest_change.value, Index, here, fastest_change.chainage, fastest_change.length);
 		check_lengths(Index, here);
 		check_boundary(Index);
 	}
@@ -406,6 +407,16 @@ class checker
 		return longest(std::array{profile_id::plk, profile_id::tsi, profile_id::en13803, profile_id::ch});
 	}
 
+	// the jump closer to the one before it than the intermediate length, both changing the cant deficiency the way given, nothing between them
+	// changing it back
+	bool taken_together(jump const &Before, jump const &Next, double const Speed, double const Way) const
+	{
+		auto const gap{Next.chainage - Before.chainage};
+		auto const step{sign(lateral(Speed, Next.curvature_after, Next.cant_after) - lateral(Speed, Next.curvature_before, Next.cant_before))};
+		auto const between{sign(lateral(Speed, Next.curvature_before, Next.cant_before) - lateral(Speed, Before.curvature_after, Before.cant_after))};
+		return gap < intermediate(element_at(Before.chainage + gap * 0.5), Speed) && step == Way && (between == 0.0 || between == Way);
+	}
+
 	// ST-T1-A6 9.11 pkt 8 - 13: the jumps closer than the intermediate length, changing the cant deficiency the same way, are taken
 	// together, from the deficiency before the first to the one after the last; otherwise one by one
 	void check_jumps()
@@ -422,11 +433,7 @@ class checker
 			{
 				auto const &next{all[last + 1]};
 				auto const speed_there{std::max(fast, next.speed)};
-				auto const gap{next.chainage - all[last].chainage};
-				auto const step{lateral(speed_there, next.curvature_after, next.cant_after) - lateral(speed_there, next.curvature_before, next.cant_before)};
-				auto const between{lateral(speed_there, next.curvature_before, next.cant_before) - lateral(speed_there, all[last].curvature_after, all[last].cant_after)};
-				auto const along{sign(between) == 0.0 || sign(between) == way};
-				if (gap >= intermediate(element_at(all[last].chainage + gap * 0.5), speed_there) || sign(step) != way || false == along)
+				if (false == taken_together(all[last], next, speed_there, way))
 					break;
 				fast = speed_there;
 				features |= next.features;
@@ -484,6 +491,50 @@ class checker
 		}
 	}
 
+	// a grade held along the piece
+	void check_held_grade(grade_element const &Piece)
+	{
+		auto const [fast, index]{over(Piece.start, Piece.start + std::max(Piece.length, kSame))};
+		check(parameter::grade, std::abs(Piece.grade_start) * 1000.0, index, where(m_line.elements[index], fast, 0.0, Piece.length < 500.0 ? feature::short_stretch : 0u), Piece.start, Piece.length);
+	}
+
+	// a break of the grade between two pieces with no curve to round it
+	void check_grade_break(grade_element const &Before, grade_element const &After)
+	{
+		if (auto const change{After.grade_start - Before.grade_end}; std::abs(change) > kBreak)
+		{
+			auto const fast{over(After.start, After.start + std::max(After.length, kSame)).first};
+			auto const at{element_at(After.start)};
+			check(parameter::vertical_radius, 0.0, at, where(m_line.elements[at], fast, 0.0, change < 0.0 ? feature::crest : feature::sag), After.start);
+		}
+	}
+
+	// a vertical curve, of the pieces in a row from First on bending the same way with no break between them: the last one of them
+	std::size_t check_vertical_curve(std::size_t const First)
+	{
+		auto const &grades{m_line.grades};
+		auto const &piece{grades[First]};
+		auto last{First};
+		auto const way{sign(piece.grade_end - piece.grade_start)};
+		auto sharpest{piece.length / std::abs(piece.grade_end - piece.grade_start)};
+		while (last + 1 < grades.size())
+		{
+			auto const &next{grades[last + 1]};
+			if (next.grade_start == next.grade_end || sign(next.grade_end - next.grade_start) != way || std::abs(next.grade_start - grades[last].grade_end) > 1e-9)
+				break;
+			sharpest = std::min(sharpest, next.length / std::abs(next.grade_end - next.grade_start));
+			++last;
+		}
+		auto const total{grades[last].grade_end - piece.grade_start};
+		auto const end{grades[last].start + grades[last].length};
+		if (std::abs(total) > kBreak)
+		{
+			auto const [fast, index]{over(piece.start, end)};
+			check(parameter::vertical_radius, sharpest, index, where(m_line.elements[index], fast, 0.0, way < 0.0 ? feature::crest : feature::sag), piece.start, end - piece.start);
+		}
+		return last;
+	}
+
 	// the grade line: the vertical curves, the breaks of the grade over 2 per mille with no curve, the grades
 	void check_grades()
 	{
@@ -494,46 +545,15 @@ class checker
 		while (i < grades.size())
 		{
 			auto const &piece{grades[i]};
-			auto const [fast, index]{over(piece.start, piece.start + std::max(piece.length, kSame))};
 			auto const held{piece.grade_start == piece.grade_end};
 			// the grades held; a vertical curve goes between the ones on its sides
 			if (held && piece.grade_start != 0.0)
-				check(parameter::grade, std::abs(piece.grade_start) * 1000.0, index, where(m_line.elements[index], fast, 0.0, piece.length < 500.0 ? feature::short_stretch : 0u), piece.start, piece.length);
+				check_held_grade(piece);
 			if (i > 0)
-			{
-				auto const &previous{grades[i - 1]};
-				auto const change{piece.grade_start - previous.grade_end};
-				if (std::abs(change) > kBreak)
-				{
-					auto const at{element_at(piece.start)};
-					check(parameter::vertical_radius, 0.0, at, where(m_line.elements[at], fast, 0.0, change < 0.0 ? feature::crest : feature::sag), piece.start);
-				}
-			}
-			if (held)
-			{
-				++i;
-				continue;
-			}
-			// a vertical curve, of the pieces in a row bending the same way with no break between them
-			auto last{i};
-			auto const way{sign(piece.grade_end - piece.grade_start)};
-			auto sharpest{piece.length / std::abs(piece.grade_end - piece.grade_start)};
-			while (last + 1 < grades.size())
-			{
-				auto const &next{grades[last + 1]};
-				if (next.grade_start == next.grade_end || sign(next.grade_end - next.grade_start) != way || std::abs(next.grade_start - grades[last].grade_end) > 1e-9)
-					break;
-				sharpest = std::min(sharpest, next.length / std::abs(next.grade_end - next.grade_start));
-				++last;
-			}
-			auto const total{grades[last].grade_end - piece.grade_start};
-			auto const end{grades[last].start + grades[last].length};
-			if (std::abs(total) > kBreak)
-			{
-				auto const [curve_speed, curve_index]{over(piece.start, end)};
-				check(parameter::vertical_radius, sharpest, curve_index, where(m_line.elements[curve_index], curve_speed, 0.0, way < 0.0 ? feature::crest : feature::sag), piece.start, end - piece.start);
-			}
-			i = last + 1;
+				check_grade_break(grades[i - 1], piece);
+			if (false == held)
+				i = check_vertical_curve(i);
+			++i;
 		}
 	}
 
@@ -547,6 +567,12 @@ class checker
 	}
 };
 
+// the ray from the point towards higher x crosses the side of the outline from A to B
+bool crosses(plan_point const &A, plan_point const &B, plan_point const &Point)
+{
+	return (A.z > Point.z) != (B.z > Point.z) && Point.x < (B.x - A.x) * (Point.z - A.z) / (B.z - A.z) + A.x;
+}
+
 // the point within the outline: a ray from it crosses its sides an odd number of times
 bool inside(std::vector<plan_point> const &Outline, plan_point const &Point)
 {
@@ -554,9 +580,7 @@ bool inside(std::vector<plan_point> const &Outline, plan_point const &Point)
 	auto previous{Outline.size() - 1};
 	for (std::size_t i = 0; i < Outline.size(); ++i)
 	{
-		auto const &a{Outline[i]};
-		auto const &b{Outline[previous]};
-		if ((a.z > Point.z) != (b.z > Point.z) && Point.x < (b.x - a.x) * (Point.z - a.z) / (b.z - a.z) + a.x)
+		if (crosses(Outline[i], Outline[previous], Point))
 			result = !result;
 		previous = i;
 	}
