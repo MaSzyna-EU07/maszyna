@@ -429,8 +429,7 @@ derailment the scenery was told of, and with `physics.derailment new` its motion
 thrown under a train (the way of the switch each axle ran onto and the ways it remembers of the switches
 behind it, and a vehicle or a coupling running forked on the two ways). In the test mode that is enough for a loaded run to go on bit for bit on the sceneries of the
 snapshot cases below. What isn't kept: sounds, the view of the camera and
-the distance counter of the cab, the water and the ice
-on the brakes (`physics.weather`), the fog over the water, the turntables with their models, the animation clips and channels of
+the distance counter of the cab, the fog over the water, the turntables with their models, the animation clips and channels of
 models (EU07M), Lua and Python state, vehicles which came into being during the run (road traffic made by scripts), the state of the
 cars of a spawn point which wait for their next turn (they start as new ones; the ones on the road go on); of a derailment in the making, the
 distances the criteria of derailment held over (they start from nothing), and of a vehicle off the track the

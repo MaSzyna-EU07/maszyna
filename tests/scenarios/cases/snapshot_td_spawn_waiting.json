@@ -19,7 +19,7 @@
     "test.roadtraffic yes"
   ],
   "snapshot": {
-    "at": 0.2,
+    "at": 5,
     "until": 40
   },
   "checks": [
