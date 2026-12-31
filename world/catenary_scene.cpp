@@ -12233,7 +12233,7 @@ public:
         auto const start { single_contact( chain ) ? kSingleFirst : kDoubleFirst };
         auto const last { 0.5 * length - 0.5 };
         auto const count { std::max( 1, static_cast<int>( std::ceil( ( last - start ) / step - 1e-6 ) ) ) };
-        for( int k = 0; k <= count; ++k ) { dropper( first + way * std::lerp( start, last, static_cast<double>( k ) / count ), true ); }
+        for( int k = 0; k <= count; ++k ) { dropper( first + way * std::lerp( start, last, static_cast<double>( k ) / count ), true, static_cast<std::size_t>( k ) ); }
         dropper( second - way * kDropperFromPole, true );
     }
 
@@ -12264,17 +12264,18 @@ private:
     }
     connector_cut own_cut( glm::dvec3 const &Place ) const { return connector_cut_of( *chain.spans[ span ], Place ); }
 
-    // a dropper of the contact wires of this span; Insulated - from the messenger wire of the other chain, live from the other section
-    void dropper( glm::dvec3 const &Place, bool const Insulated ) {
+    // a dropper of one of the contact wires of this span, the next one of the pair with each Number; Insulated - from the messenger wire of the other
+    // chain, live from the other section
+    void dropper( glm::dvec3 const &Place, bool const Insulated, std::size_t const Number = 0 ) {
         auto const cut { own_cut( Place ) };
         if( false == cut.valid() || ( Insulated && other == nullptr ) ) { return; }
         auto const top { rope_at( Place, false == Insulated ) };
         if( false == top.has_value() ) { return; }
-        auto const bottom { middle_of( cut.wires ) };
+        auto const bottom { cut.wires[ Number % cut.wires.size() ] };
         auto const height { top->y - bottom.y };
         if( height < 0.1 ) { return; }
         add_box( copper, *top, cut.along, 0.05, 0.03 );
-        for( auto const &wire : cut.wires ) { add_box( copper, wire + glm::dvec3 { 0.0, 0.01, 0.0 }, cut.along, 0.05, 0.02 ); }
+        add_box( copper, bottom + glm::dvec3 { 0.0, 0.01, 0.0 }, cut.along, 0.05, 0.02 );
         if( false == Insulated || height < 2.0 * kDropperInsulator ) {
             add_tube( copper, { *top, bottom }, kSectionHangerRadius );
             return;
@@ -12283,12 +12284,29 @@ private:
         auto const down { ( bottom - *top ) / height };
         auto const upper { *top + down * ( height / 3.0 ) };
         auto const lower { upper + down * kDropperInsulator };
-        add_tube( copper, { *top, upper }, kSectionHangerRadius );
-        add_tube( copper, { lower, bottom }, kSectionHangerRadius );
-        // (the model hangs from its zero along its -Y)
+        // (the model hangs from its zero along its -Y, the pins of its eyes along its X)
         auto const back { -down };
         auto const along { glm::normalize( cut.along - back * glm::dot( cut.along, back ) ) };
-        place_part( "7120-01", upper, { along, back, glm::cross( along, back ) } );
+        auto const across { glm::cross( along, back ) };
+        std::vector<catenary::cantilever_placement> fittings;
+        eye_cord( upper, *top, across, upper, fittings );
+        eye_cord( lower, bottom, across, upper, fittings );
+        section_cord_fittings( chain, span, fittings, upper, chain.data.state );
+        place_part( "7120-01", upper, { along, back, across }, wire_state_skin( chain.data.state ) );
+    }
+
+    // the cord of a dropper from an eye of its insulator to a wire, on a thimble in the eye; too short for one - bare
+    void eye_cord( glm::dvec3 const &Eye, glm::dvec3 const &End, glm::dvec3 const &Across, glm::dvec3 const &Origin, std::vector<catenary::cantilever_placement> &Fittings ) {
+        auto const style { cord_end_style_of( kSectionHangerRadius, false ) };
+        if( glm::length( End - Eye ) < 2.0 * catenary_crimp_at( style.tip ) ) {
+            add_tube( copper, { Eye, End }, kSectionHangerRadius );
+            return;
+        }
+        auto const eye { section_local( Eye, Origin ) };
+        auto path { cord_thimble( { eye, glm::normalize( section_local( End, Origin ) - eye ), section_local( Origin + Across, Origin ) }, kSectionHangerRadius, style, Fittings ) };
+        for( auto &point : path ) { point = section_scene( point, Origin ); }
+        path.push_back( End );
+        add_tube( copper, path, kSectionHangerRadius );
     }
 
     // a cord 9812-6 from the messenger wire of one section in an "S" to its contact wires
@@ -12325,7 +12343,7 @@ private:
             auto const between { middle_of( cut.wires ) - clamped };
             if( glm::length( glm::dvec2 { between.x, between.z } ) > 0.3 ) { continue; }
             auto const side { across * ( glm::dot( between, across ) < 0.0 ? -0.5 : 0.5 ) * kBreakClampBeside };
-            place_part( "5320-01", clamped + side - past * 0.1, { past, glm::cross( glm::dvec3 { 0.0, 1.0, 0.0 }, past ), { 0.0, 1.0, 0.0 } } );
+            place_part( "5320-01", clamped + side - past * 0.1, { past, glm::cross( glm::dvec3 { 0.0, 1.0, 0.0 }, past ), { 0.0, 1.0, 0.0 } }, cord_fitting_skin( chain.data.state ) );
             return;
         }
     }
@@ -12356,16 +12374,17 @@ private:
         // (the model goes from its zero along its +X, span_part() lays -X along the direction)
         auto const from { At - Along * ( 0.5 * kSection7210 ) };
         auto const to { At + Along * ( 0.5 * kSection7210 ) };
-        span_part( chain, span, "7210-01", from, -Along, {}, nullptr );
-        span_part( chain, span, "5120-01", from, -Along, {}, nullptr );
-        span_part( chain, span, Pair ? "4410-01" : "5120-01", to, Along, {}, nullptr );
+        auto const skin { wire_state_skin( chain.data.state ) };
+        span_part( chain, span, "7210-01", from, -Along, {}, skin );
+        span_part( chain, span, "5120-01", from, -Along, {}, skin );
+        span_part( chain, span, Pair ? "4410-01" : "5120-01", to, Along, {}, skin );
     }
 
     // a model with its axes X, Y, Z laid along Axes in the scenery
-    void place_part( std::string const &Part, glm::dvec3 const &At, std::array<glm::dvec3, 3> const &Axes ) {
+    void place_part( std::string const &Part, glm::dvec3 const &At, std::array<glm::dvec3, 3> const &Axes, std::string const &Skin ) {
         auto const *catalog { cantilevers() };
         if( catalog == nullptr || span >= chain.span_parts.size() ) { return; }
-        auto const entry { scene_axes_entry( catalog->models() + Part, cord_fitting_skin( chain.data.state ), 120.0, 0.0, Axes ) };
+        auto const entry { scene_axes_entry( catalog->models() + Part, Skin, 120.0, 0.0, Axes ) };
         if( auto *model { part_model( entry, At ) }; model != nullptr ) {
             catenary_part_detach( model );
             part_rail_near( model, chain.file, At );

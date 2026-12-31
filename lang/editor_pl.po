@@ -27776,6 +27776,9 @@ msgstr "Klik: urządzenie naprężające na nodze tej bramki bliższej końca ł
 msgid "Click: the second tensioning device on this anchor pole, from the other side"
 msgstr "Klik: drugie urządzenie naprężające na tym słupie kotwowym, z drugiej strony"
 
+msgid "This end of the chain is clamped to the wires of another one at a section break: anchor that one"
+msgstr "Ten koniec łańcucha jest dopięty do drutów drugiego przy przerwie sekcyjnej: zakotwij tamten"
+
 msgid "A second device goes only on the own pole of an anchor of the same catenary file"
 msgstr "Drugie urządzenie można postawić tylko na własnym słupie kotwowym kotwienia z tego samego pliku sieci"
 

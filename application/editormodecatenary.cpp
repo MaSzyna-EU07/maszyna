@@ -12863,6 +12863,17 @@ bool catenary_editor::catenary_anchor_create(std::size_t const Chain, bool const
 	if (chain == nullptr)
 		return false;
 	auto const file{catenary_chain_file(Chain)};
+	// this end is clamped to the wires of another chain at a section break: that one goes on to the anchor
+	if (auto const &met{chain->section_break[Start ? 0 : 1]}; false == met.pole.empty())
+	{
+		auto const other{chain_named(file, met.other)};
+		if (other == catenary_chain_size() || false == catenary_chain_get(other)->section_break[Start ? 0 : 1].pole.empty())
+		{
+			tool.status = STR("This end of the chain is clamped to the wires of another one at a section break: anchor that one");
+			return false;
+		}
+		return catenary_anchor_create(other, Start, On, Contact, Gantry, With, OnLast);
+	}
 	auto const members{catenary_chain_members(Chain)};
 	if (members.empty())
 		return false;
