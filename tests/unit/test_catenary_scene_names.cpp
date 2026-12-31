@@ -26,7 +26,7 @@ class catalogue {
 		auto const folder{std::string{EU07_UNIT_TESTS_DATA} + "/catenary_scene/catalogue/"};
 		catenary_scene_data(folder);
 		catenary::types().directory(folder);
-		catenary::types().on_error = [](std::string const &message) { ErrorLog(message); };
+		catenary::types().report_to([](std::string const &message) { ErrorLog(message); });
 		Global.bLoadTraction = true;
 	}
 	~catalogue() { Global.bLoadTraction = m_traction; }

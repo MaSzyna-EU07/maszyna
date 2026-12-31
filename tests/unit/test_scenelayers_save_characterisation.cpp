@@ -1061,7 +1061,7 @@ std::vector<NodeKind> writtenKinds()
 	                 [](scene::basic_node &node) { simulation::TrackPoints.purge(&dynamic_cast<TrackPoint &>(node)); });
 	kinds.emplace_back("powerline", [](double const x) { return std::format("powerline {} 9 1 {} 9 101 endpowerline", x, x); },
 	                 [](scene::basic_node &node, glm::dvec3 const &by) { dynamic_cast<TestLine &>(node).points.back() += by; },
-	                 [](scene::basic_node &node) { dynamic_cast<TestLine &>(node).editorRemoved = true; },
+	                 [](scene::basic_node &node) { dynamic_cast<TestLine &>(node).SetEditorRemoved(true); },
 	                 [](scene::node_data const &data, glm::dvec3 const &place) {
 		                 auto line{std::make_unique<TestLine>(data)};
 		                 line->location(place);
