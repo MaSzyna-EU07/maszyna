@@ -446,7 +446,7 @@ void drop_buried( TTrack const &Track, std::vector<beam> &Beams ) {
     auto const add = [ &grounds ]( TTrack const &Other, bool const Own ) {
         for( int path = 0; path < path_count( Other ); ++path ) {
             auto how { Other.is_sunken() ? Other.sinking( path ) : track_bed::Sinking {} };
-            grounds.push_back( { sample( Other, path ), std::move( how ), static_cast<float>( Other.rail_height() ), Own } );
+            grounds.emplace_back( sample( Other, path ), std::move( how ), Other.rail_height(), Own );
         }
     };
     add( Track, true );

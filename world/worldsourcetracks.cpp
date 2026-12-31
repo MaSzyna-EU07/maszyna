@@ -317,6 +317,38 @@ std::string sunkenWord(Group const &group) {
 	return word;
 }
 
+// the attributes after the paths of a track, up to its end; the values of sunken go to those of its look
+std::string readAttributes(Words &reader, Value &look, std::vector<Group> &found) {
+	std::string word;
+	while (reader.More()) {
+		if (world_source_record::Lowered(reader.Peek()) == "sunken") {
+			reader.Take(word);
+			if (false == reader.Take(word))
+				return missing;
+			if (reader.More())
+				return "sunken before another attribute, its record gives it back after them";
+			if (false == look.present)
+				return "sunken of an invisible track, which its record has no place for";
+			if (auto failure{readSunken(word, look.groups.front().back())}; false == failure.empty())
+				return failure;
+			break;
+		}
+		auto const attribute{choiceOf(attribute_words, reader.Peek())};
+		if (false == attribute.has_value()) {
+			// the game passes over it with an error in the log
+			reader.Drop();
+			continue;
+		}
+		reader.Take(word);
+		Group group(attribute_members.size(), AbsentValue());
+		group[0] = WholeValue(*attribute);
+		if (auto failure{readAttribute(reader, static_cast<std::size_t>(*attribute), group)}; false == failure.empty())
+			return failure;
+		found.push_back(std::move(group));
+	}
+	return {};
+}
+
 std::string readTrack(std::vector<std::string> const &words, Record &record, std::vector<std::size_t> &dropped) {
 	if (words.size() < 15 || world_source_record::Lowered(words[0]) != "node" || world_source_record::Lowered(words[4]) != "track"
 	    || world_source_record::Lowered(words.back()) != "endtrack")
@@ -361,32 +393,8 @@ std::string readTrack(std::vector<std::string> const &words, Record &record, std
 		values.push_back(groupOf(std::move(points)));
 	}
 	Value found{true, {}, {}};
-	while (reader.More()) {
-		if (world_source_record::Lowered(reader.Peek()) == "sunken") {
-			reader.Take(word);
-			if (false == reader.Take(word))
-				return missing;
-			if (reader.More())
-				return "sunken before another attribute, its record gives it back after them";
-			if (false == values[visual_field].present)
-				return "sunken of an invisible track, which its record has no place for";
-			if (auto failure{readSunken(word, values[visual_field].groups.front().back())}; false == failure.empty())
-				return failure;
-			break;
-		}
-		auto const attribute{choiceOf(attribute_words, reader.Peek())};
-		if (false == attribute.has_value()) {
-			// the game passes over it with an error in the log
-			reader.Drop();
-			continue;
-		}
-		reader.Take(word);
-		Group group(attribute_members.size(), AbsentValue());
-		group[0] = WholeValue(*attribute);
-		if (auto failure{readAttribute(reader, static_cast<std::size_t>(*attribute), group)}; false == failure.empty())
-			return failure;
-		found.groups.push_back(std::move(group));
-	}
+	if (auto failure{readAttributes(reader, values[visual_field], found.groups)}; false == failure.empty())
+		return failure;
 	values.push_back(std::move(found));
 	return droppedParameter(words, dropped);
 }
