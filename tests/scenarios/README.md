@@ -1174,10 +1174,12 @@ SM42 with two coaches leaves through a portal in an isolated section. The portal
 locomotive gets there, the coaches still on the track before it: the section has to count out all its axles and its
 event `:free` has to run.
 
-`snapshot_td_switch_thrown` (fragment `td_switch_thrown.scn`) takes its snapshot at 92.5 s, while the second
-coach of eu07_td_switch_thrown_facing_behind_derails runs with its bogies on the two ways of zwr01 and hasn't
-derailed yet (that comes about a second later). Loaded, the coach has to derail running forked as in the run
-which went on, without the throw under it being found again.
+`snapshot_td_switch_thrown` (fragment `td_switch_thrown.scn`) takes its snapshot at 69 s, while the last coach of
+a train as in eu07_td_switch_thrown_standing_facing_derails, setting off with zwr01 thrown under it, runs with its
+bogies on the two ways of the switch and hasn't derailed yet. Loaded, the coach has to derail running forked as in the
+run which went on, without the throw under it being found again. The driver sets off up to a second sooner or later
+by the seed (`--seed`): the coach runs forked for over seven seconds at this speed, so the snapshot falls in between with
+any of them. Under a train running at 48 km/h, as the case had it before, that lasts about a second.
 
 `snapshot_td_bufferstop_friction` (fragment `td_off_track.scn`) takes its snapshot at 5 s, while the train of
 eu07_td_bufferstop_friction_held pushes the sliding stop of autotest_stub along its run-out. Loaded, the stop has to
