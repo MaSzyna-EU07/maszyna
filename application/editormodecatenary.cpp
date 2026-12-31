@@ -18911,7 +18911,7 @@ void catenary_editor::draw_overlay_anchor_spans(Painter &painter, screen_project
 	{
 		auto const *data{catenary_chain_get(index)};
 		auto const chain{static_cast<int>(index)};
-		auto const chosen{chain == m_catenary.chain_selected || (is_intent(e.m_intent, intent_detail::chain) && e.m_intent.index == chain)};
+		auto const chosen{chain == m_catenary.chain_selected || (is_intent(e.mouse_intent(), intent_detail::chain) && e.mouse_intent().index == chain)};
 		if (data == nullptr || (false == CatenaryView.spans && false == chosen))
 			continue;
 		for (auto const &stretch : anchor_stretches(index, data->suspensions.size()))

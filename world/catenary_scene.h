@@ -362,6 +362,26 @@ std::string catenary_scene_new_anchor_name( std::string_view File );
 void catenary_scene_temperature();
 // zmiana temperatury w grze i w edytorze (Jan 2026-12-05: wszystko naraz zamrażało grę): tylko zaznacza, przelicza catenary_scene_frame
 void catenary_scene_temperature_later();
+// elements of the catenary raised (lowered below 0) together, as the rails under them went: each with all its points
+struct catenary_raise {
+    enum class element { suspension, gantry, anchor };
+    element kind { element::suspension };
+    std::size_t index { 0 };
+    double by { 0.0 };  // m
+};
+// Their data changes at once. What stands follows in catenary_scene_frame, a piece at a time: each of them and each span at them once,
+// however many there are
+void catenary_scene_raise( std::vector<catenary_raise> const &Raises );
+// whether some of it is still to be put up again
+bool catenary_scene_raising();
+// what stands as one and can only go up or down as a whole: a pole with all its cantilevers and anchorings, a gantry of any number of spans
+// with what hangs on it, pull-offs over many tracks with the pole their rope comes from
+struct catenary_structure {
+    std::vector<std::size_t> suspensions;
+    std::vector<std::size_t> gantries;
+    std::vector<std::size_t> anchors;
+};
+std::vector<catenary_structure> catenary_scene_structures_standing();
 // co klatkę: łańcuchy i kotwienia czekające na nową temperaturę, najbliższe kamery najpierw, ok. 2 ms na klatkę; dalej niż 2 km od kamery
 // czekają, aż podjedzie. Zwraca, ile przeliczono
 std::size_t catenary_scene_frame( glm::dvec3 const &Camera );

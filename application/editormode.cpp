@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include <optional>
 #include <ranges>
 #include <span>
+#include "application/editormodecatenaryfollow.h"
 #include "application/editormode.h"
 #include "application/editormodemerge.h"
 #include "application/editormodeterrainmodel.h"
@@ -692,6 +693,7 @@ editor_mode::editor_mode() {
 	modelViewer = std::make_unique<ModelViewer>(workspace);
 	terrainModel = std::make_unique<TerrainModelTool>(static_cast<editor_services &>(*this), static_cast<editor_terrain_host &>(*this), static_cast<editor_terrain_model_host &>(*this), m_orthophoto);
 	terrainTool = std::make_unique<TerrainTool>(static_cast<editor_services &>(*this), static_cast<editor_terrain_host &>(*this), *terrainChunks);
+	m_catenary_follow = std::make_shared<catenary_track_follower>();
 	roadTool = std::make_unique<RoadTool>(static_cast<editor_services &>(*this), static_cast<editor_road_history &>(*this));
 	m_userinterface = std::make_shared<editor_ui>();
 	// the area fill settings live in the node bank window, in the tab of the fill mode
@@ -1983,6 +1985,7 @@ bool editor_mode::update()
     update_wms_layers();
     steps.step("wms");
     terrainModel->Update();
+    catenary_follow_tracks();
     keep_nmt_settings();
     steps.step("nmt");
     // what's drawn over the 3d view stays in it, the docks around it are see-through a little
@@ -3521,6 +3524,7 @@ bool editor_mode::save()
 
     // what can refuse the save is checked before anything is written, and the catenary files go first, all of them or none:
     // a save refused there leaves the files on the disk as they were
+    catenary_follow_now();
     if (false == catenary_names_valid())
         return false;
     save_pass pass;
@@ -8408,6 +8412,8 @@ void editor_mode::exit()
     if (Global.EditorOrtho)
         toggle_ortho();
 
+    catenary_follow_now();
+    m_catenary_follow->forget();
     g_redo.clear();
     m_history.clear();
     m_orphans.clear();

@@ -34,6 +34,8 @@ http://mozilla.org/MPL/2.0/.
 #include <string_view>
 #include <vector>
 
+struct catenary_raise; // world/catenary_scene.h
+
 namespace catenary
 {
 class line_tables;
@@ -967,6 +969,8 @@ struct catenary_editor
 	bool catenary_undo();
 	bool catenary_redo(); // false: nothing taken back to do again
 	void catenary_apply_change(catenary_change const &Change);
+	// the elements went up or down with the tracks: the states the undo goes back to go with them
+	void catenary_raised(std::vector<catenary_raise> const &Raises);
 	void catenary_after_history();
 	void catenary_forget_redo();
 	// a rename the undo doesn't hold: its steps have the old names, so all of them go, with the ones taken back
