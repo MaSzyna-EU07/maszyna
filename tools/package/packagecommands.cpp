@@ -220,6 +220,14 @@ char const *severityText(Severity const severity) {
 	return severity == warning ? "warning" : "note";
 }
 
+// the count of the problems of the severity
+std::size_t &countOf(ScriptReport &report, Severity const severity) {
+	using enum Severity;
+	if (severity == error)
+		return report.errors;
+	return severity == warning ? report.warnings : report.notes;
+}
+
 // what is wrong in the text, which the file of the name stands for, into the report
 void checkText(std::string const &name, std::string text, ScriptReport &report) {
 	Script script;
@@ -227,8 +235,7 @@ void checkText(std::string const &name, std::string text, ScriptReport &report) 
 	script.CheckAll();
 	for (auto const &problem : script.Problems()) {
 		auto const line{script.LineOf(problem.begin)};
-		auto &count{problem.severity == Severity::error ? report.errors : problem.severity == Severity::warning ? report.warnings : report.notes};
-		++count;
+		++countOf(report, problem.severity);
 		report.text += std::format("{}:{}:{}: {}: {}\n", name, line + 1, problem.begin - script.LineStart(line) + 1, severityText(problem.severity), problem.message);
 	}
 }
@@ -488,9 +495,10 @@ ScriptReport CheckScripts(fs::path const &path) {
 		return report;
 	}
 	fs::recursive_directory_iterator entry{path, fs::directory_options::skip_permission_denied, error};
-	for (; false == static_cast<bool>(error) && entry != fs::recursive_directory_iterator{}; entry.increment(error)) {
+	while (false == static_cast<bool>(error) && entry != fs::recursive_directory_iterator{}) {
 		if (entry->is_regular_file(error) && isChecked(entry->path()))
 			checkFile(entry->path(), report);
+		entry.increment(error);
 	}
 	if (error) {
 		++report.unreadable;
@@ -538,9 +546,10 @@ BinaryText FindStatementText(fs::path const &folder) {
 	BinaryText scan;
 	std::error_code error;
 	fs::recursive_directory_iterator entry{folder, fs::directory_options::skip_permission_denied, error};
-	for (; false == static_cast<bool>(error) && entry != fs::recursive_directory_iterator{}; entry.increment(error)) {
+	while (false == static_cast<bool>(error) && entry != fs::recursive_directory_iterator{}) {
 		if (entry->is_regular_file(error) && entry->path().extension() == ".eu07")
 			scanFile(entry->path(), scan);
+		entry.increment(error);
 	}
 	std::ranges::sort(scan.found, {}, &StatementText::file);
 	std::ranges::sort(scan.includes, {}, &StatementText::file);
