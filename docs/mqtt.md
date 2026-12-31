@@ -36,8 +36,9 @@ A value is a byte of its kind, then the value itself, the same in both direction
 | `0x03` | a boolean, one byte: 1 is on, 0 is off (2 bytes together) |
 | `0x04` | a signed 32-bit whole number, the lowest byte first (5 bytes together) |
 
-Each topic has one type, given in [hardware-symbols.md](hardware-symbols.md) and by `request_topics`. The commands take `0x01` only, the
-buttons too, and `request_topics` a text. A number written as text, such as `0.75`, is left out.
+Each topic has one type, which `request_topics` gives. Those of `command/` and `state/` are in
+[hardware-symbols.md](hardware-symbols.md) too; those of the others are in the table below, a float where it names none.
+The commands take `0x01` only, the buttons too, and `request_topics` a text. A number written as text, such as `0.75`, is left out.
 
 SimRail's MQTT sends its values this way too, but only as the first two kinds, and takes them without the byte of the kind. A device or a program made for it needs that
 byte put before what it sends, and other topics.

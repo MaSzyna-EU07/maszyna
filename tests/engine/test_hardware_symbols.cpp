@@ -34,16 +34,21 @@ std::string rangeOf(hardware::symbol_descriptor const &Symbol)
 	return Symbol.minimum.has_value() ? std::format("from {}", *Symbol.minimum) : std::string{};
 }
 
-std::string rowOf(hardware::symbol_descriptor const &Symbol)
+// the direction, the kind and whether MQTT offers it
+std::string useOf(hardware::symbol_descriptor const &Symbol)
 {
-	auto const start{std::format("| `{}` | {} | {} | {} |", Symbol.name, hardware::type_name(Symbol.type), Symbol.unit, rangeOf(Symbol))};
 	if (Symbol.kind == symbol_kind::state)
 	{
-		return start + " from | state | yes |";
+		return "from | state | yes";
 	}
 	auto const &command{hardware::command_registry::instance().entries()[Symbol.source_index]};
 	auto const isOverMqtt{command.cab_control && command.transform == hardware::command_transform::none};
-	return start + std::format(" to | {} | {} |", command.continuous ? "value" : "button", isOverMqtt ? "yes" : "no");
+	return std::format("to | {} | {}", command.continuous ? "value" : "button", isOverMqtt ? "yes" : "no");
+}
+
+std::string rowOf(hardware::symbol_descriptor const &Symbol)
+{
+	return std::format("| `{}` | {} | {} | {} | {} |", Symbol.name, hardware::type_name(Symbol.type), Symbol.unit, rangeOf(Symbol), useOf(Symbol));
 }
 
 } // namespace
