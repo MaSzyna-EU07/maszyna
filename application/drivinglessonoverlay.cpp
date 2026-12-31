@@ -151,18 +151,25 @@ std::string unknown_name(driving_lesson::lesson const &Lesson)
 	return result.empty() ? unknown_name(Lesson.ending) : result;
 }
 
-// from the head of the vehicle, the way its driver looks
-float distance_to(glm::vec3 const &Place, TDynamicObject const &Vehicle)
+// whether the driver looks the way of the rear of the vehicle
+bool looks_back(TDynamicObject const &Vehicle)
 {
-	auto const rear{Vehicle.physics->CabOccupied() < 0 || (Vehicle.physics->CabOccupied() == 0 && Vehicle.physics->CabActive < 0)};
-	auto const head{Vehicle.CouplerPosition(rear ? VehicleEnd::rear : VehicleEnd::front)};
-	return driving_lesson::distance_ahead(head, rear ? -Vehicle.VectorFront() : Vehicle.VectorFront(), glm::dvec3{Place});
+	return Vehicle.physics->CabOccupied() < 0 || (Vehicle.physics->CabOccupied() == 0 && Vehicle.physics->CabActive < 0);
+}
+
+// from the head of the vehicle. Back: the rear is its head
+float distance_to(glm::vec3 const &Place, TDynamicObject const &Vehicle, bool const Back)
+{
+	auto const head{Vehicle.CouplerPosition(Back ? VehicleEnd::rear : VehicleEnd::front)};
+	return driving_lesson::distance_ahead(head, Back ? -Vehicle.VectorFront() : Vehicle.VectorFront(), glm::dvec3{Place});
 }
 
 double constexpr preparationTime{180.0}; // the longest the AI driver may take to start the engine [s]
 // how long it runs before the player gets it [s]: a compressor that starts within 1.5 s of the converter opens the line breaker,
 // but only with the player at the controls
 double constexpr settlingTime{3.0};
+// the simulation starts from 0 s, and goes on from the time of the saving in a game loaded from a file [s]
+double constexpr startTime{10.0};
 float constexpr preparedPipe{4.5f}; // [bar] in the brake pipe; an empty one opens the line breaker again
 double constexpr endTime{6.0}; // how long the end of the lesson is told [s]
 double constexpr endingTime{20.0}; // the same with a text to read
@@ -243,6 +250,7 @@ void driving_lesson_overlay::load()
 	m_viewedsteps = 0;
 	m_viewmoved = false;
 	m_glide = {};
+	m_back.reset();
 	if (file.empty() || false == FileExists(file))
 		return;
 
@@ -257,6 +265,12 @@ void driving_lesson_overlay::load()
 		ErrorLog(std::format("Bad lesson: {} in file \"{}\"", error, file));
 		return;
 	}
+	// a saved game keeps nothing of the lesson: the engine would be taken from the player on the way, and the places passed count as mistakes
+	if (Timer::GetTime() > startTime && (lesson->prepared || false == lesson->mistakes.empty()))
+	{
+		WriteLog(std::format("Lesson left out, the game goes on from a saved one: \"{}\"", file));
+		return;
+	}
 	m_lesson = std::move(*lesson);
 	std::vector<bool> once;
 	std::ranges::transform(m_lesson.steps, std::back_inserter(once), &driving_lesson::step::once);
@@ -268,7 +282,7 @@ void driving_lesson_overlay::load()
 bool driving_lesson_overlay::is_met(driving_lesson::condition const &Condition, TTrain const &Train) const
 {
 	if (Condition.place.has_value())
-		return driving_lesson::in_range(Condition, distance_to(*Condition.place, *Train.Dynamic()));
+		return driving_lesson::in_range(Condition, distance_to(*Condition.place, *Train.Dynamic(), m_back.value_or(looks_back(*Train.Dynamic()))));
 	if (auto const *measure{measure_named(Condition.measure)}; measure != nullptr)
 		return driving_lesson::in_range(Condition, measure->read(*Train.Dynamic()->physics));
 	auto *const driver{Train.Dynamic()->Mechanik};
@@ -284,23 +298,26 @@ bool driving_lesson_overlay::are_met(driving_lesson::conditions const &Condition
 bool driving_lesson_overlay::prepare(TTrain const &Train, double const Deltatime)
 {
 	using enum preparation;
+	if (m_preparation == none)
+		return false;
 	auto *const driver{Train.Dynamic()->Mechanik};
-	if (m_preparation == none || driver == nullptr)
-		return m_preparation != none;
 	m_preparationtime += Deltatime;
 	auto const late{m_preparationtime > preparationTime};
-	auto const ready{driver->EngineActive() && Train.Dynamic()->physics->brakePipe.Pressure() >= preparedPipe};
+	auto const ready{driver != nullptr && driver->EngineActive() && Train.Dynamic()->physics->brakePipe.Pressure() >= preparedPipe};
 	m_readytime = ready ? m_readytime + Deltatime : 0.0;
 	if (m_readytime < settlingTime && false == late)
 	{
 		// each time: at the start the game itself gives the vehicle to the player, a moment after the lesson is there
-		driver->TakeControl(true);
-		m_preparation = running;
+		if (driver != nullptr)
+		{
+			driver->TakeControl(true);
+			m_preparation = running;
+		}
 		return true;
 	}
 	if (late)
 		ErrorLog(std::format("Lesson: the engine isn't ready after {} s", preparationTime));
-	if (m_preparation == running)
+	if (m_preparation == running && driver != nullptr)
 		driver->TakeControl(false);
 	m_preparation = none;
 	return false;
@@ -321,6 +338,9 @@ void driving_lesson_overlay::choose_instruction(TTrain const &Train)
 
 void driving_lesson_overlay::update_progress(TTrain const &Train, double const Deltatime)
 {
+	// the way of the lesson stays as it was when the player goes to the other cab
+	if (false == m_back.has_value() && Train.Dynamic()->physics->CabOccupied() != 0)
+		m_back = looks_back(*Train.Dynamic());
 	std::vector<bool> met;
 	std::ranges::transform(m_lesson.steps, std::back_inserter(met), [&](auto const &Step) { return are_met(Step.done, Train); });
 	m_progress.update(met, Deltatime);
