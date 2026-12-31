@@ -16,6 +16,8 @@ http://mozilla.org/MPL/2.0/.
 #include <utility>
 #include <vector>
 
+#include <glm/glm.hpp>
+
 #include "world/TrackSleepers.h"
 
 // the beams of a cluster of tracks laid out together
@@ -32,6 +34,8 @@ struct cluster_beams {
 std::vector<TTrack const *> cluster_of( TTrack const &Track );
 // the beams of the tracks of a cluster, laid out together for the layout of the given epoch
 std::shared_ptr<cluster_beams> lay_out( std::span<TTrack const * const> const Tracks, std::uint64_t const Epoch );
+// what's left of the stretches of a path outside of the taken ones, the pieces longer than the least length
+std::vector<glm::dvec2> without( std::vector<glm::dvec2> const &Stretches, std::vector<glm::dvec2> const &Taken, double const Least );
 // how far the paths of the switch stand off one plane where they share the timbers of its panel, and where along the diverging
 // path; the switch itself is out of shape for its timbers where it's more than the tolerance
 std::pair<double, double> panel_off_plane( TTrack const &Track );

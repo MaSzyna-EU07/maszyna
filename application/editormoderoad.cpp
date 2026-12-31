@@ -3432,7 +3432,7 @@ void RoadTool::RenderContext()
 		report();
 		return;
 	}
-	auto *road{tool.selected};
+	auto const *road{tool.selected};
 	if (road == nullptr || false == tool.window)
 	{
 		ImGui::CloseCurrentPopup();

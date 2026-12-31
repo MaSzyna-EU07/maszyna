@@ -89,7 +89,7 @@ void type_registry::directory( std::string_view Path ) {
 void type_registry::report( std::string const &Message ) {
     if( m_reported[ Message ] ) { return; }
     m_reported[ Message ] = true;
-    if( on_error ) { on_error( Message ); }
+    if( m_receiver ) { m_receiver( Message ); }
 }
 
 void type_registry::load_tables() {

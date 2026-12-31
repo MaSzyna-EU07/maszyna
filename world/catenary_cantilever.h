@@ -476,9 +476,11 @@ public:
     std::map<std::pair<int, int>, cantilever_scheme> const &schemes() const { return m_schemes; }
     std::map<std::string, cantilever_part, std::less<>> const &parts() const { return m_parts; }
     std::map<std::string, cantilever_pole, std::less<>> const &poles() const { return m_poles; }
-    cantilever_rules rules;
+    // the numbers of the entry "rules"
+    cantilever_rules const &rules() const { return m_rules; }
 
 private:
+    cantilever_rules m_rules;
     std::string m_models { "siec_trakcyjna/components/" };
     std::map<std::string, cantilever_part, std::less<>> m_parts;
     std::map<std::string, cantilever_registration, std::less<>> m_registrations;

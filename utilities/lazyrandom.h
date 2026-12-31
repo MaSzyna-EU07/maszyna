@@ -29,3 +29,18 @@ struct lazy_random_engine
 void set_thread_lazy_random_engine(lazy_random_engine *Engine);
 // the engine set for the calling thread by set_thread_lazy_random_engine(), or none
 lazy_random_engine *thread_lazy_random_engine();
+
+// for what only the machine of the player loads, and at a time of its own (the cab): while it lives, the draws from the engine of the
+// run come from one seeded with Seed and Key (own_draw_seed(), own_draw_key()), the same ones for the same two. then the engine of the
+// run goes on as if nothing had been drawn
+class own_run_draws
+{
+  public:
+	own_run_draws(std::uint32_t Seed, std::uint32_t Key);
+	~own_run_draws();
+	own_run_draws(own_run_draws const &) = delete;
+	own_run_draws &operator=(own_run_draws const &) = delete;
+
+  private:
+	lazy_random_engine m_run; // the engine of the run as it was
+};

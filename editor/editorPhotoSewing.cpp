@@ -127,8 +127,7 @@ void sewing::sew(int const Part, bool const Last)
 	for (int i = 0; i < static_cast<int>(m_parts.size()); ++i)
 		for (auto const last : {false, true})
 		{
-			auto const &other{m_parts[i]};
-			if (other.home == m_parts[Part].home || false == (last ? other.cut_last : other.cut_first) || (last ? other.after : other.before).has_value())
+			if (auto const &other{m_parts[i]}; other.home == m_parts[Part].home || false == (last ? other.cut_last : other.cut_first) || (last ? other.after : other.before).has_value())
 				continue;
 			auto const &end{end_of(i, last)};
 			auto const on{end.position - own.position};
@@ -146,6 +145,53 @@ void sewing::sew(int const Part, bool const Last)
 	sewn(found->first, found->second) = {Part, Last};
 }
 
+void sewing::sew_ends(int const Part)
+{
+	for (auto const last : {false, true})
+		if (last ? m_parts[Part].cut_last : m_parts[Part].cut_first)
+			sew(Part, last);
+}
+
+int sewing::part_at(std::vector<std::vector<int>> const &Parts, int const Track, glm::dvec2 const &Point) const
+{
+	if (Track < 0)
+		return -1;
+	auto nearest{kOnPart};
+	auto result{-1};
+	for (auto const one : Parts[Track])
+		for (auto const &point : m_parts[one].track.axis)
+			if (auto const off{glm::distance(point.position, Point)}; off < nearest)
+			{
+				nearest = off;
+				result = one;
+			}
+	return result;
+}
+
+void sewing::add_turnout(square const &Square, photo_auto::turnout Turnout, std::vector<std::vector<int>> const &Parts)
+{
+	// told by the end of its diverging track: the branch goes on from there, the main track runs beside
+	if (m_grid.at(Turnout.end) != Square || std::ranges::any_of(m_turnouts, [&Turnout](photo_auto::turnout const &Other) { return glm::distance(Other.end, Turnout.end) < kSame; }))
+		return;
+	// a main track ending within the turnout lies by its tip alone
+	auto const main{part_at(Parts, Turnout.main, Turnout.end)};
+	Turnout.main = main >= 0 ? main : part_at(Parts, Turnout.main, Turnout.tip);
+	Turnout.branch = part_at(Parts, Turnout.branch, Turnout.end);
+	if (Turnout.main >= 0 && Turnout.branch >= 0)
+		m_turnouts.push_back(Turnout);
+}
+
+void sewing::add_slip(square const &Square, photo_auto::slip Slip, std::vector<std::vector<int>> const &Parts)
+{
+	if (m_grid.at(Slip.middle) != Square)
+		return;
+	Slip.main = part_at(Parts, Slip.main, Slip.middle);
+	Slip.before = part_at(Parts, Slip.before, Slip.middle);
+	Slip.after = part_at(Parts, Slip.after, Slip.middle);
+	if (Slip.main >= 0)
+		m_slips.push_back(Slip);
+}
+
 void sewing::add(square const &Square, photo_lay::found const &Found)
 {
 	if (false == m_done.insert(Square).second)
@@ -154,48 +200,13 @@ void sewing::add(square const &Square, photo_lay::found const &Found)
 	parts.reserve(Found.tracks.size());
 	for (auto const &track : Found.tracks)
 		parts.push_back(keep(Square, track));
-	// the part of the track the point lies on; -1 where the track is there in a square beside alone
-	auto const part_at = [this, &parts](int const Track, glm::dvec2 const &Point) {
-		if (Track < 0)
-			return -1;
-		auto nearest{kOnPart};
-		auto result{-1};
-		for (auto const one : parts[Track])
-			for (auto const &point : m_parts[one].track.axis)
-				if (auto const off{glm::distance(point.position, Point)}; off < nearest)
-				{
-					nearest = off;
-					result = one;
-				}
-		return result;
-	};
-	for (auto turnout : Found.turnouts)
-	{
-		// told by the end of its diverging track: the branch goes on from there, the main track runs beside
-		if (m_grid.at(turnout.end) != Square || std::ranges::any_of(m_turnouts, [&turnout](photo_auto::turnout const &Other) { return glm::distance(Other.end, turnout.end) < kSame; }))
-			continue;
-		// a main track ending within the turnout lies by its tip alone
-		auto const main{part_at(turnout.main, turnout.end)};
-		turnout.main = main >= 0 ? main : part_at(turnout.main, turnout.tip);
-		turnout.branch = part_at(turnout.branch, turnout.end);
-		if (turnout.main >= 0 && turnout.branch >= 0)
-			m_turnouts.push_back(turnout);
-	}
-	for (auto slip : Found.slips)
-	{
-		if (m_grid.at(slip.middle) != Square)
-			continue;
-		slip.main = part_at(slip.main, slip.middle);
-		slip.before = part_at(slip.before, slip.middle);
-		slip.after = part_at(slip.after, slip.middle);
-		if (slip.main >= 0)
-			m_slips.push_back(slip);
-	}
+	for (auto const &turnout : Found.turnouts)
+		add_turnout(Square, turnout, parts);
+	for (auto const &slip : Found.slips)
+		add_slip(Square, slip, parts);
 	for (auto const &own : parts)
 		for (auto const one : own)
-			for (auto const last : {false, true})
-				if (last ? m_parts[one].cut_last : m_parts[one].cut_first)
-					sew(one, last);
+			sew_ends(one);
 }
 
 std::optional<square> sewing::beyond(int const Part, bool const Last) const
@@ -234,45 +245,51 @@ std::vector<photo_auto::seed> sewing::seeds(square const &Square) const
 	return result;
 }
 
+std::pair<int, bool> sewing::first_of(int const Part) const
+{
+	// back to the first part of the track; round a ring, back to this one
+	auto first{Part};
+	auto entered{false}; // by the last point of the part
+	for (auto before{m_parts[Part].before}; before.has_value() && before->first != Part;)
+	{
+		first = before->first;
+		entered = false == before->second;
+		before = entered ? m_parts[first].after : m_parts[first].before;
+	}
+	return {first, entered};
+}
+
+photo_auto::track sewing::sewn_from(std::pair<int, bool> const &First, int const Number, std::vector<std::pair<int, bool>> &Places) const
+{
+	photo_auto::track track;
+	std::optional now{First};
+	while (now.has_value() && Places[now->first].first < 0)
+	{
+		auto const [one, back]{*now};
+		Places[one] = {Number, back};
+		auto const &own{m_parts[one].track};
+		auto const axis{back ? reversed(own.axis) : own.axis};
+		// the points of the two ends a step apart, not one on the other
+		auto from{axis.begin()};
+		while (false == track.axis.empty() && from != axis.end() && glm::dot(from->position - track.axis.back().position, track.axis.back().direction) < 1.0)
+			++from;
+		track.axis.insert(track.axis.end(), from, axis.end());
+		if (track.shape < 0)
+			track.shape = own.shape;
+		now = back ? m_parts[one].before : m_parts[one].after;
+	}
+	measure(track);
+	return track;
+}
+
 photo_lay::found sewing::result() const
 {
 	photo_lay::found result;
 	// of each part: the track it's in now, and whether it runs in it the other way about
 	std::vector<std::pair<int, bool>> places(m_parts.size(), {-1, false});
 	for (int i = 0; i < static_cast<int>(m_parts.size()); ++i)
-	{
-		if (places[i].first >= 0)
-			continue;
-		// back to the first part of the track; round a ring, back to this one
-		auto first{i};
-		auto entered{false}; // by the last point of the part
-		for (auto before{m_parts[i].before}; before.has_value() && before->first != i;)
-		{
-			first = before->first;
-			entered = false == before->second;
-			before = entered ? m_parts[first].after : m_parts[first].before;
-		}
-		auto const number{static_cast<int>(result.tracks.size())};
-		photo_auto::track track;
-		std::optional<std::pair<int, bool>> now{{first, entered}};
-		while (now.has_value() && places[now->first].first < 0)
-		{
-			auto const [one, back]{*now};
-			places[one] = {number, back};
-			auto const &own{m_parts[one].track};
-			auto const axis{back ? reversed(own.axis) : own.axis};
-			// the points of the two ends a step apart, not one on the other
-			auto from{axis.begin()};
-			while (false == track.axis.empty() && from != axis.end() && glm::dot(from->position - track.axis.back().position, track.axis.back().direction) < 1.0)
-				++from;
-			track.axis.insert(track.axis.end(), from, axis.end());
-			if (track.shape < 0)
-				track.shape = own.shape;
-			now = back ? m_parts[one].before : m_parts[one].after;
-		}
-		measure(track);
-		result.tracks.push_back(std::move(track));
-	}
+		if (places[i].first < 0)
+			result.tracks.push_back(sewn_from(first_of(i), static_cast<int>(result.tracks.size()), places));
 	for (auto turnout : m_turnouts)
 	{
 		auto const [main, main_back]{places[turnout.main]};

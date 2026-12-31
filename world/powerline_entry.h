@@ -27,7 +27,15 @@ class powerline_entry : public scene::basic_node
 	// the text of the entry, its points given from Offset: what a scenery file holding it in an origin block takes
 	std::string TextAt(glm::dvec3 const &Offset) const;
 
-	bool editorRemoved{false}; // removed in the editor; kept around so the removal can be undone
+	// removed in the editor; kept around so the removal can be undone
+	bool EditorRemoved() const
+	{
+		return editorRemoved;
+	}
+	void SetEditorRemoved(bool const Removed)
+	{
+		editorRemoved = Removed;
+	}
 
   protected:
 	// what the points are given from while the entry is written (export_as_text_ of the nodes)
@@ -37,6 +45,7 @@ class powerline_entry : public scene::basic_node
 	}
 
   private:
+	bool editorRemoved{false};
 	mutable glm::dvec3 exportOffset{0.0}; // set by TextAt() for the time the entry is written // NOSONAR: the scenery is saved on one thread
 };
 

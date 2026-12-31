@@ -55,7 +55,7 @@ const char* translation_catalogue::lookup_c(const char *msg, bool constant)
 	return msg;
 }
 
-const char* translation_catalogue::lookup_n(const char *singular, const char *plural, long long n, std::string_view language)
+const char* translation_catalogue::lookup_plural(const char *singular, const char *plural, long long n, std::string_view language)
 {
 	auto cached = plural_cache.find(singular);
 	if (cached == plural_cache.end()) {

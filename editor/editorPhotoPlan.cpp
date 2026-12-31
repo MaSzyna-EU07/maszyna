@@ -282,47 +282,90 @@ struct departure
 	double worst{0.0};
 };
 
-// how far the points from From to To along the axis lie off the two straights and the curve between them
-departure off_curve(points const &Axis, double const From, double const To, straight const &Before, straight const &After, glm::dvec2 const &Vertex, double const Deflection, double const Radius, double const Transition)
+// two straights and the points between them, from a place along the axis to another, which a curve is looked for to follow
+struct bend_between
 {
-	auto const shape{shape_of(Deflection, Radius, Transition)};
-	auto const start{Vertex - Before.direction * shape.tangent};
+	points const &axis;
+	straight const &before;
+	straight const &after;
+	double from{0.0};
+	double to{0.0};
+	glm::dvec2 vertex{0.0};
+	double deflection{0.0};
+
+	// how far the points lie off the two straights and the curve between them
+	departure off(double Radius, double Transition) const;
+	// the radius which follows them best with such transitions
+	double radius_for(double Transition) const;
+};
+
+departure bend_between::off(double const Radius, double const Transition) const
+{
+	auto const shape{shape_of(deflection, Radius, Transition)};
+	auto const start{vertex - before.direction * shape.tangent};
 	std::vector<glm::dvec2> line;
-	walk(shape, start, Before.direction, Deflection > 0.0 ? 1.0 : -1.0, 2.0, [&line](glm::dvec2 const &At, double, double) { line.push_back(At); });
-	auto const end{Vertex + After.direction * shape.tangent};
+	walk(shape, start, before.direction, deflection > 0.0 ? 1.0 : -1.0, 2.0, [&line](glm::dvec2 const &At, double, double) { line.push_back(At); });
+	auto const end{vertex + after.direction * shape.tangent};
 	departure result;
 	double weight{0.0};
 	std::size_t hint{0};
-	for (auto const &point : Axis)
-	{
-		if (point.along < From || point.along > To)
-			continue;
-		double off{0.0};
-		if (glm::dot(point.position - start, Before.direction) <= 0.0)
-			off = cross(Before.direction, point.position - start);
-		else if (glm::dot(point.position - end, After.direction) >= 0.0)
-			off = cross(After.direction, point.position - end);
-		else
+	auto const off_line = [&line, &hint](glm::dvec2 const &Point) {
+		while (hint + 2 < line.size() && glm::distance(line[hint + 1], Point) < glm::distance(line[hint], Point))
+			++hint;
+		auto nearest{std::numeric_limits<double>::max()};
+		for (auto k = hint > 0 ? hint - 1 : 0; k < std::min(line.size() - 1, hint + 2); ++k)
 		{
-			while (hint + 2 < line.size() && glm::distance(line[hint + 1], point.position) < glm::distance(line[hint], point.position))
-				++hint;
-			auto nearest{std::numeric_limits<double>::max()};
-			for (auto k = hint > 0 ? hint - 1 : 0; k < std::min(line.size() - 1, hint + 2); ++k)
-			{
-				auto const run{line[k + 1] - line[k]};
-				auto const t{std::clamp(glm::dot(point.position - line[k], run) / std::max(glm::dot(run, run), 1e-12), 0.0, 1.0)};
-				nearest = std::min(nearest, glm::distance(point.position, line[k] + run * t));
-			}
-			off = nearest;
+			auto const run{line[k + 1] - line[k]};
+			auto const t{std::clamp(glm::dot(Point - line[k], run) / std::max(glm::dot(run, run), 1e-12), 0.0, 1.0)};
+			nearest = std::min(nearest, glm::distance(Point, line[k] + run * t));
 		}
+		return nearest;
+	};
+	for (auto const &point : axis)
+	{
+		if (point.along < from || point.along > to)
+			continue;
+		double aside{0.0};
+		if (glm::dot(point.position - start, before.direction) <= 0.0)
+			aside = cross(before.direction, point.position - start);
+		else if (glm::dot(point.position - end, after.direction) >= 0.0)
+			aside = cross(after.direction, point.position - end);
+		else
+			aside = off_line(point.position);
 		auto const w{weight_of(point)};
-		result.rms += w * off * off;
+		result.rms += w * aside * aside;
 		weight += w;
 		if (false == point.led)
-			result.worst = std::max(result.worst, std::abs(off));
+			result.worst = std::max(result.worst, std::abs(aside));
 	}
 	result.rms = weight > 0.0 ? std::sqrt(result.rms / weight) : 0.0;
 	return result;
+}
+
+double bend_between::radius_for(double const Transition) const
+{
+	// the best of some radii, then closer round it
+	auto low{std::log(kLeastRadius)};
+	auto high{std::log(kMostRadius)};
+	for (int round = 0; round < 4; ++round)
+	{
+		auto const count{round == 0 ? 24 : 8};
+		auto nearest{low};
+		auto least{std::numeric_limits<double>::max()};
+		for (int i = 0; i <= count; ++i)
+		{
+			auto const at{low + (high - low) * i / count};
+			if (auto const rms{off(std::exp(at), Transition).rms}; rms < least)
+			{
+				least = rms;
+				nearest = at;
+			}
+		}
+		auto const step{(high - low) / count};
+		low = nearest - step;
+		high = nearest + step;
+	}
+	return std::exp(0.5 * (low + high));
 }
 
 // the curve between two straights following the points best: the transitions in steps, for each the radius
@@ -334,8 +377,7 @@ std::optional<curve> curve_between(points const &Axis, straight const &Before, s
 	auto const across{cross(Before.direction, After.direction)};
 	auto const vertex{Before.origin + Before.direction * (cross(After.origin - Before.origin, After.direction) / across)};
 	// from the last metres of the one straight to the first of the other
-	auto const from{std::max(Before.from, Before.to - 40.0)};
-	auto const to{std::min(After.to, After.from + 40.0)};
+	bend_between const bend{Axis, Before, After, std::max(Before.from, Before.to - 40.0), std::min(After.to, After.from + 40.0), vertex, turn};
 	curve best;
 	best.vertex = vertex;
 	best.deflection = turn;
@@ -345,27 +387,8 @@ std::optional<curve> curve_between(points const &Axis, straight const &Before, s
 		return std::nullopt;
 	for (auto const transition : stepped(0.0, kLongestTransition, kTransitionStep))
 	{
-		auto const rms_at = [&Axis, &from, &to, &Before, &After, &vertex, turn, &transition](double const LogRadius) { return off_curve(Axis, from, to, Before, After, vertex, turn, std::exp(LogRadius), transition).rms; };
-		// the best of some radii, then closer round it
-		auto low{std::log(kLeastRadius)};
-		auto high{std::log(kMostRadius)};
-		for (int round = 0; round < 4; ++round)
-		{
-			auto const count{round == 0 ? 24 : 8};
-			auto nearest{low};
-			auto least{std::numeric_limits<double>::max()};
-			for (int i = 0; i <= count; ++i)
-				if (auto const at{low + (high - low) * i / count}; rms_at(at) < least)
-				{
-					least = rms_at(at);
-					nearest = at;
-				}
-			auto const step{(high - low) / count};
-			low = nearest - step;
-			high = nearest + step;
-		}
-		auto const radius{std::exp(0.5 * (low + high))};
-		auto const off{off_curve(Axis, from, to, Before, After, vertex, turn, radius, transition)};
+		auto const radius{bend.radius_for(transition)};
+		auto const off{bend.off(radius, transition)};
 		// a longer transition only where the points tell it
 		if (off.rms < best.rms - 0.001)
 		{
@@ -382,7 +405,7 @@ std::optional<curve> curve_between(points const &Axis, straight const &Before, s
 		auto const room{0.5 * std::min(std::max(Before.length(), 10.0), std::max(After.length(), 10.0))};
 		for (auto const radius : scaled(best.radius * 1.2, kMostRadius, 1.2))
 		{
-			auto const off{off_curve(Axis, from, to, Before, After, vertex, turn, radius, 0.0)};
+			auto const off{bend.off(radius, 0.0)};
 			if (off.worst > std::max(best.worst, kKeeps) || shape_of(turn, radius, 0.0).tangent > room)
 				break;
 			best.radius = radius;
@@ -408,26 +431,33 @@ straight tangent_at(points const &Axis, std::size_t const Index)
 	return result;
 }
 
-// the straights the turnouts lie on, among the ones found: put in where none of them reaches all along, those then ending before it
-std::vector<range> held_among(points const &Axis, std::vector<range> &Found, settings const &Settings)
+std::size_t index_at(points const &Axis, double const Along)
 {
-	auto const index = [&Axis](double const Along) { return std::min(static_cast<std::size_t>(std::ranges::lower_bound(Axis, Along, {}, &photo_follow::point::along) - Axis.begin()), Axis.size() - 1); };
-	auto const holds = [&Axis, &Settings](range const &One) {
-		auto const fit{fit_line(Axis, One.first, One.last)};
-		auto const is_forced{std::ranges::any_of(Settings.forced, [&](std::pair<double, double> const &Other) { return Other.first < Axis[One.last].along && Other.second > Axis[One.first].along; })};
-		auto const more{is_forced ? kForcedMore : 1.0};
-		return fit.rms <= kHeldNoise * more && fit.worst <= kHeldWorst * more && fit.bow <= kHeldBow * more;
-	};
+	return std::min(static_cast<std::size_t>(std::ranges::lower_bound(Axis, Along, {}, &photo_follow::point::along) - Axis.begin()), Axis.size() - 1);
+}
+
+// whether the points under a turnout, or under several, are a straight as far as its own rails let them tell
+bool holds(points const &Axis, range const &One, settings const &Settings)
+{
+	auto const fit{fit_line(Axis, One.first, One.last)};
+	auto const is_forced{std::ranges::any_of(Settings.forced, [&Axis, &One](std::pair<double, double> const &Other) { return Other.first < Axis[One.last].along && Other.second > Axis[One.first].along; })};
+	auto const more{is_forced ? kForcedMore : 1.0};
+	return fit.rms <= kHeldNoise * more && fit.worst <= kHeldWorst * more && fit.bow <= kHeldBow * more;
+}
+
+// the straights the turnouts lie on, those close together on one
+std::vector<range> held_by(points const &Axis, settings const &Settings)
+{
 	auto turnouts{Settings.turnouts};
 	std::ranges::sort(turnouts);
 	std::vector<range> held;
 	for (auto const &[from, to] : turnouts)
 	{
-		range const one{index(from), index(to)};
-		if (one.last < one.first + 3 || false == holds(one))
+		range const one{index_at(Axis, from), index_at(Axis, to)};
+		if (one.last < one.first + 3 || false == holds(Axis, one, Settings))
 			continue;
 		if (false == held.empty() && Axis[one.first].along - Axis[held.back().last].along < kHeldTogether)
-			if (range const both{held.back().first, std::max(held.back().last, one.last)}; holds(both))
+			if (range const both{held.back().first, std::max(held.back().last, one.last)}; holds(Axis, both, Settings))
 			{
 				held.back() = both;
 				continue;
@@ -435,25 +465,35 @@ std::vector<range> held_among(points const &Axis, std::vector<range> &Found, set
 		if (held.empty() || one.first > held.back().last)
 			held.push_back(one);
 	}
+	return held;
+}
+
+// what's left of a straight with another one held in its place there: all of it, or the parts long enough before and after
+void keep_beside(points const &Axis, range const &Straight, range const &Held, settings const &Settings, std::vector<range> &Out)
+{
+	range const before{Straight.first, index_at(Axis, Axis[Held.first].along - kHeldBeside)};
+	range const after{index_at(Axis, Axis[Held.last].along + kHeldBeside), Straight.last};
+	if (Straight.last <= before.last || Straight.first >= after.first)
+	{
+		Out.push_back(Straight);
+		return;
+	}
+	for (auto const &part : {before, after})
+		if (part.last > part.first && Axis[part.last].along - Axis[part.first].along >= Settings.least)
+			Out.push_back(part);
+}
+
+// the straights the turnouts lie on, among the ones found: put in where none of them reaches all along, those then ending before it
+std::vector<range> held_among(points const &Axis, std::vector<range> &Found, settings const &Settings)
+{
 	std::vector<range> added;
-	for (auto const &one : held)
+	for (auto const &one : held_by(Axis, Settings))
 	{
 		if (std::ranges::any_of(Found, [&one](range const &Other) { return Other.first <= one.first + 1 && Other.last + 1 >= one.last; }))
 			continue;
 		std::vector<range> kept;
 		for (auto const &other : Found)
-		{
-			auto const before{range{other.first, index(Axis[one.first].along - kHeldBeside)}};
-			auto const after{range{index(Axis[one.last].along + kHeldBeside), other.last}};
-			if (other.last <= before.last || other.first >= after.first)
-			{
-				kept.push_back(other);
-				continue;
-			}
-			for (auto const &part : {before, after})
-				if (part.last > part.first && Axis[part.last].along - Axis[part.first].along >= Settings.least)
-					kept.push_back(part);
-		}
+			keep_beside(Axis, other, one, Settings, kept);
 		kept.push_back(one);
 		std::ranges::sort(kept, {}, &range::first);
 		Found = kept;
@@ -516,13 +556,13 @@ joined join(points const &Axis, straight const &Before, straight const &After, s
 		auto const first{join(Axis, Before, middle, Settings, 0)};
 		if (false == first.whole || first.worst >= result.worst)
 			continue;
-		auto const second{join(Axis, middle, After, Settings, 0)};
-		if (false == second.whole || std::max(first.worst, second.worst) >= result.worst)
-			continue;
-		result.between = {middle};
-		result.curves = {first.curves.front(), second.curves.front()};
-		result.worst = std::max(first.worst, second.worst);
-		result.whole = true;
+		if (auto const second{join(Axis, middle, After, Settings, 0)}; second.whole && std::max(first.worst, second.worst) < result.worst)
+		{
+			result.between = {middle};
+			result.curves = {first.curves.front(), second.curves.front()};
+			result.worst = std::max(first.worst, second.worst);
+			result.whole = true;
+		}
 	}
 	if (result.worst <= Settings.fits || result.between.empty())
 		return result;
@@ -570,9 +610,9 @@ void simplify(points const &Axis, plan &Plan, settings const &Settings)
 			if (false == one.has_value())
 				continue;
 			// one put in, no straight seen there, goes sooner than one the points show
-			auto const allowed{std::max(Settings.fits, kNearlyAsWell * std::max(before.worst, after.worst)) * (crowded || false == Plan.straights[i].seen ? 2.0 : 1.0)};
 			// and never further off than that: each merging may go a little further than the one before
-			if (one->worst > std::min(allowed, std::max(Settings.fits, Settings.merged)))
+			if (auto const allowed{std::max(Settings.fits, kNearlyAsWell * std::max(before.worst, after.worst)) * (crowded || false == Plan.straights[i].seen ? 2.0 : 1.0)};
+			    one->worst > std::min(allowed, std::max(Settings.fits, Settings.merged)))
 				continue;
 			Plan.straights.erase(Plan.straights.begin() + static_cast<std::ptrdiff_t>(i));
 			Plan.curves[i - 1] = *one;
@@ -825,8 +865,7 @@ plan plan_of(points const &Axis, settings const &Settings)
 			auto &before{result.straights.back()};
 			auto const &after{straights[i]};
 			auto const from{before.origin};
-			auto const to{after.origin + after.direction * after.length()};
-			if (glm::distance(from, to) > 1.0)
+			if (auto const to{after.origin + after.direction * after.length()}; glm::distance(from, to) > 1.0)
 				before.direction = glm::normalize(to - from);
 			before.to = after.to;
 			hold_as(before, after);
@@ -895,13 +934,19 @@ std::vector<photo_follow::point> set_by(std::vector<photo_follow::point> const &
 std::vector<sample> samples_of(plan const &Plan, double const Step)
 {
 	std::vector<sample> result;
+	auto const add = [&result](glm::dvec2 const &Position, double const Along, double const Curvature) {
+		auto &one{result.emplace_back()};
+		one.position = Position;
+		one.along = Along;
+		one.curvature = Curvature;
+	};
 	auto at{Plan.start};
 	double along{0.0};
-	auto const straight_to = [&at, &Step, &result, &along](glm::dvec2 const &To) {
+	auto const straight_to = [&at, Step, &add, &along](glm::dvec2 const &To) {
 		auto const length{glm::distance(at, To)};
 		auto const steps{std::max(1, static_cast<int>(std::ceil(length / Step)))};
 		for (int i = 0; i < steps; ++i)
-			result.push_back({glm::mix(at, To, static_cast<double>(i) / steps), along + length * i / steps, 0.0});
+			add(glm::mix(at, To, static_cast<double>(i) / steps), along + length * i / steps, 0.0);
 		at = To;
 		along += length;
 	};
@@ -910,12 +955,12 @@ std::vector<sample> samples_of(plan const &Plan, double const Step)
 		auto const &one{Plan.curves[i]};
 		auto const shape{shape_of(one.deflection, one.radius, one.transition)};
 		straight_to(one.vertex - Plan.straights[i].direction * shape.tangent);
-		walk(shape, at, Plan.straights[i].direction, one.deflection > 0.0 ? 1.0 : -1.0, Step, [&result, along](glm::dvec2 const &At, double const S, double const Curvature) { result.push_back({At, along + S, Curvature}); });
+		walk(shape, at, Plan.straights[i].direction, one.deflection > 0.0 ? 1.0 : -1.0, Step, [&add, along](glm::dvec2 const &At, double const S, double const Curvature) { add(At, along + S, Curvature); });
 		at = one.vertex + Plan.straights[i + 1].direction * shape.tangent;
 		along += shape.length();
 	}
 	straight_to(Plan.end);
-	result.push_back({Plan.end, along, 0.0});
+	add(Plan.end, along, 0.0);
 	return result;
 }
 

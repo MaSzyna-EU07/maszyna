@@ -152,9 +152,16 @@ struct geometry_handle {
                              bank( Bank ),      chunk( Chunk )
     {}
 // methods
-    inline
-    operator std::uint64_t() const {
+    explicit operator std::uint64_t() const {
         return ( std::uint64_t { bank } << 32 | chunk );
+    }
+    explicit operator bool() const {
+        return ( bank != 0 ) || ( chunk != 0 );
+    }
+    bool operator==( geometry_handle const &Other ) const = default;
+    // with both parts in one number: null_handle for a handle of nothing
+    bool operator==( std::uint64_t const Both ) const {
+        return static_cast<std::uint64_t>( *this ) == Both;
     }
 
 // members

@@ -225,6 +225,18 @@ std::uint32_t own_draw_key(std::string_view const Name)
 	return key;
 }
 
+own_run_draws::own_run_draws(std::uint32_t const Seed, std::uint32_t const Key)
+{
+	m_run.engine = Global.random_engine;
+	std::seed_seq seed{Seed, Key};
+	Global.random_engine.seed(seed);
+}
+
+own_run_draws::~own_run_draws()
+{
+	Global.random_engine = *m_run.engine;
+}
+
 void set_thread_lazy_random_engine(lazy_random_engine *Engine)
 {
 	t_lazy_random_engine = Engine;
