@@ -420,6 +420,9 @@ void TController::TakeControl( bool const Aidriver, bool const Forcevehiclecheck
         pVehicle->HeadlightsBoff = false;
         pVehicle->DimHeadlights = false;
         pVehicle->HighBeamLights = false;
+        // the same with the power a control desk asked for in per cent: it goes over the position of the controller, which is all
+        // the AI has to drive with
+        occupied->SetEimicAnalog( 0.0 );
 		control_lights();   // reinicjalizacja swiatel
 		occupied->CabActivisation(true);
         iDirection = 0; // kierunek jazdy trzeba dopiero zgadnąć

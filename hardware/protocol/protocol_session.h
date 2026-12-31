@@ -109,6 +109,8 @@ private:
 	// forgets everything which belongs to the current session
 	void clear_session();
 	void release_held_commands();
+	// the controller goes by its position again, the power asked for by the device in per cent goes with it
+	void release_master_controller();
 	std::vector<held_command>::const_iterator find_held( user_command const Command, std::uint16_t const Recipient ) const;
 	// notes what the device presses and lets go, returns the recipient the command goes to
 	std::uint16_t track_held( user_command const Command, command_action const Action, std::uint16_t const Recipient );
@@ -182,6 +184,7 @@ private:
 	std::unordered_map<std::uint16_t, std::uint32_t> m_controlsequence;
 	std::unordered_map<std::uint16_t, deferred_control> m_deferredcontrols;
 	std::vector<held_command> m_heldcommands;
+	bool m_controllerpercent = false; // the device has set the master controller in per cent
 
 	std::unordered_map<std::uint32_t, transaction_result> m_transactions;
 	std::deque<std::uint32_t> m_transactionorder;
