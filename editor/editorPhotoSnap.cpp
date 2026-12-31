@@ -179,8 +179,7 @@ std::vector<std::size_t> peaks_of(strip const &Strip, double const Reach, double
 	auto const count{static_cast<std::ptrdiff_t>(Strip.response.size())};
 	for (std::ptrdiff_t i = 0; i < count; ++i)
 	{
-		auto const value{Strip.response[i]};
-		if (std::isnan(value) || value < kLeastResponse || std::abs(Strip.offset(i)) > Reach || Strip.strength(i) < Strength)
+		if (auto const value{Strip.response[i]}; std::isnan(value) || value < kLeastResponse || std::abs(Strip.offset(i)) > Reach || Strip.strength(i) < Strength)
 			continue;
 		if (highest_about(Strip.response, i, apart))
 			result.push_back(static_cast<std::size_t>(i));
