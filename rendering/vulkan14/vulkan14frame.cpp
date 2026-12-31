@@ -1029,9 +1029,8 @@ void vulkan14_renderer::render_window(vk14::swapchain &Window, std::size_t const
 	}
 #endif
 	// the window as shown, the user interface included; where it can't be read (frames generated, a surface that
-	// doesn't allow it) the output of the main viewport below stands in. with no scene drawn (the menu, the wizard of a new scenery,
-	// the loading) the interface is all there is
-	if (ismain && scene.screenshot_wanted && (scene.screenshotInterface || (false == drawscene)) && Window.Readable() && (false == scene.screenshot_pending))
+	// doesn't allow it) the output of the main viewport below stands in
+	if (ismain && scene.screenshot_wanted && scene.screenshotInterface && Window.Readable() && (false == scene.screenshot_pending))
 	{
 		scene.screenshot_wanted = false;
 		vk14::barriers(m_commands, {Window.use(VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT)});
@@ -1059,6 +1058,50 @@ void vulkan14_renderer::copy_viewport_screenshot(std::uint64_t const value)
 	copyScreenshot(m_commands, ctx.memory, scene, output.handle(), {output.desc().extent.width, output.desc().extent.height}, value);
 }
 
+// the screenshot of a frame with no scene (the menu, the wizard of a new scenery, the loading): the user interface is all there is. it's
+// drawn once more into an image of its own, as those of the window can't be read (vk14::swapchain::Readable())
+void vulkan14_renderer::copyInterfaceScreenshot(vk14::swapchain const &Window, std::uint64_t const value)
+{
+	auto &ctx{*m_context};
+	auto &scene{ctx.scene};
+	if ((false == scene.screenshot_wanted) || scene.screenshot_pending)
+	{
+		return;
+	}
+	scene.screenshot_wanted = false;
+	auto const extent{Window.extent()};
+	vk14::image_desc desc;
+	// the colours blended as in the window
+	desc.format = Window.srgb() ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM;
+	desc.extent = {extent.width, extent.height, 1};
+	desc.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+	auto picture{std::make_shared<vk14::image>()};
+	if (false == picture->create(ctx.memory, desc, "screenshot of the interface"))
+	{
+		return;
+	}
+	ctx.passes.begin_pass("screenshot of the interface", {vk14::use_of(*picture, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, colour_stage, colour_access)});
+	VkClearValue clear{};
+	clear.color = {{0.f, 0.f, 0.f, 1.f}};
+	auto attachment{attachment_info(picture->view(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, true, clear)};
+	VkRenderingInfo rendering{};
+	rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
+	rendering.renderArea = {{0, 0}, extent};
+	rendering.layerCount = 1;
+	rendering.colorAttachmentCount = 1;
+	rendering.pColorAttachments = &attachment;
+	m_commands->begin_rendering(&rendering);
+	// kept for the window
+	ctx.imgui.record(m_commands, extent, desc.format, Window.srgb(), true);
+	m_commands->end_rendering();
+	ctx.passes.end_pass();
+	vk14::barriers(m_commands, {vk14::use_of(*picture, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT)});
+	scene.screenshotOfWindow = true;
+	scene.screenshotBgra = false;
+	copyScreenshot(m_commands, ctx.memory, scene, picture->handle(), extent, value);
+	ctx.deletions.push(value, [old = std::move(picture)]() { /* the image is released here */ });
+}
+
 // the images of the windows acquired, and the user interface of the frame
 void vulkan14_renderer::render_windows(bool const drawscene, std::uint64_t const value)
 {
@@ -1074,6 +1117,10 @@ void vulkan14_renderer::render_windows(bool const drawscene, std::uint64_t const
 			render_generation(viewport);
 			uidrawn = true;
 			continue;
+		}
+		if (ismain && (false == drawscene))
+		{
+			copyInterfaceScreenshot(*window, value);
 		}
 		render_window(*window, viewport, drawscene, value);
 		uidrawn = uidrawn || ismain;
@@ -1388,7 +1435,7 @@ bool vulkan14_renderer::Render()
 	}
 	else if (false == scene.screenshot_pending)
 	{
-		// the window couldn't be read: the request isn't left waiting for the first frame of the scenery
+		// the window is minimized: the request isn't left waiting for the first frame of the scenery
 		scene.screenshot_wanted = false;
 	}
 	// nothing is left to the walkers when the frame is handed over
