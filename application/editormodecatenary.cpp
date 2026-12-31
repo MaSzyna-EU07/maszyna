@@ -1223,7 +1223,7 @@ class span_painter
 {
   public:
 	span_painter(bool const Sections, bool const Circuits) : m_sections{Sections}, m_circuits{Circuits} {}
-	// the span member of the chain from A to B: false - the colourings are off (the catalogue colours)
+	// the span Member of the chain (as in catenary_chain_member_span) from A to B: false - the colourings are off (the catalogue colours)
 	bool paint(int const Chain, std::size_t const Member, glm::dvec3 const &A, glm::dvec3 const &B, span_paint &Paint)
 	{
 		if (Chain < 0 || (false == m_sections && false == m_circuits))
@@ -1393,6 +1393,42 @@ std::vector<span_check> spans_around(glm::dvec3 const &Camera, std::string const
 	}
 	for (auto const &[from, to] : loose_span_pairs(loose_nearby(Camera, chained)))
 		add(from, to, {}, -1);
+	return result;
+}
+
+// a span of a chain as it's seen and clicked: between two of its suspensions, or from an end one to the anchor of that end
+struct chain_stretch
+{
+	glm::dvec3 a{0.0};
+	glm::dvec3 b{0.0};
+	std::size_t member{0}; // the suspension it starts at in the list of the chain; catenary_start_anchor_span: from the anchor of the start
+};
+
+// the spans of a chain to its anchors, those there are
+std::vector<chain_stretch> anchor_stretches(std::size_t const Chain, std::size_t const Members)
+{
+	std::vector<chain_stretch> result;
+	if (Members == 0)
+		return result;
+	if (auto const ends{catenary_chain_anchor_span(Chain, true)}; ends.has_value())
+		result.emplace_back(ends->first, ends->second, catenary_start_anchor_span);
+	if (auto const ends{catenary_chain_anchor_span(Chain, false)}; ends.has_value())
+		result.emplace_back(ends->first, ends->second, Members - 1);
+	return result;
+}
+
+// all the spans of a chain, those to its anchors too
+std::vector<chain_stretch> chain_stretches(std::size_t const Chain)
+{
+	auto const members{catenary_chain_members(Chain)};
+	auto result{anchor_stretches(Chain, members.size())};
+	for (std::size_t k = 0; k + 1 < members.size(); ++k)
+	{
+		auto const *a{catenary_scene_get(members[k])};
+		auto const *b{catenary_scene_get(members[k + 1])};
+		if (a != nullptr && b != nullptr)
+			result.emplace_back(wire_of(*a), wire_of(*b), k);
+	}
 	return result;
 }
 
@@ -3903,7 +3939,7 @@ int catenary_editor::catenary_hit() const
 	return result;
 }
 
-// the chain whose span is under the cursor; -1 if none
+// the chain whose span is under the cursor, one to its anchor too (Span: chain_stretch::member); -1 if none
 int catenary_editor::catenary_span_hit(std::size_t *Span) const
 {
 	screen_projection const projection;
@@ -3914,20 +3950,17 @@ int catenary_editor::catenary_span_hit(std::size_t *Span) const
 	{
 		if (catenary_chain_get(chain) == nullptr)
 			continue;
-		auto const members{catenary_chain_members(chain)};
-		for (std::size_t k = 0; k + 1 < members.size(); ++k)
+		for (auto const &stretch : chain_stretches(chain))
 		{
-			auto const *a{catenary_scene_get(members[k])};
-			auto const *b{catenary_scene_get(members[k + 1])};
-			if (a == nullptr || b == nullptr || glm::distance(wire_of(*a), camera) > kCatenaryRange)
+			if (glm::distance(stretch.a, camera) > kCatenaryRange)
 				continue;
-			auto const distance{mouse_to_segment(projection, wire_of(*a), wire_of(*b))};
+			auto const distance{mouse_to_segment(projection, stretch.a, stretch.b)};
 			if (distance >= best)
 				continue;
 			best = distance;
 			result = static_cast<int>(chain);
 			if (Span != nullptr)
-				*Span = k;
+				*Span = stretch.member;
 		}
 	}
 	return result;
@@ -7793,7 +7826,7 @@ void catenary_editor::catenary_press_chain(track_intent const &Intent)
 		return;
 	}
 	catenary_chain_show(Intent.index);
-	tool.span_selected = hit == Intent.index ? static_cast<int>(span) : -1;
+	tool.span_selected = hit == Intent.index && span != catenary_start_anchor_span ? static_cast<int>(span) : -1;
 }
 
 void catenary_editor::catenary_press_anchor(track_intent const &Intent)
@@ -11012,59 +11045,75 @@ void catenary_editor::render_disconnector_lead_sliders(std::size_t const Index, 
 	disconnector_lead_slider(*this, Index, Data, STR_C("Lead \"to\" from the pole (m)"), &catenary::disconnector::to_at, true);
 }
 
+namespace
+{
+// a place on a span of a chain
+struct stretch_place
+{
+	chain_stretch stretch;
+	double at{0.0}; // metres in the plan from the start of the span
+	double aside{0.0}; // metres in the plan from the wire
+};
+
+// the span of the chain by the place: the nearest one in the plan whose stretch has it between its ends
+std::optional<stretch_place> chain_place_at(std::size_t const Chain, glm::dvec3 const &Place)
+{
+	std::optional<stretch_place> best;
+	for (auto const &stretch : chain_stretches(Chain))
+	{
+		auto const from{plan_of(stretch.a)};
+		auto const step{plan_of(stretch.b) - from};
+		auto const length{glm::length(step)};
+		if (length < 1e-3)
+			continue;
+		auto const along{glm::dot(plan_of(Place) - from, step) / length};
+		if (along < 0.0 || along > length)
+			continue;
+		if (auto const aside{glm::length(plan_of(Place) - (from + step * (along / length)))}; false == best.has_value() || aside < best->aside)
+			best = stretch_place{stretch, along, aside};
+	}
+	return best;
+}
+
+// the suspension a span of the chain starts at, for the one from the anchor of the start the first of the chain
+std::string const &stretch_pole(catenary::chain const &Chain, std::size_t const Member)
+{
+	return Chain.suspensions[Member == catenary_start_anchor_span ? 0 : Member];
+}
+
+// the suspension at the end of the span the place is nearer to; a span to an anchor has only one
+std::string const &nearer_pole(catenary::chain const &Chain, std::size_t const Member, double const Part)
+{
+	auto const next{Part >= 0.5 && Member != catenary_start_anchor_span && Member + 1 < Chain.suspensions.size()};
+	return stretch_pole(Chain, next ? Member + 1 : Member);
+}
+} // namespace
+
 // a connection 0642/0648 of the selected chain with the chain Other at the cursor on its span Span: in the span of the selected chain
-// that passes that place (in the plan), the distance from its first pole along it
+// that passes that place (in the plan), the distance from its first pole along it. the file counts it from the suspension the span
+// starts at, which the span from the anchor of the start hasn't got: such a connection is kept by the other chain
 bool catenary_editor::catenary_connection_make(int const Other, std::size_t const Span)
 {
 	auto &tool{m_catenary};
 	auto const index{static_cast<std::size_t>(tool.chain_selected)};
+	auto const otherindex{static_cast<std::size_t>(Other)};
 	auto const *chain{catenary_chain_get(index)};
-	auto const *other{catenary_chain_get(static_cast<std::size_t>(Other))};
+	auto const *other{catenary_chain_get(otherindex)};
 	if (chain == nullptr || other == nullptr)
 		return false;
-	if (catenary_chain_file(index) != catenary_chain_file(static_cast<std::size_t>(Other)))
+	if (catenary_chain_file(index) != catenary_chain_file(otherindex))
 	{
 		tool.status = STR("The connection joins chains of one catenary file");
 		return false;
 	}
-	auto const others{catenary_chain_members(static_cast<std::size_t>(Other))};
-	if (Span + 1 >= others.size())
-		return false;
-	auto const *oa{catenary_scene_get(others[Span])};
-	auto const *ob{catenary_scene_get(others[Span + 1])};
-	if (oa == nullptr || ob == nullptr)
+	auto const others{chain_stretches(otherindex)};
+	auto const there{std::ranges::find(others, Span, &chain_stretch::member)};
+	if (there == others.end())
 		return false;
 	screen_projection const projection;
-	auto const t{static_cast<double>(mouse_along_segment(projection, wire_of(*oa), wire_of(*ob)))};
-	auto const place{wire_of(*oa) + (wire_of(*ob) - wire_of(*oa)) * t};
-	// the span of the selected chain over that place: the nearest one in the plan whose stretch has it between its poles
-	auto const members{catenary_chain_members(index)};
-	auto best{std::numeric_limits<double>::max()};
-	std::string after;
-	double at{0.0};
-	for (std::size_t k = 0; k + 1 < members.size(); ++k)
-	{
-		auto const *a{catenary_scene_get(members[k])};
-		auto const *b{catenary_scene_get(members[k + 1])};
-		if (a == nullptr || b == nullptr || a->name.empty())
-			continue;
-		auto const from{plan_of(wire_of(*a))};
-		auto const step{plan_of(wire_of(*b)) - from};
-		auto const length{glm::length(step)};
-		if (length < 1e-3)
-			continue;
-		auto const along{glm::dot(plan_of(place) - from, step) / length};
-		if (along < 0.0 || along > length)
-			continue;
-		auto const aside{glm::length(plan_of(place) - (from + step * (along / length)))};
-		if (aside < best)
-		{
-			best = aside;
-			after = a->name;
-			at = along;
-		}
-	}
-	if (after.empty() || best > 6.0)
+	auto const t{static_cast<double>(mouse_along_segment(projection, there->a, there->b))};
+	auto const here{chain_place_at(index, there->a + (there->b - there->a) * t)};
+	if (false == here.has_value() || here->aside > 6.0)
 	{
 		tool.status = format(STR_C("Chain %s doesn't go by this place: the connection goes where both chains are"), chain->name.c_str());
 		return false;
@@ -11079,23 +11128,32 @@ bool catenary_editor::catenary_connection_make(int const Other, std::size_t cons
 		item.card = "0661";
 		item.state = 1; // between two chains: open until switched (the user 2026-12-13)
 		item.from_chain = chain->name;
-		item.from_point = after;
+		item.from_point = stretch_pole(*chain, here->stretch.member);
 		item.to_chain = other->name;
-		item.to_point = t < 0.5 ? oa->name : ob->name;
+		item.to_point = nearer_pole(*other, Span, t);
 		tool.disconnector_selected = static_cast<int>(disconnector_add(file, item));
 		tool.status = format(STR_C("Disconnector %s from %s.%s to %s.%s; its card and state are on the Power page"), item.name.c_str(), item.from_chain.c_str(), item.from_point.c_str(), item.to_chain.c_str(), item.to_point.c_str());
 		return true;
 	}
-	auto changed{*chain};
+	auto const swapped{here->stretch.member == catenary_start_anchor_span};
+	if (swapped && Span == catenary_start_anchor_span)
+	{
+		tool.status = STR("Both chains start at their anchors here: the connection has no pole to be counted from, put it past the first pole of one of them");
+		return false;
+	}
+	auto const &keeper{swapped ? *other : *chain};
+	auto changed{keeper};
 	catenary::chain::connection connection;
-	connection.after = after;
+	connection.after = stretch_pole(keeper, swapped ? Span : here->stretch.member);
 	connection.card = tool.connection_card == 0 ? "0642" : "0648";
-	connection.other = other->name;
-	connection.at = std::round(at * 100.0) / 100.0;
+	connection.other = swapped ? chain->name : other->name;
+	connection.at = std::round((swapped ? t * glm::length(plan_of(there->b) - plan_of(there->a)) : here->at) * 100.0) / 100.0;
 	changed.connections.push_back(connection);
-	tool.undo.emplace_back(++tool.group, true, index, std::nullopt, *chain, false);
-	catenary_chain_update(index, changed);
-	tool.status = format(STR_C("Connection %s with chain %s, %.2f m past %s (Ctrl+Z takes it back)"), connection.card.c_str(), other->name.c_str(), connection.at, after.c_str());
+	auto const keeperindex{swapped ? otherindex : index};
+	tool.status = format(swapped ? STR_C("Connection %s with chain %s, %.2f m past %s, on the list of that chain (Ctrl+Z takes it back)") : STR_C("Connection %s with chain %s, %.2f m past %s (Ctrl+Z takes it back)"),
+	                     connection.card.c_str(), other->name.c_str(), connection.at, connection.after.c_str());
+	tool.undo.emplace_back(++tool.group, true, keeperindex, std::nullopt, keeper, false);
+	catenary_chain_update(keeperindex, changed);
 	return true;
 }
 
@@ -18736,6 +18794,45 @@ void catenary_editor::draw_overlay_anchor(std::size_t const index, catenary::can
 	}
 }
 
+namespace
+{
+// a span in the colours of its sections or of its circuit, the one of the selected chain thicker
+void draw_painted_span(span_paint const &Paint, glm::dvec3 const &A, glm::dvec3 const &B, bool const Chosen, screen_projection const &Projection, ImDrawList *Drawlist)
+{
+	auto const width{Chosen ? 3.5f : 2.0f};
+	if (false == Paint.cut)
+	{
+		Projection.line(Drawlist, A, B, Paint.colour[0], width);
+		return;
+	}
+	Projection.line(Drawlist, A, Paint.point, Paint.colour[0], width);
+	Projection.line(Drawlist, Paint.point, B, Paint.colour[1], width);
+}
+} // namespace
+
+// the spans of the chains to their anchors: coloured as the others, with no limit of the catalogue and no length written
+template <typename Painter>
+void catenary_editor::draw_overlay_anchor_spans(Painter &painter, screen_projection const &projection, ImDrawList *drawlist, glm::dvec3 const &camera) const
+{
+	for (std::size_t index = 0; index < catenary_chain_size(); ++index)
+	{
+		auto const *data{catenary_chain_get(index)};
+		auto const chain{static_cast<int>(index)};
+		auto const chosen{chain == m_catenary.chain_selected || (is_intent(e.m_intent, intent_detail::chain) && e.m_intent.index == chain)};
+		if (data == nullptr || (false == CatenaryView.spans && false == chosen))
+			continue;
+		for (auto const &stretch : anchor_stretches(index, data->suspensions.size()))
+		{
+			if (glm::distance(stretch.a, camera) > kCatenaryRange)
+				continue;
+			if (span_paint paint; painter.paint(chain, stretch.member, stretch.a, stretch.b, paint))
+				draw_painted_span(paint, stretch.a, stretch.b, chosen, projection, drawlist);
+			else
+				projection.line(drawlist, stretch.a, stretch.b, span_colour(false, chosen, true), chosen ? 2.5f : 1.2f);
+		}
+	}
+}
+
 // a span against the catalogue: green within the limit, red over it; the selected chain brighter
 template <typename Span, typename Painter>
 void catenary_editor::draw_overlay_span(Span const &span, std::string const &network, Painter &painter, screen_projection const &projection, ImDrawList *drawlist) const
@@ -18754,14 +18851,7 @@ void catenary_editor::draw_overlay_span(Span const &span, std::string const &net
 	// by the sections or by the circuit: in place of the catalogue colours, the selected chain thicker
 	if (span_paint paint; painter.paint(span.chain, span.member, a, b, paint))
 	{
-		auto const width{chosen ? 3.5f : 2.0f};
-		if (paint.cut)
-		{
-			projection.line(drawlist, a, paint.point, paint.colour[0], width);
-			projection.line(drawlist, paint.point, b, paint.colour[1], width);
-		}
-		else
-			projection.line(drawlist, a, b, paint.colour[0], width);
+		draw_painted_span(paint, a, b, chosen, projection, drawlist);
 		colour = paint.colour[0];
 	}
 	else
@@ -19034,6 +19124,7 @@ void catenary_editor::draw_catenary_overlay() const
 	span_painter painter{CatenaryView.span_sections, CatenaryView.span_circuits};
 	for (auto const &span : spans_around(camera, network, [this](std::string const &Symbol, double const Radius) { return span_limit_at(Symbol, Radius); }))
 		draw_overlay_span(span, network, painter, projection, drawlist);
+	draw_overlay_anchor_spans(painter, projection, drawlist, camera);
 	// the selected chain (and the one being built): the staggers written at its poles, the poles with remarks of Iet-107 ringed
 	if (tool.zigzag)
 		draw_overlay_staggers(projection, drawlist, camera);

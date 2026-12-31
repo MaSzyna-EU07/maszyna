@@ -13,6 +13,8 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include <array>
+#include <limits>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -168,6 +170,10 @@ std::vector<std::size_t> catenary_chain_members( std::size_t Index );
 bool catenary_chain_messenger_early( std::size_t Index, bool Start );
 // przęsło łańcucha między jego podwieszeniami Member i Member+1 (numeracja catenary_chain_members, bez kotwień); nullptr - nie ma
 TTraction const *catenary_chain_member_span( std::size_t Index, std::size_t Member );
+// Member przęsła od kotwienia początkowego do pierwszego podwieszenia; przęsło do końcowego ma numer ostatniego podwieszenia
+inline constexpr std::size_t catenary_start_anchor_span { std::numeric_limits<std::size_t>::max() };
+// końce przewodu przęsła do kotwienia początkowego (Start) albo końcowego, w kolejności łańcucha; nic - nie ma go albo się nie złożyło
+std::optional<std::pair<glm::dvec3, glm::dvec3>> catenary_chain_anchor_span( std::size_t Index, bool Start );
 // dodaje łańcuch (podwieszenia muszą mieć nazwy i być w tym samym pliku) i od razu robi jego przęsła. zwraca numer
 // łańcuch od nowa (wysięgniki, kotwienia, przęsła); cała sieć od nowa - długo przy dużej scenerii
 void catenary_chain_refresh( std::size_t Index );
