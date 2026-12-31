@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Driver.h"
 #include "vehicle/DynObj.h"
 #include "vehicle/Train.h"
+#include "world/MemCell.h"
 
 #include "imgui/imgui.h"
 
@@ -86,6 +87,8 @@ std::string unknown_name(driving_lesson::conditions const &Conditions)
 			return std::format("unknown hint \"{}\"", condition.hint);
 		if (false == condition.measure.empty() && condition.measure != driving_lesson::distanceMeasure && measure_named(condition.measure) == nullptr)
 			return std::format("unknown measure \"{}\"", condition.measure);
+		if (false == condition.memcell.empty() && simulation::Memory.find(condition.memcell) == nullptr)
+			return std::format("unknown memcell \"{}\"", condition.memcell);
 	}
 	return {};
 }
@@ -258,6 +261,8 @@ bool driving_lesson_overlay::is_met(driving_lesson::condition const &Condition, 
 {
 	if (Condition.place.has_value())
 		return driving_lesson::in_range(Condition, distance_to(*Condition.place, *Train.Dynamic()));
+	if (auto const *cell{Condition.memcell.empty() ? nullptr : simulation::Memory.find(Condition.memcell)}; cell != nullptr)
+		return driving_lesson::in_range(Condition, static_cast<float>(cell->Value1()));
 	if (auto const *measure{measure_named(Condition.measure)}; measure != nullptr)
 		return driving_lesson::in_range(Condition, measure->read(*Train.Dynamic()->physics));
 	auto *const driver{Train.Dynamic()->Mechanik};

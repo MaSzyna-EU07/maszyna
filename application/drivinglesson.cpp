@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/drivinglesson.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <format>
@@ -57,15 +58,16 @@ condition parse_condition(nlohmann::json const &Entry, char const *Name)
 	result.hint = Entry.value("hint", std::string{});
 	result.parameter = Entry.value("parameter", 0.f);
 	result.measure = Entry.value("measure", std::string{});
+	result.memcell = Entry.value("memcell", std::string{});
 	result.place = parse_vector(Entry, "to");
 	if (Entry.contains("min"))
 		result.least = Entry["min"].get<float>();
 	if (Entry.contains("max"))
 		result.most = Entry["max"].get<float>();
-	if (result.hint.empty() == result.measure.empty())
-		throw file_error(std::format(R"("{}" needs either "hint" or "measure")", Name));
-	if (false == result.measure.empty() && false == result.least.has_value() && false == result.most.has_value())
-		throw file_error(R"("measure" needs "min" or "max")");
+	if (std::ranges::count(std::array{result.hint.empty(), result.measure.empty(), result.memcell.empty()}, false) != 1)
+		throw file_error(std::format(R"("{}" needs either "hint", "measure" or "memcell")", Name));
+	if (result.hint.empty() && false == result.least.has_value() && false == result.most.has_value())
+		throw file_error(R"("measure" and "memcell" need "min" or "max")");
 	if ((result.measure == distanceMeasure) != result.place.has_value())
 		throw file_error(R"("distance" needs "to", and nothing else has it)");
 	return result;

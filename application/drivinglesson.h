@@ -30,12 +30,13 @@ namespace driving_lesson
 // the measured value which needs a place: how far the head of the train has to it
 std::string_view constexpr distanceMeasure{"distance"};
 
-// a hint of the driver which is met, or a measured value in its range
+// a hint of the driver which is met, or a measured value or the one of a memory cell in its range
 struct condition
 {
 	std::string hint; // name of a driver_hint, application/driverhints_def.h
 	float parameter{0.f}; // of the hint
 	std::string measure; // name of a measured value, with no hint
+	std::string memcell; // name of a memory cell of the scenery, with neither of them: its first value, the speed a signal allows, say
 	std::optional<glm::vec3> place; // of the scenery, for the distance
 	std::optional<float> least;
 	std::optional<float> most;

@@ -127,6 +127,20 @@ TEST_CASE("driving lesson: a stop at a place, what the player is told on the way
 	CHECK(number_of(lesson->steps, 2).empty());
 }
 
+TEST_CASE("driving lesson: waiting for a signal") {
+	std::string error;
+	auto const lesson{parse(R"({ "steps": [ { "text": { "en": "Wait for green" }, "done": { "memcell": "stacja1_a_sem_mem", "max": -1 } } ] })", error)};
+	CHECK(error.empty());
+	REQUIRE(lesson.has_value());
+	auto const &signal{lesson->steps[0].done[0]};
+	CHECK(signal.memcell == "stacja1_a_sem_mem");
+	CHECK(signal.measure.empty());
+	CHECK(in_range(signal, -1.f)); // go
+	CHECK_FALSE(in_range(signal, 0.f)); // stop
+	CHECK(error_of(R"({ "steps": [ { "text": { "en": "A" }, "done": { "memcell": "a" } } ] })") == R"(step 1: "measure" and "memcell" need "min" or "max")");
+	CHECK(error_of(R"({ "steps": [ { "text": { "en": "A" }, "done": { "memcell": "a", "measure": "speed", "min": 1 } } ] })") == R"(step 1: "done" needs either "hint", "measure" or "memcell")");
+}
+
 TEST_CASE("driving lesson: how far it is to a place") {
 	glm::dvec3 const head{0.4, 2.0, 736.0};
 	glm::dvec3 const forward{0.0, 0.0, 1.0};
@@ -189,14 +203,14 @@ TEST_CASE("driving lesson: the author is told what is wrong") {
 	CHECK(error_of("{}") == "no steps");
 	CHECK(error_of(R"({ "steps": [] })") == "no steps");
 	CHECK(error_of(R"({ "steps": [ { "done": { "hint": "batteryon" } } ] })") == "step 1: no text");
-	CHECK(error_of(R"({ "steps": [ { "text": { "en": "A" } } ] })") == R"(step 1: "done" needs either "hint" or "measure")");
-	CHECK(error_of(R"({ "steps": [ { "text": { "en": "A" }, "done": { "measure": "voltage" } } ] })") == R"(step 1: "measure" needs "min" or "max")");
+	CHECK(error_of(R"({ "steps": [ { "text": { "en": "A" } } ] })") == R"(step 1: "done" needs either "hint", "measure" or "memcell")");
+	CHECK(error_of(R"({ "steps": [ { "text": { "en": "A" }, "done": { "measure": "voltage" } } ] })") == R"(step 1: "measure" and "memcell" need "min" or "max")");
 	CHECK(error_of(R"({ "steps": [ { "text": { "en": "A" }, "view": [1, 2], "done": { "hint": "batteryon" } } ] })") == R"(step 1: "view" needs three numbers)");
 	CHECK(error_of(R"({ "steps": [ { "text": { "en": "A" }, "done": [] } ] })") == R"(step 1: "done" is empty)");
 	CHECK(error_of(R"({ "steps": [ { "text": { "en": "A" }, "done": { "measure": "distance", "max": 5 } } ] })") == R"(step 1: "distance" needs "to", and nothing else has it)");
 	CHECK(error_of(R"({ "steps": [ { "text": { "en": "A" }, "done": { "measure": "speed", "to": [1, 2, 3], "max": 5 } } ] })") == R"(step 1: "distance" needs "to", and nothing else has it)");
 	CHECK(error_of(R"({ "steps": [ { "text": { "en": "A" }, "done": { "measure": "distance", "to": [1, 2], "max": 5 } } ] })") == R"(step 1: "to" needs three numbers)");
-	CHECK(error_of(R"({ "steps": [ { "text": { "en": "A" }, "done": { "hint": "batteryon" }, "corrections": [ { "text": { "en": "B" } } ] } ] })") == R"(step 1: "when" needs either "hint" or "measure")");
+	CHECK(error_of(R"({ "steps": [ { "text": { "en": "A" }, "done": { "hint": "batteryon" }, "corrections": [ { "text": { "en": "B" } } ] } ] })") == R"(step 1: "when" needs either "hint", "measure" or "memcell")");
 	CHECK(error_of(R"({ "steps": [ { "text": { "en": "A" }, "done": { "hint": "batteryon" } } ], "mistakes": [ { "when": { "hint": "batteryon" } } ] })") == "mistake 1: no text");
 	CHECK_FALSE(error_of("{ \"steps\": [").empty());
 	CHECK_FALSE(error_of(R"({ "steps": [ { "text": { "en": 5 }, "done": { "hint": "batteryon" } } ] })").empty());
