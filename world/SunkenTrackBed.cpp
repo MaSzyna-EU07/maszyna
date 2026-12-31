@@ -792,9 +792,13 @@ private:
                 normals[ row * Width + column ] = length > 1e-9f ? normal / length : here.normal;
             }
         }
-        for( std::size_t index = 0; index < Grid.size(); ++index ) {
-            auto &normal { Grid[ index ].normal };
-            normal = glm::normalize( glm::mix( normal, normals[ index ], endShare( m_stations[ index / Width ] ) ) );
+        for( std::size_t row = 0; row < rows; ++row ) {
+            auto const share { endShare( m_stations[ row ] ) };
+            for( std::size_t column = 0; column < Width; ++column ) {
+                auto const index { row * Width + column };
+                auto &normal { Grid[ index ].normal };
+                normal = glm::normalize( glm::mix( normal, normals[ index ], share ) );
+            }
         }
     }
     // the part of the grid as a triangle strip, added to Output

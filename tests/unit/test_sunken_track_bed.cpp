@@ -51,6 +51,19 @@ gfx::vertex_array loft(std::vector<float> const &Pieces, float const From = 0.f)
 	return strip;
 }
 
+// the places from From to before To, Step apart
+std::vector<float> samples(float const From, float const To, float const Step)
+{
+	std::vector<float> places;
+	auto place{From};
+	while (place < To)
+	{
+		places.push_back(place);
+		place += Step;
+	}
+	return places;
+}
+
 track_bed::Sinking sinking(std::string const &Values)
 {
 	track_bed::Sinking how;
@@ -188,13 +201,13 @@ TEST_CASE("sunken bed: the wheels have their room beside the rails, however deep
 		auto strip{loft({30.f})};
 		track_bed::Sink(strip, sinking(values));
 		for (auto const side : {-1.f, 1.f})
-			for (auto along = 0.2f; along < 30.f; along += 1.7f)
+			for (auto const along : samples(0.2f, 30.f, 1.7f))
 			{
 				// the rectangle of the structure gauge, 58 mm wide and 38 mm deep
-				for (auto off = 0.001f; off < 0.058f; off += 0.008f)
+				for (auto const off : samples(0.001f, 0.058f, 0.008f))
 					CHECK(height(strip, side * (half - off), along) <= -0.038f);
 				// and the ground never comes out of the head of the rail
-				for (auto off = 0.002f; off < head; off += 0.01f)
+				for (auto const off : samples(0.002f, head, 0.01f))
 					CHECK(height(strip, side * (half + off), along) < 0.f);
 			}
 	}
@@ -214,7 +227,7 @@ TEST_CASE("sunken bed: the ground lies as high as its values say, each side by i
 	track_bed::Sink(rough, sinking("0.5"));
 	auto least{1e9f};
 	auto most{-1e9f};
-	for (auto along = 5.f; along < 35.f; along += 0.37f)
+	for (auto const along : samples(5.f, 35.f, 0.37f))
 	{
 		auto const found{height(rough, 0.2f, along)};
 		least = std::min(least, found);
@@ -233,7 +246,7 @@ TEST_CASE("sunken bed: the depth changes along a track in patches, a side not su
 	track_bed::Sink(strip, how);
 	auto least{1e9f};
 	auto most{-1e9f};
-	for (auto along = 5.f; along < 115.f; along += 1.f)
+	for (auto const along : samples(5.f, 115.f, 1.f))
 	{
 		auto const found{height(strip, 0.2f, along)};
 		least = std::min(least, found);
@@ -279,7 +292,7 @@ TEST_CASE("sunken bed: the ground over the rails is in pieces along the whole of
 	how.values = track_bed::Capped(how.values, track_bed::mostUngrooved);
 	how.grooveTop = 0.f;
 	CHECK(track_bed::Sink(strip, how).covers.empty());
-	for (auto along = 0.5f; along < 20.f; along += 0.7f)
+	for (auto const along : samples(0.5f, 20.f, 0.7f))
 		CHECK(height(strip, 0.f, along) <= -0.25f * room + 1e-4f);
 }
 
@@ -293,7 +306,7 @@ TEST_CASE("sunken bed: joined tracks meet, each coming to the less sunk of the t
 	shallow.joined[0] = track_bed::LevelsOf(deep.values, room);
 	first = whole(first, track_bed::Sink(first, deep));
 	second = whole(second, track_bed::Sink(second, shallow));
-	for (auto across = -1.9f; across < 1.9f; across += 0.09f)
+	for (auto const across : samples(-1.9f, 1.9f, 0.09f))
 		CHECK(height(first, across, 20.f) == doctest::Approx(height(second, across, 20.f)).epsilon(0.001));
 	// beside a track not sunk at all it comes down to its own bed
 	auto alone{loft({20.f})};
@@ -377,7 +390,7 @@ TEST_CASE("sunken bed: the edges of the grooves crumble off the rail, never towa
 	{
 		auto least{1e9f};
 		auto most{0.f};
-		for (auto along = 1.f; along < 29.f; along += 0.31f)
+		for (auto const along : samples(1.f, 29.f, 0.31f))
 		{
 			// how far from the rail the ground begins
 			auto wide{0.05f};
@@ -386,7 +399,7 @@ TEST_CASE("sunken bed: the edges of the grooves crumble off the rail, never towa
 			least = std::min(least, wide);
 			most = std::max(most, wide);
 			auto over{-1e9f};
-			for (auto across = half - 0.15f; across < half + head; across += 0.01f)
+			for (auto const across : samples(half - 0.15f, half + head, 0.01f))
 			{
 				over = height(strip, side * across, along);
 				for (auto const &cover : laid.covers)
@@ -437,7 +450,7 @@ TEST_CASE("sunken bed: the sides meet the ground, over a hollow by the bed, down
 	// a hollow 0.3 m deep about the foot of the bed, the ground past 2.6 m level with that of the track
 	auto const hollow{[level](float const Across) { return Across < 2.6f ? level - 0.3f : level; }};
 	auto const over{side(hollow)};
-	for (auto across = 1.3f; across < 2.6f; across += 0.1f)
+	for (auto const across : samples(1.3f, 2.6f, 0.1f))
 		CHECK(height(over, across, 10.f) == doctest::Approx(level).epsilon(0.35));
 	// a ground lying deeper: down to it, with no step at the end
 	auto const down{side([level](float) { return level - 0.6f; })};
@@ -446,7 +459,7 @@ TEST_CASE("sunken bed: the sides meet the ground, over a hollow by the bed, down
 	// one lying higher: up to it, never under it
 	auto const rising{[level](float const Across) { return level + 0.4f * std::max(0.f, Across - 1.5f); }};
 	auto const up{side(rising)};
-	for (auto across = 1.4f; across < 2.1f; across += 0.1f)
+	for (auto const across : samples(1.4f, 2.1f, 0.1f))
 		CHECK(height(up, across, 10.f) >= rising(across) - 0.01f);
 }
 
@@ -485,7 +498,7 @@ TEST_CASE("sunken bed: the blades of a switch push the ground aside, which lies 
 	CHECK(still1.size() == gone1.size());
 	for (auto const *mesh : {&still1, &still2, &gone1, &gone2})
 		CHECK(facing(*mesh));
-	for (auto along = 1.2f; along < 9.5f; along += 0.4f)
+	for (auto const along : samples(1.2f, 9.5f, 0.4f))
 	{
 		CAPTURE(along);
 		auto const off{along * along / 600.f}; // of the curve, to the left
@@ -496,10 +509,10 @@ TEST_CASE("sunken bed: the blades of a switch push the ground aside, which lies 
 			CHECK(near_to(bed(half - in, along), -room, 0.02f));
 			CHECK(near_to(bed(-off - half + in, along), -room, 0.02f));
 		}
-		for (auto across = -off - 0.2f; across < 0.2f; across += 0.03f)
+		for (auto const across : samples(-off - 0.2f, 0.2f, 0.03f))
 			CHECK(near_to(bed(across, along), surface, 0.02f));
 		// at first the ground is level but where the blades stand
-		for (auto in = 0.f; in < 0.46f; in += 0.01f)
+		for (auto const in : samples(0.f, 0.46f, 0.01f))
 		{
 			auto const face{off};
 			if (in > face + 0.05f)
@@ -512,7 +525,7 @@ TEST_CASE("sunken bed: the blades of a switch push the ground aside, which lies 
 		auto const swept{off + opened * bend};
 		CHECK(height(gone1, half - off - 0.5f * opened * bend, along) < -0.16f);
 		auto ridge{-1e9f};
-		for (auto in = swept; in < 0.46f; in += 0.005f)
+		for (auto const in : samples(swept, 0.46f, 0.005f))
 		{
 			auto const found{height(gone1, half - in, along)};
 			ridge = std::max(ridge, found);
@@ -556,12 +569,12 @@ TEST_CASE("sunken bed: a covered switch has its rails under the ground till the 
 					found = std::max(found, height(piece.Mesh(), Across, Along));
 		return found;
 	};
-	for (auto along = 0.7f; along < 32.f; along += 1.3f)
+	for (auto const along : samples(0.7f, 32.f, 1.3f))
 	{
 		CAPTURE(along);
 		auto const off{along * along / 600.f};
 		// one ground from the one side to the other, with the ground past the rails
-		for (auto across = -off - 1.25f; across < 1.25f; across += 0.05f)
+		for (auto const across : samples(-off - 1.25f, 1.25f, 0.05f))
 		{
 			CAPTURE(across);
 			auto const highest{std::max({over(across, along), height(first, across, along), height(second, across, along)})};
@@ -583,10 +596,10 @@ TEST_CASE("sunken bed: a covered switch has its rails under the ground till the 
 	how.covered->rough = 0.5f;
 	how.ground = [surface](glm::vec3 const &Place) -> std::optional<float> { return surface - std::clamp(0.5f * (2.6f - std::abs(Place.x)), 0.f, 0.2f); };
 	auto const met{track_bed::Sink(level, how)};
-	for (auto along = 1.3f; along < 30.f; along += 1.7f)
+	for (auto const along : samples(1.3f, 30.f, 1.7f))
 	{
 		CAPTURE(along);
-		for (auto across = 1.4f; across < 2.5f; across += 0.1f)
+		for (auto const across : samples(1.4f, 2.5f, 0.1f))
 			CHECK(std::max(height(level, across, along), height(met.fringe, across, along)) > surface - 0.03f);
 	}
 	// still whole while the blades stand; then it breaks open clod by clod, over the way of a blade only, and stays over some of the stock
@@ -650,7 +663,7 @@ TEST_CASE("sunken bed: two tracks leaving a switch keep their ground off the rai
 			found = std::max(found, height(cover.vertices, Across, Along));
 		return found;
 	};
-	for (auto along = 0.3f; along < 20.f; along += 1.1f)
+	for (auto const along : samples(0.3f, 20.f, 1.1f))
 	{
 		CAPTURE(along);
 		for (auto const rail : {-half, half})
@@ -699,7 +712,7 @@ TEST_CASE("sunken bed: far from the camera the ground still keeps off the rails"
 		auto strip{loft({60.f})};
 		std::vector<track_bed::BedPiece> pieces;
 		track_bed::Sink(strip, sinking(values), &pieces);
-		for (auto along = 0.5f; along < 60.f; along += 1.9f)
+		for (auto const along : samples(0.5f, 60.f, 1.9f))
 			for (auto const side : {-1.f, 1.f})
 				for (auto const at : {0.01f, 0.5f * head, head - 0.01f})
 				{
@@ -750,7 +763,7 @@ TEST_CASE("sunken bed: cut into pieces, coarse away from the camera, which meet 
 			// at its ends as the bed made in one, so any two levels meet; the coarser ones leave out some of the points
 			// across, between which they go straight
 			auto const off{std::array{0.0005f, 0.04f, 0.05f}[level]};
-			for (auto across = -1.9f; across < 1.9f; across += 0.13f)
+			for (auto const across : samples(-1.9f, 1.9f, 0.13f))
 				for (auto const along : {piece.from, piece.to})
 					CHECK(std::abs(std::max(height(bed.strip, across, along), height(bed.fringe, across, along)) - std::max(height(fine, across, along), height(whole_bed.fringe, across, along))) <= off);
 		}
