@@ -204,6 +204,7 @@ gfx::geometry_handle insert_chunk(gfx::vertex_array &, gfx::userdata_array &, gf
 
 track_rails::switch_blade const &TTrack::blade(int const) const { absent("TTrack::blade"); }
 double TTrack::blades_throw() const { absent("TTrack::blades_throw"); }
+std::vector<track_rails::rail_crossing> TTrack::rail_crossings(bool const) const { absent("TTrack::rail_crossings"); }
 track_rails::rail_layout TTrack::plan_rails(bool const, bool const) { absent("TTrack::plan_rails"); }
 TTrack::rail_drawing TTrack::make_rail_drawing(gfx::geometrybank_handle const &) const { absent("TTrack::make_rail_drawing"); }
 bool TTrack::lay_rail(track_rails::rail_layout const &, rail_drawing const &, gfx::vertex_array const &, track_rails::rail_course const &, geometryhandle_sequence &, geometryhandle_sequence &) { absent("TTrack::lay_rail"); }

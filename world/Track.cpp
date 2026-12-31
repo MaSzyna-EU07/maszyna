@@ -4006,13 +4006,25 @@ void TTrack::uncover( double const First, double const Last ) {
     }
 }
 
+namespace {
+
+// whether the rails of other tracks cross those of the track, or come near enough to its ends. found from the paths alone, so it's the
+// same before the geometry of the track is made and after it, whichever of two joined tracks is laid first
+bool isCrossed( TTrack const &Track ) {
+
+    return Track.eType == tt_Normal && false == Track.rail_crossings().empty();
+}
+
+} // namespace
+
 track_bed::Levels TTrack::sunken_levels( int const End ) const {
 
     auto const room { sunken_room() };
     if( false == is_sunken() ) {
         return { room, room, room };
     }
-    return track_bed::LevelsOf( m_sunken, room );
+    // as sinking() lays it. a switch comes up at its ends to what covers it
+    return track_bed::LevelsOf( isCrossed( *this ) ? track_bed::Capped( m_sunken, track_bed::mostUngrooved ) : m_sunken, room );
 }
 
 // how the bed along a path of the track is sunk
@@ -4047,7 +4059,7 @@ track_bed::Sinking TTrack::sinking( int const Path ) const {
     auto const turnout { eType == tt_Switch };
     auto const size { rail_dimensions() };
     // no grooves where the wheels go more than one way: in a switch, and where another track crosses this one
-    auto const grooves { false == turnout && m_crossings.empty() };
+    auto const grooves { false == turnout && false == isCrossed( *this ) };
     track_bed::Sinking result {
         .origin = m_origin,
         .room = sunken_room(),
