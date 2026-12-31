@@ -252,6 +252,9 @@ in_gap( catenary_span const &Span, int const Which, double const At ) {
     return Span.gapped[ Which ] && At > Span.gap[ Which ][ 0 ] && At < Span.gap[ Which ][ 1 ];
 }
 
+// a remnant of a wire beside a gap shorter than this isn't drawn: the trace left at a mast for the circuit (section_gap_text()), m
+double constexpr kGapRemnant { 0.03 };
+
 // section of a contact or messenger wire without its part in the gap; A, B - positions of its ends along the span
 void
 keep_outside_gap( catenary::span_element const &element, double const a, double const b, double const g0, double const g1, std::vector<catenary::span_element> &kept ) {
@@ -263,12 +266,12 @@ keep_outside_gap( catenary::span_element const &element, double const a, double 
     };
     // parts of the section before the gap and beyond it
     auto const at = [ & ]( double const D ) { return lerp( element.from, element.to, ( D - a ) / ( b - a ) ); };
-    if( lo < g0 ) {
+    if( g0 - lo > kGapRemnant ) {
         auto piece { element };
         if( a < b ) { piece.to = at( g0 ); } else { piece.from = at( g0 ); }
         kept.push_back( piece );
     }
-    if( hi > g1 ) {
+    if( hi - g1 > kGapRemnant ) {
         auto piece { element };
         if( a < b ) { piece.from = at( g1 ); } else { piece.to = at( g1 ); }
         kept.push_back( piece );
