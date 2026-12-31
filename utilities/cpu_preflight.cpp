@@ -90,7 +90,6 @@ extern "C"
 
 #else
 
-#include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <spawn.h>
@@ -121,30 +120,30 @@ __attribute__((constructor(101))) void eu07_preflight()
 	{
 		return;
 	}
-	std::array<char, 512> text;
-	int length{std::snprintf(text.data(), text.size(), "This processor does not support the AVX2 instruction set the simulator is built for. The simulator won't run.\nMissing:")};
+	char text[512];
+	int length{std::snprintf(text, sizeof(text), "This processor does not support the AVX2 instruction set the simulator is built for. The simulator won't run.\nMissing:")};
 	for (unsigned int feature = 1; feature <= cpu_features::os_avx; feature <<= 1)
 	{
-		if (((missing & feature) != 0) && (length > 0) && (length < static_cast<int>(text.size())))
+		if (((missing & feature) != 0) && (length > 0) && (length < static_cast<int>(sizeof(text))))
 		{
-			length += std::snprintf(text.data() + length, text.size() - length, " %s", cpu_features::name(feature));
+			length += std::snprintf(text + length, sizeof(text) - length, " %s", cpu_features::name(feature));
 		}
 	}
-	std::fprintf(stderr, "%s\n", text.data());
+	std::fprintf(stderr, "%s\n", text);
 	// started from the desktop or steam, the console is not seen
 #ifdef __APPLE__
-	std::array<char, 640> script;
-	std::snprintf(script.data(), script.size(), "display alert \"MaSzyna\" message \"%s\" as critical", text.data());
-	std::array<char const *, 4> const osascript{"osascript", "-e", script.data(), nullptr};
-	show_dialog("osascript", osascript.data());
+	char script[640];
+	std::snprintf(script, sizeof(script), "display alert \"MaSzyna\" message \"%s\" as critical", text);
+	char const *const osascript[]{"osascript", "-e", script, nullptr};
+	show_dialog("osascript", osascript);
 #else
 	if ((std::getenv("DISPLAY") != nullptr) || (std::getenv("WAYLAND_DISPLAY") != nullptr))
 	{
-		std::array<char const *, 6> const zenity{"zenity", "--error", "--title=MaSzyna", "--text", text.data(), nullptr};
-		std::array<char const *, 6> const kdialog{"kdialog", "--title", "MaSzyna", "--error", text.data(), nullptr};
-		if (false == show_dialog("zenity", zenity.data()))
+		char const *const zenity[]{"zenity", "--error", "--title=MaSzyna", "--text", text, nullptr};
+		char const *const kdialog[]{"kdialog", "--title", "MaSzyna", "--error", text, nullptr};
+		if (false == show_dialog("zenity", zenity))
 		{
-			show_dialog("kdialog", kdialog.data());
+			show_dialog("kdialog", kdialog);
 		}
 	}
 #endif
