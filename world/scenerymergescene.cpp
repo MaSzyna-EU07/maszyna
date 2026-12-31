@@ -672,7 +672,7 @@ void Scene::addItem(std::vector<Piece> pieces, Location &location, std::size_t c
 	item.logic = logic;
 	opaque += opaqueItem ? 1 : 0;
 	if (auto const &last{pieces.back().record}; last.has_value() && (last->type == world_source_catenary::catenary_tag || last->type == world_source_catenary::catenary_skin_tag))
-		item.source = m_source != Item::noSource ? m_source : CatenarySource(layers[layer]);
+		item.source = sourceRead != Item::noSource ? sourceRead : CatenarySource(layers[layer]);
 	SetPieces(item, std::move(pieces));
 	items.push_back(std::move(item));
 }
@@ -770,12 +770,12 @@ bool Scene::addFile(Record const &record, Location const &location, std::size_t 
 			return false;
 		files.push_back(world_source_record::RecordPieces(world_source::LfLineEnds(bytes), file, world_source_record::TextEnd::file, world_source_record::TextStart::file));
 	}
-	auto const outer{std::exchange(m_source, catenary ? CatenarySource(WordOf(record.values.front().items.front(), nullptr)) : Item::noSource)};
+	auto const outer{std::exchange(sourceRead, catenary ? CatenarySource(WordOf(record.values.front().items.front(), nullptr)) : Item::noSource)};
 	for (auto const &pieces : files) {
 		auto inside{location};
 		Add(pieces, inside, layer, false);
 	}
-	m_source = outer;
+	sourceRead = outer;
 	return true;
 }
 
@@ -1153,9 +1153,9 @@ void Scene::turnItem(Item const &item, double const turn, Scene &result) const {
 			pieces.push_back(PlacementPiece("rotate", rotation));
 		}
 	}
-	result.m_source = item.source;
+	result.sourceRead = item.source;
 	result.addItem(std::move(pieces), location, item.layer, item.surroundings, item.opaque);
-	result.m_source = Item::noSource;
+	result.sourceRead = Item::noSource;
 }
 
 void Scene::turnStatements(Item const &item, double const turn, bool const uneven, Scene &result) const {

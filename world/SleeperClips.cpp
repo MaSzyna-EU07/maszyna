@@ -43,14 +43,26 @@ fastening plain_plate( fastening const &Over, glm::dvec2 const &Reach, float con
     return result;
 }
 
+namespace {
+
+// how far the scale of a part can be from its own size with the clips on it still right: of the Single support of a check rail, or of a plate
+double scale_let( bool const Single, beam_model const &Model ) {
+
+    if( Single ) {
+        return 1.0 - check_least;
+    }
+    return Model.parts[ part_clip ] != nullptr ? fastening_gap : clip_scaled;
+}
+
+} // namespace
+
 bool clips_sunk( fastening const &Fastening, std::vector<fastened_rails::hit> const &Rails, glm::dvec2 const &start, glm::dvec2 const &axis, beam_model const &Model ) {
 
     if( Fastening.pad || ( Fastening.part != part_plate && Fastening.part != part_check ) ) {
         return false;
     }
     auto const single { Fastening.part == part_check && false == Fastening.both };
-    auto const scaled { std::abs( Fastening.scale - 1.f ) };
-    if( scaled > ( single ? 1.0 - check_least : Model.parts[ part_clip ] != nullptr ? fastening_gap : clip_scaled ) + 1e-4 ) {
+    if( auto const scaled { std::abs( Fastening.scale - 1.f ) }; scaled > scale_let( single, Model ) + 1e-4 ) {
         return true;
     }
     auto const at { glm::dot( plan( Fastening.point ) - start, axis ) };
@@ -175,6 +187,18 @@ std::vector<plain_reach> joined( std::vector<plain_reach> Plates ) {
     return result;
 }
 
+// the reaches of the other fastenings under the rails, whose plates lie beside that of the One
+std::vector<glm::dvec2> plates_beside( fastening const &One, std::vector<fastening> const &Fastenings, glm::dvec2 const &Start, glm::dvec2 const &Axis, beam_model const &Model ) {
+
+    std::vector<glm::dvec2> result;
+    for( auto const &other : Fastenings ) {
+        if( &other != &One && false == other.pad ) {
+            result.push_back( fastening_reach( other, Start, Axis, Model ) );
+        }
+    }
+    return result;
+}
+
 } // namespace
 
 void part_clips( std::vector<fastening> &Fastenings, std::vector<fastened_rails::hit> const &Rails, beam const &Beam, beam_model const &Model ) {
@@ -194,15 +218,9 @@ void part_clips( std::vector<fastening> &Fastenings, std::vector<fastened_rails:
             continue;
         }
         auto reach { fastening_reach( fastening, start, axis, Model ) };
-        auto const chair { std::ranges::any_of( held, [ &reach ]( held_rail const &Rail ) { return Rail.chaired && Rail.at >= reach.x && Rail.at <= reach.y; } ) };
-        if( Model.parts[ part_clip ] != nullptr && false == chair ) {
-            std::vector<glm::dvec2> others;
-            for( auto const &other : Fastenings ) {
-                if( &other != &fastening && false == other.pad ) {
-                    others.push_back( fastening_reach( other, start, axis, Model ) );
-                }
-            }
-            reach = room_for_clips( reach, held, Model.spans[ part_clip ].y, others );
+        if( auto const chair { std::ranges::any_of( held, [ &reach ]( held_rail const &Rail ) { return Rail.chaired && Rail.at >= reach.x && Rail.at <= reach.y; } ) };
+            Model.parts[ part_clip ] != nullptr && false == chair ) {
+            reach = room_for_clips( reach, held, Model.spans[ part_clip ].y, plates_beside( fastening, Fastenings, start, axis, Model ) );
         }
         // along the across of the fastening, which goes one way along the timber or the other
         auto const at { glm::dot( plan( fastening.point ) - start, axis ) };
@@ -284,9 +302,9 @@ std::vector<glm::dvec2> missing_clips( std::vector<fastening> const &Fastenings,
             auto const taken { std::ranges::any_of( held, [ & ]( held_rail const &Other ) {
                 return &Other != &rail && Other.at + Other.foot > std::min( edge, reach ) && Other.at - Other.foot < std::max( edge, reach ); } ) };
             // or the clip of a rail beside with no room for two between them
-            auto const shared { std::ranges::any_of( grips, [ edge, side, Clip, &rail ]( double const Grip ) {
-                return ( Grip - edge ) * side > 2.0 * seat_slack && ( Grip - edge ) * side < 2.0 * ( Clip - rail.foot ); } ) };
-            if( rail.chaired || taken || shared || reach < 0.0 || reach > length ) {
+            if( auto const shared { std::ranges::any_of( grips, [ edge, side, Clip, &rail ]( double const Grip ) {
+                    return ( Grip - edge ) * side > 2.0 * seat_slack && ( Grip - edge ) * side < 2.0 * ( Clip - rail.foot ); } ) };
+                rail.chaired || taken || shared || reach < 0.0 || reach > length ) {
                 continue;
             }
             if( std::ranges::none_of( grips, [ edge ]( double const Grip ) { return std::abs( Grip - edge ) < 2.0 * seat_slack; } ) ) {

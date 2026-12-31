@@ -1041,8 +1041,7 @@ void node_layers::scan(layer_handle const Layer, std::string_view const content)
 	{
 		auto end{content.find('\n', begin)};
 		end = (end == std::string::npos ? content.size() : end + 1);
-		auto const first{content.find_first_not_of(" \t", begin)};
-		if (first < end)
+		if (auto const first{content.find_first_not_of(" \t", begin)}; first < end)
 		{
 			std::string text;
 			bool moved{false};
