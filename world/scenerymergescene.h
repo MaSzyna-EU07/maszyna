@@ -179,6 +179,8 @@ public:
 	std::size_t opaque{0};
 	// a package of it or its scenario holds a model of the tracks (world_source::package::model), which the new scenery doesn't get
 	bool trackModel{false};
+	// the file of the catenary read now, among catenarySources
+	std::size_t sourceRead{Item::noSource};
 
 	std::string Read(std::string const &folder, std::string const &scenarioName, Progress *progress);
 	// the statements of the pieces as items of the layer, read from the location on
@@ -199,9 +201,6 @@ private:
 	void turnStatements(Item const &item, double turn, bool uneven, Scene &result) const;
 	// the statements of a file a directive names (the catenary, the terrain) in place of the directive; false where it can't be read
 	bool addFile(world_source_record::Record const &record, Location const &location, std::size_t layer);
-
-	// the file of the catenary read now
-	std::size_t m_source{Item::noSource};
 };
 
 } // namespace scenery_merge

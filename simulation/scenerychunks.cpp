@@ -139,12 +139,13 @@ private:
     void work( std::stop_token const Stop ) {
         while( true ) {
             job next;
-            {
-                std::unique_lock lock { m_lock };
-                if( false == m_wake.wait( lock, Stop, [ this ] { return false == m_jobs.empty(); } ) ) { return; }
+            if( std::unique_lock lock { m_lock }; m_wake.wait( lock, Stop, [ this ] { return false == m_jobs.empty(); } ) ) {
                 next = std::move( m_jobs.front() );
                 m_jobs.pop_front();
                 ++m_working;
+            }
+            else {
+                return;
             }
             auto region { world_load::ReadRegionFile( next.package, next.file ) };
             {
@@ -299,11 +300,11 @@ void drop_tile( chunk_state &Chunks, std::size_t const Tile ) {
 void delete_retired( chunk_state &Chunks ) {
 
     std::erase_if( Chunks.retired, []( std::pair<TAnimModel *, int> &Item ) {
-        if( --Item.second <= 0 ) {
-            delete Item.first;
-            return true;
+        if( --Item.second > 0 ) {
+            return false;
         }
-        return false; } );
+        std::unique_ptr<TAnimModel> const owned { Item.first };
+        return true; } );
 }
 
 // deletes the instances, which the renderer lets go of first
@@ -826,7 +827,7 @@ void clear_chunks() {
         delete_instances( instances );
     }
     for( auto const &[ instance, frames ] : chunks.retired ) {
-        delete instance;
+        std::unique_ptr<TAnimModel> const owned { instance };
     }
     chunks.made.clear();
     chunks.retired.clear();
