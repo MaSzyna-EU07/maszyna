@@ -1276,6 +1276,15 @@ curve_fit join_fit(vertex const &Vertex, glm::dvec2 const &In, glm::dvec2 const 
 	return fit_curve(Shape, geometry::signed_angle(In, Out), Vertex.radius, Vertex.transition_in, Vertex.transition_out);
 }
 
+// the class of the new line: of the one it goes on from, at the speed given
+norms::line_class joined_class(join_ends const &Command, line const &Neighbour)
+{
+	auto result{Neighbour.category};
+	if (Command.vmax > 0.0)
+		result.vmax = Command.vmax;
+	return result;
+}
+
 // a new line from the free ends, its vertices, how its ends go on from their nodes, the grade line meeting the grades of the ends: one
 // break where their tangents meet, or two with a grade between them
 reasons add_joined(transaction &Change, outcome &Result, join_ends const &Command, free_end const &From, free_end const &To, std::vector<vertex> Vertices, bool const StartContinues,
@@ -1294,14 +1303,14 @@ reasons add_joined(transaction &Change, outcome &Result, join_ends const &Comman
 		vertex.id = ids.new_vertex();
 	joined.shape.transition = neighbour.shape.transition;
 	joined.shape.ramp = neighbour.shape.ramp;
-	joined.category = neighbour.category;
+	joined.category = joined_class(Command, neighbour);
 	joined.profile = neighbour.profile;
 	joined.start_continues = StartContinues;
 	joined.end_continues = EndContinues;
 	auto const plan{solve(joined.shape, {From.at->position, StartContinues, From.curvature, From.cant}, {To.at->position, EndContinues, To.curvature, To.cant})};
 	if (false == plan.valid())
 		return {std::format("no line fits between {} and {}: {}", node_name(Command.from), node_name(Command.to), plan.errors.empty() ? std::string{} : plan.errors.front())};
-	auto const breaks{join_grades(plan.length, From.at->position.y, From.at->grade * From.sense, To.at->position.y, To.at->grade * To.sense, profile, neighbour.category)};
+	auto const breaks{join_grades(plan.length, From.at->position.y, From.at->grade * From.sense, To.at->position.y, To.at->grade * To.sense, profile, joined.category)};
 	if (false == breaks.has_value())
 		return {std::format("no grade line fits between the grades of {} and {}", node_name(Command.from), node_name(Command.to))};
 	joined.shape.grades = *breaks;
@@ -1321,7 +1330,7 @@ reasons join_curved(transaction &Change, outcome &Result, join_ends const &Comma
 		return {std::format("{} and {} both lie in curves: a line going on from both isn't solved yet", node_name(Command.from), node_name(Command.to))};
 	auto const &view{Change.view()};
 	auto const &neighbour{*view.find(From.held.line)};
-	auto const category{neighbour.category};
+	auto const category{joined_class(Command, neighbour)};
 	auto const shape{neighbour.shape.transition};
 	auto const profile{view.areas.at({From.at->position.x, From.at->position.z}, {})};
 	auto const p0{geometry::plan_of(From.at->position)};
@@ -1415,7 +1424,7 @@ reasons propose(transaction &Change, outcome &Result, join_ends const &Command)
 	if (false == from.has_value() || false == to.has_value())
 		return why;
 	auto const &neighbour{*view.find(from->held.line)};
-	auto const category{neighbour.category};
+	auto const category{joined_class(Command, neighbour)};
 	auto const shape{neighbour.shape.transition};
 	if (from->curved() || to->curved())
 		return join_curved(Change, Result, Command, *from, *to);
@@ -1805,6 +1814,44 @@ outcome model::execute(command const &Command, edit_policy const Policy)
 	m_undo.push_back({command_name(Command), change.before(), change.after()});
 	m_redo.clear();
 	return result;
+}
+
+namespace
+{
+
+// what differs between the two, as it was and as it is
+template <typename Map, typename Kept> void changes(Map const &Before, Map const &After, Kept &As_before, Kept &As_after)
+{
+	for (auto const &[id, now] : After)
+		if (auto const earlier{Before.find(id)}; earlier == Before.end() || false == (earlier->second == now))
+		{
+			As_before[id] = earlier == Before.end() ? std::nullopt : std::optional{earlier->second};
+			As_after[id] = now;
+		}
+	for (auto const &[id, earlier] : Before)
+		if (false == After.contains(id))
+		{
+			As_before[id] = earlier;
+			As_after[id] = std::nullopt;
+		}
+}
+
+} // namespace
+
+bool model::adopt(std::string Name, network const &Network)
+{
+	step made;
+	made.name = std::move(Name);
+	changes(m_network.lines(), Network.lines(), made.before.lines, made.after.lines);
+	changes(m_network.nodes(), Network.nodes(), made.before.nodes, made.after.nodes);
+	changes(m_network.turnouts(), Network.turnouts(), made.before.turnouts, made.after.turnouts);
+	if (made.after.lines.empty() && made.after.nodes.empty() && made.after.turnouts.empty())
+		return false;
+	restore(m_network, made.after);
+	m_network.hand_out(Network.handed());
+	m_undo.push_back(std::move(made));
+	m_redo.clear();
+	return true;
 }
 
 bool model::undo()
