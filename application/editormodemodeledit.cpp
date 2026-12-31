@@ -149,11 +149,11 @@ bool editor_mode::model_profile_apply()
 	}
 	// the same breaks, within what taking the chainages to the route and back changes of them: compared exactly, an Apply with no edit
 	// added a step
-	auto const same = [](auto const &A, auto const &B) {
-		double constexpr kNear{1e-6};
-		return std::abs(A.chainage - B.chainage) < kNear && std::abs(A.elevation - B.elevation) < kNear && std::abs(A.vertical_radius - B.vertical_radius) < kNear * std::max(1.0, B.vertical_radius);
-	};
-	if (std::ranges::equal(command.grades, line->shape.grades, same))
+	if (auto const same = [](auto const &A, auto const &B) {
+		    double constexpr kNear{1e-6};
+		    return std::abs(A.chainage - B.chainage) < kNear && std::abs(A.elevation - B.elevation) < kNear && std::abs(A.vertical_radius - B.vertical_radius) < kNear * std::max(1.0, B.vertical_radius);
+	    };
+	    std::ranges::equal(command.grades, line->shape.grades, same))
 	{
 		state.status = STR_C("Nothing changed");
 		return true;

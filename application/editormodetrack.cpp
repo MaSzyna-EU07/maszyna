@@ -1547,6 +1547,16 @@ int picked_drive(auto const &Drives, int const Standing)
 	return picked;
 }
 
+// the same list for a switch without a drive, in a field of its own
+int picked_missing_drive(auto const &Drives)
+{
+	if (false == ImGui::BeginCombo("##missing", STR_C("none, choose...")))
+		return -1;
+	auto const picked{picked_drive(Drives, -1)};
+	ImGui::EndCombo();
+	return picked;
+}
+
 // the family of a drive found by a switch, -2 where none stands there
 int family_of(auto const &Drive)
 {
@@ -1670,13 +1680,10 @@ void editor_mode::render_turnout_drive(TTrack &Switch)
 		else if (begin_fields("##missingdrive", 0.3f))
 		{
 			field_row("Drive##standing");
-			if (ImGui::BeginCombo("##missing", STR_C("none, choose...")))
-			{
-				if (auto const picked{picked_drive(m_switch.drives, -1)}; picked >= 0)
-					set_switch_drives({&Switch}, picked);
-				ImGui::EndCombo();
-			}
+			auto const picked{picked_missing_drive(m_switch.drives)};
 			item_tooltip("Puts the drive picked by the switch");
+			if (picked >= 0)
+				set_switch_drives({&Switch}, picked);
 			ImGui::EndTable();
 		}
 	}
