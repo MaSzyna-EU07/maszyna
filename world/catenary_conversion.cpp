@@ -332,22 +332,8 @@ class Problems {
 	std::unordered_map<std::string, std::size_t, transparent_string_hash, std::equal_to<>> m_index;
 };
 
-class Scenery {
-  public:
-	explicit Scenery(FileReader const &Reader) : m_reader{Reader} {}
-
-	// the file and the files it includes; the turn (rotate) goes on into them, as in the simulator
-	void read(std::string const &Relative, Point const &Offset, double Turn, int Depth);
-	std::optional<SceneryFile> file(std::string const &Name) const
-	{
-		return m_reader(Name);
-	}
-	bool stopped() const
-	{
-		return stop.stop_requested();
-	}
-	std::stop_token stop;
-
+// what the files of the scenery hold
+struct SceneryContents {
 	std::vector<Span> spans;
 	std::vector<PoleInclude> poles;
 	std::vector<std::pair<double, double>> switches;
@@ -357,6 +343,26 @@ class Scenery {
 	std::vector<std::string> files;
 	std::map<std::string, Point, std::less<>> baseOffsets;
 	Problems problems;
+};
+
+class Scenery {
+  public:
+	Scenery(FileReader const &Reader, std::stop_token Stop) : m_reader{Reader}, m_stop{std::move(Stop)} {}
+
+	// the file and the files it includes; the turn (rotate) goes on into them, as in the simulator
+	void read(std::string const &Relative, Point const &Offset, double Turn, int Depth);
+	std::optional<SceneryFile> file(std::string const &Name) const
+	{
+		return m_reader(Name);
+	}
+	bool stopped() const
+	{
+		return m_stop.stop_requested();
+	}
+	SceneryContents &contents()
+	{
+		return m_contents;
+	}
 
   private:
 	struct Walk {
@@ -378,6 +384,8 @@ class Scenery {
 	void track(std::string_view Raw, Point const &Offset);
 
 	FileReader const &m_reader;
+	std::stop_token m_stop;
+	SceneryContents m_contents;
 	std::map<std::string, std::optional<Template>, std::less<>> m_templates;
 	std::set<std::string, std::less<>> m_read;
 };
@@ -398,7 +406,7 @@ std::optional<Template> Scenery::described(std::string const &Name)
 		auto const file{m_reader(other)};
 		if (false == file.has_value())
 			continue;
-		problems.add(std::format("include missing in the game, taken after {}: {}", other, Name));
+		m_contents.problems.add(std::format("include missing in the game, taken after {}: {}", other, Name));
 		return turned ? Mirrored(Describe(other, file->data), Name) : Describe(Name, file->data);
 	}
 	return std::nullopt;
@@ -419,7 +427,7 @@ void Scenery::read(std::string const &Relative, Point const &Offset, double cons
 	auto const file{m_reader(Relative)};
 	if (false == file.has_value())
 	{
-		problems.add(std::format("included file missing: {}", Relative));
+		m_contents.problems.add(std::format("included file missing: {}", Relative));
 		return;
 	}
 	if (Depth > kMaxDepth)
@@ -427,12 +435,12 @@ void Scenery::read(std::string const &Relative, Point const &Offset, double cons
 	if (m_read.contains(file->name))
 	{
 		// the simulator loads it again; its old catenary is converted where it was read first, and taken out of it there
-		problems.add(std::format("file included more than once, converted only where it is first included: {}", file->name));
+		m_contents.problems.add(std::format("file included more than once, converted only where it is first included: {}", file->name));
 		return;
 	}
 	m_read.insert(file->name);
-	files.push_back(file->name);
-	baseOffsets[file->name] = Offset;
+	m_contents.files.push_back(file->name);
+	m_contents.baseOffsets[file->name] = Offset;
 	auto const tokens{tokenize(file->data)};
 	Walk state{file->name, file->data, tokens, {Offset}, Turn, Depth};
 	std::size_t index{0};
@@ -521,11 +529,11 @@ void Scenery::include(Walk const &State, std::vector<std::string> const &Args, s
 		auto const *found{info(key)};
 		if (found == nullptr)
 		{
-			problems.add(std::format("pole include missing: {}", key));
+			m_contents.problems.add(std::format("pole include missing: {}", key));
 			return;
 		}
 		if (found->role != Role::none) // not a part of the catenary: a plate, a tower
-			poles.emplace_back(State.file, Begin, End, found, std::move(params), State.offsets.back());
+			m_contents.poles.emplace_back(State.file, Begin, End, found, std::move(params), State.offsets.back());
 		return;
 	}
 	if (false == (key.ends_with(".scm") || key.ends_with(".scn") || key.ends_with(".ctr") || key.ends_with(".inc")))
@@ -533,7 +541,7 @@ void Scenery::include(Walk const &State, std::vector<std::string> const &Args, s
 	if (params.empty())
 		read(name, State.offsets.back(), State.turn, State.depth + 1);
 	else
-		problems.add("include with parameters not looked into (its old catenary, if any, isn't converted)");
+		m_contents.problems.add("include with parameters not looked into (its old catenary, if any, isn't converted)");
 }
 
 std::vector<std::string> texts(std::vector<Token> const &Tokens, std::size_t const From, std::size_t const To)
@@ -564,7 +572,7 @@ void Scenery::span(Walk const &State, std::size_t const Index, std::size_t const
 	auto const numbers{leadingNumbers(values, 7, 19)};
 	if (numbers.size() < 12)
 	{
-		problems.add("traction span not read");
+		m_contents.problems.add("traction span not read");
 		return;
 	}
 	// placed with the offset only, as the simulator places them: rotate doesn't turn a span
@@ -587,7 +595,7 @@ void Scenery::span(Walk const &State, std::size_t const Index, std::size_t const
 	auto const tail{std::span{values}.subspan(19)};
 	item.hangers.assign(tail.begin(), tail.begin() + std::min<std::size_t>(5, tail.size()));
 	item.tail = tail.size() > 5;
-	spans.push_back(std::move(item));
+	m_contents.spans.push_back(std::move(item));
 }
 
 // node ... tractionpowersource x y z voltage frequency internal current fast repeat slow [recuperation | section] end
@@ -597,7 +605,7 @@ void Scenery::powerSource(Walk const &State, std::size_t const Index, std::size_
 	auto const numbers{leadingNumbers(values, 0, 10)};
 	if (numbers.size() < 10)
 	{
-		problems.add("traction power source not read");
+		m_contents.problems.add("traction power source not read");
 		return;
 	}
 	auto const [x, z]{rotateY(numbers[0], numbers[2], State.turn)};
@@ -610,7 +618,7 @@ void Scenery::powerSource(Walk const &State, std::size_t const Index, std::size_
 		source.section = source.section || word == "section";
 		source.recuperation = source.recuperation || word == "recuperation";
 	}
-	powerSources.insert_or_assign(lower(State.tokens[Index + 3].text), source);
+	m_contents.powerSources.insert_or_assign(lower(State.tokens[Index + 3].text), source);
 }
 
 // the point of the curve of a path at U: a straight one when its control vectors are zero
@@ -677,14 +685,14 @@ void Scenery::track(std::string_view const Raw, Point const &Offset)
 		if (values.size() < 14)
 		{
 			if (isSwitch)
-				problems.add("switch not read");
+				m_contents.problems.add("switch not read");
 			return;
 		}
-		addAxis(values, Offset, road ? number(tokens[7].text).value_or(5.0) / 2 : 0.0, road ? roads : rails);
+		addAxis(values, Offset, road ? number(tokens[7].text).value_or(5.0) / 2 : 0.0, road ? m_contents.roads : m_contents.rails);
 		if (false == isSwitch)
 			continue;
-		switches.emplace_back(values[0] + Offset[0], values[2] + Offset[2]);
-		switches.emplace_back(values[10] + Offset[0], values[12] + Offset[2]);
+		m_contents.switches.emplace_back(values[0] + Offset[0], values[2] + Offset[2]);
+		m_contents.switches.emplace_back(values[10] + Offset[0], values[12] + Offset[2]);
 	}
 }
 
@@ -920,7 +928,7 @@ std::string gantryText(std::string_view const Name, GantryParts const &Parts, Po
 
 class Converter {
   public:
-	Converter(Scenery &Source, Catalogue const &Sizes, Settings const &Options) : s{Source}, c{Sizes}, settings{Options}, problems{Source.problems} {}
+	Converter(Scenery &Source, Catalogue const &Sizes, Settings const &Options) : scenery{Source}, s{Source.contents()}, c{Sizes}, settings{Options}, problems{s.problems} {}
 	void run();
 	std::vector<Item> items() const;
 	// the new entries, given away: once, after everything else is asked for
@@ -1045,7 +1053,8 @@ class Converter {
 	bool keptByHand(std::size_t Pole) const;
 	Item includeItem(ItemKind Kind, std::size_t Pole, Point const &At) const;
 
-	Scenery &s;
+	Scenery const &scenery;
+	SceneryContents &s;
 	Catalogue const &c;
 	Settings const &settings;
 	Problems &problems;
@@ -2849,7 +2858,7 @@ void Converter::dropBindings()
 	auto count{0};
 	for (auto &[file, spans] : removed)
 	{
-		auto const source{s.file(file)};
+		auto const source{scenery.file(file)};
 		auto const &offset{s.baseOffsets[file]};
 		for (auto const &[begin, end] : bindingLines(source.has_value() ? std::string_view{source->data} : std::string_view{}))
 		{
@@ -3230,8 +3239,7 @@ Catalogue CatalogueOf(cantilever_catalog const &Source)
 
 Result Convert(std::string const &Root, Catalogue const &Sizes, FileReader const &Reader, Settings const &Options)
 {
-	Scenery scenery{Reader};
-	scenery.stop = Options.stop;
+	Scenery scenery{Reader, Options.stop};
 	scenery.read(Root, Point{}, 0.0, 0);
 	Result result;
 	if (Options.stop.stop_requested())
@@ -3243,13 +3251,14 @@ Result Convert(std::string const &Root, Catalogue const &Sizes, FileReader const
 	converter.run();
 	result.items = converter.items();
 	result.lines = converter.takeLines();
-	result.problems = scenery.problems.sorted();
+	result.problems = scenery.contents().problems.sorted();
 	for (auto const &[file, spans] : converter.removedParts())
 		for (auto const &[begin, end] : spans)
 			result.removed.emplace_back(file, begin, end);
-	result.files = scenery.files.size();
-	result.spans = scenery.spans.size();
-	result.poles = static_cast<std::size_t>(std::ranges::count(scenery.poles, false, &PoleInclude::made));
+	auto const &contents{scenery.contents()};
+	result.files = contents.files.size();
+	result.spans = contents.spans.size();
+	result.poles = static_cast<std::size_t>(std::ranges::count(contents.poles, false, &PoleInclude::made));
 	result.convertedSpans = converter.convertedCount();
 	return result;
 }
