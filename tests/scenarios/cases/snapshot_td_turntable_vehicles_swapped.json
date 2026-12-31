@@ -1,0 +1,39 @@
+{
+  "description": "The turntable of snapshot_td_turntable, with a change of the scenery after the snapshot: the other shunter stands on the bridge there, and the one of the snapshot on the track before it. The bridge is turned with what the scenery put on it before the vehicles go where the snapshot has them, and each has to stand there.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_turntable.scn",
+  "vars": {
+    "move": "rotate dzwigar 0.0 0.0 90.0 10.0",
+    "exit": "-2949.5 60.0 40.0 0.0\n0.0 0.0 0.0\n0.0 0.0 0.0\n-2649.5 60.0 40.0 0.0",
+    "at": "15.0"
+  },
+  "test_config": [
+    "test.standstill 0"
+  ],
+  "snapshot": {
+    "at": 16,
+    "until": 110,
+    "changes": [
+      {
+        "replace": "node -1 0 {{vehicle}} dynamic pkp\\sm42_v1 6D-468 6D 0 headdriver 0 0 enddynamic",
+        "with": "node -1 0 {{vehicle}}_x dynamic pkp\\sm42_v1 6D-468 6D 0 headdriver 0 0 enddynamic"
+      },
+      {
+        "replace": "node -1 0 {{vehicle}}_b dynamic pkp\\sm42_v1 6D-468 6D 0 nobody 0 0 enddynamic",
+        "with": "node -1 0 {{vehicle}} dynamic pkp\\sm42_v1 6D-468 6D 0 headdriver 0 0 enddynamic"
+      },
+      {
+        "replace": "node -1 0 {{vehicle}}_x dynamic pkp\\sm42_v1 6D-468 6D 0 headdriver 0 0 enddynamic",
+        "with": "node -1 0 {{vehicle}}_b dynamic pkp\\sm42_v1 6D-468 6D 0 nobody 0 0 enddynamic"
+      }
+    ]
+  },
+  "checks": [
+    {
+      "type": "log_lacks",
+      "pattern": "snapshot: .* refused"
+    }
+  ],
+  "timeout": 600
+}

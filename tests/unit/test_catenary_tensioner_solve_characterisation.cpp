@@ -1768,7 +1768,7 @@ std::string dumpSolid(std::string_view const name, std::vector<std::vector<doubl
 	catenary::tensioner_result result;
 	result.rope = rope;
 	std::vector<catenary::tensioner_vertex> corners;
-	catenary::tensioner_rope_solid(result, radius, sides, eye, eyeLength, corners, spacer, 0.04);
+	catenary::tensioner_rope_solid(result, radius, sides, {eye, eyeLength, spacer, 0.04}, corners);
 	std::string text;
 	for (auto const &corner : corners) {
 		text += pointOf(corner.position) + pointOf(corner.normal);

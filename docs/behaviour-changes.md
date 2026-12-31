@@ -865,6 +865,11 @@ existing data.
   both were as at the start of the scenery: a section of the wire was live or dead against the saved game, and a buckled track straight.
   With `world.regions yes` a region with such a track also stays loaded, as the track came back straight with it. Saved games made before
   load as they did. Notices: whoever saves a game on a scenery with either. Needs: nothing.
+- **A saved game keeps the turntables and the traversers.** Where the bridge stands or how it moves, whether it's locked, and the
+  tracks it joins come back. Before, it stood as at the start of the scenery: a vehicle on it was put back where the scenery had it at
+  the start, without its state, or was left on the bridge turned the wrong way, and the controls of the turntable took it for standing at
+  the track chosen last. Saved games made before load as they did. Notices: whoever saves a game at a turntable (`linia61`, sceneries with
+  one placed in the editor). Needs: nothing.
 - **A game saved with cars of a spawn point on the road loads every time** (#1638). A point with vehicles of several types draws
   anew, as the scenery loads, which of its cars is of which type, and the saved game was refused when a car on the road was of
   another type than its name has now ("the vehicle ... was a ..., it's a ... now"). A scenery with a few such points hardly ever
@@ -1066,7 +1071,7 @@ existing data.
 - **A snapshot of the simulation keeps what the events changed of the models** (Ctrl+Shift+F9, `--snapshot-at`). After
   `--load-snapshot` the barriers and the arms of the semaphores stand where they were, an animation under way goes on and
   launches the event at its end, and the skins changed and the models, tracks and wires hidden or shown by events stay so. Before,
-  all of these were as at the start of the scenery. The turntables and the animation clips of models still aren't kept.
+  all of these were as at the start of the scenery. The animation clips of models still aren't kept.
   The format of the snapshots is of version 6. Older ones load as before, with a line in the log, and one of a newer version
   is refused: before, it was used for what the game knew of it. Notices: players and testers who load snapshots. Needs: nothing.
 - **A snapshot of the simulation keeps the weather changed since the start**: the described clouds, fog, wind and

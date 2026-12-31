@@ -2238,7 +2238,7 @@ job_solve( cantilever_job const &Job, std::map<std::string, std::string, std::le
         lowered.mount_strut -= Drop;
         lowered.mount_strut += data.strut_shift;
         lowered.mount_stay += data.stay_shift;
-        return catenary::solve_cantilever_on_pole( Job.catalog, lowered, *pole, Job.reach, Job.attach.y - Job.wire.y, Job.input.messenger, Overrides, Job.turned, Result );
+        return catenary::solve_cantilever_on_pole( { Job.catalog, lowered, *pole, Job.reach, Job.attach.y - Job.wire.y, Job.turned }, Job.input.messenger, Overrides, Result );
     }
     auto attempt { Job.input };
     attempt.overrides = Overrides;
@@ -4174,7 +4174,7 @@ anchor_wire_stub( glm::dvec3 const &End, glm::dvec3 const &Toward, double const 
         auto const at { End + way * ( Length * t ) - glm::dvec3 { 0.0, 0.0, std::max( Sag, 0.0 ) * Length * t * t } };
         stub.rope.push_back( { at.x, at.y, at.z } );
     }
-    catenary::tensioner_rope_solid( stub, Radius, 6, std::string(), 0.0, Tube, std::string(), 0.0 );
+    catenary::tensioner_rope_solid( stub, Radius, 6, {}, Tube );
 }
 
 // przekroje drutów kotwienia do końcówek (promienie, m) - z pliku typu sieci, bez niego zwykłe
@@ -4952,7 +4952,7 @@ anchor_network_input( anchor_job &Job ) {
     // sztywności i ciężar sieci do skracania przy brakujących ciężarach (przekrój i moduł z traction_tables.txt)
     input.messenger_stiffness = net.messenger_count * type->messenger_wire.area * type->messenger_wire.modulus * 0.1;
     input.contact_stiffness = net.contact_count * type->contact_wire.area * type->contact_wire.modulus * 0.1;
-    input.load = ( net.messenger_count * net.messenger_mass + net.contact_count * net.contact_mass ) * input.gravity;
+    input.load = ( net.messenger_count * net.messenger_mass + net.contact_count * net.contact_mass ) * input.weight_of_kilogram;
     if( type->messenger_wire.diameter > 0.0 ) { Job.wiresizes.messenger = 0.5 * type->messenger_wire.diameter; }
     if( type->contact_wire.diameter > 0.0 ) { Job.wiresizes.contact = 0.5 * type->contact_wire.diameter; }
     if( Job.device->type( input.type ) != nullptr ) { return; }
@@ -5200,14 +5200,14 @@ draw_anchor_rope( anchor_job const &Job, std::vector<catenary::tensioner_vertex>
     auto const *device { Job.device };
     std::vector<catenary::tensioner_vertex> tube;
     // rozebrana sieć: lina bez uch i przekładki (Jan 2026-11-25)
-    auto const eye { Job.wreck == anchor_wreck::none ? device->rope.eye : std::string() };
-    auto const spacer { Job.wreck == anchor_wreck::none ? device->rope.spacer : std::string() };
-    catenary::tensioner_rope_solid( result, 0.5 * device->rope.diameter, 8, eye, device->rope.eye_length, tube, spacer, device->rope.spacer_length );
+    catenary::rope_ends ends;
+    if( Job.wreck == anchor_wreck::none ) { ends = { device->rope.eye, device->rope.eye_length, device->rope.spacer, device->rope.spacer_length }; }
+    catenary::tensioner_rope_solid( result, 0.5 * device->rope.diameter, 8, ends, tube );
     // kotwienie rozdzielone: druga lina (urządzenie przewodów), z uchami
     if( false == result.rope2.empty() ) {
         catenary::tensioner_result second;
         second.rope = result.rope2;
-        catenary::tensioner_rope_solid( second, 0.5 * device->rope.diameter, 8, eye, device->rope.eye_length, tube, spacer, device->rope.spacer_length );
+        catenary::tensioner_rope_solid( second, 0.5 * device->rope.diameter, 8, ends, tube );
         for( auto part : second.parts ) { part.role = "contact_device." + part.role; result.parts.push_back( part ); }
     }
     tube.insert( tube.end(), Stubs.begin(), Stubs.end() );
@@ -6517,7 +6517,7 @@ add_tube( std::vector<catenary::solid_vertex> &Triangles, std::vector<glm::dvec3
     catenary::tensioner_result path;
     for( auto const &point : Points ) { path.rope.push_back( { point.x, point.y, point.z } ); }
     std::vector<catenary::tensioner_vertex> tube;
-    catenary::tensioner_rope_solid( path, Radius, 6, std::string(), 0.0, tube );
+    catenary::tensioner_rope_solid( path, Radius, 6, {}, tube );
     for( auto const &item : tube ) {
         catenary::solid_vertex vertex;
         vertex.position = catenary::vec3 { item.position[ 0 ], item.position[ 1 ], item.position[ 2 ] };
