@@ -140,8 +140,14 @@ void TTrain::OnCommand_jointcontrollerset(TTrain *Train, command_data const &Com
 		// value controls brake in range 0-0.5, master controller in range 0.5-1.0
 		if (Command.param1 >= 0.5)
 		{
-			Train->set_master_controller((Command.param1 * 2 - 1) *
-			                             (Train->controlled->CoupledCtrl ? Train->controlled->MainCtrlPosNo + Train->controlled->ScndCtrlPosNo() : Train->controlled->MainCtrlPosNo));
+			auto const position{(Command.param1 * 2 - 1) *
+			                    (Train->controlled->CoupledCtrl ? Train->controlled->MainCtrlPosNo + Train->controlled->ScndCtrlPosNo() : Train->controlled->MainCtrlPosNo)};
+			Train->set_master_controller(position);
+			// the units and the locomotives with induction motors take any power between two positions, as they do any braking (GE#522)
+			if (Train->controlled->EngineType == TEngineType::ElectricInductionMotor && Train->occupied->EIMCtrlType == 0 && false == Train->controlled->CoupledCtrl)
+			{
+				Train->controlled->HoldMainCtrlAt(position);
+			}
 			Train->m_mastercontrollerinuse = true;
 			// when SplitEDPneumaticBrake is active the joint controller's negative range
 			// commands the dedicated dynamic-brake lever instead of the local pneumatic brake

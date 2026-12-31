@@ -1064,7 +1064,7 @@ void physics::Vehicle::EIMICFromController(double const brakeDemand, double cons
 	}
 	else
 	{
-		eimic = (double)mainCtrlPos / (double)MainCtrlPosNo;
+		eimic = MainCtrlPosSmooth() / (double)MainCtrlPosNo;
 	}
 	if (EIMCtrlAdditionalZeros || eimCtrlEmergency)
 	{

@@ -73,6 +73,7 @@ void physics::ConsistBrakeBlending::SetControl(Step &state, Vehicle &Lead, Input
     if( Lead.Power < 1
      && Given.owner != nullptr ) {
         Lead.SetMainCtrlPos(Given.owner->MainCtrlPos()*Lead.MainCtrlPosNo / std::max(1, Given.owner->MainCtrlPosNo));
+        Lead.HoldMainCtrlAt(Given.owner->MainCtrlPosSmooth()*Lead.MainCtrlPosNo / std::max(1, Given.owner->MainCtrlPosNo));
         Lead.SpeedCtrlValue = Given.owner->SpeedCtrlValue;
         Lead.SpeedCtrlUnit.IsActive = Given.owner->SpeedCtrlUnit.IsActive;
     }

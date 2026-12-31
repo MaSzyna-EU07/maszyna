@@ -46,7 +46,7 @@ bool physics::Vehicle::ChangeCab(int direction)
 		}
 		else
 			BrakeLevelSet(brakes.driverValve->GetPos(bh_NP));
-		mainCtrlPos = MainCtrlNoPowerPos();
+		SetMainCtrlPos(MainCtrlNoPowerPos());
 		scndCtrlPos = 0;
 		return true;
 	}

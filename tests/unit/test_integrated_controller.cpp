@@ -61,6 +61,70 @@ TEST_CASE("integrated controller: type 0, the share of the positions") {
 	}
 }
 
+TEST_CASE("integrated controller: type 0, the lever dragged between two positions") {
+	auto loco{locomotive(0)};
+	auto const power = [&loco] {
+		loco->CheckEIMIC(1.0);
+		return loco->eimic;
+	};
+	loco->SetMainCtrlPos(3);
+	loco->HoldMainCtrlAt(3.75);
+	CHECK(loco->MainCtrlPosSmooth() == doctest::Approx(3.75));
+	CHECK(power() == doctest::Approx(0.25)); // 3.75 of 15
+
+	SUBCASE("the brake and a control desk go over it") {
+		loco->SetEimicAnalog(0.4);
+		CHECK(power() == doctest::Approx(0.4));
+		loco->brakes.SetIndependentPosition(0.5);
+		CHECK(power() == doctest::Approx(-0.5));
+	}
+	SUBCASE("set to a position in any other way it gives the power of that one") {
+		loco->SetMainCtrlPos(3);
+		CHECK(power() == doctest::Approx(0.2));
+	}
+	SUBCASE("a step up and back leaves it on the whole position") {
+		loco->CabActive = 1;
+		REQUIRE(loco->IncMainCtrl(1));
+		CHECK(power() == doctest::Approx(4.0 / 15.0));
+		REQUIRE(loco->DecMainCtrl(1));
+		CHECK(loco->MainCtrlPosSmooth() == 3.0);
+		CHECK(power() == doctest::Approx(0.2));
+	}
+	SUBCASE("a command for the position it stands at puts it on the whole one") {
+		loco->RunCommand(VehicleCommand::mainController, 3.0, 0.0);
+		CHECK(loco->MainCtrlPosSmooth() == 3.0);
+		CHECK(power() == doctest::Approx(0.2));
+	}
+	SUBCASE("no power at 0, wherever it's held") {
+		loco->SetMainCtrlPos(0);
+		loco->HoldMainCtrlAt(0.75);
+		CHECK(loco->MainCtrlPosSmooth() == 0.0);
+		CHECK(power() == doctest::Approx(0.0));
+	}
+	SUBCASE("a place away from the position the controller could be set to doesn't count") {
+		loco->HoldMainCtrlAt(6.5);
+		CHECK(loco->MainCtrlPosSmooth() == 3.0);
+		loco->HoldMainCtrlAt(2.5);
+		CHECK(power() == doctest::Approx(0.2));
+	}
+}
+
+TEST_CASE("integrated controller: type 0 with additional zeros, the power of the dragged lever grows from nothing") {
+	auto loco{locomotive(0, definition::load("diesel_electric").set("Cntrl", "EIMCtrlAddZeros", "Yes"))};
+	auto before{0.0};
+	for (int step = 0; step <= 1500; ++step) {
+		CAPTURE(step);
+		auto const place{step * 0.01};
+		loco->SetMainCtrlPos(static_cast<int>(place));
+		loco->HoldMainCtrlAt(place);
+		loco->CheckEIMIC(1.0);
+		CHECK(loco->eimic >= before);
+		CHECK(loco->eimic - before <= 0.0021);
+		before = loco->eimic;
+	}
+	CHECK(before == doctest::Approx(1.0));
+}
+
 TEST_CASE("integrated controller: type 0, the power of a control desk and that of the position it set are less than a position apart") {
 	// a desk gives its lever in per cent, and moves the controller to the position nearest below (hardware/protocol/protocol_session.cpp,
 	// utilities/uart.cpp). once it's gone the power goes by that position, so this is how far it jumps

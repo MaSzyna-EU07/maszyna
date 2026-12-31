@@ -169,7 +169,7 @@ bool physics::Vehicle::RunControllerCommand(VehicleCommand const Command, double
 		// index of the tables of the controller, so one below zero isn't taken, as one above the last isn't
 		if (auto const requested{std::floor(CValue1)}; requested >= 0 && requested <= MainCtrlPosNo - EIMCtrlEmergencyPositions())
 		{
-			mainCtrlPos = MainCtrlPosFromCoupled(static_cast<int>(requested));
+			SetMainCtrlPos(MainCtrlPosFromCoupled(static_cast<int>(requested)));
 			restartTimerOnMainStep(lineContactors, delayCtrlFlag, mainCtrlPos == 1, initialCtrlDelay, CtrlDelay);
 		}
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
