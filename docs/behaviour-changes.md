@@ -1865,7 +1865,7 @@ existing data.
   the tufts of the author as blades near the camera. Notices: whoever had them on; the scenery looks as its author made it.
   Needs: nothing; both keys are read past, with a line in the log. An author who wants the
   grass paints it in the editor (F4 Terrain, Grass).
-- **PBR materials with a low `param_specular` no longer turn grey against the light** (#PRNUM). Seen at a flat angle against the
+- **PBR materials with a low `param_specular` no longer turn grey against the light** (#1662). Seen at a flat angle against the
   sun or a bright sky, a surface of a `pbr` material reflected all of the light whatever its `param_specular` was, so dark roofs
   and roads came out up to twice as bright as they are. Under `param_specular: 0.5` this reflection now fades with the parameter,
   and with 0 there is none. Metals darker than any real one fade the same way. From 0.5 up nothing changes, nor do the
