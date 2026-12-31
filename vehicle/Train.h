@@ -318,6 +318,8 @@ class TTrain {
     // the lights and the radio of the cab as the player set them, and set at once, with their controls: for a simulation snapshot
     cab_state CabState() const;
     void CabState( cab_state const &State );
+    // the dimmer of the headlights put to the position, with its switch
+    void Dimmer( int Position );
 	inline float get_radiovolume() const { return m_radiovolume; }
     // basic_table interface
     inline

@@ -3153,12 +3153,13 @@ document const *accepted_pending()
 	return schedule.pending.has_value() && accepted(*schedule.pending, schedule.requests.force) ? &*schedule.pending : nullptr;
 }
 
-void cab_made(TTrain &Cab)
+void cab_made(TTrain &Cab, int const Dimmer)
 {
 	auto &player{awaited_player()};
 	if (false == player.has_value() || Cab.name() != player->name)
 		return;
 	Cab.CabState(read_cab(*player, Cab.CabState()));
+	Cab.Dimmer(Dimmer);
 	player.reset();
 	for (auto const &refusal : take_refusals())
 		ErrorLog(std::format("snapshot: {}", refusal));

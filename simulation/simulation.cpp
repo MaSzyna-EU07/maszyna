@@ -503,10 +503,12 @@ bool move_player(TTrain &Senderlocaltrain, TDynamicObject *Targetvehicle) {
 // a cab for the vehicle
 void make_train(TDynamicObject *Targetvehicle) {
 	auto train{std::make_unique<TTrain>()};
+	// setting up the cab puts the dimmer of the headlights to its default, also over the position a snapshot brought back
+	auto const dimmer{Targetvehicle->physics->DimmerPosition()};
 	if (train->Init(Targetvehicle)) {
 		auto &cab{*train};
 		Trains.insert(train.release());
-		snapshot::cab_made(cab);
+		snapshot::cab_made(cab, dimmer);
 		return;
 	}
 	train.reset();
