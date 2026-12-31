@@ -901,7 +901,12 @@ void scene_walk::Render(scene::shape_node const &Shape, bool const Ignorerange)
 	{
 		walk_decal(true);
 	}
+	// the ground beside a sunk track lies as high as its rails, and isn't one of them for the snow
+	auto const mark{model_ubs.cab_interior};
+	if (TTrack::any_sunken() && (mark == 0.f))
+		model_ubs.cab_interior = gl::model_ubs::SUNK_BED;
 	walk_draw(data.geometry);
+	model_ubs.cab_interior = mark;
 	if (decal)
 	{
 		walk_decal(false);
@@ -2863,6 +2868,8 @@ void scene_walk::Render(TTrack *Track)
 
 		walk_draw(std::begin(Track->Geometry1), std::end(Track->Geometry1));
 		walk_draw(std::begin(Track->Geometry2), std::end(Track->Geometry2));
+		for (auto const &cover : Track->GeometryCovers)
+			walk_draw(cover.geometry);
 		for (auto &tread : Track->GeometryTreads)
 			walk_draw(std::begin(tread.geometry), std::end(tread.geometry));
 		if (Track->eType == tt_Switch)
@@ -2902,11 +2909,78 @@ bool scene_walk::farTrack(TTrack const &track) const
 	return glm::length(track.location() - m_renderpass.pass_camera.position()) > cuts_range * Global.ZoomFactor + track.radius();
 }
 
-// tells the shaders whether the geometry drawn next, of rails or not, is hidden by the snow lying on their track (snow.glsl)
+std::size_t scene_walk::bedLevel(glm::dvec3 const &Middle, double const Radius) const
+{
+	// m, past which what the next level leaves out between its rows is about a pixel
+	static std::array<double, track_bed::bedLevels - 1> constexpr ranges{6.0, 22.0};
+	auto const distance{(glm::length(Middle - m_renderpass.pass_camera.position()) - Radius) / Global.ZoomFactor};
+	return static_cast<std::size_t>(std::ranges::count_if(ranges, [distance](double const Range) { return distance > Range; }));
+}
+
+// whether all of the track lies so far off that its bed is drawn in one, coarser than any of its pieces
+bool scene_walk::farBed(TTrack const &Track) const
+{
+	double constexpr range{70.0};
+	return glm::length(Track.location() - m_renderpass.pass_camera.position()) > range * Global.ZoomFactor + Track.radius();
+}
+
+void scene_walk::gatherBed(TTrack const &Track, std::vector<gfx::geometrybank_handle> &Into) const
+{
+	auto const turnout{Track.eType == tt_Switch};
+	// the pieces of the ground over the rails between the distances, where no wheels went over it yet
+	auto const covers = [&Track, &Into](double const From, double const To) {
+		for (auto const &cover : Track.GeometryCovers)
+			if (auto const middle{0.5 * (cover.from + cover.to)}; middle >= From && middle <= To && Track.cover_drawn(cover))
+				Into.push_back(cover.geometry);
+	};
+	double constexpr whole{1.0e9};
+	auto const untouched{Track.covers_whole(0.0, whole)};
+	if (Track.GeometryBed.empty() || (farBed(Track) && (turnout || untouched)))
+	{
+		if (turnout)
+			Into.push_back(Track.SwitchExtension->Geometry3);
+		else
+			Into.insert(Into.end(), Track.Geometry2.begin(), Track.Geometry2.end());
+		if (turnout || Track.GeometryBed.empty())
+			covers(0.0, whole);
+		else if (Track.GeometryCover != gfx::geometry_handle{})
+			Into.push_back(Track.GeometryCover);
+		return;
+	}
+	for (auto const &piece : Track.GeometryBed)
+	{
+		auto const &level{piece.levels[bedLevel(piece.middle, piece.radius)]};
+		Into.push_back(level.bed);
+		if (turnout)
+			continue;
+		if (level.cover != gfx::geometry_handle{} && Track.covers_whole(piece.from, piece.to))
+			Into.push_back(level.cover);
+		else
+			covers(piece.from, piece.to);
+	}
+	if (turnout)
+		covers(0.0, whole);
+}
+
+void scene_walk::gatherFringes(TTrack const &Track, std::vector<gfx::geometrybank_handle> &Into) const
+{
+	if (Track.GeometryBed.empty() || farBed(Track))
+	{
+		Into.insert(Into.end(), Track.GeometryFringes.begin(), Track.GeometryFringes.end());
+		return;
+	}
+	for (auto const &piece : Track.GeometryBed)
+		if (auto const &fringe{piece.levels[bedLevel(piece.middle, piece.radius)].fringe}; fringe != gfx::geometry_handle{})
+			Into.push_back(fringe);
+}
+
+// tells the shaders whether the geometry drawn next, of rails or not, is hidden by the snow lying on their track, or is the bed of a
+// sunk one (snow.glsl)
 void scene_walk::markBuriedRails( TTrack const &track, bool const rails, material_handle &Batchmaterial )
 {
 	auto const buried{rails && Global.physics_snow && (false == EditorModeFlag) && ((track.iCategoryFlag & 1) != 0) && (track.eEnvironment != e_tunnel) && railsBuried(track)};
-	auto const mark{buried ? gl::model_ubs::BURIED_RAILS : 0.f};
+	auto const bed{(false == rails) && track.is_sunken() ? gl::model_ubs::SUNK_BED : 0.f};
+	auto const mark{buried ? gl::model_ubs::BURIED_RAILS : bed};
 	if (mark == model_ubs.cab_interior)
 		return;
 	flushPathBatch(Batchmaterial);
@@ -3026,13 +3100,21 @@ void scene_walk::renderPathSecond( TTrack *track, material_handle &Batchmaterial
 			flushPathBatch(Batchmaterial);
 			walk_environment(track_environment(track));
 			walk_material(track->m_blendmaterial2 != null_handle ? track->m_blendmaterial2 : track->m_material2);
-			walk_draw(std::begin(rails), std::end(rails));
+			std::vector<gfx::geometrybank_handle> bed;
+			if (track->eType == tt_Normal)
+				gatherBed(*track, bed);
+			else
+				bed.assign(std::begin(rails), std::end(rails));
+			walk_draw(std::begin(bed), std::end(bed));
 			// restore default lighting
 			walk_environment();
 			break;
 		}
 		beginPathBatch(Batchmaterial, track->m_blendmaterial2 != null_handle ? track->m_blendmaterial2 : track->m_material2);
-		m_pathbatch.insert(std::end(m_pathbatch), std::begin(rails), std::end(rails));
+		if (track->eType == tt_Normal)
+			gatherBed(*track, m_pathbatch);
+		else
+			m_pathbatch.insert(std::end(m_pathbatch), std::begin(rails), std::end(rails));
 		break;
 	}
 	case rendermode::shadows:
@@ -3084,18 +3166,26 @@ void scene_walk::renderPathThird( TTrack const *track, material_handle &Batchmat
 	case rendermode::color:
 	case rendermode::reflections:
 	{
+		markBuriedRails(*track, false, Batchmaterial);
 		if (track_environment(track) != e_flat)
 		{
 			flushPathBatch(Batchmaterial);
 			walk_environment(track_environment(track));
 			walk_material(track->m_blendmaterial3 != null_handle ? track->m_blendmaterial3 : track->SwitchExtension->m_material3);
-			walk_draw(track->SwitchExtension->Geometry3);
+			std::vector<gfx::geometrybank_handle> bed;
+			gatherBed(*track, bed);
+			for (auto const &pushed : track->SwitchExtension->m_pushedground)
+				bed.push_back(pushed.geometry);
+			walk_draw(std::begin(bed), std::end(bed));
 			// restore default lighting
 			walk_environment();
 			break;
 		}
 		beginPathBatch(Batchmaterial, track->m_blendmaterial3 != null_handle ? track->m_blendmaterial3 : track->SwitchExtension->m_material3);
-		m_pathbatch.emplace_back(track->SwitchExtension->Geometry3);
+		gatherBed(*track, m_pathbatch);
+		// the ground its blades push aside
+		for (auto const &pushed : track->SwitchExtension->m_pushedground)
+			m_pathbatch.push_back(pushed.geometry);
 		break;
 	}
 	case rendermode::shadows:
@@ -3204,7 +3294,6 @@ void scene_walk::Render(scene::basic_cell::path_sequence::const_iterator First, 
 		renderPathSecond(*first, batchmaterial);
 	}
 	flushPathBatch(batchmaterial);
-	model_ubs.cab_interior = 0.f; // markBuriedRails()
 
 	// third pass, material 3
 	for (auto first{First}; first != Last; ++first)
@@ -3212,6 +3301,7 @@ void scene_walk::Render(scene::basic_cell::path_sequence::const_iterator First, 
 		renderPathThird(*first, batchmaterial);
 	}
 	flushPathBatch(batchmaterial);
+	model_ubs.cab_interior = 0.f; // markBuriedRails()
 
 	// cut faces of rails, in matte variants of the rail materials
 	if ((m_renderpass.draw_mode == rendermode::color) || (m_renderpass.draw_mode == rendermode::reflections))
@@ -3308,8 +3398,45 @@ void scene_walk::renderCellTranslucentShapes(scene::basic_cell const &Cell)
 	{
 		Render(shape, false);
 	}
+	// the edges of the trackbeds breaking up into the ground
+	for (auto const *path : Cell.m_paths)
+	{
+		renderPathFringes(*path);
+	}
 	// post-render cleanup
 	::glPopMatrix();
+}
+
+void scene_walk::renderPathFringes(TTrack const &Track)
+{
+	auto const blankets{Track.eType == tt_Switch && (false == Track.SwitchExtension->m_blankets.empty())};
+	if ((Track.GeometryFringes.empty() && (false == blankets)) || (false == Track.m_visible) || (Track.bed_material() == null_handle) || editor_ballast_hidden(&Track, true))
+	{
+		return;
+	}
+	auto const environment{track_environment(&Track)};
+	if (environment != e_flat)
+	{
+		walk_environment(environment);
+	}
+	walk_material(Track.bed_material());
+	auto const mark{model_ubs.cab_interior};
+	model_ubs.cab_interior = Track.is_sunken() ? gl::model_ubs::SUNK_BED : 0.f;
+	std::vector<gfx::geometrybank_handle> fringes;
+	gatherFringes(Track, fringes);
+	walk_draw(std::begin(fringes), std::end(fringes));
+	if (blankets)
+	{
+		// the ground over the blades, till wheels go over it
+		for (auto const &blanket : Track.SwitchExtension->m_blankets)
+			if (Track.cover_drawn({blanket.geometry, blanket.ground.from, blanket.ground.to}))
+				walk_draw(blanket.geometry);
+	}
+	model_ubs.cab_interior = mark;
+	if (environment != e_flat)
+	{
+		walk_environment();
+	}
 }
 
 void scene_walk::renderCellTranslucentNodes(scene::basic_cell const &Cell)
@@ -3364,7 +3491,7 @@ void scene_walk::Render_Alpha(cell_sequence::reverse_iterator First, cell_sequen
 		while (first != Last)
 		{
 
-			if (auto const *cell = first->second; false == cell->m_shapestranslucent.empty() && false == distant(cell))
+			if (auto const *cell = first->second; (false == cell->m_shapestranslucent.empty() || false == cell->m_paths.empty()) && false == distant(cell))
 			{
 				renderCellTranslucentShapes(*cell);
 			}

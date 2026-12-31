@@ -731,6 +731,14 @@ bool crossing_panel(TAnimModel &Model, road_crossing::panel &Panel);
 // the crossing panels lying within the rectangle of the plan (Low, High: x, z): the panels laid along the tracks as sweeps (the panels
 // made of their drawings, world/CrossingPanels.h, and the models of the panels) as their copies lie, and the models of the panels
 std::vector<road_crossing::panel> crossing_panels_near(glm::dvec2 const &Low, glm::dvec2 const &High);
+// a piece of a road laid over a level crossing: its axis, in the view where there's one, and how far from it the piece reaches
+struct crossing_road
+{
+	segment_data axis;
+	double reach{0.0};
+};
+// those within Reach of the point, which is in the view too
+std::vector<crossing_road> crossing_roads_near(glm::dvec3 const &Point, double const Reach);
 
 // collection of roads present in the scene
 class road_table : public basic_table<road_node>

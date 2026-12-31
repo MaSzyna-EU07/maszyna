@@ -4377,6 +4377,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_property_notes(std::size_t const i) const;
 	void render_property_row(std::vector<TTrack *> const &Tracks, std::size_t const i);
 	void render_property_rows(std::vector<TTrack *> const &Tracks, int const Part, bool const More);
+	void render_bed_shapes(std::vector<TTrack *> const &Tracks);
 	void render_more_properties(std::vector<TTrack *> const &Tracks, char const *Id, int const Part);
 	void render_look_properties(std::vector<TTrack *> const &Tracks);
 	struct texture_finds;

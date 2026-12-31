@@ -31500,6 +31500,50 @@ msgid "the width of the slope of the bed"
 msgstr "szerokość skarpy podsypki"
 
 msgctxt "eu07-package"
+msgid "sunken"
+msgstr "zapadnięcie"
+
+msgctxt "eu07-package"
+msgid "how deep the track has sunk into the ground; none for not at all"
+msgstr "jak głęboko tor zapadł się w ziemię; brak: wcale"
+
+msgctxt "eu07-package"
+msgid "between"
+msgstr "między szynami"
+
+msgctxt "eu07-package"
+msgid "between the rails: 0 not at all, 1 up to the top of the rails, up to 1.3 over them"
+msgstr "między szynami: 0 wcale, 1 do wierzchu szyn, do 1.3 ponad nimi"
+
+msgctxt "eu07-package"
+msgid "left"
+msgstr "po lewej"
+
+msgctxt "eu07-package"
+msgid "outside the left rail; as between the rails where it's left out"
+msgstr "na zewnątrz lewej szyny; bez wartości jak między szynami"
+
+msgctxt "eu07-package"
+msgid "right"
+msgstr "po prawej"
+
+msgctxt "eu07-package"
+msgid "outside the right rail; as between the rails where it's left out"
+msgstr "na zewnątrz prawej szyny; bez wartości jak między szynami"
+
+msgctxt "eu07-package"
+msgid "patches"
+msgstr "łaty"
+
+msgctxt "eu07-package"
+msgid "how much the depth changes along the track, 0 to 1"
+msgstr "jak bardzo głębokość zmienia się wzdłuż toru, od 0 do 1"
+
+msgctxt "eu07-package"
+msgid "how uneven the ground is, 0 to 1; 1 where it's left out"
+msgstr "jak nierówna jest ziemia, od 0 do 1; bez wartości 1"
+
+msgctxt "eu07-package"
 msgid "the look of a visible track (vis); none for an invisible one (unvis)"
 msgstr "wygląd widocznego toru (vis); bez niego tor jest niewidoczny (unvis)"
 
@@ -38876,3 +38920,84 @@ msgstr "Suche źdźbła"
 
 msgid "Share of the blades which are dead, in the colour of Dried out, all year"
 msgstr "Jaka część źdźbeł jest sucha przez cały rok, w kolorze „Wyschnięta”"
+
+msgid "Sunk into the ground"
+msgstr "Zapadnięcie w ziemię"
+
+msgid "Full ballast"
+msgstr "Pełna podsypka"
+
+msgid "Low ballast"
+msgstr "Niska podsypka"
+
+msgid "Sunk, the sleepers show"
+msgstr "Zapadnięty, widać podkłady"
+
+msgid "Ready shapes..."
+msgstr "Gotowe kształty..."
+
+msgid "Sets the height, the width, the slope and the sinking of the trackbed at once; the texture stays. Ctrl+Z takes it back"
+msgstr "Ustawia naraz wysokość, szerokość, skarpę i zapadnięcie podsypki; tekstura zostaje. Ctrl+Z cofa"
+
+msgid "Changed the shape of the trackbed"
+msgstr "Zmieniono kształt podsypki"
+
+msgid "Fouled ballast"
+msgstr "Zamulona podsypka"
+
+msgid "Sunk, the sleepers covered"
+msgstr "Zapadnięty, podkłady przykryte"
+
+msgid "Sunk, the heads stick out"
+msgstr "Zapadnięty, wystają główki szyn"
+
+msgid "How far the ground has come up: 0 not at all, about 0.25 the sleepers just show, 0.75 the heads of the rails stick out, 1 level with them, more covers them until a train goes over. The blades of a switch push it aside"
+msgstr "Jak wysoko podeszła ziemia: 0 wcale, około 0.25 podkłady lekko wystają, 0.75 wystają główki szyn, 1 równo z nimi, więcej przykrywa szyny, dopóki nie przejedzie pociąg. Iglice rozjazdu ją rozpychają"
+
+msgid "Sunk, left of the track"
+msgstr "Zapadnięcie po lewej"
+
+msgid "The same outside the left rail, looking from the start of the track to its end"
+msgstr "To samo na zewnątrz lewej szyny, patrząc od początku toru do końca"
+
+msgid "Sunk, right of the track"
+msgstr "Zapadnięcie po prawej"
+
+msgid "The same outside the right rail, looking from the start of the track to its end"
+msgstr "To samo na zewnątrz prawej szyny, patrząc od początku toru do końca"
+
+msgid "Patches"
+msgstr "Łaty"
+
+msgid "How much the depth changes along the track, in waves of 10 to 30 m"
+msgstr "Jak bardzo głębokość zmienia się wzdłuż toru, falami po 10 do 30 m"
+
+msgid "Unevenness of the ground"
+msgstr "Nierówność ziemi"
+
+msgid "1: soil going up and down by a few centimetres, 0: flat, with a sharp edge, as for a paving"
+msgstr "1: ziemia nierówna o kilka centymetrów, 0: płaska, z ostrą krawędzią, jak bruk"
+
+msgid "Level with the heads, grooves"
+msgstr "Równo z główkami, z rowkami"
+
+msgid "Covered, a train uncovers it"
+msgstr "Przykryty, odsłania go pociąg"
+
+msgid "Covered in patches"
+msgstr "Przykryty miejscami"
+
+msgid "Filled between the rails"
+msgstr "Zasypany między szynami"
+
+msgid "Worn hollow"
+msgstr "Wydeptana niecka"
+
+msgid "Path on the right"
+msgstr "Ścieżka po prawej"
+
+msgid "One rail gone"
+msgstr "Jedna szyna schowana"
+
+msgid "Paved, with grooves"
+msgstr "Bruk z rowkami"

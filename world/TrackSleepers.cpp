@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/SleeperPaths.h"
 #include "world/SleeperRules.h"
 #include "world/SleeperWorker.h"
+#include "world/SunkenTrackBed.h"
 #include "world/Track.h"
 #include "world/TrackRails.h"
 #include "rendering/renderer.h"
@@ -428,6 +429,46 @@ bool bed_outdated( TTrack const &Track ) {
     return std::abs( bed_lowering( Track ) - Track.m_sleepers3d.lowered ) > 1e-4;
 }
 
+// takes out the timbers the ground of the sunk tracks covers whole: nothing of them shows but their ends, where the edge of the ground
+// breaks up. one which also carries a track not sunk that deep stays
+void drop_buried( TTrack const &Track, std::vector<beam> &Beams ) {
+
+    if( false == Track.is_sunken() || Beams.empty() ) {
+        return;
+    }
+    struct ground {
+        sampled_path path;
+        track_bed::Sinking how;
+        float depth; // m from the top of its rails to the top of the timbers
+        bool own;
+    };
+    std::vector<ground> grounds;
+    auto const add = [ &grounds ]( TTrack const &Other, bool const Own ) {
+        for( int path = 0; path < path_count( Other ); ++path ) {
+            auto how { Other.is_sunken() ? Other.sinking( path ) : track_bed::Sinking {} };
+            grounds.push_back( { sample( Other, path ), std::move( how ), static_cast<float>( Other.rail_height() ), Own } );
+        }
+    };
+    add( Track, true );
+    for( auto const *other : near_tracks( Track ) ) {
+        if( other != &Track && other->iCategoryFlag == 1 ) {
+            add( *other, false );
+        }
+    }
+    std::erase_if( Beams, [ &grounds ]( beam const &Beam ) {
+        auto const middle { 0.5 * ( Beam.from + Beam.to ) };
+        auto const reach { 0.5 * glm::length( Beam.to - Beam.from ) + 0.75 }; // a rail of a track that far may lie on its end
+        return std::ranges::all_of( grounds, [ &middle, reach ]( ground const &Ground ) {
+            auto gap { 0.0 };
+            glm::dvec2 position;
+            glm::dvec2 direction;
+            if( false == Ground.own && false == beside( Ground.path, middle, reach, gap, direction ) ) {
+                return true;
+            }
+            auto const distance { nearest_on( Ground.path, plan( middle ), position, direction ) };
+            return track_bed::Buries( Ground.how, static_cast<float>( Ground.path.length ), static_cast<float>( distance ), Ground.depth ); } ); } );
+}
+
 } // namespace
 
 void lay( TTrack &Track, bool const Fastened ) {
@@ -464,6 +505,7 @@ void lay( TTrack &Track, bool const Fastened ) {
     auto beams { in_background() ? std::move( placed ) : place( Track ) };
     laid.laying = false;
     laid.timbers = timber_model( Track, beams );
+    drop_buried( Track, beams );
     // the layout of the cluster isn't needed by this track any more, the instances below are what's drawn
     forget_layout( Track );
     instance( Track, std::move( beams ), Fastened );
