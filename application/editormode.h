@@ -5459,6 +5459,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	class crossing_look;
 	class crossing_window;
 	class crossing_panel_rows;
+	struct crossing_selftest;
 	void crossings_changed(std::vector<TTrack *> const &Tracks);
 	void crossings_changed(editor_road::record const &Record);
 	// a crossing panel about to be moved, added or taken away
