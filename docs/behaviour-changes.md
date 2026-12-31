@@ -458,7 +458,7 @@ existing data.
 - **A game saved while a road vehicle of the AI heads for a junction or a level crossing of a road loads again.** The orders the
   roads give the drivers aren't events of the scenery, and the saved game was refused over them ("the event ... isn't in the
   scenery"). They are found by their names where they stood, and a driver whose order is gone looks at the road ahead anew. Games
-  saved before this keep being refused. So is, as before, one saved with cars of a spawn point on the road, over the cars.
+  saved before this keep being refused.
   Notices: whoever saves a game with road traffic. Needs: nothing.
 - **The traffic at a junction of roads goes on from a saved game as it would have without it** (#1616). The junction didn't keep
   which car it had let in, how long the others waited, who made its stop at the stop sign and who the traffic lights let go on, so
@@ -860,6 +860,15 @@ existing data.
   the moment it took to see the train again, so the cars standing at it could move up a little, and one closed for the last seconds
   after a train opened at once, while its memory cell went on telling the scenery it was closed, until the next train. Games saved
   before load as they did. Notices: whoever loads a game at such a crossing. Needs: nothing.
+- **A game saved with cars of a spawn point on the road loads every time** (#1638). A point with vehicles of several types draws
+  anew, as the scenery loads, which of its cars is of which type, and the saved game was refused when a car on the road was of
+  another type than its name has now ("the vehicle ... was a ..., it's a ... now"). A scenery with a few such points hardly ever
+  loaded. The cars aren't put back, as before: the points send new ones, so their types don't matter any more, nor does a car the
+  scenery hasn't now, as the point got fewer of them or the files of a vehicle are missing. The game loads for a player who sat in
+  such a car too, but the player starts outside, with the free camera. Saved games made before load as well. Refused
+  still, with a car missing altogether: a game saved before this if the point has another name now or none, and any in a scenery
+  which has rail vehicles without names.
+  Notices: whoever loads a game saved in a scenery with road traffic. Needs: nothing.
 - **A saved game goes on with the AI driving the player's train when the AI drove it** (#1404; [Shift]+[Q]). Before, the player always
   took the train over on loading, and it ran on with nobody at the controls; [Q] takes it over as ever. A game saved with the player
   driving loads with the player driving, and with the player in another cab of the train the AI drives, the AI keeps the train and

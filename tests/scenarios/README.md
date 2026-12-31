@@ -1210,7 +1210,9 @@ a line of tracks without names with a train on it: `snapshot_td_track_added` and
 `snapshot_td_vehicle_retyped`, another locomotive under the name of the one there was, while `snapshot_td_stub_moved` loads:
 the track moved is one with a buffer stop which no vehicle met. New events which run by themselves at the start (`onstart`, a
 negative delay) don't run in a game loaded so: the queue is the one of the snapshot. `snapshot_linia61_track_added` adds a track before
-the first file of a mission of the game.
+the first file of a mission of the game. `snapshot_td_spawn_kinds` (fragment `td_spawn_kinds.scn`) changes the car of a spawn point
+of the road traffic into a bus, as the point itself may by drawing its cars anew: the snapshot has to load without the car.
+`snapshot_td_spawn_missing` gives the point a vehicle it can't make, so the car of the snapshot isn't in the scenery at all.
 
 Such a case writes no physicslog, has `convertmodels 0` in its settings, and of `checks` takes the log ones
 only, which read the log of the second run. `expect` is the result of both runs, `timeout` by default.
