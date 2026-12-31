@@ -2687,6 +2687,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// lays the turnouts of the station, then the line between them as the lay tool lays one from a free end, one step of the history; End:
 	// the free end the line reached
 	void lay_station(traced_station const &Station, editor_track::snap_target const &End);
+	class station_reading;
+	class station_laying;
 	bool m_station_laying{false}; // the line of a station laid from the ends of its turnouts: no station looked for again
 	std::optional<alignment::design> m_station_design; // the line designed of the station laid from the ends of its turnouts
 	// the tracer of the points given, kept from one call to the next as long as they go on from the ones before
