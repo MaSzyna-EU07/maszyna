@@ -27,12 +27,17 @@ The log then says `mqtt: listening on 127.0.0.1:1883`. The port is `mqtt.port`.
 
 ## Values
 
-They are written as in SimRail's MQTT, so a device or a program made for it needs only other topics:
+A value is a byte of its kind, then the value itself, the same in both directions:
 
-| Direction | Format |
+| Kind | Value |
 |---|---|
-| from the simulator | a byte of the kind, then the value: `0x01` and a 32-bit float, the lowest byte first (5 bytes together), or `0x02` and a text in UTF-8 |
-| to the simulator | a 32-bit float, the lowest byte first (4 bytes), without the byte of the kind |
+| `0x01` | a 32-bit float, the lowest byte first (5 bytes together) |
+| `0x02` | a text in UTF-8 |
+
+The commands take numbers only, and `request_topics` a text. A number written as text, such as `0.75`, is left out.
+
+SimRail's MQTT sends its values this way too, but takes them without the byte of the kind. A device or a program made for it needs that
+byte put before what it sends, and other topics.
 
 The simulator sends a value when it changes, up to 20 times a second and rounded to a thousandth. The last ones are kept: a new
 subscription gets them at once. An empty message says that the value is no longer there, for example a lever that the new vehicle
@@ -107,7 +112,7 @@ SimRail.
 ### The list of topics
 
 As in SimRail, a client can ask what there is. Subscribe to `request_topics_response`, then send to `request_topics` the text
-`all`, or the start of the topics wanted, such as `command/head`. The answer is a text (`0x02`) with JSON, about 50 KB for `all`:
+(`0x02`) `all`, or the start of the topics wanted, such as `command/head`. The answer is a text (`0x02`) with JSON, about 50 KB for `all`:
 
 ```json
 [{"topic": "state/velocity", "type": "float", "value": 87.5},
@@ -149,7 +154,7 @@ the events, the debug mode), of the camera, of the AI driver and of the coupling
 
 In a pause the commands wait for its end. Of a lever, the simulator takes only the last value sent since the last frame.
 
-What the simulator can't use (an unknown command, a value that isn't 4 bytes long or is out of the range) is left out, and the log
+What the simulator can't use (an unknown command, a value that isn't a number of the format above or is out of the range) is left out, and the log
 says so once for each topic. The acknowledgement of MQTT (QoS 1 and 2) says only that the message came, not that the lever moved: for
 that look at `lever/<name>/position` and `state/`.
 
@@ -187,9 +192,9 @@ client.on_message = heard
 client.on_connect = lambda client, *rest: client.subscribe("state/velocity")
 client.connect("127.0.0.1", 1883, keepalive=5)
 client.loop_start()
-client.publish("command/hornlowactivate", struct.pack("<f", 1))
+client.publish("command/hornlowactivate", b"\x01" + struct.pack("<f", 1))
 time.sleep(1)
-client.publish("command/hornlowactivate", struct.pack("<f", 0))
+client.publish("command/hornlowactivate", b"\x01" + struct.pack("<f", 0))
 time.sleep(5)
 ```
 

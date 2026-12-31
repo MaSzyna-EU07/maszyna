@@ -113,13 +113,13 @@ std::string sent(float const Value)
 {
 	std::string data(sizeof(Value), '\0');
 	std::memcpy(data.data(), &Value, sizeof(Value));
-	return data;
+	return '\x01' + data;
 }
 
 // and as it's told one
 std::string told(float const Value)
 {
-	return '\x01' + sent(Value);
+	return sent(Value);
 }
 
 class CabWithDesk
@@ -457,7 +457,8 @@ TEST_CASE("mqtt commands")
 	CHECK(desk.send("command/nosuchthing", sent(1.f)).empty());
 	CHECK_FALSE(desk.send("state/velocity", sent(1.f)).empty());
 	CHECK(desk.send("command/independentbrakeset", sent(1.5f)).find("out of the range") != std::string::npos);
-	for (auto const &value : {"0.5"s, "12345"s, told(0.5f), sent(std::numeric_limits<float>::quiet_NaN()), sent(std::numeric_limits<float>::infinity()), sent(3.0e38f), sent(-3.0e38f)})
+	// text isn't taken for a number, whatever its length, and neither is a float without its kind or of another one
+	for (auto const &value : {"0.5"s, "0.75"s, "TRUE"s, "12345"s, sent(0.5f).substr(1), '\x02' + sent(0.5f).substr(1), sent(0.5f) + '\0', sent(std::numeric_limits<float>::quiet_NaN()), sent(std::numeric_limits<float>::infinity()), sent(3.0e38f), sent(-3.0e38f)})
 	{
 		CAPTURE(value);
 		CHECK(desk.send("command/trainbrakeset", value).find("trainbrakeset 0") == std::string::npos);
@@ -844,7 +845,7 @@ TEST_CASE("mqtt: a client asks which topics there are")
 {
 	CabWithDesk desk;
 	auto const ask = [&desk](std::string const &Start) {
-		desk.send("request_topics", Start);
+		desk.send("request_topics", '\x02' + Start);
 		auto const answer{desk.controls.Answer()};
 		REQUIRE(answer.has_value());
 		CHECK(answer->topic == "request_topics_response");
@@ -852,6 +853,8 @@ TEST_CASE("mqtt: a client asks which topics there are")
 		CHECK(answer->value.front() == '\x02');
 		return answer->value.substr(1);
 	};
+	CHECK(desk.send("request_topics", "all").find("isn't a text") != std::string::npos);
+	CHECK_FALSE(desk.controls.Answer().has_value());
 	CHECK(ask("nothing") == "[]");
 	CHECK(ask("command/trainbrakeset") == R"([{"button":false,"topic":"command/trainbrakeset","type":"float"}])");
 	CHECK(ask("command/hornlowa") == R"([{"button":true,"topic":"command/hornlowactivate","type":"float"}])");
@@ -876,15 +879,15 @@ TEST_CASE("mqtt: a client asks which topics there are")
 	};
 	for (int i = 0; i < 1000; ++i)
 	{
-		desk.send("request_topics", "all", i % 3);
+		desk.send("request_topics", "\x02" "all", i % 3);
 	}
 	CHECK(answers() == 3); // one for each client
 	for (int i = 0; i < 1000; ++i)
 	{
-		desk.send("request_topics", std::to_string(i));
+		desk.send("request_topics", '\x02' + std::to_string(i));
 	}
 	CHECK(answers() == 8);
-	desk.send("request_topics", "all");
+	desk.send("request_topics", "\x02" "all");
 	desk.leave();
 	CHECK(answers() == 0);
 	CHECK(ask("vehicle/type") == R"([{"topic":"vehicle/type","type":"string","value":"test"}])");

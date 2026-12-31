@@ -60,8 +60,8 @@ constexpr std::string_view listAnswer{"request_topics_response"};
 // over it a button is pressed; SimRail lets one go with 0 or -1
 constexpr float pressed{0.5f};
 
-// the values are written as SimRail's MQTT writes them, so that the devices and programs made for it need other topics only: a
-// float of four bytes, the lowest first. those the simulator sends have a byte of their kind before
+// a value is a byte of its kind, then a float of four bytes, the lowest first, or a text; the same in both directions, so that text or
+// a value of another kind isn't taken for a number
 constexpr char numberKind{0x01};
 constexpr char textKind{0x02};
 constexpr std::size_t numberSize{4};
@@ -113,14 +113,14 @@ bool isOffered(command_descriptor const &Command)
 
 std::optional<float> decoded(std::string_view const Value)
 {
-	if (Value.size() != numberSize)
+	if (Value.size() != 1 + numberSize || Value.front() != numberKind)
 	{
 		return std::nullopt;
 	}
 	std::uint32_t bits{0};
 	for (std::size_t i{numberSize}; i > 0; --i)
 	{
-		bits = bits * 256 + static_cast<std::uint8_t>(Value[i - 1]);
+		bits = bits * 256 + static_cast<std::uint8_t>(Value[i]);
 	}
 	auto const number{std::bit_cast<float>(bits)};
 	return std::isfinite(number) ? std::optional{number} : std::nullopt;
@@ -258,7 +258,7 @@ void MqttControls::Handle(MqttEvent const &Event)
 	auto const value{decoded(Event.value)};
 	if (false == value.has_value() || std::abs(*value) > mostValue || *value < command->minimum.value_or(*value) || *value > command->maximum.value_or(*value))
 	{
-		refuse(Event, "the value isn't a number of four bytes, or is out of the range");
+		refuse(Event, "the value isn't a number (the byte 0x01, then a float of four bytes), or is out of the range");
 		return;
 	}
 	if (takesValue(*command))
@@ -416,6 +416,11 @@ void MqttControls::Reset()
 
 void MqttControls::ask(MqttEvent const &Event)
 {
+	if (false == Event.value.starts_with(textKind))
+	{
+		refuse(Event, "the request isn't a text (the byte 0x02, then UTF-8)");
+		return;
+	}
 	auto const isSame = [&Event](MqttEvent const &Request) { return Request.client == Event.client && Request.value == Event.value; };
 	// the same one asked for again gets one answer, and those over the limit none
 	if (std::ranges::count(requests, Event.client, &MqttEvent::client) < mostRequests && std::ranges::none_of(requests, isSame))
@@ -432,7 +437,8 @@ std::optional<MqttValue> MqttControls::Answer()
 	}
 	auto const request{std::move(requests.front())};
 	requests.erase(requests.begin());
-	return MqttValue{.topic = std::string{listAnswer}, .value = encoded(list(request.value == "all" ? std::string_view{} : std::string_view{request.value})), .client = request.client};
+	auto const start{std::string_view{request.value}.substr(1)};
+	return MqttValue{.topic = std::string{listAnswer}, .value = encoded(list(start == "all" ? std::string_view{} : start)), .client = request.client};
 }
 
 std::string MqttControls::list(std::string_view const Start) const
@@ -444,14 +450,13 @@ std::string MqttControls::list(std::string_view const Start) const
 		{
 			continue;
 		}
-		auto const content{std::string_view{value}.substr(1)};
 		if (value.front() == textKind)
 		{
-			topics.push_back({{"topic", topic}, {"type", "string"}, {"value", content}});
+			topics.push_back({{"topic", topic}, {"type", "string"}, {"value", std::string_view{value}.substr(1)}});
 		}
 		else
 		{
-			topics.push_back({{"topic", topic}, {"type", "float"}, {"value", decoded(content).value_or(0.f)}});
+			topics.push_back({{"topic", topic}, {"type", "float"}, {"value", decoded(value).value_or(0.f)}});
 		}
 	}
 	for (auto const &command : command_registry::instance().entries())
