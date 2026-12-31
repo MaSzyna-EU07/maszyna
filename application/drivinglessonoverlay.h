@@ -72,6 +72,7 @@ private:
 	driving_lesson::texts m_mistake; // the one which has ended the lesson
 	preparation m_preparation{preparation::none};
 	double m_preparationtime{0.0}; // how long the AI driver has had the controls
+	double m_readytime{0.0}; // how long the engine has run without a break since then
 	double m_finishedtime{0.0}; // how long the end of the lesson has been shown
 	std::size_t m_viewedsteps{0}; // the steps which have had their view already
 	bool m_viewmoved{false}; // the eye is where a step has put it
