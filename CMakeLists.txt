@@ -460,6 +460,7 @@ set(SOURCES
 "editor/editorPhotoLine.cpp"
 "editor/editorPhotoLay.cpp"
 "editor/editorPhotoSearch.cpp"
+"editor/editorPhotoSewing.cpp"
 "editor/editorClickHeights.cpp"
 "editor/editorLevelCrossing.cpp"
 "editor/editorCrossing.cpp"

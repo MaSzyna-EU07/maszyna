@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editoruilayer.h"
 #include "editor/editorFormat.hpp"
 #include "editor/editorPhotoSearch.hpp"
+#include "editor/editorPhotoSewing.hpp"
 #include "editor/editorSettings.hpp"
 
 #include "utilities/Globals.h"
@@ -79,6 +80,20 @@ std::vector<shown_line> shown_lines(layout::network const &Before, layout::netwo
 			auto const at{line.solved.position(part * line.solved.length)};
 			one.points.emplace_back(at.x, std::lerp(from, to, part), at.y);
 		}
+		result.push_back(std::move(one));
+	}
+	return result;
+}
+
+// the tracks found so far, not laid yet
+std::vector<shown_line> shown_axes(photo_lay::found const &Found)
+{
+	std::vector<shown_line> result;
+	for (auto const &track : Found.tracks)
+	{
+		shown_line one;
+		for (auto const &point : track.axis)
+			one.points.emplace_back(point.position.x, 0.0, point.position.y);
 		result.push_back(std::move(one));
 	}
 	return result;
@@ -169,7 +184,17 @@ struct editor_mode::photo_tracks
 				photo->stop();
 		}
 	};
+	// a whole line, searched square by square
+	struct whole_line
+	{
+		photo_line_search::grid squares;
+		photo_line_search::sewing sewn{squares};
+		photo_line_search::square now;
+		std::vector<photo_line_search::square> next;
+		double found{0.0}; // m of tracks
+	};
 	phase now{phase::searching};
+	std::optional<whole_line> whole;
 	photo_search::area area;
 	std::shared_ptr<work> under_way{std::make_shared<work>()};
 	std::future<photo_lay::found> search;
@@ -203,7 +228,7 @@ void editor_mode::photo_tracks_deleter::operator()(photo_tracks *Tracks) const
 	delete Tracks; // NOSONAR: the deleter of the unique_ptr
 }
 
-std::string editor_mode::photo_tracks_refusal() const
+std::string editor_mode::photo_tracks_refusal(bool const Whole) const
 {
 	if (false == Global.EditorOrtho)
 		return STR("Switch to the top view first: the tracks are looked for in the part of the map you see");
@@ -218,6 +243,8 @@ std::string editor_mode::photo_tracks_refusal() const
 		auto const error{model_error()};
 		return error.empty() ? STR("The model of the tracks of this scenery couldn't be opened, and these tracks are laid on it") : error;
 	}
+	if (Whole)
+		return {};
 	auto const size{glm::dvec2{editor_ui::view_max() - editor_ui::view_min()} * view_metres_per_pixel()};
 	if (std::max(size.x, size.y) > kWidest || size.x * size.y > kLargest)
 		return STR("Zoom in: at most 6 km of the map at once");
@@ -263,6 +290,84 @@ void editor_mode::photo_tracks_start(glm::dvec2 const &Low, glm::dvec2 const &Hi
 	});
 }
 
+void editor_mode::photo_line_start()
+{
+	auto const middle{(editor_ui::view_min() + editor_ui::view_max()) * 0.5f};
+	screen_projection const projection;
+	if (glm::dvec3 point; projection.on_level({middle.x, middle.y}, 0.0, point))
+		photo_line_start({point.x, point.z});
+}
+
+void editor_mode::photo_line_start(glm::dvec2 const &Point)
+{
+	if (false == model_on())
+		return;
+	m_photo_left.clear();
+	m_photo_left_shown = 0;
+	m_photo_tracks.reset(new photo_tracks{}); // NOSONAR: a unique_ptr with a deleter of its own has no make function
+	auto &tracks{*m_photo_tracks};
+	auto &whole{tracks.whole.emplace()};
+	whole.next = {whole.squares.at(Point)};
+	tracks.under_way->photo = m_orthophoto.reader(static_cast<std::size_t>(kTilesMost));
+	WriteLog(format("Editor: the whole line of the photo looked for from %.0f %.0f", Point.x, Point.y));
+	photo_line_next();
+}
+
+void editor_mode::photo_line_next()
+{
+	auto &tracks{*m_photo_tracks};
+	auto &whole{*tracks.whole};
+	// the nearest one to the last: the view of the line grows at one place
+	auto const next{std::ranges::min_element(whole.next, {}, [&whole](photo_line_search::square const &Each) { return std::abs(Each.first - whole.now.first) + std::abs(Each.second - whole.now.second); })};
+	whole.now = *next;
+	tracks.area = whole.squares.searched(whole.now);
+	tracks.under_way->done = 0.0;
+	photo_search::settings settings;
+	settings.rails = photo_rails();
+	settings.threads = kSearchThreads;
+	settings.seeds = whole.sewn.seeds(whole.now);
+	settings.stopped = [work = tracks.under_way] { return work->stopped.load(); };
+	tracks.search = std::async(std::launch::async, [work = tracks.under_way, area = tracks.area, settings] {
+		auto const source = [photo = work->photo](glm::dvec2 const &Centre, double const Half) { return photo->patch(Centre, Half, true); };
+		return photo_search::find(source, area, settings, work->progress());
+	});
+}
+
+void editor_mode::photo_line_found(photo_lay::found Found)
+{
+	auto &tracks{*m_photo_tracks};
+	auto &whole{*tracks.whole};
+	std::vector<photo_lay::left_out> at_there;
+	tracks.there_already += leave_out_laid(Found, laid_tracks_test(), at_there);
+	photo_line_search::tell_once(tracks.at_there, at_there);
+	whole.sewn.add(whole.now, Found);
+	whole.next = whole.sewn.next();
+	auto const sewn{whole.sewn.result()};
+	tracks.lines = shown_axes(sewn);
+	whole.found = 0.0;
+	for (auto const &track : sewn.tracks)
+		whole.found += track.length();
+	WriteLog(format("Editor: the whole line: %zu squares, %.1f km of tracks, %zu turnouts, %zu squares to go on into", whole.sewn.done().size(), 0.001 * whole.found, sewn.turnouts.size(), whole.next.size()));
+	if (whole.next.empty())
+		photo_line_finish();
+	else
+		photo_line_next();
+}
+
+void editor_mode::photo_line_finish()
+{
+	auto &tracks{*m_photo_tracks};
+	if (tracks.search.valid())
+	{
+		// the square under way is given up
+		tracks.under_way->stop();
+		tracks.search.wait();
+		tracks.search = {};
+	}
+	tracks.found = tracks.whole->sewn.result();
+	photo_tracks_found();
+}
+
 void editor_mode::photo_tracks_lay()
 {
 	auto &tracks{*m_photo_tracks};
@@ -287,42 +392,56 @@ void editor_mode::photo_tracks_update(bool const Wait)
 	};
 	if (tracks.now == photo_tracks::phase::searching && done(tracks.search))
 	{
+		if (tracks.whole.has_value())
+		{
+			photo_line_found(tracks.search.get());
+			return;
+		}
 		tracks.found = tracks.search.get();
 		WriteLog(format("Editor: %zu tracks and %zu turnouts seen on the photo, %.0f s", tracks.found.tracks.size(), tracks.found.turnouts.size(), std::chrono::duration<double>(std::chrono::steady_clock::now() - tracks.began).count()));
 		tracks.there_already = leave_out_laid(tracks.found, laid_tracks_test(), tracks.at_there);
-		photo_auto::track const *longest{nullptr};
-		for (auto const &track : tracks.found.tracks)
-			if (track.axis.size() > 1 && (longest == nullptr || track.length() > longest->length()))
-				longest = &track;
-		if (longest == nullptr)
-		{
-			m_lay.status = tracks.there_already > 0 ? STR("All the tracks seen on the photo here are in the scenery already") : STR("No track found on the photo in this part of the map");
-			m_lay.status_time = ImGui::GetTime();
-			m_photo_tracks.reset();
-			return;
-		}
-		// one grade for all of them: the one the ground has along the longest track
-		std::vector<glm::dvec3> ground;
-		for (std::size_t i = 0; i < longest->axis.size(); i += 4)
-			ground.push_back(lay_bed({longest->axis[i].position.x, 0.0, longest->axis[i].position.y}));
-		tracks.height = plane_through(ground, glm::normalize(longest->axis.back().position - longest->axis.front().position));
-		photo_tracks_lay();
+		photo_tracks_found();
 	}
-	if (tracks.now == photo_tracks::phase::laying && done(tracks.laying))
+	if (m_photo_tracks == nullptr || tracks.now != photo_tracks::phase::laying || false == done(tracks.laying))
+		return;
+	tracks.laid = tracks.laying.get();
+	auto const slips{static_cast<std::size_t>(std::ranges::count(tracks.at_there, -1, &photo_lay::left_out::branch))};
+	tracks.laid.told.slips += slips;
+	tracks.laid.told.turnouts += tracks.at_there.size() - slips;
+	tracks.laid.told.left.insert(tracks.laid.told.left.end(), tracks.at_there.begin(), tracks.at_there.end());
+	tracks.lines = shown_lines(tracks.base, tracks.laid.network);
+	tracks.now = photo_tracks::phase::ready;
+	auto const &told{tracks.laid.told};
+	WriteLog(format("Editor: the tracks of the photo: %zu of %zu laid, turnouts %zu of %zu, slips %zu of %zu, %zu there already, %.0f s", told.laid, told.tracks, told.turnouts_laid, told.turnouts, told.slips_laid, told.slips, tracks.there_already,
+	                std::chrono::duration<double>(std::chrono::steady_clock::now() - tracks.began).count()));
+	for (auto const &one : told.left)
+		WriteLog(format("Editor: a turnout of the photo not laid at %.1f %.1f: %s", one.place.x, one.place.y, one.why.c_str()));
+	if (tracks.whole.has_value())
+		photo_tracks_accept();
+}
+
+void editor_mode::photo_tracks_found()
+{
+	auto &tracks{*m_photo_tracks};
+	photo_auto::track const *longest{nullptr};
+	for (auto const &track : tracks.found.tracks)
+		if (track.axis.size() > 1 && (longest == nullptr || track.length() > longest->length()))
+			longest = &track;
+	if (longest == nullptr)
 	{
-		tracks.laid = tracks.laying.get();
-		auto const slips{static_cast<std::size_t>(std::ranges::count(tracks.at_there, -1, &photo_lay::left_out::branch))};
-		tracks.laid.told.slips += slips;
-		tracks.laid.told.turnouts += tracks.at_there.size() - slips;
-		tracks.laid.told.left.insert(tracks.laid.told.left.end(), tracks.at_there.begin(), tracks.at_there.end());
-		tracks.lines = shown_lines(tracks.base, tracks.laid.network);
-		tracks.now = photo_tracks::phase::ready;
-		auto const &told{tracks.laid.told};
-		WriteLog(format("Editor: the tracks of the photo: %zu of %zu laid, turnouts %zu of %zu, slips %zu of %zu, %zu there already, %.0f s", told.laid, told.tracks, told.turnouts_laid, told.turnouts, told.slips_laid, told.slips, tracks.there_already,
-		                std::chrono::duration<double>(std::chrono::steady_clock::now() - tracks.began).count()));
-		for (auto const &one : told.left)
-			WriteLog(format("Editor: a turnout of the photo not laid at %.1f %.1f: %s", one.place.x, one.place.y, one.why.c_str()));
+		m_lay.status = tracks.there_already > 0 ? STR("All the tracks seen on the photo here are in the scenery already") : STR("No track found on the photo in this part of the map");
+		m_lay.status_time = ImGui::GetTime();
+		m_photo_tracks.reset();
+		return;
 	}
+	// one grade for all of them: the one the ground has along the longest track
+	std::vector<glm::dvec3> ground;
+	for (std::size_t i = 0; i < longest->axis.size(); i += 4)
+		ground.push_back(lay_bed({longest->axis[i].position.x, 0.0, longest->axis[i].position.y}));
+	auto const across{longest->axis.back().position - longest->axis.front().position};
+	// a ring ends where it began
+	tracks.height = plane_through(ground, glm::length(across) > 1.0 ? glm::normalize(across) : glm::dvec2{0.0, 1.0});
+	photo_tracks_lay();
 }
 
 bool editor_mode::photo_tracks_accept()
@@ -340,6 +459,7 @@ bool editor_mode::photo_tracks_accept()
 		return false;
 	}
 	auto const told{m_photo_tracks->laid.told};
+	auto const whole{m_photo_tracks->whole.has_value()};
 	auto const before{session.network()};
 	auto const applied{session.adopt("tracks of the photo", m_photo_tracks->laid.network)};
 	m_photo_tracks.reset();
@@ -349,6 +469,8 @@ bool editor_mode::photo_tracks_accept()
 	auto const created{model_tracks_after(applied.token, before, applied.changed, applied.removed, context)};
 	m_lay.status = format(STR_C("Laid from the photo: %zu tracks, %zu turnouts. Ctrl+Z takes them all back"), told.laid, told.turnouts_laid + told.slips_laid);
 	m_lay.status_time = ImGui::GetTime();
+	if (whole)
+		m_photo_left = told.left;
 	WriteLog(format("Editor: %zu tracks of the scenery made from the photo", created.size()));
 	return true;
 }
@@ -370,12 +492,19 @@ bool editor_mode::photo_tracks_escape()
 {
 	if (m_photo_tracks == nullptr)
 		return false;
-	photo_tracks_drop();
+	// a whole line is laid as far as it was found: hours of it may be behind
+	if (m_photo_tracks->whole.has_value() && m_photo_tracks->now == photo_tracks::phase::searching)
+		photo_line_finish();
+	else
+		photo_tracks_drop();
 	return true;
 }
 
 void editor_mode::draw_photo_tracks() const
 {
+	for (std::size_t i = 0; i < m_photo_left.size(); ++i)
+		if (ImVec2 at; screen_projection{}.project({m_photo_left[i].place.x, 0.0, m_photo_left[i].place.y}, at))
+			ImGui::GetBackgroundDrawList(ImGui::GetMainViewport())->AddCircle(at, i + 1 == m_photo_left_shown ? 14.0f : 9.0f, IM_COL32(255, 150, 60, 255), 16, 2.5f);
 	if (m_photo_tracks == nullptr)
 		return;
 	auto const &tracks{*m_photo_tracks};
@@ -405,9 +534,25 @@ void editor_mode::render_photo_tracks()
 			ImGui::SetTooltip("%s", refusal.empty() ? STR_C("Finds the tracks and the turnouts on the photo in the part of the map you see and shows them; nothing is laid until you say so. A station takes a minute or two") : refusal.c_str());
 		if (start)
 			photo_tracks_start();
+		else
+			render_photo_line();
 		return;
 	}
 	auto &tracks{*m_photo_tracks};
+	if (tracks.whole.has_value() && tracks.now == photo_tracks::phase::searching)
+	{
+		auto const &whole{*tracks.whole};
+		editor_flow::step_line(format(STR_C("The whole line: %.1f km of tracks found"), 0.001 * whole.found).c_str(), STR_C("You can go on working · Esc lays what was found so far"));
+		ImGui::ProgressBar(static_cast<float>(tracks.under_way->done.load()), ImVec2(-1.0f, 0.0f));
+		auto const finish{ImGui::Button(STR_C("Stop and lay these"))};
+		item_tooltip("The tracks found so far are laid; Ctrl+Z takes them all back at once");
+		ImGui::SameLine();
+		if (ImGui::Button(STR_C("Drop them")))
+			photo_tracks_drop();
+		else if (finish)
+			photo_line_finish();
+		return;
+	}
 	if (tracks.now != photo_tracks::phase::ready)
 	{
 		auto const searching{tracks.now == photo_tracks::phase::searching};
@@ -434,4 +579,41 @@ void editor_mode::render_photo_tracks()
 	ImGui::SameLine();
 	if (ImGui::Button(STR_C("Drop them")))
 		photo_tracks_drop();
+}
+
+// the button for a whole line, and what was left of the last one
+void editor_mode::render_photo_line()
+{
+	auto const refusal{photo_tracks_refusal(true)};
+	ImGui::BeginDisabled(false == refusal.empty());
+	auto const start{ImGui::Button(STR_C("The whole line"))};
+	ImGui::EndDisabled();
+	if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+		ImGui::SetTooltip("%s", refusal.empty() ? STR_C("From the tracks in the middle of the view on, both ways and along every branch, as far as the photo shows tracks or up to the ones laid already. Laid at once, with nothing to confirm; Ctrl+Z takes it all back.\nAbout half a minute a kilometre with the photos on the disk; the ones to be fetched take longer, a station a few minutes. You can go on working") : refusal.c_str());
+	if (start)
+		photo_line_start();
+	else if (false == m_photo_left.empty())
+		render_photo_left();
+}
+
+void editor_mode::render_photo_left()
+{
+	auto const count{m_photo_left.size()};
+	ImGui::TextWrapped("%s", format(STR_P("%zu turnout has to be added by hand: circled on the map", "%zu turnouts have to be added by hand: circled on the map", static_cast<long long>(count)), count).c_str());
+	auto const next{ImGui::Button(STR_C("Show the next one"))};
+	ImGui::SameLine();
+	if (ImGui::Button(STR_C("Close the list")))
+	{
+		m_photo_left.clear();
+		m_photo_left_shown = 0;
+		return;
+	}
+	if (next)
+	{
+		m_photo_left_shown = m_photo_left_shown % count + 1;
+		auto const &place{m_photo_left[m_photo_left_shown - 1].place};
+		fly_to(lay_bed({place.x, 0.0, place.y}), glm::normalize(glm::dvec3{0.0, -1.0, 0.01}), 120.0);
+	}
+	if (m_photo_left_shown > 0)
+		ImGui::TextWrapped("%s", format("%zu / %zu: %s", m_photo_left_shown, count, model_tr(m_photo_left[m_photo_left_shown - 1].why).c_str()).c_str());
 }

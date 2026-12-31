@@ -64,6 +64,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorTrace.hpp"
 #include "editor/editorTraceStation.hpp"
 #include "editor/editorPhotoFollow.hpp"
+#include "editor/editorPhotoLay.hpp"
 #include "editor/editorClickHeights.hpp"
 #include "editor/editorAlignmentStore.hpp"
 #include "editor/editorSwitchStore.hpp"
@@ -2711,7 +2712,19 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	};
 	std::unique_ptr<photo_tracks, photo_tracks_deleter> m_photo_tracks;
 	// why they can't be looked for now; empty where they can
-	std::string photo_tracks_refusal() const;
+	std::string photo_tracks_refusal(bool Whole = false) const;
+	// the whole line through the point: searched square by square as far as the photo shows tracks, laid at once, with nothing to confirm
+	void photo_line_start(glm::dvec2 const &Point);
+	void photo_line_start(); // through the middle of the view
+	void photo_line_next(); // the next square of it
+	void photo_line_found(photo_lay::found Found); // in the square searched
+	void photo_line_finish(); // what was found so far is laid
+	void photo_tracks_found(); // all of it: laid on the network
+	void render_photo_line();
+	void render_photo_left();
+	// the turnouts seen on the photo which weren't laid, for the user to go through: where, and why
+	std::vector<photo_lay::left_out> m_photo_left;
+	std::size_t m_photo_left_shown{0}; // the one the view went to last, from 1; 0 none
 	void photo_tracks_start(glm::dvec2 const &Low, glm::dvec2 const &High);
 	void photo_tracks_start(); // in the view
 	void photo_tracks_lay(); // the ones found laid on the network there is now

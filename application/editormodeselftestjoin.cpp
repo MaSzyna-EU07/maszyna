@@ -1566,6 +1566,23 @@ editor_mode::selftest_result editor_mode::selftest_join_laying(std::string_view 
 		return selftest_result::handled;
 	}
 	// all the tracks of the photo in a part of the map: found and laid beside; accept: into the scenery
+	if (command == "photoline")
+	{
+		// photoline <x> <z> [<squares>]: the whole line through the point, given up after so many squares, and laid
+		glm::dvec2 point{0.0};
+		int squares{1000};
+		words >> point.x >> point.y >> squares;
+		m_lay.active = true;
+		m_lay.mode = lay_mode::traced;
+		photo_line_start(point);
+		for (int i = 0; m_photo_tracks != nullptr && i < squares; ++i)
+			photo_tracks_update(true);
+		if (m_photo_tracks != nullptr)
+			photo_tracks_escape();
+		photo_tracks_update(true);
+		WriteLog(format("SELFTEST photoline: %zu lines in the model, %zu left, %s", model_network().lines().size(), m_photo_left.size(), m_lay.status.c_str()));
+		return selftest_result::handled;
+	}
 	if (command == "phototracks")
 	{
 		glm::dvec2 low{0.0};

@@ -33,6 +33,7 @@ constexpr int kFirstLines{24}; // of so many lines one goes first, for the track
 constexpr int kRoundsAround{8};
 constexpr int kRoundsAlong{4};
 constexpr int kRoundsStraight{4};
+constexpr std::size_t kOpenLine{4}; // tracks at most in an area with no station: the two of the line and what lies between and beside
 constexpr int kUsualShape{1}; // of photo_lay::shapes()
 std::vector<int> const kLikelyShapes{0, 1, 4, 6, 8};
 std::vector<double> const kCrossoverRatios{8.8, 9.2, 11.7, 12.4};
@@ -56,7 +57,9 @@ class search
 	{
 		if (stopped())
 			m_stopped = true;
-		if (m_progress && false == m_progress(Done))
+		// a station gone through once more: never back
+		m_done = std::max(m_done, Done);
+		if (m_progress && false == m_progress(m_done))
 			m_stopped = true;
 		return false == m_stopped;
 	}
@@ -65,7 +68,7 @@ class search
 	std::vector<part> parts(std::size_t First) const;
 	bool follow(std::vector<photo_auto::seed> Seeds);
 	void across();
-	void around();
+	void around(std::size_t First = 0);
 	void beside();
 	bool along_vehicles();
 	void clean();
@@ -79,6 +82,7 @@ class search
 	settings m_settings;
 	progress const &m_progress;
 	bool m_stopped{false};
+	double m_done{0.0};
 	photo_auto::finder m_finder;
 	std::vector<trace_station::turnout_shape> m_shapes{photo_lay::shapes()};
 };
@@ -161,9 +165,9 @@ void search::across()
 }
 
 // beyond the open ends of the tracks and around them, as long as that finds more
-void search::around()
+void search::around(std::size_t const First)
 {
-	std::size_t first{0};
+	auto first{First};
 	for (auto round = 0; round < kRoundsAround && first < m_finder.tracks().size() && going_on(0.2 + 0.03 * round); ++round)
 	{
 		auto const count{m_finder.tracks().size()};
@@ -301,9 +305,20 @@ std::vector<photo_auto::turnout> search::turnouts(std::vector<photo_auto::slip> 
 
 photo_lay::found search::run()
 {
-	across();
+	// so many tracks run into a station alone: it's gone through at once
+	auto const open_line{false == m_settings.seeds.empty() && m_settings.seeds.size() <= kOpenLine};
+	if (open_line)
+		follow(m_settings.seeds);
+	else
+		across();
 	if (going_on(0.2))
 		around();
+	// a station may have tracks far from the ones which run through it
+	if (auto const known{m_finder.tracks().size()}; open_line && known > kOpenLine && going_on(0.3))
+	{
+		across();
+		around(known);
+	}
 	if (going_on(0.45))
 		beside();
 	for (auto round = 0; round < 2 && going_on(0.55 + 0.1 * round) && along_vehicles(); ++round)

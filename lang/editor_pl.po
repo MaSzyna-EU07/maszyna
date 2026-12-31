@@ -38254,6 +38254,30 @@ msgstr "Ułóż je  (Enter)"
 msgid "Lays the tracks shown on the map; Ctrl+Z takes them all back at once"
 msgstr "Układa tory pokazane na mapie; Ctrl+Z cofa wszystkie naraz"
 
+msgid "The whole line"
+msgstr "Cała linia"
+
+msgid "From the tracks in the middle of the view on, both ways and along every branch, as far as the photo shows tracks or up to the ones laid already. Laid at once, with nothing to confirm; Ctrl+Z takes it all back.\nAbout half a minute a kilometre with the photos on the disk; the ones to be fetched take longer, a station a few minutes. You can go on working"
+msgstr "Od torów w środku widoku w obie strony i w każde odgałęzienie, dopóki zdjęcie pokazuje tory albo do torów już ułożonych. Układa od razu, bez zatwierdzania; Ctrl+Z cofa całość.\nOkoło pół minuty na kilometr, gdy zdjęcia są na dysku; pobieranie trwa dłużej, na stacji kilka minut. W tym czasie możesz pracować dalej"
+
+msgid "The whole line: %.1f km of tracks found"
+msgstr "Cała linia: znaleziono %.1f km torów"
+
+msgid "You can go on working · Esc lays what was found so far"
+msgstr "Możesz pracować dalej · Esc układa to, co już znalezione"
+
+msgid "Stop and lay these"
+msgstr "Zatrzymaj i ułóż te"
+
+msgid "The tracks found so far are laid; Ctrl+Z takes them all back at once"
+msgstr "Układa tory znalezione do tej pory; Ctrl+Z cofa wszystkie naraz"
+
+msgid "Show the next one"
+msgstr "Pokaż następny"
+
+msgid "Close the list"
+msgstr "Zamknij listę"
+
 msgid "one of its tracks is in the scenery already"
 msgstr "jeden z jego torów jest już w scenerii"
 
