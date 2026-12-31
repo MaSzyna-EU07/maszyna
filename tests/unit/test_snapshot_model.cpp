@@ -61,6 +61,32 @@ TEST_CASE("snapshot: a model with its skins alone changed has no parts in its en
 	CHECK(snapshot::read_model_state(entry) == state);
 }
 
+TEST_CASE("snapshot: a turntable comes back where it was, and one with a damaged entry isn't taken")
+{
+	snapshot::turntable_state const turning{false, 0.0, -45.3f, {0.125, 0.0, 1.0 / 3.0}, {{"dzwigar", closing()}}};
+	auto const through = [](snapshot::turntable_state const &State) {
+		snapshot::document document;
+		document.add("snapshot", "1");
+		snapshot::set_turntable_state(document.add("turntable", "obrotnica"), State);
+		return snapshot::parse(snapshot::to_text(document)).records.at(1);
+	};
+	auto const entry{through(turning)};
+	CHECK(snapshot::read_turntable_state(entry) == turning);
+	// one the events never moved
+	CHECK(snapshot::read_turntable_state(through({})) == snapshot::turntable_state{});
+	CHECK(snapshot::take_refusals().empty());
+
+	for (auto const &[key, value] : {std::pair{"state", "2"}, {"velocity", "fast"}, {"lies", "90,0,0"}, {"lies", "90,0,0,1e9"}, {"lies", "nan,0,0,0"}})
+	{
+		CAPTURE(key);
+		CAPTURE(value);
+		auto damaged{entry};
+		damaged.set(key, value);
+		CHECK_FALSE(snapshot::read_turntable_state(damaged).has_value());
+		CHECK_FALSE(snapshot::take_refusals().empty());
+	}
+}
+
 TEST_CASE("snapshot: a part of a model with a damaged motion is refused, the others stay")
 {
 	snapshot::model_state state;

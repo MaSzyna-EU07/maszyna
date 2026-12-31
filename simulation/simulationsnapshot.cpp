@@ -102,6 +102,7 @@ std::string_view heading(std::string_view const Type)
 	    entry{"random", "random number engine"},
 	    entry{"memcell", "memory cells: text, value 1, value 2"},
 	    entry{"switch", "switches: the path set, the damage of a run through"},
+	    entry{"turntable", "turntables and traversers: 0 locked or 1 let go of, the speed limit, the angle and the shift of the track, the parts of the model away from their rest"},
 	    entry{"track", "tracks changed by events: speed limit, damage"},
 	    entry{"trackweather", "tracks the vehicles cleared of the snow, and when their wheels went over them"},
 	    entry{"bufferstop", "buffer stops a vehicle met: absorber, slid, crush, demolished, overrun, ridden up, peak force, the contact under way"},

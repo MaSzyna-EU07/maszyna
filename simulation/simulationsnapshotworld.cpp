@@ -577,11 +577,15 @@ void capture_passages(document &Document)
 {
 	for (auto const *track : Paths.sequence())
 	{
-		if (track == nullptr || (track->snow_passages() == track_snow{} && track->wheel_passages() == track_wheels{} && track->drawn_snow().Stretches().empty()))
+		if (track == nullptr || (track->snow_passages() == track_snow{} && track->wheel_passages() == track_wheels{} && track->drawn_snow().Stretches().empty() && track->uncovered().Stretches().empty() && track->swept_ground().Stretches().empty()))
 			continue;
 		auto &entry{Document.add("trackweather", track_reference(track))};
 		set_passages(entry, track->snow_passages(), track->wheel_passages());
 		set_drawn_snow(entry, track->drawn_snow());
+		// the ground of a sunk track the wheels took off its rails
+		set_drawn_snow(entry, track->uncovered(), "uncovered");
+		// and that the blades of a sunk switch pushed aside
+		set_drawn_snow(entry, track->swept_ground(), "sweptground");
 	}
 }
 
@@ -594,6 +598,10 @@ bool apply_passages(record const &Entry)
 		track->snow_passages(*snow);
 	if (auto const drawn{read_drawn_snow(Entry)}; drawn.has_value())
 		track->drawn_snow(*drawn);
+	if (auto const uncovered{read_drawn_snow(Entry, "uncovered")}; uncovered.has_value())
+		track->uncovered(*uncovered);
+	if (auto const swept{read_drawn_snow(Entry, "sweptground")}; swept.has_value())
+		track->swept_ground(*swept);
 	if (auto const wheels{read_track_wheels(Entry)}; wheels.has_value())
 		track->wheel_passages(*wheels);
 	return true;
@@ -1348,13 +1356,19 @@ bool apply_lights(record const &Entry, model_finder &Models)
 	return true;
 }
 
+// a turntable or a traverser. one without a model never moves
+bool is_turntable(TTrack const *Track)
+{
+	return Track != nullptr && Track->eType == tt_Table && Track->SwitchExtension != nullptr && Track->SwitchExtension->pModel != nullptr;
+}
+
 // the models of the turntables, which their tracks go by
 std::unordered_set<TAnimModel const *> turntable_models()
 {
 	std::unordered_set<TAnimModel const *> models;
 	for (auto const *track : Paths.sequence())
 	{
-		if (track != nullptr && track->eType == tt_Table && track->SwitchExtension != nullptr && track->SwitchExtension->pModel != nullptr)
+		if (is_turntable(track))
 			models.emplace(track->SwitchExtension->pModel);
 	}
 	return models;
@@ -1388,7 +1402,7 @@ void keep_parts(TAnimModel const &Model, model_state &Kept)
 }
 
 // the models whose parts the events of the scenery animate or whose skins they change (barriers, semaphores), as they are now. a part
-// at rest is as the scenery makes it. a turntable isn't among them: its track is connected by its angle, and isn't kept
+// at rest is as the scenery makes it. those of a turntable are kept with its track (capture_turntables())
 void capture_models(document &Document)
 {
 	auto const turntables{turntable_models()};
@@ -1405,19 +1419,55 @@ void capture_models(document &Document)
 	}
 }
 
+// the turntables and the traversers: where they stand or how they move, whether they're locked
+void capture_turntables(document &Document)
+{
+	for (auto const *track : Paths.sequence())
+	{
+		if (false == is_turntable(track))
+			continue;
+		auto const &extension{*track->SwitchExtension};
+		model_state model;
+		keep_parts(*extension.pModel, model);
+		set_turntable_state(Document.add("turntable", track_reference(track)),
+		                    {track->GetSwitchState() == 0, track->velocity_limit(), extension.fOffset, extension.vTrans, std::move(model.parts)});
+	}
+}
+
+void put_parts(record const &Entry, TAnimModel &Model, std::vector<model_part> const &Parts)
+{
+	for (auto const &part : Parts)
+	{
+		if (auto const target{Model.GetContainer(part.name)}; target != nullptr)
+			target->Motion(part.motion);
+		else
+			Entry.refuse(part.name, "the model has no such part");
+	}
+}
+
+// before the vehicles, which are put on the tracks where these lie. the tracks at its ends are joined anew; one which stands as the scenery made it is left alone
+bool apply_turntable(record const &Entry)
+{
+	auto *track{find_track(Entry.name)};
+	if (false == is_turntable(track))
+		return false;
+	auto const state{read_turntable_state(Entry)};
+	if (false == state.has_value())
+		return false;
+	put_parts(Entry, *track->SwitchExtension->pModel, state->parts);
+	if (auto const &extension{*track->SwitchExtension}; state->locked != (track->GetSwitchState() == 0) || state->angle != extension.fOffset || state->shift != extension.vTrans)
+		track->restore_turntable(state->locked, state->angle, state->shift);
+	track->velocity_limit(state->velocity);
+	return true;
+}
+
 bool apply_model(record const &Entry, model_finder &Models)
 {
 	auto *model{Models.find(Entry)};
 	if (model == nullptr)
 		return false;
 	auto const state{read_model_state(Entry)};
-	for (auto const &part : state.parts)
-	{
-		if (auto const target{model->GetContainer(part.name)}; target != nullptr)
-			target->Motion(part.motion);
-		else
-			Entry.refuse(part.name, "the model has no such part");
-	}
+	put_parts(Entry, *model, state.parts);
 	for (std::size_t skin{0}; skin < state.skins.size(); ++skin)
 	{
 		auto const &name{state.skins[skin]};
@@ -2739,6 +2789,7 @@ document capture()
 	gather("memcells", result, capture_memcells);
 	gather("signals", result, capture_signals);
 	gather("tracks", result, capture_tracks);
+	gather("turntables", result, capture_turntables);
 	gather("passages", result, capture_passages);
 	gather("buffer stops", result, capture_buffer_stops);
 	gather("crossings", result, capture_crossings);
@@ -2810,6 +2861,8 @@ apply_summary apply(document const &Document, bool const Force)
 	apply_each(Document, "weatherstate", summary, apply_weather_state);
 	// the switches first: a vehicle is put on the path a switch is set to
 	apply_each(Document, "switch", summary, apply_switch);
+	// before the speed limits of the tracks: a turntable locked lets the vehicles onto the tracks it joins
+	apply_each(Document, "turntable", summary, apply_turntable);
 	apply_each(Document, "track", summary, apply_track);
 	apply_each(Document, "trackweather", summary, apply_passages);
 	apply_each(Document, "bufferstop", summary, apply_buffer_stop);

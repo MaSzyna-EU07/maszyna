@@ -298,19 +298,20 @@ class checker
 
 	void check_lengths(std::size_t const Index, query const &Here)
 	{
+		using enum parameter;
 		auto const &element{m_line.elements[Index]};
 		if (element.open_start || element.open_end)
 			return;
 		if (element.kind == element_kind::transition)
 		{
-			check(parameter::transition_length, element.length, Index, Here, element.start, element.length);
+			check(transition_length, element.length, Index, Here, element.start, element.length);
 			// the arc moved in by a cubic parabola or a clothoid: L^2 / 24 times the change of the curvature (ST-T1-A6 tab. 9.11), by a
 			// Bloss curve L^2 / 40
 			auto const shift{element.length * element.length * std::abs(element.curvature_end - element.curvature_start) / (element.bloss ? 40.0 : 24.0)};
-			check(parameter::transition_shift, shift, Index, Here, element.start, element.length);
+			check(transition_shift, shift, Index, Here, element.start, element.length);
 			return;
 		}
-		check(parameter::element_length, element.length, Index, Here, element.start, element.length);
+		check(element_length, element.length, Index, Here, element.start, element.length);
 	}
 
 	void check_boundary(std::size_t const Index)

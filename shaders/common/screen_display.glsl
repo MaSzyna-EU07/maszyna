@@ -49,6 +49,7 @@ vec4 screen_display_sample(sampler2D image, vec2 coord)
 // whatever its material
 vec4 surface_texture(sampler2D image, vec2 coord)
 {
+    bed_fade(UserData.x, coord);
     if (display_surface)
         return screen_display_sample(image, coord);
     return texture(image, coord);

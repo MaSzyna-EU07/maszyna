@@ -1,0 +1,35 @@
+# A track followed along the photo from one click: two tracks 5 m apart on a photo drawn by the case (photosynth), 25 cm a pixel. A
+# click beside the first snaps onto its axis; Space with the cursor further along it follows it to the edge of the photo, on its axis,
+# never onto the other, its points added as clicks; Backspace takes the run back whole; again, and Enter lays a straight along the axis.
+# The empty ground north-east of the fixture (x 2000.., z 9200..)
+wait 5
+tap f3
+wait 2
+tap l
+wait 2
+laymode traced
+# the tracks run 20 degrees from north, the first through 2000 9200, the second 5 m to its side; the photo 200 m square
+photosynth 0.25 100 2027.36 9275.18 20 0 5.0
+# 0.6 m off the first at its start, clicked: on its axis
+layhover 2000.564 9199.795 click
+expect photosnap 2000.000 9200.000 0.12
+# the cursor 30 m on along it, Space
+layhover 2010.636 9228.054 follow
+wait 2
+expect photofollow runs 1
+expect photofollow end edge
+expect photofollow length 180 15
+expect photofollow clicks 3
+# Backspace takes the run back whole: the click before it stays
+tap backspace
+wait 2
+expect photofollow runs 0
+layhover 2010.636 9228.054 follow
+wait 2
+expect photofollow runs 1
+layenter
+wait 2
+expect laid curves 0
+expect laid departure 0.1
+expect laid length 180 15
+quit

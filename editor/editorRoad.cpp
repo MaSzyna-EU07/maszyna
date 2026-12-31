@@ -34,6 +34,7 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <functional>
 #include <iterator>
+#include <utility>
 
 namespace
 {
@@ -699,11 +700,9 @@ namespace
 // true if any of the points is at any of the other ones
 bool pointsMeet(std::vector<glm::dvec3> const &Points, std::vector<glm::dvec3> const &Others)
 {
-	for (auto const &point : Points)
-		for (auto const &other : Others)
-			if (glm::distance(point, other) < kSamePoint)
-				return true;
-	return false;
+	return std::ranges::any_of(Points, [&Others](glm::dvec3 const &Point) {
+		return std::ranges::any_of(Others, [&Point](glm::dvec3 const &Other) { return glm::distance(Point, Other) < kSamePoint; });
+	});
 }
 
 // true if the road can be joined at either of its ends to the points of an end of another one, with a roadway of at least one of them
@@ -783,6 +782,12 @@ void add_bridge_dependents(std::vector<road_node *> &Dependents, std::vector<roa
 	}
 }
 
+// true if the road is one of the listed pieces or meets one of them
+bool meets_listed(std::vector<road_node *> const &Roads, road_node const &Road)
+{
+	return std::ranges::any_of(Roads, [&Road](road_node const *Listed) { return Listed == &Road || ends_within(*Listed, Road, kSamePoint); });
+}
+
 // adds the pieces a bay for the buses lies along, if it belongs to one of the listed pieces or lies along one of them: where
 // it's widened depends on how the pieces are joined, so the lot is found before a change and again after it
 void add_busbay_dependents(std::vector<road_node *> &Dependents, std::vector<road_node *> const &Roads)
@@ -793,10 +798,7 @@ void add_busbay_dependents(std::vector<road_node *> &Dependents, std::vector<roa
 			continue;
 		auto const pieces{owner->bay_pieces()};
 		// a listed piece which only meets the road of the bay counts as well: a bay doesn't go on past a place three pieces meet at
-		auto const met = [&Roads](road_node const *Road) {
-			return std::ranges::any_of(Roads, [Road](road_node const *Listed) { return Listed == Road || ends_within(*Listed, *Road, kSamePoint); });
-		};
-		if (false == met(owner) && std::ranges::none_of(pieces, met))
+		if (false == meets_listed(Roads, *owner) && std::ranges::none_of(pieces, [&Roads](road_node const *Piece) { return meets_listed(Roads, *Piece); }))
 			continue;
 		add_unique(Dependents, owner);
 		for (auto *road : simulation::Roads.sequence())
@@ -2875,7 +2877,7 @@ std::vector<chain_entry> ordered_chain(road_node &Road)
 	std::vector<chain_entry> result{{&Road, false}};
 	auto const known = [&](road_node const *Piece, std::vector<chain_entry> const &Found) {
 		auto const same = [Piece](chain_entry const &Entry) { return Entry.road == Piece; };
-		return std::any_of(result.begin(), result.end(), same) || std::any_of(Found.begin(), Found.end(), same);
+		return std::ranges::any_of(result, same) || std::ranges::any_of(Found, same);
 	};
 	auto const walk = [&](bool const Forward) {
 		std::vector<chain_entry> found;
@@ -2883,10 +2885,8 @@ std::vector<chain_entry> ordered_chain(road_node &Road)
 		for (int guard = 0; guard < 500; ++guard)
 		{
 			auto const point{axis_end(current.road->definition(), Forward != current.reversed)};
-			if (false == junctions_at(point).empty())
-				break;
 			auto const others{joined_at(point, current.road)};
-			if (others.size() != 1 || known(others.front(), found))
+			if (false == junctions_at(point).empty() || others.size() != 1 || known(others.front(), found))
 				break;
 			auto *next{others.front()};
 			// the end of the next piece nearer the point is the one there, a short piece having both close
@@ -2899,7 +2899,7 @@ std::vector<chain_entry> ordered_chain(road_node &Road)
 	};
 	auto const ahead{walk(true)};
 	auto behind{walk(false)};
-	std::reverse(behind.begin(), behind.end());
+	std::ranges::reverse(behind);
 	behind.insert(behind.end(), result.begin(), result.end());
 	behind.insert(behind.end(), ahead.begin(), ahead.end());
 	return behind;
@@ -2940,91 +2940,141 @@ bool far_from_road(TTrack const &Track, segment_data const &Axis)
 	return true;
 }
 
-// the paths of the rail tracks the road crosses near the height of its axis, each as it lies where it's crossed
-std::vector<level_crossing::rail_track> rails_crossing(std::vector<level_crossing::road_piece> const &Pieces)
+// the line the pieces of a road run along, in short straight parts, and the box around it seen from above
+struct road_line
 {
-	std::vector<level_crossing::rail_track> result;
-	std::vector<std::pair<TTrack const *, double>> taken;
-	int const roadpieces{32};
-	int const railpieces{24};
-	std::vector<std::vector<glm::dvec3>> lines;
-	glm::dvec2 low{std::numeric_limits<double>::max()}, high{-std::numeric_limits<double>::max()};
+	std::vector<std::pair<glm::dvec3, glm::dvec3>> parts;
+	glm::dvec2 low{std::numeric_limits<double>::max()};
+	glm::dvec2 high{-std::numeric_limits<double>::max()};
+
+	bool far_from(glm::dvec3 const &Point, double const Margin) const
+	{
+		return Point.x < low.x - Margin || Point.x > high.x + Margin || Point.z < low.y - Margin || Point.z > high.y + Margin;
+	}
+};
+
+road_line line_of(std::vector<level_crossing::road_piece> const &Pieces)
+{
+	road_line result;
+	int const count{32};
 	for (auto const &piece : Pieces)
 	{
 		auto const axis{curve_points(piece.axis)};
-		std::vector<glm::dvec3> line;
-		for (int i = 0; i <= roadpieces; ++i)
+		glm::dvec3 previous;
+		for (int i = 0; i <= count; ++i)
 		{
-			line.emplace_back(curve_point(axis, static_cast<double>(i) / roadpieces));
-			low = glm::min(low, glm::dvec2{line.back().x, line.back().z});
-			high = glm::max(high, glm::dvec2{line.back().x, line.back().z});
+			auto const point{curve_point(axis, static_cast<double>(i) / count)};
+			result.low = glm::min(result.low, glm::dvec2{point.x, point.z});
+			result.high = glm::max(result.high, glm::dvec2{point.x, point.z});
+			if (i > 0)
+				result.parts.emplace_back(previous, point);
+			previous = point;
 		}
-		lines.push_back(std::move(line));
 	}
+	return result;
+}
+
+// the place along the path near the given one, brought onto the road's axis where it crosses the path
+double station_at_crossing(TSegment const &Segment, double Station, glm::dvec3 const &Crossing)
+{
+	auto const length{Segment.GetLength()};
+	for (int k = 0; k < 6; ++k)
+	{
+		glm::dvec3 point;
+		glm::dvec3 side;
+		Segment.plan_frame(Station, point, side);
+		glm::dvec2 const direction{side.z, -side.x};
+		Station = std::clamp(Station + glm::dot(glm::dvec2{Crossing.x - point.x, Crossing.z - point.z}, direction), 0.0, length);
+	}
+	return Station;
+}
+
+// gathers the paths of the rail tracks the road crosses, each as it lies where it's crossed
+class rail_finder
+{
+  public:
+	explicit rail_finder(road_line const &Road) : m_road{Road} {}
+
+	void search(TTrack const &Track, int const Path)
+	{
+		auto const &segment{track_rails::path_segment(Track, Path)};
+		auto const length{segment.GetLength()};
+		if (length <= 0.0)
+			return;
+		glm::dvec3 across;
+		// tried at its start first: the points along a path far from the roads were worked out for nothing, for every path of the
+		// scenery after every track edit
+		glm::dvec3 start;
+		segment.plan_frame(0.0, start, across);
+		if (m_road.far_from(start, length))
+			return;
+		int const parts{24};
+		std::vector<glm::dvec3> rail;
+		for (int j = 0; j <= parts; ++j)
+		{
+			glm::dvec3 point;
+			segment.plan_frame(length * j / parts, point, across);
+			rail.push_back(point);
+		}
+		for (int j = 1; j <= parts; ++j)
+			for (auto const &[from, to] : m_road.parts)
+			{
+				// along the road and along the path
+				if (glm::dvec2 along{0.0}; lines_cross(from, to, rail[j - 1], rail[j], along.x, along.y))
+					take(Track, Path, length * (j - 1 + along.y) / parts, glm::mix(from, to, along.x));
+			}
+	}
+
+	std::vector<level_crossing::rail_track> const &found() const
+	{
+		return m_found;
+	}
+
+  private:
+	// the path crossed near the place along it, at the point of the road
+	void take(TTrack const &Track, int const Path, double const Near, glm::dvec3 const &Crossing)
+	{
+		auto const &segment{track_rails::path_segment(Track, Path)};
+		auto const s{station_at_crossing(segment, Near, Crossing)};
+		glm::dvec3 point;
+		glm::dvec3 side;
+		segment.plan_frame(s, point, side);
+		// rails passing over or under the road don't make a level crossing
+		if (std::abs(point.y - Crossing.y) > 3.0)
+			return;
+		if (std::ranges::any_of(m_taken, [&](auto const &Entry) { return Entry.first == &Track && std::abs(Entry.second - s) < 2.0; }))
+			return;
+		m_taken.emplace_back(&Track, s);
+		auto rail{level_crossing::track_at(segment, s)};
+		rail.name = Track.name();
+		rail.source = &Track;
+		rail.path = Path;
+		rail.gauge = std::abs(Track.fTrackWidth);
+		rail.head = Track.rail_dimensions().head;
+		if (Path < static_cast<int>(Track.m_paths.size()))
+			rail.radius = std::abs(Track.m_paths[Path].radius);
+		rail.turnout = (Track.eType == tt_Switch || Track.eType == tt_Cross);
+		m_found.push_back(rail);
+	}
+
+	road_line const &m_road;
+	std::vector<std::pair<TTrack const *, double>> m_taken;
+	std::vector<level_crossing::rail_track> m_found;
+};
+
+// the paths of the rail tracks the road crosses near the height of its axis, each as it lies where it's crossed
+std::vector<level_crossing::rail_track> rails_crossing(std::vector<level_crossing::road_piece> const &Pieces)
+{
+	auto const road{line_of(Pieces)};
+	rail_finder finder{road};
 	for (auto const *track : simulation::Paths.sequence())
 	{
 		if (track == nullptr || track->m_editorremoved || (track->iCategoryFlag & 1) == 0)
 			continue;
 		for (int path = 0; path < track_rails::path_count(*track); ++path)
-		{
-			auto const &segment{track_rails::path_segment(*track, path)};
-			auto const length{segment.GetLength()};
-			if (length <= 0.0)
-				continue;
-			std::vector<glm::dvec3> rail;
-			glm::dvec3 across;
-			auto const far_from = [&](glm::dvec3 const &Point) { return Point.x < low.x - length || Point.x > high.x + length || Point.z < low.y - length || Point.z > high.y + length; };
-			// tried at its start first: the points along a path far from the roads were worked out for nothing, for every path of the
-			// scenery after every track edit
-			glm::dvec3 start;
-			segment.plan_frame(0.0, start, across);
-			if (far_from(start))
-				continue;
-			for (int j = 0; j <= railpieces; ++j)
-			{
-				glm::dvec3 point;
-				segment.plan_frame(length * j / railpieces, point, across);
-				rail.push_back(point);
-			}
-			for (int j = 1; j <= railpieces; ++j)
-				for (auto const &line : lines)
-					for (std::size_t i = 0; i + 1 < line.size(); ++i)
-					{
-						double along{0.0}, railalong{0.0};
-						if (false == lines_cross(line[i], line[i + 1], rail[j - 1], rail[j], along, railalong))
-							continue;
-						auto const crossing{glm::mix(line[i], line[i + 1], along)};
-						// the place along the path, brought onto the road's axis
-						auto s{length * (j - 1 + railalong) / railpieces};
-						for (int k = 0; k < 6; ++k)
-						{
-							glm::dvec3 point, side;
-							segment.plan_frame(s, point, side);
-							glm::dvec2 const direction{side.z, -side.x};
-							s = std::clamp(s + glm::dot(glm::dvec2{crossing.x - point.x, crossing.z - point.z}, direction), 0.0, length);
-						}
-						glm::dvec3 point, side;
-						segment.plan_frame(s, point, side);
-						// rails passing over or under the road don't make a level crossing
-						if (std::abs(point.y - crossing.y) > 3.0)
-							continue;
-						if (std::any_of(taken.begin(), taken.end(), [&](auto const &Entry) { return Entry.first == track && std::abs(Entry.second - s) < 2.0; }))
-							continue;
-						taken.emplace_back(track, s);
-						auto rail{level_crossing::track_at(segment, s)};
-						rail.name = track->name();
-						rail.source = track;
-						rail.path = path;
-						rail.gauge = std::abs(track->fTrackWidth);
-						rail.head = track->rail_dimensions().head;
-						if (path < static_cast<int>(track->m_paths.size()))
-							rail.radius = std::abs(track->m_paths[path].radius);
-						rail.turnout = (track->eType == tt_Switch || track->eType == tt_Cross);
-						result.push_back(rail);
-					}
-		}
+			finder.search(*track, path);
 	}
-	return result;
+	return finder.found();
 }
 
 // the same road with the same look, the axis included
@@ -3048,13 +3098,198 @@ bool same_state(road_node::state const &A, road_node::state const &B)
 	return true;
 }
 
+// a road with the rails it crosses: its pieces in their order, all laid along it, and what a level crossing is designed for
+struct crossed_road
+{
+	std::vector<chain_entry> chain;
+	std::vector<road_node::state> oriented;
+	level_crossing::design_input input;
+};
+
+crossed_road crossed_by_rails(road_node &Road)
+{
+	crossed_road result{ordered_chain(Road), {}, {}};
+	auto &input{result.input};
+	for (auto const &entry : result.chain)
+	{
+		auto const &state{result.oriented.emplace_back(entry.reversed ? flipped(entry.road->definition()) : entry.road->definition())};
+		input.pieces.emplace_back(state.axis, outer_halfwidth(state));
+	}
+	input.tracks = rails_crossing(input.pieces);
+	if (input.tracks.empty())
+		return result;
+	// the crossing panels lying around the rails the road crosses
+	glm::dvec2 low{std::numeric_limits<double>::max()};
+	glm::dvec2 high{-std::numeric_limits<double>::max()};
+	for (auto const &track : input.tracks)
+	{
+		input.narrow |= track.gauge < 1.3;
+		low = glm::min(low, glm::dvec2{track.point.x, track.point.z} - glm::dvec2{40.0});
+		high = glm::max(high, glm::dvec2{track.point.x, track.point.z} + glm::dvec2{40.0});
+	}
+	input.panels = editor_road::crossing_panels(low, high);
+	return result;
+}
+
+// works out what a level crossing designed on a road changes of its pieces: nothing is touched before it's all known to be possible
+class crossing_works
+{
+  public:
+	crossing_works(crossed_road const &Road, level_crossing::design_result const &Design) : m_road{Road}, m_design{Design}, m_used(Road.chain.size(), false) {}
+
+	// what's left of the pieces by the stretches together, two of which may lie on one piece: the first part of a piece stays its road's,
+	// the others are roads of their own
+	void keep_parts()
+	{
+		for (auto const &kept : level_crossing::kept_parts(m_design.pieces))
+		{
+			auto const rest{part(m_road.oriented[kept.source], kept.from, kept.to)};
+			if (m_used[kept.source])
+				m_created.push_back(rest);
+			else
+				change(m_road.chain[kept.source].road, rest);
+			m_used[kept.source] = true;
+		}
+	}
+
+	// what goes into the stretch: the pieces it reaches keep what's outside of it, the ones inside are laid again. false if one of them
+	// can't be, with the reason in Refusal
+	bool lay_stretch(double const From, double const To, std::string &Refusal)
+	{
+		std::vector<level_crossing::designed_piece const *> pieces;
+		for (auto const &piece : m_design.pieces)
+			if (auto const middle{middle_of(piece)}; middle >= From - 1e-6 && middle <= To + 1e-6)
+				pieces.push_back(&piece);
+		if (pieces.empty())
+			return true;
+		auto const first{pieces.front()->source};
+		auto const last{pieces.back()->source};
+		Refusal = refusal(first, last);
+		if (false == Refusal.empty())
+			return false;
+		// the look of the road on either side, for the pieces laid again: the markings of the decks are left out, the rest goes as there
+		auto const *before{look_before(*pieces.front())};
+		auto const *after{look_after(*pieces.back())};
+		auto const pool{free_roads(first, last)};
+		std::size_t next{0};
+		for (auto const *piece : pieces)
+		{
+			auto const early{middle_of(*piece) < 0.5 * (From + To)};
+			auto const *nearer{early ? before : after};
+			auto const *farther{early ? after : before};
+			auto const state{laid(*piece, nearer != nullptr ? nearer : farther)};
+			if (next < pool.size())
+				change(pool[next++], state);
+			else
+				m_created.push_back(state);
+		}
+		m_removed.insert(m_removed.end(), pool.begin() + next, pool.end());
+		return true;
+	}
+
+	bool empty() const
+	{
+		return m_changes.empty() && m_created.empty() && m_removed.empty();
+	}
+	std::vector<std::pair<road_node *, road_node::state>> const &changes() const
+	{
+		return m_changes;
+	}
+	std::vector<road_node::state> const &created() const
+	{
+		return m_created;
+	}
+	// the roads to be removed, given away
+	std::vector<road_node *> take_removed()
+	{
+		return std::exchange(m_removed, {});
+	}
+
+  private:
+	void change(road_node *Node, road_node::state const &State)
+	{
+		if (false == same_state(Node->definition(), State))
+			m_changes.emplace_back(Node, State);
+	}
+
+	// the distance along the road to the middle of the piece
+	double middle_of(level_crossing::designed_piece const &Piece) const
+	{
+		auto const &starts{m_design.starts};
+		return starts[Piece.source] + 0.5 * (Piece.from + Piece.to) * (starts[Piece.source + 1] - starts[Piece.source]);
+	}
+
+	// why the pieces from the first to the last one can't be laid again, empty if they can
+	std::string refusal(std::size_t const First, std::size_t const Last) const
+	{
+		for (auto index{First}; index <= Last; ++index)
+		{
+			if (std::string reason; false == editor_road::can_edit(*m_road.chain[index].road, &reason))
+				return STR("the road can't be changed: ") + reason;
+			if (m_road.oriented[index].changing())
+				return "the road gains or loses lanes within 30 m of the rails: the road stays as it is";
+		}
+		return {};
+	}
+
+	// the road before the first piece of a stretch, nullptr if it starts there
+	road_node::state const *look_before(level_crossing::designed_piece const &First) const
+	{
+		if (First.from > 1e-6)
+			return &m_road.oriented[First.source];
+		return First.source > 0 ? &m_road.oriented[First.source - 1] : nullptr;
+	}
+
+	// and the one after its last piece, nullptr if it ends there
+	road_node::state const *look_after(level_crossing::designed_piece const &Last) const
+	{
+		if (Last.to < 1.0 - 1e-6)
+			return &m_road.oriented[Last.source];
+		return Last.source + 1 < m_road.oriented.size() ? &m_road.oriented[Last.source + 1] : nullptr;
+	}
+
+	// the roads from the first to the last one which nothing is left of, taken for the pieces laid again
+	std::vector<road_node *> free_roads(std::size_t const First, std::size_t const Last)
+	{
+		std::vector<road_node *> result;
+		for (auto index{First}; index <= Last; ++index)
+		{
+			if (m_used[index])
+				continue;
+			result.push_back(m_road.chain[index].road);
+			m_used[index] = true;
+		}
+		return result;
+	}
+
+	// the piece as it's laid, with the markings of the Look
+	road_node::state laid(level_crossing::designed_piece const &Piece, road_node::state const *Look) const
+	{
+		auto state{part(m_road.oriented[Piece.source], Piece.from, Piece.to)};
+		state.axis = Piece.axis;
+		state.crossing = true;
+		if (Piece.deck)
+			state.markings = road_node::marking_colour::none;
+		else if (Look != nullptr)
+			state.markings = Look->markings;
+		return state;
+	}
+
+	crossed_road const &m_road;
+	level_crossing::design_result const &m_design;
+	std::vector<bool> m_used; // of the pieces of the road: taken for something already
+	std::vector<std::pair<road_node *, road_node::state>> m_changes;
+	std::vector<road_node::state> m_created;
+	std::vector<road_node *> m_removed;
+};
+
 } // namespace
 
 std::vector<level_crossing::rail_track> editor_road::rails_under(road_node &Road)
 {
 	std::vector<level_crossing::road_piece> pieces;
 	for (auto const &entry : ordered_chain(Road))
-		pieces.push_back({entry.road->definition().axis, outer_halfwidth(entry.road->definition())});
+		pieces.emplace_back(entry.road->definition().axis, outer_halfwidth(entry.road->definition()));
 	return rails_crossing(pieces);
 }
 
@@ -3086,25 +3321,10 @@ bool editor_road::crossing_possible(road_node &Road, std::string &Refusal)
 	Refusal.clear();
 	if (Road.m_editorremoved)
 		return false;
-	level_crossing::design_input input;
-	for (auto const &entry : ordered_chain(Road))
-	{
-		auto const state{entry.reversed ? flipped(entry.road->definition()) : entry.road->definition()};
-		input.pieces.push_back({state.axis, outer_halfwidth(state)});
-	}
-	input.tracks = rails_crossing(input.pieces);
-	if (input.tracks.empty())
+	auto const crossed{crossed_by_rails(Road)};
+	if (crossed.input.tracks.empty())
 		return true;
-	for (auto const &track : input.tracks)
-		input.narrow |= track.gauge < 1.3;
-	glm::dvec2 low{std::numeric_limits<double>::max()}, high{-std::numeric_limits<double>::max()};
-	for (auto const &track : input.tracks)
-	{
-		low = glm::min(low, glm::dvec2{track.point.x, track.point.z} - glm::dvec2{40.0});
-		high = glm::max(high, glm::dvec2{track.point.x, track.point.z} + glm::dvec2{40.0});
-	}
-	input.panels = crossing_panels(low, high);
-	auto const result{level_crossing::design(input)};
+	auto const result{level_crossing::design(crossed.input)};
 	Refusal = result.reason;
 	return result.valid;
 }
@@ -3115,128 +3335,35 @@ bool editor_road::settle_crossing(road_node &Road, record &Record, level_crossin
 	Result = {};
 	if (Road.m_editorremoved)
 		return false;
-	auto const chain{ordered_chain(Road)};
-	std::vector<road_node::state> oriented;
-	level_crossing::design_input input;
-	for (auto const &entry : chain)
-	{
-		oriented.push_back(entry.reversed ? flipped(entry.road->definition()) : entry.road->definition());
-		input.pieces.push_back({oriented.back().axis, outer_halfwidth(oriented.back())});
-	}
-	input.tracks = rails_crossing(input.pieces);
-	if (input.tracks.empty())
+	auto const crossed{crossed_by_rails(Road)};
+	if (crossed.input.tracks.empty())
 		return false;
-	for (auto const &track : input.tracks)
-		input.narrow |= track.gauge < 1.3;
-	// the crossing panels lying around the rails the road crosses
-	glm::dvec2 low{std::numeric_limits<double>::max()}, high{-std::numeric_limits<double>::max()};
-	for (auto const &track : input.tracks)
-	{
-		low = glm::min(low, glm::dvec2{track.point.x, track.point.z} - glm::dvec2{40.0});
-		high = glm::max(high, glm::dvec2{track.point.x, track.point.z} + glm::dvec2{40.0});
-	}
-	input.panels = crossing_panels(low, high);
-	Result = level_crossing::design(input);
+	Result = level_crossing::design(crossed.input);
 	if (false == Result.valid)
 	{
 		Refusal = Result.reason;
 		return false;
 	}
-	auto const &starts{Result.starts};
-	// what goes into each stretch: the pieces it reaches keep what's outside of it, the ones inside are laid again
-	std::vector<std::pair<road_node *, road_node::state>> changes;
-	std::vector<road_node::state> created;
-	std::vector<road_node *> removed;
-	auto const change = [&](road_node *Node, road_node::state const &State) {
-		if (false == same_state(Node->definition(), State))
-			changes.emplace_back(Node, State);
-	};
-	// what's left of the pieces by the stretches together, two of which may lie on one piece: the first part of a piece stays its road's,
-	// the others are roads of their own
-	std::vector<bool> used(chain.size(), false);
-	for (auto const &kept : level_crossing::kept_parts(Result.pieces))
-	{
-		auto const rest{part(oriented[kept.source], kept.from, kept.to)};
-		if (used[kept.source])
-			created.push_back(rest);
-		else
-			change(chain[kept.source].road, rest);
-		used[kept.source] = true;
-	}
+	crossing_works works{crossed, Result};
+	works.keep_parts();
 	for (auto const &[from, to] : Result.stretches)
-	{
-		std::vector<level_crossing::designed_piece const *> pieces;
-		for (auto const &piece : Result.pieces)
-		{
-			auto const middle{starts[piece.source] + 0.5 * (piece.from + piece.to) * (starts[piece.source + 1] - starts[piece.source])};
-			if (middle >= from - 1e-6 && middle <= to + 1e-6)
-				pieces.push_back(&piece);
-		}
-		if (pieces.empty())
-			continue;
-		auto const first{pieces.front()->source};
-		auto const last{pieces.back()->source};
-		for (auto index{first}; index <= last; ++index)
-		{
-			std::string reason;
-			if (false == can_edit(*chain[index].road, &reason))
-			{
-				Refusal = STR("the road can't be changed: ") + reason;
-				return false;
-			}
-			if (oriented[index].changing())
-			{
-				Refusal = "the road gains or loses lanes within 30 m of the rails: the road stays as it is";
-				return false;
-			}
-		}
-		// the look of the road on either side, for the pieces laid again: the markings of the decks are left out, the rest goes as there
-		auto const *before{pieces.front()->from > 1e-6 ? &oriented[first] : first > 0 ? &oriented[first - 1] : nullptr};
-		auto const *after{pieces.back()->to < 1.0 - 1e-6 ? &oriented[last] : last + 1 < oriented.size() ? &oriented[last + 1] : nullptr};
-		std::vector<road_node *> pool;
-		for (auto index{first}; index <= last; ++index)
-		{
-			if (used[index])
-				continue;
-			pool.push_back(chain[index].road);
-			used[index] = true;
-		}
-		std::size_t next{0};
-		for (auto const *piece : pieces)
-		{
-			auto state{part(oriented[piece->source], piece->from, piece->to)};
-			state.axis = piece->axis;
-			state.crossing = true;
-			auto const middle{starts[piece->source] + 0.5 * (piece->from + piece->to) * (starts[piece->source + 1] - starts[piece->source])};
-			auto const *look{middle < 0.5 * (from + to) ? (before != nullptr ? before : after) : (after != nullptr ? after : before)};
-			if (piece->deck)
-				state.markings = road_node::marking_colour::none;
-			else if (look != nullptr)
-				state.markings = look->markings;
-			if (next < pool.size())
-				change(pool[next++], state);
-			else
-				created.push_back(state);
-		}
-		removed.insert(removed.end(), pool.begin() + next, pool.end());
-	}
-	if (changes.empty() && created.empty() && removed.empty())
+		if (false == works.lay_stretch(from, to, Refusal))
+			return false;
+	if (works.empty())
 		return false;
-	for (auto *road : removed)
-		Record.roads_removed.push_back(road);
+	auto const removed{works.take_removed()};
+	Record.roads_removed.insert(Record.roads_removed.end(), removed.begin(), removed.end());
 	remove(removed);
-	for (auto const &entry : changes)
-		remember(Record, entry.first);
-	apply(changes);
-	if (false == created.empty())
+	for (auto const &[road, state] : works.changes())
+		remember(Record, road);
+	apply(works.changes());
+	if (works.created().empty())
+		return true;
+	auto const layer{Road.layer()};
+	for (auto *road : create(works.created()))
 	{
-		auto const layer{Road.layer()};
-		auto const made{create(created)};
-		for (auto *road : made)
-		{
-			scene::Layers.move(road, layer);
-			Record.roads_created.push_back(road);
-		}
+		scene::Layers.move(road, layer);
+		Record.roads_created.push_back(road);
 	}
 	return true;
 }

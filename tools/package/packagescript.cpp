@@ -745,11 +745,11 @@ bool isHour(std::string_view const word) {
 
 // a word the loader takes for an option or a choice of the statement of a node, rather than for a name
 bool isAttribute(std::string_view const word) {
-	static constexpr std::array<std::string_view, 52> words{
+	static constexpr std::array<std::string_view, 53> words{
 	    "normal",     "switch",      "table",     "turn",       "road",         "river",        "cross",      "tributary", "flat",      "mountains",  "canyon",    "tunnel",      "bridge",
 	    "bank",       "vis",         "unvis",     "event0",     "event1",       "event2",       "eventall0",  "eventall1", "eventall2", "velocity",   "isolated",  "overhead",    "trackbed",
 	    "angle1",     "angle2",      "fouling1",  "fouling2",   "railprofile",  "sleepermodel", "friction",   "lights",    "lightcolors", "angles",   "scale",     "notransition", "material",
-	    "ambient",    "diffuse",     "specular",  "endmaterial", "condition",   "else",         "randomdelay", "memcompare", "propability", "trackoccupied", "trackfree", "parallel", "headdriver"};
+	    "ambient",    "diffuse",     "specular",  "endmaterial", "condition",   "else",         "randomdelay", "memcompare", "propability", "trackoccupied", "trackfree", "parallel", "headdriver", "sunken"};
 	return std::ranges::find(words, Lowered(word)) != words.end();
 }
 

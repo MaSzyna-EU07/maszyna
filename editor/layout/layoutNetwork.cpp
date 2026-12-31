@@ -904,6 +904,14 @@ void check_norms(network const &Network, std::set<line_id> const &Lines, verdict
 	}
 }
 
+// the turnouts whose legs end at the node
+void add_turnouts(network const &Network, node const &Node, std::set<turnout_id> &Turnouts)
+{
+	for (auto const &end : Node.ends)
+		if (auto const *switched{owner_of(Network, end.line)})
+			Turnouts.insert(switched->id);
+}
+
 } // namespace
 
 verdict check(network const &Network, std::set<line_id> const &Lines, std::set<node_id> const &Nodes, std::set<turnout_id> const &Turnouts)
@@ -930,9 +938,7 @@ verdict check(network const &Network, std::set<line_id> const &Lines, std::set<n
 		{
 			check_node(Network, *at, result);
 			// a turnout whose leg it is, and whose ramps it may come near
-			for (auto const &end : at->ends)
-				if (auto const *switched{owner_of(Network, end.line)})
-					turnouts.insert(switched->id);
+			add_turnouts(Network, *at, turnouts);
 		}
 	// the lines of the turnouts touched are judged with them
 	std::set<line_id> lines{Lines};

@@ -1,0 +1,25 @@
+{
+  "description": "A shunter stands on a turntable, off its middle, and the snapshot is taken once the bridge was turned by 90 degrees, locked and joined to the track before it. Loaded, the bridge has to be there and joined, the shunter on it, and it goes out onto that track as it would have.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_turntable.scn",
+  "vars": {
+    "move": "rotate dzwigar 0.0 0.0 90.0 10.0",
+    "exit": "-2949.5 60.0 40.0 0.0\n0.0 0.0 0.0\n0.0 0.0 0.0\n-2649.5 60.0 40.0 0.0",
+    "at": "15.0"
+  },
+  "test_config": [
+    "test.standstill 0"
+  ],
+  "snapshot": {
+    "at": 16,
+    "until": 110
+  },
+  "checks": [
+    {
+      "type": "log_lacks",
+      "pattern": "snapshot: .* refused"
+    }
+  ],
+  "timeout": 600
+}

@@ -2979,14 +2979,6 @@ cantilever_scene_part cantilever_to_scene( cantilever_placement const &Placement
 
 namespace {
 // a cantilever to be solved on its pole
-struct pole_task {
-    cantilever_catalog const &catalog;
-    cantilever_scheme const &scheme;
-    cantilever_pole const &pole;
-    double distance;
-    double railhead;
-    cantilever_umbrella const &umbrella;
-};
 bool solve_on_pole_once( pole_task const &Task, cantilever_point const &Messenger, std::map<std::string, std::string, std::less<>> const &Overrides,
     std::map<std::string, cantilever_point, std::less<>> const &Points, cantilever_result &Result );
 }
@@ -3050,20 +3042,19 @@ void umbrella_mounts( cantilever_catalog const &Catalog, cantilever_pole const &
     }
 }
 
-bool solve_cantilever_on_pole( cantilever_catalog const &Catalog, cantilever_scheme const &Scheme, cantilever_pole const &Pole,
-    double const Distance, double const RailHead, cantilever_point const &Messenger, std::map<std::string, std::string, std::less<>> const &Overrides,
-    cantilever_umbrella const &Umbrella, cantilever_result &Result ) {
+bool solve_cantilever_on_pole( pole_task const &Task, cantilever_point const &Messenger, std::map<std::string, std::string, std::less<>> const &Overrides,
+    cantilever_result &Result ) {
 
-    auto const *registration { Catalog.registration( Scheme.registration ) };
-    return solve_with_raises( Scheme, Result, [ &Catalog, &Scheme, &Pole, Distance, RailHead, &Messenger, &Overrides, &Umbrella, registration ]( double const Raise, cantilever_result &Attempt ) {
+    auto const *registration { Task.catalog.registration( Task.scheme.registration ) };
+    return solve_with_raises( Task.scheme, Result, [ &Task, &Messenger, &Overrides, registration ]( double const Raise, cantilever_result &Attempt ) {
         // scheme without the adjustment, with the lower attachment of the strut lifted along with the registration tube
-        auto scheme { Scheme };
+        auto scheme { Task.scheme };
         scheme.tube_steps.clear();
         scheme.tube_prefer = 0.0;
-        scheme.mount_strut += Raise - Scheme.tube_prefer;
+        scheme.mount_strut += Raise - Task.scheme.tube_prefer;
         std::map<std::string, cantilever_point, std::less<>> points;
         if( registration != nullptr && Raise != 0.0 ) { points[ "registration" ] = { registration->clamp, registration->tube + Raise }; }
-        return solve_on_pole_once( { Catalog, scheme, Pole, Distance, RailHead, Umbrella }, Messenger, Overrides, points, Attempt ); } );
+        return solve_on_pole_once( { Task.catalog, scheme, Task.pole, Task.distance, Task.railhead, Task.umbrella }, Messenger, Overrides, points, Attempt ); } );
 }
 
 namespace {

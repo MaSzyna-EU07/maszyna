@@ -83,6 +83,7 @@ std::string fields(TTrack &Track) {
 	     << "friction cell " << Track.m_friction.first << '\n'
 	     << "sleepers " << Track.m_sleeper_enabled << ' ' << Track.m_sleeper_frequency << ' ' << Track.m_sleeper_model_name << ' ' << Track.m_sleeper_skin_name << ' ' << Track.m_sleeper_offset.x << ' '
 	     << Track.m_sleeper_offset.y << ' ' << Track.m_sleeper_offset.z << ' ' << Track.m_sleeper_ballast_z << '\n'
+	     << track_bed::WriteSunken(Track.m_sunken) << '\n'
 	     << "timbers " << Track.m_timber_model_name << ' ' << Track.m_timber_skin_name << '\n';
 	return text.str();
 }

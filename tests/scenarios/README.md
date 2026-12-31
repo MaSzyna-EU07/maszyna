@@ -423,14 +423,14 @@ the time, the cells, the switches, the event queue, the places, speeds and coupl
 loads, the positions of their controls, the air in their pipes and reservoirs with the latches of their
 brake valves, the state of their couplers, the orders and timetable positions of their drivers with what
 they see ahead, the wind, the traction power sources, the weather, the snow, the rails and the ice on the
-water where they changed since the start (a change of the weather goes on from where it was), the random numbers still to be drawn, the lights of
+water where they changed since the start, the turntables and the traversers (a change of the weather goes on from where it was), the random numbers still to be drawn, the lights of
 the signals, how many axles each isolated section counts, a derailment (what derailed a vehicle, the
 derailment the scenery was told of, and with `physics.derailment new` its motion off the track), a switch
 thrown under a train (the way of the switch each axle ran onto and the ways it remembers of the switches
 behind it, and a vehicle or a coupling running forked on the two ways). In the test mode that is enough for a loaded run to go on bit for bit on the sceneries of the
 snapshot cases below. What isn't kept: sounds, the view of the camera and
 the distance counter of the cab, the water and the ice
-on the brakes (`physics.weather`), the fog over the water, the turntables with their models, the animation clips and channels of
+on the brakes (`physics.weather`), the fog over the water, the animation clips and channels of
 models (EU07M), Lua and Python state, vehicles which came into being during the run (road traffic made by scripts), the cars
 of the road traffic of the spawn points (a car on the road in the snapshot isn't put back, the log counts them;
 the spawn points send cars anew), the timers of the spawn points; of a derailment in the making, the
@@ -1174,10 +1174,12 @@ SM42 with two coaches leaves through a portal in an isolated section. The portal
 locomotive gets there, the coaches still on the track before it: the section has to count out all its axles and its
 event `:free` has to run.
 
-`snapshot_td_switch_thrown` (fragment `td_switch_thrown.scn`) takes its snapshot at 92.5 s, while the second
-coach of eu07_td_switch_thrown_facing_behind_derails runs with its bogies on the two ways of zwr01 and hasn't
-derailed yet (that comes about a second later). Loaded, the coach has to derail running forked as in the run
-which went on, without the throw under it being found again.
+`snapshot_td_switch_thrown` (fragment `td_switch_thrown.scn`) takes its snapshot at 69 s, while the last coach of
+a train as in eu07_td_switch_thrown_standing_facing_derails, setting off with zwr01 thrown under it, runs with its
+bogies on the two ways of the switch and hasn't derailed yet. Loaded, the coach has to derail running forked as in the
+run which went on, without the throw under it being found again. The driver sets off up to a second sooner or later
+by the seed (`--seed`): the coach runs forked for over seven seconds at this speed, so the snapshot falls in between with
+any of them. Under a train running at 48 km/h, as the case had it before, that lasts about a second.
 
 `snapshot_td_bufferstop_friction` (fragment `td_off_track.scn`) takes its snapshot at 5 s, while the train of
 eu07_td_bufferstop_friction_held pushes the sliding stop of autotest_stub along its run-out. Loaded, the stop has to
@@ -1187,6 +1189,12 @@ first touch, with the whole slide.
 `snapshot_td_model_state` (fragment `td_model_state.scn`) takes its snapshot at 90 s, while the arm of a barrier is
 on its way down. Loaded, the arm goes on from where it was, and the event at the end of its animation writes to its
 cell as in the run which went on. Another barrier has its arm shifted, another skin and is hidden, as is a track; a track hidden in the scenery is shown.
+
+`snapshot_td_turntable` (fragment `td_turntable.scn`, a turntable of its own away from the tracks of `td.scn`) takes its snapshot
+once the bridge with a shunter on it was turned by 90 degrees and locked, `snapshot_td_turntable_turning` as it turns, and
+`snapshot_td_traverser` has the bridge shifted to the side instead. Loaded, the shunter goes out onto the track the bridge was moved
+to. In `snapshot_td_turntable_vehicles_swapped` the scenery loaded has another vehicle on the bridge than the snapshot. The turntable
+is off the borders of the cells of the scenery (250 m): an end which turning leaves a hair over one isn't joined to its track.
 
 `snapshot_td_timetable_given` (fragment `td_timetable_given.scn`) has a train which an event gave the timetable
 `td/rozklad`, moved by two minutes. The snapshot is taken before the departure; loaded, the driver has to read the

@@ -325,6 +325,12 @@ TEST_CASE("layout commands: a line deleted leaves two free ends facing each othe
 	REQUIRE(bridged.done);
 	CHECK(straight.state().find(bridged.lines.front())->shape.vertices.empty());
 	check_invariants(straight.state());
+	// as fast as the line it goes on from, or at the speed given
+	CHECK(straight.state().find(bridged.lines.front())->category.vmax == straight.state().find(lone)->category.vmax);
+	REQUIRE(straight.undo());
+	auto const slower{straight.execute(layout::join_ends{a, b, 0.0, -1.0, -1.0, 40.0})};
+	REQUIRE(slower.done);
+	CHECK(straight.state().find(slower.lines.front())->category.vmax == 40.0);
 	// a node holding two ends isn't a free end
 	CHECK_FALSE(straight.execute(layout::join_ends{a, b}).done);
 }

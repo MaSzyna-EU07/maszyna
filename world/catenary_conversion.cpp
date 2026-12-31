@@ -33,6 +33,7 @@ http://mozilla.org/MPL/2.0/.
 #include <tuple>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 
 namespace catenary::conversion {
 
@@ -922,12 +923,26 @@ class Converter {
 	Converter(Scenery &Source, Catalogue const &Sizes, Settings const &Options) : s{Source}, c{Sizes}, settings{Options}, problems{Source.problems} {}
 	void run();
 	std::vector<Item> items() const;
+	// the new entries, given away: once, after everything else is asked for
+	std::vector<std::string> takeLines()
+	{
+		return std::exchange(lines, {});
+	}
+	// the parts of the files to be taken away, by the file
+	auto const &removedParts() const
+	{
+		return removed;
+	}
+	std::size_t convertedCount() const
+	{
+		return convertedSpans.size();
+	}
 
+  private:
 	std::vector<std::string> lines;
 	std::map<std::string, std::vector<std::pair<std::size_t, std::size_t>>, std::less<>> removed;
 	std::vector<std::size_t> convertedSpans;
 
-  private:
 	using Joints = std::unordered_map<Key, std::vector<std::pair<std::size_t, int>>, KeyHash>;
 
 	std::optional<Where> place(PoleInclude const &Pole) const;
@@ -3227,15 +3242,15 @@ Result Convert(std::string const &Root, Catalogue const &Sizes, FileReader const
 	Converter converter{scenery, Sizes, Options};
 	converter.run();
 	result.items = converter.items();
-	result.lines = std::move(converter.lines);
+	result.lines = converter.takeLines();
 	result.problems = scenery.problems.sorted();
-	for (auto const &[file, spans] : converter.removed)
+	for (auto const &[file, spans] : converter.removedParts())
 		for (auto const &[begin, end] : spans)
 			result.removed.emplace_back(file, begin, end);
 	result.files = scenery.files.size();
 	result.spans = scenery.spans.size();
 	result.poles = static_cast<std::size_t>(std::ranges::count(scenery.poles, false, &PoleInclude::made));
-	result.convertedSpans = converter.convertedSpans.size();
+	result.convertedSpans = converter.convertedCount();
 	return result;
 }
 

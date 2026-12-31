@@ -500,7 +500,22 @@ NodeHead ReadNodeHead(Fields &Values) {
 	return head;
 }
 
-bool ReadTrack(Fields &Values, std::uint32_t const Form, track_reading::Statement &Output) {
+namespace {
+
+// the values of sunken as the word of the statement has them; empty where the record has none
+std::string readSunken(Fields &values) {
+	if (false == values.Present())
+		return {};
+	auto word{world_source_record::Word(values.Real())};
+	for (int value = 0; value < 4; ++value)
+		if (values.Present())
+			word += ';' + world_source_record::Word(values.Real());
+	return word;
+}
+
+} // namespace
+
+bool ReadTrack(Fields &Values, std::uint32_t const Form, std::uint32_t const Version, track_reading::Statement &Output) {
 	auto const &type{world_source_tracks::TrackType()};
 	if (Form >= type.forms.size())
 		return false;
@@ -517,6 +532,7 @@ bool ReadTrack(Fields &Values, std::uint32_t const Form, track_reading::Statemen
 		return false;
 	Output.environment = environment;
 	Output.visible = Values.Present();
+	std::string sunken;
 	if (Output.visible) {
 		Output.material1 = Values.Lowered();
 		Output.textureLength = Values.Float();
@@ -524,6 +540,8 @@ bool ReadTrack(Fields &Values, std::uint32_t const Form, track_reading::Statemen
 		Output.textureHeight = Values.Float();
 		Output.textureWidth = Values.Float();
 		Output.textureSlope = Values.Float();
+		if (Version >= 2)
+			sunken = readSunken(Values);
 	}
 	for (std::size_t path = 0; path < track_reading::PathCount(Output.kind); ++path)
 		readPath(Values, Output.paths.emplace_back());
@@ -535,6 +553,12 @@ bool ReadTrack(Fields &Values, std::uint32_t const Form, track_reading::Statemen
 			return false;
 		attribute.keyword = keyword;
 		readAttribute(Values, attribute);
+	}
+	// the last word of the statement
+	if (false == sunken.empty()) {
+		auto &attribute{Output.attributes.emplace_back()};
+		attribute.keyword = "sunken";
+		attribute.word = sunken;
 	}
 	return false == Values.Failed();
 }

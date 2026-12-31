@@ -18,6 +18,7 @@ http:
 #include <vector>
 #include <glm/glm.hpp>
 
+#include "world/SunkenTrackBed.h"
 #include "world/Segment.h"
 #include "world/TrackSleepers.h"
 #include "editor/editorAlignment.hpp"
@@ -75,6 +76,7 @@ class editor_track
 		std::string sleeper_skin;
 		glm::vec3 sleeper_offset{0.f};
 		float sleeper_ballast{0.f};
+		track_bed::Sunken sunken;
 		std::string timber_model;
 		std::string timber_skin;
 		std::array<std::array<float, 3>, 2> blend{{{track_blend::default_length, track_blend::default_length, track_blend::default_length},
