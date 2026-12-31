@@ -145,7 +145,8 @@ void drawInfo(ImDrawList &Drawlist, ImVec2 const &Origin, std::string const &Inf
 void drawHint(ImDrawList &Drawlist, ImVec2 const &Origin, glm::vec2 const &Size, std::string const &Hint)
 {
 	auto const size{ImGui::CalcTextSize(Hint.c_str())};
-	ImVec2 const at{std::round(Origin.x + (Size.x - size.x) * 0.5f), Origin.y + Size.y - size.y - 12.f};
+	// above the lines of the credits, which take the whole width of a small map
+	ImVec2 const at{std::round(Origin.x + (Size.x - size.x) * 0.5f), Origin.y + Size.y - ImGui::GetTextLineHeight() * 2.f - size.y - 20.f};
 	Drawlist.AddRectFilled(ImVec2(at.x - 8.f, at.y - 4.f), ImVec2(at.x + size.x + 8.f, at.y + size.y + 4.f), IM_COL32(0, 0, 0, 190), 4.f);
 	Drawlist.AddText(at, IM_COL32(255, 255, 255, 250), Hint.c_str());
 }
@@ -488,6 +489,12 @@ void editor_map::drawSwitch(ImDrawList &Drawlist, ImVec2 const &Origin, MapView 
 bool editor_map::render(glm::vec2 const &Size)
 {
 	upload();
+	// the window made bigger: the picture there is ends before the edges of the map
+	if (m_size.x > 0.f && (Size.x > m_size.x || Size.y > m_size.y))
+	{
+		m_dirty = true;
+		m_changed = seconds();
+	}
 	m_size = Size;
 	m_corner_change.reset();
 	auto const origin{ImGui::GetCursorScreenPos()};
