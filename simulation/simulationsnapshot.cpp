@@ -1406,6 +1406,21 @@ std::optional<level_crossing> read_level_crossing(record const &Entry)
 	return crossing;
 }
 
+bool of_another_type(record const &Entry, std::string_view const Type, bool const Left)
+{
+	return false == Left && Entry.has("type") && Entry.text("type") != Type;
+}
+
+bool of_road_traffic(record const &Entry, function_ref<bool(std::string const &)> const Isspawn)
+{
+	if (Entry.value("traffic", false))
+		return true;
+	auto const colon{Entry.name.rfind(':')};
+	if (colon == std::string::npos || colon + 1 == Entry.name.size() || Entry.name.find_first_not_of("0123456789", colon + 1) != std::string::npos)
+		return false;
+	return Isspawn(Entry.name.substr(0, colon));
+}
+
 std::string free_file(std::string const &File)
 {
 	std::error_code error;

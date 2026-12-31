@@ -374,6 +374,37 @@ TEST_CASE("snapshot: a level crossing of a road comes back as its last look at t
 	}
 }
 
+TEST_CASE("snapshot: a state of another type of vehicle is told, but for one which isn't put back")
+{
+	snapshot::record entry{"vehicle", "autotest_cars:1"};
+	entry.set("type", std::string{"dynamic/road/berliet/pr110"});
+	CHECK_FALSE(snapshot::of_another_type(entry, "dynamic/road/berliet/pr110", false));
+	CHECK(snapshot::of_another_type(entry, "dynamic/road/golf/golf", false));
+	// a car waiting at its spawn point takes no state, so any will do
+	CHECK_FALSE(snapshot::of_another_type(entry, "dynamic/road/golf/golf", true));
+	// an entry without a type has none to compare
+	CHECK_FALSE(snapshot::of_another_type(snapshot::record{"vehicle", "autotest_cars:1"}, "dynamic/road/golf/golf", false));
+}
+
+TEST_CASE("snapshot: a car of the road traffic is told by its key, or by the name of its spawn point")
+{
+	auto const isspawn = [](std::string_view const Name) { return Name == "spawn_5" || Name == "a:b"; };
+	auto const told = [&isspawn](std::string_view const Name) { return snapshot::of_road_traffic(snapshot::record{"vehicle", Name}, isspawn); };
+	// a snapshot which keeps it needs no point of the name
+	snapshot::record kept{"vehicle", "gone:3"};
+	CHECK_FALSE(snapshot::of_road_traffic(kept, isspawn));
+	kept.set("traffic", true);
+	CHECK(snapshot::of_road_traffic(kept, isspawn));
+	// an older one
+	CHECK(told("spawn_5:12"));
+	CHECK(told("a:b:1"));
+	CHECK_FALSE(told("spawn_6:12"));
+	CHECK_FALSE(told("spawn_5"));
+	CHECK_FALSE(told("spawn_5:"));
+	CHECK_FALSE(told("spawn_5:12a"));
+	CHECK_FALSE(told(":12"));
+}
+
 TEST_CASE("snapshot: what a junction keeps of a lane comes back, and a damaged entry leaves it as it was")
 {
 	junction_signals::LaneMemory const waiting{.velocity = 0.0, .sign = 1, .blocked = true, .stopped = true, .waited = 12.200000000000003};

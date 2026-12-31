@@ -1,0 +1,40 @@
+{
+  "description": "A game saved with a car of a spawn point on the road. A point with vehicles of several types draws anew as the scenery loads which of its cars is of which type; here the scenery changes between the two runs instead, so the car of the same name is a bus every time, and waits off the road. The saved game used to be refused over it. It has to load without that car, and the other one has to go on as it would have.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_spawn_kinds.scn",
+  "vars": {
+    "trainsets": [
+      "trainset none autotest_road:f1 150 40",
+      "node -1 0 {{vehicle}} dynamic road\\golf none golf 0 headdriver 0 0 enddynamic",
+      "endtrainset"
+    ]
+  },
+  "test_config": [
+    "test.standstill 0"
+  ],
+  "ini": [
+    "test.roadtraffic yes"
+  ],
+  "snapshot": {
+    "at": 10,
+    "until": 25,
+    "changes": [
+      {
+        "replace": "interval 1 variation 0 velocity 40 count 1 node -1 0 autotest_pool dynamic road\\golf none golf none 0",
+        "with": "interval 1000000 variation 0 velocity 40 count 1 node -1 0 autotest_pool dynamic road\\berliet pr110_mpk_bezowy pr110 none 0"
+      }
+    ],
+    "tolerances": {
+      "vehicles in one only": 1,
+      "drivers": 1
+    }
+  },
+  "checks": [
+    {
+      "type": "log_contains",
+      "pattern": "1 cars of the road traffic of the snapshot aren't put back"
+    }
+  ],
+  "timeout": 600
+}

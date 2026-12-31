@@ -458,7 +458,7 @@ existing data.
 - **A game saved while a road vehicle of the AI heads for a junction or a level crossing of a road loads again.** The orders the
   roads give the drivers aren't events of the scenery, and the saved game was refused over them ("the event ... isn't in the
   scenery"). They are found by their names where they stood, and a driver whose order is gone looks at the road ahead anew. Games
-  saved before this keep being refused. So is, as before, one saved with cars of a spawn point on the road, over the cars.
+  saved before this keep being refused.
   Notices: whoever saves a game with road traffic. Needs: nothing.
 - **The traffic at a junction of roads goes on from a saved game as it would have without it** (#1616). The junction didn't keep
   which car it had let in, how long the others waited, who made its stop at the stop sign and who the traffic lights let go on, so
@@ -865,6 +865,15 @@ existing data.
   the start, without its state, or was left on the bridge turned the wrong way, and the controls of the turntable took it for standing at
   the track chosen last. Saved games made before load as they did. Notices: whoever saves a game at a turntable (`linia61`, sceneries with
   one placed in the editor). Needs: nothing.
+- **A game saved with cars of a spawn point on the road loads every time** (#1638). A point with vehicles of several types draws
+  anew, as the scenery loads, which of its cars is of which type, and the saved game was refused when a car on the road was of
+  another type than its name has now ("the vehicle ... was a ..., it's a ... now"). A scenery with a few such points hardly ever
+  loaded. The cars aren't put back, as before: the points send new ones, so their types don't matter any more, nor does a car the
+  scenery hasn't now, as the point got fewer of them or the files of a vehicle are missing. The game loads for a player who sat in
+  such a car too, but the player starts outside, with the free camera. Saved games made before load as well. Refused
+  still, with a car missing altogether: a game saved before this if the point has another name now or none, and any in a scenery
+  which has rail vehicles without names.
+  Notices: whoever loads a game saved in a scenery with road traffic. Needs: nothing.
 - **A saved game goes on with the AI driving the player's train when the AI drove it** (#1404; [Shift]+[Q]). Before, the player always
   took the train over on loading, and it ran on with nobody at the controls; [Q] takes it over as ever. A game saved with the player
   driving loads with the player driving, and with the player in another cab of the train the AI drives, the AI keeps the train and
@@ -873,6 +882,9 @@ existing data.
   the threshold in force and the current of the automatic start. Before, a locomotive loaded from a snapshot always had the
   low one, so it could trip in the heavy start it had been saved in, and an AI driver went on by other notches. Snapshots
   taken before load as they did. Notices: players who load snapshots. Needs: nothing.
+- **A saved game keeps the selector of the pantographs and three switches of the cab**: the fans of the resistors forced on, the
+  mirrors kept folded, the water circuits of a diesel joined. Before, they stood after loading as the scenery starts with
+  them. Games saved before load as they did. Notices: players who load saved games. Needs: nothing.
 - **A saved game keeps the timetable an event gave, the date and the grip of the rails.** (#1380) A train given a timetable of a folder
   (`Timetable:folder/name`) while the scenery ran had none after loading, and now has it with the shift of its hours. The sun and
   the trees are those of the day of the save, also with the clocks changed since, the grip set by an event of the kind `friction`
@@ -1059,6 +1071,9 @@ existing data.
   lights of the instruments, the desk and the timetable, the volume of the radio, and the broadcast receiver with its
   station. Before, after `--load-snapshot` the cab was dark and its radio at the volume of the settings. The view of the
   camera still isn't kept. Older snapshots load as before. Notices: players who load snapshots. Needs: nothing.
+- **A saved game keeps the dimmer of the headlights** of a vehicle with a switch of its own for it (`moderndimmer_sw:`, the
+  Vectron). Before, it went back to its default position as the cab was made after loading. The games saved before hold the
+  position too, and get it back as well. Notices: players who load saved games. Needs: nothing.
 - **A saved game keeps how the cars of the AI drive** (#1600; `physics.roadsimple`, on by default). Which cars go by the light model,
   what their drivers asked for last and the acceleration weren't kept, so after a load the cars went by the forces of the
   train model until their drivers decided again, and drove otherwise than in the game which was saved. Trains weren't
