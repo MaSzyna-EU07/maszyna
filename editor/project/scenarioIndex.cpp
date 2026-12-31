@@ -187,21 +187,22 @@ class collector
 	void multiple(statement const &Event, std::string const &Name, std::vector<std::string> const &Targets, std::vector<std::string> const &Parameters)
 	{
 		using enum reference_kind;
+		using enum reference_use;
 		auto const called{std::ranges::find_if(Parameters, [](std::string const &Word) { return Word == "condition" || event_keyword(Word); })};
 		for (auto const &word : std::ranges::subrange{Parameters.begin(), called})
 			if (word != "else" && false == word.starts_with("none_"))
-				name(event, word, reference_use::event_child, Name, Event);
+				name(event, word, event_child, Name, Event);
 		if (called == Parameters.end() || *called != "condition")
 			return;
-		std::ranges::subrange const condition{called, Parameters.end()};
-		auto const tracks{std::ranges::any_of(condition, [](std::string const &Word) { return Word == "trackoccupied" || Word == "trackfree"; })};
-		auto const cells{std::ranges::any_of(condition, [](std::string const &Word) { return Word == "memcompare" || Word == "memcompareex"; })};
+		std::ranges::subrange const checked{called, Parameters.end()};
+		auto const tracks{std::ranges::any_of(checked, [](std::string const &Word) { return Word == "trackoccupied" || Word == "trackfree"; })};
+		auto const cells{std::ranges::any_of(checked, [](std::string const &Word) { return Word == "memcompare" || Word == "memcompareex"; })};
 		for (auto const &target : Targets)
 		{
 			if (tracks)
-				name(track, target, reference_use::condition, Name, Event);
+				name(track, target, condition, Name, Event);
 			if (cells)
-				name(memcell, target, reference_use::condition, Name, Event);
+				name(memcell, target, condition, Name, Event);
 		}
 	}
 
