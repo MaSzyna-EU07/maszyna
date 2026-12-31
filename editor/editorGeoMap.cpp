@@ -627,9 +627,10 @@ void editor_map::drawTracks(ImDrawList &Drawlist, MapView const &View) const
 	auto const &low{m_tracks.low()};
 	auto const &high{m_tracks.high()};
 	Drawlist.AddImage(static_cast<ImTextureID>(m_tracks.texture()), screenAt({low.x, high.y}, View.middle), screenAt({high.x, low.y}, View.middle), ImVec2(0, 0), ImVec2(1, 1));
-	// whose they are, in the corner opposite to the one the map and the photos have theirs in
+	// whose they are, on the left and a line above the bottom: the lowest line is the one the map has its own credit in, which
+	// takes most of the width of a small map
 	auto const *const credit{STR_C("Tracks: GUGiK, BDOT10k")};
-	drawNote(Drawlist, ImVec2(View.middle.x - m_size.x * 0.5f + 8.f + ImGui::CalcTextSize(credit).x, View.middle.y + m_size.y * 0.5f - ImGui::GetTextLineHeight() - 6.f), credit);
+	drawNote(Drawlist, ImVec2(View.middle.x - m_size.x * 0.5f + 8.f + ImGui::CalcTextSize(credit).x, View.middle.y + m_size.y * 0.5f - ImGui::GetTextLineHeight() * 2.f - 10.f), credit);
 }
 
 std::string editor_map::credit()
