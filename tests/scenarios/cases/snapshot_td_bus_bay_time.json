@@ -1,0 +1,30 @@
+{
+  "description": "A bus saved in the middle of its 60 s in the bay, with another one waiting for it on the lane and a car behind that. After the load it has to stand only the rest of its time: it used to stand the 60 s anew, and the ones behind it with it.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_bus_bay_short.scn",
+  "vars": {
+    "trainsets": [
+      "trainset none autotest_road1:f1 170 40",
+      "node -1 0 {{vehicle}} dynamic road\\berliet pr110_mpk_bezowy pr110 0 headdriver 0 0 enddynamic",
+      "endtrainset",
+      "trainset none autotest_road1:f1 140 40",
+      "node -1 0 second_{{vehicle}} dynamic road\\berliet pr110_mpk_bezowy pr110 0 headdriver 0 0 enddynamic",
+      "endtrainset",
+      "trainset none autotest_road1:f1 60 40",
+      "node -1 0 autotest_car_1 dynamic road\\golf none golf 0 headdriver 0 0 enddynamic",
+      "endtrainset"
+    ]
+  },
+  "timeout": 600,
+  "snapshot": {
+    "at": 40,
+    "until": 100
+  },
+  "test_config": [
+    "test.standstill 0"
+  ],
+  "ini": [
+    "test.roadtraffic yes"
+  ]
+}

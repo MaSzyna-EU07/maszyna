@@ -320,6 +320,15 @@ class road_node : public scene::basic_node
 	void update_busbays(double const Deltatime);
 	// true if the vehicle may stand for the sake of a bus in a bay of the piece
 	bool busstop_holds(TDynamicObject const &Vehicle) const;
+	// the stops in the bays of the piece the buses can get to
+	std::span<road_busstop::stop> busstops()
+	{
+		return m_busstops;
+	}
+	std::span<road_busstop::stop const> busstops() const
+	{
+		return m_busstops;
+	}
 	// paths leading from the lanes at one end to the lanes at the other, on a piece which gains or loses lanes, and the ones of the bays
 	std::span<TTrack *const> links() const
 	{

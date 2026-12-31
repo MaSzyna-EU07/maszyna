@@ -6,6 +6,7 @@
 #include "simulation/simulationsnapshot.h"
 #include "utilities/parser.h"
 #include "world/JunctionSignals.h"
+#include "world/RoadBusService.h"
 
 #include <algorithm>
 #include <array>
@@ -1426,4 +1427,39 @@ TEST_CASE("snapshot: a region let go of whose entry lists less than it counts is
 	(void)snapshot::take_refusals();
 	CHECK_FALSE(snapshot::read_region_state(*document.of("released").front(), [](std::string const &) { return 0; }).has_value());
 	CHECK_FALSE(snapshot::take_refusals().empty());
+}
+
+TEST_CASE("snapshot: how far a stop in a bay got with its bus comes back, and a damaged entry gives none")
+{
+	using road_busstop::phase;
+	road_busstop::service_memory const standing{.now = phase::standing, .settled = 5.1000000000000005, .stood = 41.3};
+	road_busstop::service_memory const paused{.now = phase::waiting, .stood = 60.0, .waited = -58.7, .idle = 10.1, .pause = 60.0};
+	SUBCASE("through the text of the file")
+	{
+		snapshot::document document;
+		document.add("snapshot", "1").set("scenery", "td.scn");
+		snapshot::set_bus_stop(document.add("busstop", "autotest_road"), standing);
+		snapshot::set_bus_stop(document.add("busstop", "autotest_road"), paused);
+		auto const read{snapshot::parse(snapshot::to_text(document))};
+		CHECK(read.problems.empty());
+		REQUIRE(read.records.size() == 3);
+		CHECK(snapshot::read_bus_stop(read.records[1]) == standing);
+		CHECK(snapshot::read_bus_stop(read.records[2]) == paused);
+		CHECK(snapshot::take_refusals().empty());
+	}
+	SUBCASE("a phase or a time no stop has isn't taken")
+	{
+		for (auto const &[key, value] : {std::pair{"phase", "4"}, std::pair{"phase", "-1"}, std::pair{"phase", "1.5"}, std::pair{"settled", "-1"}, std::pair{"stood", "nan"}, std::pair{"stood", "soon"},
+		                                 std::pair{"waited", "-601"}, std::pair{"idle", "-0.1"}, std::pair{"pause", "601"}})
+		{
+			CAPTURE(key);
+			CAPTURE(value);
+			snapshot::record entry{"busstop", "autotest_road"};
+			snapshot::set_bus_stop(entry, paused);
+			entry.set(key, std::string{value});
+			CHECK_FALSE(snapshot::read_bus_stop(entry).has_value());
+			CHECK_FALSE(snapshot::take_refusals().empty());
+		}
+		CHECK_FALSE(snapshot::read_bus_stop(snapshot::record{"busstop", "autotest_road"}).has_value());
+	}
 }

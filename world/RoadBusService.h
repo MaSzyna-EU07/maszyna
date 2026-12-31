@@ -46,15 +46,51 @@ enum class traffic : std::uint8_t
 	stopped
 };
 
+// what the first bus in the bay is at
+enum class phase : std::uint8_t
+{
+	arriving,
+	standing,
+	waiting,
+	released
+};
+
+// how far the stop got with that bus, for a saved game; what the bus and the lane are told follows from it with the next step
+struct service_memory
+{
+	phase now{phase::arriving};
+	double settled{0.0}; // s it has stood short of its place
+	double stood{0.0}; // s of its time in the bay
+	double waited{0.0}; // s for a gap, below 0 through the pause of one which didn't go
+	double idle{0.0}; // s it has stood since it was let out
+	double pause{0.0}; // s the bus waits before it's let out again, 0 until it fails to go
+
+	bool operator==(service_memory const &) const = default;
+};
+
 // what the bus and the lane beside it are told, a step at a time
 class service
 {
 
   public:
 	void step(sight const &Sight, double const Deltatime);
+	// the bus the stop deals with, nullptr without one. it may be gone from the simulation since the last step
+	TDynamicObject const *bus() const
+	{
+		return m_bus;
+	}
+	service_memory const &remembered() const
+	{
+		return m_memory;
+	}
+	void restore(TDynamicObject const *Bus, service_memory const &Memory)
+	{
+		m_bus = Bus;
+		m_memory = Memory;
+	}
 	bool doors() const
 	{
-		return m_phase == phase::standing && m_stood < doors_time;
+		return m_memory.now == phase::standing && m_memory.stood < doors_time;
 	}
 	// true if the bus is to stand, wherever it is
 	bool holds() const
@@ -63,12 +99,12 @@ class service
 	}
 	bool released() const
 	{
-		return m_phase == phase::released;
+		return m_memory.now == phase::released;
 	}
 	// true if the bus was let out time and again and doesn't go: there's nothing to wait for behind it
 	bool stranded() const
 	{
-		return m_pause > first_pause;
+		return m_memory.pause > first_pause;
 	}
 	traffic lane() const
 	{
@@ -76,24 +112,12 @@ class service
 	}
 
   private:
-	enum class phase : std::uint8_t
-	{
-		arriving,
-		standing,
-		waiting,
-		released
-	};
 	void advance(sight const &Sight, double const Deltatime);
 	// members
-	phase m_phase{phase::arriving};
+	service_memory m_memory;
 	traffic m_lane{traffic::free};
 	TDynamicObject const *m_bus{nullptr}; // only told apart from another
 	bool m_holds{false};
-	double m_settled{0.0};
-	double m_stood{0.0};
-	double m_waited{0.0};
-	double m_idle{0.0};
-	double m_pause{0.0}; // s the bus waits before it's let out again, 0 until it fails to go
 };
 
 } // namespace road_busstop
