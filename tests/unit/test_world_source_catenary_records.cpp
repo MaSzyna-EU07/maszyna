@@ -82,12 +82,12 @@ catenary::suspension fullSuspension() {
 	entry.skin = "siec/wysiegnik_a";
 	entry.pole_skin = "siec/slup_b";
 	entry.has_at = true;
-	std::ranges::copy(std::array{1.25, 5.6, -180.5}, entry.at);
+	entry.at = {1.25, 5.6, -180.5};
 	entry.has_rope = true;
-	std::ranges::copy(std::array{1.25, 7.3, -180.5}, entry.rope);
+	entry.rope = {1.25, 7.3, -180.5};
 	entry.has_pole = true;
 	entry.pole_type = "1611-11";
-	std::ranges::copy(std::array{3.125, 0.0, -180.5}, entry.pole);
+	entry.pole = {3.125, 0.0, -180.5};
 	entry.umbrella = "par_1";
 	entry.has_spread = true;
 	entry.spread = {3.0, 0.0, -180.25};
@@ -198,7 +198,7 @@ catenary::anchor fullAnchor() {
 	line.device = "0461";
 	line.network = "C120-2C";
 	line.pole_type = "1611-11";
-	std::ranges::copy(std::array{0.0, 0.0, 200.0}, line.pole);
+	line.pole = {0.0, 0.0, 200.0};
 	line.on = "s_4";
 	line.gantry = "g_1";
 	line.mast = 1;
@@ -288,7 +288,7 @@ catenary::substation fullSubstation(bool const Cabin) {
 	catenary::substation line;
 	line.name = Cabin ? "Kab_1" : "Pt_1";
 	line.cabin = Cabin;
-	std::ranges::copy(std::array{0.0, 5.6, 60.0}, line.at);
+	line.at = {0.0, 5.6, 60.0};
 	line.voltage = 3400.0;
 	line.internal = 0.25;
 	line.recuperation = true;
@@ -303,10 +303,10 @@ std::vector<std::string> allEntries() {
 	plain.card = 1110;
 	plain.messenger = {"p_3"};
 	plain.has_at = true;
-	std::ranges::copy(std::array{0.0, 5.6, 0.0}, plain.at);
+	plain.at = {0.0, 5.6, 0.0};
 	// attach, which the reader takes without a pole
 	plain.has_attach = true;
-	std::ranges::copy(std::array{3.0, 0.0, 0.0}, plain.attach);
+	plain.attach = {3.0, 0.0, 0.0};
 	auto single{fullGantry()};
 	single.masts[1].clear();
 	single.guys[1].clear();

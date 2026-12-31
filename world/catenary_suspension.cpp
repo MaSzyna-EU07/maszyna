@@ -674,7 +674,7 @@ struct anchor_reader {
     void number( double &Value ) {
         if( false == to_number( one(), Value ) ) { fail( "\"" + key + "\" needs a number" ); }
     }
-    void point( double *Point ) {
+    void point( std::array<double, 3> &Point ) {
         for( int k = 0; k < 3; ++k ) { number( Point[ k ] ); }
     }
 };
@@ -686,7 +686,7 @@ void anchor_pole( anchor_reader &Anchor ) {
 }
 
 void anchor_toward( anchor_reader &Anchor ) {
-    Anchor.point( Anchor.line.toward.data() );
+    Anchor.point( Anchor.line.toward );
     Anchor.hastoward = true;
 }
 
@@ -867,10 +867,10 @@ void suspension_point( suspension_reader &Suspension ) {
     auto &entry { Suspension.entry };
     auto const &key { Suspension.key };
     auto const &list { Suspension.list };
-    auto *point { entry.rope };
-    if( key == "at" ) { point = entry.at; }
-    else if( key == "attach" ) { point = entry.attach; }
-    if( list.size() == 3 && to_number( list[ 0 ], point[ 0 ] ) && to_number( list[ 1 ], point[ 1 ] ) && to_number( list[ 2 ], point[ 2 ] ) ) {
+    auto *point { &entry.rope };
+    if( key == "at" ) { point = &entry.at; }
+    else if( key == "attach" ) { point = &entry.attach; }
+    if( list.size() == 3 && to_number( list[ 0 ], ( *point )[ 0 ] ) && to_number( list[ 1 ], ( *point )[ 1 ] ) && to_number( list[ 2 ], ( *point )[ 2 ] ) ) {
         if( key == "at" ) { entry.has_at = true; }
         else if( key == "attach" ) { entry.has_attach = true; }
         else { entry.has_rope = true; }
@@ -1174,7 +1174,7 @@ std::string plain_number( double const Value ) {
     return stream.str();
 }
 
-std::string fixed_point( double const *Point ) { return fixed_number( Point[ 0 ], 3 ) + " " + fixed_number( Point[ 1 ], 3 ) + " " + fixed_number( Point[ 2 ], 3 ); }
+std::string fixed_point( std::array<double, 3> const &Point ) { return fixed_number( Point[ 0 ], 3 ) + " " + fixed_number( Point[ 1 ], 3 ) + " " + fixed_number( Point[ 2 ], 3 ); }
 
 std::string joined_names( std::vector<std::string> const &Names ) { std::string list; for( auto const &name : Names ) { list += " " + name; } return list; }
 
@@ -1200,7 +1200,7 @@ std::string written_suspension_points( suspension const &Entry ) {
     if( Entry.has_attach ) { text += " attach " + fixed_point( Entry.attach ); }
     if( Entry.has_pole ) { text += " pole " + Entry.pole_type + " " + fixed_point( Entry.pole ); }
     if( false == Entry.umbrella.empty() ) { text += " umbrella " + Entry.umbrella; }
-    if( Entry.has_spread ) { text += " spread " + fixed_point( Entry.spread.data() ); }
+    if( Entry.has_spread ) { text += " spread " + fixed_point( Entry.spread ); }
     if( Entry.shared_pole ) { text += " shared_pole"; }
     if( Entry.above_pole ) { text += " above_pole"; }
     if( Entry.no_y ) { text += " no_y"; }
@@ -1541,7 +1541,7 @@ std::string write_anchor( anchor const &Entry ) {
         stream << Value;
         return stream.str();
     };
-    auto const point = [ & ]( double const *Point ) {
+    auto const point = [ & ]( std::array<double, 3> const &Point ) {
         return number( Point[ 0 ], 3 ) + " " + number( Point[ 1 ], 3 ) + " " + number( Point[ 2 ], 3 );
     };
     std::string text { "node " + number( Entry.range_max, 0 ) + " " + number( Entry.range_min, 0 ) + " " + ( Entry.name.empty() ? std::string( "none" ) : Entry.name ) + " anchor" };
@@ -1551,7 +1551,7 @@ std::string write_anchor( anchor const &Entry ) {
     if( false == Entry.on.empty() ) { text += " on " + Entry.on; }
     if( false == Entry.gantry.empty() ) { text += std::format( " gantry {} {}", Entry.gantry, Entry.mast + 1 ); }
     if( false == Entry.file.empty() && ( false == Entry.on.empty() || false == Entry.gantry.empty() ) ) { text += " file " + Entry.file; }
-    text += " toward " + point( Entry.toward.data() ) + " distance " + number( Entry.distance, 1 );
+    text += " toward " + point( Entry.toward ) + " distance " + number( Entry.distance, 1 );
     if( false == Entry.color.empty() ) { text += " color " + Entry.color; }
     if( false == Entry.top_color.empty() ) { text += " top_color " + Entry.top_color; }
     if( Entry.elongation != 0.0 ) { text += " elongation " + number( Entry.elongation, 3 ); }
@@ -1663,11 +1663,11 @@ support_data const *support_registry::find( std::string const &Model ) const {
 void
 shift_suspensions( suspension_file &File, double const *Offset, double const Sign ) {
     if( Offset == nullptr ) { return; }
-    auto const shift = [ & ]( double *Point ) { for( int i = 0; i < 3; ++i ) { Point[ i ] += Sign * Offset[ i ]; } };
+    auto const shift = [ & ]( std::array<double, 3> &Point ) { for( int i = 0; i < 3; ++i ) { Point[ i ] += Sign * Offset[ i ]; } };
     for( auto &entry : File.entries ) {
-        shift( entry.at ); shift( entry.attach ); shift( entry.rope ); shift( entry.pole ); shift( entry.spread.data() );
+        shift( entry.at ); shift( entry.attach ); shift( entry.rope ); shift( entry.pole ); shift( entry.spread );
     }
-    for( auto &anchor : File.anchors ) { shift( anchor.pole ); shift( anchor.toward.data() ); }
+    for( auto &anchor : File.anchors ) { shift( anchor.pole ); shift( anchor.toward ); }
     for( auto &gantry : File.gantries ) { shift( gantry.points[ 0 ] ); shift( gantry.points[ 1 ] ); }
     for( auto &station : File.substations ) { shift( station.at ); }
 }

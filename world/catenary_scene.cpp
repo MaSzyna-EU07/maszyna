@@ -75,7 +75,7 @@ void catenary_part_creak( int Slot, glm::dvec3 const &Where, float Gain );
 TTraction *catenary_span_create( std::string_view Name, double RangeMax, double RangeMin, std::string const &Body, bool Link );
 void catenary_span_delete( TTraction *Span );
 // przęsło po inicjalizacji wczytane od nowa w miejscu (ten sam obiekt i fragment geometrii); false - trzeba je usunąć i zrobić od nowa
-bool catenary_span_reload( TTraction *Span, std::string const &Name, std::string const &Body );
+bool catenary_span_reload( TTraction *Span, std::string_view Name, std::string const &Body );
 
 namespace {
 
@@ -669,7 +669,7 @@ suspension_rail( scene_suspension const &Suspension, std::string_view const File
     if( Suspension.removed || Suspension.file != File || false == Suspension.data.has_pole ) { return; }
     // the drop's point lies at the pole's in plan as well: a pole farther than the nearest so far is skipped before the
     // search for its gantry, which scans all the gantries (once per part, it made loading O(N^2))
-    if( false == Search.nearer( Suspension.data.pole ) ) { return; }
+    if( false == Search.nearer( Suspension.data.pole.data() ) ) { return; }
     // zwis bramki: punkt słupa jest w spodzie dźwigara, nie na główce szyny (Jan 2026-12-05: zwisy całe w śniegu, choć bramka na tej
     // wysokości bez niego) - szyna z nóg bramki, na której wisi
     if( auto const *pole { Catalog != nullptr ? Catalog->pole( Suspension.data.pole_type ) : nullptr }; pole != nullptr && false == pole->drop.empty() ) {
@@ -679,21 +679,21 @@ suspension_rail( scene_suspension const &Suspension, std::string_view const File
         }
         return;
     }
-    Search.consider( Suspension.data.pole );
+    Search.consider( Suspension.data.pole.data() );
 }
 
 void
 anchor_rail( scene_anchor const &Anchor, std::string_view const File, rail_search &Search ) {
     // na słupie podwieszenia albo bramki: ten słup jest już wyżej
     if( Anchor.removed || Anchor.file != File || false == Anchor.data.on.empty() || false == Anchor.data.gantry.empty() ) { return; }
-    Search.consider( Anchor.data.pole );
+    Search.consider( Anchor.data.pole.data() );
 }
 
 void
 gantry_rail( scene_gantry const &Gantry, int const Mast, std::string_view const File, rail_search &Search ) {
     // pojedynczy wspornik: drugi punkt to koniec wspornika, nie słup
     if( Gantry.removed || Gantry.file != File || Gantry.data.masts[ Mast ].empty() ) { return; }
-    Search.consider( Gantry.data.points[ Mast ] );
+    Search.consider( Gantry.data.points[ Mast ].data() );
 }
 
 // the poles in plan while a catenary file is added or its cantilevers are assembled, also anew (pole_grid_scope). rail_near() and
@@ -714,13 +714,13 @@ public:
     static constexpr double kReach { 3.0 };
 
     void add_suspension( std::size_t const Index ) {
-        if( Suspensions[ Index ].data.has_pole ) { add( { owner::suspension, Index, 0 }, Suspensions[ Index ].data.pole ); }
+        if( Suspensions[ Index ].data.has_pole ) { add( { owner::suspension, Index, 0 }, Suspensions[ Index ].data.pole.data() ); }
     }
     void add_anchor( std::size_t const Index ) {
-        add( { owner::anchor, Index, 0 }, Anchors[ Index ].data.pole );
+        add( { owner::anchor, Index, 0 }, Anchors[ Index ].data.pole.data() );
     }
     void add_gantry( std::size_t const Index ) {
-        for( int mast = 0; mast < 2; ++mast ) { add( { owner::gantry, Index, mast }, Gantries[ Index ].data.points[ mast ] ); }
+        for( int mast = 0; mast < 2; ++mast ) { add( { owner::gantry, Index, mast }, Gantries[ Index ].data.points[ mast ].data() ); }
     }
     // the beam of a gantry and its ends (gantry_beam_line()), once worked out: drop_gantry() needs them for every gantry
     struct beam_line {
@@ -2202,7 +2202,7 @@ job_pole( cantilever_job &Job ) {
     if( pole->gantry ) {
         // wysięgnik na słupie bramki: mocowania najwyżej pod dźwigarem, na poziomie tej bramki, której słup tu stoi
         onmast = *pole;
-        if( auto const *gantry { gantry_at_mast( data.pole_type, data.pole ) }; gantry != nullptr ) {
+        if( auto const *gantry { gantry_at_mast( data.pole_type, data.pole.data() ) }; gantry != nullptr ) {
             onmast.mount_max = ( gantry->high ? pole->mast_high : pole->mast_low ) - pole->below_beam;
         }
         else {
@@ -2784,7 +2784,7 @@ put_arrester( cantilever_job &Job, cantilever_drawing &Drawing, arrester_frame c
     if( Drawing.carrying != nullptr ) {
         auto const lug { arrester_point( Job, Frame, arm.wire.data() ) };
         Suspension.arrester_lead[ 0 ] = lug;
-        Suspension.arrester_lead[ 1 ] = arm.has_wire_end ? arrester_point( Job, Frame, arm.wire_end ) : lug + glm::dvec3 { 0.0, -0.1, 0.0 };
+        Suspension.arrester_lead[ 1 ] = arm.has_wire_end ? arrester_point( Job, Frame, arm.wire_end.data() ) : lug + glm::dvec3 { 0.0, -0.1, 0.0 };
         auto const &chaintype { Drawing.carrying->data.type };
         Suspension.arrester_clamp = arrester_clamp_part( chaintype.empty() ? nullptr : catenary::types().find( chaintype ) );
         Suspension.has_arrester_lead = true;
@@ -3744,7 +3744,7 @@ suspension_gantry( catenary::suspension const &Data ) {
     if( pole == nullptr ) { return nullptr; }
     if( false == pole->drop.empty() ) { return drop_gantry( Data, *pole ); }
     if( false == pole->gantry ) { return nullptr; }
-    auto const *data { gantry_at_mast( Data.pole_type, Data.pole ) };
+    auto const *data { gantry_at_mast( Data.pole_type, Data.pole.data() ) };
     auto const found { std::ranges::find_if( Gantries, [ data ]( scene_gantry const &Gantry ) { return &Gantry.data == data; } ) };
     return found != Gantries.end() ? std::to_address( found ) : nullptr;
 }
@@ -3899,8 +3899,7 @@ void
 check_gantry_masts( catenary::gantry const &Data, gantry_design const &Design, std::size_t const Index ) {
     if( Index >= Gantries.size() ) { return; }
     for( int k = 0; k < 2; ++k ) {
-        auto const *type { k == 0 ? Design.first : Design.second };
-        if( type != nullptr && false == type->through && false == gantries_at( Data.points[ k ], Index ).empty() ) {
+        if( auto const *type { k == 0 ? Design.first : Design.second }; type != nullptr && false == type->through && false == gantries_at( Data.points[ k ].data(), Index ).empty() ) {
             ErrorLog( Design.label + "has beams on both sides of mast \"" + type->name + "\", which is an end mast; a through mast is needed there" );
         }
     }
@@ -5532,8 +5531,8 @@ rope_of( catenary::suspension const &Data, double *Rope ) {
     // lina przesunięta wzdłuż wysięgnika (korekta z terenu, użytkownik 2026-11-18): poziomo od przewodów w stronę konstrukcji
     if( Data.rope_shift != 0.0 ) {
         double const *toward { nullptr };
-        if( Data.has_pole ) { toward = Data.pole; }
-        else if( Data.has_attach ) { toward = Data.attach; }
+        if( Data.has_pole ) { toward = Data.pole.data(); }
+        else if( Data.has_attach ) { toward = Data.attach.data(); }
         if( toward != nullptr ) {
             auto const dx { toward[ 0 ] - Data.at[ 0 ] };
             auto const dz { toward[ 2 ] - Data.at[ 2 ] };
@@ -5760,7 +5759,7 @@ set_pulloff_rope( catenary::suspension &Data, double const Height ) {
     if( Data.has_rope ) { rope[ 0 ] = Data.rope[ 0 ]; rope[ 2 ] = Data.rope[ 2 ]; }
     if( Data.has_rope && false == ( std::abs( Data.rope[ 1 ] - rope[ 1 ] ) > 0.001 ) ) { return false; }
     Data.has_rope = true;
-    std::ranges::copy( rope, Data.rope );
+    Data.rope = rope;
     return true;
 }
 
@@ -6965,7 +6964,7 @@ struct middle_pole {
 void
 turn_to_gantry( middle_pole &Pole, glm::dvec3 const &Axis, glm::dvec2 const &Tomiddle ) {
     auto const &suspension { Pole.suspension };
-    auto const *gantry { gantry_at_mast( suspension.pole_type, suspension.pole ) };
+    auto const *gantry { gantry_at_mast( suspension.pole_type, suspension.pole.data() ) };
     if( gantry == nullptr ) { return; }
     auto const k { gantry->masts[ 0 ] == suspension.pole_type
                    && std::hypot( gantry->points[ 0 ][ 0 ] - Axis.x, gantry->points[ 0 ][ 2 ] - Axis.z ) < 0.1 ? 0 : 1 };
@@ -8636,7 +8635,7 @@ earthing_beam_ends( catenary::suspension const &Data, catenary::cantilever_pole 
         auto const *found { drop_gantry( Data, Pole ) };
         gantry = ( found != nullptr ? &found->data : nullptr );
     }
-    else if( Pole.gantry && Data.has_pole ) { gantry = gantry_at_mast( Data.pole_type, Data.pole ); }
+    else if( Pole.gantry && Data.has_pole ) { gantry = gantry_at_mast( Data.pole_type, Data.pole.data() ); }
     if( gantry == nullptr ) { return false; }
     auto const *first { catalog->mast( gantry->masts[ 0 ] ) };
     auto const *second { gantry->masts[ 1 ].empty() ? nullptr : catalog->mast( gantry->masts[ 1 ] ) };
@@ -8747,7 +8746,7 @@ earthing_height( earthing_mount const &Mount ) {
     if( Mount.ongantry ) {
         auto const height { Mount.line.gantry_top + std::max( 0.0, Mount.holder.raise ) };   // zero zwisu to zero dźwigara
         if( false == Mount.onmast ) { return height; }
-        auto const *gantry { gantry_at_mast( Mount.data.pole_type, Mount.data.pole ) };
+        auto const *gantry { gantry_at_mast( Mount.data.pole_type, Mount.data.pole.data() ) };
         return height + ( gantry != nullptr && gantry->high ? pole.mast_high : pole.mast_low );
     }
     auto height { pole.mount_max > 0.0 ? pole.mount_max + kEarthingMargin : pole.top - 0.10 };
@@ -9005,7 +9004,7 @@ pull_hanger( glm::dvec3 const *Pull, earthing_points &Points, earthing_place &Pl
 // przesunięty wzdłuż toru), nie od przewodu do osi słupa. false - nie wiadomo jaki
 bool
 face_earthing( catenary::suspension const &Data, earthing_place &Place ) {
-    auto const *toward { Data.has_spread ? Data.spread.data() : Data.pole };
+    auto const &toward { Data.has_spread ? Data.spread : Data.pole };
     auto const towardx { toward[ 0 ] - Data.at[ 0 ] };
     auto const towardz { toward[ 2 ] - Data.at[ 2 ] };
     if( towardx * towardx + towardz * towardz < 0.01 ) { Place.problem = "no direction"; return false; }
@@ -9858,7 +9857,7 @@ lpn_gantry_place( scene_earthing const &Earthing, std::size_t const Standing, ca
     if( glm::dot( across, Way ) < 0.0 ) { across = -across; }
     auto height { Line.gantry_top };
     if( Pole.gantry ) {
-        auto const *gantry { gantry_at_mast( data.pole_type, data.pole ) };
+        auto const *gantry { gantry_at_mast( data.pole_type, data.pole.data() ) };
         height += ( gantry != nullptr && gantry->high ? Pole.mast_high : Pole.mast_low );
     }
     // "away" uchwytu: na drugą stronę dźwigara (obrót o 180 stopni razem z 4870-lpn)
@@ -11595,8 +11594,7 @@ std::pair<std::size_t, std::size_t>
 points_of_span( scene_chain const &Chain, std::size_t const Span ) {
     auto first { Span };
     while( first > 0 && Chain.spans[ first - 1 ] == nullptr ) { --first; }
-    auto const drawn = []( TTraction const *Other ) { return Other != nullptr; };
-    if( std::ranges::any_of( Chain.spans | std::views::drop( Span + 1 ), drawn ) ) { return { first, Span }; }
+    if( auto const drawn = []( TTraction const *Other ) { return Other != nullptr; }; std::ranges::any_of( Chain.spans | std::views::drop( Span + 1 ), drawn ) ) { return { first, Span }; }
     return { first, Chain.spans.size() };
 }
 
@@ -12357,7 +12355,7 @@ catenary_scene_skin( cParser &Input, std::string const &File ) {
 }
 
 void
-catenary_scene_skin( std::string const &Skin, std::string const &File ) {
+catenary_scene_skin( std::string_view const Skin, std::string const &File ) {
 
     if( false == Global.bLoadTraction ) { return; }
     keepPlacement();
@@ -15670,9 +15668,9 @@ void
 reassemble_gantry_neighbours( std::size_t const Index, catenary::gantry const &Before ) {
     std::set<std::size_t> touched;
     for( int k = 0; k < 2; ++k ) {
-        for( auto const other : gantries_at( Before.points[ k ], Index ) ) { touched.insert( other ); }
+        for( auto const other : gantries_at( Before.points[ k ].data(), Index ) ) { touched.insert( other ); }
         if( false == Gantries[ Index ].removed ) {
-            for( auto const other : gantries_at( Gantries[ Index ].data.points[ k ], Index ) ) { touched.insert( other ); }
+            for( auto const other : gantries_at( Gantries[ Index ].data.points[ k ].data(), Index ) ) { touched.insert( other ); }
         }
     }
     for( auto const other : touched ) { assemble_gantry( Gantries[ other ] ); }
@@ -15722,8 +15720,7 @@ catenary_gantry_update( std::size_t const Index, catenary::gantry const &Data ) 
         for( std::size_t index = 0; index < Suspensions.size(); ++index ) {
             auto const &data { Suspensions[ index ].data };
             if( Suspensions[ index ].removed || false == data.has_pole ) { continue; }
-            auto const *pole { catalog->pole( data.pole_type ) };
-            if( pole != nullptr && pole->gantry && gantry_at_mast( data.pole_type, data.pole ) == &gantry.data ) { reassemble( index ); }
+            if( auto const *pole { catalog->pole( data.pole_type ) }; pole != nullptr && pole->gantry && gantry_at_mast( data.pole_type, data.pole.data() ) == &gantry.data ) { reassemble( index ); }
         }
     }
     return true;
@@ -16087,8 +16084,8 @@ catenary_anchor_update( std::size_t const Index, catenary::anchor const &Data ) 
     anchor.removed = false;
     assemble_anchor( anchor );
     // słup dzielony z innym kotwieniem: model stawia wcześniejsze z nich, w starym i w nowym punkcie
-    if( anchor_own_pole( before.data ) ) { reassemble_anchor_poles_at( before.data.pole, Index ); }
-    if( anchor_own_pole( anchor.data ) ) { reassemble_anchor_poles_at( anchor.data.pole, Index ); }
+    if( anchor_own_pole( before.data ) ) { reassemble_anchor_poles_at( before.data.pole.data(), Index ); }
+    if( anchor_own_pole( anchor.data ) ) { reassemble_anchor_poles_at( anchor.data.pole.data(), Index ); }
     follow_anchor( anchor, wasremoved || anchor_tension_changed( before, anchor ) );
     mark_changed( anchor.file );
     return true;
@@ -16101,7 +16098,7 @@ catenary_anchor_remove( std::size_t const Index ) {
     anchor.removed = true;
     assemble_anchor( anchor );
     anchor.solved = false;
-    if( anchor_own_pole( anchor.data ) ) { reassemble_anchor_poles_at( anchor.data.pole, Index ); }
+    if( anchor_own_pole( anchor.data ) ) { reassemble_anchor_poles_at( anchor.data.pole.data(), Index ); }
     follow_anchor( anchor );    // przęsło do usuniętego kotwienia znika (łańcuch kończy się na ostatnim podwieszeniu)
     mark_changed( anchor.file );
 }
