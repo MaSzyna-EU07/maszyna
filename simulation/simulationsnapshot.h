@@ -368,6 +368,13 @@ struct switch_damage {
 void set_switch_damage(record &Entry, switch_damage const &Damage);
 // the damage the entry gives; a refusal told of a switch which wasn't run through can't be, and is left out
 switch_damage read_switch_damage(record const &Entry);
+// how far the stop in a bay for the buses got with its bus (road_busstop::service, world/RoadBusService.h): the entry "busstop" of the piece
+// of road has "phase", what the bus is at (0: getting to its place, 1: standing its time, 2: waiting for a gap, 3: let out), and the times
+// "settled", "stood", "waited", "idle" and "pause" [s]. a stop with no bus has no entry. the snapshots taken before have none, and a bus
+// standing in a bay stands its time anew there
+void set_bus_stop(record &Entry, road_busstop::service_memory const &Memory);
+// returns: empty for a phase or a time refused (one no stop has), or without them
+std::optional<road_busstop::service_memory> read_bus_stop(record const &Entry);
 // a level crossing of a road (roadpoint_node, world/RoadPoint.h), as it was left by its last look at the rails: the entry "levelcrossing"
 // has "closed", "hold", the time left for it to stay closed after the last train was seen [s], "look", the time left to the next look
 // [s], and "seen <count>" with "seen<n>" for each rail vehicle near and "seen<n>at" for how far it was [m]. one getting closer closes
@@ -384,13 +391,6 @@ void set_level_crossing(record &Entry, level_crossing const &Crossing);
 // the crossing the entry gives. returns: empty without "closed", or for a time refused (one no crossing has). a vehicle with a
 // distance which can't be one is left out
 std::optional<level_crossing> read_level_crossing(record const &Entry);
-// how far the stop in a bay for the buses got with its bus (road_busstop::service, world/RoadBusService.h): the entry "busstop" of the piece
-// of road has "phase", what the bus is at (0: getting to its place, 1: standing its time, 2: waiting for a gap, 3: let out), and the times
-// "settled", "stood", "waited", "idle" and "pause" [s]. a stop with no bus has no entry. the snapshots taken before have none, and a bus
-// standing in a bay stands its time anew there
-void set_bus_stop(record &Entry, road_busstop::service_memory const &Memory);
-// returns: empty for a phase or a time refused (one no stop has), or without them
-std::optional<road_busstop::service_memory> read_bus_stop(record const &Entry);
 // the file to write in place of File, which is taken already: "<stem>_2<extension>", "<stem>_3<extension>"... the first
 // one which isn't. returns: File itself if it isn't taken
 std::string free_file(std::string const &File);

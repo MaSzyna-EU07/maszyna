@@ -1355,6 +1355,24 @@ switch_damage read_switch_damage(record const &Entry)
 	return damage;
 }
 
+void set_bus_stop(record &Entry, road_busstop::service_memory const &Memory)
+{
+	Entry.set("phase", static_cast<int>(Memory.now)).set("settled", Memory.settled).set("stood", Memory.stood).set("waited", Memory.waited);
+	Entry.set("idle", Memory.idle).set("pause", Memory.pause);
+}
+
+std::optional<road_busstop::service_memory> read_bus_stop(record const &Entry)
+{
+	constexpr double longest{1e9}; // s, a bus waits for a gap for as long as there's none
+	road_busstop::service_memory memory;
+	using enum road_busstop::phase;
+	if (false == Entry.get("phase", memory.now, arriving, released) || false == Entry.get("settled", memory.settled, 0.0, longest) ||
+	    false == Entry.get("stood", memory.stood, 0.0, longest) || false == Entry.get("waited", memory.waited, -road_busstop::longest_pause, longest) ||
+	    false == Entry.get("idle", memory.idle, 0.0, longest) || false == Entry.get("pause", memory.pause, 0.0, road_busstop::longest_pause))
+		return std::nullopt;
+	return memory;
+}
+
 void set_level_crossing(record &Entry, level_crossing const &Crossing)
 {
 	Entry.set("closed", Crossing.closed).set("hold", Crossing.hold).set("look", Crossing.look).set("seen", Crossing.seen.size());
@@ -1386,24 +1404,6 @@ std::optional<level_crossing> read_level_crossing(record const &Entry)
 		crossing.seen.emplace_back(Entry.text(key), distance);
 	}
 	return crossing;
-}
-
-void set_bus_stop(record &Entry, road_busstop::service_memory const &Memory)
-{
-	Entry.set("phase", static_cast<int>(Memory.now)).set("settled", Memory.settled).set("stood", Memory.stood).set("waited", Memory.waited);
-	Entry.set("idle", Memory.idle).set("pause", Memory.pause);
-}
-
-std::optional<road_busstop::service_memory> read_bus_stop(record const &Entry)
-{
-	constexpr double longest{1e9}; // s, a bus waits for a gap for as long as there's none
-	road_busstop::service_memory memory;
-	using enum road_busstop::phase;
-	if (false == Entry.get("phase", memory.now, arriving, released) || false == Entry.get("settled", memory.settled, 0.0, longest) ||
-	    false == Entry.get("stood", memory.stood, 0.0, longest) || false == Entry.get("waited", memory.waited, -road_busstop::longest_pause, longest) ||
-	    false == Entry.get("idle", memory.idle, 0.0, longest) || false == Entry.get("pause", memory.pause, 0.0, road_busstop::longest_pause))
-		return std::nullopt;
-	return memory;
 }
 
 std::string free_file(std::string const &File)
