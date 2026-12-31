@@ -177,6 +177,8 @@ bool TTrack::has_events() const { return m_events; }
 bool TTrack::InMovement() const { return SwitchExtension != nullptr && SwitchExtension->bMovement; }
 double TTrack::joint_phase(double const) { return 0.0; } // NOSONAR(cpp:S5817) signature from world/Track.h
 double TTrack::buckle_curvature(double const, double const) const { return 0.0; }
+// no buckle is laid here: one written for the track stands for one made during the game
+bool TTrack::buckle_changed() const { return track_buckle::given(m_buckledeclared); }
 
 // the paths go by these where the track is uneven or buckled; none here is
 track_uneven::amounts TTrack::uneven_at(double const, int const) { return {}; } // NOSONAR(cpp:S5817) signature from world/Track.h

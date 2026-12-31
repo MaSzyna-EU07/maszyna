@@ -860,6 +860,11 @@ existing data.
   the moment it took to see the train again, so the cars standing at it could move up a little, and one closed for the last seconds
   after a train opened at once, while its memory cell went on telling the scenery it was closed, until the next train. Games saved
   before load as they did. Notices: whoever loads a game at such a crossing. Needs: nothing.
+- **A saved game keeps the disconnectors of the catenary and the tracks buckled during the game.** A disconnector switched by an event
+  or a click comes back in the state it had, and so does a track an event (`trackbuckle`) or the heat buckled, or straightened. Before,
+  both were as at the start of the scenery: a section of the wire was live or dead against the saved game, and a buckled track straight.
+  With `world.regions yes` a region with such a track also stays loaded, as the track came back straight with it. Saved games made before
+  load as they did. Notices: whoever saves a game on a scenery with either. Needs: nothing.
 - **A saved game keeps the turntables and the traversers.** Where the bridge stands or how it moves, whether it's locked, and the
   tracks it joins come back. Before, it stood as at the start of the scenery: a vehicle on it was put back where the scenery had it at
   the start, without its state, or was left on the bridge turned the wrong way, and the controls of the turntable took it for standing at

@@ -1,0 +1,23 @@
+{
+  "description": "An EU07 with an AI driver under an overhead wire made of catenary entries, fed only through a disconnector which is open in the scenery; an event closes it, the driver takes power and drives off, and the snapshot is taken on the way. Loaded, the disconnector has to be closed, or the wire is dead and the locomotive runs out.",
+  "base_scenery": "td.scn",
+  "fragment": "td_catenary_disconnector.scn",
+  "vars": {
+    "consist": "node -1 0 {{vehicle}} dynamic pkp/4e_v1 4e-004 4e 0 headdriver 0 0 enddynamic",
+    "state": "open",
+    "switched": "closed",
+    "after": "1034"
+  },
+  "time": "10:33",
+  "snapshot": {
+    "at": 120,
+    "until": 180
+  },
+  "checks": [
+    {
+      "type": "log_lacks",
+      "pattern": "snapshot: .* refused"
+    }
+  ],
+  "timeout": 600
+}
