@@ -50,6 +50,8 @@ struct shape {
     double amplitude { 0.0 }; // of the main lobe, m: positive to the right of the path looking from its start to its end, negative to the left
     double length { 0.0 }; // of the main lobe between the points it crosses the line, m; each side lobe is as long
     double centre { 0.0 }; // of the main lobe, distance from the start of the path, m
+
+    bool operator==( shape const & ) const = default;
 };
 
 inline bool active( shape const &Shape ) {
@@ -134,6 +136,12 @@ inline double body_bend( shape const &Shape, double const Distance, double const
 inline double reach( shape const &Shape ) {
 
     return active( Shape ) ? reach_share * Shape.length : 0.0;
+}
+
+// whether the buckle has the size of one and lies whole on a track of the length
+inline bool fits( shape const &Shape, double const Length ) {
+
+    return active( Shape ) && std::abs( Shape.amplitude ) <= most_amplitude && Shape.centre >= reach( Shape ) && Shape.centre + reach( Shape ) <= Length;
 }
 
 // the largest curvature of the buckle, 1/m, in the middle of the main lobe: pi^2 a / L^2 of the wave and 2/9 of it from the window

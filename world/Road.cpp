@@ -7454,7 +7454,7 @@ std::vector<crossing_road> crossing_roads_near(glm::dvec3 const &Point, double c
 		auto const seen{viewed(road->definition())};
 		auto const reach{crossing_reach(seen)};
 		if (glm::length(road_axis{seen.axis}.point(0.5) - Point) <= Reach + 0.5 * seen.length() + reach)
-			result.push_back({seen.axis, reach});
+			result.emplace_back(seen.axis, reach);
 	}
 	return result;
 }

@@ -5,9 +5,6 @@
 #include "world/SleeperGeometry.h"
 #include "world/SleeperRules.h"
 
-// the file under test needs nothing of the tracks. the tests don't link it, so it's taken in here
-#include "../../world/SleeperClips.cpp" // NOSONAR(cpp:S5536) see above
-
 #include <algorithm>
 #include <vector>
 

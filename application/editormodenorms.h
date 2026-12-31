@@ -64,9 +64,14 @@ class norms_tool final : public editor_tool
 	};
 	state m_state;
 	void start();
+	// a line put into the queue of the check
+	void queue(std::vector<norms_report::span> Spans, int const Own = -1);
+	void queue_scenery();
+	void queue_branch(TTrack &Switch, int const Path);
 	void finish();
 	void focus(int const Index);
 	std::vector<int> listed() const;
 	void render_class();
+	void render_result(int const Index); // a row of the table
 	void render_results();
 };

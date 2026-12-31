@@ -1572,7 +1572,6 @@ void vulkan14_renderer::Update(double const Deltatime)
 	want_hover_pick(Deltatime);
 	Update_Pick_Control();
 	Update_Pick_Node();
-	update_screenshot();
 
 	m_updateaccumulator += Deltatime;
 	if (m_updateaccumulator < 1.0)

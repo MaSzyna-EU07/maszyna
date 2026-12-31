@@ -301,6 +301,15 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/world/JunctionSignals.cpp"
 	"${CMAKE_SOURCE_DIR}/world/JunctionLightsModel.cpp"
 	"${CMAKE_SOURCE_DIR}/world/JunctionWays.cpp"
+	# the profile of a rail and the gauge lines of the rails (test_rail_profile.cpp)
+	"${CMAKE_SOURCE_DIR}/world/RailProfile.cpp"
+	"${CMAKE_SOURCE_DIR}/world/GaugeLine.cpp"
+	# and where the sleepers go under the tracks, and the clips of their fastenings (test_sleeper_layout.cpp, test_sleeper_clips.cpp)
+	"${CMAKE_SOURCE_DIR}/world/SleeperPaths.cpp"
+	"${CMAKE_SOURCE_DIR}/world/SleeperFeatures.cpp"
+	"${CMAKE_SOURCE_DIR}/world/SleeperLines.cpp"
+	"${CMAKE_SOURCE_DIR}/world/SleeperLayout.cpp"
+	"${CMAKE_SOURCE_DIR}/world/SleeperClips.cpp"
 	# and how finely an uneven road and the stripes of its median are put down
 	"${CMAKE_SOURCE_DIR}/world/RoadRough.cpp"
 	# the geometry banks whose data is streamed, and the streamer with its threads and the jobs it runs (world.streaming)

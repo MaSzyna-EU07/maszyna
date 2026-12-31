@@ -159,7 +159,7 @@ void powerline_node::showSpan(std::size_t const Index, double const Stress)
 
 void powerline_node::Show(double const Temperature)
 {
-	if (editorRemoved || simulation::Region == nullptr)
+	if (EditorRemoved() || simulation::Region == nullptr)
 	{
 		return;
 	}
@@ -190,7 +190,7 @@ void powerline_node::Hide()
 
 void powerline_node::Update(double const Temperature)
 {
-	if (editorRemoved || false == EditorTerrain.active())
+	if (EditorRemoved() || false == EditorTerrain.active())
 	{
 		return;
 	}

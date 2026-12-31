@@ -1056,7 +1056,7 @@ void cantilever_catalog::parse( std::vector<std::string> const &Tokens, std::str
         else if( token == "girder" ) { more = parse_girder( reader, m_beams ); }
         else if( token == "assembly" ) { more = parse_assembly( reader, m_assemblies ); }
         else if( token == "models" ) { more = parse_models( reader, m_models ); }
-        else if( token == "rules" ) { parse_rules( reader, rules ); }
+        else if( token == "rules" ) { parse_rules( reader, m_rules ); }
         else { reader.report( "", "unexpected token \"" + token + "\"" ); }
         if( false == more ) { break; }
     }
@@ -1607,7 +1607,7 @@ private:
 
     // rule given by its name (rules.<rule>)
     double rule_value( std::string const &Name ) {
-        auto const &rules { m_catalog.rules };
+        auto const &rules { m_catalog.rules() };
         // distance of the clamp of the stay forced in the entry (a correction seen in the field): the least, the recommended and the greatest one at once
         if( Name.compare( 0, 8, "stay_gap" ) == 0 ) {
             auto const forced { m_input.overrides.find( "#stay_gap" ) };
@@ -3188,7 +3188,7 @@ void umbrella_mounts( cantilever_catalog const &Catalog, cantilever_pole const &
         double b;
         if( false == height( First, A, a ) || false == height( Second, B, b ) ) { return; }
         auto const gap { std::abs( a - b ) };
-        if( gap > Catalog.rules.umbrella_spread + 1e-9 ) { return; }
+        if( gap > Catalog.rules().umbrella_spread + 1e-9 ) { return; }
         candidates.emplace_back( gap, A, B, Nutside );
     };
     for( auto const *role : { "stay", "strut", "steady" } ) { consider( role, role, 1 ); }
@@ -3413,7 +3413,7 @@ private:
             // on a curve the wire is moved towards the mast (the pull-off is on the outside of the curve), so a = the face of the mast from the wire + 0.30
             // (ASSUMPTION, a typical stagger; the error of b up to about 1 cm)
             auto const face { m_distance - 0.5 * m_pole.depth( 0.0 - m_railhead ) };
-            steadyeye = -m_catalog.rules.pulloff_drop_at( face + 0.30 );
+            steadyeye = -m_catalog.rules().pulloff_drop_at( face + 0.30 );
             m_heights[ "pulloff_drop" ] = -steadyeye;   // to the result along with the heights of the mountings (Result is cleared during the assembly)
         }
         m_input.steady_mount = fix( "steady", *m_steady, steadyeye - m_steady->attach_z() );

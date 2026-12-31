@@ -38,6 +38,9 @@ struct state;
 namespace road_busstop {
 struct service_memory;
 }
+namespace track_buckle {
+struct shape;
+}
 
 // snapshot of a running simulation (stage A of the saved game): a text file in the syntax of the scenery files, which
 // names the scenery it was taken in and holds what changed since that scenery was loaded. loading one means loading the
@@ -368,6 +371,12 @@ struct switch_damage {
 void set_switch_damage(record &Entry, switch_damage const &Damage);
 // the damage the entry gives; a refusal told of a switch which wasn't run through can't be, and is left out
 switch_damage read_switch_damage(record const &Entry);
+// the buckle of a track buckled or straightened during the game (world/TrackBuckle.h): the entry "trackbuckle" of the track has "amplitude",
+// "length" and "centre" [m], a straightened one "amplitude 0" alone. the other tracks have no entry, as has every one of the snapshots
+// taken before: those come back as the scenery has them
+void set_buckle(record &Entry, track_buckle::shape const &Shape);
+// the buckle the entry gives. returns: empty without a value or for one refused (larger or longer than a buckle can be)
+std::optional<track_buckle::shape> read_buckle(record const &Entry);
 // how far the stop in a bay for the buses got with its bus (road_busstop::service, world/RoadBusService.h): the entry "busstop" of the piece
 // of road has "phase", what the bus is at (0: getting to its place, 1: standing its time, 2: waiting for a gap, 3: let out), and the times
 // "settled", "stood", "waited", "idle" and "pause" [s]. a stop with no bus has no entry. the snapshots taken before have none, and a bus

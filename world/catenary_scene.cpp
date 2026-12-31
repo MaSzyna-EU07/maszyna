@@ -309,13 +309,23 @@ cord_end_at( glm::dvec3 const &Eye, glm::dvec3 const &Into ) {
     return frame;
 }
 
+// kausza na końcu linki: lina stalowa 10 mm - 6305 (ściski 5290), linka Cu / brąz do ~5 mm - 6301-01, L35 - 6301-02 (złączka 6311);
+// width - grubość wkładki (druga w tym samym uchu przesunięta o tyle wzdłuż sworznia)
+struct cord_end_style {
+    double tip;
+    double bend;
+    double width;
+    std::string thimble;
+    bool steel;
+};
+
 // kausza z liną: punkty od końca kutasika przez złączkę, czubek, obieg wkładki, z powrotem przez złączkę do wyjścia liny (oś linki
-// za złączką); Fittings - wkładka i złączka. Steel - lina stalowa: zamiast złączki dwa ściski 5290 (żyły dłużej obok siebie)
+// za złączką); Fittings - wkładka i złączka. Style.steel - lina stalowa: zamiast złączki dwa ściski 5290 (żyły dłużej obok siebie)
 std::vector<glm::dvec3>
-cord_thimble( cord_end_frame const &End, double const Rope, double const Tip, double const Bend, std::string const &Thimble,
-    std::vector<catenary::cantilever_placement> &Fittings, bool const Steel = false, std::string const &Clip = "5290-01" ) {
+cord_thimble( cord_end_frame const &End, double const Rope, cord_end_style const &Style, std::vector<catenary::cantilever_placement> &Fittings,
+    std::string const &Clip = "5290-01" ) {
     auto const back { End.into * -1.0 };   // Z wkładki
-    auto points { catenary_thimble_path( End.eye, End.into, End.side, Rope, Tip, Bend ) };
+    auto points { catenary_thimble_path( End.eye, End.into, End.side, Rope, Style.tip, Style.bend ) };
     auto const placed = [ &End, &back ]( std::string_view const Part, glm::dvec3 const &Position, double const Scale ) {
         catenary::cantilever_placement placement;
         placement.role = "cord_fitting";
@@ -330,9 +340,9 @@ cord_thimble( cord_end_frame const &End, double const Rope, double const Tip, do
         }
         return placement;
     };
-    Fittings.push_back( placed( Thimble, End.eye, 1.0 ) );
-    if( false == Steel ) {
-        Fittings.push_back( placed( "6311-01", End.eye + End.into * catenary_crimp_at( Tip ), std::max( 1.0, Rope / kCrimpModelRope ) ) );
+    Fittings.push_back( placed( Style.thimble, End.eye, 1.0 ) );
+    if( false == Style.steel ) {
+        Fittings.push_back( placed( "6311-01", End.eye + End.into * catenary_crimp_at( Style.tip ), std::max( 1.0, Rope / kCrimpModelRope ) ) );
         return points;
     }
     // lina stalowa: dwa ściski 5290 zamiast złączki - żyły obok siebie dłużej, koniec za drugim ściskiem
@@ -340,7 +350,7 @@ cord_thimble( cord_end_frame const &End, double const Rope, double const Tip, do
     points[ last - 1 ] = points[ last - 1 ] + End.into * kSteelClipGap;
     points[ last ] = points[ last ] + End.into * kSteelClipGap;
     points[ 0 ] = points[ 0 ] + End.into * ( kSteelClipGap + 0.02 );
-    for( auto const at : { catenary_crimp_at( Tip ), catenary_crimp_at( Tip ) + kSteelClipGap } ) { Fittings.push_back( placed( Clip, End.eye + End.into * at, 1.0 ) ); }
+    for( auto const at : { catenary_crimp_at( Style.tip ), catenary_crimp_at( Style.tip ) + kSteelClipGap } ) { Fittings.push_back( placed( Clip, End.eye + End.into * at, 1.0 ) ); }
     return points;
 }
 
@@ -360,22 +370,14 @@ cord_on_messenger( glm::dvec3 const &End, glm::dvec3 const &From, double const R
     frame.side = glm::length( side ) > 1e-6 ? glm::normalize( side ) : cord_end_at( End, frame.into ).side;
     // bez modelu podkładki: kausza pusta (część "6303-07" nie istnieje - catenary_fittings jej nie postawi, ZAŁOŻENIE: zostaje sam obieg)
     std::vector<catenary::cantilever_placement> fittings;
-    auto points { cord_thimble( frame, Rope, kMessengerWrapTip, kMessengerRadius + kMessengerPad + Rope, "6303-07", fittings, true, "5270-03" ) };
+    cord_end_style const wrap { .tip = kMessengerWrapTip, .bend = kMessengerRadius + kMessengerPad + Rope, .width = 0.0, .thimble = "6303-07", .steel = true };
+    auto points { cord_thimble( frame, Rope, wrap, fittings, "5270-03" ) };
     for( auto const &fitting : fittings ) { if( fitting.part != "6303-07" ) { Fittings.push_back( fitting ); } }
     std::ranges::reverse( points );
     return points;
 }
 
-// kausza na końcu linki: lina stalowa 10 mm - 6305 (ściski 5290), linka Cu / brąz do ~5 mm - 6301-01, L35 - 6301-02 (złączka 6311);
-// width - grubość wkładki (druga w tym samym uchu przesunięta o tyle wzdłuż sworznia)
-struct cord_end_style {
-    double tip;
-    double bend;
-    double width;
-    std::string thimble;
-    bool steel;
-};
-
+// styl końca linki o promieniu Rope
 cord_end_style
 cord_end_style_of( double const Rope, bool const Steel ) {
     if( Steel && Rope >= kThimbleSteelRope ) { return { kThimbleSteelTip, kThimbleSteelBend, 0.016, "6305-01", true }; }
@@ -1795,7 +1797,7 @@ vee_cord_path( vee_cord const &Vee, std::vector<catenary::cantilever_placement> 
         // czubek w stronę ucha na dole
         auto frame { cord_end_at( eyes[ side ], Vee.bottom - eyes[ side ] ) };
         if( auto const along { rope - frame.into * glm::dot( rope, frame.into ) }; glm::length( along ) > 1e-6 ) { frame.side = glm::normalize( along ); }
-        ends[ side ] = cord_thimble( frame, Vee.rope, style.tip, style.bend, style.thimble, Fittings );
+        ends[ side ] = cord_thimble( frame, Vee.rope, style, Fittings );
     }
     // na dole: kausza w płaszczyźnie wysięgu, w poprzek V (sworzeń obejmy 4210 wzdłuż toru, Jan 2026-12-04: w płaszczyźnie V była
     // obrócona o 90°), czubek w górę między ramionami; obie żyły razem przez złączkę, ramiona rozchodzą się nad nią
@@ -1803,7 +1805,7 @@ vee_cord_path( vee_cord const &Vee, std::vector<catenary::cantilever_placement> 
     auto const span { eyes[ 1 ] - eyes[ 0 ] };
     auto const pin { span - bottom.into * glm::dot( span, bottom.into ) };
     bottom.side = glm::length( pin ) > 1e-6 ? glm::normalize( glm::cross( bottom.into, pin ) ) : cord_end_at( Vee.bottom, bottom.into ).side;
-    auto const loop { cord_thimble( bottom, Vee.rope, style.tip, style.bend, style.thimble, Fittings ) };
+    auto const loop { cord_thimble( bottom, Vee.rope, style, Fittings ) };
     // pętla bez kutasika: od pierwszej żyły za złączką (lustro wyjścia drugiej), czubek, obieg, druga żyła za złączką
     auto path { ends[ 0 ] };
     path.push_back( loop[ loop.size() - 2 ] - bottom.side * ( 2.0 * Vee.rope * 1.05 ) );
@@ -1823,8 +1825,8 @@ single_cord_path( vee_cord const &Vee, std::vector<catenary::cantilever_placemen
     auto const eye { vee_clamp( Vee, Vee.top[ 0 ], rope, Vee.bottom, Fittings ) };
     auto top { cord_end_at( eye, Vee.bottom - eye ) };
     if( auto const along { rope - top.into * glm::dot( rope, top.into ) }; glm::length( along ) > 1e-6 ) { top.side = glm::normalize( along ); }
-    auto path { cord_thimble( cord_end_at( Vee.bottom, eye - Vee.bottom ), Vee.rope, style.tip, style.bend, style.thimble, Fittings ) };
-    auto const upper { cord_thimble( top, Vee.rope, style.tip, style.bend, style.thimble, Fittings ) };
+    auto path { cord_thimble( cord_end_at( Vee.bottom, eye - Vee.bottom ), Vee.rope, style, Fittings ) };
+    auto const upper { cord_thimble( top, Vee.rope, style, Fittings ) };
     path.insert( path.end(), upper.rbegin(), upper.rend() );
     return path;
 }
@@ -2982,8 +2984,12 @@ thimble_at( cantilever_drawing &Drawing, cantilever_cord const &Cord, glm::dvec3
     auto const taken { std::ranges::count_if( Drawing.thimbles, [ &Eye ]( glm::dvec3 const &Other ) { return glm::length( Other - Eye ) < 0.01; } ) };
     frame.eye = Eye + pin * ( Cord.style.width * static_cast<double>( taken ) );
     Drawing.thimbles.push_back( Eye );
-    if( Cord.pulloffrope ) { return cord_thimble( frame, Cord.rope, Cord.style.tip, Cord.style.bend, Cord.style.thimble, Drawing.cordfittings, true, "5270-03" ); }
-    return cord_thimble( frame, Cord.rope, Cord.style.tip, Cord.style.bend, Cord.style.thimble, Drawing.cordfittings, Cord.style.steel );
+    if( Cord.pulloffrope ) {
+        auto style { Cord.style };
+        style.steel = true;
+        return cord_thimble( frame, Cord.rope, style, Drawing.cordfittings, "5270-03" );
+    }
+    return cord_thimble( frame, Cord.rope, Cord.style, Drawing.cordfittings );
 }
 
 // the way of the cord in the axes of the cantilever, its fittings at the ends
@@ -8318,7 +8324,13 @@ disconnector_frame_of( scene_disconnector const &Item, disconnector_frame &Frame
     return true;
 }
 
-void span_part( scene_chain &Chain, std::size_t Span, std::string const &Part, glm::dvec3 const &From, glm::dvec3 Direction, std::span<std::array<double, 3> const> Points, glm::dvec3 *Out, std::string const &Skin = fitting_default() );
+// punkty modelu części i miejsce na ich położenia w scenerii, tyle samo jednych i drugich
+struct part_points {
+    std::span<std::array<double, 3> const> model;
+    std::span<glm::dvec3> scene;
+};
+
+void span_part( scene_chain &Chain, std::size_t Span, std::string const &Part, glm::dvec3 const &From, glm::dvec3 Direction, part_points const &Points = {}, std::string const &Skin = fitting_default() );
 
 // gdzie stawiać modele odłącznika: łańcuch i przęsło, przy którym odłącznik się rysuje (części stawiane razem z przęsłem)
 struct disconnector_host {
@@ -8392,14 +8404,14 @@ disconnector_unit_parts( scene_disconnector const &Item, disconnector_frame cons
         auto const before { Host.chain->span_parts[ Host.span ].size() };
         // zaciski z położenia podstawy (te same osie co model)
         std::array const points { Unit.wire_in, Unit.wire_out, Unit.wire_ground };
-        span_part( *Host.chain, Host.span, Unit.base, origin, -Frame.axis, points, Wires.data() );
+        span_part( *Host.chain, Host.span, Unit.base, origin, -Frame.axis, { points, Wires } );
         auto const c { std::cos( turn ) };
         auto const s { std::sin( turn ) };
-        span_part( *Host.chain, Host.span, Unit.cradle, scene( Unit.swing[ 0 ], Unit.swing[ 2 ] ), -( Frame.axis * c + up * s ), {}, nullptr );
+        span_part( *Host.chain, Host.span, Unit.cradle, scene( Unit.swing[ 0 ], Unit.swing[ 2 ] ), -( Frame.axis * c + up * s ) );
         // izolator: oś Z modelu od dołu do przegubu; X = ( Z.z, -Z.x ) w płaszczyźnie oś-pion
         auto const zx { ( top[ 0 ] - bottom[ 0 ] ) / std::max( length, 1e-6 ) };
         auto const zz { ( top[ 1 ] - bottom[ 1 ] ) / std::max( length, 1e-6 ) };
-        span_part( *Host.chain, Host.span, Unit.insulator, scene( top[ 0 ], top[ 1 ] ), -( Frame.axis * zz - up * zx ), {}, nullptr );
+        span_part( *Host.chain, Host.span, Unit.insulator, scene( top[ 0 ], top[ 1 ] ), -( Frame.axis * zz - up * zx ) );
         disconnector_clickable( Host, before );
     }
     return scene( bottom[ 0 ], bottom[ 1 ] );
@@ -9542,30 +9554,27 @@ link_tail( catenary::earthing_line const &Line, std::string const &Part, glm::dv
     return tail;
 }
 
-// łańcuch części końca sekcji od punktu Start w kierunku Way (scenerii); części biegną w -X modelu. Zwraca koniec łańcucha
+// łańcuch części końca sekcji na słupie Place od punktu Start w kierunku Way (scenerii); części biegną w -X modelu, w Tails punkty
+// prowadzenia liny Line przez nie. Zwraca koniec łańcucha
 glm::dvec3
-earthing_chain( std::vector<catenary::earthing_link> const &Links, glm::dvec3 const &Origin, double const Heading, glm::dvec3 const &Start,
-                glm::dvec3 const &Way, std::vector<catenary::cantilever_placement> &Parts, std::vector<std::vector<glm::dvec3>> *Tails = nullptr,
-                catenary::earthing_line const *Line = nullptr ) {
+earthing_chain( std::vector<catenary::earthing_link> const &Links, catenary::earthing_line const &Line, earthing_place const &Place, glm::dvec3 const &Start,
+                glm::dvec3 const &Way, std::vector<catenary::cantilever_placement> &Parts, std::vector<std::vector<glm::dvec3>> &Tails ) {
     auto at { Start };
     auto const way { glm::normalize( Way ) };
-    auto const *line { Line };
-    if( auto const *catalog { cantilevers() }; line == nullptr && catalog != nullptr ) { line = catalog->earthing_line(); }
     for( auto const &link : Links ) {
         auto const along { link.reversed ? -way : way };
         auto const zero { link.reversed ? at + way * link.length : at };
-        if( Tails != nullptr && line != nullptr ) {
-            auto const tail { link_tail( *line, link.part, zero, along ) };
-            if( false == tail.empty() ) { Tails->push_back( tail ); }
+        if( auto const tail { link_tail( Line, link.part, zero, along ) }; false == tail.empty() ) {
+            Tails.push_back( tail );
             // kotwienie przewodu wzmacniającego: końcówka 5630 na końcu łuku z zacisku 5180
-            if( false == tail.empty() && line->feeder && link.part.starts_with( "5180" ) ) { feeder_lug_place( tail, *line, Origin, Heading, Parts ); }
+            if( Line.feeder && link.part.starts_with( "5180" ) ) { feeder_lug_place( tail, Line, Place.origin, Place.heading, Parts ); }
         }
         catenary::cantilever_placement placement;
         placement.role = "earthing_end";
         placement.part = link.part;
-        auto const position { earthing_to_pole( zero, Origin, Heading ) };
+        auto const position { earthing_to_pole( zero, Place.origin, Place.heading ) };
         placement.position[ 0 ] = position.x; placement.position[ 1 ] = position.y; placement.position[ 2 ] = position.z;
-        turn_along_chain( placement, along, Origin, Heading );
+        turn_along_chain( placement, along, Place.origin, Place.heading );
         Parts.push_back( placement );
         at = at + way * link.length;
     }
@@ -10610,7 +10619,7 @@ anchor_earthing_end( earthing_job const &Job, std::size_t const K, earthing_plac
         parts = Place.parts;
     }
     else { start = earthing_wall_pivot( Job, standing, Place, way, parts ); }
-    auto const end { earthing_chain( *links, Place.origin, Place.heading, start, other.wire - start, parts, &Earthing.tails[ standing ], Job.line ) };
+    auto const end { earthing_chain( *links, *Job.line, Place, start, other.wire - start, parts, Earthing.tails[ standing ] ) };
     put_earthing_parts( Job, parts, Place );
     Earthing.anchored[ standing ] = end;
     put_earthing_limiter( Job, standing, Place, end );
@@ -10654,7 +10663,7 @@ split_earthing_end( earthing_job const &Job, earthing_place const &Place ) {
     auto const middle { Place.wire + chord * 0.5 - glm::dvec3 { 0.0, Job.line->sag( span ), 0.0 } };
     std::vector<catenary::cantilever_placement> parts;
     Earthing.split_from = middle - way * ( 0.5 * total );
-    Earthing.split_to = earthing_chain( *splitlinks, Place.origin, Place.heading, Earthing.split_from, way, parts, &Earthing.tails[ next ], Job.line );
+    Earthing.split_to = earthing_chain( *splitlinks, *Job.line, Place, Earthing.split_from, way, parts, Earthing.tails[ next ] );
     put_earthing_parts( Job, parts, Place );
     Earthing.split_next = next;
 }
@@ -11283,10 +11292,10 @@ section_gap_text( scene_chain const &Chain, std::size_t const Span, double const
 }
 
 // część przęsła (izolator sekcyjny, izolatory przęsła naprężenia): zero w From, osią -X wzdłuż Direction - także ze spadkiem (użytkownik
-// 2026-11-16: izolator w linie nośnej ma iść w kącie opadu liny, nie poziomo); Y modelu zostaje poziomo, prostopadle; w Out położenia
-// punktów Points modelu w scenerii. Stawiana razem z przęsłem (span_parts)
+// 2026-11-16: izolator w linie nośnej ma iść w kącie opadu liny, nie poziomo); Y modelu zostaje poziomo, prostopadle; w
+// Points położenia punktów modelu w scenerii. Stawiana razem z przęsłem (span_parts)
 void
-span_part( scene_chain &Chain, std::size_t const Span, std::string const &Part, glm::dvec3 const &From, glm::dvec3 Direction, std::span<std::array<double, 3> const> const Points, glm::dvec3 *Out, std::string const &Skin ) {
+span_part( scene_chain &Chain, std::size_t const Span, std::string const &Part, glm::dvec3 const &From, glm::dvec3 Direction, part_points const &Points, std::string const &Skin ) {
     auto const &data { Chain.data };
     auto const *catalog { cantilevers() };
     if( glm::length( Direction ) < 1e-6 ) { return; }
@@ -11309,13 +11318,14 @@ span_part( scene_chain &Chain, std::size_t const Span, std::string const &Part, 
     }
     catenary::cantilever_placement placement;
     std::ranges::copy( pitch, placement.rotation.begin() );
-    for( std::size_t k = 0; k < Points.size(); ++k ) {
+    for( std::size_t k = 0; k < Points.model.size(); ++k ) {
+        auto const &model { Points.model[ k ] };
         catenary::cantilever_placement point;
         for( int row = 0; row < 3; ++row ) {
-            point.position[ row ] = pitch[ row * 3 + 0 ] * Points[ k ][ 0 ] + pitch[ row * 3 + 1 ] * Points[ k ][ 1 ] + pitch[ row * 3 + 2 ] * Points[ k ][ 2 ];
+            point.position[ row ] = pitch[ row * 3 + 0 ] * model[ 0 ] + pitch[ row * 3 + 1 ] * model[ 1 ] + pitch[ row * 3 + 2 ] * model[ 2 ];
         }
         auto const moved { catenary::cantilever_to_scene( point, heading ) };
-        Out[ k ] = From + glm::dvec3 { moved.offset[ 0 ], moved.offset[ 1 ], moved.offset[ 2 ] };
+        Points.scene[ k ] = From + glm::dvec3 { moved.offset[ 0 ], moved.offset[ 1 ], moved.offset[ 2 ] };
     }
     if( catalog == nullptr ) { return; }
     auto const scened { catenary::cantilever_to_scene( placement, heading ) };
@@ -11383,8 +11393,8 @@ section_hanger_pair( std::array<glm::dvec3, 2> const &Ears, glm::dvec3 const &To
         auto top { cord_end_at( eye, ear - eye ) };
         if( auto const along { rope - top.into * glm::dot( rope, top.into ) }; glm::length( along ) > 1e-6 ) { top.side = glm::normalize( along ); }
         top.eye = top.eye + glm::cross( top.into, top.side ) * ( style.width * ( static_cast<double>( side ) - 0.5 ) );
-        auto path { cord_thimble( cord_end_at( ear, eye - ear ), kSectionHangerRadius, style.tip, style.bend, style.thimble, Fittings ) };
-        auto const upper { cord_thimble( top, kSectionHangerRadius, style.tip, style.bend, style.thimble, Fittings ) };
+        auto path { cord_thimble( cord_end_at( ear, eye - ear ), kSectionHangerRadius, style, Fittings ) };
+        auto const upper { cord_thimble( top, kSectionHangerRadius, style, Fittings ) };
         path.insert( path.end(), upper.rbegin(), upper.rend() );
         std::vector<glm::dvec3> scenepath;
         for( auto const &point : path ) { scenepath.push_back( section_scene( point, Origin ) ); }
@@ -11428,7 +11438,7 @@ section_rope_at( section_site const &Site, double const T ) {
 // część bez punktów, z zerem w From, osią -X wzdłuż Direction
 void
 section_piece( section_site const &Site, std::string const &Part, glm::dvec3 const &From, glm::dvec3 const &Direction ) {
-    span_part( Site.chain, Site.number, Part, From, Direction, {}, nullptr, Site.skin );
+    span_part( Site.chain, Site.number, Part, From, Direction, {}, Site.skin );
 }
 
 // 7150 w linie nośnej (karta 0439; zero w otworze od strony "a", drugi otwór w stronę "b" - jak w łańcuchach, w -X) z zaciskami
@@ -11445,7 +11455,7 @@ section_rope_insulator( section_site const &Site, glm::dvec3 const &Rope, glm::d
 void
 section_ceramic_rope( section_site const &Site, std::array<glm::dvec3, 4> const &Eyes, std::vector<catenary::solid_vertex> &Solid ) {
     std::array<glm::dvec3, 2> tops;
-    span_part( Site.chain, Site.number, "7210-01", Site.rope - Site.ropealong * ( 0.5 * kSection7210 ), -Site.ropealong, kSection7210Eyes, tops.data(), Site.skin );
+    span_part( Site.chain, Site.number, "7210-01", Site.rope - Site.ropealong * ( 0.5 * kSection7210 ), -Site.ropealong, { kSection7210Eyes, tops }, Site.skin );
     for( std::size_t pair = 0; pair < 2; ++pair ) {
         for( std::size_t side = 0; side < 2; ++side ) { add_tube( Solid, { Eyes[ 2 * pair + side ], tops[ pair ] }, kSectionHangerRadius ); }
     }
@@ -11496,7 +11506,7 @@ put_section_insulator( section_site &Site, std::vector<catenary::solid_vertex> &
     Site.ropealong = direction_or( section_rope_at( Site, std::min( 1.0, t + Site.step ) ) - section_rope_at( Site, std::max( 0.0, t - Site.step ) ), Site.along );
     // element na przewodzie: zero na końcu od strony "a", drugi koniec w stronę "b" (7230: +X modelu w stronę "b", więc -X w stronę "a")
     std::array<glm::dvec3, 4> eyes;
-    span_part( Site.chain, Site.number, element.model, Site.wire - Site.along * layout.contact_half, layout.ceramic ? -Site.along : Site.along, element.eyes, eyes.data(), Site.skin );
+    span_part( Site.chain, Site.number, element.model, Site.wire - Site.along * layout.contact_half, layout.ceramic ? -Site.along : Site.along, { element.eyes, eyes }, Site.skin );
     if( layout.ceramic ) {
         section_ceramic_rope( Site, eyes, Solid );
         return;
@@ -11562,9 +11572,9 @@ overlap_insulator( scene_chain &Chain, std::size_t const Span, glm::dvec3 const 
     if( glm::length( Along ) < 1e-6 ) { return; }
     Along = glm::normalize( Along );
     auto const from { At - Along * ( 0.5 * kSection7150 ) };
-    span_part( Chain, Span, "7150-01", from, Along, {}, nullptr );
-    span_part( Chain, Span, "5120-01", from, -Along, {}, nullptr );
-    span_part( Chain, Span, "5120-01", from + Along * kSection7150, Along, {}, nullptr );
+    span_part( Chain, Span, "7150-01", from, Along );
+    span_part( Chain, Span, "5120-01", from, -Along );
+    span_part( Chain, Span, "5120-01", from + Along * kSection7150, Along );
 }
 
 // izolatory w miejscu T (część długości Plan w planie) przęsła policzonego wg typu sieci: każda lina nośna i każdy

@@ -51,7 +51,7 @@ TEST_CASE("catenary scene: no model of the scenery before is a part of a disconn
 	auto const catalogue{dataFolder + "catalogue/"};
 	catenary_scene_data(catalogue);
 	catenary::types().directory(catalogue);
-	catenary::types().on_error = [](std::string const &message) { ErrorLog(message); };
+	catenary::types().report_to([](std::string const &message) { ErrorLog(message); });
 	auto const traction{Global.bLoadTraction};
 	Global.bLoadTraction = true;
 	{

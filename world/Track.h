@@ -622,6 +622,11 @@ public:
         m_bufferstops[ End & 1 ] = std::move( Stop ); }
     // buckles the track during the game as the values say, or with none straightens it, and makes its geometry again. Cause goes to the log
     bool buckle_now( track_buckle::declared const &Values, std::string const &Cause );
+    // whether the track was buckled or straightened during the game, and has another buckle now than the scenery gives it
+    bool buckle_changed() const;
+    // gives the track a buckle it had in a saved game, or none, and makes its geometry again if it had another one. With
+    // physics.trackbuckling off it stays straight. returns: false if the track can't have it
+    bool restore_buckle( track_buckle::shape const &Shape );
     // the buckling of the tracks by the temperature of the rails, physics.trackbuckling auto; once a minute
     static void update_buckling( double const Deltatime );
     // forgets the tracks found for the buckling by the heat, so that the next update looks for them in the scenery loaded then; at the
@@ -804,6 +809,8 @@ private:
     // the buckling by the temperature: the passes of the trains over the track, and the pass which will buckle it as its head leaves
     std::uint32_t m_buckle_passes { 0 };
     bool m_buckle_armed { false };
+    // gives the track the buckle and makes its geometry again. Cause goes to the log
+    void lay_buckle( track_buckle::shape const &Shape, std::string const &Cause );
     // the buckle of the values on this track, its place and side drawn with the seed where not given
     track_buckle::shape resolve_buckle( track_buckle::declared const &Values, std::uint32_t const Seed ) const;
     // the draws for this track: by its name, by where it is for one with none

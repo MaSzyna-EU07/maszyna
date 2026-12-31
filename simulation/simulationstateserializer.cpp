@@ -6821,7 +6821,7 @@ state_serializer::export_nodes_to_stream(std::ostream &scmfile, bool Dirty) cons
 	export_sequence( scmfile, TrackPoints.sequence(), Dirty, present );
 	export_sequence( scmfile, Sweeps.sequence(), Dirty, present );
 	// power lines and their poles
-	export_sequence( scmfile, PowerlineEntries(), Dirty, []( powerline_entry const &Entry ) { return false == Entry.editorRemoved; } );
+	export_sequence( scmfile, PowerlineEntries(), Dirty, []( powerline_entry const &Entry ) { return false == Entry.EditorRemoved(); } );
 	// traction
 	scmfile << "// traction\n";
 	export_sequence( scmfile, Traction.sequence(), Dirty, every );
