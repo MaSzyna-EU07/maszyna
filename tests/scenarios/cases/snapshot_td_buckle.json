@@ -1,0 +1,28 @@
+{
+  "description": "An EU07 on td.scn on the td/rozklad timetable; at 10:35, as it leaves, the curve tdo_n222 about 950 m ahead buckles with a trackbuckle event of 600 mm, and the snapshot is taken before the train gets there. Loaded, the curve has to be buckled as it was, and the locomotive derails on it as it would have.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_buckle_event.scn",
+  "vars": {
+    "consist": "node -1 0 {{vehicle}} dynamic pkp\\4e_v1 4e-004 4e 0 headdriver 0 0 enddynamic",
+    "amplitude": "600 8"
+  },
+  "ini": [
+    "physics.derailment new"
+  ],
+  "snapshot": {
+    "at": 90,
+    "until": 220
+  },
+  "checks": [
+    {
+      "type": "log_lacks",
+      "pattern": "snapshot: .* refused"
+    },
+    {
+      "type": "log_contains",
+      "pattern": "Track \"tdo_n222\" buckled"
+    }
+  ],
+  "timeout": 600
+}

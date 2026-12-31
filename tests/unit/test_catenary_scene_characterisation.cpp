@@ -508,7 +508,7 @@ template <typename How> void checkScenes(std::string_view const expected, How co
 	auto const catalogue{(data / "catalogue").generic_string() + "/"};
 	catenary_scene_data(catalogue);
 	catenary::types().directory(catalogue);
-	catenary::types().on_error = [](std::string const &message) { ErrorLog(message); };
+	catenary::types().report_to([](std::string const &message) { ErrorLog(message); });
 
 	std::vector<std::filesystem::path> scenes;
 	for (auto const &entry : std::filesystem::directory_iterator{data / "scenes"}) {

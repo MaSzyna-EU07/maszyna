@@ -474,7 +474,7 @@ FileContents ReadText(std::string const &bytes, std::string_view const file) {
 	return result;
 }
 
-std::string Make(std::string const &scenario, FileReader const &read, std::vector<std::string> held, Index const *earlier, Index &result) {
+std::string Make(std::string const &scenario, FileReading const read, std::vector<std::string> held, Index const *earlier, Index &result) {
 	result = {};
 	result.scenario = scenario;
 	std::string bytes;
@@ -516,7 +516,7 @@ std::string Text(Index const &index) {
 	return textOf(index, {}, {}, true);
 }
 
-std::string StarterText(Index const &index, FileReader const &read) {
+std::string StarterText(Index const &index, FileReading const read) {
 	std::string statementLines;
 	if (std::string scenario; read(index.scenario, scenario)) {
 		for (auto const &statement : statements(scenario))
@@ -636,7 +636,7 @@ std::string StoreNew(std::string const &sceneryFolder, std::string const &scenar
 	if (stored.empty())
 		return std::format(R"(the scenario "{}" is outside of the folder of the sceneries)", scenario);
 	Index index;
-	auto const reader{[&scenario, text](std::string const &name, std::string &bytes) {
+	auto const reader{[&scenario, text](std::string_view const name, std::string &bytes) {
 		if (name != scenario)
 			return false;
 		bytes = text;

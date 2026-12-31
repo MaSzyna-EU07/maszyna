@@ -605,8 +605,9 @@ std::vector<Path> PathsOf(Record const &record, Location const &location, Parame
 		auto const second{point(7)};
 		// a straight one has no control points: they are put at its thirds, so that its points are even
 		auto const straight{first == glm::dvec3{0.0} && second == glm::dvec3{0.0}};
-		paths.push_back({placeOf(record, location, start), placeOf(record, location, straight ? glm::mix(start, end, 1.0 / 3.0) : start + first),
-		                 placeOf(record, location, straight ? glm::mix(start, end, 2.0 / 3.0) : end + second), placeOf(record, location, end)});
+		Path const path{placeOf(record, location, start), placeOf(record, location, straight ? glm::mix(start, end, 1.0 / 3.0) : start + first),
+		                placeOf(record, location, straight ? glm::mix(start, end, 2.0 / 3.0) : end + second), placeOf(record, location, end)};
+		paths.push_back(path);
 	}
 	return paths;
 }

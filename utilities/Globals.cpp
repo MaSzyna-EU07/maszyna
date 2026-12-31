@@ -55,7 +55,7 @@ void global_settings::LoadIniFile(std::string const &asFileName)
 	// initialize season data in case the main config file doesn't. a file read on top of it (-ini) leaves the day it gave
 	if (fMoveLight == 0.f)
 	{
-		std::tm const tm = local_tm(std::time(nullptr));
+		std::tm const tm = local_tm(std::chrono::system_clock::to_time_t(std::chrono::system_clock::now()));
 
 		fMoveLight = static_cast<float>(tm.tm_yday + 1); // numer bieżącego dnia w roku
 		simulation::Environment.compute_season(static_cast<int>(fMoveLight));

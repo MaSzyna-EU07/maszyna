@@ -106,8 +106,8 @@ std::size_t leave_out_laid(photo_lay::found &Found, std::function<bool(glm::dvec
 	std::size_t result{0};
 	for (auto &track : Found.tracks)
 	{
-		auto const there{std::ranges::count_if(track.axis, [&Laid](photo_follow::point const &Point) { return Laid(Point.position, Point.direction); })};
-		if (static_cast<double>(there) <= kThereAlready * static_cast<double>(track.axis.size()))
+		if (auto const there{std::ranges::count_if(track.axis, [&Laid](photo_follow::point const &Point) { return Laid(Point.position, Point.direction); })};
+		    static_cast<double>(there) <= kThereAlready * static_cast<double>(track.axis.size()))
 			continue;
 		// a track of no points is none: the numbers of the others stay
 		track.axis.clear();
@@ -245,8 +245,7 @@ std::string editor_mode::photo_tracks_refusal(bool const Whole) const
 	}
 	if (Whole)
 		return {};
-	auto const size{glm::dvec2{editor_ui::view_max() - editor_ui::view_min()} * view_metres_per_pixel()};
-	if (std::max(size.x, size.y) > kWidest || size.x * size.y > kLargest)
+	if (auto const size{glm::dvec2{editor_ui::view_max() - editor_ui::view_min()} * view_metres_per_pixel()}; std::max(size.x, size.y) > kWidest || size.x * size.y > kLargest)
 		return STR("Zoom in: at most 6 km of the map at once");
 	return {};
 }

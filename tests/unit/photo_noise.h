@@ -4,6 +4,8 @@
 #include <cstdint>
 #include <random>
 
+#include <glm/glm.hpp>
+
 // gaussian noise of a seed, the same on every compiler: std::normal_distribution is left to the standard library, so MSVC and
 // libstdc++ make other numbers of one seed; std::mt19937 itself is fixed by the standard, and this turns its numbers into the noise
 // by Box-Muller
@@ -34,3 +36,13 @@ private:
 	double m_spare{0.0};
 	bool m_has_spare{false};
 };
+
+// the grey of a pixel of a drawn photo: the average over it, of Each places by Each
+template <typename Grey_>
+double averaged(Grey_ const &Grey, glm::dvec2 const &Origin, int const Column, int const Row, double const Pixel, int const Each) {
+	double sum{0.0};
+	for (int a = 0; a < Each; ++a)
+		for (int b = 0; b < Each; ++b)
+			sum += Grey(Origin + glm::dvec2{Column + (a + 0.5) / Each - 0.5, Row + (b + 0.5) / Each - 0.5} * Pixel);
+	return sum / (Each * Each);
+}

@@ -70,11 +70,20 @@ class sewing
 	std::set<square> m_done;
 
 	std::vector<int> keep(square const &Square, photo_auto::track const &Track);
+	// of the parts of each track kept, the one of that track the point lies on; -1 where the track is there in a square beside alone
+	int part_at(std::vector<std::vector<int>> const &Parts, int Track, glm::dvec2 const &Point) const;
+	void add_turnout(square const &Square, photo_auto::turnout Turnout, std::vector<std::vector<int>> const &Parts);
+	void add_slip(square const &Square, photo_auto::slip Slip, std::vector<std::vector<int>> const &Parts);
 	void sew(int Part, bool Last);
+	void sew_ends(int Part);
 	std::optional<std::pair<int, bool>> &sewn(int const Part, bool const Last) { return Last ? m_parts[Part].after : m_parts[Part].before; }
 	photo_follow::point const &end_of(int Part, bool Last) const;
 	// the square the track goes on into over the border it's cut at there
 	std::optional<square> beyond(int Part, bool Last) const;
+	// the part a track sewn begins with, told by any of its parts, and whether it's gone along the other way about
+	std::pair<int, bool> first_of(int Part) const;
+	// the track sewn of the parts from the first one on, that number put to the places of each
+	photo_auto::track sewn_from(std::pair<int, bool> const &First, int Number, std::vector<std::pair<int, bool>> &Places) const;
 };
 
 // the turnouts and the slips of a square which can't be laid, put to the ones of the squares done before it: one by the border is seen from

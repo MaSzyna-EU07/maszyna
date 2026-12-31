@@ -109,12 +109,23 @@ struct catalog_pick {
     std::string problem;                // why there is no card; empty when there is one
 };
 
-// choice of a card of a group: the family which fits the curve and the stagger (or Family, when not empty), in it the first card whose range A
-// covers Reach - in the version Execution, when the user chooses the version (and when there is none, another one with this range),
-// otherwise any one with this range. Card > 0: only this card.
-// Contacts > 0: number of the contact wires of the catenary - versions with arms for another number are left out (Jan, 2026-11-07)
-catalog_pick pick_card( structure_catalog const &Catalog, cantilever_catalog const &Cantilevers, std::string const &Group, std::string const &Family,
-    int Card, bool Curve, bool Toward, int Execution, double Reach, int Contacts = 0 );
+// what a card is chosen by: the group and the user's choices, the position of the mast and the catenary
+struct card_query {
+    std::string group;
+    std::string family;         // empty: chosen from the position
+    int card { 0 };             // 0: any
+    bool curve { false };
+    bool toward { false };
+    int execution { 0 };
+    double reach { 0.0 };
+    int contacts { 0 };         // 0: any
+};
+
+// choice of a card of a group: the family which fits the curve and the stagger (or the one given), in it the first card whose range A
+// covers the reach - in the version given, when the user chooses the version (and when there is none, another one with this range),
+// otherwise any one with this range. card > 0: only this card.
+// contacts > 0: number of the contact wires of the catenary - versions with arms for another number are left out (Jan, 2026-11-07)
+catalog_pick pick_card( structure_catalog const &Catalog, cantilever_catalog const &Cantilevers, card_query const &Query );
 
 // card chosen by hand, also when none of its ranges A holds Reach: the version as in pick_card, and when it comes from A - the one with the
 // nearest range. scheme == nullptr: the card isn't in the group or its arms are for another number of wires

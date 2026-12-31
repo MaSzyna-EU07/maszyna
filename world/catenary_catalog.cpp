@@ -374,18 +374,17 @@ std::string place_text( bool const Curve, bool const Toward ) {
 
 } // namespace
 
-catalog_pick pick_card( structure_catalog const &Catalog, cantilever_catalog const &Cantilevers, std::string const &Group, std::string const &Family,
-    int const Card, bool const Curve, bool const Toward, int const Execution, double const Reach, int const Contacts ) {
+catalog_pick pick_card( structure_catalog const &Catalog, cantilever_catalog const &Cantilevers, card_query const &Query ) {
 
     catalog_pick result;
-    auto const *group { Catalog.group( Group ) };
-    if( group == nullptr ) { result.problem = "no group \"" + Group + "\" in the catalogue"; return result; }
-    card_search const search { Catalog, Cantilevers, *group, { Card, Family.empty(), Curve, Toward, Execution, Reach, Contacts } };
+    auto const *group { Catalog.group( Query.group ) };
+    if( group == nullptr ) { result.problem = "no group \"" + Query.group + "\" in the catalogue"; return result; }
+    card_search const search { Catalog, Cantilevers, *group, { Query.card, Query.family.empty(), Query.curve, Query.toward, Query.execution, Query.reach, Query.contacts } };
     // families of the group: first those which give the chosen version
     catalog_pick fallback;
     auto anyfamily { false };
     for( auto const &family : Catalog.families() ) {
-        if( family.group != Group || ( false == Family.empty() && family.id != Family ) ) { continue; }
+        if( family.group != Query.group || ( false == Query.family.empty() && family.id != Query.family ) ) { continue; }
         anyfamily = true;
         catalog_pick pick;
         if( false == search.within( family, pick ) ) { continue; }
@@ -394,10 +393,12 @@ catalog_pick pick_card( structure_catalog const &Catalog, cantilever_catalog con
     }
     if( fallback.scheme != nullptr ) { return fallback; }
     if( false == anyfamily ) { result.problem = "no family of the group fits"; return result; }
-    result.problem = std::format( "no card of the group covers A = {:.2f} m{}", Reach, Family.empty() ? place_text( Curve, Toward ) : std::string() );
+    result.problem = std::format( "no card of the group covers A = {:.2f} m{}", Query.reach, Query.family.empty() ? place_text( Query.curve, Query.toward ) : std::string() );
     // without the filter of the number of wires there would be a card: only a version with arms for as many wires as the catenary has is missing
-    if( Contacts > 0 && pick_card( Catalog, Cantilevers, Group, Family, Card, Curve, Toward, Execution, Reach, 0 ).scheme != nullptr ) {
-        result.problem = std::string( "no execution of the card holds " ) + ( Contacts == 1 ? "one contact wire" : "two contact wires" ) + " (the network of the chain has that many)";
+    auto anywires { Query };
+    anywires.contacts = 0;
+    if( Query.contacts > 0 && pick_card( Catalog, Cantilevers, anywires ).scheme != nullptr ) {
+        result.problem = std::string( "no execution of the card holds " ) + ( Query.contacts == 1 ? "one contact wire" : "two contact wires" ) + " (the network of the chain has that many)";
     }
     return result;
 }

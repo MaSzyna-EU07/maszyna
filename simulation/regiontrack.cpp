@@ -25,6 +25,9 @@ std::string refusal_of_inside_track(TTrack const *Track, std::unordered_set<TIso
 		return std::format("a vehicle stands on its track \"{}\"", Track->name());
 	if (Track->InMovement() || (Track->SwitchExtension != nullptr && Track->SwitchExtension->pNextAnim != nullptr))
 		return std::format("its track \"{}\" is moving", Track->name());
+	// loaded anew it would have the buckle of the scenery, or none
+	if (Track->buckle_changed())
+		return std::format("its track \"{}\" was buckled or straightened during the game", Track->name());
 	for (auto const *isolated : Track->Isolated)
 	{
 		if (Sharedsections.contains(isolated))

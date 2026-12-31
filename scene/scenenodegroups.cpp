@@ -438,14 +438,10 @@ node_groups::rewritten() const {
     return { std::begin( m_rewrite ), std::end( m_rewrite ) };
 }
 
-std::vector<scene::basic_node *>
+std::vector<scene::basic_node const *>
 node_groups::loose() const {
 
-    std::vector<scene::basic_node *> nodes;
-    for( auto const *node : m_loose ) {
-        nodes.emplace_back( const_cast<scene::basic_node *>( node ) );
-    }
-    return nodes;
+    return { std::begin( m_loose ), std::end( m_loose ) };
 }
 
 void

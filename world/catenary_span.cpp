@@ -603,8 +603,8 @@ catenary_span_assign( TTraction &Traction, std::string const &Symbol, double con
     if( false == Global.CatenaryProcedural ) { return; }
 
     auto &registry { catenary::types() };
-    if( !registry.on_error ) {
-        registry.on_error = []( std::string const &Message ) { ErrorLog( Message ); };
+    if( false == registry.has_receiver() ) {
+        registry.report_to( []( std::string const &Message ) { ErrorLog( Message ); } );
     }
     span->definition = registry.find( Symbol );
     if( span->definition == nullptr ) { return; } // the missing type was already reported, the span is drawn in the old way

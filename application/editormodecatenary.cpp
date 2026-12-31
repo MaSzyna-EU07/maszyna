@@ -946,7 +946,7 @@ powerline_node const *low_voltage_across(glm::dvec3 const &From, glm::dvec3 cons
 {
 	for (auto const *line : simulation::PowerLines.sequence())
 	{
-		if (line == nullptr || line->editorRemoved || false == powerline::IsLowVoltage(line->Definition()))
+		if (line == nullptr || line->EditorRemoved() || false == powerline::IsLowVoltage(line->Definition()))
 			continue;
 		if (powerline::CrossesInPlan(line->Definition(), From, To))
 			return line;
@@ -3711,7 +3711,7 @@ catenary_editor::composed_scheme catenary_editor::catenary_compose_scheme(catena
 	{
 		// a card by hand is for the expert mode (Jan 2026-12-06); without it a pole which has one keeps it as long as its A stays
 		auto const card{tool.expert || std::abs(Spot.reach - tool.catalog_card_reach) < 0.005 ? tool.catalog_card : 0};
-		auto pick{catenary::pick_card(structures, *catalog, tool.catalog_group, tool.catalog_family, card, Spot.curve, Toward, tool.execution, Spot.reach, compose_contacts())};
+		auto pick{catenary::pick_card(structures, *catalog, {tool.catalog_group, tool.catalog_family, card, Spot.curve, Toward, tool.execution, Spot.reach, compose_contacts()})};
 		if (card > 0 && pick.scheme == nullptr)
 			if (auto const byhand{catenary::CardByHand(structures, *catalog, tool.catalog_group, card, tool.execution, Spot.reach, compose_contacts())}; byhand.scheme != nullptr)
 				pick = byhand;
@@ -4138,10 +4138,9 @@ void catenary_editor::catenary_take_family(catenary::suspension const &Data, cat
 	auto const trackcurve{Spot.radius > 0.0 && Spot.radius < kCurveRadius};
 	auto const &structures{catenary_scene_structures()};
 	auto const curve{tool.bend == 2 || (tool.bend == 0 && trackcurve)};
-	if (auto const automatic{catenary::pick_card(structures, *catalog, own->group, {}, 0, curve, Toward, tool.execution, Spot.reach, compose_contacts())}; automatic.family == nullptr || automatic.family->id != own->id)
+	if (auto const automatic{catenary::pick_card(structures, *catalog, {own->group, {}, 0, curve, Toward, tool.execution, Spot.reach, compose_contacts()})}; automatic.family == nullptr || automatic.family->id != own->id)
 		tool.catalog_family = own->id;
-	auto const bycard{catenary::pick_card(structures, *catalog, own->group, own->id, 0, curve, Toward, tool.execution, Spot.reach, compose_contacts())};
-	if (bycard.scheme == nullptr || bycard.scheme->card != Data.card)
+	if (auto const bycard{catenary::pick_card(structures, *catalog, {own->group, own->id, 0, curve, Toward, tool.execution, Spot.reach, compose_contacts()})}; bycard.scheme == nullptr || bycard.scheme->card != Data.card)
 	{
 		tool.catalog_family = own->id;
 		tool.catalog_card = Data.card;
@@ -19428,8 +19427,7 @@ bool catenary_editor::catenary_drop_reach(catenary_spot const &Place, glm::dvec3
 			// a family with the short and the long cantilevers by the number of the card: the kind stays
 			if (scheme != nullptr || (family->toward == 2 && (card - before.card) % 2 != 0))
 				continue;
-			auto const pick{catenary::pick_card(structures, *catalog, family->group, family->id, card, Spot.curve, Spot.toward, before.execution, Spot.reach, compose_contacts())};
-			if (false == pick.execution_changed)
+			if (auto const pick{catenary::pick_card(structures, *catalog, {family->group, family->id, card, Spot.curve, Spot.toward, before.execution, Spot.reach, compose_contacts()})}; false == pick.execution_changed)
 				scheme = pick.scheme;
 		}
 	}

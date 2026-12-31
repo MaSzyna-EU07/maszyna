@@ -103,16 +103,16 @@ void gpu_particles::destroy()
 	// the device is idle: everything goes at once
 	m_deletions = nullptr;
 	m_smokesimulate.destroy(m_device);
-	m_smokeprepare.destroy(m_device);
-	m_precipitationprepare.destroy(m_device);
-	m_smokedraw.reset();
-	m_precipitationdraw.reset();
-	for (auto *buffer : {&m_particles, &m_sources, &m_owners, &m_smokeoutput, &m_smokecommand, &m_precipitationoutput, &m_precipitationcommand})
+	drawnSmoke.prepare.destroy(m_device);
+	drawnPrecipitation.prepare.destroy(m_device);
+	drawnSmoke.program.reset();
+	drawnPrecipitation.program.reset();
+	for (auto *buffer : {&m_particles, &m_sources, &m_owners, &drawnSmoke.output, &drawnSmoke.command, &drawnPrecipitation.output, &drawnPrecipitation.command})
 	{
 		buffer->reset();
 	}
-	m_smokereadback.destroy();
-	m_precipitationreadback.destroy();
+	drawnSmoke.readback.destroy();
+	drawnPrecipitation.readback.destroy();
 	m_device = VK_NULL_HANDLE;
 }
 
@@ -152,8 +152,8 @@ bool gpu_particles::gpu_init()
 			}
 		};
 		kernel(m_smokesimulate, "particles_smoke_simulate.comp", "smoke simulation");
-		kernel(m_smokeprepare, "particles_smoke_prepare.comp", "smoke");
-		kernel(m_precipitationprepare, "particles_precipitation.comp", "precipitation");
+		kernel(drawnSmoke.prepare, "particles_smoke_prepare.comp", "smoke");
+		kernel(drawnPrecipitation.prepare, "particles_precipitation.comp", "precipitation");
 		auto program = [&](char const *Vertex, char const *Fragment) {
 			auto result{std::make_shared<scene_program>()};
 			result->vertex = m_shaders->get(Vertex);
@@ -164,8 +164,8 @@ bool gpu_particles::gpu_init()
 			result->name = std::string(Vertex) + " + " + Fragment;
 			return result;
 		};
-		m_smokedraw = program("particles_smoke.vert", "particles_smoke.frag");
-		m_precipitationdraw = program("particles_precipitation.vert", "particles_precipitation.frag");
+		drawnSmoke.program = program("particles_smoke.vert", "particles_smoke.frag");
+		drawnPrecipitation.program = program("particles_precipitation.vert", "particles_precipitation.frag");
 	}
 	catch (gfx::shader_exception const &e)
 	{
@@ -173,10 +173,10 @@ bool gpu_particles::gpu_init()
 		return false;
 	}
 	auto const commandusage{VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT};
-	m_smokecommand = make_buffer(4 * sizeof(std::uint32_t), commandusage, "command of the smoke");
-	m_precipitationcommand = make_buffer(4 * sizeof(std::uint32_t), commandusage, "command of the precipitation");
-	if ((m_smokecommand == nullptr) || (m_precipitationcommand == nullptr) || (false == m_smokereadback.create(*m_memory, 4 * sizeof(std::uint32_t), m_frames, "smoke read back")) ||
-	    (false == m_precipitationreadback.create(*m_memory, 4 * sizeof(std::uint32_t), m_frames, "precipitation read back")))
+	drawnSmoke.command = make_buffer(4 * sizeof(std::uint32_t), commandusage, "command of the smoke");
+	drawnPrecipitation.command = make_buffer(4 * sizeof(std::uint32_t), commandusage, "command of the precipitation");
+	if ((drawnSmoke.command == nullptr) || (drawnPrecipitation.command == nullptr) || (false == drawnSmoke.readback.create(*m_memory, 4 * sizeof(std::uint32_t), m_frames, "smoke read back")) ||
+	    (false == drawnPrecipitation.readback.create(*m_memory, 4 * sizeof(std::uint32_t), m_frames, "precipitation read back")))
 	{
 		ErrorLog("particles: no buffers of the commands of the particles of the gpu, the smoke stays on the cpu");
 		return false;
@@ -186,7 +186,7 @@ bool gpu_particles::gpu_init()
 
 void gpu_particles::gpu_clear()
 {
-	for (auto *buffer : {&m_particles, &m_sources, &m_owners, &m_smokeoutput, &m_precipitationoutput})
+	for (auto *buffer : {&m_particles, &m_sources, &m_owners, &drawnSmoke.output, &drawnPrecipitation.output})
 	{
 		let_go(*buffer);
 	}
@@ -222,10 +222,10 @@ void gpu_particles::gpu_layout(std::uint32_t const Places, std::uint32_t const K
 	m_particles = std::move(particles);
 
 	let_go(m_owners);
-	let_go(m_smokeoutput);
+	let_go(drawnSmoke.output);
 	let_go(m_sources);
 	m_owners = make_buffer(static_cast<VkDeviceSize>(Places) * sizeof(std::uint32_t), storage_usage, "smoke owners");
-	m_smokeoutput = make_buffer(static_cast<VkDeviceSize>(Places) * sizeof(gl::particle_draw), storage_usage | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, "smoke draws");
+	drawnSmoke.output = make_buffer(static_cast<VkDeviceSize>(Places) * sizeof(gl::particle_draw), storage_usage | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, "smoke draws");
 	m_sources = make_buffer(static_cast<VkDeviceSize>(std::max<std::size_t>(Sources, 1)) * sizeof(gl::particle_smoke_source), storage_usage, "smoke sources");
 	if (m_owners != nullptr)
 	{
@@ -275,13 +275,13 @@ void gpu_particles::collect(readback_ring &Readback, std::uint64_t const Complet
 
 void gpu_particles::gpu_render_smoke(smoke_draw const &Draw, std::size_t &Drawn)
 {
-	collect(m_smokereadback, m_host.completed(), Drawn);
-	if ((m_particles == nullptr) || (m_sources == nullptr) || (m_owners == nullptr) || (m_smokeoutput == nullptr))
+	collect(drawnSmoke.readback, m_host.completed(), Drawn);
+	if ((m_particles == nullptr) || (m_sources == nullptr) || (m_owners == nullptr) || (drawnSmoke.output == nullptr))
 	{
 		return;
 	}
 	auto const commands{m_host.compute()};
-	reset_command(commands, *m_smokecommand);
+	reset_command(commands, *drawnSmoke.command);
 	prepare_constants constants{};
 	constants.places = Draw.places;
 	constants.origin = Draw.origin;
@@ -289,31 +289,32 @@ void gpu_particles::gpu_render_smoke(smoke_draw const &Draw, std::size_t &Drawn)
 	constants.options = Draw.options;
 	std::ranges::copy(Draw.planes, constants.planes.begin());
 	constants.wind = smokeWind;
-	m_host.bind(m_smokeprepare);
-	m_smokeprepare.dispatch(commands,
-	                        {buffer_descriptor(m_particles->handle(), 0, VK_WHOLE_SIZE), buffer_descriptor(m_sources->handle(), 0, VK_WHOLE_SIZE), buffer_descriptor(m_owners->handle(), 0, VK_WHOLE_SIZE),
-	                         buffer_descriptor(m_smokecommand->handle(), 0, VK_WHOLE_SIZE), buffer_descriptor(m_smokeoutput->handle(), 0, VK_WHOLE_SIZE)},
-	                        constants, groups(Draw.places));
+	m_host.bind(drawnSmoke.prepare);
+	drawnSmoke.prepare.dispatch(commands,
+	                            {buffer_descriptor(m_particles->handle(), 0, VK_WHOLE_SIZE), buffer_descriptor(m_sources->handle(), 0, VK_WHOLE_SIZE),
+	                             buffer_descriptor(m_owners->handle(), 0, VK_WHOLE_SIZE), buffer_descriptor(drawnSmoke.command->handle(), 0, VK_WHOLE_SIZE),
+	                             buffer_descriptor(drawnSmoke.output->handle(), 0, VK_WHOLE_SIZE)},
+	                            constants, groups(Draw.places));
 	compute_barrier(commands);
 	// the count of the instances is what the draw takes, read back once the gpu is done with the frame
-	m_smokereadback.push(commands, m_host.slot(), m_host.value(), m_smokecommand->handle(), 0, 4 * sizeof(std::uint32_t));
-	m_host.draw(*m_smokedraw, m_smokeoutput->handle(), m_smokecommand->handle(), Draw.soft, glm::vec4{0.f});
+	drawnSmoke.readback.push(commands, m_host.slot(), m_host.value(), drawnSmoke.command->handle(), 0, 4 * sizeof(std::uint32_t));
+	m_host.draw(*drawnSmoke.program, drawnSmoke.output->handle(), drawnSmoke.command->handle(), Draw.soft, glm::vec4{0.f});
 }
 
 void gpu_particles::gpu_collect_precipitation(std::size_t &Drawn)
 {
-	collect(m_precipitationreadback, m_host.completed(), Drawn);
+	collect(drawnPrecipitation.readback, m_host.completed(), Drawn);
 }
 
 void gpu_particles::gpu_precipitation_storage(std::uint32_t const Capacity)
 {
-	let_go(m_precipitationoutput);
-	m_precipitationoutput = make_buffer(static_cast<VkDeviceSize>(Capacity) * sizeof(gl::particle_draw), storage_usage | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, "precipitation draws");
+	let_go(drawnPrecipitation.output);
+	drawnPrecipitation.output = make_buffer(static_cast<VkDeviceSize>(Capacity) * sizeof(gl::particle_draw), storage_usage | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, "precipitation draws");
 }
 
 void gpu_particles::gpu_render_precipitation(precipitation_draw const &Draw)
 {
-	if (m_precipitationoutput == nullptr)
+	if (drawnPrecipitation.output == nullptr)
 	{
 		return;
 	}
@@ -333,15 +334,15 @@ void gpu_particles::gpu_render_precipitation(precipitation_draw const &Draw)
 	}
 	std::memcpy(slice.data, &block, sizeof(block));
 	auto const commands{m_host.compute()};
-	reset_command(commands, *m_precipitationcommand);
-	m_host.bind(m_precipitationprepare);
-	m_precipitationprepare.run(commands,
-	                           {buffer_descriptor(m_precipitationcommand->handle(), 0, VK_WHOLE_SIZE), buffer_descriptor(m_precipitationoutput->handle(), 0, VK_WHOLE_SIZE),
-	                            buffer_descriptor(slice.buffer, slice.offset, sizeof(block))},
-	                           groups(Draw.count));
+	reset_command(commands, *drawnPrecipitation.command);
+	m_host.bind(drawnPrecipitation.prepare);
+	drawnPrecipitation.prepare.run(commands,
+	                               {buffer_descriptor(drawnPrecipitation.command->handle(), 0, VK_WHOLE_SIZE), buffer_descriptor(drawnPrecipitation.output->handle(), 0, VK_WHOLE_SIZE),
+	                                buffer_descriptor(slice.buffer, slice.offset, sizeof(block))},
+	                               groups(Draw.count));
 	compute_barrier(commands);
-	m_precipitationreadback.push(commands, m_host.slot(), m_host.value(), m_precipitationcommand->handle(), 0, 4 * sizeof(std::uint32_t));
-	m_host.draw(*m_precipitationdraw, m_precipitationoutput->handle(), m_precipitationcommand->handle(), Draw.soft, Draw.pixel);
+	drawnPrecipitation.readback.push(commands, m_host.slot(), m_host.value(), drawnPrecipitation.command->handle(), 0, 4 * sizeof(std::uint32_t));
+	m_host.draw(*drawnPrecipitation.program, drawnPrecipitation.output->handle(), drawnPrecipitation.command->handle(), Draw.soft, Draw.pixel);
 }
 
 } // namespace vk14

@@ -403,7 +403,7 @@ TEST_CASE("catenary type: a wrong optional entry is reported and the type is sti
 	folder.write("traction_C.txt", least + "hanger_wire: Bz35\n");
 	catenary::type_registry registry;
 	std::vector<std::string> errors;
-	registry.on_error = [&errors](std::string const &Message) { errors.push_back(Message); };
+	registry.report_to([&errors](std::string const &Message) { errors.push_back(Message); });
 	registry.directory(folder.directory());
 
 	auto const *a{registry.find("A")};
