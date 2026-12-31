@@ -445,18 +445,19 @@ private:
     // which columns a strip thinned out keeps
     void keepColumns() {
 
+        using enum Kind;
         // the columns the shape of the section can't do without: where one kind of ground goes over into another, the middle, and
         // two by the foot of a side, where it goes down
         for( std::size_t index = 0; index < m_columns.size(); ++index ) {
             auto const kind { m_columns[ index ].kind };
             auto const inside { index > 0 && index + 1 < m_columns.size() && m_columns[ index - 1 ].kind == kind && m_columns[ index + 1 ].kind == kind };
             auto const fromfoot { std::min( index, m_columns.size() - 1 - index ) };
-            auto const down { kind == Kind::slope && ( fromfoot == 1 || fromfoot == 3 ) };
-            if( kind != Kind::under && ( false == inside || down || m_columns[ index ].across == 0.f ) ) {
+            auto const down { kind == slope && ( fromfoot == 1 || fromfoot == 3 ) };
+            if( kind != under && ( false == inside || down || m_columns[ index ].across == 0.f ) ) {
                 m_kept.push_back( 2 );
             }
             else {
-                m_kept.push_back( kind != Kind::under && fromfoot % 2 == 1 ? 1 : 0 );
+                m_kept.push_back( kind != under && fromfoot % 2 == 1 ? 1 : 0 );
             }
         }
     }
