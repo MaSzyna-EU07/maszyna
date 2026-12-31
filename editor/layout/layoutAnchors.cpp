@@ -287,7 +287,7 @@ void bind_wires(std::vector<anchor> &Anchors, std::vector<lineside_object> const
 			continue;
 		// p1 and p3 at one end, p2 and p4 at the other
 		for (std::size_t end = 0; end < 2; ++end)
-			if (auto const pole{pole_by(Anchors, Objects, Of, wire.line, geometry::plan_of(object.points[end]))})
+			if (auto const pole{pole_by(Anchors, Objects, Of, wire.line, geometry::plan_of(object.points[end]))}; pole.has_value())
 				wire.poles.push_back(*pole);
 		if (wire.poles.size() == 2)
 		{
