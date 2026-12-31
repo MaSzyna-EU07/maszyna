@@ -1761,6 +1761,10 @@ existing data.
 - **`gfx.catenary.far_supports`** (#1050, new, `no` by default): with `yes` the poles, gantries and beams of the new catenary
   whose models have phases of detail (`_LOD<n>`) change them twice as far, and the last one is seen to 2000 m rather than 500 m.
   Read as the scenery loads. Models without phases keep their range.
+- **Fixed: a long span of the new catenary from its last suspension to the anchoring had no droppers.** It has the few its cards draw there
+  (13-0078-30, 13-0078-35, 13-0060-36): every 12.25 m from the suspension, while 18 m of the wires are left, a cord to each contact wire. So a
+  span of 59 m has three, one of 22 or 23 m still none. The wires hang as they did. Notices: everyone, in sceneries with the new catenary
+  and long tension overlaps. Needs: nothing.
 - **`gfx.catenary.pole_numbers`** (#1050, new, `yes` by default): the number plates of the supports with a `number` in their
   entry; no existing scenery has any.
 - **A texture used with other traits (`name:st`) is a texture of its own** (eu07/maszyna#605). Whoever asked for it first

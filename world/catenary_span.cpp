@@ -81,6 +81,7 @@ struct catenary_span {
     std::array<double, 2> pull { 0.0, 0.0 };                              // start of the span from the first suspension of the distance and the length of the distance
     std::array<bool, 2> gapped { false, false };                          // gap for a section insulator: [0] contact wires, [1] messenger wire
     std::array<std::array<double, 2>, 2> gap {};          // from - to, in the plan from pPoint1
+    std::array<bool, 2> anchored { false, false };                        // the end of the span at an anchoring (the word "anchored")
     std::array<bool, 2> no_y { false, false };                            // mast without Y at the end of the span (the word "noy")
 };
 
@@ -199,6 +200,10 @@ solve( TTraction const &Traction, catenary::span_solution &Solution ) {
             + " can't be calculated, " + error + "; legacy geometry used instead" );
         Traction.m_catenaryspan->definition = nullptr;
         return false;
+    }
+    auto const &anchored { Traction.m_catenaryspan->anchored };
+    if( Traction.m_catenaryspan->hangergaps.empty() && anchored[ 0 ] != anchored[ 1 ] ) {
+        Solution.result.anchor_droppers = catenary::anchor_dropper_places( Solution.length, anchored[ 0 ] );
     }
     return true;
 }
@@ -592,6 +597,7 @@ catenary_span_assign( TTraction &Traction, std::string const &Symbol, double con
         span->rope2set[ end ] = Extra.rope2set[ end ];
         span->rope2[ end ] = catenary::vec3 { Extra.rope2[ end ].x, Extra.rope2[ end ].y, Extra.rope2[ end ].z };
     }
+    if( Extra.anchored != nullptr ) { span->anchored = { Extra.anchored[ 0 ], Extra.anchored[ 1 ] }; }
     if( Extra.spread != nullptr ) { span->spread[ 0 ] = Extra.spread[ 0 ]; span->spread[ 1 ] = Extra.spread[ 1 ]; }
     Traction.m_catenaryspan = span;
     if( false == Global.CatenaryProcedural ) { return; }

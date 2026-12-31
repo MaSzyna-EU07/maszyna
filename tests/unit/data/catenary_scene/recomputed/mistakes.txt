@@ -3,7 +3,8 @@
 # # # # vis type YC120-2C parallel l1_3 endtraction with l1_3 :: 1 0.4 4 3 0.04
 # # # # vis type YC120-2C parallel l1_4 endtraction with l1_4 :: 1 0.4 4 3 0.04
 # # # # vis type YC120-2C parallel l4_1 endtraction with l4_1 :: 1 0.4 4 3 0.04
-# # # # vis type YC120-2C parallel l5_1 endtraction with l5_1 :: 2 0.8 4 6 0.08
+# # # # vis type YC120-2C parallel l5_1 anchored end endtraction with l5_1 :: 1 0.4 0 3 0.04
+# # # # vis type YC120-2C parallel l5_1 endtraction with l5_1 :: 1 0.4 4 3 0.04
 # # # # vis type YC120-2C parallel l6_1 endtraction with l6_1 :: 2 0.8 8 6 0.08
 # # # # vis type YC120-2C parallel l6_2 endtraction with l6_2 :: 1 0.4 4 3 0.04
 # # # # vis type nonetwork parallel l1_5 endtraction with l1_5 :: 1 0.4 4 3 0.04
@@ -14,7 +15,7 @@ span l1_4 # # linked | zas1 # # # cu # # :: 1 -1 0 3000 2500 0.01 3 0
 span l1_5 # # linked | zas1 # # # cu # # :: 1 -1 0 3000 2500 0.01 3 0
 span l1_6 # # linked | zas1 # # # cu # # :: 1 -1 0 3000 2500 0.01 3 0
 span l1_7 # # linked | zas1 # # # cu # # :: 1 -1 0 3000 2500 0.01 3 0
-kinds of lines gone 15
+kinds of lines gone 16
 ==== chain l3 recomputed
 span l3_1 # # linked | zas1 # # # cu # # :: 1 -1 0 3000 2500 0.01 3 0
 span l3_2 # # linked | zas1 # # # cu # # :: 1 -1 0 3000 2500 0.01 3 0

@@ -6239,6 +6239,11 @@ span_body( scene_chain const &Chain, std::size_t const Span ) {
     if( double full; pulloff_run( Chain, Span, first, last, start, full ) ) { body += " pull " + text_number( start, 3 ) + " " + text_number( full, 3 ); }
     body += span_rope2_text( Chain, Span, 0, anchoreda );
     body += span_rope2_text( Chain, Span, 1, anchoredb );
+    // droppers by the last suspension of a long span to an anchoring, where both the messenger and the contact wires go to it
+    if( auto const length { std::hypot( wireb[ 0 ] - wirea[ 0 ], wireb[ 2 ] - wirea[ 2 ] ) }; anchoreda != anchoredb && false == dropping && false == contact_only_span( Chain, Span )
+     && false == catenary::anchor_dropper_places( length, anchoreda ).empty() ) {
+        body += anchoreda ? " anchored start" : " anchored end";
+    }
     // izolator sekcyjny: przewody i lina nie rysowane w jego miejscu
     body += section_gap_text( Chain, Span, wirea.data(), wireb.data() );
     // za wysięgnikiem samych przewodów liny już nie ma: w całości w przerwie (ostatni dopisek "gap messenger" się liczy)
