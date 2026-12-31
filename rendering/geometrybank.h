@@ -134,6 +134,9 @@ enum class residency : std::uint8_t {
 };
 
 void calculate_tangents( vertex_array &vertices, index_array const &indices, int const type );
+// gives a direction to the vertices whose tangent, as read from a file, has none: many .e3d were saved with NaN where the faces show
+// one spot of the texture, and a material with a normal map draws such faces black. the other tangents stay as they are
+void repair_tangents( vertex_array &Vertices );
 // for each of the first Count vertices the next one at exactly the same place, -1 past the last one and for a place which isn't a number
 std::vector<int> vertices_at_same_place( vertex_array const &Vertices, std::size_t Count );
 void calculate_indices( index_array &Indices, vertex_array &Vertices, userdata_array &Userdata, float tolerancescale = 1.0f );

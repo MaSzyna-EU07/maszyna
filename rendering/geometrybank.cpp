@@ -232,6 +232,21 @@ void calculate_tangents(vertex_array &vertices, index_array const &indices, int 
     }
 }
 
+void repair_tangents( vertex_array &Vertices ) {
+
+    for( auto &vertex : Vertices ) {
+        auto const stored { glm::vec3 { vertex.tangent } };
+        // what the vertex shader makes of it; false for a NaN as well
+        if( auto const across { stored - vertex.normal * glm::dot( vertex.normal, stored ) };
+            ( glm::dot( across, across ) > 1e-12f ) && std::isfinite( glm::dot( stored, stored ) ) ) {
+            continue;
+        }
+        vertex.tangent = glm::vec4 {
+            glm::normalize( tangent_across( vertex.normal, glm::vec3 { 0.f } ) ),
+            ( vertex.tangent.w < 0.f ? -1.f : 1.f ) };
+    }
+}
+
 std::vector<int> vertices_at_same_place( vertex_array const &Vertices, std::size_t const Count ) {
 
     std::vector next( Count, -1 );
