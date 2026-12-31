@@ -509,7 +509,7 @@ bool editor_map::render(glm::vec2 const &Size)
 
 	if (m_dirty && seconds() - m_changed > 0.25 && false == m_request.valid())
 		request(Size);
-	m_tracks.update(Size, m_dirty);
+	m_tracks.update(m_dirty);
 
 	auto *drawlist{ImGui::GetWindowDrawList()};
 	drawlist->PushClipRect(origin, ImVec2(origin.x + Size.x, origin.y + Size.y), true);
@@ -536,7 +536,7 @@ bool editor_map::render(glm::vec2 const &Size)
 void editor_map::request(glm::vec2 const &Size)
 {
 	m_dirty = false;
-	m_tracks.moveTo(m_centre, m_scale);
+	m_tracks.moveTo(m_centre, m_scale, Size);
 	auto width{std::clamp(static_cast<int>(Size.x), 64, 2048)};
 	auto height{std::clamp(static_cast<int>(Size.y), 64, 2048)};
 	// zoomed in the photos, as the orthophoto of the editor gives them, where there are any; further out the map, the photos of a whole

@@ -34,7 +34,8 @@ struct Size
 std::optional<Size> Asked(Size const &Map, double const Scale);
 // its address, of the area between the corners in PUWG 1992 (east, north)
 std::string Url(glm::dvec2 const &Low, glm::dvec2 const &High, Size const &Picture);
-// the picture of the service (rgba, clear where it has no track) drawn again in the size of the map, rgba too
+// the picture of the service (rgba, clear where it has no track) drawn again in the size of the map, rgba too; empty when it isn't a
+// picture of tracks
 std::vector<std::uint8_t> Drawn(std::vector<std::uint8_t> const &Rgba, Size const &Picture, Size const &Map, double const Scale);
 
 } // namespace map_tracks

@@ -39,10 +39,10 @@ class Layer
 
 	bool shown() const { return m_shown; }
 	void show(bool const Shown);
-	// the map is asked for there: the tracks of another place aren't wanted any more
-	void moveTo(glm::dvec2 const &Centre, double const Scale);
-	// takes what was downloaded, and once the map stands still asks for the tracks under a map of that size
-	void update(glm::vec2 const &Size, bool const Moving);
+	// the map is asked for there, in that size on the screen: the tracks of another place, or not reaching its edges, aren't wanted any more
+	void moveTo(glm::dvec2 const &Centre, double const Scale, glm::vec2 const &Size);
+	// takes what was downloaded, and once the map stands still asks for the tracks
+	void update(bool const Moving);
 	// the map is zoomed out too far for them
 	bool tooFar() const { return m_shown && m_too_far; }
 	// what goes on with them, for the user; empty when there's nothing to tell
@@ -64,7 +64,7 @@ class Layer
 	};
 	// in the worker
 	Image fetch(Place const &Where);
-	void request(glm::vec2 const &Size);
+	void request();
 	void take();
 	void release();
 
@@ -73,6 +73,7 @@ class Layer
 	bool m_too_far{false};
 	glm::dvec2 m_centre{0.0};
 	double m_scale{0.0};
+	glm::vec2 m_size{0.f};
 	std::uint64_t m_texture{0};
 	glm::dvec2 m_low{0.0}; // of the texture
 	glm::dvec2 m_high{0.0};

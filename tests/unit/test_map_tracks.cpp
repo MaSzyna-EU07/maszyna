@@ -135,3 +135,10 @@ TEST_CASE("a picture without a track is clear, a damaged one gives nothing")
 			REQUIRE(at(drawn, map, x, y).alpha == 0);
 	CHECK(map_tracks::Drawn(std::vector<std::uint8_t>(100, 255), picture, map, 8.0).empty());
 }
+
+TEST_CASE("a picture without transparency isn't taken for tracks all over the map")
+{
+	map_tracks::Size const map{40, 30};
+	map_tracks::Size const picture{80, 60};
+	CHECK(map_tracks::Drawn(std::vector<std::uint8_t>(80u * 60u * 4u, 255), picture, map, 8.0).empty());
+}

@@ -48,22 +48,23 @@ void Layer::show(bool const Shown)
 		m_wanted = true; // switched on again, they're tried again
 }
 
-void Layer::moveTo(glm::dvec2 const &Centre, double const Scale)
+void Layer::moveTo(glm::dvec2 const &Centre, double const Scale, glm::vec2 const &Size)
 {
 	// between the map and the photos of one place they stay
-	if (Centre == m_centre && Scale == m_scale)
+	if (Centre == m_centre && Scale == m_scale && Size == m_size)
 		return;
 	m_centre = Centre;
 	m_scale = Scale;
+	m_size = Size;
 	m_wanted = true;
 	m_given_up = true;
 }
 
-void Layer::update(glm::vec2 const &Size, bool const Moving)
+void Layer::update(bool const Moving)
 {
 	take();
 	if (m_shown && m_wanted && false == Moving && false == m_request.valid())
-		request(Size);
+		request();
 }
 
 std::string Layer::status() const
@@ -96,12 +97,12 @@ Layer::Image Layer::fetch(Place const &Where)
 	return result;
 }
 
-void Layer::request(glm::vec2 const &Size)
+void Layer::request()
 {
 	m_wanted = false;
 	m_error.clear();
 	// the size the map is asked for in
-	map_tracks::Size const map{std::clamp(static_cast<int>(Size.x), 64, 2048), std::clamp(static_cast<int>(Size.y), 64, 2048)};
+	Size const map{std::clamp(static_cast<int>(m_size.x), 64, 2048), std::clamp(static_cast<int>(m_size.y), 64, 2048)};
 	auto const picture{Asked(map, m_scale)};
 	m_too_far = false == picture.has_value();
 	if (m_too_far || false == editor_geo::in_poland(m_centre))

@@ -29,6 +29,9 @@ double constexpr coarsest{12.5};
 int constexpr longest{4096};
 // m a pixel from which the lines are drawn wider: closer in the tracks of a station lie apart, and would run together
 double constexpr wideFrom{5.0};
+// the part of a picture the tracks may cover: they take a few hundredths of it even at a big station, a message of the service or a
+// picture without transparency would come out as a black map
+double constexpr mostCovered{0.5};
 // the lines are drawn in twice the size of the map and brought down, for smooth edges
 int constexpr fine{2};
 
@@ -46,6 +49,21 @@ std::vector<Offset> disc(int const Radius)
 			if (x * x + y * y <= Radius * Radius + Radius * 4 / 5)
 				offsets.push_back({x, y});
 	return offsets;
+}
+
+// whether the service has a track at the pixel
+bool drawnAt(std::vector<std::uint8_t> const &Rgba, std::size_t const Pixel)
+{
+	return Rgba[Pixel * 4 + 3] >= 128;
+}
+
+bool ofTracks(std::vector<std::uint8_t> const &Rgba)
+{
+	auto const pixels{Rgba.size() / 4};
+	std::size_t covered{0};
+	for (std::size_t pixel = 0; pixel < pixels; ++pixel)
+		covered += drawnAt(Rgba, pixel) ? 1 : 0;
+	return static_cast<double>(covered) <= static_cast<double>(pixels) * mostCovered;
 }
 
 // what is covered with a line or its edge, in pixels finer than the ones of the map
@@ -109,7 +127,7 @@ std::string Url(glm::dvec2 const &Low, glm::dvec2 const &High, Size const &Pictu
 std::vector<std::uint8_t> Drawn(std::vector<std::uint8_t> const &Rgba, Size const &Picture, Size const &Map, double const Scale)
 {
 	std::vector<std::uint8_t> drawn;
-	if (Picture.width <= 0 || Picture.height <= 0 || Map.width <= 0 || Map.height <= 0 || Rgba.size() != static_cast<std::size_t>(Picture.width) * Picture.height * 4)
+	if (Picture.width <= 0 || Picture.height <= 0 || Map.width <= 0 || Map.height <= 0 || Rgba.size() != static_cast<std::size_t>(Picture.width) * Picture.height * 4 || false == ofTracks(Rgba))
 		return drawn;
 	Mask line{Map};
 	Mask edge{Map};
@@ -119,7 +137,7 @@ std::vector<std::uint8_t> Drawn(std::vector<std::uint8_t> const &Rgba, Size cons
 	for (int y = 0; y < Picture.height; ++y)
 		for (int x = 0; x < Picture.width; ++x)
 		{
-			if (Rgba[(static_cast<std::size_t>(y) * Picture.width + x) * 4 + 3] < 128)
+			if (false == drawnAt(Rgba, static_cast<std::size_t>(y) * Picture.width + x))
 				continue;
 			auto const column{static_cast<int>((x + 0.5) * line.size.width / Picture.width)};
 			auto const row{static_cast<int>((y + 0.5) * line.size.height / Picture.height)};
