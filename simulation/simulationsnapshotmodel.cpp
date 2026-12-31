@@ -22,6 +22,9 @@ namespace {
 // the most degrees a part is turned by: its whole turns are taken off one by one (TAnimContainer::UpdateModel())
 constexpr double most_degrees{1e9};
 constexpr std::size_t motion_numbers{15};
+// the most metres a traverser is shifted by along an axis, and the fastest a track is run over [km/h]
+constexpr double most_shift{1e5};
+constexpr double most_velocity{1e6};
 
 std::string motion_text(part_motion const &Motion)
 {
@@ -90,6 +93,34 @@ model_state read_model_state(record const &Entry)
 		if (auto const *name{Entry.find(std::format("skin{}", skin + 1))}; name != nullptr)
 			state.skins[skin] = *name;
 	}
+	return state;
+}
+
+void set_turntable_state(record &Entry, turntable_state const &State)
+{
+	Entry.set("state", State.locked ? 0 : 1).set("velocity", State.velocity);
+	Entry.set_numbers("lies", std::array<double, 4>{State.angle, State.shift.x, State.shift.y, State.shift.z});
+	model_state model;
+	model.parts = State.parts;
+	set_model_state(Entry, model);
+}
+
+std::optional<turntable_state> read_turntable_state(record const &Entry)
+{
+	auto released{0};
+	turntable_state state;
+	if (false == Entry.get("state", released, 0, 1) || false == Entry.get("velocity", state.velocity, -most_velocity, most_velocity))
+		return std::nullopt;
+	auto const lies{Entry.numbers("lies")};
+	if (lies.size() != 4 || std::abs(lies[0]) > most_degrees || std::ranges::any_of(std::span{lies}.subspan(1), [](double const Shift) { return std::abs(Shift) > most_shift; }))
+	{
+		Entry.refuse("lies", "it isn't the angle and the shift of a turntable");
+		return std::nullopt;
+	}
+	state.locked = released == 0;
+	state.angle = static_cast<float>(lies[0]);
+	state.shift = vector_at(lies, 1);
+	state.parts = read_model_state(Entry).parts;
 	return state;
 }
 

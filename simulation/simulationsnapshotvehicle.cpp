@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "vehicle/DynObj.h"
 
+#include "model/MdlMngr.h"
 #include "physics/vehicle.h"
 #include "simulation/simulation.h"
 #include "simulation/simulationsnapshotmover.h"
@@ -225,6 +226,32 @@ void load_buffer_stop_hits(snapshot::record const &Entry, physics::Vehicle &Vehi
 	}
 }
 
+// the models of the adapters of the couplers, by their names. the adapters themselves are of the physics
+void save_adapter_models(snapshot::record &Entry, TDynamicObject const &Vehicle)
+{
+	for (auto const end : VehicleEnds)
+	{
+		if (auto const &name{Vehicle.m_coupleradaptermodels[end]}; false == name.empty())
+			Entry.set(indexed("coupleradaptermodel", NumberOf(end)), name);
+	}
+}
+
+// after the adapters of the physics; an entry without them leaves the ones the scenery gave
+void load_adapter_models(snapshot::record const &Entry, TDynamicObject &Vehicle)
+{
+	if (false == Entry.has("coupleradapters"))
+		return;
+	for (auto const end : VehicleEnds)
+	{
+		auto &name{Vehicle.m_coupleradaptermodels[end]};
+		auto const saved{Vehicle.physics->Couplers[end].has_adapter() ? Entry.text(indexed("coupleradaptermodel", NumberOf(end))) : std::string{}};
+		if (saved == name)
+			continue;
+		name = saved;
+		Vehicle.m_coupleradapters[end] = (name.empty() ? nullptr : TModelsManager::GetModel(name));
+	}
+}
+
 } // namespace
 
 // what the vehicle keeps of its machinery beside its physics: the pantographs as they stand, the passengers getting on and off
@@ -298,6 +325,7 @@ void TDynamicObject::snapshot_save_machinery(simulation::snapshot::record &Entry
 	for (auto const end : VehicleEnds)
 		save_fork(indexed("fork", NumberOf(end)), m_forkends[end]);
 	save_buffer_stop_hits(Entry, *physics);
+	save_adapter_models(Entry, *this);
 }
 
 void TDynamicObject::snapshot_load_machinery(simulation::snapshot::record const &Entry)
@@ -392,6 +420,7 @@ void TDynamicObject::snapshot_load_machinery(simulation::snapshot::record const 
 	for (auto const end : VehicleEnds)
 		load_fork(indexed("fork", NumberOf(end)), m_forkends[end]);
 	load_buffer_stop_hits(Entry, *physics);
+	load_adapter_models(Entry, *this);
 }
 
 std::string TDynamicObject::snapshot_type() const

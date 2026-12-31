@@ -1036,6 +1036,27 @@ struct physics::Vehicle::snapshot_members
 		}
 	}
 
+	// the energy the vehicle took from the line and gave back, only for one which did: the others' snapshots stay as they were
+	static void capture_energy_meter(snap::record &Entry, Vehicle const &V)
+	{
+		if (auto const &[drawn, returned]{V.EnergyMeter}; drawn != 0.0 || returned != 0.0)
+			Entry.set_numbers("energymeter", std::array{drawn, returned});
+	}
+
+	static void apply_energy_meter(Vehicle &V, snap::record const &Entry)
+	{
+		if (false == Entry.has("energymeter"))
+			return;
+		auto const values{Entry.numbers("energymeter")};
+		// no vehicle takes as much [kWh]
+		if (constexpr double most{1e9}; values.size() != 2 || false == std::ranges::all_of(values, [](double const Value) { return std::abs(Value) <= most; }))
+		{
+			Entry.refuse("energymeter", "it isn't the energy drawn and returned");
+			return;
+		}
+		V.EnergyMeter = {values[0], values[1]};
+	}
+
 	// the genset of a dual-mode vehicle and its traction selector. nothing for a vehicle without one, so the entries of
 	// the others stay as they were; a snapshot from before the genset was kept has none of the keys, and the genset
 	// stays as the .fiz left it
@@ -1502,6 +1523,23 @@ struct physics::Vehicle::snapshot_members
 		}
 	}
 
+	// the ends whose automatic coupler is locked until the vehicles part (after uncoupling, or a hit too fast for it to catch), only
+	// for a vehicle with one. without it the couplers of a pair still touching caught again as soon as the game was loaded
+	static void capture_coupler_locks(snap::record &Entry, Vehicle const &V)
+	{
+		if (auto const &joints{V.Couplers}; false == joints[0].AutomaticCouplingAllowed || false == joints[1].AutomaticCouplingAllowed)
+			Entry.set_numbers("couplerslocked", std::array{joints[0].AutomaticCouplingAllowed ? 0.0 : 1.0, joints[1].AutomaticCouplingAllowed ? 0.0 : 1.0});
+	}
+
+	static void apply_coupler_locks(Vehicle &V, snap::record const &Entry)
+	{
+		if (auto const locked{Entry.numbers("couplerslocked")}; locked.size() == 2)
+		{
+			V.Couplers[0].AutomaticCouplingAllowed = locked[0] == 0.0;
+			V.Couplers[1].AutomaticCouplingAllowed = locked[1] == 0.0;
+		}
+	}
+
 	// how the vehicle left the rails, by any model of the derailment, written for a vehicle that did; and for every vehicle
 	// the distance its criteria of derailment were last checked over. an entry without them, written before they were
 	// kept, leaves the vehicle on the rails as the scenery put it
@@ -1577,10 +1615,40 @@ struct physics::Vehicle::snapshot_members
 		// the couplers broken and not repaired yet, only for a vehicle with one: the others' snapshots stay as they were
 		if (auto const &joints{V.Couplers}; joints[0].broken || joints[1].broken)
 			Entry.set_numbers("couplersbroken", std::array{joints[0].broken ? 1.0 : 0.0, joints[1].broken ? 1.0 : 0.0});
+		// the adapters of the couplers, only for a vehicle which had one put on or taken off: for each end whether there's one, how much
+		// longer it makes the end and its height
+		if (auto const &joints{V.Couplers}; joints[0].adapter_handled || joints[1].adapter_handled)
+			Entry.set_numbers("coupleradapters", std::array{joints[0].has_adapter() ? 1.0 : 0.0, joints[0].adapter_length, joints[0].adapter_height,
+			                                                joints[1].has_adapter() ? 1.0 : 0.0, joints[1].adapter_length, joints[1].adapter_height});
+	}
+
+	// the adapters of the entry. one without them, saved before they were kept too, leaves the ones the scenery gave
+	static void apply_adapters(Vehicle &V, snap::record const &Entry)
+	{
+		if (false == Entry.has("coupleradapters"))
+			return;
+		auto const values{Entry.numbers("coupleradapters")};
+		// none is longer or higher [m]
+		if (constexpr double most{5.0}; values.size() != 6 || false == std::ranges::all_of(values, [](double const Value) { return Value >= 0.0 && Value <= most; }))
+		{
+			Entry.refuse("coupleradapters", "it isn't the adapters of two couplers");
+			return;
+		}
+		for (auto side{0}; side < 2; ++side)
+		{
+			auto &joint{V.Couplers[side]};
+			auto const *adapter{&values[3 * static_cast<std::size_t>(side)]};
+			auto const present{adapter[0] != 0.0};
+			joint.adapter_type = (present ? TCouplerType::Automatic : TCouplerType::NoCoupler);
+			joint.adapter_length = (present ? adapter[1] : 0.0);
+			joint.adapter_height = (present ? adapter[2] : 0.0);
+			joint.adapter_handled = true;
+		}
 	}
 
 	static void apply_couplers(Vehicle &V, snap::record const &Entry)
 	{
+		apply_adapters(V, Entry);
 		if (auto const broken{Entry.numbers("couplersbroken")}; broken.size() == 2)
 		{
 			V.Couplers[0].broken = broken[0] != 0.0;
@@ -1653,11 +1721,13 @@ void physics::Vehicle::SnapshotSave(simulation::snapshot::record &Entry) const
 	members::air(*this, parts, save);
 	members::capture_brake(Entry, *this);
 	members::capture_power(Entry, *this);
+	members::capture_energy_meter(Entry, *this);
 	members::capture_dieselelectric(Entry, *this);
 	members::capture_running(Entry, *this);
 	members::capture_surroundings(Entry, *this);
 	members::capture_road_simple(Entry, *this);
 	members::capture_couplers(Entry, *this);
+	members::capture_coupler_locks(Entry, *this);
 	members::capture_derailment(Entry, *this);
 	members::capture_asleep(Entry, *this);
 }
@@ -1688,11 +1758,13 @@ void physics::Vehicle::SnapshotLoad(simulation::snapshot::record const &Entry)
 	members::put(*this, parts);
 	members::apply_brake(*this, Entry);
 	members::apply_power(*this, Entry);
+	members::apply_energy_meter(*this, Entry);
 	members::apply_dieselelectric(*this, Entry);
 	members::apply_running(*this, Entry);
 	members::apply_surroundings(*this, Entry);
 	members::apply_road_simple(*this, Entry);
 	members::apply_couplers(*this, Entry);
+	members::apply_coupler_locks(*this, Entry);
 	members::apply_derailment(*this, Entry);
 	members::apply_asleep(*this, Entry);
 }

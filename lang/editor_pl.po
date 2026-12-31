@@ -38144,6 +38144,158 @@ msgstr "usługa powiatów dała odpowiedź, której nie można odczytać"
 msgid "What the ground was before these strips isn't known any more (verge.mem is missing or broken): what was changed by hand under them couldn't be told and was laid over"
 msgstr "Nie wiadomo już, jaki grunt był przed tymi pasami (brakuje pliku verge.mem albo jest uszkodzony): zmian zrobionych pod nimi ręcznie nie dało się rozpoznać i zostały przykryte"
 
+msgid "axis of the track on the photo ± %.0f cm"
+msgstr "oś toru ze zdjęcia ± %.0f cm"
+
+msgid "not snapped to the photo (Alt)"
+msgstr "bez przyklejania do zdjęcia (Alt)"
+
+msgid "no snapping to the photo"
+msgstr "bez przyklejania do zdjęcia"
+
+msgid "follows the track on the photo from the last point, the way of the cursor"
+msgstr "idzie po torze ze zdjęcia od ostatniego punktu, w stronę kursora"
+
+msgid "Space: the last point isn't on a track seen on the photo"
+msgstr "Spacja: ostatni punkt nie leży na torze widocznym na zdjęciu"
+
+
+msgid "from the photo %.0f m · reached a track laid"
+msgstr "po zdjęciu %.0f m · doszedł do ułożonego toru"
+
+
+msgid "from the photo %.0f m · end: the edge of the photo"
+msgstr "po zdjęciu %.0f m · koniec: brzeg zdjęcia"
+
+msgid "from the photo %.0f m · end: no track seen"
+msgstr "po zdjęciu %.0f m · koniec: nie widać toru"
+
+msgid "The cursor holds to the middle of the track seen on the photo: a cyan diamond and the rails found, the label tells how well it's known. Where no track shows, the point is where you click"
+msgstr "Kursor przykleja się do środka toru widocznego na zdjęciu: błękitny romb i znalezione szyny, etykieta mówi, z jaką dokładnością. Gdzie toru nie widać, punkt jest tam, gdzie klikasz"
+
+msgid "Holds the point where the cursor is, not on the track seen on the photo"
+msgstr "Punkt dokładnie pod kursorem, bez przyklejania do toru ze zdjęcia"
+
+msgid "Follows the track on the photo from the last point, the way of the cursor, straight on through the turnouts and under trains, till it can't be seen or a track laid: its points are added as clicks. Esc stops it"
+msgstr "Idzie po torze ze zdjęcia od ostatniego punktu w stronę kursora, prosto przez rozjazdy i pod pociągami, aż tor zniknie albo do ułożonego toru: jego punkty dodają się jak kliknięcia. Esc zatrzymuje"
+
+msgid "Takes back the last point, or the whole run of Space. A point gone yellow is one the line could not follow: take it back and click again"
+msgstr "Cofa ostatni punkt albo cały przebieg Spacji. Punkt, który zrobił się żółty, nie pasuje do linii: cofnij go i kliknij jeszcze raz"
+
+msgid "Space follows the track on the photo in the mode From the photo: Tab switches to it"
+msgstr "Spacja idzie po torze ze zdjęcia w trybie Po zdjęciu: Tab przełącza"
+
+msgid "Space: click a point on the track first, then point the cursor along it"
+msgstr "Spacja: najpierw kliknij punkt na torze, potem wskaż kursorem dalej wzdłuż niego"
+
+msgid "following the track on the photo: %.0f m · Esc stops"
+msgstr "idzie za torem ze zdjęcia: %.0f m · Esc zatrzymuje"
+
+msgid "from the photo %.0f m · stopped"
+msgstr "ze zdjęcia %.0f m · zatrzymane"
+
+msgid " · guard rails on %.0f m"
+msgstr " · odbojnice na %.0f m"
+
+msgid "from the photo %.0f m · back on the track it followed"
+msgstr "ze zdjęcia %.0f m · z powrotem na torze, którym szedł"
+
+msgid "Switch to the top view first: the tracks are looked for in the part of the map you see"
+msgstr "Najpierw przełącz na widok z góry: tory są szukane w widocznej części mapy"
+
+msgid "Turn the aerial photo on first"
+msgstr "Najpierw włącz zdjęcie lotnicze"
+
+msgid "Open the scenery again: Editing on the model takes effect then, and these tracks are laid on it"
+msgstr "Otwórz scenerię ponownie: dopiero wtedy zadziała „Edycja na modelu”, a na modelu te tory są układane"
+
+msgid "Turn on \"Editing on the model\" in the settings of the editor and open the scenery again: these tracks are laid on the model"
+msgstr "Włącz „Edycja na modelu” w ustawieniach edytora i otwórz scenerię ponownie: te tory są układane na modelu"
+
+msgid "The model of the tracks of this scenery couldn't be opened, and these tracks are laid on it"
+msgstr "Nie udało się otworzyć modelu torów tej scenerii, a na nim te tory są układane"
+
+msgid "Zoom in: at most 6 km of the map at once"
+msgstr "Przybliż mapę: naraz najwyżej 6 km"
+
+msgid "All the tracks seen on the photo here are in the scenery already"
+msgstr "Wszystkie tory widoczne tu na zdjęciu są już w scenerii"
+
+msgid "No track found on the photo in this part of the map"
+msgstr "Na zdjęciu w tej części mapy nie znaleziono torów"
+
+msgid "Laid from the photo: %zu tracks, %zu turnouts. Ctrl+Z takes them all back"
+msgstr "Ułożone ze zdjęcia: tory %zu, rozjazdy %zu. Ctrl+Z cofa wszystko naraz"
+
+msgid "All tracks in the view"
+msgstr "Wszystkie tory z widoku"
+
+msgid "Finds the tracks and the turnouts on the photo in the part of the map you see and shows them; nothing is laid until you say so. A station takes a minute or two"
+msgstr "Znajduje na zdjęciu tory i rozjazdy w widocznej części mapy i pokazuje je; nic nie zostanie ułożone bez Twojej zgody. Stacja zajmuje minutę lub dwie"
+
+msgid "Looking for the tracks on the photo..."
+msgstr "Szukanie torów na zdjęciu..."
+
+msgid "Laying the tracks found..."
+msgstr "Układanie znalezionych torów..."
+
+msgid "You can go on working · Esc stops"
+msgstr "Możesz pracować dalej · Esc przerywa"
+
+msgid "Found: %zu tracks, %zu turnouts"
+msgstr "Znaleziono: tory %zu, rozjazdy %zu"
+
+msgid "Shown on the map · Enter lays them · Esc drops them"
+msgstr "Pokazane na mapie · Enter układa · Esc odrzuca"
+
+msgid "Lay them  (Enter)"
+msgstr "Ułóż je  (Enter)"
+
+msgid "Lays the tracks shown on the map; Ctrl+Z takes them all back at once"
+msgstr "Układa tory pokazane na mapie; Ctrl+Z cofa wszystkie naraz"
+
+msgid "The whole line"
+msgstr "Cała linia"
+
+msgid "From the tracks in the middle of the view on, both ways and along every branch, as far as the photo shows tracks or up to the ones laid already. Laid at once, with nothing to confirm; Ctrl+Z takes it all back.\nAbout half a minute a kilometre with the photos on the disk; the ones to be fetched take longer, a station a few minutes. You can go on working"
+msgstr "Od torów w środku widoku w obie strony i w każde odgałęzienie, dopóki zdjęcie pokazuje tory albo do torów już ułożonych. Układa od razu, bez zatwierdzania; Ctrl+Z cofa całość.\nOkoło pół minuty na kilometr, gdy zdjęcia są na dysku; pobieranie trwa dłużej, na stacji kilka minut. W tym czasie możesz pracować dalej"
+
+msgid "The whole line: %.1f km of tracks found"
+msgstr "Cała linia: znaleziono %.1f km torów"
+
+msgid "You can go on working · Esc lays what was found so far"
+msgstr "Możesz pracować dalej · Esc układa to, co już znalezione"
+
+msgid "Stop and lay these"
+msgstr "Zatrzymaj i ułóż te"
+
+msgid "The tracks found so far are laid; Ctrl+Z takes them all back at once"
+msgstr "Układa tory znalezione do tej pory; Ctrl+Z cofa wszystkie naraz"
+
+msgid "Show the next one"
+msgstr "Pokaż następny"
+
+msgid "Close the list"
+msgstr "Zamknij listę"
+
+msgid "one of its tracks is in the scenery already"
+msgstr "jeden z jego torów jest już w scenerii"
+
+msgid "Drop them"
+msgstr "Odrzuć"
+
+msgid "%zu track is in the scenery already"
+msgid_plural "%zu tracks are in the scenery already"
+msgstr[0] "%zu tor jest już w scenerii"
+msgstr[1] "%zu tory są już w scenerii"
+msgstr[2] "%zu torów jest już w scenerii"
+
+msgid "%zu turnout has to be added by hand: circled on the map"
+msgid_plural "%zu turnouts have to be added by hand: circled on the map"
+msgstr[0] "%zu rozjazd trzeba dodać ręcznie: zaznaczony kółkiem na mapie"
+msgstr[1] "%zu rozjazdy trzeba dodać ręcznie: zaznaczone kółkami na mapie"
+msgstr[2] "%zu rozjazdów trzeba dodać ręcznie: zaznaczone kółkami na mapie"
+
 msgid "Merge sceneries..."
 msgstr "Scal scenerie..."
 

@@ -4,6 +4,9 @@
 # an artifact, which any build but those of master downloads when it finds no Actions cache: the pushes of other
 # branches can't read staging's, and GitHub deletes some when the 10 GB of the repository are full. The files are
 # compressed by ccache already, and a few days are enough: staging is pushed every day.
+#
+# What the build didn't use goes first: the objects of older commits, which made up half of the cache and filled it to
+# its limit, so that objects still needed were evicted for them.
 
 name: Save the compiler cache
 description: ccache directory into the Actions cache, and for staging also as an artifact
@@ -24,6 +27,18 @@ outputs:
 runs:
   using: composite
   steps:
+    # ccache marks an object as it is used. Only after a whole build: one that failed hasn't come to all of its objects.
+    # The builds which save nothing do it as well, which shows in their log what a cache takes
+    - name: Evict what the build didn't use
+      if: ${{ job.status == 'success' && env.CCACHE_RESTORED_AT != '' }}
+      shell: bash
+      env:
+        CCACHE_DIR: ${{ inputs.path }}
+      run: |
+        echo "Before: $(du -sm "$CCACHE_DIR" | cut -f1) MB"
+        ccache --evict-older-than "$(( $(date +%s) - CCACHE_RESTORED_AT ))s" || echo "::warning::The unused objects stay in the compiler cache"
+        echo "After: $(du -sm "$CCACHE_DIR" | cut -f1) MB"
+
     - name: Save the compiler cache
       id: save
       if: ${{ !cancelled() && github.event_name == 'push' && (github.ref == 'refs/heads/staging' || github.ref == 'refs/heads/master') }}

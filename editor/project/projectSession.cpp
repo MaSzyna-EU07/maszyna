@@ -109,6 +109,20 @@ session::applied session::execute(layout::command const &Command, std::set<layou
 	return result;
 }
 
+session::applied session::adopt(std::string Name, layout::network const &Network)
+{
+	applied result;
+	auto const before{m_model.state()};
+	result.outcome.done = m_model.adopt(std::move(Name), Network);
+	if (false == result.outcome.done)
+		return result;
+	differences(before, m_model.state(), result.changed, result.removed);
+	result.token = ++m_last_token;
+	m_done.push_back({result.token, m_project.hand_changed, m_project.hand_changed});
+	m_undone.clear();
+	return result;
+}
+
 bool session::undo(std::uint64_t const Token, effect *Effect)
 {
 	if (m_done.empty() || m_done.back().token != Token)
