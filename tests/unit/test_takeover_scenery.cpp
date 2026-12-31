@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <format>
+#include <functional>
 #include <map>
 #include <string_view>
 
@@ -76,7 +77,7 @@ void check_joints(layout::line const &Line, layout::generated_line const &Made) 
 }
 
 // each named old track once, the events and the circuit on its piece
-void check_texts(project::legacy_scenery const &Scenery, std::map<std::string, std::size_t> const &Names, std::string_view const Text) {
+void check_texts(project::legacy_scenery const &Scenery, std::map<std::string, std::size_t, std::less<>> const &Names, std::string_view const Text) {
 	for (auto const &track : Scenery.tracks) {
 		if (track.is_switch || track.name == "none") {
 			continue;
@@ -93,7 +94,7 @@ void check_texts(project::legacy_scenery const &Scenery, std::map<std::string, s
 
 // the tracks made of the network against the old ones they took over
 void check_made(project::legacy_scenery const &Scenery, layout::network const &Network) {
-	std::map<std::string, std::size_t> names;
+	std::map<std::string, std::size_t, std::less<>> names;
 	std::vector<std::string> errors;
 	for (auto const &[id, line] : Network.lines()) {
 		auto const made{layout::generate(Network, id)};
