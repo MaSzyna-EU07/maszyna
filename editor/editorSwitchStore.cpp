@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorGeometry.hpp"
 #include "editor/editorAlignmentStore.hpp"
 #include "editor/editorRecords.hpp"
+#include "editor/editorRecordBook.hpp"
 
 #include "world/Track.h"
 #include "simulation/simulation.h"
@@ -37,17 +38,9 @@ using geometry::plan_of;
 std::string const kMark{"//$r"};
 double const kTolerance{0.02};
 
-struct records_book
+editor_record_book<record> &book()
 {
-	std::vector<record> records;
-	std::vector<record> base; // as they were before the changes not yet in the undo history
-	bool changed{false};
-	bool loaded{false};
-};
-
-records_book &book()
-{
-	static records_book instance;
+	static editor_record_book<record> instance;
 	return instance;
 }
 
@@ -334,28 +327,17 @@ std::string label(record const &Record)
 
 std::optional<std::vector<record>> take_changes()
 {
-	if (false == book().changed)
-		return std::nullopt;
-	auto before{std::move(book().base)};
-	book().base = book().records;
-	book().changed = false;
-	return before;
+	return book().take_changes();
 }
 
 void settle()
 {
-	book().base = book().records;
-	book().changed = false;
+	book().settle();
 }
 
 void restore(std::vector<record> Records)
 {
-	std::set<scene::layer_handle> layers;
-	for (auto const *list : {&book().records, &Records})
-		for (auto const &entry : *list)
-			layers.insert(entry.layer);
-	book().records = std::move(Records);
-	for (auto const layer : layers)
+	for (auto const layer : book().replace(std::move(Records)))
 		mark(layer);
 	settle();
 }
