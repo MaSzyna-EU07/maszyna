@@ -76,7 +76,7 @@ class search
 	void main_of(photo_auto::slip &Slip) const;
 	std::vector<photo_auto::slip> slips();
 	void crossovers();
-	std::vector<photo_auto::turnout> turnouts(std::vector<photo_auto::slip> const &Slips);
+	std::vector<photo_auto::turnout> turnouts(std::vector<photo_auto::slip> const &Slips) const;
 
 	area m_area;
 	settings m_settings;
@@ -296,7 +296,7 @@ void search::crossovers()
 			m_finder.add(*one);
 }
 
-std::vector<photo_auto::turnout> search::turnouts(std::vector<photo_auto::slip> const &Slips)
+std::vector<photo_auto::turnout> search::turnouts(std::vector<photo_auto::slip> const &Slips) const
 {
 	auto result{photo_auto::finder::off_slips(m_finder.turnouts(m_shapes, kUsualShape), Slips)};
 	on_threads(result.size(), [this, &result](std::size_t const Index) { result[Index] = m_finder.by_blades(result[Index], m_shapes, kLikelyShapes); });
