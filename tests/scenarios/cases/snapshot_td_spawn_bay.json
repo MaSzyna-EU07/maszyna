@@ -1,0 +1,34 @@
+{
+  "description": "A game saved with a bus of a spawn point standing in a bay and others waiting behind it. The bus has to go on standing for as long as it would have, and none may be taken off the road.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_spawn_bay.scn",
+  "vars": {
+    "trainsets": [
+      "trainset none autotest_road2:f1 250 40",
+      "node -1 0 {{vehicle}} dynamic road\\golf none golf 0 headdriver 0 0 enddynamic",
+      "endtrainset"
+    ]
+  },
+  "test_config": [
+    "test.standstill 0"
+  ],
+  "ini": [
+    "test.roadtraffic yes"
+  ],
+  "snapshot": {
+    "at": 40,
+    "until": 100
+  },
+  "checks": [
+    {
+      "type": "log_lacks",
+      "pattern": "aren't put back"
+    },
+    {
+      "type": "log_lacks",
+      "pattern": "isn't in the scenery"
+    }
+  ],
+  "timeout": 600
+}

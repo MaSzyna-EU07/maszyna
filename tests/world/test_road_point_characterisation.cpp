@@ -314,7 +314,7 @@ void stir_traffic(test::Draw &Draw, std::vector<TTrack *> const &Lanes)
 std::string traffic_run(int const Seed, int const Steps)
 {
 	reset();
-	Global.local_random_engine.seed(static_cast<unsigned>(Seed));
+	Global.random_seed = static_cast<std::uint32_t>(Seed);
 	test::Draw draw{static_cast<std::uint32_t>(Seed)};
 	auto const street{lay_street("street", -150.0, 3, 100.0)};
 	lay_rails("rails", 100.0);
@@ -664,6 +664,54 @@ TEST_CASE("road point: the vehicles of a spawn point are counted in the isolated
 	CHECK(axles() == 2);
 	erase_disabled();
 	CHECK(axles() == 2);
+	test::reset_scenery();
+	test::take_journal();
+}
+
+TEST_CASE("road point: a spawn point put back as it was sends the same vehicles at the same times as it did the first time")
+{
+	reset();
+	auto const street{lay_street("street", -100.0, 2, 100.0)};
+	auto &spawn{put_point("spawn", kind_type::spawn, {-40.0, 0.0, 1.0}, [](roadpoint_node::state &State) {
+		State.interval = 5.0f;
+		State.variation = 1.0f;
+		State.count = 5;
+		State.vehicles = vehicle_kinds({"star", "smoky"});
+	})};
+	spawn.prepare();
+	// each vehicle is taken off the road a step after it was put there, so all of them wait each time the point is asked
+	auto const run = [&spawn] {
+		std::string sent;
+		for (auto step = 1; step <= 200; ++step)
+		{
+			spawn.update(0.5);
+			for (auto const &[vehicle, standing] : spawn.remembered_traffic().standing)
+			{
+				sent += std::format("{}: {}\n", step, vehicle->name());
+				TakeOffTheRoad(*simulation::Vehicles.find(vehicle->name()));
+			}
+		}
+		return sent;
+	};
+	run();
+	auto const memory{spawn.remembered_traffic()};
+	auto const first{run()};
+	CHECK(std::ranges::count(first, '\n') > 10);
+	CHECK(run() != first);
+	spawn.restore(memory);
+	CHECK(spawn.remembered_traffic().timer == memory.timer);
+	CHECK(run() == first);
+
+	// a vehicle on the road goes on standing for as long as it did
+	auto *vehicle{simulation::Vehicles.sequence().front()};
+	vehicle->bEnabled = true;
+	vehicle->MyTrack = street.front()->tracks().front();
+	spawn.restore({.timer = 100.0, .draws = 7, .standing = {{vehicle, 12.5}}});
+	auto const standing{spawn.remembered_traffic()};
+	CHECK(standing.timer == 100.0);
+	CHECK(standing.draws == 7);
+	REQUIRE(standing.standing.size() == 1);
+	CHECK(standing.standing.begin()->second == 12.5);
 	test::reset_scenery();
 	test::take_journal();
 }

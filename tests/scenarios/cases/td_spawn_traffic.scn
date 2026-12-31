@@ -1,0 +1,22 @@
+// added by tests/scenarios/run.py to td.scn, whose own trainsets were removed: the four roads of td_road_lights.scn, which meet at a junction with
+// lights. two points send cars of two types along the roads leading to it, and the ends of all four take the cars away. the points stand
+// before FirstInit, so their cars are made as the scenery loads. the case says how often a car goes and how many there are (interval, count)
+node -1 0 autotest_road_a road -3000.0 60.0 0.0 0 0 0 0 0 0 0 -2810.0 60.0 0.0 0 0 lanes 1 1 width 3.5 velocity 40 surface none texlength 4 side both none 0 none kerb 0 slope 0 0 markings none friction 0.9 environment flat endroad
+node -1 0 autotest_road_b road -2800.0 60.0 -200.0 0 0 0 0 0 0 0 -2800.0 60.0 -10.0 0 0 lanes 1 1 width 3.5 velocity 40 surface none texlength 4 side both none 0 none kerb 0 slope 0 0 markings none friction 0.9 environment flat endroad
+node -1 0 autotest_road_c road -2790.0 60.0 0.0 0 0 0 0 0 0 0 -2590.0 60.0 0.0 0 0 lanes 1 1 width 3.5 velocity 40 surface none texlength 4 side both none 0 none kerb 0 slope 0 0 markings none friction 0.9 environment flat endroad
+node -1 0 autotest_road_d road -2800.0 60.0 10.0 0 0 0 0 0 0 0 -2800.0 60.0 210.0 0 0 lanes 1 1 width 3.5 velocity 40 surface none texlength 4 side both none 0 none kerb 0 slope 0 0 markings none friction 0.9 environment flat endroad
+node -1 0 autotest_junction junction -2800.0 60.0 0.0 arm -2810.0 60.0 0.0 -1 0 1 1 3.5 arm -2800.0 60.0 -10.0 0 -1 1 1 3.5 arm -2790.0 60.0 0.0 1 0 1 1 3.5 arm -2800.0 60.0 10.0 0 1 1 1 3.5 lights 20 stopline 1 stopline 2 stopline 3 stopline 4 priority 1 main priority 3 main priority 2 yield priority 4 yield velocity 30 surface none markings none endjunction
+node -1 0 autotest_cars_a spawn -2990.0 60.0 1.75 interval {{interval}} variation 0.5 velocity 40 count {{count}}
+node -1 0 autotest_cars_a_golf dynamic road\golf none golf none 0 headdriver 0 0 enddynamic
+node -1 0 autotest_cars_a_bus dynamic road\berliet pr110_mpk_bezowy pr110 none 0 headdriver 0 0 enddynamic
+endspawn
+node -1 0 autotest_cars_b spawn -2801.75 60.0 -190.0 interval {{interval}} variation 0.5 velocity 40 count {{count}}
+node -1 0 autotest_cars_b_golf dynamic road\golf none golf none 0 headdriver 0 0 enddynamic
+node -1 0 autotest_cars_b_bus dynamic road\berliet pr110_mpk_bezowy pr110 none 0 headdriver 0 0 enddynamic
+endspawn
+node -1 0 autotest_end_a despawn -2990.0 60.0 -1.75 radius 3 enddespawn
+node -1 0 autotest_end_b despawn -2798.25 60.0 -190.0 radius 3 enddespawn
+node -1 0 autotest_end_c despawn -2600.0 60.0 1.75 radius 3 enddespawn
+node -1 0 autotest_end_d despawn -2801.75 60.0 200.0 radius 3 enddespawn
+FirstInit
+{{trainsets}}

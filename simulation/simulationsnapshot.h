@@ -391,6 +391,20 @@ void set_level_crossing(record &Entry, level_crossing const &Crossing);
 // the crossing the entry gives. returns: empty without "closed", or for a time refused (one no crossing has). a vehicle with a
 // distance which can't be one is left out
 std::optional<level_crossing> read_level_crossing(record const &Entry);
+// a point the cars of the road traffic appear at (roadpoint_node, world/RoadPoint.h): the entry "spawn" has "timer", the time left to its
+// next car [s], "draws", how many random numbers it drew, and "cars <count>" with "car<n>" for each car of it on the road and
+// "car<n>standing" for how long that has been standing still [s]. the cars themselves have the entries every vehicle has. the
+// snapshots taken before have no such entry: their cars aren't put back, and the points send new ones
+struct road_spawn {
+	double timer{0.0};
+	std::uint32_t draws{0};
+	std::vector<std::pair<std::string, double>> cars; // the references of the vehicles (vehicle_reference())
+
+	bool operator==(road_spawn const &) const = default;
+};
+void set_road_spawn(record &Entry, road_spawn const &Spawn);
+// the point the entry gives. returns: empty for one without the timer, the draws or the cars, or with a time no point has
+std::optional<road_spawn> read_road_spawn(record const &Entry);
 // whether the state of the entry of a vehicle is of another type than the vehicle of its name is now (Type), so it means nothing to it.
 // Left: the vehicle takes no state of the entry, whatever its type, as a car of the road traffic waiting at its spawn point. an entry
 // without a type, of a snapshot taken before they were kept or of a vehicle gone from the simulation, has none to compare

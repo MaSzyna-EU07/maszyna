@@ -869,6 +869,14 @@ existing data.
   still, with a car missing altogether: a game saved before this if the point has another name now or none, and any in a scenery
   which has rail vehicles without names.
   Notices: whoever loads a game saved in a scenery with road traffic. Needs: nothing.
+- **The cars of a spawn point are back on the road after a saved game loads**. Those on the road when the game was saved
+  used to be gone, and the roads filled up anew. Now they go on from where they were with their drivers, the point sends the next one when it
+  would have, and a player who sat in such a car goes on in it. A point goes on as saved when all of its cars which were on the
+  road can be put back. If one can't (it's of another type now, its files are gone, another seed was given), the point starts
+  anew as before, and so do all of them in a scenery changed since. Which of its cars is of which type, and which goes next, now
+  follows from the seed of the game: the same with the same `-seed`, drawn anew in each game without one. A car which waits for
+  its next turn starts as a new one. Games saved before load as they did, without the cars.
+  Notices: whoever loads a game saved in a scenery with road traffic. Needs: nothing.
 - **A saved game goes on with the AI driving the player's train when the AI drove it** (#1404; [Shift]+[Q]). Before, the player always
   took the train over on loading, and it ran on with nobody at the controls; [Q] takes it over as ever. A game saved with the player
   driving loads with the player driving, and with the player in another cab of the train the AI drives, the AI keeps the train and

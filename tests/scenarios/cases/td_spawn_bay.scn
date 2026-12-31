@@ -1,0 +1,10 @@
+// added by tests/scenarios/run.py to td.scn, whose own trainsets were removed: the road and the bay for the buses of td_bus_bay_short.scn, with a
+// point which sends the buses, made as the scenery loads
+node -1 0 autotest_road1 road 900 0 0 0 0 0 0 0 0 0 900 0 200 0 0 lanes 1 1 width 3.5 velocity 50 surface asphaltdark1 texlength 4 markings white friction 0.85 environment flat endroad
+node -1 0 autotest_road2 road 900 0 200 0 0 0 0 0 0 0 900 0 600 0 0 lanes 1 1 width 3.5 velocity 50 surface asphaltdark1 texlength 4 markings white friction 0.85 environment flat busbay right:60:24:10:12:3:2.5:none endroad
+node -1 0 autotest_buses spawn 898.25 0 40 interval 5 variation 0 velocity 50 count 3
+node -1 0 autotest_bus dynamic road\berliet pr110_mpk_bezowy pr110 none 0 headdriver 0 0 enddynamic
+endspawn
+node -1 0 autotest_end despawn 898.25 0 590 radius 2 enddespawn
+FirstInit
+{{trainsets}}

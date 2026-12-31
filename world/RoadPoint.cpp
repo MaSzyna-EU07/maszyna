@@ -939,22 +939,34 @@ void roadpoint_node::prepare()
 		return;
 	}
 	m_prepared = true;
-	// the first vehicle shows up after a part of the interval, so points with the same interval don't all start at once
-	m_timer = LocalRandom(0.0, m_state.interval);
 	// vehicles are known by their names, so a point without one makes something up for them
 	static int nameless{0};
-	auto const basename{m_name.empty() ? std::format("roadspawn{}", ++nameless) : m_name};
+	m_basename = m_name.empty() ? std::format("roadspawn{}", ++nameless) : m_name;
+	// the first vehicle shows up after a part of the interval, so points with the same interval don't all start at once
+	m_timer = m_draws.Next(m_basename, m_state.interval);
 	// the listed vehicles are gone through as many times as it takes, from a random one on, so the set gets each kind in turn
 	auto const kinds{m_state.vehicles.size()};
-	auto const start{kinds > 0 ? std::min(kinds - 1, static_cast<std::size_t>(LocalRandom(0.0, static_cast<double>(kinds)))) : 0};
+	auto const start{kinds > 0 ? std::min(kinds - 1, static_cast<std::size_t>(m_draws.Next(m_basename, static_cast<double>(kinds)))) : 0};
 	for (int index = 0; index < m_state.count && kinds > 0; ++index)
 	{
-		make_vehicle(basename, m_state.vehicles[(start + static_cast<std::size_t>(index)) % kinds]);
+		make_vehicle(m_basename, m_state.vehicles[(start + static_cast<std::size_t>(index)) % kinds]);
 	}
 	if (m_pool.empty())
 	{
 		ErrorLog("Bad road point: spawn \"" + m_name + "\" has no vehicles to put on the road");
 	}
+}
+
+void TakeOffTheRoad(TDynamicObject &Vehicle)
+{
+	if (Vehicle.MyTrack != nullptr)
+	{
+		Vehicle.MyTrack->RemoveDynamicObject(&Vehicle);
+		Vehicle.MyTrack = nullptr;
+	}
+	Vehicle.Axle0.CountOut();
+	Vehicle.Axle1.CountOut();
+	Vehicle.bEnabled = false;
 }
 
 // makes the next vehicle of a spawn point, named after the Basename
@@ -990,15 +1002,7 @@ void roadpoint_node::make_vehicle(std::string const &Basename, vehicle_data cons
 	entry.velocity = vehicle->physics->V();
 	m_pool.emplace_back(entry);
 	// ...which is taken off the road right away, the way the vehicles leaving the scenery are, to wait for its turn
-	if (vehicle->MyTrack != nullptr)
-	{
-		vehicle->MyTrack->RemoveDynamicObject(vehicle);
-		vehicle->MyTrack = nullptr;
-	}
-	// it isn't on the lane, so the isolated section of the lane doesn't count it until it's put on the road
-	vehicle->Axle0.CountOut();
-	vehicle->Axle1.CountOut();
-	vehicle->bEnabled = false;
+	TakeOffTheRoad(*vehicle);
 }
 
 // true if specified vehicle stands in the line of vehicles held by the crossing
@@ -1131,6 +1135,30 @@ void roadpoint_node::restore(crossing_memory const &Memory)
 	close(Memory.closed);
 }
 
+roadpoint_node::spawn_memory roadpoint_node::remembered_traffic() const
+{
+	spawn_memory memory{.timer = m_timer, .draws = m_draws.Taken(), .standing = {}};
+	for (auto const &entry : m_pool)
+	{
+		if (entry.vehicle->bEnabled && entry.vehicle->MyTrack != nullptr)
+		{
+			memory.standing.try_emplace(entry.vehicle, entry.standing);
+		}
+	}
+	return memory;
+}
+
+void roadpoint_node::restore(spawn_memory const &Memory)
+{
+	m_timer = Memory.timer;
+	m_draws.Resume(Memory.draws);
+	for (auto &entry : m_pool)
+	{
+		auto const standing{Memory.standing.find(entry.vehicle)};
+		entry.standing = standing != Memory.standing.end() ? standing->second : 0.0;
+	}
+}
+
 // puts a waiting vehicle on the road when its time comes
 void roadpoint_node::update_spawn(double const Deltatime)
 {
@@ -1167,7 +1195,7 @@ void roadpoint_node::update_spawn(double const Deltatime)
 		// the same order a vehicle put in the scenery gets; it has the driver forget the road they knew
 		vehicle->Mechanik->PutCommand("Timetable:", m_state.velocity, 0, nullptr);
 	}
-	m_timer = m_state.interval * (1.0 + m_state.variation * LocalRandom(-1.0, 1.0));
+	m_timer = m_state.interval * (1.0 + m_state.variation * (m_draws.Next(m_basename, 2.0) - 1.0));
 }
 
 // vehicles of the point which got stuck are taken off the road, to wait for their next turn: the ones standing still
@@ -1214,7 +1242,7 @@ bool roadpoint_node::obstructed() const
 }
 
 // one of the vehicles which wait, picked at random; nullptr if none does
-roadpoint_node::pooled_vehicle const *roadpoint_node::draw_waiting() const
+roadpoint_node::pooled_vehicle const *roadpoint_node::draw_waiting()
 {
 	std::vector<pooled_vehicle const *> ready;
 	for (auto const &entry : m_pool)
@@ -1228,7 +1256,7 @@ roadpoint_node::pooled_vehicle const *roadpoint_node::draw_waiting() const
 	{
 		return nullptr;
 	}
-	return ready[std::min(ready.size() - 1, static_cast<std::size_t>(LocalRandom(0.0, static_cast<double>(ready.size()))))];
+	return ready[std::min(ready.size() - 1, static_cast<std::size_t>(m_draws.Next(m_basename, static_cast<double>(ready.size()))))];
 }
 
 // takes away the road vehicles which got to the point

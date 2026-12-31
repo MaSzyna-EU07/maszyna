@@ -1,0 +1,36 @@
+{
+  "description": "A game saved with the cars of two spawn points on the road, golfs and buses, at a junction with lights. After the load each has to be where it was, with its driver, and go on as it would have; the points have to send the next ones at the same time and of the same types.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_spawn_traffic.scn",
+  "vars": {
+    "interval": "6",
+    "count": "12",
+    "trainsets": [
+      "trainset none autotest_road_a:f1 60 40",
+      "node -1 0 {{vehicle}} dynamic road\\golf none golf 0 headdriver 0 0 enddynamic",
+      "endtrainset"
+    ]
+  },
+  "test_config": [
+    "test.standstill 0"
+  ],
+  "ini": [
+    "test.roadtraffic yes"
+  ],
+  "snapshot": {
+    "at": 45,
+    "until": 75
+  },
+  "checks": [
+    {
+      "type": "log_lacks",
+      "pattern": "aren't put back"
+    },
+    {
+      "type": "log_lacks",
+      "pattern": "isn't in the scenery"
+    }
+  ],
+  "timeout": 600
+}

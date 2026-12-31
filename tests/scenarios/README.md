@@ -431,9 +431,8 @@ behind it, and a vehicle or a coupling running forked on the two ways). In the t
 snapshot cases below. What isn't kept: sounds, the view of the camera and
 the distance counter of the cab, the water and the ice
 on the brakes (`physics.weather`), the fog over the water, the turntables with their models, the animation clips and channels of
-models (EU07M), Lua and Python state, vehicles which came into being during the run (road traffic made by scripts), the cars
-of the road traffic of the spawn points (a car on the road in the snapshot isn't put back, the log counts them;
-the spawn points send cars anew), the timers of the spawn points; of a derailment in the making, the
+models (EU07M), Lua and Python state, vehicles which came into being during the run (road traffic made by scripts), the state of the
+cars of a spawn point which wait for their next turn (they start as new ones; the ones on the road go on); of a derailment in the making, the
 distances the criteria of derailment held over (they start from nothing), and of a vehicle off the track the
 terrain under it, which is gathered anew around it.
 `tests/scenarios/snapshots.py a b` tells two snapshots apart, with the largest differences of position,
@@ -1213,6 +1212,10 @@ negative delay) don't run in a game loaded so: the queue is the one of the snaps
 the first file of a mission of the game. `snapshot_td_spawn_kinds` (fragment `td_spawn_kinds.scn`) changes the car of a spawn point
 of the road traffic into a bus, as the point itself may by drawing its cars anew: the snapshot has to load without the car.
 `snapshot_td_spawn_missing` gives the point a vehicle it can't make, so the car of the snapshot isn't in the scenery at all.
+In `snapshot_td_spawn_traffic` (fragment `td_spawn_traffic.scn`) two spawn points with vehicles of several types fill two roads which
+meet at a junction; the cars have to be where they'd be without the load, and so do the ones sent after it.
+`snapshot_td_spawn_waiting` takes the snapshot before the first car leaves, `snapshot_td_spawn_bay` with a bus of a spawn point
+standing in a bay.
 
 Such a case writes no physicslog, has `convertmodels 0` in its settings, and of `checks` takes the log ones
 only, which read the log of the second run. `expect` is the result of both runs, `timeout` by default.
