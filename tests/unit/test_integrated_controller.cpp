@@ -313,3 +313,21 @@ TEST_CASE("integrated controller: what doesn't cut the setting off") {
 		CHECK(checked(loco, 15, 0.0) == doctest::Approx(0.001));
 	}
 }
+
+TEST_CASE("integrated controller: the Impuls brakes in full a step before the end of the lever, which is the emergency brake") {
+	// what lever/jointcontrollerset/emergency of the MQTT interface tells a desk
+	for (auto const &[position, emergency] : {std::pair{0.9, false}, std::pair{1.0, true}}) {
+		CAPTURE(position);
+		vehicle impuls{definition::fiz("impuls_v1/31we-a_pr"), 0.0, "impuls", 1};
+		REQUIRE(impuls->EIMCtrlEmergency());
+		impuls->BatterySwitch(true);
+		impuls->CabActivisation();
+		impuls.step({}); // the vigilance device brakes until it has power
+		REQUIRE_FALSE(impuls->SecuritySystem.is_braking());
+		impuls->brakes.SetIndependentPosition(position);
+		impuls->brakePipe.SetPressure(5.0);
+		impuls.step({});
+		CHECK(impuls->eimic == doctest::Approx(-1.0));
+		CHECK((impuls->brakes.emergencyValve.flow != 0.0) == emergency);
+	}
+}

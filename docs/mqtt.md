@@ -70,6 +70,9 @@ Where the end of a controller is the emergency brake, as on the Impuls (`jointco
 (`mastercontrollerset`, 0), the full service brake is the position next to it: on the Impuls that is -9, the value 0.05. A lever which
 sends the end of its range for full braking brakes such a unit in emergency.
 
+After an emergency brake the brake pipe of such a unit stays locked (`state/lockpipe`). It takes the button which unlocks it, held while
+the pipe is charged: one of `universalbrakebutton1` to `universalbrakebutton3`, the first one on the Impuls and the Elf.
+
 The simulator doesn't tell which positions spring back, as it doesn't know it for most vehicles: a desk has to know that by
 `vehicle/type`.
 
