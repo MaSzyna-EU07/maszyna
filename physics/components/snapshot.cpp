@@ -1568,10 +1568,41 @@ struct physics::Vehicle::snapshot_members
 		// the couplers broken and not repaired yet, only for a vehicle with one: the others' snapshots stay as they were
 		if (auto const &joints{V.Couplers}; joints[0].broken || joints[1].broken)
 			Entry.set_numbers("couplersbroken", std::array{joints[0].broken ? 1.0 : 0.0, joints[1].broken ? 1.0 : 0.0});
+		// the adapters of the couplers, only for a vehicle which had one put on or taken off: for each end whether there's one, how much
+		// longer it makes the end and its height
+		if (auto const &joints{V.Couplers}; joints[0].adapter_handled || joints[1].adapter_handled)
+			Entry.set_numbers("coupleradapters", std::array{joints[0].has_adapter() ? 1.0 : 0.0, joints[0].adapter_length, joints[0].adapter_height,
+			                                                joints[1].has_adapter() ? 1.0 : 0.0, joints[1].adapter_length, joints[1].adapter_height});
+	}
+
+	// the adapters of the entry. one without them, saved before they were kept too, leaves the ones the scenery gave
+	static void apply_adapters(Vehicle &V, snap::record const &Entry)
+	{
+		if (false == Entry.has("coupleradapters"))
+			return;
+		auto const values{Entry.numbers("coupleradapters")};
+		// longer and higher than any adapter [m]
+		constexpr double most{5.0};
+		if (values.size() != 6 || false == std::ranges::all_of(values, [](double const Value) { return Value >= 0.0 && Value <= most; }))
+		{
+			Entry.refuse("coupleradapters", "it isn't the adapters of two couplers");
+			return;
+		}
+		for (auto side{0}; side < 2; ++side)
+		{
+			auto &joint{V.Couplers[side]};
+			auto const *adapter{&values[3 * static_cast<std::size_t>(side)]};
+			auto const present{adapter[0] != 0.0};
+			joint.adapter_type = (present ? TCouplerType::Automatic : TCouplerType::NoCoupler);
+			joint.adapter_length = (present ? adapter[1] : 0.0);
+			joint.adapter_height = (present ? adapter[2] : 0.0);
+			joint.adapter_handled = true;
+		}
 	}
 
 	static void apply_couplers(Vehicle &V, snap::record const &Entry)
 	{
+		apply_adapters(V, Entry);
 		if (auto const broken{Entry.numbers("couplersbroken")}; broken.size() == 2)
 		{
 			V.Couplers[0].broken = broken[0] != 0.0;

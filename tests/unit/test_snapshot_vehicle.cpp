@@ -942,6 +942,54 @@ TEST_CASE("snapshot: a broken coupler comes back broken, and can be repaired")
 	CHECK_FALSE(third->Couplers[VehicleEnd::rear].broken);
 }
 
+TEST_CASE("snapshot: the adapter put on a coupler comes back")
+{
+	using enum VehicleEnd;
+	auto const put_on{[](physics::Vehicle &Vehicle, VehicleEnd const End) {
+		auto &coupler{Vehicle.Couplers[End]};
+		coupler.adapter_type = TCouplerType::Automatic;
+		coupler.adapter_length = 0.085;
+		coupler.adapter_height = 0.95;
+		coupler.adapter_handled = true;
+	}};
+	vehicle first{definition::fiz("4e_v1/4e")};
+	// no adapter put on nor taken off: nothing of them in the entry
+	auto const untouched{state_of(first.physics())};
+	CHECK_FALSE(untouched.has("coupleradapters"));
+
+	put_on(first.physics(), rear);
+	auto const saved{through_text(state_of(first.physics()))};
+	CHECK(snapshot::text_numbers(saved.text("coupleradapters")) == std::vector<double>{0.0, 0.0, 0.0, 1.0, 0.085, 0.95});
+
+	// on the end it was on, and off the one the scenery gave it to
+	vehicle second{definition::fiz("4e_v1/4e")};
+	put_on(second.physics(), front);
+	snapshot::apply_mover(second.physics(), saved);
+	CHECK_FALSE(second->Couplers[front].has_adapter());
+	CHECK(second->Couplers[front].adapter_length == 0.0);
+	CHECK(second->Couplers[front].type() == second->Couplers[front].CouplerType);
+	CHECK(second->Couplers[rear].type() == TCouplerType::Automatic);
+	CHECK(second->Couplers[rear].adapter_length == 0.085);
+	CHECK(second->Couplers[rear].adapter_height == 0.95);
+	auto const restored{state_of(second.physics())};
+	CHECK_MESSAGE(restored == saved, differences(saved, restored));
+
+	// a snapshot saved before the adapters were kept, and a list which isn't one of theirs, leave the one of the scenery
+	for (auto const *text : {"", "1", "0 0 0 1 0.085", "0 0 0 1 -1 0.95", "0 0 0 1 0.085 1e9"})
+	{
+		CAPTURE(text);
+		auto edited{untouched};
+		if (*text != '\0')
+			edited.set("coupleradapters", text);
+		vehicle third{definition::fiz("4e_v1/4e")};
+		put_on(third.physics(), front);
+		snapshot::apply_mover(third.physics(), edited);
+		CHECK(third->Couplers[front].has_adapter());
+		CHECK(third->Couplers[front].adapter_length == 0.085);
+		CHECK_FALSE(third->Couplers[rear].has_adapter());
+	}
+}
+
 TEST_CASE("snapshot: the brakes a vehicle fell asleep with come back")
 {
 	vehicle first{definition::fiz("4e_v1/4e")};
