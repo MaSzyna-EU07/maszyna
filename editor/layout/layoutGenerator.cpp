@@ -369,8 +369,9 @@ class cutter
 		return path;
 	}
 
-	// a path the simulator would draw straight: a straight where that's close enough, else its first control vector made longer by just past
-	// what the simulator takes for none. That moves it along itself, hardly aside, so a short flat arc stays one track
+	// a path the simulator would draw straight, as it runs or written the other way round: a straight where that's close enough, else the
+	// control vector it looks at made longer by just past what it takes for none. That moves the path along itself, hardly aside, so a short
+	// flat arc stays one track
 	segment_data kept_bent(segment_data const &Path, piece_end const &From, piece_end const &To) const
 	{
 		auto straight{Path};
@@ -379,9 +380,12 @@ class cutter
 		if (deviation(m_solved, drawn(straight), From.chainage, To.chainage) <= m_options.tolerance)
 			return straight;
 		auto bent{Path};
-		auto &control{bent.points[segment_data::point::control1]};
-		control = glm::normalize(control) * (glm::distance(From.point, To.point) / 3.0 + kBentOff);
-		return straightened(bent) ? straight : bent;
+		auto const longer = [&From, &To](glm::dvec3 &Control) { Control = glm::normalize(Control) * (glm::distance(From.point, To.point) / 3.0 + kBentOff); };
+		if (straightened(Path))
+			longer(bent.points[segment_data::point::control1]);
+		if (straightened(geometry::reversed(Path)))
+			longer(bent.points[segment_data::point::control2]);
+		return straightened(bent) || straightened(geometry::reversed(bent)) ? straight : bent;
 	}
 
 	std::string name_of(double const From)
@@ -402,7 +406,7 @@ class cutter
 	void cut(piece_end const &From, piece_end const &To, int const Depth, std::vector<generated_piece> &Into, std::vector<std::string> &Errors)
 	{
 		auto path{path_of(From, To)};
-		if (straightened(path))
+		if (straightened(path) || straightened(geometry::reversed(path)))
 			path = kept_bent(path, From, To);
 		auto const off{deviation(m_solved, drawn(path), From.chainage, To.chainage)};
 		auto const cant_off{cant_deviation(From, To)};

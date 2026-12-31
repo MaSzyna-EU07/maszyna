@@ -7,6 +7,7 @@
 #include "doctest.h"
 #include "layout_fixture.h"
 #include "track_text.h"
+#include "editor/editorGeometry.hpp"
 #include "editor/layout/layoutGenerator.hpp"
 #include "editor/project/projectFile.hpp"
 
@@ -17,6 +18,7 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <utility>
 
 namespace {
 
@@ -131,6 +133,11 @@ TEST_CASE("layout generator: the pieces of clothoids, Bloss curves and cubic par
 			auto const back{line_from_curve(solved, curve, piece.from, piece.to)};
 			CHECK(there < kMillimetre);
 			CHECK(back < kMillimetre);
+			// written the other way round, as a track of a turnout or an old one may be, it's drawn the same
+			auto turned{layout::drawn(geometry::reversed(piece.path))};
+			std::swap(turned.p0, turned.p3);
+			std::swap(turned.p1, turned.p2);
+			CHECK(layout::deviation(solved, turned, piece.from, piece.to) < kMillimetre);
 			CHECK(piece.deviation == doctest::Approx(there));
 			worst = std::max({worst, there, back});
 			covered += piece.to - piece.from;
@@ -252,6 +259,7 @@ TEST_CASE("layout generator: a short flat arc is one track, drawn as an arc") {
 		CHECK(pieces.errors.empty());
 		REQUIRE(pieces.pieces.size() == 1);
 		CHECK_FALSE(layout::straightened(pieces.pieces.front().path));
+		CHECK_FALSE(layout::straightened(geometry::reversed(pieces.pieces.front().path)));
 		CHECK(pieces.pieces.front().deviation < 0.0005);
 	}
 }
