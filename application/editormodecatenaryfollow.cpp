@@ -372,7 +372,7 @@ void editor_mode::render_catenary_follow()
 
 namespace
 {
-void raise_by(double (&Point)[3], double const By)
+void raise_by(std::array<double, 3> &Point, double const By)
 {
 	Point[1] += By;
 }

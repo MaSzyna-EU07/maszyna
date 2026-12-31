@@ -26,7 +26,7 @@ double constexpr kMoved { 0.001 };  // m: a wire elsewhere than it was left was 
 double constexpr kStill { 1e-9 };
 
 glm::dvec3
-point_of( double const *Point ) {
+point_of( std::array<double, 3> const &Point ) {
     return { Point[ 0 ], Point[ 1 ], Point[ 2 ] };
 }
 

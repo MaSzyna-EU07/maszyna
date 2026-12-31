@@ -16432,8 +16432,8 @@ forget_raised() {
 }
 
 void
-raise_points( std::initializer_list<double *> const Points, double const By ) {
-    for( auto *point : Points ) { point[ 1 ] += By; }
+raise_points( std::initializer_list<std::array<double, 3> *> const Points, double const By ) {
+    for( auto *point : Points ) { ( *point )[ 1 ] += By; }
 }
 
 void
@@ -16443,21 +16443,21 @@ raise_data( catenary_raise const &Raise ) {
         case suspension: {
             if( Raise.index >= Suspensions.size() || Suspensions[ Raise.index ].removed ) { return; }
             auto &item { Suspensions[ Raise.index ] };
-            raise_points( { item.data.at, item.data.attach, item.data.rope, item.data.pole, item.data.spread.data() }, Raise.by );
+            raise_points( { &item.data.at, &item.data.attach, &item.data.rope, &item.data.pole, &item.data.spread }, Raise.by );
             mark_changed( item.file );
             break;
         }
         case gantry: {
             if( Raise.index >= Gantries.size() || Gantries[ Raise.index ].removed ) { return; }
             auto &item { Gantries[ Raise.index ] };
-            raise_points( { item.data.points[ 0 ], item.data.points[ 1 ] }, Raise.by );
+            raise_points( { &item.data.points[ 0 ], &item.data.points[ 1 ] }, Raise.by );
             mark_changed( item.file );
             break;
         }
         case anchor: {
             if( Raise.index >= Anchors.size() || Anchors[ Raise.index ].removed ) { return; }
             auto &item { Anchors[ Raise.index ] };
-            raise_points( { item.data.pole, item.data.toward.data() }, Raise.by );
+            raise_points( { &item.data.pole, &item.data.toward }, Raise.by );
             mark_changed( item.file );
             break;
         }
@@ -16673,7 +16673,7 @@ public:
         parents[ std::max( first, second ) ] = std::min( first, second );
     }
     // a pole at the point: one with whatever stands there already (gantry_at_mast takes 0.10 m too)
-    void stand( std::size_t const Item, double const *Point ) {
+    void stand( std::size_t const Item, std::array<double, 3> const &Point ) {
         for( auto const &[ other, x, z ] : poles.around( Point[ 0 ], Point[ 2 ] ) ) {
             if( std::hypot( x - Point[ 0 ], z - Point[ 2 ] ) < 0.1 ) { join( Item, other ); }
         }
