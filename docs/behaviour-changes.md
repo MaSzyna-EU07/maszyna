@@ -856,8 +856,9 @@ existing data.
   another type than its name has now ("the vehicle ... was a ..., it's a ... now"). A scenery with a few such points hardly ever
   loaded. The cars aren't put back, as before: the points send new ones, so their types don't matter any more, nor does a car the
   scenery hasn't now, as the point got fewer of them or the files of a vehicle are missing. The game loads for a player who sat in
-  such a car too, but the player starts outside, with the free camera. Saved games made before load as well, but for a car which is
-  missing now if its point has another name or none.
+  such a car too, but the player starts outside, with the free camera. Saved games made before load as well. Refused
+  still, with a car missing altogether: a game saved before this if the point has another name now or none, and any in a scenery
+  which has rail vehicles without names.
   Notices: whoever loads a game saved in a scenery with road traffic. Needs: nothing.
 - **A saved game goes on with the AI driving the player's train when the AI drove it** (#1404; [Shift]+[Q]). Before, the player always
   took the train over on loading, and it ran on with nobody at the controls; [Q] takes it over as ever. A game saved with the player
