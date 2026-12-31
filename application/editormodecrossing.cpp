@@ -1275,6 +1275,48 @@ std::string editor_mode::crossing_summary(level_crossing::design_result const &R
 	return text;
 }
 
+// roadlay <x0> <z0> <x1> <z1> <height> [lanes each way] [lane width]   a straight road laid as the road tool lays one, one step
+// expect roadsurface <x> <z> <height> <tolerance>   the surface of the road at the point of the plan, the roll counted in
+// expect railhead <track> <right|left> <distance> <tolerance>   the surface of the road over the head of the rail of the track where the road
+//                                      crosses it, against the top of the head, at the middle of the head
+// expect crossing <holds|lacks> <text>   what the last crossing laid told
+// expect roadgaps <x> <z> <0|1>        the surface of the road at the point is cut away (a gap along a rail) or not
+// expect roadpieces <count>            the pieces of the roads in the scenery
+// expect roadlength <length> <tolerance>   the pieces of the roads in the scenery together, straight from end to end of each in the plan
+// expect crossingrefused <0|1> [cant|ramp|break]   a crossing was refused for the cant of a track, its fix offered, for a cant ramp, or
+//                                      for the break of the grade line at the heads of two tracks side by side, its two fixes offered
+// expect roadcovered <x> <z> <0|1>     the surface of the road at the point is left out under a crossing panel or not
+// expect cbprows <count> [model]       the rows of the panels CBP laid along the tracks, all of them or the ones of the model named
+// crossingfix [level|lower]            the fix of the crossing refused for the cant applied, as its button applies it; level: the tracks
+//                                      levelled into one plane, lower: their cants lowered, for a crossing refused for the break
+// crossinglaypanels <x> <z> [cbp | <inner> <outer>]   the crossing panels laid on the crossing of the road at the point, bent along
+//                                      the tracks: the panels CBP made of their drawings, or the models named
+// crossingholes <x> <z> [file]         the crossing of the road at the point checked for what shows through it, as built: rays straight
+//                                      down every 2 cm over the road 32 m around, beside each edge of its surface, at slants over the
+//                                      panels and rails, down each flangeway (road_crossing::check); the triangles and what's found
+//                                      written to the file, for the map of it
+// expect crossingholes <count>         what the last check found
+// crossingprobe                        logs the pieces of the roads, their heights, rolls and gaps
+// crossingpanels                       logs the crossing panels of the scenery, their outlines and tops
+// roadlanes <0|1>                      the lanes of the roads drawn over the view, or not
+// nodebank <0|1>                       the window of the node bank open, or closed
+// workarea <surroundings|tracks|roads|terrain>   the field of work chosen
+editor_mode::selftest_result editor_mode::selftest_crossing(std::string const &command, std::istringstream &words)
+{
+	if (selftest_crossing_command(command, words))
+		return selftest_result::handled;
+	if (command != "expect")
+		return selftest_result::unhandled;
+	auto const start{words.tellg()};
+	std::string what;
+	words >> what;
+	if (selftest_crossing_expected(what, words))
+		return selftest_result::handled;
+	words.clear();
+	words.seekg(start);
+	return selftest_result::unhandled;
+}
+
 namespace
 {
 
@@ -1747,33 +1789,8 @@ struct editor_mode::crossing_selftest
 	}
 };
 
-// roadlay <x0> <z0> <x1> <z1> <height> [lanes each way] [lane width]   a straight road laid as the road tool lays one, one step
-// expect roadsurface <x> <z> <height> <tolerance>   the surface of the road at the point of the plan, the roll counted in
-// expect railhead <track> <right|left> <distance> <tolerance>   the surface of the road over the head of the rail of the track where the road
-//                                      crosses it, against the top of the head, at the middle of the head
-// expect crossing <holds|lacks> <text>   what the last crossing laid told
-// expect roadgaps <x> <z> <0|1>        the surface of the road at the point is cut away (a gap along a rail) or not
-// expect roadpieces <count>            the pieces of the roads in the scenery
-// expect roadlength <length> <tolerance>   the pieces of the roads in the scenery together, straight from end to end of each in the plan
-// expect crossingrefused <0|1> [cant|ramp|break]   a crossing was refused for the cant of a track, its fix offered, for a cant ramp, or
-//                                      for the break of the grade line at the heads of two tracks side by side, its two fixes offered
-// expect roadcovered <x> <z> <0|1>     the surface of the road at the point is left out under a crossing panel or not
-// expect cbprows <count> [model]       the rows of the panels CBP laid along the tracks, all of them or the ones of the model named
-// crossingfix [level|lower]            the fix of the crossing refused for the cant applied, as its button applies it; level: the tracks
-//                                      levelled into one plane, lower: their cants lowered, for a crossing refused for the break
-// crossinglaypanels <x> <z> [cbp | <inner> <outer>]   the crossing panels laid on the crossing of the road at the point, bent along
-//                                      the tracks: the panels CBP made of their drawings, or the models named
-// crossingholes <x> <z> [file]         the crossing of the road at the point checked for what shows through it, as built: rays straight
-//                                      down every 2 cm over the road 32 m around, beside each edge of its surface, at slants over the
-//                                      panels and rails, down each flangeway (road_crossing::check); the triangles and what's found
-//                                      written to the file, for the map of it
-// expect crossingholes <count>         what the last check found
-// crossingprobe                        logs the pieces of the roads, their heights, rolls and gaps
-// crossingpanels                       logs the crossing panels of the scenery, their outlines and tops
-// roadlanes <0|1>                      the lanes of the roads drawn over the view, or not
-// nodebank <0|1>                       the window of the node bank open, or closed
-// workarea <surroundings|tracks|roads|terrain>   the field of work chosen
-editor_mode::selftest_result editor_mode::selftest_crossing(std::string const &command, std::istringstream &words)
+// the command of the crossings done; false: none of them
+bool editor_mode::selftest_crossing_command(std::string_view const Command, std::istringstream &Words)
 {
 	static constexpr std::array<crossing_selftest::entry, 11> commands{{
 		{"roadlay", &crossing_selftest::lay_road},
@@ -1788,6 +1805,12 @@ editor_mode::selftest_result editor_mode::selftest_crossing(std::string const &c
 		{"roadlanes", &crossing_selftest::show_lanes},
 		{"crossingpanels", &crossing_selftest::tell_panels},
 	}};
+	return crossing_selftest::done(commands, Command, *this, Words);
+}
+
+// the expectation of the crossings checked; false: none of them
+bool editor_mode::selftest_crossing_expected(std::string_view const What, std::istringstream &Words)
+{
 	static constexpr std::array<crossing_selftest::entry, 10> expected{{
 		{"roadsurface", &crossing_selftest::expect_surface},
 		{"railhead", &crossing_selftest::expect_railhead},
@@ -1800,16 +1823,5 @@ editor_mode::selftest_result editor_mode::selftest_crossing(std::string const &c
 		{"roadlength", &crossing_selftest::expect_length},
 		{"roadgaps", &crossing_selftest::expect_gap},
 	}};
-	if (crossing_selftest::done(commands, command, *this, words))
-		return selftest_result::handled;
-	if (command != "expect")
-		return selftest_result::unhandled;
-	auto const start{words.tellg()};
-	std::string what;
-	words >> what;
-	if (crossing_selftest::done(expected, what, *this, words))
-		return selftest_result::handled;
-	words.clear();
-	words.seekg(start);
-	return selftest_result::unhandled;
+	return crossing_selftest::done(expected, What, *this, Words);
 }
