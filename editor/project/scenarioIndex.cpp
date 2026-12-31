@@ -123,6 +123,8 @@ class collector
 
 	void event(statement const &Event)
 	{
+		using enum reference_kind;
+		using enum reference_use;
 		auto const name{Event.word(0)};
 		auto const type{Event.word(1)};
 		auto const targets{targets_of(Event.word(3))};
@@ -134,15 +136,15 @@ class collector
 			multiple(Event, name, targets, parameters);
 		else if (type == "addvalues" || type == "updatevalues" || type == "getvalues" || type == "whois" || type == "logvalues" || type == "copyvalues")
 		{
-			names(reference_kind::memcell, targets, reference_use::event_target, name, Event);
+			names(memcell, targets, event_target, name, Event);
 			if (type == "copyvalues" && false == parameters.empty() && false == event_keyword(parameters.front()))
-				this->name(reference_kind::memcell, parameters.front(), reference_use::copy_source, name, Event);
+				this->name(memcell, parameters.front(), copy_source, name, Event);
 		}
 		else if (type == "switch" || type == "trackvel" || type == "trackbuckle")
-			names(reference_kind::track, targets, reference_use::event_target, name, Event);
+			names(track, targets, event_target, name, Event);
 		// the event a track calls by its name
 		if (auto const colon{name.rfind(':')}; colon != std::string::npos && colon > 0 && std::ranges::find(named_sequences, std::string_view{name}.substr(colon + 1)) != named_sequences.end())
-			this->name(reference_kind::track, name.substr(0, colon), reference_use::named_event, name, Event);
+			this->name(track, name.substr(0, colon), named_event, name, Event);
 	}
 
 	void track(statement const &Track)
@@ -158,17 +160,19 @@ class collector
 
 	void launcher(statement const &Launcher)
 	{
+		using enum reference_kind;
+		using enum reference_use;
 		// <range> <range> <name> eventlauncher <x y z> <radius> <key> <delay> <event1> [<event2>] [condition <cell> <text> <value1> <value2>] ... end
 		auto const name{Launcher.word(2)};
-		this->name(reference_kind::event, Launcher.word(10), reference_use::launcher, name, Launcher);
+		this->name(event, Launcher.word(10), launcher, name, Launcher);
 		std::size_t next{11};
 		if (auto const second{Launcher.word(next)}; second != "end" && second != "condition" && second != "traintriggered")
 		{
-			this->name(reference_kind::event, second, reference_use::launcher, name, Launcher);
+			this->name(event, second, launcher, name, Launcher);
 			++next;
 		}
 		if (Launcher.word(next) == "condition")
-			this->name(reference_kind::memcell, Launcher.word(next + 1), reference_use::launcher_condition, name, Launcher);
+			this->name(memcell, Launcher.word(next + 1), launcher_condition, name, Launcher);
 	}
 
   private:
@@ -182,10 +186,11 @@ class collector
 	// a multiple event: the events it calls, then what its condition checks of its targets
 	void multiple(statement const &Event, std::string const &Name, std::vector<std::string> const &Targets, std::vector<std::string> const &Parameters)
 	{
+		using enum reference_kind;
 		auto const called{std::ranges::find_if(Parameters, [](std::string const &Word) { return Word == "condition" || event_keyword(Word); })};
 		for (auto const &word : std::ranges::subrange{Parameters.begin(), called})
 			if (word != "else" && false == word.starts_with("none_"))
-				name(reference_kind::event, word, reference_use::event_child, Name, Event);
+				name(event, word, reference_use::event_child, Name, Event);
 		if (called == Parameters.end() || *called != "condition")
 			return;
 		std::ranges::subrange const condition{called, Parameters.end()};
@@ -194,9 +199,9 @@ class collector
 		for (auto const &target : Targets)
 		{
 			if (tracks)
-				name(reference_kind::track, target, reference_use::condition, Name, Event);
+				name(track, target, reference_use::condition, Name, Event);
 			if (cells)
-				name(reference_kind::memcell, target, reference_use::condition, Name, Event);
+				name(memcell, target, reference_use::condition, Name, Event);
 		}
 	}
 
