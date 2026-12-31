@@ -249,6 +249,7 @@ void driving_lesson_overlay::load()
 	m_viewmoved = false;
 	m_glide = {};
 	m_head = {};
+	m_wayback.clear();
 	if (file.empty() || false == FileExists(file))
 		return;
 
@@ -325,7 +326,12 @@ bool driving_lesson_overlay::prepare(TTrain const &Train, double const Deltatime
 void driving_lesson_overlay::choose_instruction(TTrain const &Train)
 {
 	m_instruction = nullptr;
+	m_wayback.clear();
 	if (m_progress.finished())
+		return;
+	// the directions and the elements of the steps are the ones of the cab the lesson started in
+	m_wayback = m_head.way_back(Train.Dynamic()->physics->CabOccupied());
+	if (false == m_wayback.empty())
 		return;
 	auto const &step{m_lesson.steps[m_progress.current()]};
 	m_instruction = &step;
@@ -378,7 +384,8 @@ void driving_lesson_overlay::render()
 		return;
 	}
 	choose_instruction(*train);
-	update_view(*train, std::min(deltatime, 0.05));
+	if (m_wayback.empty())
+		update_view(*train, std::min(deltatime, 0.05));
 	if (m_progress.finished())
 	{
 		m_finishedtime += deltatime;
@@ -417,6 +424,8 @@ driving_lesson_overlay::bar_texts driving_lesson_overlay::texts_of_bar() const
 		return {.command = STR("The locomotive is being started, wait"), .stop = STR("Stop the lesson")};
 	if (m_progress.failed())
 		return {.command = STR("Lesson not completed"), .stop = STR("Close the lesson")};
+	if (false == m_wayback.empty())
+		return {.command = STR("Go back to the cab the lesson started in"), .key = key_of(m_wayback), .stop = STR("Stop the lesson")};
 	if (m_instruction == nullptr)
 		return {.command = STR("Lesson completed"), .done = true};
 	return {.number = driving_lesson::number_of(m_lesson.steps, m_progress.current()),

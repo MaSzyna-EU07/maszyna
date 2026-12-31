@@ -234,6 +234,13 @@ bool train_head::is_rear(int const Cab, int const Active) const
 	return Cab < 0 || (Cab == 0 && Active < 0);
 }
 
+std::string_view train_head::way_back(int const Cab) const
+{
+	if (m_cab == 0 || Cab == m_cab)
+		return {};
+	return m_cab > 0 ? "cabchangeforward" : "cabchangebackward";
+}
+
 std::string number_of(std::vector<step> const &Steps, std::size_t const Index)
 {
 	if (Index >= Steps.size() || Steps[Index].guard)
