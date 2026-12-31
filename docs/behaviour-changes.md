@@ -1814,6 +1814,9 @@ existing data.
 - **Grasses of the line side among the presets, and the stems of a kind in its panel.** F4 Terrain, Grass: eight more kinds to add
   (lush grass, brome, dry fescue, reed grass, broad-leaved grass, a mown path, goldenrod, yellow herbs), and for a chosen grass
   its flowering stems, their heads and its dead blades, drawn with `gfx.grass.natural`. Notices: scenery authors. Needs: nothing.
+- **Grasses of the roadsides, the ditches and the fences among the presets.** F4 Terrain, Grass: five more kinds to add: the
+  mown verge (the strip beside a road cut a few times a year), ditch grass, rushes (the bottom of a ditch), fence-line grass
+  (the tussocks nobody mows) and tansy. Notices: scenery authors. Needs: nothing.
 - **Bays for the buses beside a road, with shelters.** In F4 Roads a selected piece has a section "Bus bays": a bay is added on the
   left or on the right of the road, or on both, with its place, length, depth and the lengths of the ways in and out. The edge of
   the surface goes around it with its kerb, sidewalk, shoulder and bank, a safety barrier on that side is broken along the bay, and

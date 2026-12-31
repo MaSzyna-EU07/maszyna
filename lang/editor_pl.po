@@ -38665,6 +38665,21 @@ msgstr "nawłoć"
 msgid "yellow herbs"
 msgstr "żółte zioła"
 
+msgid "mown verge"
+msgstr "koszone pobocze"
+
+msgid "ditch grass"
+msgstr "trawa w rowie"
+
+msgid "rushes"
+msgstr "sit"
+
+msgid "fence-line grass"
+msgstr "trawa pod płotem"
+
+msgid "tansy"
+msgstr "wrotycz"
+
 msgid "Flowering stems and dead blades"
 msgstr "Łodygi z kłosami i suche źdźbła"
 
