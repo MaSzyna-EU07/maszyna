@@ -707,12 +707,17 @@ bool TTrain::TakeCab(int const Index)
 	{
 		return false;
 	}
-	occupied->SetDimmerPosition(dimmer);
+	Dimmer(dimmer);
+	return true;
+}
+
+void TTrain::Dimmer(int const Position)
+{
+	occupied->SetDimmerPosition(Position);
 	if (ggModernLightDimSw.SubModel != nullptr)
 	{
-		ggModernLightDimSw.PutValue(static_cast<float>(dimmer));
+		ggModernLightDimSw.PutValue(static_cast<float>(Position));
 	}
-	return true;
 }
 
 bool TTrain::CabChange(int iDirection)
