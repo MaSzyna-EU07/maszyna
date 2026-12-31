@@ -33,30 +33,34 @@ A value is a byte of its kind, then the value itself, the same in both direction
 |---|---|
 | `0x01` | a 32-bit float, the lowest byte first (5 bytes together) |
 | `0x02` | a text in UTF-8 |
+| `0x03` | a boolean, one byte: 1 is on, 0 is off (2 bytes together) |
+| `0x04` | a signed 32-bit whole number, the lowest byte first (5 bytes together) |
 
-The commands take numbers only, and `request_topics` a text. A number written as text, such as `0.75`, is left out.
+Each topic has one type, given in [hardware-symbols.md](hardware-symbols.md) and by `request_topics`. The commands take `0x01` only, the
+buttons too, and `request_topics` a text. A number written as text, such as `0.75`, is left out.
 
-SimRail's MQTT sends its values this way too, but takes them without the byte of the kind. A device or a program made for it needs that
+SimRail's MQTT sends its values this way too, but only as the first two kinds, and takes them without the byte of the kind. A device or a program made for it needs that
 byte put before what it sends, and other topics.
 
-The simulator sends a value when it changes, up to 20 times a second and rounded to a thousandth. The last ones are kept: a new
+The simulator sends a value when it changes, up to 20 times a second and a float rounded to a thousandth. The last ones are kept: a new
 subscription gets them at once. An empty message says that the value is no longer there, for example a lever that the new vehicle
 doesn't have, or the high voltage of a diesel.
 
 ## Topics
 
-The names of the commands are those of `eu07_input-keyboard.ini`, and they mean the same in every vehicle.
+The names of the commands are those of `eu07_input-keyboard.ini`, and they mean the same in every vehicle. All the commands and states,
+with their types, units and ranges, are in [hardware-symbols.md](hardware-symbols.md).
 
 | Topic | Direction | Meaning |
 |---|---|---|
 | `command/<name>` | to | a command, see below |
-| `state/<name>` | from | the state of the train and the clock, the names in `hardware/registry/state_registry.cpp`: `velocity` (km/h), `pipe_pressure` (bar), `shp`, `alerter`, `line_breaker` and so on; 1 is on, 0 is off |
-| `interface/version` | from | 1, of these topics and what they carry |
-| `vehicle/session` | from | a number that grows whenever the player is in another vehicle or cab, see below |
+| `state/<name>` | from | the state of the train and the clock, such as `velocity` (km/h), `pipe_pressure` (bar), `shp`, `alerter`, `line_breaker` |
+| `interface/version` | from | 1 (whole number), of these topics and what they carry; it grows when one is removed, renamed or carries something else |
+| `vehicle/session` | from | a whole number that grows whenever the player is in another vehicle or cab, see below |
 | `vehicle/name` | from | the name of the vehicle in the scenery (text) |
 | `vehicle/type` | from | its type (text), the name of its `.fiz` |
 | `lever/<name>/low`, `/high` | from | the range of a lever of its cab |
-| `lever/<name>/steps` | from | 1 when the lever has whole positions |
+| `lever/<name>/steps` | from | boolean, whether the lever has whole positions |
 | `lever/<name>/position` | from | where it stands, from `low` to `high`, whoever moved it |
 | `lever/<name>/value` | from | the value that sets it there, for `command/<name>` |
 | `lever/mastercontrollerset/nopower` | from | the last position of the controller without power |
@@ -96,7 +100,7 @@ More of `state/`:
 
 | Topic | Meaning |
 |---|---|
-| `state/pantograph_front`, `state/pantograph_rear` | 1: raised, or on its way up |
+| `state/pantograph_front`, `state/pantograph_rear` | on: raised, or on its way up |
 | `state/headlight_left`, `_upper`, `_right`, `state/redmarker_left`, `_right` | the lights switched on at the end of the driver's cab |
 | `state/headlight_rear_left`, `_rear_upper`, `_rear_right`, `state/redmarker_rear_left`, `_rear_right` | those of the other end, left and right as in the names of the commands (`headlighttogglerearleft`) |
 | `state/lights_position`, `state/dimmer_position` | the selector of the light presets and the one of the dimmed and high beams |
@@ -104,7 +108,7 @@ More of `state/`:
 | `state/cruise_active`, `state/cruise_speed` | the cruise control, and the speed set (km/h); only in a vehicle with one |
 | `state/etcs_level_number` | 0 to 2, 4: NTC, 5: not known |
 | `state/etcs_mode_number` | 0: FS, 1: LS, 2: OS, 3: SR, 4: SH, 5: UN, 7: SL, 8: SB, 9: TR, 10: PT, 11: SF, 12: IS, 13: NP, 14: NL, 15: SN |
-| `state/etcs_ack_wanted` | 1: the ETCS asks for an acknowledgement, given on its screen in the cab |
+| `state/etcs_ack_wanted` | on: the ETCS asks for an acknowledgement, given on its screen in the cab |
 
 The ones of the ETCS are there only in a vehicle with it, the pantographs only in an electric one. The numbers of the ETCS are those of
 SimRail.
@@ -115,14 +119,18 @@ As in SimRail, a client can ask what there is. Subscribe to `request_topics_resp
 (`0x02`) `all`, or the start of the topics wanted, such as `command/head`. The answer is a text (`0x02`) with JSON, about 50 KB for `all`:
 
 ```json
-[{"topic": "state/velocity", "type": "float", "value": 87.5},
- {"topic": "vehicle/name", "type": "string", "value": "ep07-424"},
- {"topic": "command/trainbrakeset", "type": "float", "button": false},
- {"topic": "command/hornlowactivate", "type": "float", "button": true}]
+[{"topic": "state/velocity", "direction": "from", "type": "float", "unit": "km/h", "min": 0.0, "max": 400.0, "value": 87.5},
+ {"topic": "state/shp", "direction": "from", "type": "boolean", "value": false},
+ {"topic": "vehicle/name", "direction": "from", "type": "string", "value": "ep07-424"},
+ {"topic": "command/mastercontrollerset", "direction": "to", "type": "float", "min": 0.0, "max": 43.0, "button": false},
+ {"topic": "command/hornlowactivate", "direction": "to", "type": "float", "button": true}]
 ```
 
 The answer goes only to the client which asked. The simulator gives one answer in a frame, and one to the same request sent again
 before that. At most 8 requests of a client wait.
+
+`type` is `boolean`, `integer`, `float` or `string`. `unit`, `min` and `max` are there only where the topic has them. The range of a
+controller is the one of this vehicle, so ask again after a change of `vehicle/session`.
 
 `button` tells the commands that are pressed and let go from those that take a value.
 
@@ -198,4 +206,4 @@ client.publish("command/hornlowactivate", b"\x01" + struct.pack("<f", 0))
 time.sleep(5)
 ```
 
-The code is in `hardware/mqtt/`, the tests in `tests/engine/test_mqtt.cpp`.
+The code is in `hardware/mqtt/`, the list of the commands and states in `hardware/registry/`, the tests in `tests/engine/test_mqtt.cpp`.

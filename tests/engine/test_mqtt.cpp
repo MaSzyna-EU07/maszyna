@@ -116,10 +116,23 @@ std::string sent(float const Value)
 	return '\x01' + data;
 }
 
-// and as it's told one
+// and as it's told one, a whole number and whether something is on
 std::string told(float const Value)
 {
 	return sent(Value);
+}
+std::string told(int const Value)
+{
+	std::string data{'\x04'};
+	for (int shift = 0; shift < 32; shift += 8)
+	{
+		data += static_cast<char>(static_cast<unsigned int>(Value) >> shift & 0xFFu);
+	}
+	return data;
+}
+std::string told(bool const Value)
+{
+	return {'\x03', Value ? '\x01' : '\0'};
 }
 
 class CabWithDesk
@@ -687,20 +700,25 @@ TEST_CASE("mqtt: the state, the vehicle and its levers are told as they change")
 
 	auto const first{desk.changes()};
 	CHECK(CabWithDesk::of(first, "state/velocity") == told(87.5f));
-	CHECK(CabWithDesk::of(first, "state/shp") == told(1.f));
+	CHECK(CabWithDesk::of(first, "state/shp") == told(true));
 	CHECK(CabWithDesk::of(first, "vehicle/type") == "\x02test");
 	CHECK(CabWithDesk::of(first, "lever/trainbrakeset/low") == told(-2.f));
 	CHECK(CabWithDesk::of(first, "lever/trainbrakeset/high") == told(6.f));
-	CHECK(CabWithDesk::of(first, "lever/trainbrakeset/steps") == told(0.f));
+	CHECK(CabWithDesk::of(first, "lever/trainbrakeset/steps") == told(false));
 	CHECK(CabWithDesk::of(first, "lever/trainbrakeset/position") == told(2.f));
 	CHECK(CabWithDesk::of(first, "lever/trainbrakeset/value") == told(0.5f));
 	CHECK(CabWithDesk::of(first, "lever/trainbrakeset/nopower") == "-");
-	CHECK(CabWithDesk::of(first, "lever/mastercontrollerset/steps") == told(1.f));
+	CHECK(CabWithDesk::of(first, "lever/mastercontrollerset/steps") == told(true));
 	CHECK(CabWithDesk::of(first, "lever/mastercontrollerset/value") == told(3.f));
 	CHECK(CabWithDesk::of(first, "lever/mastercontrollerset/nopower") == told(0.f));
 	CHECK(CabWithDesk::of(first, "lever/mastercontrollerset/emergency") == "-");
 	CHECK(CabWithDesk::of(first, "lever/reverser/low") == told(-1.f));
 	CHECK(CabWithDesk::of(first, "lever/reverser/value") == "-");
+
+	// a whole number over 2^24 is told whole
+	hardware::state_snapshot late;
+	late.time_millisecond_of_day = 86399999.0;
+	CHECK(CabWithDesk::of(MqttControls{}.Changes(late), "state/time_millisecond_of_day") == told(86399999));
 
 	// under a thousandth nothing changed
 	test::trainState().velocity = 87.5001f;
@@ -746,7 +764,7 @@ TEST_CASE("mqtt: a desk is told where the levers of a modern unit brake, and its
 	CHECK(CabWithDesk::of(changes, "lever/trainbrakeset/braking") == told(1.f));
 	CHECK(CabWithDesk::of(changes, "lever/trainbrakeset/full") == told(2.f));
 	CHECK(CabWithDesk::of(changes, "lever/trainbrakeset/emergency") == told(3.f));
-	CHECK(CabWithDesk::of(changes, "state/cruise_active") == told(1.f));
+	CHECK(CabWithDesk::of(changes, "state/cruise_active") == told(true));
 	CHECK(CabWithDesk::of(changes, "state/cruise_speed") == told(80.f));
 
 	state.cruise = false;
@@ -787,7 +805,7 @@ TEST_CASE("mqtt: another vehicle or cab is a new session, told first")
 	test::trainState().cab = 1;
 	auto const first{desk.changes()};
 	REQUIRE_FALSE(first.empty());
-	CHECK(first.front() == MqttValue{"vehicle/session", told(1.f)});
+	CHECK(first.front() == MqttValue{"vehicle/session", told(1)});
 
 	test::trainState().velocity = 10.f;
 	CHECK(CabWithDesk::of(desk.changes(), "vehicle/session") == "-");
@@ -797,18 +815,18 @@ TEST_CASE("mqtt: another vehicle or cab is a new session, told first")
 	test::trainState().velocity = 20.f;
 	auto const second{desk.changes()};
 	REQUIRE(second.size() >= 2);
-	CHECK(second.front() == MqttValue{"vehicle/session", told(2.f)});
+	CHECK(second.front() == MqttValue{"vehicle/session", told(2)});
 	CHECK(CabWithDesk::of(second, "state/velocity") == told(20.f));
 
 	// the other cab
 	test::trainState().cab = 2;
-	CHECK(desk.changes().front() == MqttValue{"vehicle/session", told(3.f)});
+	CHECK(desk.changes().front() == MqttValue{"vehicle/session", told(3)});
 
 	// out of the vehicle and back into it
 	auto *train{std::exchange(simulation::Train, nullptr)};
 	CHECK(CabWithDesk::of(desk.changes(), "vehicle/session").empty());
 	simulation::Train = train;
-	CHECK(desk.changes().front() == MqttValue{"vehicle/session", told(4.f)});
+	CHECK(desk.changes().front() == MqttValue{"vehicle/session", told(4)});
 }
 
 TEST_CASE("mqtt: the lights, the pantographs, the wipers and the ETCS")
@@ -821,7 +839,7 @@ TEST_CASE("mqtt: the lights, the pantographs, the wipers and the ETCS")
 	state.wiper_positions = {1, 0, 2, 0};
 	state.pantograph_rear = 1;
 	auto const first{desk.changes()};
-	auto const on = [&first](std::string_view const Name) { return CabWithDesk::of(first, "state/" + std::string{Name}) == told(1.f); };
+	auto const on = [&first](std::string_view const Name) { return CabWithDesk::of(first, "state/" + std::string{Name}) == told(true); };
 	CHECK(on("headlight_left"));
 	CHECK_FALSE(on("headlight_right"));
 	CHECK_FALSE(on("redmarker_left"));
@@ -830,8 +848,8 @@ TEST_CASE("mqtt: the lights, the pantographs, the wipers and the ETCS")
 	CHECK_FALSE(on("headlight_rear_left"));
 	CHECK(on("headlight_rear_right"));
 	CHECK(on("headlight_rear_upper"));
-	CHECK(CabWithDesk::of(first, "state/lights_position") == told(3.f));
-	CHECK(CabWithDesk::of(first, "state/wiper3_position") == told(2.f));
+	CHECK(CabWithDesk::of(first, "state/lights_position") == told(3));
+	CHECK(CabWithDesk::of(first, "state/wiper3_position") == told(2));
 	// neither a pantograph nor the ETCS here
 	CHECK(CabWithDesk::of(first, "state/pantograph_rear") == "-");
 	CHECK(CabWithDesk::of(first, "state/etcs_mode_number") == "-");
@@ -842,11 +860,11 @@ TEST_CASE("mqtt: the lights, the pantographs, the wipers and the ETCS")
 	state.etcs_mode = 3;
 	state.etcs_acknowledgement = true;
 	auto const second{desk.changes()};
-	CHECK(CabWithDesk::of(second, "state/pantograph_front") == told(0.f));
-	CHECK(CabWithDesk::of(second, "state/pantograph_rear") == told(1.f));
-	CHECK(CabWithDesk::of(second, "state/etcs_level_number") == told(2.f));
-	CHECK(CabWithDesk::of(second, "state/etcs_mode_number") == told(3.f));
-	CHECK(CabWithDesk::of(second, "state/etcs_ack_wanted") == told(1.f));
+	CHECK(CabWithDesk::of(second, "state/pantograph_front") == told(false));
+	CHECK(CabWithDesk::of(second, "state/pantograph_rear") == told(true));
+	CHECK(CabWithDesk::of(second, "state/etcs_level_number") == told(2));
+	CHECK(CabWithDesk::of(second, "state/etcs_mode_number") == told(3));
+	CHECK(CabWithDesk::of(second, "state/etcs_ack_wanted") == told(true));
 
 	using physics::EtcsLevelNumber;
 	using physics::EtcsModeNumber;
@@ -873,13 +891,16 @@ TEST_CASE("mqtt: a client asks which topics there are")
 	CHECK(desk.send("request_topics", "all").find("isn't a text") != std::string::npos);
 	CHECK_FALSE(desk.controls.Answer().has_value());
 	CHECK(ask("nothing") == "[]");
-	CHECK(ask("command/trainbrakeset") == R"([{"button":false,"topic":"command/trainbrakeset","type":"float"}])");
-	CHECK(ask("command/hornlowa") == R"([{"button":true,"topic":"command/hornlowactivate","type":"float"}])");
+	CHECK(ask("command/trainbrakeset") == R"([{"button":false,"direction":"to","max":1.0,"min":0.0,"topic":"command/trainbrakeset","type":"float"}])");
+	CHECK(ask("command/hornlowa") == R"([{"button":true,"direction":"to","topic":"command/hornlowactivate","type":"float"}])");
 	CHECK(ask("command/mastercontrollersetpercent") == "[]");
+	// the range is the one of this vehicle
+	CHECK(ask("command/mastercontrollerset") == R"([{"button":false,"direction":"to","max":10.0,"min":0.0,"topic":"command/mastercontrollerset","type":"float"}])");
 	test::trainState().velocity = 87.5f;
 	desk.changes();
-	CHECK(ask("state/vel") == R"([{"topic":"state/velocity","type":"float","value":87.5}])");
-	CHECK(ask("vehicle/type") == R"([{"topic":"vehicle/type","type":"string","value":"test"}])");
+	CHECK(ask("state/vel") == R"([{"direction":"from","max":400.0,"min":0.0,"topic":"state/velocity","type":"float","unit":"km/h","value":87.5}])");
+	CHECK(ask("state/shp") == R"([{"direction":"from","topic":"state/shp","type":"boolean","value":false}])");
+	CHECK(ask("vehicle/type") == R"([{"direction":"from","topic":"vehicle/type","type":"string","value":"test"}])");
 	auto const all{ask("all")};
 	CHECK(all.size() > 20000);
 	CHECK(all.size() < 100000);
@@ -907,7 +928,7 @@ TEST_CASE("mqtt: a client asks which topics there are")
 	desk.send("request_topics", "\x02" "all");
 	desk.leave();
 	CHECK(answers() == 0);
-	CHECK(ask("vehicle/type") == R"([{"topic":"vehicle/type","type":"string","value":"test"}])");
+	CHECK(ask("vehicle/type") == R"([{"direction":"from","topic":"vehicle/type","type":"string","value":"test"}])");
 }
 
 #endif

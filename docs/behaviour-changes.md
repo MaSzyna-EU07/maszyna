@@ -702,7 +702,10 @@ existing data.
   the names of the commands and reads the state of the train. When its connection ends, the
   buttons it held are let go, and the power goes off if it was the last one to set the controller. See `docs/mqtt.md`. The states of
   the pantographs, the lights, the wipers, the cruise control and the ETCS it needs are given to the hardware protocol v2 and zmq
-  too, whether it's on or not. Notices: whoever turns it on, and authors of devices, who can use the new states. Needs: nothing.
+  too, whether it's on or not. The protocol v2 now also takes `CONTROL_SET` for the other controls set to a value (the wipers, the FM
+  radio, the universal ones), and refuses what is over the last position of a controller, over 1 of `jointcontrollerset` and over
+  channel 10 of the radio with `out_of_range`; before, it put them at their end. The names, types and ranges are listed in
+  `docs/hardware-symbols.md`. Notices: whoever turns it on, and authors of devices. Needs: nothing.
 
 ## Physics and scenery
 

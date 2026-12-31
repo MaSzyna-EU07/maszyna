@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "hardware/hardware_config.h"
 #include "hardware/mqtt/mqttbroker.h"
+#include "hardware/registry/hardware_symbol_registry.h"
 #include "hardware/registry/state_registry.h"
 #include "input/command.h"
 
@@ -95,7 +96,7 @@ class MqttControls
 	std::map<std::uint64_t, ClientState> clients;
 	std::map<user_command, Hand> hands; // on the levers
 	std::vector<Order> orders; // not given yet
-	std::map<std::string, std::string, std::less<>> known; // the values given last
+	std::map<std::string, symbol_value, std::less<>> known; // the values given last
 	// the vehicle (only compared) and the cab the player is in, and how many times they changed
 	std::optional<std::pair<TDynamicObject const *, std::uint8_t>> place;
 	std::uint32_t session{0};

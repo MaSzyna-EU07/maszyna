@@ -10,8 +10,8 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "hardware/mqtt/mqttinterface.h"
 
-#include "audio/fmradio.h"
 #include "hardware/registry/command_registry.h"
+#include "hardware/registry/hardware_symbol_registry.h"
 #include "physics/vehicle.h"
 #include "simulation/simulation.h"
 #include "utilities/Logs.h"
@@ -29,6 +29,7 @@ http://mozilla.org/MPL/2.0/.
 #include <optional>
 #include <system_error>
 #include <utility>
+#include <variant>
 
 namespace hardware
 {
@@ -49,68 +50,78 @@ constexpr std::ptrdiff_t mostRequests{8}; // of a client
 // the presses which wait for the train at once
 constexpr std::ptrdiff_t mostPresses{64};
 // of the names and what they carry (interface/version)
-constexpr double interfaceVersion{1.0};
+constexpr std::int32_t interfaceVersion{1};
 
 constexpr std::string_view commandPrefix{"command/"};
+constexpr std::string_view statePrefix{"state/"};
 constexpr std::string_view sessionTopic{"vehicle/session"};
 // these are SimRail's too
 constexpr std::string_view listRequest{"request_topics"};
 constexpr std::string_view listAnswer{"request_topics_response"};
 // over it a button is pressed; SimRail lets one go with 0 or -1
-constexpr float pressed{0.5f};
+constexpr double pressed{0.5};
 
-// a value is a byte of its kind, then a float of four bytes, the lowest first, or a text; the same in both directions, so that text or
-// a value of another kind isn't taken for a number
-constexpr char numberKind{0x01};
-constexpr char textKind{0x02};
+// a value is a byte of its kind, then what it carries, numbers the lowest byte first; the same in both directions, so that text or a value
+// of another kind isn't taken for a number. in the order of the types of symbol_value
+constexpr std::array<char, std::variant_size_v<symbol_value>> kinds{0x03, 0x04, 0x01, 0x02};
+constexpr char numberKind{kinds[2]};
+constexpr char textKind{kinds[3]};
 constexpr std::size_t numberSize{4};
 
-std::string encoded(double const Value)
+std::string bytesOf(std::uint32_t Bits)
 {
-	// to a thousandth, or the noise under it would be sent over and over
-	auto bits{std::bit_cast<std::uint32_t>(static_cast<float>(std::round(Value * 1000.0) / 1000.0 + 0.0))};
-	std::string made(1, numberKind);
+	std::string made;
 	for (std::size_t i{0}; i < numberSize; ++i)
 	{
-		made += static_cast<char>(bits % 256);
-		bits /= 256;
+		made += static_cast<char>(Bits % 256);
+		Bits /= 256;
 	}
 	return made;
 }
 
-std::string encoded(std::string_view const Text)
+std::string encoded(symbol_value const &Value)
 {
-	return std::string(1, textKind).append(Text);
+	std::string made(1, kinds[Value.index()]);
+	if (auto const *isOn{std::get_if<bool>(&Value)}; isOn != nullptr)
+	{
+		return made.append(1, *isOn ? '\x01' : '\0');
+	}
+	if (auto const *whole{std::get_if<std::int32_t>(&Value)}; whole != nullptr)
+	{
+		return made.append(bytesOf(static_cast<std::uint32_t>(*whole)));
+	}
+	if (auto const *number{std::get_if<float>(&Value)}; number != nullptr)
+	{
+		return made.append(bytesOf(std::bit_cast<std::uint32_t>(*number)));
+	}
+	return made.append(std::get<std::string>(Value));
 }
 
-bool within(user_command const Command, user_command const First, user_command const Last)
+// to a thousandth, or the noise under it would be sent over and over
+float rounded(double const Value)
 {
-	return Command >= First && Command <= Last;
+	return static_cast<float>(std::round(Value * 1000.0) / 1000.0 + 0.0);
 }
 
-// what a cab has, commands next to each other in user_command. a new command isn't offered until it's put here. left out are those of
-// the simulator and the camera, and of the ones for a vehicle: the AI driver, the couplings, the pushing of the debug mode, and lightsset
-// and etcsdmi, which take two values
-struct Run
+// the value of a state as it's given here
+symbol_value told(state_value const &Value)
 {
-	user_command first;
-	user_command last;
-};
-constexpr std::array offered{
-    Run{user_command::jointcontrollerset, user_command::modernlightdimmerincrease}, Run{user_command::doortoggleleft, user_command::invertertoggle12},
-    Run{user_command::wiperswitchincrease, user_command::wiper4reducerset},         Run{user_command::fmradiotoggle, user_command::gensetdisable},
-    Run{user_command::emergencymotorstoggle, user_command::tempomatdisable},
-};
+	auto made{to_symbol_value(Value)};
+	if (auto *number{std::get_if<float>(&made)}; number != nullptr)
+	{
+		*number = rounded(Value.numeric);
+	}
+	return made;
+}
 
 // the aliases of the protocol v2 are left out: the ranges of the levers are given in topics here
 bool isOffered(command_descriptor const &Command)
 {
-	return Command.command != user_command::none && Command.transform == command_transform::none &&
-	       simulation::Commands_descriptions[static_cast<std::size_t>(Command.command)].target == command_target::vehicle &&
-	       std::ranges::any_of(offered, [&Command](Run const &Part) { return within(Command.command, Part.first, Part.last); });
+	return Command.cab_control && Command.transform == command_transform::none;
 }
 
-std::optional<float> decoded(std::string_view const Value)
+// the number a command is sent
+std::optional<symbol_value> decoded(std::string_view const Value)
 {
 	if (Value.size() != 1 + numberSize || Value.front() != numberKind)
 	{
@@ -121,17 +132,25 @@ std::optional<float> decoded(std::string_view const Value)
 	{
 		bits = bits * 256 + static_cast<std::uint8_t>(Value[i]);
 	}
-	auto const number{std::bit_cast<float>(bits)};
-	return std::isfinite(number) ? std::optional{number} : std::nullopt;
+	return std::bit_cast<float>(bits);
 }
 
-// the commands which set something to the value; the rest are pressed and let go
-bool takesValue(command_descriptor const &Command)
+// what request_topics gives of a topic beside its value
+void describe(nlohmann::json &Topic, std::string_view const Type, std::string_view const Unit, value_range const &Range)
 {
-	using enum user_command;
-	constexpr std::array settings{fmradiovolumeset, fmradiotuneset, radiochannelset, radiovolumeset};
-	return Command.continuous || within(Command.command, genericset0, genericset29) || within(Command.command, wiper1handleset, wiper4handleset) ||
-	       within(Command.command, wiper1reducerset, wiper4reducerset) || std::ranges::find(settings, Command.command) != settings.end();
+	Topic["type"] = Type;
+	if (false == Unit.empty())
+	{
+		Topic["unit"] = Unit;
+	}
+	if (Range.minimum.has_value())
+	{
+		Topic["min"] = *Range.minimum;
+	}
+	if (Range.maximum.has_value())
+	{
+		Topic["max"] = *Range.maximum;
+	}
 }
 
 std::string const &nameOf(user_command const Command)
@@ -163,28 +182,7 @@ bool setsPower(user_command const Command)
 	}
 }
 
-// what a command which takes a value can be given. the cab makes the nearest one of what is over it, so a wrong number would be full power
-bool isInRange(user_command const Command, double const Value)
-{
-	using enum user_command;
-	auto const isWithin = [Value](double const Least, double const Most) { return Value >= Least && Value <= Most; };
-	auto const *controlled{simulation::Train != nullptr ? simulation::Train->Controlled() : nullptr};
-	switch (Command)
-	{
-	case mastercontrollerset:
-		return controlled != nullptr && isWithin(0.0, controlled->MainCtrlPosNo + (controlled->CoupledCtrl ? controlled->ScndCtrlPosNo() : 0));
-	case secondcontrollerset:
-		return controlled != nullptr && isWithin(0.0, controlled->ScndCtrlPosNo());
-	case radiochannelset:
-		return isWithin(1.0, 10.0);
-	case fmradiotuneset:
-		return isWithin(audio::EU07_FMRADIO_BANDSTART, audio::EU07_FMRADIO_BANDEND);
-	default:
-		return isWithin(0.0, 1.0);
-	}
-}
-
-using Values = std::map<std::string, std::string, std::less<>>;
+using Values = std::map<std::string, symbol_value, std::less<>>;
 
 // where the driver's brake valve does what, for the feel of a lever with a motor
 void addValvePositions(Values &Told, std::string const &Topic, TDriverHandle &Valve)
@@ -192,7 +190,7 @@ void addValvePositions(Values &Told, std::string const &Topic, TDriverHandle &Va
 	constexpr std::array positions{std::pair{"charging", bh_FS}, std::pair{"running", bh_RP}, std::pair{"braking", bh_MB}, std::pair{"full", bh_FB}, std::pair{"emergency", bh_EB}};
 	for (auto const &[name, function] : positions)
 	{
-		Told.try_emplace(Topic + name, encoded(Valve.GetPos(function)));
+		Told.try_emplace(Topic + name, rounded(Valve.GetPos(function)));
 	}
 }
 
@@ -227,21 +225,21 @@ void addLever(Values &Told, cab_lever const &Lever, TTrain const &Train)
 	auto const takesPosition{Lever.command == mastercontrollerset || Lever.command == secondcontrollerset};
 	auto const topic{std::format("lever/{}/", isSet ? nameOf(Lever.command) : "reverser")};
 	// of the copies of a lever on another desk the first one is enough
-	Told.try_emplace(topic + "low", encoded(Lever.low));
-	Told.try_emplace(topic + "high", encoded(Lever.high));
-	Told.try_emplace(topic + "steps", encoded(Lever.steps ? 1.0 : 0.0));
-	Told.try_emplace(topic + "position", encoded(position));
+	Told.try_emplace(topic + "low", rounded(Lever.low));
+	Told.try_emplace(topic + "high", rounded(Lever.high));
+	Told.try_emplace(topic + "steps", Lever.steps);
+	Told.try_emplace(topic + "position", rounded(position));
 	if (isSet)
 	{
-		Told.try_emplace(topic + "value", encoded(takesPosition ? position : std::min(Lever.Parameter(position), 1.0)));
+		Told.try_emplace(topic + "value", rounded(takesPosition ? position : std::min(Lever.Parameter(position), 1.0)));
 	}
 	if (Lever.command == mastercontrollerset)
 	{
-		Told.try_emplace(topic + "nopower", encoded(Train.Controlled()->MainCtrlNoPowerPos()));
+		Told.try_emplace(topic + "nopower", rounded(Train.Controlled()->MainCtrlNoPowerPos()));
 	}
 	if (auto const emergency{emergencyPosition(Lever, Train)}; emergency.has_value())
 	{
-		Told.try_emplace(topic + "emergency", encoded(*emergency));
+		Told.try_emplace(topic + "emergency", rounded(*emergency));
 	}
 	if (Lever.command == trainbrakeset && Train.Occupied()->brakes.driverValve != nullptr)
 	{
@@ -270,18 +268,19 @@ void MqttControls::Handle(MqttEvent const &Event)
 		refuse(Event, "there's no such command");
 		return;
 	}
-	if (Event.value.empty() && takesValue(*command))
+	if (Event.value.empty() && command->continuous)
 	{
 		letGo(Event.client, command->command);
 		return;
 	}
-	auto const value{decoded(Event.value)};
-	if (false == value.has_value() || (takesValue(*command) && false == isInRange(command->command, *value)))
+	auto const sent{decoded(Event.value)};
+	auto const value{sent.has_value() ? command_parameter(*command, *sent) : std::nullopt};
+	if (false == value.has_value())
 	{
 		refuse(Event, "the value isn't a number (the byte 0x01, then a float of four bytes), or is out of the range");
 		return;
 	}
-	if (takesValue(*command))
+	if (command->continuous)
 	{
 		if (false == mayDrive(clients[Event.client], command->command, *value))
 		{
@@ -458,7 +457,7 @@ std::optional<MqttValue> MqttControls::Answer()
 	auto const request{std::move(requests.front())};
 	requests.erase(requests.begin());
 	auto const start{std::string_view{request.value}.substr(1)};
-	return MqttValue{.topic = std::string{listAnswer}, .value = encoded(list(start == "all" ? std::string_view{} : start)), .client = request.client};
+	return MqttValue{.topic = std::string{listAnswer}, .value = encoded(symbol_value{list(start == "all" ? std::string_view{} : start)}), .client = request.client};
 }
 
 std::string MqttControls::list(std::string_view const Start) const
@@ -470,20 +469,19 @@ std::string MqttControls::list(std::string_view const Start) const
 		{
 			continue;
 		}
-		if (value.front() == textKind)
-		{
-			topics.push_back({{"topic", topic}, {"type", "string"}, {"value", std::string_view{value}.substr(1)}});
-		}
-		else
-		{
-			topics.push_back({{"topic", topic}, {"type", "float"}, {"value", decoded(value).value_or(0.f)}});
-		}
+		nlohmann::json entry{{"topic", topic}, {"direction", "from"}};
+		auto const *state{topic.starts_with(statePrefix) ? state_registry::instance().find(std::string_view{topic}.substr(statePrefix.size())) : nullptr};
+		describe(entry, type_name(value), state != nullptr ? state->unit : std::string_view{}, state != nullptr ? value_range{state->minimum, state->maximum} : value_range{});
+		std::visit([&entry](auto const &Value) { entry["value"] = Value; }, value);
+		topics.push_back(std::move(entry));
 	}
 	for (auto const &command : command_registry::instance().entries())
 	{
 		if (auto topic{std::string{commandPrefix} + command.name}; isOffered(command) && topic.starts_with(Start))
 		{
-			topics.push_back({{"topic", std::move(topic)}, {"type", "float"}, {"button", false == takesValue(command)}});
+			nlohmann::json entry{{"topic", std::move(topic)}, {"direction", "to"}, {"button", false == command.continuous}};
+			describe(entry, type_name(command.parameter_type), {}, command_range(command));
+			topics.push_back(std::move(entry));
 		}
 	}
 	// a name in another encoding than UTF-8 doesn't end the simulator
@@ -513,20 +511,20 @@ void MqttControls::noteSession(std::uint8_t const Cab)
 std::vector<MqttValue> MqttControls::Changes(state_snapshot const &Snapshot)
 {
 	Values values;
-	values.try_emplace("interface/version", encoded(interfaceVersion));
+	values.try_emplace("interface/version", interfaceVersion);
 	for (auto const &state : state_registry::instance().entries())
 	{
 		if (auto const value{state.getter(Snapshot)}; value.quality == value_quality::valid)
 		{
-			values.try_emplace("state/" + state.name, encoded(value.numeric));
+			values.try_emplace(std::string{statePrefix} + state.name, told(value));
 		}
 	}
 	if (auto *train{simulation::Train}; train != nullptr && train->Controlled() != nullptr)
 	{
 		noteSession(Snapshot.train.cab);
-		values.try_emplace(std::string{sessionTopic}, encoded(session));
-		values.try_emplace("vehicle/name", encoded(train->name()));
-		values.try_emplace("vehicle/type", encoded(train->Controlled()->TypeName));
+		values.try_emplace(std::string{sessionTopic}, static_cast<std::int32_t>(session));
+		values.try_emplace("vehicle/name", train->name());
+		values.try_emplace("vehicle/type", train->Controlled()->TypeName);
 		for (auto const &lever : train->Levers())
 		{
 			addLever(values, lever, *train);
@@ -542,7 +540,7 @@ std::vector<MqttValue> MqttControls::Changes(state_snapshot const &Snapshot)
 	{
 		if (auto const before{known.find(topic)}; before == known.end() || before->second != value)
 		{
-			changes.emplace_back(topic, value);
+			changes.emplace_back(topic, encoded(value));
 		}
 	}
 	// what isn't there any more, of the vehicle left for example

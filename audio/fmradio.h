@@ -15,8 +15,8 @@ http://mozilla.org/MPL/2.0/.
 namespace audio
 {
 
-float const EU07_FMRADIO_BANDSTART{87.5f}; // MHz
-float const EU07_FMRADIO_BANDEND{108.f}; // MHz
+constexpr float EU07_FMRADIO_BANDSTART{87.5f}; // MHz
+constexpr float EU07_FMRADIO_BANDEND{108.f}; // MHz
 
 // kind of the receiver, determines character of its sound
 enum class fmradio_type
