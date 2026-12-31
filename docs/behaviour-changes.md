@@ -452,7 +452,7 @@ existing data.
   the traffic like any other bus, for as long as it's there. A vehicle nobody drives which is left in a bay takes its place the same
   way, and for good: a bus it leaves no room for waits on the lane, and the traffic behind it. Notices: nobody with a scenery without
   bays. Needs: nothing; the key can be added to the buses in the SVN at any time.
-- **A bus in a bay goes on from a saved game as it would have without it** (#1639). How long it had stood, waited for a gap in the
+- **A bus in a bay goes on from a saved game as it would have without it** (#1640). How long it had stood, waited for a gap in the
   traffic or been let out wasn't kept, so after the load it stood its 60 s anew, and the ones waiting for it with it. Games saved
   before load as they did. Notices: whoever loads a game with buses in the bays. Needs: nothing.
 - **A game saved while a road vehicle of the AI heads for a junction or a level crossing of a road loads again.** The orders the
