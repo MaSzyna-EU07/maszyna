@@ -713,8 +713,8 @@ struct editor_mode::double_laying
 		if (false == outer(*Set.first, Set.first->m_paths.front().points[segment_data::point::start], Paths[0].points[segment_data::point::start], true))
 			return false;
 		auto const branched{Set.branched()};
-		auto &last{branched ? *Set.first : *Set.second};
-		if (false == outer(last, last.m_paths.front().points[segment_data::point::end], Paths[branched ? 0 : 2].points[segment_data::point::end], false))
+		if (auto &last{branched ? *Set.first : *Set.second};
+		    false == outer(last, last.m_paths.front().points[segment_data::point::end], Paths[branched ? 0 : 2].points[segment_data::point::end], false))
 			return false;
 		std::ranges::stable_sort(ends, [](outer_end const &A, outer_end const &B) { return A.move.shift > B.move.shift; });
 		return true;

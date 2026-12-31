@@ -258,6 +258,17 @@ std::string rest_of(std::istringstream &Words)
 	return result;
 }
 
+// the value of the key in a record of the assumptions, - where the record hasn't got it
+std::string value_of(std::string const &Record, std::string_view const Key)
+{
+	std::istringstream record{Record};
+	std::string got{"-"};
+	for (std::string word; record >> word;)
+		if (word == Key)
+			record >> got;
+	return got;
+}
+
 } // namespace
 
 // setup [<key> <value>]...                the assumptions of the project set as the window of the norms sets them, the keys of their record over the
@@ -271,8 +282,7 @@ editor_mode::selftest_result editor_mode::selftest_setup(std::string const &comm
 	if (command == "setup")
 	{
 		auto setup{setup_now()};
-		auto const line{project_setup::read(std::string_view{project_setup::record(setup) + " " + rest_of(words)})};
-		if (line.has_value())
+		if (auto const line{project_setup::read(std::string_view{project_setup::record(setup) + " " + rest_of(words)})}; line.has_value())
 			setup = *line;
 		setup_apply(setup, true);
 		WriteLog("SELFTEST setup: " + project_setup::record(setup));
@@ -312,11 +322,7 @@ editor_mode::selftest_result editor_mode::selftest_setup(std::string const &comm
 			return selftest_result::handled;
 		}
 		// the value of the key as the record writes it
-		std::istringstream record{project_setup::record(*m_setup)};
-		std::string got{"-"};
-		for (std::string word; record >> word;)
-			if (word == key)
-				record >> got;
+		auto const got{value_of(project_setup::record(*m_setup), key)};
 		expectation(got == wanted, what, got, wanted);
 		return selftest_result::handled;
 	}
@@ -325,7 +331,7 @@ editor_mode::selftest_result editor_mode::selftest_setup(std::string const &comm
 		std::string wanted;
 		words >> wanted;
 		auto const marked{scene::Layers.empty() ? std::vector<std::string>{} : scene::Layers.marked(scene::layer_handle{1}, "//$j")};
-		auto const present{std::ranges::any_of(marked, [](std::string const &Line) { return Line.starts_with("setup"); })};
+		auto const present{std::ranges::any_of(marked, [](std::string_view const Line) { return Line.starts_with("setup"); })};
 		expectation(present == (wanted == "present"), what, present ? "present" : "absent", wanted);
 		return selftest_result::handled;
 	}

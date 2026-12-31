@@ -30,6 +30,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <span>
 
 namespace
 {
@@ -45,24 +46,25 @@ std::string line_name(layout::line_id const Line)
 
 layout::line_id editor_mode::model_profile_line(bool &Reversed) const
 {
+	using enum layout::line_id;
 	Reversed = false;
 	if (false == model_on())
-		return layout::line_id::none;
+		return none;
 	auto const &spans{m_profile.route.spans};
 	if (spans.empty())
-		return layout::line_id::none;
+		return none;
 	auto const *first{model_track(spans.front().track)};
 	if (first == nullptr || layout::owner_of(model_network(), first->line) != nullptr)
-		return layout::line_id::none;
+		return none;
 	auto const line{first->line};
 	auto const tracks{model_line_tracks(line)};
 	if (tracks.size() != spans.size())
-		return layout::line_id::none;
+		return none;
 	// the route over the tracks of the line from end to end: along it, or against it
 	Reversed = false == spans.front().forward;
 	for (std::size_t i = 0; i < spans.size(); ++i)
 		if (spans[i].track != tracks[Reversed ? tracks.size() - 1 - i : i] || spans[i].forward == Reversed)
-			return layout::line_id::none;
+			return none;
 	return line;
 }
 
@@ -93,7 +95,7 @@ void editor_mode::model_profile_load()
 	auto const along = [&](double const Chainage) { return (reversed ? length - Chainage : Chainage) * scale; };
 	std::vector<profile::pvi> points;
 	for (auto const &point : line->solved.profile)
-		points.push_back({along(point.chainage), point.elevation, point.vertical_radius, false, false});
+		points.emplace_back(along(point.chainage), point.elevation, point.vertical_radius, false, false);
 	if (reversed)
 		std::ranges::reverse(points);
 	points.front().radius = 0.0;
@@ -136,7 +138,7 @@ bool editor_mode::model_profile_apply()
 	// the radius of a break with none given: the one the line needs, so the grade line stays one the model lays
 	auto const needed{std::max(1.0, profile::required_radius(state.line))};
 	for (std::size_t i = 1; i + 1 < points.size(); ++i)
-		command.grades.push_back({chainage(points[i].chainage), points[i].elevation, points[i].radius > 0.0 ? points[i].radius : needed});
+		command.grades.emplace_back(chainage(points[i].chainage), points[i].elevation, points[i].radius > 0.0 ? points[i].radius : needed);
 	if (reversed)
 		std::ranges::reverse(command.grades);
 	if (false == refusal.reasons.empty())
@@ -147,18 +149,18 @@ bool editor_mode::model_profile_apply()
 	}
 	// the same breaks, within what taking the chainages to the route and back changes of them: compared exactly, an Apply with no edit
 	// added a step
-	auto const unchanged{std::ranges::equal(command.grades, line->shape.grades, [](auto const &A, auto const &B) {
+	auto const same = [](auto const &A, auto const &B) {
 		double constexpr kNear{1e-6};
 		return std::abs(A.chainage - B.chainage) < kNear && std::abs(A.elevation - B.elevation) < kNear && std::abs(A.vertical_radius - B.vertical_radius) < kNear * std::max(1.0, B.vertical_radius);
-	})};
-	if (unchanged)
+	};
+	if (std::ranges::equal(command.grades, line->shape.grades, same))
 	{
 		state.status = STR_C("Nothing changed");
 		return true;
 	}
 	state.error.clear();
 	model_context context;
-	context.done = [this, id](std::vector<TTrack *> const &) {
+	context.done = [this, id](std::span<TTrack *const> const) {
 		auto const tracks{model_line_tracks(id)};
 		auto const shown{model_shown()};
 		auto const notices{model_notices()};
@@ -225,7 +227,7 @@ void editor_mode::model_vertex_add(double const Chainage)
 	made.transition_out = 0.0;
 	made.cant = 0.0;
 	model_context context;
-	context.done = [this, id](std::vector<TTrack *> const &) { model_plan_reload(id); };
+	context.done = [this, id](std::span<TTrack *const> const) { model_plan_reload(id); };
 	model_run({layout::insert_vertex{id, after, made}}, context);
 }
 
@@ -236,7 +238,7 @@ void editor_mode::model_vertex_remove(std::size_t const Index)
 	if (line == nullptr || Index >= line->shape.vertices.size())
 		return;
 	model_context context;
-	context.done = [this, id](std::vector<TTrack *> const &) { model_plan_reload(id); };
+	context.done = [this, id](std::span<TTrack *const> const) { model_plan_reload(id); };
 	model_run({layout::remove_vertex{id, line->shape.vertices[Index].id}}, context);
 }
 
@@ -401,8 +403,8 @@ bool editor_mode::model_parallel(TTrack &Source, double const Spacing, int const
 	model_context context;
 	context.surface = model_surface_of(Source);
 	auto const line{managed->line};
-	auto const spacings{plan.spacings};
-	context.done = [this, &Status, line, Spacing, spacings](std::vector<TTrack *> const &Created) {
+	auto const &spacings{plan.spacings};
+	context.done = [this, &Status, line, Spacing, spacings](std::span<TTrack *const> const Created) {
 		if (false == Created.empty())
 		{
 			m_node = Created.back();
