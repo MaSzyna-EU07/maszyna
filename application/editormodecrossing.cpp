@@ -33,6 +33,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <filesystem>
 #include <format>
 #include <fstream>
 #include <map>
@@ -1341,7 +1342,7 @@ class crossing_check
 			WriteLog(format("SELFTEST crossingholes defect %s at %.3f %.3f %.3f", entry.kind.c_str(), entry.point.x, entry.point.y, entry.point.z));
 	}
 	// the triangles and what's found, for the map of the crossing
-	void write(std::string const &File) const
+	void write(std::filesystem::path const &File) const
 	{
 		std::ofstream out{File};
 		out.precision(12);
@@ -1366,15 +1367,18 @@ class crossing_check
 	}
 
   private:
+	// the stretch between the points lies past the area checked
+	bool far_off(glm::dvec3 const &A, glm::dvec3 const &B) const
+	{
+		return std::max(A.x, B.x) < m_low.x - 10.0 || std::min(A.x, B.x) > m_high.x + 10.0 || std::max(A.z, B.z) < m_low.y - 10.0 || std::min(A.z, B.z) > m_high.y + 10.0;
+	}
 	// the pieces of the roads around, their sides, their grooves and the strips beside the rails
 	void take_roads()
 	{
 		for (auto *piece : roads_laid())
 		{
 			auto const &axis{piece->definition().axis};
-			auto const &a{axis.points[segment_data::point::start]};
-			auto const &b{axis.points[segment_data::point::end]};
-			if (std::max(a.x, b.x) < m_low.x - 10.0 || std::min(a.x, b.x) > m_high.x + 10.0 || std::max(a.z, b.z) < m_low.y - 10.0 || std::min(a.z, b.z) > m_high.y + 10.0)
+			if (far_off(axis.points[segment_data::point::start], axis.points[segment_data::point::end]))
 				continue;
 			m_built.footprint.emplace_back(axis, editor_road::outer_width(*piece));
 			take(piece->create_shapes(), m_built.road);
@@ -1516,8 +1520,7 @@ struct editor_mode::crossing_selftest
 	{
 		// crossingreport <x> <z>   what the piece of the road nearest the point makes of the crossing: the tracks under it and around it,
 		// whether it follows the surface of the crossing, the tracks it cuts along
-		auto const place{point_of(Words)};
-		if (auto *road{editor_road::nearest({place.x, 0.0, place.y}, 0.0)}; road != nullptr)
+		if (auto const place{point_of(Words)}; auto *road{editor_road::nearest({place.x, 0.0, place.y}, 0.0)})
 		{
 			WriteLog("SELFTEST crossingreport " + road->crossing_report());
 			// and the tracks as the editor laid the road over them
