@@ -39,6 +39,10 @@ struct grass_kind
 	float translucency{0.f}; // the light of the sun through the leaves, seen against it
 	float sheen{0.f}; // the sheen of the wax and the awns at grazing angles
 	float reach{0.f}; // metres the kind is drawn up to, gfx.grass.crops times; 0: as the grass (gfx.grass.fadedistance)
+	// the sward of gfx.grass.natural, of the blades of grass alone: the flowering stems over it, their heads as those of the plants above
+	float stems{0.f}; // per square metre where painted fully
+	float stemHeight{0.f}; // metres, of an average stem with its head
+	float dead{0.f}; // share of the blades which are dead, in the dry colour
 };
 
 } // namespace gfx

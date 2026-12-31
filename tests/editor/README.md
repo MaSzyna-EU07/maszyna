@@ -72,6 +72,7 @@ The expectations (`expect <what> ...`), each logged as `SELFTEST PASS <what>` or
 | `expect cant <track> <start\|end> <mm> <tolerance mm>` | the cant at the end of the first path, as the inspector shows it (1500 mm between the rail axes) |
 | `expect joint <track> <start\|end> <gap m> <angle deg> <cant step mm>` | the end of the first path against the nearest end of another track (within 1 m): the gap, the kink and the step of the cant between them, each at most the value given |
 | `expect records <name> <count> [kind]` | the records of the switches (`//$r`) of the name, with the connections having the switch among theirs; only those of the kind (`switch`, `slip`, `crossing`, `double`, `connection`) when given |
+| `expect wings <m>` | no wing rail of any track is laid farther out from its own rail, and there is one |
 | `expect speed <track> <km/h> [tolerance]` | the speed of the track as the editor shows it (`editor_track::velocity`) |
 | `expect gauge <track> <m> [tolerance]` | the gauge of the track |
 | `expect track <name> <present\|removed>` | a track of the name is in the scenery, or isn't |

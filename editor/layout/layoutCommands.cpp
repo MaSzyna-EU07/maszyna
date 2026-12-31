@@ -667,6 +667,14 @@ void add_own_tracks(transaction &Change, turnout const &Made, turnout_type const
 		hold_end(Change, Made.second, Made.diverging2, line_end::start, side_at(view, Made.main2, Made.second));
 		break;
 	}
+	case turnout_kind::branched:
+		own_track(Change, Made.diverging, Made, Made.start, Made.diverging_end, Like);
+		own_track(Change, Made.diverging2, Made, Made.start, Made.diverging2_end, Like);
+		own_node(Change, Made.diverging_end, {{Made.diverging, line_end::end, 1}});
+		own_node(Change, Made.diverging2_end, {{Made.diverging2, line_end::end, 1}});
+		hold_end(Change, Made.start, Made.diverging, line_end::start, main_side);
+		hold_end(Change, Made.start, Made.diverging2, line_end::start, main_side);
+		break;
 	case turnout_kind::slip:
 	case turnout_kind::crossing:
 	{
@@ -722,7 +730,7 @@ void own_ids(transaction &Change, turnout &Made, turnout_type const &Type, turno
 		Made.diverging = given(Change, Ids.diverging);
 		Made.diverging_end = Type.kind == turnout_kind::slip ? node_id::none : given(Change, Ids.diverging_end);
 	}
-	if (Type.kind == turnout_kind::twofold)
+	if (Type.kind == turnout_kind::twofold || Type.kind == turnout_kind::branched)
 	{
 		Made.diverging2 = given(Change, Ids.diverging2);
 		Made.diverging2_end = given(Change, Ids.diverging2_end);

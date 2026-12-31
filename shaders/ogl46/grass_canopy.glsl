@@ -7,6 +7,12 @@ layout(location = 6) in vec4 f_canopy;
 // the colour as lit: the deeper in the canopy, the less of the sun gets down there, the less so the higher the sun stands
 vec3 canopy_albedo(vec3 albedo)
 {
+	// gfx.grass.natural: w is -2 less the leaf area of the sward
+	if ((f_canopy.w < -1.5) && (lights_count != 0U))
+	{
+		float height = max(-normalize(mat3(inv_view) * sun_light.dir).y, 0.35);
+		return albedo * mix(1.0, exp(0.4 * (f_canopy.w + 2.0) * f_canopy.z / height), 0.85);
+	}
 	if ((f_canopy.w <= 0.0) || (lights_count == 0U))
 		return albedo;
 	vec3 sun = -normalize(mat3(inv_view) * sun_light.dir);

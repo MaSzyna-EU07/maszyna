@@ -346,6 +346,7 @@ empty value. A **level** is `no`, `low`, `medium` or `high`, or a number 0 to 3;
 | `treegenx.season` | word | `auto` | – | `auto` (by the date), `spring`, `summer`, `autumn`, `winter` |
 | `treegenx.wind` | yes/no | yes | yes | They sway in the wind |
 | `treegenx.translucency` | yes/no | no | yes | The sun shines through their leaves |
+| `treegenx.leaflight` | yes/no | no | – | The leaves let the light from behind them through on every side, so the shaded side of a crown isn't black; needs `treegenx.translucency` |
 | `treegenx.classic` | yes/no | no | yes | The trees of `tree.inc` and the like are drawn as TreeGenX ones |
 | `treegenx.classicmodels` | yes/no | no | – | So are the trees placed as models |
 | `treegenx.shadowlod` | yes/no | no | yes | Shadows of near trees are made of a simpler model |
@@ -616,6 +617,7 @@ empty value. A **level** is `no`, `low`, `medium` or `high`, or a number 0 to 3;
 | `gfx.grass.light` | yes/no | no | yes | Blades are lit as blades |
 | `gfx.grass.shade` | yes/no | yes | – | Blades are darker lower down |
 | `gfx.grass.winter` | yes/no | yes | – | Brown and muddy green in winter, a fifth of the blades lush |
+| `gfx.grass.natural` | yes/no | no | – | Grass as a sward: thin blades in tufts, flowering stems, dead blades; brings `gfx.grass.light` and `gfx.grass.far` with it. Its cost goes with the number of blades, so mostly with `gfx.grass.density` and `gfx.grass.distance`; in a low view over an open meadow it took about a fifth longer than the grass without it, in most other views less |
 
 ### Screens of the vehicles
 

@@ -791,6 +791,23 @@ generated_turnout generate(network const &Network, turnout_id const Turnout, gen
 		result.parts.push_back(switch_part(result.name + "_2", {whole(main2, switched->second), whole(diverging2, switched->second)}, main2.solved.length, result.velocity, *type, Options));
 		break;
 	}
+	case turnout_kind::branched:
+	{
+		// the first switch with the stretch its diverging tracks run together, up to a short plain track before the second one
+		auto const &outer{*Network.find(switched->diverging)};
+		auto const &inner{*Network.find(switched->diverging2)};
+		auto const stagger{type->stagger};
+		auto const joint{stagger - std::min(1.0, (stagger - type->lead) * 0.5)};
+		result.parts.push_back(switch_part(result.name, {whole(main, switched->start), run(outer, switched->start, 0.0, joint)}, main.solved.length, result.velocity, *type, Options));
+		result.parts.push_back(plain_part(result.name + "_l", run(outer, switched->start, joint, stagger), switched->speed_diverging, Options));
+		// each track is laid on its own: the second switch starts at the one point, to the bit
+		auto from_inner{run(inner, switched->start, stagger, inner.solved.length)};
+		auto const from_outer{run(outer, switched->start, stagger, outer.solved.length)};
+		if (false == from_inner.empty() && false == from_outer.empty())
+			from_inner.front().path.points[segment_data::point::start] = from_outer.front().path.points[segment_data::point::start];
+		result.parts.push_back(switch_part(result.name + "_2", {std::move(from_inner), from_outer}, inner.solved.length - stagger, result.velocity, *type, Options));
+		break;
+	}
 	case turnout_kind::slip:
 	{
 		// a switch at each leg a slip curve leaves, the tracks crossing and the middles of the slip curves plain tracks, their ends further

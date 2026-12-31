@@ -5202,6 +5202,12 @@ msgstr "Nazwa##designname"
 msgid "Otherwise the second switch diverges the same way as the first, to the other side for Rpd, to the same side for Rpj"
 msgstr "W przeciwnym razie druga zwrotnica odgałęzia się tak samo jak pierwsza, w drugą stronę dla Rpd, w tę samą dla Rpj"
 
+msgid "As Id-4 has the one-sided double switches: the parts above are the outer one of the two diverging tracks, the ones below the inner one, both from the start of the switch and the same up to the second switch"
+msgstr "Tak jak rozjazdy podwójne jednostronne w Id-4: części powyżej to zewnętrzny z dwóch torów zwrotnych, części poniżej to wewnętrzny, oba od początku rozjazdu i jednakowe aż do drugiej zwrotnicy"
+
+msgid "The second switch is on the diverging track"
+msgstr "Druga zwrotnica leży na torze zwrotnym"
+
 msgid "Own: "
 msgstr "Własny: "
 
@@ -38640,3 +38646,81 @@ msgstr "Gdy są już tory, w dziale Teren wybierasz, co z nimi zrobić: Tory na 
 
 msgid "Imagery: GUGiK, geoportal.gov.pl"
 msgstr "Zdjęcia: GUGiK, geoportal.gov.pl"
+
+msgid "lush grass"
+msgstr "soczysta trawa"
+
+msgid "brome"
+msgstr "stokłosa"
+
+msgid "dry fescue"
+msgstr "sucha kostrzewa"
+
+msgid "reed grass"
+msgstr "trzcinnik"
+
+msgid "broad-leaved grass"
+msgstr "trawa szerokolistna"
+
+msgid "mown path"
+msgstr "koszona ścieżka"
+
+msgid "goldenrod"
+msgstr "nawłoć"
+
+msgid "yellow herbs"
+msgstr "żółte zioła"
+
+msgid "Flowering stems and dead blades"
+msgstr "Łodygi z kłosami i suche źdźbła"
+
+msgid "They aren't drawn: gfx.grass.natural is off in eu07.ini"
+msgstr "Nie są rysowane: gfx.grass.natural jest wyłączone w eu07.ini"
+
+msgid "Set by hand"
+msgstr "Ustaw ręcznie"
+
+msgid "Off: the stems, their heads and the dead blades follow from the height and the colours of the kind"
+msgstr "Wyłączone: łodygi, kłosy i suche źdźbła wynikają z wysokości i kolorów rodzaju"
+
+msgid "Stems (per m2)"
+msgstr "Łodygi (na m2)"
+
+msgid "Flowering stems on a square metre painted fully; 0: none, as in a mown lawn"
+msgstr "Łodygi z kłosami na metrze kwadratowym w pełni pokrytym trawą; 0: brak, jak na koszonym trawniku"
+
+msgid "Stem height (m)"
+msgstr "Wysokość łodygi (m)"
+
+msgid "Height of an average stem with its head, in metres"
+msgstr "Wysokość przeciętnej łodygi razem z kłosem, w metrach"
+
+msgid "Head colour"
+msgstr "Kolor kłosa"
+
+msgid "Colour of the spikelets at the top of the stems"
+msgstr "Kolor kłosków na szczycie łodyg"
+
+msgid "Head length (m)"
+msgstr "Długość kłosa (m)"
+
+msgid "How much of the top of a stem its spikelets take, in metres"
+msgstr "Jaką część szczytu łodygi zajmują kłoski, w metrach"
+
+msgid "Spikelet width (m)"
+msgstr "Szerokość kłoska (m)"
+
+msgid "Width of a spikelet in metres: 0.002 is a fine haze, 0.005 a coarse ear"
+msgstr "Szerokość kłoska w metrach: 0,002 to delikatna mgiełka, 0,005 gruby kłos"
+
+msgid "Head droops"
+msgstr "Zwisanie kłosa"
+
+msgid "0: the heads stand upright, 1: they hang and bow their stems over"
+msgstr "0: kłosy stoją prosto, 1: zwisają i wyginają łodygi"
+
+msgid "Dead blades"
+msgstr "Suche źdźbła"
+
+msgid "Share of the blades which are dead, in the colour of Dried out, all year"
+msgstr "Jaka część źdźbeł jest sucha przez cały rok, w kolorze „Wyschnięta”"

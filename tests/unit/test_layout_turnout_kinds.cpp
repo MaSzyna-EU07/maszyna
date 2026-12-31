@@ -112,6 +112,24 @@ void check_legs(layout::network const &State, layout::turnout const &Turnout, la
 		CHECK(State.find(Turnout.second)->ends.size() == 3);
 		break;
 	}
+	case turnout_kind::branched: {
+		// the main track whole, both diverging tracks off the start to the hand and together up to the second switch, the inner one ending
+		// at 1:n and the outer one at that angle to it
+		CHECK(glm::distance(plan(State, Turnout.main_end), start + Along * Type.length) < 1e-9);
+		CHECK(Turnout.second == node_id::none);
+		CHECK(State.find(Turnout.start)->ends.size() == 4);
+		auto const &outer{State.find(Turnout.diverging)->solved};
+		auto const &inner{State.find(Turnout.diverging2)->solved};
+		auto const angle{std::atan(1.0 / Type.ratio)};
+		CHECK(geometry::signed_angle(Along, inner.end.heading) == doctest::Approx(hand * angle).epsilon(1e-5));
+		CHECK(geometry::signed_angle(inner.end.heading, outer.end.heading) == doctest::Approx(hand * angle).epsilon(1e-4));
+		for (auto const at : {0.25, 0.5, 1.0}) {
+			CHECK(glm::distance(inner.position(Type.stagger * at), outer.position(Type.stagger * at)) < 1e-6);
+		}
+		CHECK(glm::distance(inner.position(Type.stagger + 5.0), outer.position(Type.stagger + 5.0)) > 0.05);
+		CHECK(Turnout.speed_diverging == switch_curve::branch_speed(Type.radius, Type.ratio, 0.0, 0.0, false).speed);
+		break;
+	}
 	default: {
 		// the main track a + b, the end of the diverging track at 1:n to the hand
 		CHECK(glm::distance(plan(State, Turnout.main_end), start + Along * Type.length) < 1e-9);
@@ -129,7 +147,10 @@ void check_legs(layout::network const &State, layout::turnout const &Turnout, la
 TEST_CASE("layout turnout kinds: every type of the catalogue is a type the model lays: ordinary, secant, symmetric, double, slips, crossings") {
 	auto const names{layout::turnout_types()};
 	auto const &entries{switch_design::catalogue_entries()};
-	CHECK(names.size() == entries.size());
+	// the retired ones are known, for the tracks laid of them, and not offered
+	auto const retired{std::ranges::count_if(entries, &switch_design::design::retired)};
+	CHECK(retired == 5);
+	CHECK(names.size() + static_cast<std::size_t>(retired) == entries.size());
 	std::map<turnout_kind, int> kinds;
 	for (auto const &entry : entries) {
 		CAPTURE(entry.name);
@@ -148,6 +169,7 @@ TEST_CASE("layout turnout kinds: every type of the catalogue is a type the model
 	                               << kinds[turnout_kind::slip] << ", crossings " << kinds[turnout_kind::crossing]);
 	CHECK(kinds[turnout_kind::symmetric] == 3);
 	CHECK(kinds[turnout_kind::twofold] == 15);
+	CHECK(kinds[turnout_kind::branched] == 3);
 	CHECK(kinds[turnout_kind::slip] == 18);
 	CHECK(kinds[turnout_kind::crossing] == 20);
 	std::string why;

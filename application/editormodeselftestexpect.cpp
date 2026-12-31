@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
 #include "world/Track.h"
+#include "world/TrackRails.h"
 #include "imgui/imgui.h"
 
 #include <algorithm>
@@ -708,6 +709,36 @@ void expect_steps(std::string const &What, std::istringstream &Words, std::size_
 	expectation(Steps == wanted, What, std::to_string(Steps), std::to_string(wanted));
 }
 
+// how far out from its own line the parts of a rail between its cuts are laid at most, as its wing rails are
+double farthest_out(track_rails::rail_plan const &Plan)
+{
+	auto farthest{0.0};
+	for (auto const &cut : Plan.cuts)
+		for (auto const *line : {&cut.ending.offsets, &cut.starting.offsets})
+			for (auto const &knot : *line)
+				farthest = std::max(farthest, knot.y);
+	return farthest;
+}
+
+// the wing rails of all the tracks end as wing rails: none is laid farther out from its own rail than given
+void expect_wings(std::string const &What, std::istringstream &Words)
+{
+	double most{0.0};
+	Words >> most;
+	if (malformed(What, Words))
+		return;
+	auto farthest{0.0};
+	for (auto *track : simulation::Paths.sequence())
+	{
+		if (track == nullptr || track->m_editorremoved || false == track_rails::cut_rails(*track))
+			continue;
+		for (auto const &path : track->plan_rails(true).plans)
+			for (auto const &plan : path)
+				farthest = std::max(farthest, farthest_out(plan));
+	}
+	expectation(farthest > 0.0 && farthest <= most, What, format("%.3f", farthest), format("above 0, at most %.3f", most));
+}
+
 } // namespace
 
 editor_mode::selftest_result editor_mode::selftest_expect(std::string const &command, std::istringstream &words)
@@ -736,6 +767,8 @@ editor_mode::selftest_result editor_mode::selftest_expect(std::string const &com
 		expect_cant(what, words, &editor_mode::cant_of_roll);
 	else if (kind == "joint")
 		expect_joint(what, words, &editor_mode::cant_of_roll);
+	else if (kind == "wings")
+		expect_wings(what, words);
 	else if (kind == "records")
 		expect_records(what, words);
 	else if (kind == "shaped")

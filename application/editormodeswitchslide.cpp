@@ -618,10 +618,11 @@ bool editor_mode::move_switch_paths(TTrack &Track, std::vector<segment_data> con
 	return true;
 }
 
-std::vector<editor_mode::switch_branch> editor_mode::switch_branches(TTrack const &Track, std::vector<editor_track::joint> const &Joints, std::vector<TTrack const *> const &Skip) const
+std::vector<editor_mode::switch_branch> editor_mode::switch_branches(TTrack const &Track, std::vector<editor_track::joint> const &Joints, std::vector<TTrack const *> const &Skip, TTrack const *Along) const
 {
 	std::vector<switch_branch> branches;
-	auto const axis{editor_track::main_axis(Track)};
+	// off the straight of the switch, or of the one it's a part of
+	auto const axis{editor_track::main_axis(Along != nullptr ? *Along : Track)};
 	if (false == axis.has_value())
 		return branches;
 	for (std::size_t i = 0; i < Joints.size(); ++i)
@@ -661,8 +662,17 @@ bool editor_mode::double_room(double_switch const &Set, double &Low, double &Hig
 	double low2{0.0};
 	double high2{0.0};
 	auto const axis{editor_track::main_axis(*Set.first)};
-	if (false == axis.has_value() || false == switch_room(*Set.first, low, high, Reason) || false == switch_room(*Set.second, low2, high2, Reason))
+	// with the second switch on the diverging track the first one lies on the straight alone
+	auto const branched{Set.branched()};
+	if (false == axis.has_value() || false == switch_room(*Set.first, low, high, Reason) || (false == branched && false == switch_room(*Set.second, low2, high2, Reason)))
 		return false;
+	if (branched)
+	{
+		Low = low;
+		High = high;
+		Length = axis->length;
+		return true;
+	}
 	auto const &main{Set.second->m_paths.front()};
 	Low = low;
 	High = axis->along(main.points[segment_data::point::start]) + high2;
@@ -702,7 +712,9 @@ struct editor_mode::double_laying
 		};
 		if (false == outer(*Set.first, Set.first->m_paths.front().points[segment_data::point::start], Paths[0].points[segment_data::point::start], true))
 			return false;
-		if (false == outer(*Set.second, Set.second->m_paths.front().points[segment_data::point::end], Paths[2].points[segment_data::point::end], false))
+		auto const branched{Set.branched()};
+		auto &last{branched ? *Set.first : *Set.second};
+		if (false == outer(last, last.m_paths.front().points[segment_data::point::end], Paths[branched ? 0 : 2].points[segment_data::point::end], false))
 			return false;
 		std::ranges::stable_sort(ends, [](outer_end const &A, outer_end const &B) { return A.move.shift > B.move.shift; });
 		return true;
@@ -773,7 +785,7 @@ bool editor_mode::move_double_paths(double_switch const &Set, std::vector<segmen
 		return false;
 	}
 	// where it goes, the cant of the line under both its switches and near them as at laying it: one breaking a hard rule stays as it is
-	if (auto const refusal{straight_switch_refusal(editor_track::find_straight(*Set.first, m_straights.tolerance), Paths[0].points[segment_data::point::start], Paths[2].points[segment_data::point::end], false,
+	if (auto const refusal{straight_switch_refusal(editor_track::find_straight(*Set.first, m_straights.tolerance), Paths[0].points[segment_data::point::start], Paths[Set.branched() ? 0 : 2].points[segment_data::point::end], false,
 	                                               {Set.first, Set.link, Set.second})};
 	    false == refusal.empty())
 	{
@@ -785,11 +797,9 @@ bool editor_mode::move_double_paths(double_switch const &Set, std::vector<segmen
 		return false;
 	laying.switches = {Set.first, Set.second};
 	laying.collect(Set);
-	auto const joint{Set.first->m_paths.front().points[segment_data::point::end]};
-	auto const &link{Set.link->m_paths.front()};
-	bool const reversed{glm::distance(link.points[segment_data::point::start], joint) > glm::distance(link.points[segment_data::point::end], joint)};
+	bool const reversed{Set.link_reversed()};
 	for (std::size_t k = 0; k < 2; ++k)
-		laying.branches[k] = switch_branches(*laying.switches[k], laying.joints[k], {Set.first, Set.link, Set.second});
+		laying.branches[k] = switch_branches(*laying.switches[k], laying.joints[k], {Set.first, Set.link, Set.second}, Set.branched() ? Set.first : nullptr);
 	editor_track::edit edit;
 	for (auto *track : {Set.first, Set.link, Set.second})
 		edit.capture(*track);
@@ -1198,9 +1208,9 @@ bool editor_mode::slide_switch(TTrack &Track, double const Distance)
 	if (crossover_of(Track).has_value())
 		return slide_curved_connection(Track, Distance);
 	// one bent into a curve slides along the curve
-	if (Track.m_paths.size() == 2 && has_controls(Track.m_paths.front()))
-		return slide_bent_switch(Track, Distance);
 	auto const set{double_of(Track)};
+	if (false == set.has_value() && Track.m_paths.size() == 2 && has_controls(Track.m_paths.front()))
+		return slide_bent_switch(Track, Distance);
 	auto &first{set.has_value() ? *set->first : Track};
 	if (first.m_paths.size() < 2)
 		return false;
@@ -1244,8 +1254,11 @@ bool editor_mode::switch_slides(TTrack const &Track) const
 	if (Track.eType == tt_Normal)
 	{
 		auto const set{double_of(Track)};
-		return set.has_value() && switch_slides(*set->first) && switch_slides(*set->second);
+		return set.has_value() && switch_slides(*set->first) && (set->branched() || switch_slides(*set->second));
 	}
+	// the second one of a double switch on the diverging track of the first goes along with it
+	if (auto const set{double_of(Track)}; set.has_value() && &Track == set->second && set->branched())
+		return switch_slides(*set->first);
 	if (Track.eType != tt_Switch || Track.m_paths.size() != 2 || Track.m_editorremoved)
 		return false;
 	if (false == has_controls(Track.m_paths.front()))

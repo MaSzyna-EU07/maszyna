@@ -458,6 +458,10 @@ existing data.
   scenery"). They are found by their names where they stood, and a driver whose order is gone looks at the road ahead anew. Games
   saved before this keep being refused. So is, as before, one saved with cars of a spawn point on the road, over the cars.
   Notices: whoever saves a game with road traffic. Needs: nothing.
+- **The traffic at a junction of roads goes on from a saved game as it would have without it** (#1616). The junction didn't keep
+  which car it had let in, how long the others waited, who made its stop at the stop sign and who the traffic lights let go on, so
+  a car about to turn could be stopped at its line after the load, and the cars behind it with it. Games saved before load as they
+  did. Notices: whoever loads a game with road traffic. Needs: nothing.
 - **A locomotive pushing wagons it isn't coupled to takes the command of the memory cell past them** (#1375,
   eu07/maszyna#643). With the orders `Loose_shunt` and `Bank` the command was left to the wagons, which are nearer to
   the cell but have nobody to carry it out. A train ahead with a driver keeps it as before, and so does any vehicle
@@ -1716,6 +1720,13 @@ existing data.
   pixel was turned down with `Bad texture: failed to load texture`, and the material went without it. It's read now, its
   grey in all three colours, opaque, as a truecolour file of the same picture. Notices: authors of height maps, roughness
   and masks saved as greyscale; the game data (pctga) has no such file as of December 2026. Needs: nothing.
+- **The one-sided double switches (Rpj) of the catalogue have their second switch on the diverging track of the first, as Id-4 has
+  them.** The second switch started on the main track, 5 m behind the first one, which no such switch does. Now both diverging tracks
+  run together to the second blades, as in fig. 6 of Id-4, with the main dimensions of its tables 8-2 and 8-3 within 2 mm and the frogs
+  within 4 cm: the 49E1 one is a common arc of R 190 m, then one track on along the arc and one straight on before its own. A template
+  of the user can be made so too (`second diverging`); one written before keeps its second switch on the main track. The symmetric
+  double switches (Rps) are no longer offered: Id-4 shows the scheme and has no type of it, these two were made up. Notices: who puts
+  these switches in the editor; the ones already laid stay as they are, and a project with them opens as before. Needs: nothing.
 - **`.ktx` textures and png, jpg and bmp files which hold another format no longer load** (#1143). Of `.ktx` files only
   the ETC2 ones with alpha were ever read; the file is now passed over, so the texture comes from the next of its formats
   (`.png` and the like) or is missing. A file named `.png`, `.jpg` or `.bmp` must hold one of these three: a Photoshop file
@@ -1737,6 +1748,11 @@ existing data.
   to the camera first; before, all of them, however many. The smoke of the graphics card, the default, has had its own cap.
   Notices: who plays with `gfx.smoke.gpu no`, by the furthest smoke or whirled up snow missing in a very smoky view, e.g.
   at `gfx.snow.wake max`. Needs: nothing.
+- **The editor puts the drive of a switch on its timbers.** A template of a drive can say where the arms it is screwed to the timbers
+  with are (`bay`, `across` and `seat` in `//$e switch:`, see `docs/scenery-includes.md`): it goes between the first two timbers past
+  the tips of the blades then, its arms on their tops, and moves along when another model of timbers is set. One which doesn't goes by
+  the tips as before. Notices: who puts switches in the editor; drives already in a scenery stay until their switch is changed. Needs:
+  nothing; `bay`, `across` and `seat` in the templates of the drives in the SVN, whose rods lie 57 to 63 cm past their zero.
 - **Vulkan: a glass of the cab the driver crashes on is left out** (fix/vulkan-guard-windscreen-pipelines): the NVIDIA driver
   610.62 took the simulator down as it compiled the glass with the snow (`mat_snow_windscreen`). On Windows the fault is caught
   now and the session goes on without that glass: no snow, water, insects or reflections on it, the view through it stays clear.
@@ -1769,6 +1785,25 @@ existing data.
   few metres across in random places of the bare soil, which reflect the sky and soak in over a few hours after it; before,
   the fields had none. By the texture: `uprawy/zaorane`, `uprawy/zbronowane`, `farm02`, `farm03`, `farm08` and
   `field_plowed_*`. Notices: players in heavy rain. Needs: nothing; `gfx.puddles no` leaves them out.
+- **A wing rail and a check rail are two pieces, and the check rails are as long as in Id-4.** Where the wing rail of a frog ended beside
+  a check rail of the same rail, as in a scissors crossover, it went on in place of the check rail to its far end, bent up to 1.4 m
+  off its own rail. It now ends as any other, and the check rail starts at least 10 cm past it. A check rail is straight from 0.3 m
+  before the throat to 0.3 m past where the nose is 40 mm wide (PKP PLK Id-4 gives 100-300 mm), 3.2 m long at 1:9 where it was 4.5 m
+  and more. Notices: everyone with `frogs` on. Needs: nothing.
+- **The clips of the timbers no longer stand in the rails of a frog, nor in the stock rails beside the blades.** Where the rails lie too
+  close for a plate with its clips, it was squeezed or stretched with the clips on it; a stock rail had a second bolt in its foot at
+  every timber along the blade. A plain plate as wide goes there now, made of the slide plate of the model (`slide`), and
+  the rails are held on the sides with room for a clip, if the model of the timbers has the new part `clip`: one clip with its bolt, its
+  origin under the middle of the foot of the rail, on its +x side. A model without `clip` has no clips in those places, one without
+  `slide` is drawn as before. Notices: sceneries with timbers that have fastenings. Needs: the part `clip` in the models of the
+  timbers in the SVN, only after the release with this change: a build without it draws the clip in the middle of every timber.
+- **The timbers set on the switches in the editor go under the piece between the two of a double switch too.** The button setting a model
+  of timbers left out the metre of plain track there. Notices: who sets the timbers in the editor. Needs: nothing.
+- **No timbers are missing under the uneven tracks of a scissors crossover.** With `uneven` on the tracks the timber led along one main
+  track took the diverging ones and left out the other main track, whose own timbers had no room and were left out as well: 8 of them
+  at each such place in Tomaszewo. A timber takes every track too close to one it already carries, and one under several uneven
+  tracks lies as close to the feet of all their rails as it can, not on the cant of the one it's led along. Notices: sceneries with
+  sleepers laid by the program and `uneven`. Needs: nothing.
 - **Shared timbers go on past the end of a switch** (#678). A plain track with sleeper models of its own, up to 20 m past a switch or a
   crossing with a model of timbers (`timbermodel`), takes these timbers where its sleepers would meet the ones of the track beside
   it; before, only a track with the model of timbers set on it did, and the sleepers of the others ran into each other. The ballast
@@ -1781,6 +1816,15 @@ existing data.
   colour of both. The grass of the terrain has it. The crops, the young winter
   cereals among them, and the kinds which follow the seasons by less than half don't. Notices: players.
   Needs: nothing; `gfx.grass.winter no` brings the old colours back.
+- **The grass can be drawn as a sward** (`gfx.grass.natural yes`, off by default): thin bowed blades in tufts, taller and lower by the
+  patch and lying one way in patches, flowering stems with loose heads, some blades dead, dark under it. It brings
+  `gfx.grass.light` and `gfx.grass.far` with it; the crops are drawn as before. A kind of grass in `terrain.yaml` may give
+  `stems`, `stem_height` and `dead`; the ones which don't have them worked out, and a release without the setting passes over
+  the keys. Notices: whoever turns it on. Needs: nothing.
+- **The trees of TreeGenX can be lit as leaves are** (`treegenx.leaflight yes`, off by default, with `treegenx.translucency yes`). The
+  colour of their leaves and bark was taken twice, from the texture and from the material of the model, so an oak was nearly black
+  and a maple garish; with the setting it's taken once, and the leaves let the light from behind them through. Notices: whoever
+  turns it on. Needs: nothing, the models stay as they are.
 - **The game no longer puts the new grass into the older sceneries by itself.** `gfx.grass.ground` put blades on every nearly
   level surface whose material had grass in its name, where the author of the scenery had put none, and `gfx.grass.classic` drew
   the tufts of the author as blades near the camera. Notices: whoever had them on; the scenery looks as its author made it.
@@ -1789,6 +1833,9 @@ existing data.
 
 ## Editor
 
+- **Grasses of the line side among the presets, and the stems of a kind in its panel.** F4 Terrain, Grass: eight more kinds to add
+  (lush grass, brome, dry fescue, reed grass, broad-leaved grass, a mown path, goldenrod, yellow herbs), and for a chosen grass
+  its flowering stems, their heads and its dead blades, drawn with `gfx.grass.natural`. Notices: scenery authors. Needs: nothing.
 - **Bays for the buses beside a road, with shelters.** In F4 Roads a selected piece has a section "Bus bays": a bay is added on the
   left or on the right of the road, or on both, with its place, length, depth and the lengths of the ways in and out. The edge of
   the surface goes around it with its kerb, sidewalk, shoulder and bank, a safety barrier on that side is broken along the bay, and

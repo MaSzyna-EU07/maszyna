@@ -938,6 +938,9 @@ void read_plant(YAML::Node const &Entry, grass_def &Kind)
 	number("translucency", Kind.translucency, 0.f, 1.f);
 	number("sheen", Kind.sheen, 0.f, 1.f);
 	number("reach", Kind.reach, 0.f, 1000.f);
+	number("stems", Kind.stems, 0.f, 400.f);
+	number("stem_height", Kind.stemHeight, 0.f, 3.f);
+	number("dead", Kind.dead, 0.f, 1.f);
 }
 
 // written only where the kind has them, so a palette of blades of grass is written as it always was
@@ -953,11 +956,46 @@ void write_plant(YAML::Emitter &Out, grass_def const &Kind)
 	};
 	number("head_length", Kind.head_length);
 	number("head_width", Kind.head_width);
-	number("head_droop", Kind.head_droop);
+	// an upright ear is what a crop has without the key, for a grass it is told from the droop worked out
+	if (Kind.head_droop > 0.f || (Kind.head_droop == 0.f && Kind.archetype == grass_archetype::blade))
+		Out << YAML::Key << "head_droop" << YAML::Value << Kind.head_droop;
 	number("awns", Kind.awns);
 	number("translucency", Kind.translucency);
 	number("sheen", Kind.sheen);
 	number("reach", Kind.reach);
+	auto const given = [&Out](char const *Key, float const Value) {
+		if (Value >= 0.f)
+			Out << YAML::Key << Key << YAML::Value << Value;
+	};
+	given("stems", Kind.stems);
+	given("stem_height", Kind.stemHeight);
+	given("dead", Kind.dead);
+}
+
+// the colour as it's seen, in linear rgb
+glm::vec3 linearColour(glm::vec3 const &Seen)
+{
+	return glm::pow(glm::clamp(Seen, glm::vec3{0.f}, glm::vec3{1.f}), glm::vec3{2.2f});
+}
+
+// the stems and the dead blades of a kind of grass for gfx.grass.natural: as the kind has them, or such as grass of its height has
+void swardOf(grass_def const &Kind, gfx::grass_kind &Entry)
+{
+	if (Kind.archetype != grass_archetype::blade || Kind.reach > 0.f)
+		return;
+	// a lawn is mown before it flowers
+	auto const worked{Kind.height >= 0.2f ? 22.f : 0.f};
+	Entry.dead = Kind.dead >= 0.f ? Kind.dead : 0.10f;
+	Entry.stems = Kind.stems >= 0.f ? Kind.stems : worked;
+	Entry.stemHeight = Kind.stemHeight >= 0.f ? Kind.stemHeight : Kind.height * 1.5f;
+	if (Kind.head == glm::vec3{0.f})
+		Entry.head = linearColour(glm::mix(Kind.tip, Kind.dry, 0.6f));
+	if (Kind.head_length <= 0.f)
+		Entry.head_length = Entry.stemHeight * 0.3f;
+	if (Kind.head_width <= 0.f)
+		Entry.head_width = 0.005f;
+	if (Kind.head_droop < 0.f)
+		Entry.head_droop = 0.35f;
 }
 } // namespace
 
@@ -990,13 +1028,44 @@ gfx::grass_kind GrassKind(grass_def const &kind)
 	entry.head = glm::pow(glm::clamp(kind.head, glm::vec3{0.f}, glm::vec3{1.f}), glm::vec3{2.2f});
 	entry.head_length = kind.head_length;
 	entry.head_width = kind.head_width;
-	entry.head_droop = kind.head_droop;
+	entry.head_droop = std::max(0.f, kind.head_droop);
 	entry.awns = kind.awns;
 	entry.translucency = kind.translucency;
 	entry.sheen = kind.sheen;
 	entry.reach = kind.reach;
+	swardOf(kind, entry);
 	return entry;
 }
+
+namespace
+{
+// a kind of the presets with flowering stems (gfx.grass.natural). Head: its colour; Shape: its length, width, droop and awns; Sward: the
+// stems on a square metre, their height and the share of the dead blades
+grass_def flowering(grass_def Kind, glm::vec3 const &Head, glm::vec4 const &Shape, glm::vec3 const &Sward)
+{
+	Kind.head = Head;
+	Kind.head_length = Shape.x;
+	Kind.head_width = Shape.y;
+	Kind.head_droop = Shape.z;
+	Kind.awns = Shape.w;
+	Kind.stems = Sward.x;
+	Kind.stemHeight = Sward.y;
+	Kind.dead = Sward.z;
+	return Kind;
+}
+
+// a kind of the presets which is a herb with a cap of flowers, drawn up to Reach metres
+grass_def herb(grass_def Kind, glm::vec3 const &Head, float const Length, float const Width, float const Reach)
+{
+	Kind.archetype = grass_archetype::rape;
+	Kind.head = Head;
+	Kind.head_length = Length;
+	Kind.head_width = Width;
+	Kind.translucency = 0.5f;
+	Kind.reach = Reach;
+	return Kind;
+}
+} // namespace
 
 std::vector<grass_def> const &grass_presets()
 {
@@ -1007,6 +1076,15 @@ std::vector<grass_def> const &grass_presets()
 	    {"dry grass", {0.36f, 0.32f, 0.16f}, {0.80f, 0.72f, 0.45f}, 0.30f, 0.45f, 0.016f, 70.f, 0.40f, {0.82f, 0.74f, 0.50f}, 0.5f},
 	    {"tall grass", {0.18f, 0.27f, 0.07f}, {0.60f, 0.66f, 0.30f}, 0.70f, 0.35f, 0.022f, 40.f, 0.45f, {0.76f, 0.66f, 0.40f}, 1.f},
 	    {"weeds", {0.16f, 0.25f, 0.08f}, {0.45f, 0.55f, 0.22f}, 0.16f, 0.60f, 0.030f, 30.f, 0.25f, {0.52f, 0.44f, 0.28f}, 1.f},
+	    // the grasses of the line side, matched to photographs with gfx.grass.natural
+	    flowering({"lush grass", {0.13f, 0.24f, 0.05f}, {0.42f, 0.62f, 0.17f}, 0.46f, 0.6f, 0.020f, 120.f, 0.32f, {0.70f, 0.66f, 0.40f}, 1.f}, {0.62f, 0.64f, 0.34f}, {0.18f, 0.004f, 0.35f, 0.f}, {10.f, 0.62f, 0.05f}),
+	    flowering({"brome", {0.20f, 0.28f, 0.09f}, {0.55f, 0.63f, 0.28f}, 0.34f, 0.5f, 0.010f, 130.f, 0.42f, {0.78f, 0.72f, 0.48f}, 0.7f}, {0.76f, 0.77f, 0.50f}, {0.15f, 0.003f, 0.7f, 0.006f}, {90.f, 0.50f, 0.12f}),
+	    flowering({"dry fescue", {0.26f, 0.28f, 0.12f}, {0.66f, 0.62f, 0.34f}, 0.33f, 0.6f, 0.008f, 60.f, 0.38f, {0.72f, 0.62f, 0.42f}, 0.4f}, {0.76f, 0.62f, 0.45f}, {0.12f, 0.0022f, 0.15f, 0.f}, {70.f, 0.52f, 0.28f}),
+	    flowering({"reed grass", {0.30f, 0.32f, 0.14f}, {0.66f, 0.65f, 0.36f}, 0.44f, 0.6f, 0.008f, 120.f, 0.40f, {0.80f, 0.72f, 0.48f}, 0.5f}, {0.76f, 0.70f, 0.48f}, {0.15f, 0.0025f, 0.35f, 0.f}, {75.f, 0.68f, 0.35f}),
+	    flowering({"broad-leaved grass", {0.16f, 0.29f, 0.06f}, {0.50f, 0.68f, 0.20f}, 0.36f, 0.5f, 0.034f, 90.f, 0.40f, {0.72f, 0.66f, 0.38f}, 0.3f}, {0.f, 0.f, 0.f}, {}, {0.f, 0.5f, 0.03f}),
+	    flowering({"mown path", {0.40f, 0.42f, 0.20f}, {0.62f, 0.65f, 0.34f}, 0.06f, 0.5f, 0.010f, 260.f, 0.50f, {0.72f, 0.66f, 0.42f}, 0.5f}, {0.f, 0.f, 0.f}, {}, {0.f, 0.1f, 0.38f}),
+	    herb({"goldenrod", {0.16f, 0.26f, 0.08f}, {0.34f, 0.46f, 0.16f}, 1.15f, 0.25f, 0.010f, 60.f, 0.15f, {0.74f, 0.66f, 0.40f}, 0.f}, {0.90f, 0.76f, 0.12f}, 0.24f, 0.03f, 120.f),
+	    herb({"yellow herbs", {0.16f, 0.25f, 0.08f}, {0.34f, 0.48f, 0.18f}, 0.42f, 0.35f, 0.006f, 30.f, 0.20f, {0.74f, 0.66f, 0.40f}, 0.f}, {0.88f, 0.84f, 0.16f}, 0.10f, 0.018f, 45.f),
 	};
 	return presets;
 }

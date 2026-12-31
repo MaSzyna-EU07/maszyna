@@ -56,6 +56,10 @@ void read_kind(int kind)
 {
 }
 
+void read_shares()
+{
+}
+
 #define VERTEX_ID gl_VertexID
 #define INSTANCE_ID gl_InstanceID
 

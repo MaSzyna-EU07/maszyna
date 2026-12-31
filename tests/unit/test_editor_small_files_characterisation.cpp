@@ -355,7 +355,7 @@ TEST_CASE("switch design: the catalogue is whole")
 		values[3] += built.offset;
 		values[4] += built.a + built.b;
 	}
-	check_values(values, std::array{59.0, 2064.7383, 20065.0, 109.069406, 1914.94903});
+	check_values(values, std::array{57.0, 1948.39077, 19265.0, 108.606894, 1850.32774});
 }
 
 TEST_CASE("switch design: tangents fitted in every way")

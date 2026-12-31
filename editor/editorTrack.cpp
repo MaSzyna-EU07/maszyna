@@ -3765,6 +3765,7 @@ std::optional<editor_track::switch_template> editor_track::template_of(switch_de
 		entry.second = {shape.paths[2], shape.paths[3]};
 		entry.link = shape.paths[4];
 		entry.stagger = shape.stagger;
+		entry.branched = shape.branched;
 	}
 	auto const decimals = [](double const Value) { return format("%.3f", Value); };
 	entry.label = Design.name + "  a " + decimals(entry.a) + " b " + decimals(entry.b) + (Design.note.empty() ? std::string{} : " " + Design.note);

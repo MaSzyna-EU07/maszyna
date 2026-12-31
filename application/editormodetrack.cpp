@@ -2036,7 +2036,7 @@ void editor_mode::render_turnout_slide(turnout_view const &view)
 	double low{0.0};
 	double high{0.0};
 	double reach{view.length};
-	auto const slides{switch_slides(*track) && (set.has_value() ? switch_slides(*set->second) && double_room(*set, low, high, reach, m_switch.status) : switch_room(*track, low, high, m_switch.status))};
+	auto const slides{switch_slides(*track) && (set.has_value() ? (set->branched() || switch_slides(*set->second)) && double_room(*set, low, high, reach, m_switch.status) : switch_room(*track, low, high, m_switch.status))};
 	ImGui::PushID("turnout");
 	if (ImGui::TreeNode(STR_C("More settings")))
 	{
@@ -2616,7 +2616,8 @@ void editor_mode::delete_double_switch(double_switch const &set)
 	if (auto const known{switch_store::named(*set.first)})
 		switch_store::forget(known->name);
 	auto main{set.first->m_paths.front()};
-	main.points[segment_data::point::end] = set.second->m_paths.front().points[segment_data::point::end];
+	if (false == set.branched())
+		main.points[segment_data::point::end] = set.second->m_paths.front().points[segment_data::point::end];
 	auto const velocity{speed_check::path_velocity(*set.first, 0)};
 	for (auto *part : {set.first, set.link, set.second})
 		editor_track::retire(*part);
