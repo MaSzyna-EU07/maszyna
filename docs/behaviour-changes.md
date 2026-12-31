@@ -2115,6 +2115,11 @@ existing data.
 - **Splitting a track (K) keeps its heights** (#1050): the point of the split took the height of the ground and the ballast, a
   break of the grade; that is an entry of the menu of the track now ("Split here, a break of the grade"). Notices: authors
   laying tracks; nothing already in a scenery changes. Needs: nothing.
+- **Fixed: a disconnector stayed on the list and in the file after its pole was removed.** The disconnectors standing on the pole, or joined to
+  the wires at its suspension, go with it, and Ctrl+Z brings all of it back at once. One which only stands there stays while another
+  cantilever of the pole does. Notices: scenery authors of the new catenary. Needs: nothing.
+- **C (continue the chain) keeps the pages of the gantries and semi-gantries open** rather than going over to the poles. Notices: scenery
+  authors of the new catenary. Needs: nothing.
 - **The catenary editor writes entries the current release can't read** (#1050), only where their features are used: in a
   suspension `number`, `sign2`, `foundation_lift`; in an anchor `file`, `shift`, `number`, `foundation_lift`, `safety`; in a
   gantry `reversed`, `number`, the beam `none`. The release logs an error for them. A catenary saved without these features is

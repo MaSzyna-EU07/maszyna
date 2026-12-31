@@ -8345,6 +8345,46 @@ void catenary_editor::catenary_delete_free_anchors(std::size_t const Index)
 	}
 }
 
+// the disconnectors standing on the pole which goes, or joined to the wires at its suspension: they go with it, in the same step of the undo. One
+// which only stands there stays on the pole while another cantilever of it does
+void catenary_editor::catenary_delete_disconnectors(std::size_t const Index)
+{
+	auto &tool{m_catenary};
+	auto const *current{catenary_scene_get(Index)};
+	if (current == nullptr || current->name.empty())
+		return;
+	auto const name{current->name};
+	auto const file{catenary_scene_file_of(Index)};
+	std::string heir;
+	for (auto const other : pole_sharers(Index))
+		if (auto const *data{catenary_scene_get(other)}; data != nullptr && other != Index && false == data->name.empty() && catenary_scene_file_of(other) == file)
+			heir = data->name;
+	auto const group{tool.group};
+	auto const before{tool.undo.size()};
+	for (std::size_t index = 0; index < catenary_disconnector_size(); ++index)
+	{
+		auto const *data{catenary_disconnector_get(index)};
+		if (data == nullptr || catenary_disconnector_file(index) != file)
+			continue;
+		auto const joined{data->from_point == name || (data->to_chain != "cable" && data->to_point == name)};
+		if (false == joined && data->on != name)
+			continue;
+		if (joined || heir.empty())
+		{
+			disconnector_remove(index);
+			continue;
+		}
+		auto changed{*data};
+		changed.on = heir;
+		disconnector_change(index, changed);
+	}
+	for (auto k{before}; k < tool.undo.size(); ++k)
+		tool.undo[k].group = group;
+	tool.group = group;
+	if (tool.disconnector_selected >= 0 && catenary_disconnector_get(static_cast<std::size_t>(tool.disconnector_selected)) == nullptr)
+		tool.disconnector_selected = -1;
+}
+
 bool catenary_editor::catenary_delete_selected()
 {
 	auto &tool{m_catenary};
@@ -8362,6 +8402,7 @@ bool catenary_editor::catenary_delete_selected()
 	if (current == nullptr)
 		return false;
 	++tool.group;
+	catenary_delete_disconnectors(index);
 	catenary_delete_leave_chains(index);
 	catenary_delete_leave_umbrella(index);
 	catenary_delete_hand_over_pole(index);
@@ -20472,10 +20513,16 @@ bool catenary_editor::catenary_command(editor_commands::command const Id)
 	switch (Id)
 	{
 	case editor_commands::command::catenary_continue:
+	{
 		if (tool.selected < 0)
 			return false;
+		// the pages of the gantries stay: the next cantilever may go on a gantry (user, 2026-12-27)
+		auto const page{tool.page};
 		catenary_chain_continue(static_cast<std::size_t>(tool.selected));
+		if (page == 1 || page == 4)
+			tool.page = page;
 		return true;
+	}
 	case editor_commands::command::catenary_swap:
 		// the swap of the short and the long cantilever: of the selected pole, or of the next one
 		if (false == (tool.page == 0 || tool.selected >= 0 || tool.anchor_cantilever >= 0 || ((tool.page == 1 || tool.page == 4) && tool.gantry_selected >= 0)))

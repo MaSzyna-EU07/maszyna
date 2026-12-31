@@ -958,6 +958,7 @@ struct catenary_editor
 	void catenary_delete_leave_umbrella(std::size_t Index);
 	void catenary_delete_hand_over_pole(std::size_t Index);
 	void catenary_delete_free_anchors(std::size_t Index);
+	void catenary_delete_disconnectors(std::size_t const Index);
 	// the whole chain at once: its poles (those no other chain uses), its anchors and the chain itself, one step of the undo
 	void catenary_chain_delete_all(std::size_t Chain);
 	void catenary_anchor_remove_named(std::string_view Name, std::string_view File, int Group);
