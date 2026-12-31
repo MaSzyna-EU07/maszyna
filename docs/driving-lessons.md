@@ -38,6 +38,8 @@ it is in, and the scenario starts without the lesson.
 A text is given by the language (`en`, `pl`, ...); a language which isn't there gets the English one. In `end` and in the text of a mistake the
 name of a command in braces, `{trainbrakeservice}`, is replaced by the key the player has for it.
 
+While the player is away from the cab the lesson started in, the bar tells to go back to it in place of the command of the step.
+
 A lesson with `prepared` or `mistakes` isn't given in a game loaded from a save: what has been carried out isn't kept in it.
 
 ## A step

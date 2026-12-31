@@ -107,6 +107,8 @@ public:
 	// Cab: where the player is, 1 or -1, and 0 between the cabs. Active: the cab the vehicle is driven from
 	void update(int Cab);
 	bool is_rear(int Cab, int Active) const;
+	// the command of the game which takes the player from Cab towards the cab of the lesson; empty in it, and before there is one
+	std::string_view way_back(int Cab) const;
 
 private:
 	int m_cab{0}; // 0 until the player is in a cab

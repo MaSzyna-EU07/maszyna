@@ -75,6 +75,7 @@ private:
 	double m_readytime{0.0}; // how long the engine has run without a break since then
 	double m_finishedtime{0.0}; // how long the end of the lesson has been shown
 	driving_lesson::train_head m_head;
+	std::string m_wayback; // the command to go back to the cab of the lesson with, empty for a player who is in it
 	std::size_t m_viewedsteps{0}; // the steps which have had their view already
 	bool m_viewmoved{false}; // the eye is where a step has put it
 	glm::vec3 m_viewway{0.f}; // how it got there

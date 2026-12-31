@@ -151,6 +151,15 @@ TEST_CASE("driving lesson: the head of the train stays when the player goes to t
 			CHECK(head.is_rear(at, at) == (cab < 0));
 		}
 	}
+	// told to go back to the cab of the lesson, also from the engine room on the way
+	for (int const cab : {1, -1}) {
+		train_head at;
+		CHECK(at.way_back(cab).empty());
+		at.update(cab);
+		CHECK(at.way_back(cab).empty());
+		CHECK(at.way_back(0) == (cab > 0 ? "cabchangeforward" : "cabchangebackward"));
+		CHECK(at.way_back(-cab) == at.way_back(0));
+	}
 	// the train stands before the sign: seen from the other cab it is still ahead, so nothing was passed
 	train_head head;
 	head.update(1);
