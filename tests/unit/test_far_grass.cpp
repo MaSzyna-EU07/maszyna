@@ -145,6 +145,11 @@ TEST_CASE("far grass: the sward of the shader is the one seen from afar and coun
 	auto const text{read.str()};
 	CHECK(text.find(std::format("NATURAL_ALBEDO = {:.2f};", gfx::grassNaturalAlbedo)) != std::string::npos);
 	CHECK(text.find(std::format("NATURAL_WHOLE = {:.1f};", gfx::grassNaturalWhole)) != std::string::npos);
+	CHECK(text.find(std::format("WINTER_LOW = {:.2f};", gfx::grassWinterLow)) != std::string::npos);
+	CHECK(text.find(std::format("WINTER_TALL = {:.1f};", gfx::grassWinterTall)) != std::string::npos);
+	CHECK(text.find(std::format("WINTER_BLEACH = {:.2f};", gfx::grassWinterBleach)) != std::string::npos);
+	auto const &straw{gfx::grassWinterStraw};
+	CHECK(text.find(std::format("WINTER_STRAW = vec3({:.2f}, {:.2f}, {:.2f});", straw.r, straw.g, straw.b)) != std::string::npos);
 }
 
 TEST_CASE("far grass: the ground is told of the sward (gfx.grass.natural) and takes its darker colour") {

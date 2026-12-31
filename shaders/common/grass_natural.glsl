@@ -126,7 +126,7 @@ const float WINTER_LOW = 0.12;
 const float WINTER_TALL = 0.3;
 // how much of its colour the straw of the winter lost, and what's left of it. as in rendering/common/fargrass.h
 const float WINTER_BLEACH = 0.45;
-const vec3 WINTER_STRAW = vec3(1.16, 1.12, 1.0);
+const vec3 WINTER_STRAW = vec3(1.16, 1.12, 1.00);
 const vec3 WINTER_RUST = vec3(1.0, 0.8, 0.6);
 vec2 winter_lie(vec2 place, vec2 downhill)
 {
@@ -277,9 +277,10 @@ void natural_plant()
 			lean *= 1.7;
 		}
 	}
-	if (stem || dead || false == lush)
+	bool straw = stem || dead || false == lush;
+	if (winter > 0.0 && straw)
 		lean = mix(lean, winter_lie(place, groundnormal.xz) + outward * 0.12, winter * (0.7 + 0.3 * leanrandom) * mix(0.25, 1.0, smoothstep(0.25, 0.6, mixed.y)));
-	else
+	if (false == straw)
 		// what's green in the winter is the short growth under the dead blades
 		len *= mix(1.0, mix(0.2, 0.5, mixedwide.x), winter);
 	len = len * grows - buried;
@@ -340,7 +341,7 @@ void natural_plant()
 	vec3 tint = vec3(1.0 + 0.26 * hue, 1.0 + 0.06 * hue, 1.0 - 0.26 * hue) * (0.79 + 0.42 * shade) * NATURAL_ALBEDO * mix(NATURAL_WARMTH, vec3(1.0), 0.6 * winter);
 	// the low patches lie in the shade of the taller ones about them
 	float open = mix(1.0, mix(0.55, 1.15, smoothstep(0.55, 1.25, stands)), tall);
-	tint *= open * mix(0.72, 1.16, mixed.y);
+	tint *= open * mix(1.0, mix(0.72, 1.16, mixed.y), tall);
 	float lai = NATURAL_LEAVES * painted * tall;
 
 	int stalk = 2 * (segments + 1);
