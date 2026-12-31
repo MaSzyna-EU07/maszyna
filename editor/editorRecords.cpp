@@ -811,20 +811,20 @@ namespace
 {
 
 // the items of the word, the commas between them left out
-std::vector<std::string> items_of(std::string const &Word)
+std::vector<std::string> items_of(std::string_view const Word)
 {
 	std::vector<std::string> result;
 	for (std::size_t from = 0; from < Word.size();)
 	{
 		auto const comma{std::min(Word.find(',', from), Word.size())};
-		result.push_back(Word.substr(from, comma - from));
+		result.emplace_back(Word.substr(from, comma - from));
 		from = comma + 1;
 	}
 	return result;
 }
 
 // the settings of the signals the word lists, each <signal>=<value>; an item which isn't one is passed over
-std::vector<std::pair<std::string, std::string>> settings_of(std::string const &Word)
+std::vector<std::pair<std::string, std::string>> settings_of(std::string_view const Word)
 {
 	std::vector<std::pair<std::string, std::string>> result;
 	for (auto const &item : items_of(Word))
@@ -848,7 +848,7 @@ char const *block_word(block_kind const Kind)
 }
 
 // the joints the word lists: +x/y/z for one put by hand, -x/y/z for a planned one taken away
-void read_joints(station &Entry, std::string const &Word)
+void read_joints(station &Entry, std::string_view const Word)
 {
 	for (auto const &item : items_of(Word))
 	{

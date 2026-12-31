@@ -1378,7 +1378,7 @@ design fitted_of(entry_values const &Values, std::string &Error)
 }
 
 // a slip or a crossing
-design crossed_of(entry_values const &Values, std::string const &Type, std::string &Error)
+design crossed_of(entry_values const &Values, std::string_view const Type, std::string &Error)
 {
 	design made;
 	made.type = Type;
@@ -1390,7 +1390,7 @@ design crossed_of(entry_values const &Values, std::string const &Type, std::stri
 	return made;
 }
 
-design double_of(entry_values const &Values, std::string const &Type, std::string &Error)
+design double_of(entry_values const &Values, std::string_view const Type, std::string &Error)
 {
 	auto const symmetric{Type == "Rps"};
 	ordinary first;
@@ -1430,7 +1430,7 @@ design single_of(entry_values const &Values, std::string &Error)
 }
 
 // the geometry of the switch, given in one of the ways the catalogue has
-design geometry_of(entry_values const &Values, std::string const &Type, std::string &Error)
+design geometry_of(entry_values const &Values, std::string_view const Type, std::string &Error)
 {
 	if (Values.has_parts)
 		return explicit_of(Values, Error);
