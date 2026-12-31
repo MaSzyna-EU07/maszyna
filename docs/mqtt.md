@@ -64,7 +64,10 @@ zero. It comes before the other values of the new cab. Only the order in which a
 fixed. Compare it with the last one: it may grow by more than one, as on the way through the engine room. It starts anew with each
 run of the simulator, so hold the power back after each connection too.
 
-The simulator does so by itself as well: after a connection, and after each change of the cab, it takes no position of a controller
+A value which is the same in the new cab isn't sent again: a desk keeps what it was told, and doesn't put its lamps out for a new
+session.
+
+The simulator holds the power back by itself as well: after a connection, and after each change of the cab, it takes no position of a controller
 which gives power until the client has sent one without (`mastercontrollerset` up to `nopower`, or `jointcontrollerset` up to 0.5).
 
 More of `state/`:
@@ -116,9 +119,12 @@ before that. At most 8 requests of a client wait.
 | `wiper1reducerset` to `wiper4reducerset` | the position |
 
 **Any other command is a button:** more than 0.5 presses it, less lets it go. Send both: the horn sounds as long as it is held. A command
-such as `pantographraisefront` acts when it's pressed. One which is held already isn't pressed again.
+such as `trainbrakeemergency` acts when it's pressed: the brake stays where it put it. One which is held already isn't pressed again.
 
 An empty message lets a lever go: one with a spring goes back. The simulator does it too when the client leaves.
+
+Which of them work depends on the cab, as with the keyboard. One with a selector of the pantographs takes `pantographselectnext` and
+`pantographvalvesupdate`, for example, and not `pantographraisefront`.
 
 These are the commands of what a cab has. Those of the simulator itself (the end of the game, the pause, the weather, the time,
 the events, the debug mode), of the camera, of the AI driver and of the couplings aren't offered.
