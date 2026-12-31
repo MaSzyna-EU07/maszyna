@@ -15971,6 +15971,8 @@ bool
 temperature_anchor( scene_anchor &Anchor ) {
     if( Anchor.removed || std::abs( Anchor.temperature - Global.AirTemperature ) < 0.5 ) { return false; }
     assemble_anchor( Anchor );
+    // also when it couldn't be put together (its pole isn't there): otherwise it would be tried again and again in every frame
+    Anchor.temperature = Global.AirTemperature;
     follow_anchor( Anchor );
     return true;
 }

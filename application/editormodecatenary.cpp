@@ -7624,8 +7624,7 @@ void catenary_editor::catenary_press_select(track_intent const &Intent)
 	if (tool.anchor_pick >= 0)
 	{
 		// the tensioning device on this pole
-		if (catenary_anchor_create(static_cast<std::size_t>(tool.anchor_pick), tool.anchor_pick_start, Intent.index, tool.anchor_pick_contact))
-			tool.anchor_pick = -1;
+		catenary_anchor_picked(Intent.index, -1, -1);
 		return;
 	}
 	tool.umbrella_from = -1;
@@ -7698,8 +7697,7 @@ void catenary_editor::catenary_press_gantry(track_intent const &Intent)
 	if (tool.anchor_pick >= 0)
 	{
 		// the tensioning device on the leg of this gantry nearer to the end of the chain
-		if (catenary_anchor_create(static_cast<std::size_t>(tool.anchor_pick), tool.anchor_pick_start, -1, tool.anchor_pick_contact, Intent.index))
-			tool.anchor_pick = -1;
+		catenary_anchor_picked(-1, Intent.index, -1);
 		return;
 	}
 	tool.gantry_selected = Intent.index;
@@ -7991,8 +7989,7 @@ void catenary_editor::catenary_press(track_intent const &Intent)
 	if (is_intent(Intent, anchor) && tool.anchor_pick >= 0)
 	{
 		// the second tensioning device on the own pole of this anchor, from the other side (the user 2026-12-19)
-		if (catenary_anchor_create(static_cast<std::size_t>(tool.anchor_pick), tool.anchor_pick_start, -1, tool.anchor_pick_contact, -1, Intent.index))
-			tool.anchor_pick = -1;
+		catenary_anchor_picked(-1, -1, Intent.index);
 		return;
 	}
 	if (is_intent(Intent, anchor))
@@ -12330,12 +12327,21 @@ std::optional<glm::dvec2> catenary_editor::catenary_chain_way(std::size_t const 
 	return back ? -*along : *along;
 }
 
-void catenary_editor::catenary_chain_single(std::size_t const Pole)
+// a pole or a drop with its cantilever, which stands in no chain
+bool catenary_editor::catenary_pole_loose(int const Pole) const
+{
+	auto const *data{Pole >= 0 ? catenary_scene_get(static_cast<std::size_t>(Pole)) : nullptr};
+	std::size_t position{0};
+	return data != nullptr && data->has_at && catenary_chain_of(static_cast<std::size_t>(Pole), position) < 0;
+}
+
+// a chain of this pole alone, anchored at one end: on a new pole, or on the pole, the gantry or the anchor pole picked; one undo step
+bool catenary_editor::catenary_chain_from_pole(std::size_t const Pole, bool const Start, int const On, int const Gantry, int const With)
 {
 	auto &tool{m_catenary};
+	if (false == catenary_pole_loose(static_cast<int>(Pole)))
+		return false;
 	auto const *current{catenary_scene_get(Pole)};
-	if (current == nullptr || false == current->has_at)
-		return;
 	auto const file{catenary_scene_file_of(Pole)};
 	auto const group{++tool.group};
 	auto const recorded{tool.undo.size()};
@@ -12357,20 +12363,58 @@ void catenary_editor::catenary_chain_single(std::size_t const Pole)
 	created.suspensions = {data.name};
 	auto const chain{catenary_chain_add(file, created)};
 	tool.undo.emplace_back(group, true, chain, std::nullopt, std::nullopt, false);
-	if (false == catenary_anchor_create(chain, false, -1))
+	if (false == catenary_anchor_create(chain, Start, On, false, Gantry, With))
 	{
 		// without an anchor it isn't a chain
 		catenary_chain_remove(chain);
 		tool.undo.pop_back();
-		tool.status = STR("The wires can't be anchored here: no track under them");
-		return;
+		// a pole picked: why it can't carry the anchor is told already
+		if (On < 0 && Gantry < 0 && With < 0)
+			tool.status = STR("The wires can't be anchored here: no track under them");
+		return false;
 	}
-	catenary_anchor_create(chain, true, -1);
-	// the anchors were recorded as steps of their own: all of it is one
+	// the anchor was recorded as a step of its own: all of it is one
 	for (auto k{recorded}; k < tool.undo.size(); ++k)
 		tool.undo[k].group = group;
 	tool.chain_selected = static_cast<int>(chain);
+	// the next poles were to go on from this one: they go into its chain, away from the anchor
+	if (tool.chaining && tool.last == static_cast<int>(Pole))
+	{
+		tool.chain = static_cast<int>(chain);
+		tool.append = Start;
+	}
+	return true;
+}
+
+void catenary_editor::catenary_chain_single(std::size_t const Pole)
+{
+	auto &tool{m_catenary};
+	auto const recorded{tool.undo.size()};
+	if (false == catenary_chain_from_pole(Pole, false, -1, -1, -1))
+		return;
+	catenary_anchor_create(static_cast<std::size_t>(tool.chain_selected), true, -1);
+	// both anchors are one step
+	auto const group{tool.group};
+	for (auto k{recorded}; k < tool.undo.size(); ++k)
+		tool.undo[k].group = group;
+	// nothing to go on to: both ends are anchored
+	if (tool.last == static_cast<int>(Pole))
+	{
+		tool.last = -1;
+		tool.chain = -1;
+	}
 	tool.status = STR("Anchored on both sides; each anchor can be moved onto an existing pole");
+}
+
+// the pole, the gantry or the anchor pole picked for the end of a chain, or of the pole which is to get a chain of its own
+void catenary_editor::catenary_anchor_picked(int const On, int const Gantry, int const With)
+{
+	auto &tool{m_catenary};
+	auto const loose{tool.anchor_pick == kPickNewChain};
+	auto const anchored{loose ? catenary_chain_from_pole(static_cast<std::size_t>(tool.anchor_pick_pole), tool.anchor_pick_start, On, Gantry, With) :
+	                            catenary_anchor_create(static_cast<std::size_t>(tool.anchor_pick), tool.anchor_pick_start, On, tool.anchor_pick_contact, Gantry, With)};
+	if (anchored)
+		tool.anchor_pick = -1;
 }
 
 bool catenary_editor::catenary_anchor_create(std::size_t const Chain, bool const Start, int const On, bool const Contact, int const Gantry, int const With, bool const OnLast)
@@ -12448,7 +12492,9 @@ bool catenary_editor::catenary_anchor_create(std::size_t const Chain, bool const
 	}
 	else
 		(Start ? changed.anchor_start : changed.anchor_end) = data.name;
-	auto const along{way.value_or(glm::dvec2{0.0})};
+	// a chain of one pole has no direction of its own: the pole picked for the anchor may stand on either side
+	auto const picked{members.size() == 1 && (On >= 0 || Gantry >= 0 || host != nullptr)};
+	auto const along{picked ? glm::dvec2{0.0} : way.value_or(glm::dvec2{0.0})};
 	// on the own pole of another anchor from its other side the pulls cancel out: no guy; from its side they add up
 	if (host == nullptr || beside)
 		anchor_guy(data, file, tool.group, tool.undo, along); // a guy in line with the anchoring (Jan 2026-12-01), along the track
@@ -12631,6 +12677,41 @@ void catenary_editor::render_anchor_create(std::size_t const Chain, bool const s
 	}
 	ImGui::PopID();
 	item_tooltip("The same, the contact wires on a pole already standing: click it next, one with a cantilever, an anchor pole or the leg of a gantry");
+}
+
+// the selected pole of no chain: an anchor at one end, the pole gets a chain of its own with it
+void catenary_editor::render_anchor_create_loose(bool const Start)
+{
+	auto &tool{m_catenary};
+	auto const pole{tool.selected};
+	if (ImGui::Button(Start ? STR_C("Anchor the start of the chain") : STR_C("Anchor the end of the chain")))
+		catenary_chain_from_pole(static_cast<std::size_t>(pole), Start, -1, -1, -1);
+	item_tooltip("The pole gets a chain of its own, anchored at this end: an anchor pole 24 m from it along the track, with the weight tensioning device. The other end is anchored the same way next");
+	ImGui::SameLine();
+	if (auto const picking{tool.anchor_pick == kPickNewChain && tool.anchor_pick_pole == pole && tool.anchor_pick_start == Start}; ImGui::Button(picking ? STR_C("Stop picking the pole") : STR_C("to an existing pole")))
+	{
+		catenary_anchor_pick_loose(pole, Start);
+		if (picking)
+		{
+			tool.anchor_pick = -1;
+			tool.status.clear();
+		}
+	}
+	item_tooltip("The tensioning device goes on a pole already standing (with its cantilever); the pole stays as it is");
+}
+
+// the next pole clicked carries the anchor of the pole Pole, which gets a chain with it
+void catenary_editor::catenary_anchor_pick_loose(int const Pole, bool const Start)
+{
+	auto &tool{m_catenary};
+	tool.anchor_pick = kPickNewChain;
+	tool.anchor_pick_pole = Pole;
+	tool.anchor_pick_start = Start;
+	tool.anchor_pick_contact = false;
+	tool.anchor_move = -1;
+	tool.connect_from = -1;
+	tool.umbrella_from = -1;
+	tool.status = STR("LMB on the pole the tensioning device goes on");
 }
 
 namespace
@@ -18046,12 +18127,24 @@ void catenary_editor::render_catenary_anchors_page()
 	{
 		ImGui::TextDisabled("%s", STR_C("LMB on a span selects its chain, LMB on a tensioning device its anchor"));
 		// the selected pole of no chain (Jan 2026-12-21, Poznań Gł.): the wires over its cantilever alone, anchored on both sides
-		auto const *pole{tool.selected >= 0 ? catenary_scene_get(static_cast<std::size_t>(tool.selected)) : nullptr};
-		if (std::size_t position{0}; pole == nullptr || false == pole->has_at || catenary_chain_of(static_cast<std::size_t>(tool.selected), position) >= 0)
+		if (false == catenary_pole_loose(tool.selected))
 			return;
-		if (ImGui::Button(STR_C("Anchor - this cantilever - anchor")))
-			catenary_chain_single(static_cast<std::size_t>(tool.selected));
+		auto const single{ImGui::Button(STR_C("Anchor - this cantilever - anchor"))};
 		item_tooltip("A pole which stands in no chain gets one of its own: the wires go from an anchor over its cantilever to another anchor, as in the throat of a station. Both anchor poles are put 24 m from it along the track; each can then be moved onto an existing pole");
+		if (single)
+		{
+			catenary_chain_single(static_cast<std::size_t>(tool.selected));
+			return;
+		}
+		// or each end by itself; the first one makes the chain, the page then shows it
+		for (auto const start : {true, false})
+		{
+			ImGui::PushID(start ? "loosestart" : "looseend");
+			render_anchor_create_loose(start);
+			ImGui::PopID();
+			if (false == catenary_pole_loose(tool.selected))
+				return;
+		}
 		return;
 	}
 	ImGui::TextColored(ui_style::Ink(ImVec4(0.3f, 0.85f, 1.0f, 1.0f)), "%s", format(STR_C("Chain %s"), chain->name.c_str()).c_str());
@@ -20142,6 +20235,8 @@ void catenary_editor::catenary_key_hints(std::vector<key_hint> &Hints) const
 	}
 	else if (m_catenary.anchor_selected >= 0)
 		Hints.emplace_back("Del", "removes the selected anchor");
+	else if (m_catenary.chain_selected >= 0 && (false == m_catenary.chaining || m_catenary.last < 0))
+		Hints.emplace_back("Esc", "lets go of the selected chain");
 }
 
 // the end of a chain Shift+A anchors: the one being drawn out while building a chain, otherwise the end at the selected pole
@@ -20169,6 +20264,12 @@ int catenary_editor::catenary_anchor_key_chain(bool &start) const
 			chain = found;
 			start = false;
 		}
+		else if (members.size() == 1)
+		{
+			// one pole is both ends of its chain: the end still free, the start first
+			chain = found;
+			start = catenary_anchor_of(*catenary_chain_get(static_cast<std::size_t>(found)), catenary_chain_file(static_cast<std::size_t>(found)), true) >= catenary_anchor_size();
+		}
 	}
 	return chain;
 }
@@ -20180,7 +20281,14 @@ void catenary_editor::catenary_anchor_key()
 	bool start{false};
 	auto const chain{catenary_anchor_key_chain(start)};
 	auto const *data{chain >= 0 ? catenary_chain_get(static_cast<std::size_t>(chain)) : nullptr};
-	if (data == nullptr)
+	if (data == nullptr && catenary_pole_loose(tool.selected))
+	{
+		// a pole of no chain gets one with this anchor
+		catenary_anchor_pick_loose(tool.selected, true);
+		tool.selected = -1;
+		tool.status = STR("Shift+A: LMB on the pole the tensioning device goes on (Esc cancels)");
+	}
+	else if (data == nullptr)
 		tool.status = STR("Shift+A anchors an end of a chain: build the chain, or select its first or last pole");
 	else if (catenary_anchor_of(*data, catenary_chain_file(static_cast<std::size_t>(chain)), start) < catenary_anchor_size())
 		tool.status = STR("This end of the chain is anchored already");
@@ -20278,7 +20386,12 @@ bool catenary_editor::catenary_escape_picks()
 		catenary_chain_end();
 		return true;
 	}
-	return false;
+	// the chain shown in the panel, the last of all: with it gone the editor has the key again
+	auto const shown{tool.chain_selected >= 0 && catenary_chain_get(static_cast<std::size_t>(tool.chain_selected)) != nullptr};
+	tool.chain_selected = -1;
+	if (shown)
+		tool.status.clear();
+	return shown;
 }
 
 bool catenary_editor::catenary_on_key(int const Key, int const Action, int const Mods)

@@ -201,6 +201,7 @@ struct catenary_editor
 		int retrack{-1}; // the selected cantilever goes over to another track: the next LMB by a track (at turnouts: from the diverging to the main one)
 		int anchor_cantilever{-1}; // a cantilever on the pole of this anchor: the next LMB by a track puts it there
 		int anchor_pick{-1}; // anchoring this chain to an existing pole: the next pole clicked carries the tensioning device
+		int anchor_pick_pole{-1}; // ... with kPickNewChain: the pole of no chain which gets one with that anchor
 		bool anchor_pick_start{false}; // ... at the start of the chain, otherwise at its end
 		bool anchor_pick_contact{false}; // ... the contact wires only (anchored apart from the messenger)
 		int anchor_move{-1}; // this anchor with a pole of its own goes onto the pole clicked next (one already standing)
@@ -1063,7 +1064,13 @@ struct catenary_editor
 	// the way the wires leave the chain at its start (Start) or end, a unit vector in plan; none - can't be told
 	std::optional<glm::dvec2> catenary_chain_way(std::size_t Chain, bool Start) const;
 	// a chain of the wires from an anchor over the one pole to another anchor (one undo step)
+	static constexpr int kPickNewChain{std::numeric_limits<int>::max()}; // anchor_pick: the chain is made with the anchor picked
+	bool catenary_pole_loose(int Pole) const;
+	bool catenary_chain_from_pole(std::size_t Pole, bool Start, int On, int Gantry, int With);
 	void catenary_chain_single(std::size_t Pole);
+	void catenary_anchor_picked(int On, int Gantry, int With);
+	void catenary_anchor_pick_loose(int Pole, bool Start);
+	void render_anchor_create_loose(bool Start);
 	bool catenary_anchor_create(std::size_t Chain, bool Start, int On, bool Contact = false, int Gantry = -1, int With = -1, bool OnLast = false);
 	// the messenger onto the last pole of the chain (079x, the contact wires only), the contact wires onto a pole past it (one undo step)
 	void catenary_anchor_early(std::size_t Chain, bool Start);

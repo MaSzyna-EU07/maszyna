@@ -38505,6 +38505,12 @@ msgstr "jest już sceneria o tej nazwie, wpisz inną"
 msgid "the name of the scenery takes small letters, digits, - and _ alone"
 msgstr "nazwa scenerii może mieć tylko małe litery bez polskich znaków, cyfry, - i _"
 
+msgid "lets go of the selected chain"
+msgstr "odznacza wybrany łańcuch"
+
+msgid "The pole gets a chain of its own, anchored at this end: an anchor pole 24 m from it along the track, with the weight tensioning device. The other end is anchored the same way next"
+msgstr "Słup dostaje własny łańcuch, zakotwiony z tej strony: słup kotwowy 24 m od niego wzdłuż toru, z ciężarowym urządzeniem naprężającym. Drugi koniec kotwi się potem tak samo"
+
 # external data (GeoTools)
 
 msgid " (%.0f%% of the area)"
