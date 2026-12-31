@@ -34,7 +34,7 @@ struct wiredScene {
 		auto const catalogue{std::string{EU07_UNIT_TESTS_DATA} + "/catenary_scene/catalogue/"};
 		catenary_scene_data(catalogue);
 		catenary::types().directory(catalogue);
-		catenary::types().on_error = [](std::string const &message) { ErrorLog(message); };
+		catenary::types().report_to([](std::string const &message) { ErrorLog(message); });
 		Global.bLoadTraction = true;
 		cParser parser{entries, cParser::buffer_TEXT, "", true};
 		while (parser.getToken<std::string>() == "node") {
