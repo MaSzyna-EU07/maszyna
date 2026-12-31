@@ -1,0 +1,36 @@
+{
+  "description": "A car a spawn point sends again doesn't run into a car standing where it was taken off the road before. Two cars go one after another to a car parked 50 m on. The first one is taken off after 15 s of standing, the second one drives up to its place, and then the first one is sent again, 40 m behind. In the first step it was still where it had stood for the physics, so the two collided at 30 km/h. With physics.roadsimple on it happens to the cars the train model had as they were taken off, wrecks above all.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_spawn_queue.scn",
+  "vars": {
+    "parked": "60",
+    "velocity": "30",
+    "interval": "20",
+    "count": "2"
+  },
+  "test_config": [
+    "test.standstill 0"
+  ],
+  "ini": [
+    "test.roadtraffic yes",
+    "physics.roadsimple no"
+  ],
+  "expect": "timeout",
+  "duration": 150,
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "log_lacks",
+      "pattern": "road collision: |collided|wrecked"
+    },
+    {
+      "type": "log_contains",
+      "pattern": "\"autotest_cars:1\" taken off the road, it stood still for too long"
+    },
+    {
+      "type": "log_contains",
+      "pattern": "\"autotest_cars:2\" taken off the road, it stood still for too long"
+    }
+  ]
+}

@@ -870,6 +870,10 @@ existing data.
   the start, without its state, or was left on the bridge turned the wrong way, and the controls of the turntable took it for standing at
   the track chosen last. Saved games made before load as they did. Notices: whoever saves a game at a turntable (`linia61`, sceneries with
   one placed in the editor). Needs: nothing.
+- **A car a spawn point sends again no longer collides with one far ahead.** A car taken off the road waits for its next turn. As it
+  was put back at the point, the distance to the car ahead was measured once from where it had been taken off. With another car
+  there by then the two collided, tens of metres apart, and both were wrecks. Notices: scenery authors and players with road
+  traffic of spawn points (`zmigrodtd`). Needs: nothing.
 - **A game saved with cars of a spawn point on the road loads every time** (#1638). A point with vehicles of several types draws
   anew, as the scenery loads, which of its cars is of which type, and the saved game was refused when a car on the road was of
   another type than its name has now ("the vehicle ... was a ..., it's a ... now"). A scenery with a few such points hardly ever
