@@ -39031,3 +39031,6 @@ msgstr "Jedna szyna schowana"
 
 msgid "Paved, with grooves"
 msgstr "Bruk z rowkami"
+
+msgid "No beam of the catalogue fits both of these masts"
+msgstr "Żaden dźwigar z katalogu nie pasuje do obu tych słupów"

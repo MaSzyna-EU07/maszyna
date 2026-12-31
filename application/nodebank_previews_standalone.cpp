@@ -98,10 +98,21 @@ struct SupportModel
 {
 	std::string kind;
 	std::string model;
+	std::string skin; // of its own, for a mast or a drop with one
 	bool drop{false};
 	bool single{false};
 	double span{0.0};
 };
+
+// "skins <path with *> <words after commas>" of a mast: the first of the textures, the default one
+void readSkins(std::istringstream &Words, SupportModel &Support)
+{
+	std::string path;
+	std::string names;
+	Words >> path >> names;
+	if (auto const star{path.find('*')}; star != std::string::npos)
+		Support.skin = path.replace(star, 1, names.substr(0, names.find(',')));
+}
 
 // reads a line of the catalogue; false for one of another kind or without a model
 bool readSupport(std::string &Line, SupportModel &Support)
@@ -120,6 +131,10 @@ bool readSupport(std::string &Line, SupportModel &Support)
 			words >> Support.model;
 		else if (token == "drop")
 			Support.drop = true;
+		else if (token == "skin")
+			words >> Support.skin;
+		else if (token == "skins")
+			readSkins(words, Support);
 		else if (token == "single")
 			Support.single = true;
 		else if (token == "span")
@@ -174,7 +189,9 @@ std::vector<std::string> catenary_entries()
 			continue;
 		}
 		auto const gantry{support.kind != "pole" || support.drop};
-		auto const skin{gantry ? std::string{"siec_trakcyjna/bramki_new1"} : std::string{"none"}};
+		auto skin{gantry ? std::string{"siec_trakcyjna/bramki_new1"} : std::string{"none"}};
+		if (gantry && false == support.skin.empty())
+			skin = support.skin;
 		if (models.emplace(support.model + "|" + skin).second)
 			entries.emplace_back("node -1 0 none model 0 0 0 0 " + support.model + ".t3d " + skin + " endmodel");
 	}

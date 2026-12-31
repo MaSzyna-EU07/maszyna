@@ -27,6 +27,7 @@
 #pragma once
 #include <array>
 #include <map>
+#include <optional>
 #include <set>
 #include <string_view>
 #include <string>
@@ -407,7 +408,36 @@ struct gantry_mast {
     int    sides { 1 };
     double turn { 0.0 };
     std::string drop;
+    // "socket 2": ending of the names of the parts of a girder made for this mast, put in place of their "*"
+    std::string socket;
+    // "skins <path with *> <words after commas>": the textures of the gantry on this mast, the first one the default; without it any texture
+    std::vector<std::string> skins;
+    std::string const &skin_for( std::string const &Wanted ) const;
 };
+// beam put together from parts (user 2026-12-31: the old portals), an entry of its own which makes a beam for each number of bays.
+// The zero of the parts is on the axis of the mast (start, finish, pin) or in the node nearer to the start (bay, middle, brace), X along
+// the beam; the parts of the other half are turned by 180 degrees
+struct gantry_girder {
+    std::string start;                  // ends of the beam with the sockets for the masts
+    std::string finish;
+    std::string bay;
+    std::string middle;                 // the bay where both halves meet
+    std::string brace;                  // cross in the plane of a node; empty = none
+    std::string pin;                    // part of its own at both masts; empty = none
+    double cell { 0.0 };                // length of a bay
+    double head { 0.0 };                // from the axis of the mast to the first node, at the start and at the finish
+    double tail { 0.0 };
+    int    step { 4 };                  // the braces go every so many nodes
+    int    bays { 0 };
+};
+// a part of a girder: the distance of its zero from the axis of the first mast
+struct gantry_piece {
+    std::string model;
+    double position { 0.0 };
+    bool reversed { false };
+};
+// parts of the girder between masts with the sockets First and Second
+std::vector<gantry_piece> gantry_pieces( gantry_girder const &Girder, std::string_view First, std::string_view Second );
 // beam of a portal: the model with its zero on the axis of the first mast at the bottom of the beam, X of the model along the beam
 struct gantry_beam {
     std::string name;
@@ -419,11 +449,24 @@ struct gantry_beam {
     bool semi { false };                // beam of a half-portal: a part of the model of the mast (without a model of its own)
     // rotation of the model about the vertical through its zero, degrees (Jan, 2026-12-01: the beams ESN-542 go along -X in the model, "turn 180")
     double turn { 0.0 };
+    // "named": the beam fits only the masts which name it in "beams"
+    bool named { false };
+    // "gap": distance of the zero of the model from the wall of the mast (single element past the end of another beam)
+    double gap { 0.0 };
+    std::optional<gantry_girder> girder;    // put together from parts: no model of its own, the span is the distance between the axes of the masts
 };
 
-// distance between the axes of the masts of a portal: between the walls of the masts it is 0.20 m less than the number of the beam (E101: 9.9 m), the offsets of the masts are added to get to the axes
+// whether the beam goes on the mast
+bool gantry_takes( gantry_mast const &Mast, gantry_beam const &Beam );
+
+// what the distance between the axes of the masts with the offsets First and Second has over the span of the beam: between the walls of the masts it is 0.20 m less than the number of the beam (E101: 9.9 m), the offsets of the masts are added to get to the axes
+inline double gantry_excess( gantry_beam const &Beam, double const First, double const Second ) {
+    return Beam.girder.has_value() ? 0.0 : First + Second - 0.20;
+}
+
+// distance between the axes of the masts of a portal
 inline double gantry_spacing( gantry_beam const &Beam, gantry_mast const &First, gantry_mast const &Second ) {
-    return Beam.span - 0.20 + First.offset + Second.offset;
+    return Beam.span + gantry_excess( Beam, First.offset, Second.offset );
 }
 
 class cantilever_catalog {

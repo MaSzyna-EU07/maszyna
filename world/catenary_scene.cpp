@@ -2661,8 +2661,12 @@ std::string
 job_pole_skin( cantilever_job const &Job, std::string const &Pole ) {
     auto const &Suspension { Job.suspension };
     auto const &data { Suspension.data };
-    if( false == data.pole_skin.empty() ) { return data.pole_skin; }
     auto const *poletype { Job.catalog.pole( Pole ) };
+    // zwis z własną teksturą w katalogu (stare bramki): tekstura bramki do niego nie pasuje, najwyżej inny stopień zużycia tej samej
+    if( poletype != nullptr && false == poletype->drop.empty() && false == poletype->skin.empty() ) {
+        return data.pole_skin.starts_with( poletype->skin.substr( 0, poletype->skin.rfind( '_' ) + 1 ) ) ? data.pole_skin : poletype->skin;
+    }
+    if( false == data.pole_skin.empty() ) { return data.pole_skin; }
     if( poletype != nullptr && false == poletype->drop.empty() ) {
         // zwis: tekstura bramki, na której wisi
         if( false == data.skin.empty() && false == fitting_named( data.skin ) ) { return data.skin; }
@@ -3914,17 +3918,17 @@ check_gantry_masts( catenary::gantry const &Data, gantry_design const &Design, s
 // dźwigar: każdy koniec na mocowaniu swojego słupa (przesunięcie wzdłuż toru i prześwit), więc przy słupach różnej
 // szerokości albo prześwitu leży lekko skośnie; Ends - jego końce, zwraca też jego kierunek w planie
 std::pair<catenary::cantilever_placement, double>
-gantry_beam_placement( gantry_design const &Design, std::array<glm::dvec3, 2> const &Ends ) {
+gantry_beam_placement( std::string const &Model, double const Turn, std::array<glm::dvec3, 2> const &Ends ) {
     auto const beamx { Ends[ 1 ].x - Ends[ 0 ].x };
     auto const beamz { Ends[ 1 ].z - Ends[ 0 ].z };
     auto const pitch { std::atan2( Ends[ 1 ].y - Ends[ 0 ].y, std::sqrt( beamx * beamx + beamz * beamz ) ) };
     catenary::cantilever_placement placement;
-    placement.model = Design.beam->model;
+    placement.model = Model;
     auto const c { std::cos( pitch ) };
     auto const s { std::sin( pitch ) };
     std::array<double, 9> const turned { 0.0, -1.0, 0.0, c, 0.0, -s, s, 0.0, c };
     // obrót modelu dźwigara wokół jego pionu (beam "turn"): turned * Rz(turn)
-    auto const angle { Design.beam->turn * std::numbers::pi / 180.0 };
+    auto const angle { Turn * std::numbers::pi / 180.0 };
     auto const tc { std::cos( angle ) };
     auto const ts { std::sin( angle ) };
     std::array<double, 9> const spin { tc, -ts, 0.0, ts, tc, 0.0, 0.0, 0.0, 1.0 };
@@ -3940,7 +3944,10 @@ gantry_beam_placement( gantry_design const &Design, std::array<glm::dvec3, 2> co
 bool
 put_gantry_part( scene_gantry &Gantry, catenary::cantilever_placement const &Placement, double const Heading, glm::dvec3 const &Origin ) {
     auto const &data { Gantry.data };
-    auto const skin { data.skin.empty() ? std::string( "none" ) : data.skin };
+    auto const *catalog { cantilevers() };
+    auto const *mast { catalog != nullptr ? catalog->mast( data.masts[ 0 ] ) : nullptr };
+    auto skin { mast != nullptr ? mast->skin_for( data.skin ) : data.skin };
+    if( skin.empty() ) { skin = "none"; }
     auto const part { catenary::cantilever_to_scene( Placement, Heading ) };
     auto const entry {
         "node " + text_number( support_range( data.range_max, Placement.model ), 1 ) + " " + text_number( data.range_min, 1 ) + " none model 0 0 0 0 " + Placement.model + ".t3d " + skin
@@ -3953,6 +3960,22 @@ put_gantry_part( scene_gantry &Gantry, catenary::cantilever_placement const &Pla
     part_rail_near( model, Gantry.file, position );
     Gantry.parts.push_back( model );
     return true;
+}
+
+// stawia dźwigar składany z części; zero części leży względem osi słupa, a Ends to ściany słupów. zwraca liczbę wstawionych modeli
+std::size_t
+put_gantry_girder( scene_gantry &Gantry, gantry_design const &Design, std::array<glm::dvec3, 2> const &Ends ) {
+    auto const *start { Design.first };
+    auto const *finish { Design.second };
+    if( Gantry.data.reversed ) { std::swap( start, finish ); }
+    auto const along { glm::normalize( Ends[ 1 ] - Ends[ 0 ] ) };
+    auto const origin { Ends[ 0 ] - along * start->offset };
+    std::size_t count { 0 };
+    for( auto const &piece : catenary::gantry_pieces( *Design.beam->girder, start->socket, finish->socket ) ) {
+        auto const [ placement, heading ] { gantry_beam_placement( piece.model, piece.reversed ? 180.0 : 0.0, Ends ) };
+        if( put_gantry_part( Gantry, placement, heading, origin + along * piece.position ) ) { ++count; }
+    }
+    return count;
 }
 
 // wstawia słupy i dźwigar bramki (albo usuwa, gdy bramka usunięta). zwraca liczbę wstawionych modeli
@@ -3975,15 +3998,17 @@ assemble_gantry( scene_gantry &Gantry ) {
     if( false == shared( 0 ) && put_gantry_part( Gantry, gantry_mast_placement( design, design.first->model, 0.0, 0.0 ), design.heading, a ) ) { ++count; }
     if( design.second != nullptr && false == shared( 1 )
         && put_gantry_part( Gantry, gantry_mast_placement( design, design.second->model, design.distance, data.points[ 1 ][ 1 ] - a.y ), design.heading, a ) ) { ++count; }
-    if( design.beam->model.empty() ) { return count; }   // dźwigar półbramki jest w modelu słupa
+    if( design.beam->model.empty() && false == design.beam->girder.has_value() ) { return count; }   // dźwigar półbramki jest w modelu słupa
     std::array<double, 3> from;
     std::array<double, 3> to;
     gantry_beam_ends( data, *design.first, design.second, design.beam->span, from.data(), to.data() );
     std::array<glm::dvec3, 2> ends { { { from[ 0 ], from[ 1 ], from[ 2 ] }, { to[ 0 ], to[ 1 ], to[ 2 ] } } };
     // dźwigar obrócony o 180 stopni: model od drugiego końca do pierwszego, ta sama linia między mocowaniami
     if( data.reversed && false == design.single ) { std::swap( ends[ 0 ], ends[ 1 ] ); }
-    auto const [ placement, heading ] { gantry_beam_placement( design, ends ) };
-    if( put_gantry_part( Gantry, placement, heading, ends[ 0 ] ) ) { ++count; }
+    if( design.beam->girder.has_value() ) { return count + put_gantry_girder( Gantry, design, ends ); }
+    auto const [ placement, heading ] { gantry_beam_placement( design.beam->model, design.beam->turn, ends ) };
+    auto const gap { design.beam->gap == 0.0 ? glm::dvec3 { 0.0 } : glm::normalize( ends[ 1 ] - ends[ 0 ] ) * design.beam->gap };
+    if( put_gantry_part( Gantry, placement, heading, ends[ 0 ] + gap ) ) { ++count; }
     return count;
 }
 

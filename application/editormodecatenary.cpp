@@ -1682,6 +1682,9 @@ void grouped_item(std::vector<std::string> const &Names, int const Index, int &C
 		Changed = Index != Chosen;
 		Chosen = Index;
 	}
+	// the list opens at the one chosen
+	if (Index == Chosen && ImGui::IsWindowAppearing())
+		ImGui::SetScrollHereY(0.5f);
 	// the thumbnail of the item under the cursor
 	if (Hover && ImGui::IsItemHovered())
 	{
@@ -3336,20 +3339,39 @@ glm::dvec2 beam_direction(std::optional<glm::dvec2> const &Track, glm::dvec2 con
 	return Track.has_value() ? across_towards(right_of(*Track), Delta) : Delta / Distance;
 }
 
-// the span of the beam of the catalogue nearest to the distance between the masts (0 for none), its name set in Beam; a single element: one
-// which fits the mast. Not the beams in the models of the semi-gantries 1901 (they have no model of their own)
-double nearest_beam_span(catenary::cantilever_catalog const &Catalog, catenary::gantry_mast const *Mast, bool const Single, double const Offsets, double const Distance, std::string &Beam)
+// how far the masts stand with the beam of the catalogue nearest to the distance between them (0 for none), its name set in Beam: one
+// which fits the masts, a single element from the axis of its mast. Not the beams in the models of the semi-gantries 1901 (they have no model of their own)
+double nearest_beam_reach(catenary::cantilever_catalog const &Catalog, std::array<catenary::gantry_mast const *, 2> const &Masts, bool const Single, double const Distance, std::string &Beam)
 {
+	auto const first{Masts[0] != nullptr ? Masts[0]->offset : 0.0};
+	auto const second{Masts[1] != nullptr ? Masts[1]->offset : 0.0};
 	auto best{std::numeric_limits<double>::max()};
-	double span{0.0};
+	double reach{0.0};
 	for (auto const &[type, beam] : Catalog.beams())
-		if (beam.single == Single && false == beam.semi && (false == Single || Mast == nullptr || Mast->fits_beam(type)) && std::abs(beam.span + Offsets - Distance) < best)
-		{
-			best = std::abs(beam.span + Offsets - Distance);
-			span = beam.span;
-			Beam = type;
-		}
-	return span;
+	{
+		if (beam.single != Single || beam.semi || beam.span <= 0.0)
+			continue;
+		if ((Masts[0] != nullptr && false == gantry_takes(*Masts[0], beam)) || (false == Single && Masts[1] != nullptr && false == gantry_takes(*Masts[1], beam)))
+			continue;
+		auto const distance{beam.span + (Single ? first : catenary::gantry_excess(beam, first, second))};
+		if (std::abs(distance - Distance) >= best)
+			continue;
+		best = std::abs(distance - Distance);
+		reach = distance;
+		Beam = type;
+	}
+	return reach;
+}
+
+// whether the beam can take the place of the one of the gantry
+bool gantry_beam_fits(catenary::gantry const &Gantry, catenary::cantilever_catalog const &Catalog, catenary::gantry_beam const &Beam)
+{
+	if (Beam.single != Gantry.masts[1].empty())
+		return false;
+	return std::ranges::all_of(Gantry.masts, [&Catalog, &Beam](std::string const &Name) {
+		auto const *mast{Name.empty() ? nullptr : Catalog.mast(Name)};
+		return mast == nullptr || gantry_takes(*mast, Beam);
+	});
 }
 } // namespace
 
@@ -3390,15 +3412,12 @@ bool catenary_editor::catenary_gantry_second(glm::dvec3 const &Point, glm::dvec3
 	// a single element: from the face of its one mast for its length; otherwise between the faces of the masts 0.20 m less than the beam.
 	// The mast of a semi-gantry with a beam of its own ("semigantry"): a single element too, 1910 or a classic one (the user 2026-12-18)
 	auto const single{tool.gantry_single || (a != nullptr && a->semigantry)};
-	auto const firstOffset{a != nullptr ? a->offset : 0.0};
-	auto const secondOffset{b != nullptr ? b->offset : 0.0};
-	auto const offsets{single ? firstOffset : firstOffset + secondOffset - 0.20};
-	auto const span{nearest_beam_span(*catalog, a, single, offsets, distance, Beam)};
-	if (span <= 0.0)
+	auto const reach{nearest_beam_reach(*catalog, {a, b}, single, distance, Beam)};
+	if (reach <= 0.0)
 		return false;
 	auto const direction{beam_direction(square, delta, distance)};
 	// both masts at the height of the first one (the rail heads of the track by it); their heights can be changed by 0.20 m later
-	Second = {first.x + direction.x * (span + offsets), first.y, first.z + direction.y * (span + offsets)};
+	Second = {first.x + direction.x * reach, first.y, first.z + direction.y * reach};
 	return true;
 }
 
@@ -17019,9 +17038,13 @@ std::uint64_t catenary_editor::catenary_preview(std::string const &Name)
 	if (m_previews == nullptr)
 		m_previews = std::make_shared<editor_previews::image_cache>(512, 128);
 	std::string model;
+	std::string own; // the texture of the masts and drops which have one in the catalogue
 	auto gantry{true};
 	if (auto const *mast{catalog->mast(Name)}; mast != nullptr)
+	{
 		model = mast->model;
+		own = mast->skins.empty() ? std::string{} : mast->skins.front();
+	}
 	else if (auto const *beam{catalog->beam(Name)}; beam != nullptr)
 	{
 		// the beams have an image for each full metre of their kind (the folder of the model, single elements apart): the beam of the
@@ -17038,10 +17061,11 @@ std::uint64_t catenary_editor::catenary_preview(std::string const &Name)
 	{
 		model = pole->model;
 		gantry = false == pole->drop.empty(); // a drop hangs on a gantry and takes its texture
+		own = gantry ? pole->skin : std::string{};
 	}
 	if (model.empty())
 		return 0;
-	return m_previews->image(editor_previews::preview_path(model, catenary_preview_skin(gantry)) + ".png");
+	return m_previews->image(editor_previews::preview_path(model, own.empty() ? catenary_preview_skin(gantry) : own) + ".png");
 }
 
 void catenary_editor::catenary_preview_image(std::string const &Name, float const Side, bool const Inpanel)
@@ -17185,17 +17209,39 @@ void catenary_editor::render_gantry_face()
 		ImGui::SetTooltip("%s", STR_C("From the axis of the track to the face of the first mast. Placing: the first mast goes there. A gantry selected: drag or Ctrl+click and type, the gantry moves square to the track; dragged with the mouse it goes only along the track, at this distance"));
 }
 
+namespace
+{
+// the textures for a gantry on the mast: its own in the catalogue, or those of the usual gantries
+std::vector<std::string> gantry_skins(catenary::gantry_mast const *Mast)
+{
+	if (Mast != nullptr && false == Mast->skins.empty())
+		return Mast->skins;
+	return {kGantrySkins.begin(), kGantrySkins.end()};
+}
+
+// whether the texture is of the gantries on masts with textures of their own
+bool mast_skin(catenary::cantilever_catalog const *Catalog, std::string const &Skin)
+{
+	return Catalog != nullptr && std::ranges::any_of(Catalog->masts(), [&Skin](auto const &Item) { return std::ranges::find(Item.second.skins, Skin) != Item.second.skins.end(); });
+}
+} // namespace
+
 // the texture of the new gantry
 void catenary_editor::render_gantry_texture()
 {
 	auto &tool{m_catenary};
-	if (tool.gantry_skin[0] == '\0')
-		*std::format_to_n(tool.gantry_skin, sizeof(tool.gantry_skin) - 1, "{}", kGantrySkins[0]).out = '\0';
+	auto const *catalog{catenary_scene_catalog()};
+	auto const *mast{catalog != nullptr ? mast_at(*catalog, tool.masts, tool.mast_first) : nullptr};
+	auto const skins{gantry_skins(mast)};
+	auto const own{mast != nullptr && false == mast->skins.empty()};
+	// a texture of the other kind of masts chosen before doesn't fit these
+	if (tool.gantry_skin[0] == '\0' || own != mast_skin(catalog, tool.gantry_skin))
+		*std::format_to_n(tool.gantry_skin, sizeof(tool.gantry_skin) - 1, "{}", skins.front()).out = '\0';
 	ImGui::PushItemWidth(200.0f * Global.ui_scale);
 	if (ImGui::BeginCombo(STR_C("Texture"), tool.gantry_skin))
 	{
-		for (auto const *skin : kGantrySkins)
-			if (ImGui::Selectable(skin, std::string{skin} == tool.gantry_skin))
+		for (auto const &skin : skins)
+			if (ImGui::Selectable(skin.c_str(), skin == tool.gantry_skin))
 				*std::format_to_n(tool.gantry_skin, sizeof(tool.gantry_skin) - 1, "{}", skin).out = '\0';
 		ImGui::EndCombo();
 	}
@@ -17337,7 +17383,7 @@ void catenary_editor::render_gantry_beam_choice(catenary::gantry const *gantry, 
 void catenary_editor::render_gantry_beam_list(catenary::gantry const *gantry, catenary::cantilever_catalog const *catalog)
 {
 	for (auto const &[name, beam] : catalog->beams())
-		if (beam.single == gantry->masts[1].empty())
+		if (gantry_beam_fits(*gantry, *catalog, beam))
 		{
 			if (ImGui::Selectable(format("%s  %.1f m", name.c_str(), beam.span).c_str(), name == gantry->beam))
 				catenary_gantry_reshape(name, 0.0, false);
@@ -17360,7 +17406,8 @@ void catenary_editor::catenary_gantry_step(catenary::gantry const *gantry, caten
 	auto best{std::numeric_limits<double>::max()};
 	for (auto const &[name, beam] : catalog->beams())
 	{
-		if (beam.single != current->single)
+		// a beam put together from parts stays of its kind, with another number of bays
+		if (false == gantry_beam_fits(*gantry, *catalog, beam) || beam.girder.has_value() != current->girder.has_value() || (beam.girder.has_value() && beam.girder->bay != current->girder->bay))
 			continue;
 		auto const difference{(beam.span - current->span) * Direction};
 		if (difference > 0.01 && difference < best)
@@ -17588,7 +17635,9 @@ void catenary_editor::catenary_gantry_repair_drops()
 	for (auto const &drop : drops)
 	{
 		auto data{*catenary_scene_get(drop.index)};
-		if (auto const *span{catenary_gantry_get(drop.span)}; span != nullptr && data.pole_skin != span->skin)
+		auto const *type{catenary_scene_catalog() != nullptr ? catenary_scene_catalog()->pole(data.pole_type) : nullptr};
+		// a drop with a texture of its own in the catalogue keeps it
+		if (auto const *span{catenary_gantry_get(drop.span)}; span != nullptr && data.pole_skin != span->skin && (type == nullptr || type->skin.empty()))
 		{
 			if (std::none_of(tool.undo.rbegin(), tool.undo.rend(), [&](catenary_change const &Change) { return Change.group == tool.group && false == Change.chain && false == Change.gantry && false == Change.anchor && Change.index == drop.index; }))
 				tool.undo.emplace_back(tool.group, false, drop.index, data, std::nullopt, false);
@@ -17932,7 +17981,7 @@ void catenary_editor::render_catenary_gantry_modes(bool const Semi)
 void catenary_editor::render_catenary_semi_skin()
 {
 	auto &tool{m_catenary};
-	if (tool.gantry_skin[0] == '\0')
+	if (tool.gantry_skin[0] == '\0' || mast_skin(catenary_scene_catalog(), tool.gantry_skin))
 		*std::format_to_n(tool.gantry_skin, sizeof(tool.gantry_skin) - 1, "{}", kGantrySkins[0]).out = '\0';
 	ImGui::PushItemWidth(200.0f * Global.ui_scale);
 	if (ImGui::BeginCombo(STR_C("Texture"), tool.gantry_skin))
@@ -19887,6 +19936,18 @@ void catenary_editor::catenary_gantry_reshape(std::string_view const Beam, doubl
 	auto const *b{single ? nullptr : catalog->mast(changed.masts[1])};
 	if (beam == nullptr || a == nullptr || (b == nullptr && false == single))
 		return;
+	if ((changed.beam != gantry->beam || changed.masts != gantry->masts) && false == gantry_beam_fits(changed, *catalog, *beam))
+	{
+		// other masts: the beam of their kind nearest to this one
+		std::string nearest;
+		if (nearest_beam_reach(*catalog, {a, b}, single, beam->span, nearest) <= 0.0)
+		{
+			tool.status = STR("No beam of the catalogue fits both of these masts");
+			return;
+		}
+		changed.beam = nearest;
+		beam = catalog->beam(nearest);
+	}
 	glm::dvec3 const first{gantry->points[0][0], gantry->points[0][1], gantry->points[0][2]};
 	glm::dvec3 const second{gantry->points[1][0], gantry->points[1][1], gantry->points[1][2]};
 	glm::dvec2 direction{0.0};

@@ -683,6 +683,19 @@ bool parse_mount( block_reader &Reader, std::map<std::string, cantilever_mount, 
     return true;
 }
 
+// "skins <path with *> <words after commas>": the path with each of the words in place of the star
+void mast_skins( block_reader &Reader, gantry_mast &Mast, bool &Good ) {
+    std::string path;
+    std::string words;
+    Reader.text( path, Good );
+    Reader.text( words, Good );
+    auto const star { path.find( '*' ) };
+    if( false == Good || star == std::string::npos ) { Good = false; return; }
+    std::istringstream list { words };
+    std::string word;
+    while( std::getline( list, word, ',' ) ) { Mast.skins.push_back( path.substr( 0, star ) + word + path.substr( star + 1 ) ); }
+}
+
 constexpr auto kMastKeys { std::to_array<item_key<gantry_mast>>( {
     { "model", []( block_reader &Reader, gantry_mast &Mast, bool &Good ) { Reader.text( Mast.model, Good ); std::ranges::replace(Mast.model, '\\', '/' ); } },
     { "width", []( block_reader &Reader, gantry_mast &Mast, bool &Good ) { Reader.number( Mast.width, Good ); } },
@@ -704,6 +717,8 @@ constexpr auto kMastKeys { std::to_array<item_key<gantry_mast>>( {
     { "sides", []( block_reader &Reader, gantry_mast &Mast, bool &Good ) { double sides { 1.0 }; Reader.number( sides, Good ); Mast.sides = ( sides > 1.5 ? 2 : 1 ); } },
     { "turn", []( block_reader &Reader, gantry_mast &Mast, bool &Good ) { Reader.number( Mast.turn, Good ); } },
     { "drop", []( block_reader &Reader, gantry_mast &Mast, bool &Good ) { Reader.text( Mast.drop, Good ); } },
+    { "socket", []( block_reader &Reader, gantry_mast &Mast, bool &Good ) { Reader.text( Mast.socket, Good ); } },
+    { "skins", mast_skins },
 } ) };
 
 // half-portal: the beam in the model of the mast - in the catalogue a single element without a model, under the name of the mast
@@ -761,6 +776,8 @@ constexpr auto kBeamKeys { std::to_array<item_key<gantry_beam>>( {
     { "drop", []( block_reader &Reader, gantry_beam &Beam, bool &Good ) { Reader.text( Beam.drop, Good ); } },
     { "single", []( block_reader &, gantry_beam &Beam, bool & ) { Beam.single = true; } },
     { "turn", []( block_reader &Reader, gantry_beam &Beam, bool &Good ) { Reader.number( Beam.turn, Good ); } },
+    { "named", []( block_reader &, gantry_beam &Beam, bool & ) { Beam.named = true; } },
+    { "gap", []( block_reader &Reader, gantry_beam &Beam, bool &Good ) { Reader.number( Beam.gap, Good ); } },
 } ) };
 
 // structures of portals: beam <name> model … endbeam
@@ -772,6 +789,66 @@ bool parse_beam( block_reader &Reader, std::map<std::string, gantry_beam, std::l
     if( auto const closed { read_block( Reader, "endbeam", kBeamKeys, beam, good ) }; false == Reader.accepted( good, closed, "endbeam", bad_value::always ) ) { return true; }
     if( beam.model.empty() || beam.span <= 0.0 ) { Reader.report( Reader.entry, R"(needs "model" and "span")" ); return true; }
     if( false == Beams.try_emplace( beam.name, beam ).second ) { Reader.report( Reader.entry, "defined more than once, the first definition stays" ); }
+    return true;
+}
+
+// a girder while it is read: the parts and the numbers of bays it is made in
+struct girder_entry {
+    std::string name;
+    std::string drop;
+    gantry_girder parts;
+    double least { 0.0 };
+    double most { 0.0 };
+};
+
+template <std::string gantry_girder::*Part>
+void girder_part( block_reader &Reader, girder_entry &Girder, bool &Good ) {
+    auto &model { Girder.parts.*Part };
+    Reader.text( model, Good );
+    std::ranges::replace( model, '\\', '/' );
+}
+
+constexpr auto kGirderKeys { std::to_array<item_key<girder_entry>>( {
+    { "start", girder_part<&gantry_girder::start> },
+    { "finish", girder_part<&gantry_girder::finish> },
+    { "bay", girder_part<&gantry_girder::bay> },
+    { "middle", girder_part<&gantry_girder::middle> },
+    { "pin", girder_part<&gantry_girder::pin> },
+    { "brace", []( block_reader &Reader, girder_entry &Girder, bool &Good ) {
+        girder_part<&gantry_girder::brace>( Reader, Girder, Good );
+        double step { 0.0 };
+        Reader.number( step, Good );
+        Girder.parts.step = std::max( 1, static_cast<int>( step ) ); } },
+    { "cell", []( block_reader &Reader, girder_entry &Girder, bool &Good ) { Reader.number( Girder.parts.cell, Good ); } },
+    { "ends", []( block_reader &Reader, girder_entry &Girder, bool &Good ) { Reader.number( Girder.parts.head, Good ); Reader.number( Girder.parts.tail, Good ); } },
+    { "bays", []( block_reader &Reader, girder_entry &Girder, bool &Good ) { Reader.number( Girder.least, Good ); Reader.number( Girder.most, Good ); } },
+    { "drop", []( block_reader &Reader, girder_entry &Girder, bool &Good ) { Reader.text( Girder.drop, Good ); } },
+} ) };
+
+// structures of portals: girder <name> start … endgirder; a beam "<name>-<bays>" for each number of bays
+bool parse_girder( block_reader &Reader, std::map<std::string, gantry_beam, std::less<>> &Beams ) {
+    girder_entry girder;
+    if( false == Reader.name( "girder", girder.name ) ) { return false; }
+    Reader.entry = "girder \"" + girder.name + "\"";
+    auto good { true };
+    if( auto const closed { read_block( Reader, "endgirder", kGirderKeys, girder, good ) }; false == Reader.accepted( good, closed, "endgirder", bad_value::always ) ) { return true; }
+    auto const &parts { girder.parts };
+    auto const least { static_cast<int>( girder.least ) };
+    auto const most { std::min( static_cast<int>( girder.most ), 200 ) };
+    if( parts.start.empty() || parts.finish.empty() || parts.bay.empty() || parts.middle.empty() || parts.cell <= 0.0 || least < 1 || most < least ) {
+        Reader.report( Reader.entry, R"(needs "start", "finish", "bay", "middle", "cell" and "bays")" );
+        return true;
+    }
+    for( auto bays { least }; bays <= most; ++bays ) {
+        gantry_beam beam;
+        beam.name = std::format( "{}-{}", girder.name, bays );
+        beam.drop = girder.drop;
+        beam.named = true;
+        beam.span = parts.head + parts.tail + parts.cell * bays;
+        beam.girder = parts;
+        beam.girder->bays = bays;
+        if( false == Beams.try_emplace( beam.name, beam ).second ) { Reader.report( Reader.entry, "beam \"" + beam.name + "\" defined more than once, the first definition stays" ); }
+    }
     return true;
 }
 
@@ -909,6 +986,7 @@ void cantilever_catalog::parse( std::vector<std::string> const &Tokens, std::str
         else if( token == "mount" ) { more = parse_mount( reader, m_mounts ); }
         else if( token == "mast" ) { more = parse_mast( reader, m_masts, m_beams, m_poles ); }
         else if( token == "beam" ) { more = parse_beam( reader, m_beams ); }
+        else if( token == "girder" ) { more = parse_girder( reader, m_beams ); }
         else if( token == "assembly" ) { more = parse_assembly( reader, m_assemblies ); }
         else if( token == "models" ) { more = parse_models( reader, m_models ); }
         else if( token == "rules" ) { parse_rules( reader, rules ); }
@@ -3379,6 +3457,43 @@ bool solve_on_pole_once( pole_task const &Task, cantilever_point const &Messenge
     return assembly.run( Messenger, Overrides, Points );
 }
 } // namespace
+
+std::string const &gantry_mast::skin_for( std::string const &Wanted ) const {
+    return skins.empty() || std::ranges::find( skins, Wanted ) != skins.end() ? Wanted : skins.front();
+}
+
+bool gantry_takes( gantry_mast const &Mast, gantry_beam const &Beam ) {
+    if( Beam.semi ) { return true; }
+    return Mast.beams.empty() ? false == Beam.named : Mast.fits_beam( Beam.name );
+}
+
+namespace {
+// name of the model with the socket of the mast in place of the star
+std::string socket_model( std::string Model, std::string_view const Socket ) {
+    if( auto const star { Model.find( '*' ) }; star != std::string::npos ) { Model.replace( star, 1, Socket ); }
+    return Model;
+}
+} // namespace
+
+std::vector<gantry_piece> gantry_pieces( gantry_girder const &Girder, std::string_view const First, std::string_view const Second ) {
+    auto const length { Girder.head + Girder.tail + Girder.cell * Girder.bays };
+    auto const left { ( Girder.bays - 1 ) / 2 };
+    auto const right { Girder.bays - 1 - left };
+    std::vector<gantry_piece> pieces;
+    pieces.emplace_back( socket_model( Girder.start, First ), 0.0, false );
+    pieces.emplace_back( socket_model( Girder.finish, Second ), length, true );
+    if( false == Girder.pin.empty() ) {
+        pieces.emplace_back( socket_model( Girder.pin, First ), 0.0, false );
+        pieces.emplace_back( socket_model( Girder.pin, Second ), length, true );
+    }
+    for( int i = 0; i < left; ++i ) { pieces.emplace_back( Girder.bay, Girder.head + Girder.cell * i, false ); }
+    pieces.emplace_back( Girder.middle, Girder.head + Girder.cell * left, false );
+    for( int i = 0; i < right; ++i ) { pieces.emplace_back( Girder.bay, length - Girder.tail - Girder.cell * i, true ); }
+    if( false == Girder.brace.empty() ) {
+        for( int i = 0; i <= Girder.bays; i += Girder.step ) { pieces.emplace_back( Girder.brace, Girder.head + Girder.cell * i, false ); }
+    }
+    return pieces;
+}
 
 bool gantry_mast::fits_beam( std::string_view const Beam ) const {
     if( beams.empty() ) { return true; }
