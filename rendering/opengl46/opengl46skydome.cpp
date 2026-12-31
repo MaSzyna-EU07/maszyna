@@ -72,5 +72,5 @@ void opengl46_skydome::render( bool const Atmosphere ) {
     m_vao->bind();
 
     auto const &skydome { simulation::Environment.skydome() };
-    ::glDrawElements( GL_TRIANGLES, static_cast<GLsizei>( skydome.indices().size() ), GL_UNSIGNED_SHORT, reinterpret_cast<void const*>( 0 ) );
+    ::glDrawElements( GL_TRIANGLES, static_cast<GLsizei>( skydome.indices().size() ), GL_UNSIGNED_SHORT, nullptr );
 }

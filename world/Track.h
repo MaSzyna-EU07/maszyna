@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <algorithm>
 #include <string>
 #include <vector>
 #include <deque>
@@ -26,6 +27,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/RailJoints.h"
 #include "world/SwitchJoint.h"
 #include "world/TrackSleepers.h"
+#include "world/SunkenTrackBed.h"
 #include "world/TrackBedJoint.h"
 #include "world/TrackBlend.h"
 #include "world/TrackBuckle.h"
@@ -136,6 +138,23 @@ class TSwitchExtension
 	glm::dvec3 vTrans; // docelowa translacja przesuwnicy
     material_handle m_material3 = 0; // texture of auto generated switch trackbed
     gfx::geometry_handle Geometry3; // geometry of auto generated switch trackbed
+    // the ground its blades push aside (track_bed::PushedGround) of a sunk switch, by the blade, with the blending of the ballast it's
+    // drawn with; and how the blades have gone, none before the first geometry
+    struct pushed_ground {
+        track_bed::PushedGround ground;
+        gfx::geometry_handle geometry;
+        int blade { 0 };
+    };
+    std::vector<pushed_ground> m_pushedground;
+    // the ground lying over its blades, of a covered switch: drawn blended, as it crumbles where they push it
+    struct blade_blanket {
+        track_bed::Blanket ground;
+        gfx::geometry_handle geometry;
+        int blade { 0 };
+    };
+    std::vector<blade_blanket> m_blankets;
+    std::shared_ptr<track_blend::blending const> m_pushedblend;
+    std::array<std::optional<track_bed::Sweep>, 2> m_sweeps;
     bool m_frogs { false }; // the key frogs: the blades are shaped with frogs no in eu07.ini too; the frog and check rails need no key
     bool m_movablenose { false }; // the nose of the frog moves over to the rail of the track set, closing its flangeway; no check rails
     double m_bladeheel { 0.0 }; // where the moving blades end along the paths, as the template of the switch gives it; 0: as long as the flangeway needs
@@ -277,6 +296,67 @@ public:
     std::string m_sleeper_skin_name;  // replacable skin path, or "none" for default
     glm::vec3 m_sleeper_offset { 0.f, 0.f, 0.f }; // local offset from track centerline (x: left/right, y: forward/back, z: up/down)
     float m_sleeper_ballast_z { 0.f }; // vertical offset applied to the trackbed (ballast) profile
+    // sunken optional parameter: how deep a plain track or a switch has sunk into the ground (world/SunkenTrackBed.h)
+    track_bed::Sunken m_sunken;
+    bool is_sunken() const;
+    void sunken( track_bed::Sunken const &Values );
+    // whether there's any such track
+    static bool any_sunken() {
+        return m_anysunken; }
+    float sunken_room() const; // m from the top of its bed, not sunk, to the top of the rails
+    track_bed::Sinking sinking( int const Path ) const;
+    // the levels of the ground at an end of it (0 p1, 1 p2, 2 p4 of a switch), as a track going the way of this one sees them
+    track_bed::Levels sunken_levels( int const End ) const;
+    // the ground over its rails, in pieces along the track which go as wheels go over them
+    struct ground_cover {
+        gfx::geometry_handle geometry;
+        double from { 0.0 };
+        double to { 0.0 };
+    };
+    std::vector<ground_cover> GeometryCovers;
+    // the bed of a sunk track in stretches, for the fine geometry only near the camera: Geometry2, or Geometry3 of a switch, and
+    // GeometryFringes are coarse then, as is GeometryCover, all of the ground over the rails of a plain track
+    struct bed_piece {
+        glm::dvec3 middle { 0.0 };
+        double radius { 0.0 };
+        double from { 0.0 }; // along the track
+        double to { 0.0 };
+        struct level {
+            gfx::geometry_handle bed;
+            gfx::geometry_handle fringe;
+            gfx::geometry_handle cover; // of the finest one none, GeometryCovers being drawn with it
+        };
+        std::array<level, track_bed::bedLevels> levels;
+    };
+    std::vector<bed_piece> GeometryBed;
+    gfx::geometry_handle GeometryCover;
+    // the edges of its bed breaking up into the ground, drawn blended with the material of the bed (bed_material())
+    std::vector<gfx::geometry_handle> GeometryFringes;
+    material_handle bed_material() const {
+        return eType == tt_Switch ?
+            ( m_blendmaterial3 != null_handle ? m_blendmaterial3 : SwitchExtension->m_material3 ) :
+            ( m_blendmaterial2 != null_handle ? m_blendmaterial2 : m_material2 ); }
+    bool cover_drawn( ground_cover const &Cover ) const {
+        return m_uncovered.Stretches().empty() || m_uncovered.BroughtAt( 0.5 * ( Cover.from + Cover.to ) ) <= 0.0; }
+    // whether no wheels took any of it off between the distances
+    bool covers_whole( double const From, double const To ) const {
+        return std::ranges::none_of( m_uncovered.Stretches(), [ From, To ]( auto const &Stretch ) { return Stretch.from < To && Stretch.to > From; } ); }
+    // whether the ground may lie over its rails somewhere, and whether there's any such track
+    bool coverable() const;
+    float blade_reach() const; // m from the start of a switch to where its blades no longer move
+    static bool any_coverable() {
+        return m_anycoverable; }
+    // wheels went over the track from First to Last: the ground lying over its rails there is gone
+    void uncover( double const First, double const Last );
+    // where they did
+    DrawnSnow const &uncovered() const {
+        return m_uncovered; }
+    void uncovered( DrawnSnow const &Stretches ) {
+        m_uncovered = Stretches; }
+    // the same of the ground the blades of a switch pushed aside
+    DrawnSnow const &swept_ground() const {
+        return m_sweptground; }
+    void swept_ground( DrawnSnow const &Stretches );
     // timbermodel optional parameter: the model of the timbers laid under the track where it's part of a switch or a crossing,
     // in place of the one set with sleepers3d in eu07.ini. Defined in scenery file as:
     //   timbermodel <model> <skin>
@@ -377,6 +457,8 @@ public:
     // tracks joined otherwise than by the Connect...() above, as a region of the logic loaded late joins them: what was worked out along
     // the joined tracks is worked out again
     static void JointsChanged();
+    // puts a turntable as a saved game has it, wherever its model is now: lying there, locked and joined to the tracks at its ends, or let go of
+    void restore_turntable( bool const Locked, float const Angle, glm::dvec3 const &Shift );
     bool Switch(int i, float const t = -1.f, float const d = -1.f);
     bool SwitchForced(int i, TDynamicObject *o);
     // a switch run through by a vehicle (world/switchfork.h), damaged
@@ -609,6 +691,10 @@ private:
     using profiles_array = std::vector<gfx::vertex_array>;
     using profiles_map = std::unordered_map<std::string, int, transparent_string_hash, std::equal_to<>>;
     track_snow m_snow;
+    DrawnSnow m_uncovered; // the stretches of the ground over its rails the wheels took off
+    DrawnSnow m_sweptground; // of a switch: along its blades, once they went over, for the snapshot
+    static bool m_anycoverable;
+    static bool m_anysunken;
     DrawnSnow m_snowdrawn;
     std::uint32_t m_snowdrive { 0 }; // snow_drives() as wheels last cleared something of it
     inline static std::uint32_t m_snowdrives { 0 };
@@ -637,6 +723,8 @@ private:
     // Switch() for a switch, for a turntable: State 0 locks it and joins the tracks it stands at, 1 releases it to turn
     void throw_switch( int const Path, float const Speed, float const Delay );
     void set_turntable( int const State );
+    // lays the track of a turntable turned by Angle in degrees and shifted by Shift, with the vehicles on it
+    void lay_turntable( float const Angle, glm::dvec3 const &Shift );
     // RaAnimate() for a switch and for a turntable, returns: whether the animation goes on
     bool animate_switch();
     bool animate_turntable();
@@ -651,7 +739,7 @@ private:
     // returns texture length for specified material
     float texture_length( material_handle const Material ) const;
     // creates profile for a part of current path
-    void create_switch_trackbed( gfx::vertex_array &Output );
+    void create_switch_trackbed( gfx::vertex_array &Output, track_bed::Sunk &Laid, std::vector<track_bed::BedPiece> &Pieces );
     void create_track_rail_profile( gfx::vertex_array &Right, gfx::vertex_array &Left, gfx::vertex_array const *Shape = nullptr ) const;
     void create_track_blade_profile( gfx::vertex_array &Right, gfx::vertex_array &Left ) const;
     void profile_rolls( float &Roll1, float &Roll2 ) const;
@@ -771,6 +859,14 @@ private:
     void createTrackGeometry( GeometryJob const &job );
     void keepRailLayout( track_rails::rail_layout const &layout );
     void createBallastGeometry( GeometryJob const &job );
+    bool scatters_ballast() const;
+    float blade_opening_most() const;
+    float blade_opening( int const Path ) const; // m the tip of the blade of the path stands off its stock rail
+    void push_ground(); // by the blades as they stand now
+    void relay_ground( int const Blade ); // the ground about the blade of the path, as it has swept it
+    std::function<std::optional<float>( glm::vec3 const & )> ground_beside() const; // for the sides of its bed
+    void lay_fringe( track_bed::Sunk &Laid, gfx::geometrybank_handle const &Bank );
+    void layPieces( std::vector<track_bed::BedPiece> &Pieces, gfx::geometrybank_handle const &Bank );
     void createPlainRails( RailJob const &rails );
     void keepRail( int const path, bool const cut, gfx::geometry_handle const &chunk );
     void dropUselessFar();

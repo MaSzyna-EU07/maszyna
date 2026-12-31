@@ -2,6 +2,7 @@
 #include "doctest.h"
 
 #include <cstddef>
+#include <format>
 #include <string>
 #include <vector>
 
@@ -76,7 +77,7 @@ std::string feeder(catenary_power::mapping const &Map, std::size_t const Span) {
 		return "-";
 	}
 	auto const &feed{Map.feeds[static_cast<std::size_t>(section)]};
-	return feed.source + "." + std::to_string(feed.outlet);
+	return std::format("{}.{}", feed.source, feed.outlet);
 }
 
 } // namespace

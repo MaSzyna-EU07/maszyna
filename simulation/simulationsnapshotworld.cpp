@@ -577,11 +577,15 @@ void capture_passages(document &Document)
 {
 	for (auto const *track : Paths.sequence())
 	{
-		if (track == nullptr || (track->snow_passages() == track_snow{} && track->wheel_passages() == track_wheels{} && track->drawn_snow().Stretches().empty()))
+		if (track == nullptr || (track->snow_passages() == track_snow{} && track->wheel_passages() == track_wheels{} && track->drawn_snow().Stretches().empty() && track->uncovered().Stretches().empty() && track->swept_ground().Stretches().empty()))
 			continue;
 		auto &entry{Document.add("trackweather", track_reference(track))};
 		set_passages(entry, track->snow_passages(), track->wheel_passages());
 		set_drawn_snow(entry, track->drawn_snow());
+		// the ground of a sunk track the wheels took off its rails
+		set_drawn_snow(entry, track->uncovered(), "uncovered");
+		// and that the blades of a sunk switch pushed aside
+		set_drawn_snow(entry, track->swept_ground(), "sweptground");
 	}
 }
 
@@ -594,6 +598,10 @@ bool apply_passages(record const &Entry)
 		track->snow_passages(*snow);
 	if (auto const drawn{read_drawn_snow(Entry)}; drawn.has_value())
 		track->drawn_snow(*drawn);
+	if (auto const uncovered{read_drawn_snow(Entry, "uncovered")}; uncovered.has_value())
+		track->uncovered(*uncovered);
+	if (auto const swept{read_drawn_snow(Entry, "sweptground")}; swept.has_value())
+		track->swept_ground(*swept);
 	if (auto const wheels{read_track_wheels(Entry)}; wheels.has_value())
 		track->wheel_passages(*wheels);
 	return true;
@@ -1348,13 +1356,19 @@ bool apply_lights(record const &Entry, model_finder &Models)
 	return true;
 }
 
+// a turntable or a traverser. one without a model never moves
+bool is_turntable(TTrack const *Track)
+{
+	return Track != nullptr && Track->eType == tt_Table && Track->SwitchExtension != nullptr && Track->SwitchExtension->pModel != nullptr;
+}
+
 // the models of the turntables, which their tracks go by
 std::unordered_set<TAnimModel const *> turntable_models()
 {
 	std::unordered_set<TAnimModel const *> models;
 	for (auto const *track : Paths.sequence())
 	{
-		if (track != nullptr && track->eType == tt_Table && track->SwitchExtension != nullptr && track->SwitchExtension->pModel != nullptr)
+		if (is_turntable(track))
 			models.emplace(track->SwitchExtension->pModel);
 	}
 	return models;
@@ -1388,7 +1402,7 @@ void keep_parts(TAnimModel const &Model, model_state &Kept)
 }
 
 // the models whose parts the events of the scenery animate or whose skins they change (barriers, semaphores), as they are now. a part
-// at rest is as the scenery makes it. a turntable isn't among them: its track is connected by its angle, and isn't kept
+// at rest is as the scenery makes it. those of a turntable are kept with its track (capture_turntables())
 void capture_models(document &Document)
 {
 	auto const turntables{turntable_models()};
@@ -1405,19 +1419,55 @@ void capture_models(document &Document)
 	}
 }
 
+// the turntables and the traversers: where they stand or how they move, whether they're locked
+void capture_turntables(document &Document)
+{
+	for (auto const *track : Paths.sequence())
+	{
+		if (false == is_turntable(track))
+			continue;
+		auto const &extension{*track->SwitchExtension};
+		model_state model;
+		keep_parts(*extension.pModel, model);
+		set_turntable_state(Document.add("turntable", track_reference(track)),
+		                    {track->GetSwitchState() == 0, track->velocity_limit(), extension.fOffset, extension.vTrans, std::move(model.parts)});
+	}
+}
+
+void put_parts(record const &Entry, TAnimModel &Model, std::vector<model_part> const &Parts)
+{
+	for (auto const &part : Parts)
+	{
+		if (auto const target{Model.GetContainer(part.name)}; target != nullptr)
+			target->Motion(part.motion);
+		else
+			Entry.refuse(part.name, "the model has no such part");
+	}
+}
+
+// before the vehicles, which are put on the tracks where these lie. the tracks at its ends are joined anew; one which stands as the scenery made it is left alone
+bool apply_turntable(record const &Entry)
+{
+	auto *track{find_track(Entry.name)};
+	if (false == is_turntable(track))
+		return false;
+	auto const state{read_turntable_state(Entry)};
+	if (false == state.has_value())
+		return false;
+	put_parts(Entry, *track->SwitchExtension->pModel, state->parts);
+	if (auto const &extension{*track->SwitchExtension}; state->locked != (track->GetSwitchState() == 0) || state->angle != extension.fOffset || state->shift != extension.vTrans)
+		track->restore_turntable(state->locked, state->angle, state->shift);
+	track->velocity_limit(state->velocity);
+	return true;
+}
+
 bool apply_model(record const &Entry, model_finder &Models)
 {
 	auto *model{Models.find(Entry)};
 	if (model == nullptr)
 		return false;
 	auto const state{read_model_state(Entry)};
-	for (auto const &part : state.parts)
-	{
-		if (auto const target{model->GetContainer(part.name)}; target != nullptr)
-			target->Motion(part.motion);
-		else
-			Entry.refuse(part.name, "the model has no such part");
-	}
+	put_parts(Entry, *model, state.parts);
 	for (std::size_t skin{0}; skin < state.skins.size(); ++skin)
 	{
 		auto const &name{state.skins[skin]};
@@ -1502,6 +1552,8 @@ void capture_vehicles(document &Document)
 			continue;
 		auto &entry{Document.add("vehicle", vehicle_reference(vehicle))};
 		vehicle->snapshot_save(entry);
+		if (vehicle->MyTrack != nullptr && Roadpoints.pools(*vehicle))
+			entry.set("traffic", true);
 		if (auto const found{contacts.find(vehicle)}; found != contacts.end())
 			set_flank_contacts(entry, found->second);
 	}
@@ -1679,6 +1731,18 @@ bool waits_off_the_road(TDynamicObject const &Vehicle)
 	return false == Vehicle.bEnabled && Vehicle.MyTrack == nullptr;
 }
 
+// whether the vehicle of the entry isn't put back: a car of the road traffic which waits off the road now (Vehicle), or which the scenery
+// hasn't (nullptr), as its point has fewer cars or couldn't make this one
+bool stays_off_the_road(record const &Entry, TDynamicObject const *Vehicle)
+{
+	if (Vehicle != nullptr)
+		return waits_off_the_road(*Vehicle);
+	return of_road_traffic(Entry, [](std::string const &Name) {
+		auto const *point{Roadpoints.find(Name)};
+		return point != nullptr && point->definition().kind == roadpoint_node::kind_type::spawn;
+	});
+}
+
 // the vehicles of the snapshot's entries
 struct vehicle_entries {
 	std::vector<std::pair<TDynamicObject *, record const *>> known; // to put where the snapshot has them
@@ -1696,6 +1760,11 @@ vehicle_entries read_vehicles(std::vector<record const *> const &Entries, apply_
 		if (vehicle == nullptr || vehicle->physics == nullptr)
 		{
 			++Summary.skipped;
+			if (vehicle == nullptr && stays_off_the_road(*entry, vehicle))
+			{
+				++traffic;
+				continue;
+			}
 			Summary.notes.emplace_back(std::format("vehicle {} of the snapshot isn't in the scenery", entry->name));
 			continue;
 		}
@@ -2348,8 +2417,8 @@ private:
 			auto const told{m_scenery.vehicles || false == reference_index(entry->name).has_value()};
 			auto const *vehicle{told ? find_in(Vehicles, entry->name) : nullptr};
 			known.emplace(vehicle);
-			// one gone from the simulation isn't needed
-			if (entry->value("removed", false))
+			// one gone from the simulation isn't needed, nor is a car of the road traffic, which isn't put back where it was
+			if (entry->value("removed", false) || stays_off_the_road(*entry, vehicle))
 				continue;
 			if (vehicle == nullptr)
 				m_reasons.emplace_back(std::format("the vehicle {} isn't in the scenery", entry->name));
@@ -2414,8 +2483,8 @@ bool match_scenery(document const &Document, bool const Same, apply_summary &Sum
 }
 
 // whether each vehicle of the snapshot is of the type it was, the reasons in the summary: the state of one type means nothing to
-// another, and an included file of the scenery may have put another vehicle under the same name. a snapshot taken before the
-// types were kept has none to compare
+// another, and an included file of the scenery may have put another vehicle under the same name. a spawn point of the road traffic
+// draws anew as the scenery loads which of its cars is of which type; they aren't put back, so their types don't matter
 bool same_vehicle_types(document const &Document, apply_summary &Summary)
 {
 	record now;
@@ -2426,7 +2495,7 @@ bool same_vehicle_types(document const &Document, apply_summary &Summary)
 	{
 		// one without a name is named by its place among the vehicles, which leads to it only while they're the same ones
 		auto const *vehicle{told || false == reference_index(entry->name).has_value() ? find_in(Vehicles, entry->name) : nullptr};
-		if (vehicle == nullptr || false == entry->has("type") || entry->text("type") == vehicle->snapshot_type())
+		if (vehicle == nullptr || false == of_another_type(*entry, vehicle->snapshot_type(), waits_off_the_road(*vehicle)))
 			continue;
 		Summary.notes.emplace_back(std::format("the vehicle {} was a {}, it's a {} now", entry->name, entry->text("type"), vehicle->snapshot_type()));
 		same = false;
@@ -2721,6 +2790,7 @@ document capture()
 	gather("memcells", result, capture_memcells);
 	gather("signals", result, capture_signals);
 	gather("tracks", result, capture_tracks);
+	gather("turntables", result, capture_turntables);
 	gather("passages", result, capture_passages);
 	gather("buffer stops", result, capture_buffer_stops);
 	gather("crossings", result, capture_crossings);
@@ -2792,6 +2862,8 @@ apply_summary apply(document const &Document, bool const Force)
 	apply_each(Document, "weatherstate", summary, apply_weather_state);
 	// the switches first: a vehicle is put on the path a switch is set to
 	apply_each(Document, "switch", summary, apply_switch);
+	// before the speed limits of the tracks: a turntable locked lets the vehicles onto the tracks it joins
+	apply_each(Document, "turntable", summary, apply_turntable);
 	apply_each(Document, "track", summary, apply_track);
 	apply_each(Document, "trackweather", summary, apply_passages);
 	apply_each(Document, "bufferstop", summary, apply_buffer_stop);
@@ -2837,9 +2909,20 @@ apply_summary apply(document const &Document, bool const Force)
 	ai_driven().clear();
 	if (auto const players{Document.of("player")}; false == players.empty())
 	{
-		awaited_player() = *players.front();
-		if (driven_by_ai(Document, players.front()->name))
-			ai_driven() = players.front()->name;
+		auto const &player{*players.front()};
+		auto const vehicles{Document.of("vehicle")};
+		if (auto const entry{std::ranges::find(vehicles, player.name, &record::name)}; entry != vehicles.end() && stays_off_the_road(**entry, find_vehicle(player.name)))
+		{
+			// a car of the road traffic which isn't brought back: the cab isn't kept for the car which gets its name next, nor waited for
+			Global.local_start_vehicle = "ghostview";
+			summary.remarks.emplace_back(std::format("the player was in {}, a car of the road traffic which isn't put back, and starts outside", player.name));
+		}
+		else
+		{
+			awaited_player() = player;
+			if (driven_by_ai(Document, player.name))
+				ai_driven() = player.name;
+		}
 	}
 	// last, whatever was drawn at random on the way here doesn't count
 	apply_each(Document, "random", summary, apply_random);
@@ -3033,12 +3116,13 @@ document const *accepted_pending()
 	return schedule.pending.has_value() && accepted(*schedule.pending, schedule.requests.force) ? &*schedule.pending : nullptr;
 }
 
-void cab_made(TTrain &Cab)
+void cab_made(TTrain &Cab, int const Dimmer)
 {
 	auto &player{awaited_player()};
 	if (false == player.has_value() || Cab.name() != player->name)
 		return;
 	Cab.CabState(read_cab(*player, Cab.CabState()));
+	Cab.Dimmer(Dimmer);
 	player.reset();
 	for (auto const &refusal : take_refusals())
 		ErrorLog(std::format("snapshot: {}", refusal));

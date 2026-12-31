@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -392,6 +393,19 @@ std::size_t read_sheet(char const *Text, std::size_t const Size, std::unordered_
 	return added;
 }
 
+namespace
+{
+
+// the number as the file has it, its bytes in the order of the memory
+template <typename Number>
+void write_number(std::ostream &Out, Number const Value)
+{
+	auto const bytes{std::bit_cast<std::array<char, sizeof(Number)>>(Value)};
+	Out.write(bytes.data(), bytes.size());
+}
+
+} // namespace
+
 bool write_cache(std::filesystem::path const &Path, county_cache const &Cache)
 {
 	std::error_code error;
@@ -402,7 +416,7 @@ bool write_cache(std::filesystem::path const &Path, county_cache const &Cache)
 		std::ofstream out{temporary, std::ios::binary | std::ios::trunc};
 		if (false == out.good())
 			return false;
-		auto const put32 = [&out](std::uint32_t const Value) { out.write(reinterpret_cast<char const *>(&Value), 4); };
+		auto const put32 = [&out](std::uint32_t const Value) { write_number(out, Value); };
 		put32(cache_magic);
 		put32(cache_version);
 		put32((Cache.complete ? 1u : 0u) | (Cache.band ? 2u : 0u));
@@ -417,12 +431,9 @@ bool write_cache(std::filesystem::path const &Path, county_cache const &Cache)
 		for (auto const &t : Cache.trees)
 		{
 			// decimetres of the plan, centimetres of the height
-			std::int32_t const e{static_cast<std::int32_t>(std::lround(t.east * 10.0))};
-			std::int32_t const n{static_cast<std::int32_t>(std::lround(t.north * 10.0))};
-			std::uint16_t const h{static_cast<std::uint16_t>(std::clamp(std::lround(t.height * 100.0), 0L, 65535L))};
-			out.write(reinterpret_cast<char const *>(&e), 4);
-			out.write(reinterpret_cast<char const *>(&n), 4);
-			out.write(reinterpret_cast<char const *>(&h), 2);
+			write_number(out, static_cast<std::int32_t>(std::lround(t.east * 10.0)));
+			write_number(out, static_cast<std::int32_t>(std::lround(t.north * 10.0)));
+			write_number(out, static_cast<std::uint16_t>(std::clamp(std::lround(t.height * 100.0), 0L, 65535L)));
 		}
 		if (false == out.good())
 			return false;
@@ -443,9 +454,9 @@ bool read_cache(std::filesystem::path const &Path, county_cache &Cache)
 	if (false == in.good())
 		return false;
 	auto const get32 = [&in]() {
-		std::uint32_t value{0};
-		in.read(reinterpret_cast<char *>(&value), 4);
-		return value;
+		std::array<char, 4> bytes{};
+		in.read(bytes.data(), bytes.size());
+		return std::bit_cast<std::uint32_t>(bytes);
 	};
 	auto const magic{get32()};
 	auto const version{get32()};

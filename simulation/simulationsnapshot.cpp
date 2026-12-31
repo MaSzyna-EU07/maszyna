@@ -102,6 +102,7 @@ std::string_view heading(std::string_view const Type)
 	    entry{"random", "random number engine"},
 	    entry{"memcell", "memory cells: text, value 1, value 2"},
 	    entry{"switch", "switches: the path set, the damage of a run through"},
+	    entry{"turntable", "turntables and traversers: 0 locked or 1 let go of, the speed limit, the angle and the shift of the track, the parts of the model away from their rest"},
 	    entry{"track", "tracks changed by events: speed limit, damage"},
 	    entry{"trackweather", "tracks the vehicles cleared of the snow, and when their wheels went over them"},
 	    entry{"bufferstop", "buffer stops a vehicle met: absorber, slid, crush, demolished, overrun, ridden up, peak force, the contact under way"},
@@ -1404,6 +1405,21 @@ std::optional<level_crossing> read_level_crossing(record const &Entry)
 		crossing.seen.emplace_back(Entry.text(key), distance);
 	}
 	return crossing;
+}
+
+bool of_another_type(record const &Entry, std::string_view const Type, bool const Left)
+{
+	return false == Left && Entry.has("type") && Entry.text("type") != Type;
+}
+
+bool of_road_traffic(record const &Entry, function_ref<bool(std::string const &)> const Isspawn)
+{
+	if (Entry.value("traffic", false))
+		return true;
+	auto const colon{Entry.name.rfind(':')};
+	if (colon == std::string::npos || colon + 1 == Entry.name.size() || Entry.name.find_first_not_of("0123456789", colon + 1) != std::string::npos)
+		return false;
+	return Isspawn(Entry.name.substr(0, colon));
 }
 
 std::string free_file(std::string const &File)

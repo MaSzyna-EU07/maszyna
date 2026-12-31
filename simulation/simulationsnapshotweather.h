@@ -36,7 +36,7 @@ void set_snow(record &Entry, snow_cover_state const &Snow);
 void set_rails(record &Entry, weather_physics::railhead const &Rails);
 void set_ice(record &Entry, water_ice::surfaces const &Ice);
 void set_passages(record &Entry, track_snow const &Snow, track_wheels const &Wheels);
-void set_drawn_snow(record &Entry, DrawnSnow const &Snow);
+void set_drawn_snow(record &Entry, DrawnSnow const &Snow, std::string_view const Key = "drawnsnow");
 
 // what the entry gives. a value which has no place in the weather is refused (refuse()), and stays as it is by default; nullopt where
 // the numbers of the whole entry can't be read
@@ -47,6 +47,6 @@ std::optional<water_ice::surfaces> read_ice(record const &Entry);
 // nullopt where the entry says nothing of them
 std::optional<track_snow> read_track_snow(record const &Entry);
 std::optional<track_wheels> read_track_wheels(record const &Entry);
-std::optional<DrawnSnow> read_drawn_snow(record const &Entry);
+std::optional<DrawnSnow> read_drawn_snow(record const &Entry, std::string_view const Key = "drawnsnow");
 
 } // namespace simulation::snapshot

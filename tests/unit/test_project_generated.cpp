@@ -12,6 +12,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <string_view>
 
 namespace {
 
@@ -51,7 +52,7 @@ generated_scenery scenery() {
 }
 
 std::vector<project::hand_change> changes_in(project::document const &Project, std::string const &Text) {
-	return project::find_hand_changes(Project, [&](std::string const &File) -> std::optional<std::string> {
+	return project::find_hand_changes(Project, [&Text](std::string_view const File) -> std::optional<std::string> {
 		if (File == file_name) {
 			return Text;
 		}

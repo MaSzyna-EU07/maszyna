@@ -2300,7 +2300,10 @@ of files of their own:
   event, an isolated circuit, a memory cell or a profile of the rails. A word the loop of the attributes doesn't know is left out,
   as the game reads past it. The values the game reads whole with `;` in them (`uneven 1;2;3`, `buckle`, `cwr`, `bufferstop1`,
   `bufferstop2`) are one word of the record, written in quotes; a statement whose reader splits its words at `;` is read as
-  before (the words split without `;` are tried only where those split at it aren't the game's). A number the game reads through a
+  before (the words split without `;` are tried only where those split at it aren't the game's). How deep the track has sunk
+  (`sunken`) is an optional group of the look, of the second layout of the type: a track without it is written in the first one, as
+  before. It is the last word of the statement; a statement with it elsewhere, or of an invisible track, stays text. A build
+  before the second layout refuses a package with such a record as newer than it reads. A number the game reads through a
   stream (`undefined` as a width, which it reads as 0) is kept as the number it reads.
 - **A span of the catenary** (`TRAC`, `node ... traction ... endtraction`): the power source (a name), the voltage, the current, the
   resistivity, the material, the thickness of the wire, the damage, the two ends of the contact wire and of the messenger, the least
