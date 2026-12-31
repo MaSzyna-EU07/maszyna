@@ -540,7 +540,7 @@ void cParser::openIncludeFile(std::string const &includefile, std::vector<std::s
 		includefile, /*buffer_FILE*/ static_cast<buffertype>(/*buffer_FILE*/ 0), mPath, LoadTraction, std::move(includeparameters)
 	);
 	mIncludeParser->allowRandomIncludes = allowRandomIncludes;
-	mIncludeParser->mIncludes = mIncludes;
+	mIncludeParser->mLimits = mLimits;
 	mIncludeParser->mIncludeDepth = mIncludeDepth + 1;
 	mIncludeParser->mRewrite = mRewrite;
 	if (mRewrite && mIncludeParser->mText.size() > 0)
@@ -614,100 +614,13 @@ bool cParser::includeAllowed(std::string_view const includefile) const {
 	return DataPathAllowed(mPath, includefile);
 }
 
-cParser::includes_count &cParser::includesCount() {
-	if (mIncludes == nullptr)
-	{
-		mIncludes = std::make_shared<includes_count>();
-	}
-	return *mIncludes;
-}
-
-cParser::random_set_scope::random_set_scope(cParser &Parser) : m_parser{Parser}
+include_limits &cParser::limits()
 {
-	if (auto &includes{m_parser.includesCount()}; ++includes.sets == 1)
+	if (mLimits == nullptr)
 	{
-		includes.firstSetFile = m_parser.fullName();
-		includes.firstSetLine = m_parser.Line();
+		mLimits = std::make_shared<include_limits>();
 	}
-}
-
-cParser::random_set_scope::~random_set_scope()
-{
-	--m_parser.mIncludes->sets;
-}
-
-bool cParser::random_set_scope::taken() const
-{
-	auto &includes{*m_parser.mIncludes};
-	if (includes.sets <= world_source_limits::most_open_sets)
-	{
-		return true;
-	}
-	if (false == std::exchange(includes.setsTold, true))
-	{
-		ErrorLog(std::format(R"(Bad random set: the sets from line {} of the file "{}" on have no "]", some of them aren't read as sets)", includes.firstSetLine, includes.firstSetFile));
-	}
-	return false;
-}
-
-// counts an include directive among those being read for the time of its reading
-class cParser::directive_scope
-{
-  public:
-	explicit directive_scope(cParser &Parser) : m_parser{Parser}
-	{
-		if (auto &includes{m_parser.includesCount()}; ++includes.directives == 1)
-		{
-			includes.firstDirective = &m_parser;
-			includes.firstLine = m_parser.mText.line();
-		}
-	}
-	~directive_scope() { --m_parser.mIncludes->directives; }
-	directive_scope(directive_scope const &) = delete;
-	directive_scope &operator=(directive_scope const &) = delete;
-
-  private:
-	cParser &m_parser;
-};
-
-// whether the include directive just counted is read as one: the parameters of an include go up to its end, so where ends are missing
-// the directives after it are read inside one another. past the limit they're words like any others. told of once for each file the
-// loader reads
-bool cParser::directiveTaken() const {
-	auto &includes{*mIncludes};
-	if (includes.directives <= world_source_limits::most_open_directives)
-	{
-		return true;
-	}
-	if (false == std::exchange(includes.endsTold, true))
-	{
-		ErrorLog(std::format(R"(Bad include: the includes from line {} of the file "{}" on have no end, some of them aren't opened)", includes.firstLine, includes.firstDirective->mName));
-	}
-	return false;
-}
-
-// whether one more include is opened: not one of a file which includes itself, nor any past the limits. told of once for each file the
-// loader reads
-bool cParser::includeTaken(std::string_view const includefile) {
-	using namespace world_source_limits;
-	auto &includes{includesCount()};
-	if (mIncludeDepth >= most_include_depth)
-	{
-		if (false == std::exchange(includes.deepTold, true))
-		{
-			ErrorLog(std::format(R"(Bad include: "{}" is included {} files deep in "{}", it isn't opened. does a file include itself?)", includefile, mIncludeDepth, mName));
-		}
-		return false;
-	}
-	if (++includes.opened > most_includes)
-	{
-		if (false == std::exchange(includes.manyTold, true))
-		{
-			ErrorLog(std::format("Bad include: more than {} files are included, \"{}\" and those after it aren't opened", most_includes, includefile));
-		}
-		return false;
-	}
-	return true;
+	return *mLimits;
 }
 
 void cParser::startIncludeFromParser(cParser& srcParser, bool /*ToLower*/, std::string includefile) {
@@ -743,7 +656,7 @@ void cParser::startIncludeFromParser(cParser& srcParser, bool /*ToLower*/, std::
 		WriteLog("including terrain: " + includefile);
 
 	auto includeparameters{readParameters(srcParser)};
-	if (false == includeTaken(includefile))
+	if (false == limits().open(includefile, mName, mIncludeDepth))
 	{
 		return;
 	}
@@ -780,7 +693,7 @@ bool cParser::substituteInclude(std::string includefile)
 	mIncludeParser = std::make_shared<cParser>(substitute->text, buffer_TEXT, mPath, LoadTraction);
 	mIncludeParser->mFile = std::move(substitute->name);
 	mIncludeParser->mName = mPath + mIncludeParser->mFile;
-	mIncludeParser->mIncludes = mIncludes;
+	mIncludeParser->mLimits = mLimits;
 	mIncludeParser->mIncludeDepth = mIncludeDepth + 1;
 	mIncludeParser->mRunPlaces = std::move(substitute->places);
 	// the includes the text keeps (the templates) are rewritten as those of the files it stands for would be
@@ -827,8 +740,8 @@ bool cParser::handleIncludeIfPresent(std::string_view const token, bool ToLower,
 	if (false == token.starts_with("include")) {
 		return false;
 	}
-	directive_scope const directive{*this};
-	if (false == directiveTaken()) {
+	include_limits::directive const directive{limits(), mName, mText.line()};
+	if (false == directive.taken()) {
 		return false;
 	}
 	// token-mode include: token == "include"

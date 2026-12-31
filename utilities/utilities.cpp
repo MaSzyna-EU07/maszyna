@@ -1596,7 +1596,7 @@ std::vector<std::string> deserialize_shuffled_set(cParser &Input, char const *Br
 	// we retrieve all entries, then put them in a random order
 	std::vector<std::string> tokens;
 	// the set counts as open until all of its entries are read
-	if (cParser::random_set_scope const set{Input}; set.taken())
+	if (auto const set{Input.openRandomSet()}; set.taken())
 	{
 		for (token = deserialize_random_set(Input, Break); false == token.empty() && token != "]"; token = deserialize_random_set(Input, Break))
 		{
