@@ -16260,6 +16260,18 @@ msgstr "4,00 m przy rozjeździe samo"
 msgid "A new pole by a switch (by the track of a switch or close to it) gets the face 4.00 m from the track axis whatever is set above; elsewhere the face set above"
 msgstr "Nowy słup przy rozjeździe (przy torze rozjazdu albo blisko niego) dostaje lico 4,00 m od osi toru niezależnie od ustawienia wyżej; gdzie indziej – lico ustawione wyżej"
 
+msgid "Pole to the other side of the track"
+msgstr "Słup na drugą stronę toru"
+
+msgid "The pole goes over to the other side of the track axis at the same distance from it, with all that is on it; the wires stay where they are, so the cantilever goes from short to long or back and the card is chosen anew"
+msgstr "Słup przechodzi na drugą stronę osi toru, w tej samej odległości, ze wszystkim, co na nim jest; druty zostają, gdzie są, więc wysięgnik zmienia się z krótkiego na długi albo odwrotnie, a karta jest dobierana od nowa"
+
+msgid "Pole moved to the other side of the track: card %04d, %s, A = %.2f m"
+msgstr "Słup przestawiony na drugą stronę toru: karta %04d, %s, A = %.2f m"
+
+msgid "A cantilever of this pole goes to a track on its other side: the pole stays"
+msgstr "Wysięgnik na tym słupie idzie do toru po jego drugiej stronie: słup zostaje"
+
 msgid "Drop to the other side of the track"
 msgstr "Zwis na drugą stronę toru"
 
@@ -16716,11 +16728,17 @@ msgstr "Izolatory w przewodach i linie schodzących do kotwień przy słupach kr
 msgid "swap the networks"
 msgstr "zamień sieci"
 
-msgid "Off: on the crossing poles the wire going on to its anchor by the pole, the working one by the track (on the middle pole with both working the incoming network by the pole); on: the other way round"
-msgstr "Wyłączone: na słupach krzyżowych przewód idący dalej do swojego kotwienia od strony słupa, pracujący od strony toru (na słupie środkowym, gdzie pracują oba, sieć dochodząca od strony słupa); włączone: na odwrót"
+msgid "Off: the networks on the sides of the track axis as on the card (mostly the incoming one towards the poles, the outgoing one away from them); on: the other way round"
+msgstr "Wyłączone: sieci po stronach osi toru jak na karcie (zwykle dochodząca do słupów, wychodząca od słupów); włączone: na odwrót"
 
 msgid "the other way"
 msgstr "w drugą stronę"
+
+msgid "The last pole of the chain stands %.1f m past the first pole of %s: click further on"
+msgstr "Ostatni słup łańcucha stoi %.1f m za pierwszym słupem karty %s: kliknij dalej"
+
+msgid " - the card isn't for a bend like this one"
+msgstr " - ta karta nie jest na taki łuk"
 
 msgid "The overlap goes the other way along the track than from the last pole of the chain"
 msgstr "Przęsło idzie wzdłuż toru w drugą stronę niż od ostatniego słupa łańcucha"
@@ -16779,8 +16797,14 @@ msgstr "Urządzenie naprężające schodzi z własnego słupa na słup kliknięt
 msgid "The tensioning device leaves its own pole and goes on the pole clicked (one already standing, with its cantilever, or an anchor pole of another anchor), or on the leg of the gantry clicked (the one nearer to the device)"
 msgstr "Urządzenie naprężające schodzi ze swojego słupa na kliknięty słup (już stojący, z wysięgnikiem) albo na nogę klikniętej bramki (bliższą urządzeniu)"
 
-msgid "All the poles of the card at its distances along the track: on a crossing pole one cantilever \"z\" (120x) for the network working there, the lifted one goes past it freely; the anchors at both ends; the chain being built comes in and ends at the far anchor, a new chain starts at the near anchor and goes on"
-msgstr "Wszystkie słupy karty w jej odległościach wzdłuż toru: na słupie krzyżowym jeden wysięgnik „z” (120x) sieci, która tam pracuje, poderwana przechodzi obok swobodnie; kotwienia na obu końcach; ciągnięty łańcuch wchodzi i kończy się na dalszym kotwieniu, nowy zaczyna się na bliższym i ciągnie się dalej"
+msgid "All the poles of the card at its distances along the track, on the side of the first one, with the cantilevers and the anchors as the card draws them; the chain being built comes in and ends at the far anchor, a new chain starts at the near anchor and goes on. A last pole of the chain by the first one of the card is taken for it"
+msgstr "Wszystkie słupy karty w jej odległościach wzdłuż toru, po stronie pierwszego, z wysięgnikami i kotwieniami jak na karcie; ciągnięty łańcuch wchodzi i kończy się na dalszym kotwieniu, nowy zaczyna się na bliższym i ciągnie się dalej. Ostatni słup łańcucha stojący przy pierwszym słupie karty jest brany za niego"
+
+msgid "Overlap to the other side of the track"
+msgstr "Przęsło na drugą stronę toru"
+
+msgid "All the poles of the overlap placed last go to the other side of the track, the anchors with them; as long as nothing has been changed since"
+msgstr "Wszystkie słupy ostatnio wstawionego przęsła przechodzą na drugą stronę toru, razem z kotwieniami; dopóki nic po nim nie zmieniono"
 
 msgid "a gentle arc as it is, not straightened"
 msgstr "łagodny łuk zostaje łukiem, bez prostowania"
@@ -27758,6 +27782,9 @@ msgstr "Klik: urządzenie naprężające na nodze tej bramki bliższej końca ł
 msgid "Click: the second tensioning device on this anchor pole, from the other side"
 msgstr "Klik: drugie urządzenie naprężające na tym słupie kotwowym, z drugiej strony"
 
+msgid "This end of the chain is clamped to the wires of another one at a section break: anchor that one"
+msgstr "Ten koniec łańcucha jest dopięty do drutów drugiego przy przerwie sekcyjnej: zakotwij tamten"
+
 msgid "A second device goes only on the own pole of an anchor of the same catenary file"
 msgstr "Drugie urządzenie można postawić tylko na własnym słupie kotwowym kotwienia z tego samego pliku sieci"
 
@@ -28507,6 +28534,78 @@ msgid_plural "The tracks under %zu supports went apart in height: the list is in
 msgstr[0] "Tory pod %zu konstrukcją rozjechały się wysokością: lista jest na zakładce Sieć trakcyjna"
 msgstr[1] "Tory pod %zu konstrukcjami rozjechały się wysokością: lista jest na zakładce Sieć trakcyjna"
 msgstr[2] "Tory pod %zu konstrukcjami rozjechały się wysokością: lista jest na zakładce Sieć trakcyjna"
+
+msgid "Clamp the contact wires here"
+msgstr "Uchwyć tu przewody jezdne"
+
+msgid "A clamp in the middle of this span with no pole and no cantilever, under a bridge, in a tunnel or at any model: it holds the contact wires, the messenger wire goes past it as it hangs. Its place is set by numbers afterwards"
+msgstr "Uchwyt w środku tego przęsła bez słupa i bez wysięgnika, pod wiaduktem, w tunelu albo przy dowolnym modelu: trzyma przewody jezdne, a lina nośna mija go tak, jak wisi. Jego miejsce ustawia się potem liczbami"
+
+msgid "Edit the clamp %s"
+msgstr "Edytuj uchwyt %s"
+
+msgid "Selects this clamp: its place and the wires it holds are on the page of the poles"
+msgstr "Zaznacza ten uchwyt: jego miejsce i druty, które trzyma, są na stronie słupów"
+
+msgid "The place of the wires at the ends of this span isn't known"
+msgstr "Nie wiadomo, gdzie są druty na końcach tego przęsła"
+
+msgid "Clamp %s holds the contact wires; its place is on the page of the poles"
+msgstr "Uchwyt %s trzyma przewody jezdne; jego miejsce ustawisz na stronie słupów"
+
+msgid "Clamp of the wires"
+msgstr "Uchwyt drutów"
+
+msgid "Contact wires##clampat"
+msgstr "Przewody jezdne##clampat"
+
+msgid "The place of the contact wires in the clamp, in the coordinates of the scenery (x, height, z)"
+msgstr "Miejsce przewodów jezdnych w uchwycie, we współrzędnych scenerii (x, wysokość, z)"
+
+msgid "Messenger wire##clamprope"
+msgstr "Lina nośna##clamprope"
+
+msgid "The place of the messenger wire in the clamp; used when the clamp holds it"
+msgstr "Miejsce liny nośnej w uchwycie; liczy się, gdy uchwyt ją trzyma"
+
+msgid "Holds the messenger wire"
+msgstr "Trzyma linę nośną"
+
+msgid "Unticked: the messenger wire goes past this one as it hangs between its neighbours, with the droppers of the whole length"
+msgstr "Bez ptaszka lina nośna mija to podwieszenie tak, jak wisi między sąsiednimi, z wieszakami liczonymi z całej długości"
+
+msgid "Holds the contact wires"
+msgstr "Trzyma przewody jezdne"
+
+msgid "Unticked: the contact wires go straight past this one to the next suspension"
+msgstr "Bez ptaszka przewody jezdne idą prosto obok, do następnego podwieszenia"
+
+msgid "of three parts (the card)"
+msgstr "trzyelementowe (karta)"
+
+msgid "of two at the contact wires"
+msgstr "dwuelementowe przy przewodach jezdnych"
+
+msgid "of two at the messenger wire"
+msgstr "dwuelementowe przy linie nośnej"
+
+msgid "of two at both"
+msgstr "dwuelementowe przy obu"
+
+msgid "Safety device (4600)"
+msgstr "Zabezpieczenie (4600)"
+
+msgid "The safety device which stops the wires when a rope breaks, with the pulleys in series: two arms and a bar between them, or two arms alone, met at the bottom"
+msgstr "Zabezpieczenie, które zatrzymuje druty po zerwaniu linki, przy rolkach szeregowych: dwa ramiona z drążkiem między nimi albo same dwa ramiona schodzące się na dole"
+
+msgid "The wires of %s are clamped %.0f m past pole %s, the track ends before it"
+msgstr "Druty przerwy %s są dopięte %.0f m za słupem %s, a tor kończy się wcześniej"
+
+msgid "Section break %s placed: %.0f m between its poles, the wires clamped %.0f m past them; the chain goes on from its last pole, fed from %s"
+msgstr "Postawiona przerwa sekcyjna %s: %.0f m między słupami, druty dopięte %.0f m za nimi; łańcuch idzie dalej od jej ostatniego słupa, zasilany z %s"
+
+msgid "Section break with no anchors: L %.1f m, z %.2f m, common run %.1f m, the wires clamped %.0f m past the poles"
+msgstr "Przerwa sekcyjna bez kotwień: L %.1f m, z %.2f m, wspólny bieg %.1f m, druty dopięte %.0f m za słupami"
 
 msgctxt "eu07-package"
 msgid "The file is open."

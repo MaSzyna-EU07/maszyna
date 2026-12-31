@@ -82,6 +82,7 @@ struct catenary_span {
     std::array<bool, 2> gapped { false, false };                          // gap for a section insulator: [0] contact wires, [1] messenger wire
     std::array<std::array<double, 2>, 2> gap {};          // from - to, in the plan from pPoint1
     std::array<bool, 2> anchored { false, false };                        // the end of the span at an anchoring (the word "anchored")
+    bool undropped { false };                                             // its droppers aren't drawn (catenary_span_undropped())
     std::array<bool, 2> no_y { false, false };                            // mast without Y at the end of the span (the word "noy")
 };
 
@@ -256,6 +257,9 @@ in_gap( catenary_span const &Span, int const Which, double const At ) {
     return Span.gapped[ Which ] && At > Span.gap[ Which ][ 0 ] && At < Span.gap[ Which ][ 1 ];
 }
 
+// a remnant of a wire beside a gap shorter than this isn't drawn: the trace left at a mast for the circuit (section_gap_text()), m
+double constexpr kGapRemnant { 0.03 };
+
 // section of a contact or messenger wire without its part in the gap; A, B - positions of its ends along the span
 void
 keep_outside_gap( catenary::span_element const &element, double const a, double const b, double const g0, double const g1, std::vector<catenary::span_element> &kept ) {
@@ -267,12 +271,12 @@ keep_outside_gap( catenary::span_element const &element, double const a, double 
     };
     // parts of the section before the gap and beyond it
     auto const at = [ & ]( double const D ) { return lerp( element.from, element.to, ( D - a ) / ( b - a ) ); };
-    if( lo < g0 ) {
+    if( g0 - lo > kGapRemnant ) {
         auto piece { element };
         if( a < b ) { piece.to = at( g0 ); } else { piece.from = at( g0 ); }
         kept.push_back( piece );
     }
-    if( hi > g1 ) {
+    if( hi - g1 > kGapRemnant ) {
         auto piece { element };
         if( a < b ) { piece.from = at( g1 ); } else { piece.to = at( g1 ); }
         kept.push_back( piece );
@@ -332,6 +336,10 @@ build( TTraction const &Traction, catenary::span_geometry &Geometry, bool const 
     }
     catenary::build_geometry( *definition( Traction ), solution, spanpoints, Traction.WireOffset, Geometry, plans[ 0 ], plans[ 1 ] );
     if( Gaps ) { cut_gaps( Traction, Geometry ); }
+    if( Traction.m_catenaryspan->undropped ) {
+        std::erase_if( Geometry.elements, []( catenary::span_element const &Element ) { return Element.kind == catenary::element_kind::hanger; } );
+        std::erase_if( Geometry.fittings, []( catenary::span_fitting const &Fitting ) { return Fitting.kind == catenary::fitting_kind::rope_clamp || Fitting.kind == catenary::fitting_kind::wire_clamp; } );
+    }
     return true;
 }
 
@@ -732,8 +740,17 @@ y_clamp_model( catenary::wire_data const &Rope, bool const Old ) {
 std::string const kSpacerModel { "siec_trakcyjna/components/5310-01.t3d" };
 std::string const kThimbleModel { "siec_trakcyjna/components/6301-01.t3d" };
 std::string const kCrimpModel { "siec_trakcyjna/components/6311-01.t3d" };
-// clamp which joins two messenger wires (5430, version 07 - L120): zero on the axis of the upper one, "wire" - axis of the lower one (5 cm lower); the wire along Y
+// clamp which joins two messenger wires (5430, version 07 - L120): zero on the axis of the upper one, "wire" - axis of the lower one (5 cm lower); the wire along X
+// of the model
 std::string const kLinkClampModel { "siec_trakcyjna/components/5430-07.t3d" };
+// clamp in the place where the lower messenger wire leaves the upper one and goes on as the Y rope: the parallel clamp of two wires 5500
+// (card 23-5500; an assumption: there is no card of the Y for two messenger wires, and nothing else uses this clamp), version 06 - L95,
+// 07 - L120. Zero on the axis of the upper wire, "wire_2_start" - axis of the lower one (3 cm lower), the wires along X of the model
+std::string
+rope_pair_model( catenary::wire_data const &Rope ) {
+    auto const thin { Rope.area > 0.0 && Rope.area * 1e6 <= 100.0 };
+    return std::string( "siec_trakcyjna/components/" ) + ( thin ? "5500-06" : "5500-07" ) + ".t3d";
+}
 // clamp of the limiter at a crossing (5380 = BN-68/9317-43, card 0561): zero on the axis of the lower contact wire, "wire" - axis of the section
 // of wire above it; the contact wire along X of the model
 std::string const kLimiterClampModel { "siec_trakcyjna/components/5380-01.t3d" };
@@ -1016,18 +1033,41 @@ struct clamp_taking {
         }
         return true;
     }
+    // at which end of the span the clamp is: the Y rope ends in it ("to") - at the start, begins ("from") - at the end
+    bool y_ends_at( glm::dvec3 const &Position ) const {
+        return std::ranges::any_of( geometry.elements, [ &Position ]( catenary::span_element const &Element ) {
+            return Element.kind == catenary::element_kind::y_rope && same_point( Element.to, Position ); } );
+    }
+    // the clamp 5500 on both wires, from the place where the lower one leaves into the span (there they run side by side). It stands level, so
+    // at the height of the wires in the middle of its length
+    bool lower_rope_clamp( catenary::span_fitting const &Fitting ) {
+        auto const model { rope_pair_model( definition.messenger_wire ) };
+        glm::dvec3 lower;
+        glm::dvec3 end;
+        if( false == point( model, "wire_2_start", lower ) || false == point( model, "wire_1_end", end ) ) { return false; }
+        glm::dvec3 const position { Fitting.position.x, Fitting.position.y, Fitting.position.z };
+        glm::dvec3 const along { Fitting.along.x, 0.0, Fitting.along.z };
+        auto const atstart { y_ends_at( position ) };
+        // the fall of the lower wire from the clamp into the span
+        auto slope { 0.0 };
+        for( auto const &element : geometry.elements ) {
+            if( element.kind != catenary::element_kind::messenger || false == same_point( atstart ? element.from : element.to, position ) ) { continue; }
+            auto const &next { atstart ? element.to : element.from };
+            if( auto const run { std::hypot( next.x - position.x, next.z - position.z ) }; run > 1e-6 ) { slope = ( next.y - position.y ) / run; }
+        }
+        glm::dvec3 const up { 0.0, 0.5 * ( definition.type.y_junction_drop - lower.y ) + 0.5 * slope * glm::length( end ), 0.0 };
+        add( model, place_along_x( position + up, atstart ? along : along * -1.0 ) );
+        return true;
+    }
     // clamp of the Y rope (5520): +X of the model towards the suspension (-along at the start of the span, +along at its end); the Y rope from the suspension
-    // ends at "y_end". Only with a single messenger wire (with two the Y rope goes over into the lower one)
+    // ends at "y_end". With two messenger wires the Y rope goes over into the lower one, so the clamp of both (5500) is here
     bool y_clamp( catenary::span_fitting const &Fitting ) {
-        if( definition.type.messenger_count > 1 ) { return false; }
+        if( definition.type.messenger_count > 1 ) { return lower_rope_clamp( Fitting ); }
         y_clamp_part part;
         if( false == find_y_clamp( part ) ) { return false; }
         glm::dvec3 const position { Fitting.position.x, Fitting.position.y, Fitting.position.z };
         glm::dvec3 const along { Fitting.along.x, 0.0, Fitting.along.z };
-        // at which end of the span: the Y rope ends here ("to") - at the start, begins ("from") - at the end
-        auto const atstart { std::ranges::any_of(geometry.elements, [ &position ]( catenary::span_element const &Element ) {
-            return Element.kind == catenary::element_kind::y_rope && same_point( Element.to, position ); } ) };
-        auto const toward { atstart ? along * -1.0 : along };
+        auto const toward { y_ends_at( position ) ? along * -1.0 : along };
         // X of the model (engine: -x) towards the suspension: "along" of the part = up × direction to the suspension
         // an old clamp whose rope leaves it at zero - X away from the suspension
         auto const place { place_along_x( position, part.flip ? toward * -1.0 : toward ) };
@@ -1049,10 +1089,13 @@ struct clamp_taking {
     // clamp which joins two messenger wires (5430): zero on the axis of the upper one (the placeholder solid was halfway between them); the link between the messenger wires
     // disappears at this place - the clamp replaces it
     bool link_clamp( catenary::span_fitting const &Fitting ) {
-        if( glm::dvec3 lower; false == point( kLinkClampModel, "wire", lower ) ) { return false; }
         auto const stack { definition.type.messenger_stack };
+        if( glm::dvec3 lower; false == point( kLinkClampModel, "wire", lower ) ) { return false; }
         glm::dvec3 const top { Fitting.position.x, Fitting.position.y + 0.5 * stack, Fitting.position.z };
-        add( kLinkClampModel, catenary_fitting_place { top, glm::dvec3 { Fitting.along.x, Fitting.along.y, Fitting.along.z } } );
+        // beside the clip of the hanger (5440), not in it: 5430 is 3.5 cm long, 5440 2.4 cm (an assumption)
+        double constexpr aside { 0.04 };
+        glm::dvec3 const along { Fitting.along.x, Fitting.along.y, Fitting.along.z };
+        add( kLinkClampModel, place_along_x( top + aside * along, along ) );
         std::erase_if( geometry.elements, [ &top, stack ]( catenary::span_element const &Element ) {
             return Element.kind == catenary::element_kind::link && same_point( Element.to, top ) && std::abs( Element.to.y - Element.from.y - stack ) < 1e-6; } );
         return true;
@@ -1532,6 +1575,13 @@ catenary_span_gaps( TTraction const &Traction, double const *Contact, double con
         span.gapped[ which ] = ( given[ which ] != nullptr && given[ which ][ 1 ] > given[ which ][ 0 ] );
         if( span.gapped[ which ] ) { span.gap[ which ][ 0 ] = given[ which ][ 0 ]; span.gap[ which ][ 1 ] = given[ which ][ 1 ]; }
     }
+}
+
+void
+catenary_span_undropped( TTraction &Traction ) {
+    if( false == static_cast<bool>( Traction.m_catenaryspan ) ) { return; }
+    Traction.m_catenaryspan->undropped = true;
+    if( Traction.m_geometry != null_handle ) { catenary_span_refresh( Traction ); }
 }
 
 // masts without Y at the ends of the span (the word "noy"); the lines and the solids will be made anew with the geometry

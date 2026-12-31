@@ -169,6 +169,8 @@ catenary::chain fullChain() {
 	line.insulators = {catenary::chain::section_insulator{"s_2", "ceramic", "", 10.5, "siec/izolator", "iz_1"},
 	                   catenary::chain::section_insulator{"s_3", "resin", "Pt_2", -1.0, "", ""}};
 	line.connections = {catenary::chain::connection{"s_2", "0642", "c_2", 3.25}, catenary::chain::connection{"s_3", "0652", "c_3", -1.0}};
+	line.free_wires = {{"s_3", true}, {"s_4", false}};
+	line.pairs = {catenary::chain::wire_pair{2, true, "s_3"}, catenary::chain::wire_pair{1, false, "s_2"}};
 	line.suspensions = {"s_1", "s_2", "s_3", "s_4"};
 	return line;
 }
@@ -224,6 +226,7 @@ catenary::anchor fullAnchor() {
 	line.file = "kotwienia.txt";
 	line.shift = 1.5;
 	line.safety_up = true;
+	line.limiter = "contact";
 	line.number = catenary::pole_number{7, 1, true};
 	line.foundation_lift = -0.5;
 	return line;
@@ -366,6 +369,34 @@ TEST_CASE("the keys #1050 added to the reader of the catenary become fields of t
 	CHECK(false == refused("node 1000 0 k_1 anchor device 0461 pole 1611-11 0 0 200 toward 0 5.6 120 foundation_lift 3.5 endanchor").empty());
 	CHECK(false == refused("node 1000 0 k_1 anchor device 0461 pole 1611-11 0 0 200 toward 0 5.6 120 safety sideways endanchor").empty());
 	CHECK(false == refused("node 1000 0 s_1 suspension support Konstrukcja_1 messenger p_1 sign2 we1 back endsuspension").empty());
+}
+
+TEST_CASE("a chain is kept in the oldest layout which holds its fields, and read back from it") {
+	struct kept_chain {
+		std::string keys;
+		std::uint32_t layout;
+	};
+	// the wires let go of and the pairs came with the layout 2, the section breaks with the layout 3
+	for (auto const &[keys, layout] : {kept_chain{"", 1}, kept_chain{"free s_2 messenger ", 2}, kept_chain{"pair 2 start s_2 ", 2}, kept_chain{"section_break start s_2 c_0 ", 3}}) {
+		CAPTURE(keys);
+		auto const record{made(CatenaryType(), "node -1 0 c_1 chain power pwr " + keys + "suspensions s_1 s_2 endchain")};
+		world_source_binary::FieldWriter written;
+		world_source_record::Write(written, record);
+		world_source_binary::FieldReader header{written.Bytes()};
+		static_cast<void>(header.U32()); // the type
+		CHECK(header.U32() == layout);
+		world_source_binary::FieldReader reader{written.Bytes()};
+		world_source_record::Record read;
+		CHECK(world_source_record::Read(reader, read) == "");
+		CHECK(reader.Done());
+		CHECK(world_source_record::Statement(read) == world_source_record::Statement(record));
+	}
+}
+
+TEST_CASE("the section breaks of a chain are fields of its record") {
+	auto const record{made(CatenaryType(), "node -1 0 c_1 chain power pwr free s_3 messenger section_break start s_2 c_0 section_break end s_4 c_2 suspensions s_1 s_2 s_3 s_4 endchain")};
+	CHECK(world_source_record::Check(record).empty());
+	CHECK(world_source_record::Statement(record).find("section_break start s_2 c_0 section_break end s_4 c_2 suspensions") != std::string::npos);
 }
 
 TEST_CASE("an entry of the catenary stays text where its record wouldn't be read as it is") {
