@@ -88,8 +88,7 @@ class reader
 	std::string text() { return std::string{m_fields.Text()}; }
 	double real(std::string_view const What)
 	{
-		auto const value{m_fields.F64()};
-		if (std::isfinite(value))
+		if (auto const value{m_fields.F64()}; std::isfinite(value))
 			return value;
 		fail(std::format("{} isn't a number", What));
 		return 0.0;
@@ -470,12 +469,11 @@ void write_legacy(writer &Out, std::vector<legacy_record> const &Records)
 
 std::vector<legacy_record> read_legacy(reader &In)
 {
-	constexpr std::string_view marks{"abcdefghijklmnopqrstuvwxyz"};
 	std::vector<legacy_record> result;
-	In.list([&In, &result, marks]() {
+	In.list([&In, &result]() {
 		legacy_record record;
 		std::array<char, 128> letters{};
-		for (auto const mark : marks)
+		for (auto const mark : std::string_view{"abcdefghijklmnopqrstuvwxyz"})
 			letters[static_cast<std::size_t>(mark)] = mark;
 		record.mark = In.choice("the mark of a record", letters);
 		if (record.mark == '\0')
@@ -530,44 +528,49 @@ bool whole_turnout(layout::network const &Network, layout::turnout const &Turnou
 	       between(Turnout.diverging2, second, Turnout.diverging2_end) && between(Turnout.crossing, Turnout.cross_start, Turnout.cross_end);
 }
 
-// what refers to what: the empty string, or what doesn't hold together
-std::string check_links(layout::network const &network)
+// true if the end of the line is held once by its node
+bool held_once(layout::network const &Network, line_id const Id, layout::line const &Line, layout::line_end const End)
 {
-	for (auto const &[id, laid] : network.lines())
-	{
-		for (auto const end : {layout::line_end::start, layout::line_end::end})
-		{
-			auto const *at{network.find(laid.node_at(end))};
-			auto const held{at == nullptr ? 0 : std::ranges::count_if(at->ends, [&](layout::end_ref const &Ref) { return Ref.line == id && Ref.end == end; })};
-			if (held != 1)
-			{
+	auto const *at{Network.find(Line.node_at(End))};
+	return at != nullptr && std::ranges::count_if(at->ends, [&](layout::end_ref const &Ref) { return Ref.line == Id && Ref.end == End; }) == 1;
+}
+
+// the lines and the nodes they end at, each of them of the other: the empty string, or what doesn't hold together
+std::string check_ends(layout::network const &Network)
+{
+	for (auto const &[id, laid] : Network.lines())
+		for (auto const end : line_ends)
+			if (false == held_once(Network, id, laid, end))
 				return std::format("line {}: its {} isn't held once by node {}", layout::number(id), end == layout::line_end::start ? "start" : "end", layout::number(laid.node_at(end)));
-			}
-		}
-	}
-	for (auto const &[id, node] : network.nodes())
+	for (auto const &[id, node] : Network.nodes())
 		for (auto const &end : node.ends)
-			if (auto const *owner{network.find(end.line)}; owner == nullptr || owner->node_at(end.end) != id)
-			{
+			if (auto const *owner{Network.find(end.line)}; owner == nullptr || owner->node_at(end.end) != id)
 				return std::format("node {}: line {} doesn't end at it", layout::number(id), layout::number(end.line));
-			}
+	return {};
+}
+
+// true if the turnout is there and has the track
+bool laid_by(layout::network const &Network, turnout_id const Turnout, line_id const Track)
+{
+	auto const *turnout{Network.find(Turnout)};
+	if (turnout == nullptr)
+		return false;
+	auto const tracks{layout::tracks_of(*turnout)};
+	return std::ranges::find(tracks, Track) != tracks.end();
+}
+
+// what refers to what: the empty string, or what doesn't hold together
+std::string check_links(layout::network const &Network)
+{
+	if (auto wrong{check_ends(Network)}; false == wrong.empty())
+		return wrong;
 	// the turnouts and their tracks, each of them of the other; the tracks it lays itself between its legs as written
-	for (auto const &[id, turnout] : network.turnouts())
-	{
-		if (false == whole_turnout(network, turnout))
-		{
+	for (auto const &[id, turnout] : Network.turnouts())
+		if (false == whole_turnout(Network, turnout))
 			return std::format("turnout {}: its tracks or its legs aren't the ones written", layout::number(id));
-		}
-	}
-	for (auto const &[id, laid] : network.lines())
-	{
-		auto const *owner{network.find(laid.turnout)};
-		auto const tracks{owner != nullptr ? layout::tracks_of(*owner) : std::vector<line_id>{}};
-		if (laid.turnout != turnout_id::none && std::ranges::find(tracks, id) == tracks.end())
-		{
+	for (auto const &[id, laid] : Network.lines())
+		if (laid.turnout != turnout_id::none && false == laid_by(Network, laid.turnout, id))
 			return std::format("line {}: turnout {} hasn't it", layout::number(id), layout::number(laid.turnout));
-		}
-	}
 	return {};
 }
 
@@ -645,7 +648,8 @@ std::string unword(std::string_view const Word)
 	if (Word == "-")
 		return {};
 	std::string result;
-	for (std::size_t i = 0; i < Word.size(); ++i)
+	std::size_t i{0};
+	while (i < Word.size())
 	{
 		if (Word[i] == '%' && i + 2 < Word.size())
 		{
@@ -654,11 +658,12 @@ std::string unword(std::string_view const Word)
 			if (error == std::errc{} && end == Word.data() + i + 3)
 			{
 				result += static_cast<char>(value);
-				i += 2;
+				i += 3;
 				continue;
 			}
 		}
 		result += Word[i];
+		++i;
 	}
 	return result;
 }

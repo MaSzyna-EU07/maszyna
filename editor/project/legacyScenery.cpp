@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <charconv>
 #include <format>
+#include <functional>
 #include <map>
 #include <optional>
 #include <set>
@@ -108,8 +109,8 @@ std::optional<layout::legacy_track> track_of(statement const &Statement, std::st
 // the events, what they act on and the events they call, by their names made small
 struct event_graph
 {
-	std::map<std::string, std::vector<std::string>> targets;
-	std::map<std::string, std::vector<std::string>> children;
+	std::map<std::string, std::vector<std::string>, std::less<>> targets;
+	std::map<std::string, std::vector<std::string>, std::less<>> children;
 
 	void add(statement const &Event)
 	{
@@ -138,11 +139,12 @@ struct event_graph
 	}
 
 	// what the events of the track act on, the events they call followed
-	void acted_on(std::vector<std::string> const &Events, std::set<std::string> &Into) const
+	void acted_on(std::vector<std::string> const &Events, std::set<std::string, std::less<>> &Into) const
 	{
 		std::vector<std::string> open{Events};
-		std::set<std::string> seen;
-		for (int depth = 0; depth < kEventDepth && false == open.empty(); ++depth)
+		std::set<std::string, std::less<>> seen;
+		int depth{0};
+		while (depth < kEventDepth && false == open.empty())
 		{
 			std::vector<std::string> next;
 			for (auto const &event : open)
@@ -155,6 +157,7 @@ struct event_graph
 					next.insert(next.end(), found->second.begin(), found->second.end());
 			}
 			open = std::move(next);
+			++depth;
 		}
 	}
 };
@@ -223,6 +226,55 @@ std::optional<layout::lineside_object> object_of(statement const &Statement, std
 	return result;
 }
 
+// the track or the object read from the node put into the scenery, why not among its problems
+void add_node(legacy_scenery &Into, scenery_text::scenery const &Scenery, statement const &Node)
+{
+	auto const type{Node.word(3)};
+	std::string why;
+	if (type == "track")
+	{
+		if (auto track{track_of(Node, why)})
+		{
+			track->file = Scenery.files[Node.file].name;
+			track->line = Node.line;
+			Into.tracks.push_back(std::move(*track));
+		}
+	}
+	else if (type == "model" || type == "traction" || type == "memcell" || type == "eventlauncher")
+	{
+		if (auto object{object_of(Node, why)})
+		{
+			object->file = Scenery.files[Node.file].name;
+			object->line = Node.line;
+			Into.objects.push_back(std::move(*object));
+		}
+	}
+	if (false == why.empty())
+		Into.problems.push_back(std::format("{}: {}", where(Scenery, Node), why));
+}
+
+// the tracks naming each object: those whose events act on it
+void name_tracks(legacy_scenery &Scenery, event_graph const &Events)
+{
+	std::map<std::string, std::set<std::string, std::less<>>, std::less<>> named;
+	for (auto const &track : Scenery.tracks)
+	{
+		std::set<std::string, std::less<>> acted;
+		Events.acted_on(events_of(track, Events), acted);
+		for (auto const &target : acted)
+			named[target].insert(scenery_text::lowered(track.name));
+	}
+	for (auto &object : Scenery.objects)
+	{
+		auto const found{named.find(scenery_text::lowered(object.name))};
+		if (object.name.empty() || found == named.end())
+			continue;
+		for (auto const &track : found->second)
+			if (std::ranges::find(object.tracks, track) == object.tracks.end())
+				object.tracks.push_back(track);
+	}
+}
+
 } // namespace
 
 legacy_scenery read_legacy(scenery_text::scenery const &Scenery, bool const Map)
@@ -233,46 +285,9 @@ legacy_scenery read_legacy(scenery_text::scenery const &Scenery, bool const Map)
 		if (statement.keyword == "event" && (false == Map || statement.map))
 			events.add(statement);
 	for (auto const &statement : Scenery.statements)
-	{
-		if (statement.keyword != "node" || (Map && false == statement.map))
-			continue;
-		auto const type{statement.word(3)};
-		std::string why;
-		if (type == "track")
-		{
-			if (auto track{track_of(statement, why)})
-			{
-				track->file = Scenery.files[statement.file].name;
-				track->line = statement.line;
-				result.tracks.push_back(std::move(*track));
-			}
-		}
-		else if (type == "model" || type == "traction" || type == "memcell" || type == "eventlauncher")
-		{
-			if (auto object{object_of(statement, why)})
-			{
-				object->file = Scenery.files[statement.file].name;
-				object->line = statement.line;
-				result.objects.push_back(std::move(*object));
-			}
-		}
-		if (false == why.empty())
-			result.problems.push_back(std::format("{}: {}", where(Scenery, statement), why));
-	}
-	// the tracks naming each object: those whose events act on it
-	std::map<std::string, std::set<std::string>> named;
-	for (auto const &track : result.tracks)
-	{
-		std::set<std::string> acted;
-		events.acted_on(events_of(track, events), acted);
-		for (auto const &target : acted)
-			named[target].insert(scenery_text::lowered(track.name));
-	}
-	for (auto &object : result.objects)
-		if (auto const found{named.find(scenery_text::lowered(object.name))}; false == object.name.empty() && found != named.end())
-			for (auto const &track : found->second)
-				if (std::ranges::find(object.tracks, track) == object.tracks.end())
-					object.tracks.push_back(track);
+		if (statement.keyword == "node" && (false == Map || statement.map))
+			add_node(result, Scenery, statement);
+	name_tracks(result, events);
 	return result;
 }
 
