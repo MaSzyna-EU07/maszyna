@@ -58,22 +58,25 @@ std::string unword(std::string_view const Word)
 	if (Word == "-")
 		return {};
 	std::string result;
-	for (std::size_t i = 0; i < Word.size(); ++i)
+	for (auto rest{Word}; false == rest.empty();)
 	{
-		if (Word.substr(i, 3) == "%20")
-		{
-			result += ' ';
-			i += 2;
-		}
-		else if (Word.substr(i, 3) == "%25")
-		{
-			result += '%';
-			i += 2;
-		}
+		auto const blank{rest.starts_with("%20")};
+		auto const coded{blank || rest.starts_with("%25")};
+		if (coded)
+			result += blank ? ' ' : '%';
 		else
-			result += Word[i];
+			result += rest.front();
+		rest.remove_prefix(coded ? 3 : 1);
 	}
 	return result;
+}
+
+std::optional<norms::traffic> traffic_of_key(std::string_view const Key)
+{
+	for (auto const &[kind, name] : traffic_keys)
+		if (name == Key)
+			return kind;
+	return std::nullopt;
 }
 
 std::optional<double> number_of(std::string_view const Text)
@@ -100,9 +103,8 @@ void take(setup &Setup, std::string_view const Key, std::string_view const Value
 	}
 	else if (Key == "traffic")
 	{
-		for (auto const &[kind, name] : traffic_keys)
-			if (name == Value)
-				Setup.traffic = kind;
+		if (auto const traffic{traffic_of_key(Value)})
+			Setup.traffic = *traffic;
 	}
 	else if (Key == "track")
 	{
@@ -182,8 +184,7 @@ std::string record(setup const &Setup)
 std::optional<setup> read(std::string_view const Line)
 {
 	std::istringstream words{std::string{Line}};
-	std::string keyword;
-	if (false == static_cast<bool>(words >> keyword) || keyword != "setup")
+	if (std::string keyword; false == static_cast<bool>(words >> keyword) || keyword != "setup")
 		return std::nullopt;
 	setup result;
 	for (std::string key, value; words >> key >> value;)

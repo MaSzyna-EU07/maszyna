@@ -54,12 +54,12 @@ std::size_t settle(std::vector<glm::dvec3> &Points, std::vector<source> &Sources
 
 bool guessed(std::vector<source> const &Sources)
 {
-	return std::find(Sources.begin(), Sources.end(), source::none) != Sources.end();
+	return std::ranges::find(Sources, source::none) != Sources.end();
 }
 
 std::size_t guessed_count(std::vector<source> const &Sources)
 {
-	return static_cast<std::size_t>(std::count(Sources.begin(), Sources.end(), source::none));
+	return static_cast<std::size_t>(std::ranges::count(Sources, source::none));
 }
 
 bool waiting(std::vector<source> const &Sources, std::function<bool(std::size_t)> const &Coming)

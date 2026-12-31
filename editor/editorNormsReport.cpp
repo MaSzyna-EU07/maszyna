@@ -29,7 +29,7 @@ double constexpr kStraight{1.0 / 30000.0};
 
 // the speed limit of the path, 0 for none (or a damaged track): a switch keeps one for both its tracks, -2 and below for the diverging
 // one alone
-double path_speed(TTrack &Track, int const Path)
+double path_speed(TTrack const &Track, int const Path)
 {
 	auto velocity{Track.VelocityGet()};
 	if (Track.SwitchExtension && (Track.eType == tt_Switch || Track.eType == tt_Cross))
@@ -89,6 +89,47 @@ std::string kind_text(norms::element const &Element)
 	}
 }
 
+// the curves the path is made of, one after another the way the line runs: a path of several is sampled along them, its own curve stands in
+// for them in older versions only
+std::vector<segment_data const *> parts_of(segment_data const &Path, bool const Forward)
+{
+	std::vector<segment_data const *> result;
+	if (Path.pieces.empty())
+		result.push_back(&Path);
+	for (auto const &part : Path.pieces)
+		result.push_back(&part);
+	if (false == Forward)
+		std::ranges::reverse(result);
+	return result;
+}
+
+// the samples along one curve of a path, the chainage going on along it; Common: what is the same all along the path
+void sample_part(segment_data const &Part, bool const Forward, double const Step, norms::sample const &Common, double &Chainage, std::vector<norms::sample> &Into)
+{
+	geometry::bezier const curve{Part};
+	auto const side{Forward ? 1.0 : -1.0};
+	auto const count{std::max(2, static_cast<int>(std::ceil(curve.plan_length(16) / std::max(0.1, Step))))};
+	auto previous{geometry::plan_of(curve.point(Forward ? 0.0 : 1.0))};
+	for (int j = 0; j <= count; ++j)
+	{
+		auto const share{static_cast<double>(j) / count};
+		auto const t{Forward ? share : 1.0 - share};
+		auto const position{curve.point(t)};
+		Chainage += glm::distance(previous, geometry::plan_of(position));
+		previous = geometry::plan_of(position);
+		auto const along{curve.first(t) * side};
+		auto const planar{std::hypot(along.x, along.z)};
+		auto const roll{glm::radians(static_cast<double>(Part.rolls[0]) + static_cast<double>(Part.rolls[1] - Part.rolls[0]) * t)};
+		auto next{Common};
+		next.chainage = Chainage;
+		next.at = {position.x, position.z};
+		next.grade = planar > 1e-9 ? along.y / planar : 0.0;
+		next.curvature = curvature_of(curve, t) * side;
+		next.cant = kBase * std::sin(roll) * side;
+		Into.push_back(next);
+	}
+}
+
 } // namespace
 
 sampled_line sample(std::vector<span> const &Line, double const Step, bool const TrackSpeeds)
@@ -104,44 +145,11 @@ sampled_line sample(std::vector<span> const &Line, double const Step, bool const
 			continue;
 		}
 		auto const &path{span.track->m_paths[span.path]};
-		// a path made of several curves is sampled along them, its own curve stands in for them in older versions only
-		std::vector<segment_data const *> parts;
-		if (path.pieces.empty())
-			parts.push_back(&path);
-		else
-			for (auto const &part : path.pieces)
-				parts.push_back(&part);
-		if (false == span.forward)
-			std::ranges::reverse(parts);
-		auto const speed{TrackSpeeds ? path_speed(*span.track, span.path) : 0.0};
-		auto const features{features_of(*span.track, span.path)};
-		auto const side{span.forward ? 1.0 : -1.0};
-		for (auto const *part : parts)
-		{
-			geometry::bezier const curve{*part};
-			auto const count{std::max(2, static_cast<int>(std::ceil(curve.plan_length(16) / std::max(0.1, Step))))};
-			auto previous{geometry::plan_of(curve.point(span.forward ? 0.0 : 1.0))};
-			for (int j = 0; j <= count; ++j)
-			{
-				auto const share{static_cast<double>(j) / count};
-				auto const t{span.forward ? share : 1.0 - share};
-				auto const position{curve.point(t)};
-				chainage += glm::distance(previous, geometry::plan_of(position));
-				previous = geometry::plan_of(position);
-				auto const along{curve.first(t) * side};
-				auto const planar{std::hypot(along.x, along.z)};
-				auto const roll{glm::radians(static_cast<double>(part->rolls[0]) + static_cast<double>(part->rolls[1] - part->rolls[0]) * t)};
-				norms::sample next;
-				next.chainage = chainage;
-				next.at = {position.x, position.z};
-				next.grade = planar > 1e-9 ? along.y / planar : 0.0;
-				next.curvature = curvature_of(curve, t) * side;
-				next.cant = kBase * std::sin(roll) * side;
-				next.speed = speed;
-				next.features = features;
-				result.samples.push_back(next);
-			}
-		}
+		norms::sample common;
+		common.speed = TrackSpeeds ? path_speed(*span.track, span.path) : 0.0;
+		common.features = features_of(*span.track, span.path);
+		for (auto const *part : parts_of(path, span.forward))
+			sample_part(*part, span.forward, Step, common, chainage, result.samples);
 		result.spans.emplace_back(from, chainage);
 	}
 	return result;
@@ -200,11 +208,12 @@ char const *traffic_name(norms::traffic const Kind)
 
 char const *tier_name(norms::tier const Tier)
 {
+	using enum norms::tier;
 	switch (Tier)
 	{
-	case norms::tier::prefer: return STR_C("note");
-	case norms::tier::warn: return STR_C("warning");
-	case norms::tier::block: return STR_C("hard limit");
+	case prefer: return STR_C("note");
+	case warn: return STR_C("warning");
+	case block: return STR_C("hard limit");
 	default: return "-";
 	}
 }
