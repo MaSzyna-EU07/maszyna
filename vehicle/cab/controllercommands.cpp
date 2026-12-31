@@ -578,7 +578,8 @@ void TTrain::OnCommand_controllerpoweroff(TTrain *Train, command_data const &Com
 		return;
 	}
 	Train->m_mastercontrollerinuse = false;
-	if (false == crew::gives_power(*Train->controlled))
+	// in a car without motors the demand of its controller is worked out there, not in the powered one
+	if (false == crew::gives_power(*Train->controlled) && false == crew::gives_power(*Train->occupied))
 	{
 		return;
 	}
