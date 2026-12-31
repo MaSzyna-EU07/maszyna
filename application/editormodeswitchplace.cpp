@@ -43,6 +43,7 @@ http:
 #include <iterator>
 #include <ranges>
 #include <set>
+#include <span>
 #include <array>
 #include "application/editormodetrackshared.h"
 
@@ -588,6 +589,20 @@ std::vector<segment_data> editor_mode::free_switch_paths() const
 	return editor_track::place_switch(tool.templates[tool.armed], start, heading, side, grade);
 }
 
+namespace
+{
+
+// the notes, each in a line of its own under the text
+std::string under_text(std::span<std::string const> const Notes)
+{
+	std::string result;
+	for (auto const &note : Notes)
+		result += "\n" + note;
+	return result;
+}
+
+} // namespace
+
 void editor_mode::insert_free_switch()
 {
 	auto &tool{m_switch};
@@ -632,10 +647,8 @@ void editor_mode::insert_free_switch()
 	else if (bent && false == bend.problem.empty())
 		text += "\n" + bend.problem;
 	if (bent)
-		for (auto const &warning : bend.report.warnings)
-			text += "\n" + warning;
-	for (auto const &warning : free_switch_exits(paths))
-		text += "\n" + warning;
+		text += under_text(bend.report.warnings);
+	text += under_text(free_switch_exits(paths));
 	tool.status = text + (tool.status.empty() ? std::string{} : "\n" + tool.status);
 	ui()->set_status(tool.status, false);
 }
@@ -971,7 +984,11 @@ std::vector<TTrack *> editor_mode::create_switch_set(editor_track::switch_templa
 	};
 	// the speed on the diverging track written as laid, none kept from the track or the switch copied: the own limit of the plain track it
 	// goes into, or of the laying, stays for the main track where it's the lower
-	auto const main{Style != nullptr ? (Style->eType == tt_Normal ? speed_check::path_velocity(*Style, 0) : -1.0) : m_lay.style.velocity > 0.0 ? m_lay.style.velocity : -1.0};
+	auto main{-1.0};
+	if (Style == nullptr)
+		main = m_lay.style.velocity > 0.0 ? m_lay.style.velocity : -1.0;
+	else if (Style->eType == tt_Normal)
+		main = speed_check::path_velocity(*Style, 0);
 	if (Shape.twofold() && Paths.size() >= 5)
 	{
 		auto firstshape{Shape};
@@ -2358,7 +2375,9 @@ double editor_mode::branch_speed_of(TTrack const &Switch, double const Radius, d
 	// bent with the main track, one-sided where it turns the way the diverging track does, table 11.8: signed the way the diverging track
 	// turns off it, below 0 the other way
 	auto const bend{Radius > 0.5 ? bent_main_radius(main) : 0.0};
-	auto const main_radius{bend != 0.0 ? ((bend > 0.0) == (side > 0.0) ? std::abs(bend) : -std::abs(bend)) : 0.0};
+	auto main_radius{0.0};
+	if (bend != 0.0)
+		main_radius = (bend > 0.0) == (side > 0.0) ? std::abs(bend) : -std::abs(bend);
 	// the cant of the line under it with its sign, above 0 leaning to the side the diverging track leaves to. A roll above 0 leans the
 	// track to where the headings grow
 	auto const roll{0.5 * (static_cast<double>(diverging.rolls[0]) + static_cast<double>(diverging.rolls[1]))};

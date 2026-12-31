@@ -55,7 +55,7 @@ void global_settings::LoadIniFile(std::string const &asFileName)
 	// initialize season data in case the main config file doesn't. a file read on top of it (-ini) leaves the day it gave
 	if (fMoveLight == 0.f)
 	{
-		std::tm const tm = local_tm(std::time(nullptr));
+		std::tm const tm = local_tm(std::chrono::system_clock::to_time_t(std::chrono::system_clock::now()));
 
 		fMoveLight = static_cast<float>(tm.tm_yday + 1); // numer bieżącego dnia w roku
 		simulation::Environment.compute_season(static_cast<int>(fMoveLight));
@@ -801,6 +801,7 @@ constexpr auto gfxSettings{std::to_array<plain_setting>({
     {"gfx.depthprepass.scene", &readSetting<&global_settings::gfx_depthprepass_scene>},
     {"gfx.depthprepass.replay", &readSetting<&global_settings::gfx_depthprepass_replay>},
     {"gfx.grass", &readSetting<&global_settings::gfx_grass>},
+    {"gfx.ballast.scatter", &readSetting<&global_settings::ballastScatter>},
     {"gfx.grass.far", &readSetting<&global_settings::gfx_grass_far>},
     {"gfx.grass.light", &readSetting<&global_settings::gfx_grass_light>},
     {"gfx.grass.shade", &readSetting<&global_settings::gfx_grass_shade>},
@@ -3327,6 +3328,7 @@ global_settings::export_picture_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.depthprepass.scene", gfx_depthprepass_scene );
     export_as_text( Output, "gfx.depthprepass.replay", gfx_depthprepass_replay );
     export_as_text( Output, "gfx.grass", gfx_grass );
+    export_as_text( Output, "gfx.ballast.scatter", ballastScatter );
     export_as_text( Output, "gfx.grass.far", gfx_grass_far );
     export_as_text( Output, "gfx.grass.light", gfx_grass_light );
     export_as_text( Output, "gfx.grass.shade", gfx_grass_shade );

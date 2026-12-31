@@ -92,6 +92,8 @@ std::vector<glm::dvec2> zones_of( sampled_path const &Path, std::vector<sampled_
             return beside( Other, Point, shared_spacing( Path, Other ), gap, otherdirection ) && gap < shared_spacing( Path, Other ); } ); } );
 }
 
+} // namespace
+
 // the stretches left of the first ones once the second ones are taken out, those shorter than the least length left out too
 std::vector<glm::dvec2> without( std::vector<glm::dvec2> const &Stretches, std::vector<glm::dvec2> const &Taken, double const Least ) {
 
@@ -115,6 +117,8 @@ std::vector<glm::dvec2> without( std::vector<glm::dvec2> const &Stretches, std::
     std::erase_if( result, [ Least ]( glm::dvec2 const &Stretch ) { return Stretch.y - Stretch.x < Least; } );
     return result;
 }
+
+namespace {
 
 // the stretches of the line the rails take: of the path laying it, of the paths it carries and of those it keeps clear of
 std::vector<band> bands_on( sampled_path const &Path, glm::dvec2 const &Forward, glm::dvec2 const &Along, std::vector<crossing> const &Members, std::vector<crossing> const &Others ) {

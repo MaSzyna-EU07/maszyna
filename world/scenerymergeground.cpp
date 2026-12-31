@@ -54,7 +54,7 @@ bool sameGrass(heightmap::grass_def const &left, heightmap::grass_def const &rig
 
 class ChunkMaking {
 public:
-	ChunkMaking(Ground const *base, Ground const *added, Placement const &placement, GroundRule const &rule, Palettes const &palettes) :
+	ChunkMaking(Ground *base, Ground *added, Placement const &placement, GroundRule const &rule, Palettes const &palettes) :
 	    m_base{base}, m_added{added}, m_placement{placement}, m_back{Placed({glm::dvec3{0.0}, -placement.turn}, -placement.shift), -placement.turn}, m_rule{rule}, m_palettes{palettes} {
 		auto const whole{[](double const number) { return std::abs(number / chunk_size - std::round(number / chunk_size)) < 1e-6; }};
 		m_aligned = placement.turn == 0.0 && whole(placement.shift.x) && whole(placement.shift.z);
@@ -353,8 +353,8 @@ private:
 		chunk.compact_grass();
 	}
 
-	Ground const *m_base;
-	Ground const *m_added;
+	Ground *m_base;
+	Ground *m_added;
 	Placement m_placement;
 	// from the terrain made into the added one
 	Placement m_back;
@@ -485,7 +485,7 @@ std::string Ground::Open(std::string const &folder) {
 	return failure ? std::format(R"(the terrain "{}" can't be read: {})", folder, failure.message()) : std::string{};
 }
 
-chunk_ptr Ground::Chunk(chunk_key const &key) const {
+chunk_ptr Ground::Chunk(chunk_key const &key) {
 	auto const place{m_chunks.find(key)};
 	if (place == m_chunks.end())
 		return nullptr;
@@ -519,7 +519,7 @@ std::map<heightmap::pack_key, std::set<chunk_key>> packsMade(Ground const *base,
 
 } // namespace
 
-std::string JoinGround(Ground const *base, Ground const *added, Placement const &placement, GroundRule const &rule, std::string const &folder) {
+std::string JoinGround(Ground *base, Ground *added, Placement const &placement, GroundRule const &rule, std::string const &folder) {
 	manifest made{base != nullptr ? base->Description() : added->Description()};
 	Palettes palettes;
 	if (base == nullptr) {

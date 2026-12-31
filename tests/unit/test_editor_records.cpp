@@ -68,6 +68,15 @@ scene::layer_context moved() {
 
 scene::layer_handle constexpr layer{3};
 
+// the folder of the scenery for as long as it lives, then the one before
+struct scenery_folder {
+	explicit scenery_folder(std::string_view const Path) { Global.asCurrentSceneryPath = Path; }
+	~scenery_folder() { Global.asCurrentSceneryPath = before; }
+	scenery_folder(scenery_folder const &) = delete;
+	scenery_folder &operator=(scenery_folder const &) = delete;
+	std::string before{Global.asCurrentSceneryPath};
+};
+
 } // namespace
 
 TEST_CASE("editor records: the horizontal alignments (//$h) read and written back come out the same") {
@@ -300,13 +309,7 @@ TEST_CASE("editor records: the description of a template (//$e) read and written
 	auto const original{file_text(std::string{EU07_UNIT_TESTS_DATA} + "/records/semaphore.inc")};
 	folder.write("semaphore.inc", original);
 	// the templates are read from the folder of the scenery
-	struct scenery_folder {
-		explicit scenery_folder(std::string_view const Path) { Global.asCurrentSceneryPath = Path; }
-		~scenery_folder() { Global.asCurrentSceneryPath = before; }
-		scenery_folder(scenery_folder const &) = delete;
-		scenery_folder &operator=(scenery_folder const &) = delete;
-		std::string before{Global.asCurrentSceneryPath};
-	} const scenery{folder.path()};
+	scenery_folder const scenery{folder.path()};
 
 	include_info first;
 	std::string error;
@@ -356,13 +359,7 @@ TEST_CASE("editor records: the speeds of a signal template by its commands, and 
 	folder.write("new.inc", head + "node -1 0 (p1) signal 0 0 0 0 kind main lamps zcpb endsignal\n");
 	// the aspects of a description alone say nothing of the speeds of a template with events
 	folder.write("described.inc", head + "event (p1)_a updatevalues 0 (p1)_sem_mem SetVelocity 100 * endevent\n");
-	struct scenery_folder {
-		explicit scenery_folder(std::string_view const Path) { Global.asCurrentSceneryPath = Path; }
-		~scenery_folder() { Global.asCurrentSceneryPath = before; }
-		scenery_folder(scenery_folder const &) = delete;
-		scenery_folder &operator=(scenery_folder const &) = delete;
-		std::string before{Global.asCurrentSceneryPath};
-	} const scenery{folder.path()};
+	scenery_folder const scenery{folder.path()};
 
 	std::vector<int> speeds;
 	REQUIRE(editor_includes::signal_speeds("old.inc", speeds));

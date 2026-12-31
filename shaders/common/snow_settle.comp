@@ -33,6 +33,39 @@ int wrapped(int value)
 	return ((value % side) + side) % side;
 }
 
+// a noise of the place, 0..1, its lumps Size texels across; it goes on over the edge of the maps, which wrap around
+float lumps(ivec2 texel, int size)
+{
+	vec2 p = vec2(texel) / float(size);
+	ivec2 i = ivec2(floor(p));
+	vec2 f = smoothstep(0.0, 1.0, fract(p));
+	int count = map.x / size;
+	ivec2 next = (i + 1) % count;
+	float low = mix(snow_hash(vec2(i)), snow_hash(vec2(next.x, i.y)), f.x);
+	float high = mix(snow_hash(vec2(i.x, next.y)), snow_hash(vec2(next)), f.x);
+	return mix(low, high, f.y);
+}
+
+// the snow beside a sunk track a train went through: the slope the track keeps it below (Kept, m over the ground), ragged, and a low
+// ridge of what was pushed aside where the slope comes out of the snow
+float cleared_side(ivec2 texel, float depth, float kept)
+{
+	float coarse = lumps(texel, 4);
+	float fine = snow_hash(vec2(texel));
+	// half as steep as the slope of a plain track (CAP_RAIL_SLOPE in skyocclusionworker.cpp): the snow pushed aside slides back
+	const float SLOPE = 0.5;
+	float ragged = (0.65 * coarse + 0.35 * fine - 0.5) * 0.24 * smoothstep(0.02, 0.15, kept);
+	kept = kept * SLOPE + ragged;
+	// m from where the slope comes out of the snow, and the ridge around 0.3 m from there, wide enough for the cells of the maps (0.5
+	// to 1 m) to hold it. the slope ends 1.6 m off, so in very deep snow, where it comes out past that, there's none
+	float across = (kept - depth) / (0.6 * SLOPE);
+	float from = (across - 0.3) / 0.45;
+	float ridge = 0.6 * min(depth, 0.4) * (0.4 + 1.2 * coarse) * exp(-from * from) * (1.0 - smoothstep(0.35, 0.5, depth));
+	// the ground there may lie over the slope, and isn't swept bare: some of the snow stays on it
+	float left = min(depth, 0.05 + 0.05 * fine);
+	return clamp(kept, left, depth + ridge);
+}
+
 void main()
 {
 	ivec2 texel = ivec2(gl_GlobalInvocationID.xy) + ivec2(0, map.y);
@@ -65,12 +98,23 @@ void main()
 	float depth = max((weights > 0.0) ? sum / weights : own.x, 0.0);
 	// as snow_drift.comp: the snow on a track over what it keeps down, the rails buried under it no longer kept clean
 	bool buried = false;
-	bool capped = (here.z < NO_CAP) && (here.x < here.z + SNOW_CAP_OVER);
+	bool cleared = here.w < -1.5;
+	bool swept = true;
+	bool capped = (here.z < NO_CAP) && (here.x < here.z + SNOW_CAP_OVER) && (here.w < 50.0);
 	if (capped)
 	{
 		float kept = here.z - here.x;
-		depth = (here.w >= 0.0) ? max(clamp(kept, 0.0, depth), kept - 0.14 + here.w) : clamp(kept, 0.0, depth);
+		if (cleared)
+		{
+			float lying = depth;
+			depth = cleared_side(texel, depth, kept);
+			// the snow of a track only where some of it was taken, so its look ends along the ragged edge. the rest is as anywhere
+			swept = depth < lying - 0.02;
+			own.y += swept ? SNOW_TRACKED : 0.0;
+		}
+		else
+			depth = (here.w >= 0.0) ? max(clamp(kept, 0.0, depth), kept - 0.14 + here.w) : clamp(kept, 0.0, depth);
 		buried = here.w > 0.17;
 	}
-	imageStore(snow_cells, texel, vec4(here.x + depth, depth, (capped && !buried) ? here.z : here.y, own.y));
+	imageStore(snow_cells, texel, vec4(here.x + depth, depth, (capped && swept && !buried) ? here.z : here.y, own.y));
 }

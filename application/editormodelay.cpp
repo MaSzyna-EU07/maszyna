@@ -48,6 +48,7 @@ http:
 #include <limits>
 #include <set>
 #include <span>
+#include <string_view>
 #include <array>
 #include <utility>
 #include "application/editormodetrackshared.h"
@@ -56,6 +57,12 @@ using namespace track_mode;
 
 namespace
 {
+
+// whether every point is of the mode tracing the photo; Modes_: of the points
+template <typename Modes_> bool all_traced(Modes_ const &Modes)
+{
+	return std::ranges::all_of(Modes, [](auto const Mode) { return Mode == Modes_::value_type::traced; });
+}
 
 // the curve of the track of a free end the line goes on from or into: the one of a plain track always, the one of the diverging track
 // of a switch where a curve is traced from it, Traced; the bends of straights begin there with a straight, the curvature jumping as at
@@ -1545,8 +1552,7 @@ std::vector<segment_data> editor_mode::lay_pieces(std::vector<glm::dvec3> const 
 	if (Points.size() < 2)
 		return {};
 	// traced on the photo, a point and a free end make a line ending at the end; from one free end to another the join lays the curve
-	auto const traced_join{m_lay.start.track == nullptr && std::ranges::all_of(Modes, [](lay_mode const Mode) { return Mode == lay_mode::traced; })};
-	if (Points.size() == 2 && End.track != nullptr && false == traced_join)
+	if (Points.size() == 2 && End.track != nullptr && (tool.start.track != nullptr || false == all_traced(Modes)))
 		return lay_to_free_end(Points, End, Length, Error);
 	m_join_last = {};
 	lay_line_plan plan;
@@ -2138,8 +2144,10 @@ void editor_mode::line_curve::turn_to_last_point(double const first, double cons
 		angle = std::min(kMost, editor.m_turned_last);
 	auto waited{false};
 	auto done{false};
-	for (int i = 0; i < 8 && false == done; ++i)
+	int tries{0};
+	while (false == done && tries < 8)
 	{
+		++tries;
 		bool again{true};
 		auto const trial{fit_to(turned(angle), false, again)};
 		if (false == trial.has_value())
@@ -2442,7 +2450,7 @@ bool editor_mode::lay_line(std::vector<glm::dvec3> const &Points, std::vector<la
 	auto const &tool{m_lay};
 	Plan = {};
 	// the points traced on the photo: the straights and the curves they show
-	if (false == Modes.empty() && std::all_of(Modes.begin(), Modes.end(), [](lay_mode const Mode) { return Mode == lay_mode::traced; }))
+	if (false == Modes.empty() && all_traced(Modes))
 		return traced_line(Points, End, Plan, Error);
 	auto &design{Plan.design};
 	design.norms = laying_norms();
@@ -2565,14 +2573,21 @@ std::optional<trace::hold> editor_mode::trace_start() const
 	return hold;
 }
 
+namespace
+{
+
+bool same_hold(std::optional<trace::hold> const &A, std::optional<trace::hold> const &B)
+{
+	if (A.has_value() != B.has_value())
+		return false;
+	return false == A.has_value() || (A->position == B->position && A->heading == B->heading && A->curvature == B->curvature && A->cant == B->cant && A->fixed == B->fixed);
+}
+
+} // namespace
+
 trace::tracer const &editor_mode::tracer_of(std::vector<glm::dvec2> const &Points, std::vector<double> const &Sigmas, std::optional<trace::hold> const &Start, trace::settings const &Settings) const
 {
-	auto const same = [](std::optional<trace::hold> const &A, std::optional<trace::hold> const &B) {
-		if (A.has_value() != B.has_value())
-			return false;
-		return false == A.has_value() || (A->position == B->position && A->heading == B->heading && A->curvature == B->curvature && A->cant == B->cant && A->fixed == B->fixed);
-	};
-	if (false == (m_tracer.options() == Settings) || false == same(m_tracer.start(), Start))
+	if (false == (m_tracer.options() == Settings) || false == same_hold(m_tracer.start(), Start))
 	{
 		m_tracer = trace::tracer{Settings, Start};
 		m_tracer_ended.reset();
@@ -2596,158 +2611,206 @@ trace::tracer const &editor_mode::tracer_of(std::vector<glm::dvec2> const &Point
 	return m_tracer;
 }
 
-bool editor_mode::traced_line(std::vector<glm::dvec3> const &Points, editor_track::snap_target const &End, lay_line_plan &Plan, std::string &Error) const
+// the line through the points clicked on the photo, see traced_line()
+class editor_mode::line_tracing
 {
-	auto const &tool{m_lay};
-	auto const joined{End.track != nullptr && glm::length(plan_of(End.direction)) > 1e-6};
-	// the station the points make: the turnouts it starts and ends with, its run alongside a track
-	auto const &station{traced_station_of(Points)};
-	if (station.valid && false == station.refusal.empty())
+  public:
+	line_tracing(editor_mode const &Mode, std::vector<glm::dvec3> const &Points, editor_track::snap_target const &End, lay_line_plan &Plan)
+	    : m_mode{Mode}, m_points{Points}, m_end{End}, m_plan{Plan}, m_joined{End.track != nullptr && glm::length(plan_of(End.direction)) > 1e-6}, m_station{Mode.traced_station_of(Points)}
 	{
-		Error = station.refusal;
-		return false;
 	}
-	// a crossover has no line of its own to trace: it's the solver's, drawn as it is
-	if (station.valid && station.crossover)
+
+	bool trace(std::string &Error)
 	{
-		Error.clear();
-		return false;
+		if (m_station.valid && false == m_station.refusal.empty())
+		{
+			Error = m_station.refusal;
+			return false;
+		}
+		// a crossover has no line of its own to trace: it's the solver's, drawn as it is
+		if (m_station.valid && m_station.crossover)
+		{
+			Error.clear();
+			return false;
+		}
+		gather();
+		if (take_designed())
+			return true;
+		auto const line{line_traced()};
+		if (false == line.valid)
+		{
+			Error = line.error == "points" ? STR_C("Click at least two points") : STR_C("No line follows the points clicked along it");
+			return false;
+		}
+		// no candidate reaching the free end, the line open at the last point: laid so, the end was taken for joined and a gap left
+		if (double constexpr kReached{0.05}; m_joined && plan_distance(line.design.end, m_end.position) > kReached)
+		{
+			Error = STR_C("No line follows the points clicked to the free end: click nearer to it, or lay the line to the last point");
+			return false;
+		}
+		take(line);
+		if (auto const curve{std::ranges::find_if(line.curves, &trace::curve::refused)}; line.refused && curve != line.curves.end())
+			Error = format(STR_C("Not laid: R %.0f m is below the least radius of %.0f m the norms allow for this track at any speed"), curve->sharpest(), m_mode.trace_settings().radius_least);
+		return true;
 	}
+
+  private:
 	// the points traced: the ones clicked after the free end it goes on from, but the free end reached last; of a station the ones between
 	// its turnouts, moved alongside the track they keep along
-	std::vector<glm::dvec2> points;
-	std::vector<double> sigmas;
-	std::vector<glm::dvec3> clicked;
-	if (station.valid)
-		for (std::size_t k = 0; k < station.points.size(); ++k)
+	void gather()
+	{
+		if (m_station.valid)
 		{
-			if (joined && k + 1 == station.points.size() && plan_distance(station.clicked[k], End.position) < 1e-6)
-				break;
-			points.push_back(plan_of(station.points[k]));
-			sigmas.push_back(station.sigmas[k]);
-			clicked.push_back(station.clicked[k]);
+			for (std::size_t k = 0; k < m_station.points.size(); ++k)
+				if (k + 1 < m_station.points.size() || false == at_end(m_station.clicked[k]))
+					add(m_station.points[k], m_station.sigmas[k], m_station.clicked[k]);
+			return;
 		}
-	else
+		auto const &tool{m_mode.m_lay};
 		for (std::size_t i = tool.start.track != nullptr ? 1 : 0; i < tool.points.size(); ++i)
-		{
-			if (joined && i + 1 == tool.points.size() && plan_distance(tool.points[i], End.position) < 1e-6)
-				break;
-			points.push_back(plan_of(tool.points[i]));
-			sigmas.push_back(i < tool.sigmas.size() && tool.sigmas[i] > 0.0 ? tool.sigmas[i] : trace::click_sigma(0.1));
-			clicked.push_back(tool.points[i]);
-		}
+			if (i + 1 < tool.points.size() || false == at_end(tool.points[i]))
+				add(tool.points[i], i < tool.sigmas.size() && tool.sigmas[i] > 0.0 ? tool.sigmas[i] : trace::click_sigma(0.1), tool.points[i]);
+	}
+	void add(glm::dvec3 const &Point, double const Sigma, glm::dvec3 const &Clicked)
+	{
+		m_traced.push_back(plan_of(Point));
+		m_sigmas.push_back(Sigma);
+		m_clicked.push_back(Clicked);
+	}
+	// whether it's the free end the line ends at
+	bool at_end(glm::dvec3 const &Point) const { return m_joined && plan_distance(Point, m_end.position) < 1e-6; }
+
 	// a station track alongside a straight track designed: its arcs and its straight as they are, nothing traced; laid from the ends of the
 	// turnouts as they went in
-	std::optional<alignment::design> designed;
-	if (station.valid && station.design.has_value())
-		designed = station.design;
-	else if (m_station_laying && m_station_design.has_value())
+	std::optional<alignment::design> designed() const
 	{
-		designed = m_station_design;
-		designed->start = Points.front();
-		if (joined)
-			designed->end = End.position;
+		if (m_station.valid && m_station.design.has_value())
+			return m_station.design;
+		if (false == m_mode.m_station_laying || false == m_mode.m_station_design.has_value())
+			return std::nullopt;
+		auto result{*m_mode.m_station_design};
+		result.start = m_points.front();
+		if (m_joined)
+			result.end = m_end.position;
+		return result;
 	}
-	if (designed.has_value())
+	bool take_designed()
 	{
-		Plan.design = *designed;
-		Plan.shape = alignment::compute(Plan.design);
-		if (Plan.shape.valid)
+		auto const design{designed()};
+		if (false == design.has_value())
+			return false;
+		m_plan.design = *design;
+		m_plan.shape = alignment::compute(m_plan.design);
+		if (false == m_plan.shape.valid)
 		{
-			Plan.corners.assign(Plan.design.vertices.size(), 0);
-			lay_trace trace;
-			trace.points = clicked;
-			for (auto const &each : alignment::project(Plan.shape, points))
-				trace.offsets.push_back(each.offset);
-			for (std::size_t k = 0; k < trace.offsets.size() && k < points.size(); ++k)
-			{
-				trace.offsets[k] = std::abs(trace.offsets[k]) + glm::distance(plan_of(clicked[k]), points[k]);
-				trace.worst = std::max(trace.worst, trace.offsets[k]);
-				trace.rms += trace.offsets[k] * trace.offsets[k];
-			}
-			trace.rms = trace.offsets.empty() ? 0.0 : std::sqrt(trace.rms / static_cast<double>(trace.offsets.size()));
-			trace.curves = Plan.shape.curves.size();
-			Plan.traces.push_back(std::move(trace));
-			return true;
+			m_plan = {};
+			return false;
 		}
-		Plan = {};
+		m_plan.corners.assign(m_plan.design.vertices.size(), 0);
+		lay_trace trace;
+		trace.points = m_clicked;
+		for (auto const &each : alignment::project(m_plan.shape, m_traced))
+			trace.offsets.push_back(each.offset);
+		add_moves(trace.offsets);
+		for (std::size_t k = 0; k < trace.offsets.size() && k < m_traced.size(); ++k)
+		{
+			trace.worst = std::max(trace.worst, trace.offsets[k]);
+			trace.rms += trace.offsets[k] * trace.offsets[k];
+		}
+		trace.rms = trace.offsets.empty() ? 0.0 : std::sqrt(trace.rms / static_cast<double>(trace.offsets.size()));
+		trace.curves = m_plan.shape.curves.size();
+		m_plan.traces.push_back(std::move(trace));
+		return true;
 	}
-	auto settings{trace_settings()};
-	// a track between the diverging tracks of two turnouts, a station track between its heads, goes no faster than they let it
-	auto const branch = [](TTrack const *Track, editor_track::point_ref const &Point) {
-		if (Track == nullptr || Track->eType != tt_Switch || Point.path != 1)
-			return 0.0;
-		return std::abs(editor_track::velocity(*Track));
-	};
-	auto const from{station.valid && station.start.has_value() ? station.start->speed : branch(tool.start.track, tool.start.point)};
-	auto const into{station.valid && station.end.has_value() ? station.end->speed : branch(End.track, End.point)};
-	if (from > 0.0 && into > 0.0)
-		settings.speed = std::max(1.0, std::min(settings.speed, std::max(from, into)));
-	auto const start{station.valid && station.start.has_value() ? std::optional<trace::hold>{station.start->hold} : trace_start()};
-	auto const &tracer{tracer_of(points, sigmas, start, settings)};
-	trace::result line;
-	std::optional<trace::hold> end;
-	if (station.valid && station.end.has_value())
-		end = station.end->hold;
-	else if (joined)
-	{
-		end = trace::hold{};
-		end->position = plan_of(End.position);
-		end->heading = glm::normalize(plan_of(End.direction));
-	}
-	if (end.has_value())
-	{
-		glm::dvec3 const key{end->position.x, end->heading.x, end->position.y};
-		if (false == m_tracer_ended.has_value() || m_tracer_ended->first != key)
-			m_tracer_ended = std::make_pair(key, tracer.ended(*end));
-		line = m_tracer_ended->second;
-	}
-	else
-		line = tracer.now();
-	if (false == line.valid)
-	{
-		Error = line.error == "points" ? STR_C("Click at least two points") : STR_C("No line follows the points clicked along it");
-		return false;
-	}
-	// no candidate reaching the free end, the line open at the last point: laid so, the end was taken for joined and a gap left
-	if (double constexpr kReached{0.05}; joined && plan_distance(line.design.end, End.position) > kReached)
-	{
-		Error = STR_C("No line follows the points clicked to the free end: click nearer to it, or lay the line to the last point");
-		return false;
-	}
-	Plan.traced = line;
-	Plan.design = line.design;
-	Plan.design.start.y = station.valid && station.start.has_value() ? station.start->end.y : Points.front().y;
-	Plan.design.end.y = station.valid && station.end.has_value() ? station.end->end.y : Points.back().y;
-	Plan.shape = alignment::compute(Plan.design);
-	if (false == Plan.shape.valid)
-	{
-		Plan.design = line.design;
-		Plan.shape = line.laid;
-	}
-	Plan.corners.assign(Plan.design.vertices.size(), 0);
-	lay_trace trace;
-	trace.points = clicked;
-	trace.offsets = line.offsets;
 	// a point moved alongside a track departs from the line by as much as it was moved too
-	for (std::size_t k = 0; k < trace.offsets.size() && k < points.size(); ++k)
-		trace.offsets[k] = std::abs(trace.offsets[k]) + glm::distance(plan_of(clicked[k]), points[k]);
-	trace.rms = line.rms;
-	trace.worst = line.worst;
-	trace.curves = line.curves.size();
-	// the grade breaks at the points on the straights, a curve goes at one grade from end to end
-	for (std::size_t i = 1; i + 1 < trace.points.size() && i < line.on_straight.size(); ++i)
-		if (line.on_straight[i] != 0)
-			Plan.knots.push_back(trace.points[i]);
-	Plan.traces.push_back(std::move(trace));
-	if (line.refused)
-		for (auto const &curve : line.curves)
-			if (curve.refused)
-			{
-				Error = format(STR_C("Not laid: R %.0f m is below the least radius of %.0f m the norms allow for this track at any speed"), curve.sharpest(), trace_settings().radius_least);
-				break;
-			}
-	return true;
+	void add_moves(std::vector<double> &Offsets) const
+	{
+		for (std::size_t k = 0; k < Offsets.size() && k < m_traced.size(); ++k)
+			Offsets[k] = std::abs(Offsets[k]) + glm::distance(plan_of(m_clicked[k]), m_traced[k]);
+	}
+
+	// a track between the diverging tracks of two turnouts, a station track between its heads, goes no faster than they let it
+	double slowest_turnout() const
+	{
+		auto const branch = [](TTrack const *Track, editor_track::point_ref const &Point) {
+			if (Track == nullptr || Track->eType != tt_Switch || Point.path != 1)
+				return 0.0;
+			return std::abs(editor_track::velocity(*Track));
+		};
+		auto const &start{m_mode.m_lay.start};
+		auto const from{m_station.valid && m_station.start.has_value() ? m_station.start->speed : branch(start.track, start.point)};
+		auto const into{m_station.valid && m_station.end.has_value() ? m_station.end->speed : branch(m_end.track, m_end.point)};
+		return from > 0.0 && into > 0.0 ? std::max(from, into) : std::numeric_limits<double>::infinity();
+	}
+	std::optional<trace::hold> hold_at_end() const
+	{
+		if (m_station.valid && m_station.end.has_value())
+			return m_station.end->hold;
+		if (false == m_joined)
+			return std::nullopt;
+		trace::hold result;
+		result.position = plan_of(m_end.position);
+		result.heading = glm::normalize(plan_of(m_end.direction));
+		return result;
+	}
+	trace::result line_traced() const
+	{
+		auto settings{m_mode.trace_settings()};
+		if (auto const slowest{slowest_turnout()}; std::isfinite(slowest))
+			settings.speed = std::max(1.0, std::min(settings.speed, slowest));
+		auto const start{m_station.valid && m_station.start.has_value() ? std::optional<trace::hold>{m_station.start->hold} : m_mode.trace_start()};
+		auto const &tracer{m_mode.tracer_of(m_traced, m_sigmas, start, settings)};
+		auto const end{hold_at_end()};
+		if (false == end.has_value())
+			return tracer.now();
+		auto &ended{m_mode.m_tracer_ended};
+		if (glm::dvec3 const key{end->position.x, end->heading.x, end->position.y}; false == ended.has_value() || ended->first != key)
+			ended = std::make_pair(key, tracer.ended(*end));
+		return ended->second;
+	}
+
+	void take(trace::result const &Line)
+	{
+		m_plan.traced = Line;
+		m_plan.design = Line.design;
+		m_plan.design.start.y = m_station.valid && m_station.start.has_value() ? m_station.start->end.y : m_points.front().y;
+		m_plan.design.end.y = m_station.valid && m_station.end.has_value() ? m_station.end->end.y : m_points.back().y;
+		m_plan.shape = alignment::compute(m_plan.design);
+		if (false == m_plan.shape.valid)
+		{
+			m_plan.design = Line.design;
+			m_plan.shape = Line.laid;
+		}
+		m_plan.corners.assign(m_plan.design.vertices.size(), 0);
+		lay_trace trace;
+		trace.points = m_clicked;
+		trace.offsets = Line.offsets;
+		add_moves(trace.offsets);
+		trace.rms = Line.rms;
+		trace.worst = Line.worst;
+		trace.curves = Line.curves.size();
+		// the grade breaks at the points on the straights, a curve goes at one grade from end to end
+		for (std::size_t i = 1; i + 1 < trace.points.size() && i < Line.on_straight.size(); ++i)
+			if (Line.on_straight[i] != 0)
+				m_plan.knots.push_back(trace.points[i]);
+		m_plan.traces.push_back(std::move(trace));
+	}
+
+	editor_mode const &m_mode;
+	std::vector<glm::dvec3> const &m_points;
+	editor_track::snap_target const &m_end;
+	lay_line_plan &m_plan;
+	bool m_joined; // the line ends at a free end
+	traced_station const &m_station; // the points make: the turnouts it starts and ends with, its run alongside a track
+	// the points traced, and as they were clicked
+	std::vector<glm::dvec2> m_traced;
+	std::vector<double> m_sigmas;
+	std::vector<glm::dvec3> m_clicked;
+};
+
+bool editor_mode::traced_line(std::vector<glm::dvec3> const &Points, editor_track::snap_target const &End, lay_line_plan &Plan, std::string &Error) const
+{
+	return line_tracing{*this, Points, End, Plan}.trace(Error);
 }
 
 double editor_mode::click_sigma_at(glm::dvec3 const &Point) const
@@ -2796,8 +2859,7 @@ void editor_mode::lay_photo_snap()
 	lay_tool::photo_question asked;
 	asked.cursor = cursor;
 	asked.heading = heading;
-	auto const photo{m_orthophoto.grey_patch(cursor, 10.0)};
-	if (photo.values.empty())
+	if (auto const photo{m_orthophoto.grey_patch(cursor, 10.0)}; photo.values.empty())
 		asked.why = photo_snap::result::miss::no_photo;
 	else
 	{
@@ -2882,44 +2944,79 @@ void editor_mode::lay_follow_stop()
 	m_lay.photo_going = nullptr;
 }
 
-std::function<bool(glm::dvec2 const &, glm::dvec2 const &)> editor_mode::laid_tracks_test() const
+namespace
 {
+
+// the axes of tracks in pieces of 2 m, in squares of the plan
+class axis_pieces
+{
+  public:
+	void add(segment_data const &Path)
+	{
+		bezier const curve{Path};
+		auto const steps{std::max(1, static_cast<int>(std::ceil(curve.plan_length() / 2.0)))};
+		auto before{plan_of(curve.point(0.0))};
+		for (int i = 1; i <= steps; ++i)
+		{
+			auto const next{plan_of(curve.point(static_cast<double>(i) / steps))};
+			if (auto const run{next - before}; glm::length(run) > 1e-6)
+			{
+				auto &made{m_pieces[square_of(next)].emplace_back()};
+				made.at = next;
+				made.way = glm::normalize(run);
+			}
+			before = next;
+		}
+	}
+	// whether the point is on one of them which runs the way, or against it
+	bool along(glm::dvec2 const &Point, glm::dvec2 const &Way) const
+	{
+		auto const [column, row]{square_of(Point)};
+		for (int x = column - 1; x <= column + 1; ++x)
+			for (int y = row - 1; y <= row + 1; ++y)
+				if (along({x, y}, Point, Way))
+					return true;
+		return false;
+	}
+
+  private:
+	using square = std::pair<int, int>;
 	struct piece
 	{
 		glm::dvec2 at{0.0};
 		glm::dvec2 way{0.0, 1.0};
 	};
-	constexpr double cell{4.0};
-	auto const cell_of = [](glm::dvec2 const &Point) { return std::pair{static_cast<int>(std::floor(Point.x / cell)), static_cast<int>(std::floor(Point.y / cell))}; };
-	auto pieces{std::make_shared<std::map<std::pair<int, int>, std::vector<piece>>>()};
+
+	static square square_of(glm::dvec2 const &Point)
+	{
+		constexpr double side{4.0};
+		return {static_cast<int>(std::floor(Point.x / side)), static_cast<int>(std::floor(Point.y / side))};
+	}
+	bool along(square const &Square, glm::dvec2 const &Point, glm::dvec2 const &Way) const
+	{
+		auto const found{m_pieces.find(Square)};
+		return found != m_pieces.end() && std::ranges::any_of(found->second, [&Point, &Way](piece const &One) {
+			       auto const off{Point - One.at};
+			       return std::abs(glm::dot(off, One.way)) < 1.5 && std::abs(off.x * One.way.y - off.y * One.way.x) < 0.5 && std::abs(glm::dot(One.way, Way)) > 0.99;
+		       });
+	}
+
+	std::map<square, std::vector<piece>> m_pieces;
+};
+
+} // namespace
+
+std::function<bool(glm::dvec2 const &, glm::dvec2 const &)> editor_mode::laid_tracks_test() const
+{
+	auto pieces{std::make_shared<axis_pieces>()};
 	for (auto const *track : simulation::Paths.sequence())
 	{
 		if (track == nullptr || track->m_editorremoved || (track->iCategoryFlag & 15) != ::track_mode::kRailCategory)
 			continue;
 		for (auto const &path : track->m_paths)
-		{
-			bezier const curve{path};
-			auto const steps{std::max(1, static_cast<int>(std::ceil(curve.plan_length() / 2.0)))};
-			auto before{plan_of(curve.point(0.0))};
-			for (int i = 1; i <= steps; ++i)
-			{
-				auto const next{plan_of(curve.point(static_cast<double>(i) / steps))};
-				if (auto const run{next - before}; glm::length(run) > 1e-6)
-					(*pieces)[cell_of(next)].push_back({next, glm::normalize(run)});
-				before = next;
-			}
-		}
+			pieces->add(path);
 	}
-	return [pieces, cell_of](glm::dvec2 const &Point, glm::dvec2 const &Way) {
-		auto const middle{cell_of(Point)};
-		for (int x = middle.first - 1; x <= middle.first + 1; ++x)
-			for (int y = middle.second - 1; y <= middle.second + 1; ++y)
-				if (auto const found{pieces->find({x, y})}; found != pieces->end())
-					for (auto const &one : found->second)
-						if (auto const off{Point - one.at}; std::abs(glm::dot(off, one.way)) < 1.5 && std::abs(off.x * one.way.y - off.y * one.way.x) < 0.5 && std::abs(glm::dot(one.way, Way)) > 0.99)
-							return true;
-		return false;
-	};
+	return [pieces](glm::dvec2 const &Point, glm::dvec2 const &Way) { return pieces->along(Point, Way); };
 }
 
 void editor_mode::lay_follow_done(bool const Wait)
@@ -3008,9 +3105,8 @@ double editor_mode::photo_rails() const
 double editor_mode::lay_click_sigma(glm::dvec3 const &Point) const
 {
 	auto const sigma{click_sigma_at(Point)};
-	auto const &photo{m_lay.photo};
 	// the point the cursor was snapped to: the axis seen on the photo, known better than two pixels of the view
-	if (m_lay.sigma_given <= 0.0 && photo.has_value() && glm::distance(photo->point, glm::dvec2{Point.x, Point.z}) < 0.01)
+	if (auto const &photo{m_lay.photo}; m_lay.sigma_given <= 0.0 && photo.has_value() && glm::distance(photo->point, glm::dvec2{Point.x, Point.z}) < 0.01)
 		return std::min(sigma, photo->sigma);
 	return sigma;
 }
@@ -3124,11 +3220,12 @@ void editor_mode::lay_shape_default()
 	auto &tool{m_lay};
 	if (tool.shape_chosen || false == tool.points.empty())
 		return;
-	auto const mode{m_orthophoto.enabled() ? lay_mode::traced : lay_mode::straights};
+	using enum lay_mode;
+	auto const mode{m_orthophoto.enabled() ? traced : straights};
 	if (mode == tool.mode)
 		return;
 	tool.mode = mode;
-	m_track_layout = mode == lay_mode::traced ? track_layout::arc_straight : track_layout::straight;
+	m_track_layout = mode == traced ? track_layout::arc_straight : track_layout::straight;
 }
 
 void editor_mode::lay_click()
@@ -3207,9 +3304,11 @@ void editor_mode::lay_glide_to(glm::dvec3 const &Point)
 	if (false == projection.project(Point, screen))
 		return;
 	auto const &size{ImGui::GetIO().DisplaySize};
-	float constexpr margin{0.15f};
-	auto const inside = [](float const At, float const Size) { return At >= Size * margin && At <= Size * (1.0f - margin); };
-	if (size.x <= 0.0f || size.y <= 0.0f || (inside(screen.x, size.x) && inside(screen.y, size.y)))
+	if (auto const inside = [](float const At, float const Size) {
+		    float constexpr margin{0.15f};
+		    return At >= Size * margin && At <= Size * (1.0f - margin);
+	    };
+	    size.x <= 0.0f || size.y <= 0.0f || (inside(screen.x, size.x) && inside(screen.y, size.y)))
 		return;
 	glm::dvec3 middle;
 	if (false == projection.on_level(ImVec2(size.x * 0.5f, size.y * 0.5f), Point.y, middle))
@@ -3258,180 +3357,212 @@ void editor_mode::lay_status_laid(std::vector<TTrack *> const &created, std::vec
 	tool.status += laid_arcs_note(created, End);
 }
 
-void editor_mode::lay_finish(editor_track::snap_target const &End)
+// lays the line of the points clicked, see lay_finish()
+class editor_mode::line_finishing
 {
-	auto &tool{m_lay};
-	lay_trim();
-	// traced on the photo from a track or into one: its turnouts laid first, the line between them after, or the crossover
-	if (lay_traced() && false == m_station_laying && false == tool.points.empty())
+  public:
+	line_finishing(editor_mode &Mode, editor_track::snap_target const &End) : m_mode{Mode}, m_tool{Mode.m_lay}, m_end{End} {}
+
+	void lay()
 	{
-		station_templates();
-		if (auto const station{traced_station_of(tool.points)}; station.valid && (station.start.has_value() || station.end.has_value() || station.crossover || false == station.refusal.empty()))
+		if (lay_as_station())
+			return;
+		m_pieces = m_mode.lay_pieces(m_tool.points, m_tool.modes, m_end, m_length, m_error, &m_plan);
+		auto const eased{m_mode.m_eased_last};
+		m_tool.status_time = ImGui::GetTime();
+		// a curve traced below the least radius of the track: nothing laid, the points kept to be put right
+		if (m_pieces.empty() || (m_plan.traced.has_value() && m_plan.traced->refused))
 		{
-			lay_station(station, End);
+			refuse(m_error.empty() ? std::string{STR_C("Click at least two points")} : m_error);
 			return;
 		}
+		if (lay_on_model())
+			return;
+		make_tracks();
+		store();
+		m_mode.lay_status_laid(m_created, m_pieces, m_plan, m_end, m_length, m_error, eased);
+		tell();
+		auto const end{m_created.back()->m_paths.front().points[segment_data::point::end]};
+		if (m_mode.nmt_fit_laid(m_tool.history, end))
+			m_tool.status += "\n" + STR("The grade line of the whole track laid in a row fitted to the terrain model, as the tracks go onto the terrain");
+		m_mode.m_nmt_state.laying = false;
+		m_mode.terrainModel->CheckBuried(m_mode.tracks_made_since(m_tool.history));
+		WriteLog("Editor: " + m_tool.status, logtype::generic);
+		auto const traced{false == m_tool.modes.empty() && m_tool.modes.back() == lay_mode::traced};
+		auto const sigma{m_tool.sigmas.empty() ? 0.0 : m_tool.sigmas.back()};
+		m_tool.points.clear();
+		m_tool.modes.clear();
+		m_tool.sigmas.clear();
+		m_tool.heights.clear();
+		m_tool.start = {};
+		m_tool.laid_step = m_mode.history_top();
+		m_mode.straight_refresh();
+		if (traced && m_end.track == nullptr)
+			go_on(end, sigma);
 	}
-	double length;
-	std::string error;
-	lay_line_plan plan;
-	auto const pieces{lay_pieces(tool.points, tool.modes, End, length, error, &plan)};
-	auto const eased{m_eased_last};
-	tool.status_time = ImGui::GetTime();
-	// a curve traced below the least radius of the track: nothing laid, the points kept to be put right
-	if (pieces.empty() || (plan.traced.has_value() && plan.traced->refused))
+
+  private:
+	// traced on the photo from a track or into one: its turnouts laid first, the line between them after, or the crossover
+	bool lay_as_station() const
 	{
-		tool.laid_now = false;
-		tool.status = error.empty() ? std::string{STR_C("Click at least two points")} : error;
-		if (End.track != nullptr && false == tool.points.empty())
-		{
-			tool.points.pop_back();
-			lay_trim();
-		}
-		return;
+		if (false == m_mode.lay_traced() || m_mode.m_station_laying || m_tool.points.empty())
+			return false;
+		m_mode.station_templates();
+		auto const station{m_mode.traced_station_of(m_tool.points)};
+		if (false == station.valid || (false == station.start.has_value() && false == station.end.has_value() && false == station.crossover && station.refusal.empty()))
+			return false;
+		m_mode.lay_station(station, m_end);
+		return true;
 	}
+
+	// nothing laid: why, the points kept to be put right, but the free end the line was to end at
+	void refuse(std::string_view const Why) const
+	{
+		m_tool.laid_now = false;
+		m_tool.status = Why;
+		if (m_end.track != nullptr && false == m_tool.points.empty())
+		{
+			m_tool.points.pop_back();
+			m_mode.lay_trim();
+		}
+	}
+
 	// with the editing on the model, a line of the model: refused with the reasons, the points kept to be put right, or laid, its tracks
 	// made by the model and marked as its. What it doesn't lay yet is laid the old way, told why
-	std::string oldway;
-	if (std::vector<TTrack *> made; model_lay(plan, End, made, oldway))
+	bool lay_on_model()
 	{
-		if (model_refused() || made.empty())
+		std::vector<TTrack *> made;
+		if (false == m_mode.model_lay(m_plan, m_end, made, m_oldway))
+			return false;
+		if (m_mode.model_refused() || made.empty())
 		{
-			tool.laid_now = false;
-			tool.status = model_shown();
-			if (End.track != nullptr && false == tool.points.empty())
-			{
-				tool.points.pop_back();
-				lay_trim();
-			}
-			WriteLog("Editor: " + tool.status, logtype::generic);
-			return;
+			refuse(m_mode.model_shown());
+			WriteLog("Editor: " + m_tool.status, logtype::generic);
+			return true;
 		}
-		first_step_done(first_step::laid);
-		if (End.track != nullptr)
-			first_step_done(first_step::join);
-		lay_told(length, made.size());
-		tool.status += "\n" + model_shown();
-		for (auto const &notice : model_notices())
-			tool.status += "\n" + notice;
-		m_node = made.back();
-		ui()->set_node(m_node);
-		tool.laid = {made, length, {}};
-		WriteLog("Editor: " + tool.status, logtype::generic);
-		tool.points.clear();
-		tool.modes.clear();
-		tool.start = {};
-		tool.laid_step = history_top();
-		straight_refresh();
-		return;
+		m_mode.first_step_done(first_step::laid);
+		if (m_end.track != nullptr)
+			m_mode.first_step_done(first_step::join);
+		m_mode.lay_told(m_length, made.size());
+		m_tool.status += "\n" + m_mode.model_shown();
+		for (auto const &notice : m_mode.model_notices())
+			m_tool.status += "\n" + notice;
+		m_mode.m_node = made.back();
+		m_mode.ui()->set_node(m_mode.m_node);
+		m_tool.laid = {made, m_length, {}};
+		WriteLog("Editor: " + m_tool.status, logtype::generic);
+		m_tool.points.clear();
+		m_tool.modes.clear();
+		m_tool.start = {};
+		m_tool.laid_step = m_mode.history_top();
+		m_mode.straight_refresh();
+		return true;
 	}
-	auto const *style{tool.start.track != nullptr ? tool.start.track : End.track};
-	if (style == nullptr && tool.copy_selected)
-		style = selected_track();
-	// the track laid takes only its heights from the ground: the terrain is shaped under it by the buttons of the terrain model
-	m_nmt_state.laying = true;
-	std::vector<TTrack *> created;
-	for (auto const &piece : pieces)
-		created.push_back(style != nullptr ? editor_track::create_path(*style, piece) : editor_track::create_path(tool.style, piece));
-	give_own_speed(created);
-	// the tracks of a curve traced slowed down, its transitions with it, get its speed
-	if (plan.traced.has_value() && plan.shape.valid)
-		for (auto const &curve : plan.traced->curves)
-		{
-			if (false == curve.restricted)
-				continue;
-			// where the curve lies along the line laid with the heights
-			auto const k{static_cast<int>(&curve - plan.traced->curves.data())};
-			auto from{plan.shape.length};
-			auto to{0.0};
-			for (auto const &e : plan.shape.elements)
-				if (e.vertex == k && e.kind != alignment::element_kind::straight && e.length > 1e-6)
-				{
-					from = std::min(from, e.chainage);
-					to = std::max(to, e.chainage + e.length);
-				}
-			for (auto *track : created)
+
+	void make_tracks()
+	{
+		m_style = m_tool.start.track != nullptr ? m_tool.start.track : m_end.track;
+		if (m_style == nullptr && m_tool.copy_selected)
+			m_style = m_mode.selected_track();
+		// the track laid takes only its heights from the ground: the terrain is shaped under it by the buttons of the terrain model
+		m_mode.m_nmt_state.laying = true;
+		for (auto const &piece : m_pieces)
+			m_created.push_back(m_style != nullptr ? editor_track::create_path(*m_style, piece) : editor_track::create_path(m_tool.style, piece));
+		m_mode.give_own_speed(m_created);
+		// the tracks of a curve traced slowed down, its transitions with it, get its speed
+		if (m_plan.traced.has_value() && m_plan.shape.valid)
+			for (std::size_t k = 0; k < m_plan.traced->curves.size(); ++k)
+				if (auto const &curve{m_plan.traced->curves[k]}; curve.restricted)
+					slow_down(static_cast<int>(k), curve.speed);
+		editor_track::commit(m_created);
+	}
+
+	// the tracks along the curve of the vertex get the speed
+	void slow_down(int const Vertex, double const Speed) const
+	{
+		// where the curve lies along the line laid with the heights
+		auto from{m_plan.shape.length};
+		auto to{0.0};
+		for (auto const &e : m_plan.shape.elements)
+			if (e.vertex == Vertex && e.kind != alignment::element_kind::straight && e.length > 1e-6)
 			{
-				auto const &path{track->m_paths.front()};
-				auto const middle{plan_of(bezier{path}.point(0.5))};
-				auto const along{alignment::project(plan.shape, {middle})};
-				if (false == along.empty() && along.front().chainage > from - 0.01 && along.front().chainage < to + 0.01)
-					editor_track::velocity(*track, curve.speed);
+				from = std::min(from, e.chainage);
+				to = std::max(to, e.chainage + e.length);
 			}
-		}
-	editor_track::commit(created);
-	// the scenery keeps the design the tracks were laid by, as it is, for the plan to edit; read from the paths again it wouldn't be
-	// the same, a compound curve with transitions between its arcs least of all. A track laid with no design of the line, between two
-	// free ends or back from one, keeps none: the plan reads its curves when it's opened
-	// with the points clicked, which the plan fits the curves to again when their transitions or cants change
-	if (plan.shape.valid && false == created.empty() && false == scene::Layers.empty())
-		alignment_store::store(plan.design, plan.shape, 0.0, alignment_store::layer_of(*created.front()), "drawn", 0.0, tool.points);
-	// room for the steps of the fitting as well: a full history dropping the oldest ones meanwhile would move the place kept
-	tool.history = history_room(12);
-	push_track_snapshot({}, created);
-	first_step_done(first_step::laid);
-	if (plan.shape.valid && false == plan.shape.curves.empty())
-		first_step_done(first_step::bend);
-	if (End.track != nullptr)
-		first_step_done(first_step::join);
-	lay_status_laid(created, pieces, plan, End, length, error, eased);
-	if (scene::Layers.active() == null_handle && style == nullptr)
-		tool.status += "\n" + STR("The scenery isn't opened for editing: new track won't be saved");
-	if (false == oldway.empty())
-		tool.status += "\n" + oldway;
-	m_node = created.back();
-	ui()->set_node(m_node);
-	// what was laid, told in the inspector as long as the last track stays selected
-	tool.laid = {created, length, {}};
-	if (plan.shape.valid)
-		for (auto const &curve : plan.shape.curves)
-		{
-			auto label{curve_label(curve, laying_norms())};
-			// a curve traced laid slowed down tells the speed it's laid for, not the one its arc alone would allow
-			if (plan.traced.has_value() && curve.vertex >= 0 && curve.vertex < static_cast<int>(plan.traced->curves.size()) && plan.traced->curves[curve.vertex].restricted)
-			{
-				auto const allows{speed_of(curve_sharpest(curve), laying_norms())};
-				if (false == allows.empty() && label.size() >= allows.size() && label.compare(label.size() - allows.size(), allows.size(), allows) == 0)
-					label.erase(label.size() - allows.size());
-				label += format(STR_C("  (up to %.0f km/h)"), plan.traced->curves[curve.vertex].speed);
-			}
-			tool.laid.curves.emplace_back(format("%d. %s", curve.vertex + 1, label.c_str()), alignment::meets_norms(curve, plan.design));
-		}
-	tool.laid.traced = plan.traced;
-	// a run alongside a track, laid exactly alongside it: told
-	if (plan.traced.has_value() && false == m_station_laying)
-		if (auto const &station{traced_station_of(tool.points)}; station.valid && station.alongside.has_value())
-		{
-			tool.laid.station = station;
-			tool.status += "\n" + format(STR_C("Alongside %s · %.2f m (measured %.2f m)"), station.alongside->neighbour.c_str(), std::abs(station.alongside->spacing), std::abs(station.alongside->measured));
-		}
-	if (plan.traced.has_value())
-		first_step_done(first_step::trace);
-	// the curves slowed down, told
-	if (plan.traced.has_value())
-		for (auto const &curve : plan.traced->curves)
+		// the tracks by their middles
+		for (auto *track : m_created)
+			if (auto const along{alignment::project(m_plan.shape, {plan_of(bezier{track->m_paths.front()}.point(0.5))})}; false == along.empty() && along.front().chainage > from - 0.01 && along.front().chainage < to + 0.01)
+				editor_track::velocity(*track, Speed);
+	}
+
+	void store() const
+	{
+		// the scenery keeps the design the tracks were laid by, as it is, for the plan to edit; read from the paths again it wouldn't be
+		// the same, a compound curve with transitions between its arcs least of all. A track laid with no design of the line, between two
+		// free ends or back from one, keeps none: the plan reads its curves when it's opened
+		// with the points clicked, which the plan fits the curves to again when their transitions or cants change
+		if (m_plan.shape.valid && false == m_created.empty() && false == scene::Layers.empty())
+			alignment_store::store(m_plan.design, m_plan.shape, 0.0, alignment_store::layer_of(*m_created.front()), "drawn", 0.0, m_tool.points);
+		// room for the steps of the fitting as well: a full history dropping the oldest ones meanwhile would move the place kept
+		m_tool.history = m_mode.history_room(12);
+		m_mode.push_track_snapshot({}, m_created);
+		using enum first_step;
+		m_mode.first_step_done(laid);
+		if (m_plan.shape.valid && false == m_plan.shape.curves.empty())
+			m_mode.first_step_done(bend);
+		if (m_end.track != nullptr)
+			m_mode.first_step_done(join);
+	}
+
+	// what was laid, told by the status and in the inspector as long as the last track stays selected
+	void tell() const
+	{
+		if (scene::Layers.active() == null_handle && m_style == nullptr)
+			m_tool.status += "\n" + STR("The scenery isn't opened for editing: new track won't be saved");
+		if (false == m_oldway.empty())
+			m_tool.status += "\n" + m_oldway;
+		m_mode.m_node = m_created.back();
+		m_mode.ui()->set_node(m_mode.m_node);
+		m_tool.laid = {m_created, m_length, {}};
+		if (m_plan.shape.valid)
+			for (auto const &curve : m_plan.shape.curves)
+				m_tool.laid.curves.emplace_back(format("%d. %s", curve.vertex + 1, label_of(curve).c_str()), alignment::meets_norms(curve, m_plan.design));
+		m_tool.laid.traced = m_plan.traced;
+		if (false == m_plan.traced.has_value())
+			return;
+		// a run alongside a track, laid exactly alongside it: told
+		if (false == m_mode.m_station_laying)
+			tell_alongside(m_mode.traced_station_of(m_tool.points));
+		m_mode.first_step_done(first_step::trace);
+		// the curves slowed down, told
+		for (auto const &curve : m_plan.traced->curves)
 			if (curve.restricted)
-				tool.status += "\n" + format(STR_C("Curve R %s laid for %.0f km/h: sharper than the norms allow at %.0f km/h"), trace::radii_text(curve).c_str(), curve.speed, plan.design.speed);
-	auto const end{created.back()->m_paths.front().points[segment_data::point::end]};
-	if (nmt_fit_laid(tool.history, end))
-		tool.status += "\n" + STR("The grade line of the whole track laid in a row fitted to the terrain model, as the tracks go onto the terrain");
-	m_nmt_state.laying = false;
-	terrainModel->CheckBuried(tracks_made_since(tool.history));
-	WriteLog("Editor: " + tool.status, logtype::generic);
-	auto const traced{false == tool.modes.empty() && tool.modes.back() == lay_mode::traced};
-	auto const sigma{tool.sigmas.empty() ? 0.0 : tool.sigmas.back()};
-	tool.points.clear();
-	tool.modes.clear();
-	tool.sigmas.clear();
-	tool.heights.clear();
-	tool.start = {};
-	tool.laid_step = history_top();
-	straight_refresh();
+				m_tool.status += "\n" + format(STR_C("Curve R %s laid for %.0f km/h: sharper than the norms allow at %.0f km/h"), trace::radii_text(curve).c_str(), curve.speed, m_plan.design.speed);
+	}
+	void tell_alongside(traced_station const &Station) const
+	{
+		if (false == Station.valid || false == Station.alongside.has_value())
+			return;
+		m_tool.laid.station = Station;
+		m_tool.status += "\n" + format(STR_C("Alongside %s · %.2f m (measured %.2f m)"), Station.alongside->neighbour.c_str(), std::abs(Station.alongside->spacing), std::abs(Station.alongside->measured));
+	}
+	std::string label_of(alignment::curve_report const &Curve) const
+	{
+		auto label{curve_label(Curve, m_mode.laying_norms())};
+		auto const &traced{m_plan.traced};
+		if (false == traced.has_value() || Curve.vertex < 0 || Curve.vertex >= static_cast<int>(traced->curves.size()) || false == traced->curves[Curve.vertex].restricted)
+			return label;
+		// a curve traced laid slowed down tells the speed it's laid for, not the one its arc alone would allow
+		if (auto const allows{speed_of(curve_sharpest(Curve), m_mode.laying_norms())}; false == allows.empty() && label.ends_with(allows))
+			label.erase(label.size() - allows.size());
+		return label + format(STR_C("  (up to %.0f km/h)"), traced->curves[Curve.vertex].speed);
+	}
+
 	// traced on the photo, the line goes on from the end laid till Esc: the next click carries it on, no need to hit the end. The end
 	// looked for at the height the tracks laid have there now: the grade line fitted to the terrain may have lifted or lowered it far
-	if (traced && End.track == nullptr)
+	void go_on(glm::dvec3 const &End, double const Sigma) const
 	{
-		auto const laid{ending_at(tracks_made_since(tool.history), end)};
+		auto const laid{ending_at(m_mode.tracks_made_since(m_tool.history), End)};
 		editor_track::snap_target free;
 		auto nearest{0.05};
 		for (auto const &candidate : editor_track::free_ends(nullptr, kRailCategory, laid, 1.0, {}))
@@ -3440,16 +3571,32 @@ void editor_mode::lay_finish(editor_track::snap_target const &End)
 				nearest = distance;
 				free = candidate;
 			}
-		if (free.track != nullptr)
-		{
-			tool.start = free;
-			tool.points = {free.position};
-			tool.modes = {lay_mode::traced};
-			tool.sigmas = {sigma};
-			tool.heights = {click_heights::source::fixed};
-			tool.continuing = true;
-		}
+		if (free.track == nullptr)
+			return;
+		m_tool.start = free;
+		m_tool.points = {free.position};
+		m_tool.modes = {lay_mode::traced};
+		m_tool.sigmas = {Sigma};
+		m_tool.heights = {click_heights::source::fixed};
+		m_tool.continuing = true;
 	}
+
+	editor_mode &m_mode;
+	lay_tool &m_tool;
+	editor_track::snap_target const &m_end;
+	std::vector<segment_data> m_pieces;
+	lay_line_plan m_plan;
+	double m_length{0.0};
+	std::string m_error; // of the line, or what it's told of
+	std::string m_oldway; // why it isn't a line of the model
+	TTrack const *m_style{nullptr}; // the track the new ones are like
+	std::vector<TTrack *> m_created;
+};
+
+void editor_mode::lay_finish(editor_track::snap_target const &End)
+{
+	lay_trim();
+	line_finishing{*this, End}.lay();
 }
 
 void editor_mode::lay_told(double const Length, std::size_t const Tracks)
@@ -3540,7 +3687,7 @@ void editor_mode::lay_wait_end(bool const Now)
 	if (false == lay_waiting())
 		return;
 	auto const waited{ImGui::GetTime() - tool.terrain_wait};
-	if (false == Now && click_heights::wait_on(tool.heights, [&](std::size_t const Index) { return lay_terrain_coming_at(Index); }, waited))
+	if (false == Now && click_heights::wait_on(tool.heights, [this](std::size_t const Index) { return lay_terrain_coming_at(Index); }, waited))
 		return;
 	auto const end{tool.wait_end};
 	tool.terrain_wait = -1.0;
@@ -3555,13 +3702,19 @@ void editor_mode::lay_settle_heights()
 	lay_trim();
 	if (false == click_heights::guessed(tool.heights))
 		return;
-	TTrack const *style{tool.start.track != nullptr ? tool.start.track : tool.copy_selected ? selected_track() : nullptr};
+	TTrack const *style{tool.start.track};
+	if (style == nullptr && tool.copy_selected)
+		style = selected_track();
 	auto const &points{tool.points};
 	// read from above, as the cursor reads the ground: the terrain come may lie far over the height guessed
 	auto const above{static_cast<double>(Global.pCamera.Pos.y)};
-	auto const changed{click_heights::settle(tool.points, tool.heights, [&](std::size_t const Index) {
+	auto const changed{click_heights::settle(tool.points, tool.heights, [this, style, above, &points](std::size_t const Index) {
 		auto const &point{points[Index]};
-		auto const direction{Index > 0 ? plan_of(point - points[Index - 1]) : Index + 1 < points.size() ? plan_of(points[Index + 1] - point) : glm::dvec2{0.0}};
+		glm::dvec2 direction{0.0};
+		if (Index > 0)
+			direction = plan_of(point - points[Index - 1]);
+		else if (Index + 1 < points.size())
+			direction = plan_of(points[Index + 1] - point);
 		return bed_heights({glm::dvec3{point.x, std::max(point.y, above), point.z}}, {direction}, style).front();
 	})};
 	if (changed > 0)
@@ -3591,7 +3744,7 @@ editorSettings::lay_heights editor_mode::lay_heights_now() const
 
 bool editor_mode::lay_terrain_coming() const
 {
-	return click_heights::waiting(m_lay.heights, [&](std::size_t const Index) { return lay_terrain_coming_at(Index); });
+	return click_heights::waiting(m_lay.heights, [this](std::size_t const Index) { return lay_terrain_coming_at(Index); });
 }
 
 void editor_mode::lay_cancel()
@@ -3867,16 +4020,17 @@ std::uint64_t editor_mode::history_top() const
 
 editor_mode::lay_state editor_mode::lay_panel_state() const
 {
+	using enum lay_state;
 	if (m_extend.active)
-		return lay_state::extending;
+		return extending;
 	// the line laid just now goes on from its end: told as laid till another point is clicked
 	if (m_lay.continuing && m_lay.points.size() == 1 && m_lay.laid_now && m_lay.laid_step == history_top())
-		return lay_state::laid;
+		return laid;
 	if (false == m_lay.points.empty())
-		return lay_state::clicking;
+		return clicking;
 	if (m_lay.laid_now && m_lay.laid_step == history_top())
-		return lay_state::laid;
-	return lay_state::ready;
+		return laid;
+	return ready;
 }
 
 namespace
@@ -3914,9 +4068,18 @@ std::string curve_leg(std::string const &Radii, double const Speed, bool const M
 	return text;
 }
 
-std::string first_line(std::string const &Text)
+std::string first_line(std::string_view const Text)
 {
-	return Text.substr(0, Text.find('\n'));
+	return std::string{Text.substr(0, Text.find('\n'))};
+}
+
+// the line of the text the cursor shows told to join the track, at the end of the first of them
+void add_joined(std::vector<std::string> &Lines, std::string const &Joins)
+{
+	if (Lines.empty())
+		Lines.push_back(Joins);
+	else
+		Lines.front() += " · " + Joins;
 }
 
 } // namespace
@@ -3969,8 +4132,8 @@ std::string editor_mode::lay_settings_summary() const
 		text = STR_C("Curve");
 	auto const [from, to]{laying_ends()};
 	text += format(" · %.0f km/h", design_speed(from, to));
-	static char const *const heights[]{"along the ground", "through the points", "level"};
-	return text + " · " + STR_C(heights[std::clamp(static_cast<int>(lay_heights_now()), 0, 2)]);
+	static std::array<char const *, 3> constexpr heights{"along the ground", "through the points", "level"};
+	return text + " · " + STR_C(heights[static_cast<std::size_t>(std::clamp(static_cast<int>(lay_heights_now()), 0, 2))]);
 }
 
 std::vector<std::string> editor_mode::lay_leg() const
@@ -3982,13 +4145,12 @@ std::vector<std::string> editor_mode::lay_leg() const
 	if (lay.plan.traced.has_value() && lay.plan.shape.valid)
 	{
 		auto const &traced{*lay.plan.traced};
-		auto const &shape{lay.plan.shape};
-		if (false == shape.elements.empty() && shape.elements.back().kind == alignment::element_kind::straight && false == lay.points.empty())
+		if (auto const &shape{lay.plan.shape}; false == shape.elements.empty() && shape.elements.back().kind == alignment::element_kind::straight && false == lay.points.empty())
 			lines.push_back(format(STR_C("straight %.0f m"), shape.elements.back().length));
 		else if (false == traced.curves.empty())
 			lines.push_back(traced_label(traced.curves.back()));
 		if (false == traced.misfit.empty() && traced.misfit.back() != 0)
-			lines.push_back(STR_C("doesn't fit - Backspace takes it back"));
+			lines.emplace_back(STR_C("doesn't fit - Backspace takes it back"));
 		return lines;
 	}
 	if (lay.plan.shape.valid)
@@ -4054,13 +4216,7 @@ std::string editor_mode::lay_readout() const
 		lines = lay_leg();
 	// where the leg ends: the free end it joins, the shape of the track joined to it
 	if (false == lay.points.empty() && lay.mouse_snap.track != nullptr)
-	{
-		auto const joins{format(STR_C("joins %s"), name_of(*lay.mouse_snap.track).c_str())};
-		if (lines.empty())
-			lines.push_back(joins);
-		else
-			lines.front() += " · " + joins;
-	}
+		add_joined(lines, format(STR_C("joins %s"), name_of(*lay.mouse_snap.track).c_str()));
 	if (lay.points.size() == 1 && lay.mouse_snap.track != nullptr)
 		lines.push_back(first_line(track_shaping(lay.start.track != nullptr)));
 	if (auto const error{lay_error()}; false == error.empty())
@@ -4193,8 +4349,8 @@ void editor_mode::render_lay_ui()
 			render_lay_buttons();
 		// the settings as the line of their summary while the points are clicked: it opens them
 		auto const [from, to]{laying_ends()};
-		auto const speed{from != nullptr || to != nullptr ? design_speed_of(from, to) : std::string{}};
-		if (editor_flow::summary_line("##laysettings", lay_settings_summary(), tool.settings_open, speed.c_str()))
+		if (auto const speed{from != nullptr || to != nullptr ? design_speed_of(from, to) : std::string{}};
+		    editor_flow::summary_line("##laysettings", lay_settings_summary(), tool.settings_open, speed.c_str()))
 			tool.settings_open = !tool.settings_open;
 		if (tool.settings_open)
 			render_lay_settings();
@@ -4216,7 +4372,7 @@ void editor_mode::render_lay_ui()
 		render_lay_status(state);
 }
 
-void editor_mode::render_lay_step(lay_state const State)
+void editor_mode::render_lay_step(lay_state const State) const
 {
 	auto const traced{m_lay.mode == lay_mode::traced};
 	auto const *next{STR_C("Click the next bends")};
@@ -4348,6 +4504,22 @@ void editor_mode::render_lay_quality()
 	editor_flow::quality_badge("##layquality", badge.c_str(), quality.below == 0, STR_C("details"), tool.details_open);
 }
 
+namespace
+{
+
+// the warnings about the curve of the vertex, a line each
+std::string notes_on(std::vector<std::string> const &Warnings, int const Vertex)
+{
+	std::string result;
+	auto const tag{format(STR_C("Vertex %zu"), static_cast<std::size_t>(Vertex + 1)) + ":"};
+	for (auto const &note : Warnings)
+		if (note.starts_with(tag))
+			result += (result.empty() ? "" : "\n") + note;
+	return result;
+}
+
+} // namespace
+
 // the curves one by one, those below the norms in the colour of a warning: they're laid all the same; what each breaks, and what its
 // label says, by the cursor over it
 void editor_mode::render_lay_curves(lay_line_plan const &plan) const
@@ -4362,11 +4534,7 @@ void editor_mode::render_lay_curves(lay_line_plan const &plan) const
 			ImGui::TextColored(ui_style::Ink(editor_flow::kBelow), "%s", text.c_str());
 		if (false == ImGui::IsItemHovered())
 			continue;
-		std::string notes;
-		auto const tag{format(STR_C("Vertex %zu"), static_cast<std::size_t>(curve.vertex + 1))};
-		for (auto const &note : plan.shape.warnings)
-			if (note.rfind(tag + ":", 0) == 0)
-				notes += (notes.empty() ? "" : "\n") + note;
+		auto const notes{notes_on(plan.shape.warnings, curve.vertex)};
 		ImGui::BeginTooltip();
 		ImGui::PushTextWrapPos(std::round(ImGui::GetFontSize() * 32.0f));
 		ImGui::TextUnformatted(notes.empty() ? STR_C("Meets the norms for the speed") : notes.c_str());
@@ -4498,8 +4666,7 @@ void editor_mode::render_lay_side_track()
 	for (auto const &curve : traced->curves)
 		if (curve.refused)
 			sharpest = std::min(sharpest, curve.sharpest());
-	auto const side{least_radius(norms::track_kind::side)};
-	if (side >= least_radius(norms::track_kind::main) || sharpest < side)
+	if (auto const side{least_radius(norms::track_kind::side)}; side >= least_radius(norms::track_kind::main) || sharpest < side)
 		return;
 	auto const chosen{ImGui::Button(STR_C("It's a side track"))};
 	item_tooltip("Set in Norms on the top bar: a side track (a station track), whose least radius is smaller");
@@ -4531,7 +4698,7 @@ void editor_mode::render_lay_status(lay_state const State)
 		return;
 	}
 	auto const end{tool.status.find('\n')};
-	editor_flow::message_line(tool.status.substr(0, end), editor_flow::kGood);
+	editor_flow::message_line(std::string_view{tool.status}.substr(0, end), editor_flow::kGood);
 	if (end == std::string::npos)
 		return;
 	same_line_if_fits(ImGui::CalcTextSize(STR_C("notes")).x + ImGui::GetFontSize() * 1.2f);

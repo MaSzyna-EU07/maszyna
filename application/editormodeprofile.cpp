@@ -1304,6 +1304,14 @@ std::pair<double, double> editor_mode::profile_ballast(TTrack const &Track)
 	// the ballast is laid from the foot of the rails down, the rail top being the grade line
 	auto const depth{std::max(0.0, static_cast<double>(Track.fTexHeight1 - Track.fTexHeightOffset)) + Track.rail_height()};
 	auto const foot{0.5 * std::abs(Track.fTrackWidth) + std::abs(Track.fTexWidth) + std::abs(Track.fTexSlope)};
+	// beside a sunk track the ground lies just under its surface, clear of the tops of the rails, rather than at the foot of its ballast
+	if (Track.is_sunken())
+	{
+		auto const sunken{std::min(1.f, std::max(Track.m_sunken.left, Track.m_sunken.right))};
+		// by the blades of a switch the bed is as deep as without its sinking
+		auto const least{Track.eType == tt_Switch ? Track.sunken_room() + 0.01 : 0.06};
+		return {std::min(depth, std::max(least, Track.sunken_room() * (1.0 - sunken) + 0.05)), std::max(0.5, foot)};
+	}
 	return {depth, std::max(0.5, foot)};
 }
 

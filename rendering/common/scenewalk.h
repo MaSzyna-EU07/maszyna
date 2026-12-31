@@ -276,6 +276,11 @@ class scene_walk
 	void flushPathBatch(material_handle &Batchmaterial);
 	bool beginPathBatch(material_handle &Batchmaterial, material_handle const Material);
 	bool farTrack(TTrack const &track) const;
+	// the bed of a plain track or a switch and the ground over its rails: of a sunk one as fine as its distance asks for
+	void gatherBed(TTrack const &Track, std::vector<gfx::geometrybank_handle> &Into) const;
+	void gatherFringes(TTrack const &Track, std::vector<gfx::geometrybank_handle> &Into) const;
+	bool farBed(TTrack const &Track) const;
+	std::size_t bedLevel(glm::dvec3 const &Middle, double Radius) const; // how fine a stretch of the bed is drawn (track_bed::BedLevel)
 	void markBuriedRails( TTrack const &track, bool const rails, material_handle &Batchmaterial );
 	bool railsBuried( TTrack const &track ) const;
 	void renderPathFirst(TTrack *track, material_handle &Batchmaterial);
@@ -305,6 +310,7 @@ class scene_walk
 	void Render_Alpha(scene::basic_region *Region);
 	void Render_Alpha(cell_sequence::reverse_iterator First, cell_sequence::reverse_iterator Last);
 	void renderCellTranslucentShapes(scene::basic_cell const &Cell);
+	void renderPathFringes(TTrack const &Track); // the edges of its bed
 	void renderCellTranslucentNodes(scene::basic_cell const &Cell); // the models and vehicles
 	void renderCellWires(scene::basic_cell const &Cell);
 	void Render_Alpha(TAnimModel *Instance);

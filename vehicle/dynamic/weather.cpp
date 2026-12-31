@@ -83,7 +83,9 @@ void TDynamicObject::snow_on_track( TTrackParam &Track ) {
 void TDynamicObject::clear_drawn_snow( double const Distance ) {
 
     // the test mode draws nothing. with gfx.snow put on in the game, the tracks are cleared by the vehicles going over them from then on
-    if( ( false == Global.physics_snow ) || ( Global.gfx_snow == 0 ) || Global.test.enabled || ( Distance == 0.0 ) || physics->OffTrack.active() ) { return; }
+    auto const snow { Global.physics_snow && ( Global.gfx_snow != 0 ) };
+    // the ground over the rails of a sunk track goes the same way
+    if( ( false == snow && false == TTrack::any_coverable() ) || Global.test.enabled || ( Distance == 0.0 ) || physics->OffTrack.active() ) { return; }
     WheelBase const base { physics->BDist(), physics->ADist(), physics->Dim.L, physics->AxleArangement.find_first_of( "C3" ) != std::string::npos };
     ListedWheels ahead;
     ListedWheels behind;
@@ -97,7 +99,8 @@ void TDynamicObject::clear_drawn_snow( double const Distance ) {
         m_wheelpassages.clear();
         SweepWheels( *axle, m_wheelprobe, WheelReach( base, *wheels ), Distance );
         for( auto const &passage : m_wheelpassages ) {
-            passage.track->snow_driven( passage.from, passage.to );
+            if( snow ) { passage.track->snow_driven( passage.from, passage.to ); }
+            passage.track->uncover( passage.from, passage.to );
         }
     }
 }

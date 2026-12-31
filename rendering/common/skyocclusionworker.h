@@ -65,6 +65,9 @@ class sky_occlusion_worker
 	{
 		TTrack const *track{nullptr};
 		float distance{0.f};
+		// of a sunk track, whose slopes beside it have a place too (Aside): nothing keeps the snow down there till a train clears it
+		bool sunk{false};
+		bool aside{false};
 	};
 	// what the thread is asked to do
 	struct raster_job

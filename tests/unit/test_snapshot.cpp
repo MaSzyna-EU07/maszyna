@@ -7,6 +7,7 @@
 #include "utilities/parser.h"
 #include "world/JunctionSignals.h"
 #include "world/RoadBusService.h"
+#include "world/TrackBuckle.h"
 
 #include <algorithm>
 #include <array>
@@ -1525,5 +1526,38 @@ TEST_CASE("snapshot: how far a stop in a bay got with its bus comes back, and a 
 			CHECK_FALSE(snapshot::take_refusals().empty());
 		}
 		CHECK_FALSE(snapshot::read_bus_stop(snapshot::record{"busstop", "autotest_road"}).has_value());
+	}
+}
+
+TEST_CASE("snapshot: the buckle of a track comes back as it was, and a damaged entry gives none")
+{
+	track_buckle::shape const buckled{.amplitude = -0.6, .length = 8.0, .centre = 79.400000000000006};
+	SUBCASE("through the text of the file, a straightened track too")
+	{
+		snapshot::document document;
+		document.add("snapshot", "1").set("scenery", "td.scn");
+		snapshot::set_buckle(document.add("trackbuckle", "tdo_n222"), buckled);
+		snapshot::set_buckle(document.add("trackbuckle", "#17"), {});
+		auto const read{snapshot::parse(snapshot::to_text(document))};
+		CHECK(read.problems.empty());
+		REQUIRE(read.records.size() == 3);
+		CHECK(snapshot::read_buckle(read.records[1]) == buckled);
+		CHECK(snapshot::read_buckle(read.records[2]) == track_buckle::shape{});
+		CHECK(snapshot::take_refusals().empty());
+	}
+	SUBCASE("a size or a place no buckle has isn't taken")
+	{
+		for (auto const &[key, value] : {std::pair{"amplitude", "1.01"}, std::pair{"amplitude", "nan"}, std::pair{"length", "0"}, std::pair{"length", "61"}, std::pair{"centre", "-1"},
+		                                 std::pair{"centre", "middle"}})
+		{
+			CAPTURE(key);
+			CAPTURE(value);
+			snapshot::record entry{"trackbuckle", "tdo_n222"};
+			snapshot::set_buckle(entry, buckled);
+			entry.set(key, std::string{value});
+			CHECK_FALSE(snapshot::read_buckle(entry).has_value());
+			CHECK_FALSE(snapshot::take_refusals().empty());
+		}
+		CHECK_FALSE(snapshot::read_buckle(snapshot::record{"trackbuckle", "tdo_n222"}).has_value());
 	}
 }

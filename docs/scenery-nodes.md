@@ -226,6 +226,7 @@ An unknown one: `Bad track: unknown property`.
 | `railprofile <name>` | rails | `models/tory/railprofile_<name>.txt` |
 | `uneven <mm>[;<mm> ...]` | normal, switch | `docs/track_uneven_doc.md` |
 | `buckle <mm>;<m>;<m>[;<side>]` | normal | A track buckled by heat: how far, up to 1000 mm, how long, 4 to 60 m, and where |
+| `sunken <between>[;<left>;<right>[;<patches>[;<rough>]]]` | normal, switch | A track sunk into the ground: the ground comes up over the sleepers and along the rails, and the edge of the ballast breaks up into the ground under it. Between the rails and outside the left and the right one, 0: not at all, about 0.25: the sleepers just show, 0.75: the heads of the rails stick out, 1: level with them, a groove along each rail, up to 1.3: over them, until wheels go over. One value is for all three. `patches`: how much it changes along the track, `rough`: how uneven it is (1 without it), both 0 to 1. The blades of a switch push the ground aside as they move, into a ridge before them. Over 0.75 a switch is covered: its rails lie under the ground till the blades break it open and wheels go over, and then as sunk by 0.75, the room its wheels need whichever way they go; wheels going one way uncover both. Of two sunk tracks leaving a switch each keeps its ground off the rails of the other. A track crossing another one is sunk by 0.75 at the most. The sides of the bed go on level to where they meet the ground beside, up to 2 m past its edge, or slope down to it |
 | `cwr <°C>;<grade>[;<worked>]` | normal | A welded rail: its neutral temperature, -20 to 60, and the grade 0 to 2 |
 | `bufferstop1`, `bufferstop2` `<kind>[;<a>[;<b>[;<setback>]]]` | normal | A buffer stop at the first or the second end, see below. At an end joined with another track, or written wrong: logged |
 | `timbermodel <model> <skin>` | rails | The model of the timbers of a switch |
@@ -234,8 +235,12 @@ An unknown one: `Bad track: unknown property`.
 | `pieces1`, `pieces2` `<count> <path> ...` | all | The parts the path is made of, written by the editor |
 | `angle1`, `angle2`, `fouling1`, `fouling2`, `vradius` `<value>` | | Read and not used |
 
+How a track sunk by `sunken` looks:
+
+![Tracks sunk by 0.25, 0.5, 0.75 and 1, a covered switch after a train, and a covered track in snow](sunken-track.jpg)
+
 - The values with semicolons are **one word**: with a space after a semicolon the rest is an unknown property.
-- `frogs`, `movablenose`, `blades` and `trackbed` on a track which isn't a switch, and `railprofile`, `uneven`, `buckle` and `cwr` on a
+- `frogs`, `movablenose`, `blades` and `trackbed` on a track which isn't a switch, and `railprofile`, `uneven`, `buckle`, `cwr` and `sunken` on a
   track they aren't for, are passed over without a message.
 - `velocity` of a switch: above 0 it limits both paths, -2 and less only the diverging one, to the value without the sign. An event
   can't set more than that.

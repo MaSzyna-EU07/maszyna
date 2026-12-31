@@ -1719,8 +1719,8 @@ std::string scenarioText(Work const &work, Scenery const &base, std::string cons
 
 // the heightmap terrains of the two made into that of the new scenery, and the statement which reads it
 std::string writeGround(Work &work, Options const &options, std::string const &stem, std::vector<std::filesystem::path> &written) {
-	auto const &base{work.base.ground};
-	auto const &added{work.added.ground};
+	auto &base{work.base.ground};
+	auto &added{work.added.ground};
 	if (false == base.has_value() && false == added.has_value())
 		return {};
 	Owners owners{work.base, work.added};

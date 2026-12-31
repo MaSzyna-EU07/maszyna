@@ -522,7 +522,7 @@ void sky_occlusion_gatherer::gather_tracks(scene::basic_region *Region, glm::ive
 		auto const *track{road ? nullptr : path};
 		along_path(*path, CAP_STEP, corner, tilesize, reach, tomap, [&Points, &Refs, flat, track](glm::dvec3 const &Point, double const Distance) {
 			Points.emplace_back(static_cast<float>(Point.x), static_cast<float>(Point.z), static_cast<float>(Point.y), flat);
-			Refs.push_back({track, static_cast<float>(Distance)});
+			Refs.push_back({track, static_cast<float>(Distance), (track != nullptr) && track->is_sunken()});
 		});
 	}
 }

@@ -422,8 +422,9 @@ It is written from outside the classes, not an image of the simulator's memory. 
 the time, the cells, the switches, the event queue, the places, speeds and couplings of the vehicles, their
 loads, the positions of their controls, the air in their pipes and reservoirs with the latches of their
 brake valves, the state of their couplers, the orders and timetable positions of their drivers with what
-they see ahead, the wind, the traction power sources, the weather, the snow, the rails and the ice on the
-water where they changed since the start, the turntables and the traversers (a change of the weather goes on from where it was), the random numbers still to be drawn, the lights of
+they see ahead, the wind, the traction power sources, the disconnectors of the catenary, the tracks buckled during the game,
+the turntables and the traversers, the weather, the snow, the rails and the ice on the
+water where they changed since the start (a change of the weather goes on from where it was), the random numbers still to be drawn, the lights of
 the signals, how many axles each isolated section counts, a derailment (what derailed a vehicle, the
 derailment the scenery was told of, and with `physics.derailment new` its motion off the track), a switch
 thrown under a train (the way of the switch each axle ran onto and the ways it remembers of the switches
@@ -1188,6 +1189,10 @@ first touch, with the whole slide.
 on its way down. Loaded, the arm goes on from where it was, and the event at the end of its animation writes to its
 cell as in the run which went on. Another barrier has its arm shifted, another skin and is hidden, as is a track; a track hidden in the scenery is shown.
 
+`snapshot_td_disconnector` (fragment `td_catenary_disconnector.scn`) takes its snapshot under a wire fed only through a disconnector which is
+open in the scenery and closed by an event before: loaded, the locomotive drives on as with the wire alive. `snapshot_td_buckle`
+(fragment `td_buckle_event.scn`) takes it after an event buckled the curve ahead of the train, which derails there in both runs.
+
 `snapshot_td_turntable` (fragment `td_turntable.scn`, a turntable of its own away from the tracks of `td.scn`) takes its snapshot
 once the bridge with a shunter on it was turned by 90 degrees and locked, `snapshot_td_turntable_turning` as it turns, and
 `snapshot_td_traverser` has the bridge shifted to the side instead. Loaded, the shunter goes out onto the track the bridge was moved
@@ -1205,6 +1210,10 @@ of the two: with no vehicle of the player, the camera has to be where it was in 
 
 `snapshot_td_coupler_adapter` (fragment `td_coupler_adapter.scn`) loads a train coupled through an adapter over a scenery which
 puts none on.
+
+`snapshot_td_units_parted` (fragment `td_units_parted.scn`) has two locomotives whose driver goes over from the front one to the rear one,
+uncouples the other and drives off, and `snapshot_td_crew_added` (fragment `td_crew.scn`) a driver put in an empty locomotive by an event.
+Loaded, the driver has to be in the vehicle, though the scenery has nobody there nor in anything coupled to it.
 
 `snapshot_td_switch_dead_end` (fragment `td_off_track.scn`) takes its snapshot after a locomotive ran off the end of a switch thrown
 to a way nothing is joined to, while the way the switch is loaded at goes on: the end is the one of the way it was thrown to.

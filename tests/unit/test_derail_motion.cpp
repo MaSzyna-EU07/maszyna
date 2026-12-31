@@ -758,9 +758,9 @@ TEST_CASE("derail motion: crushed ends still press into each other as deep as th
 TEST_CASE("derail motion: ends side by side, the buffers almost touching, are drawn hook to hook, not across (GH#579)") {
 	// the end of a body off the track 0.4 m to the side of the end of its neighbour, 50 mm apart along, the coupling
 	// stretched: the hooks behind the beams are some 1.25 m apart along, so the pull is at under 20 degrees to the axes
-	dm::end_point const first{glm::dvec3{0.0, 1.0, 0.0}, glm::dvec3{0.0, 0.0, 1.0}};
-	dm::end_point const second{glm::dvec3{0.4, 1.0, 0.05}, glm::dvec3{0.0, 0.0, -1.0}};
-	auto const meeting{dm::meet(first, second)};
+	dm::end_point const here{glm::dvec3{0.0, 1.0, 0.0}, glm::dvec3{0.0, 0.0, 1.0}};
+	dm::end_point const there{glm::dvec3{0.4, 1.0, 0.05}, glm::dvec3{0.0, 0.0, -1.0}};
+	auto const meeting{dm::meet(here, there)};
 	// the gap is taken between the beams as before
 	CHECK(meeting.gap == doctest::Approx(std::hypot(0.05, 0.4) - 0.4 * 0.5));
 	auto const angle{std::atan2(meeting.pull.x, meeting.pull.z)};
@@ -768,7 +768,7 @@ TEST_CASE("derail motion: ends side by side, the buffers almost touching, are dr
 	CHECK(angle > 10.0 * degree);
 	CHECK(angle < 20.0 * degree);
 	// the second end is drawn the other way along the same line
-	auto const back{dm::meet(second, first)};
+	auto const back{dm::meet(there, here)};
 	CHECK(back.pull.x == doctest::Approx(-meeting.pull.x));
 	CHECK(back.pull.z == doctest::Approx(-meeting.pull.z));
 	// 150 kN in the coupling: the part across is a third of it, a coach of 40 t on 4 axles stays on the rails; the
@@ -778,9 +778,9 @@ TEST_CASE("derail motion: ends side by side, the buffers almost touching, are dr
 	CHECK(dm::pull_ratio(150e3, angle, 40e3, 4) < dr::climbing_limit);
 	CHECK(dm::pull_ratio(150e3, std::atan2(0.4, 0.05), 40e3, 4) > dr::climbing_limit);
 	// in line the hooks change nothing: the pull straight along the axes
-	dm::end_point ahead{second};
+	dm::end_point ahead{there};
 	ahead.point = glm::dvec3{0.0, 1.0, 0.3};
-	auto const straight{dm::meet(first, ahead)};
+	auto const straight{dm::meet(here, ahead)};
 	CHECK(straight.gap == doctest::Approx(0.3));
 	CHECK(straight.pull.x == doctest::Approx(0.0));
 	CHECK(straight.pull.z == doctest::Approx(1.0));

@@ -202,12 +202,12 @@ glm::dvec3 pole_top(powerpole_node const &Pole)
 
 bool shown(powerpole_node const *Pole)
 {
-	return Pole != nullptr && false == Pole->editorRemoved;
+	return Pole != nullptr && false == Pole->EditorRemoved();
 }
 
 bool shown(powerline_node const *Line)
 {
-	return Line != nullptr && false == Line->editorRemoved;
+	return Line != nullptr && false == Line->EditorRemoved();
 }
 
 bool editable(scene::basic_node const &Node, std::string &Reason)
@@ -1454,7 +1454,7 @@ void power_editor::select(powerpole_node *Pole, powerline_node *Line)
 void power_editor::remove_line(powerline_node &Line)
 {
 	m_undo.push_back({.group = m_group, .line = &Line, .removed = true});
-	Line.editorRemoved = true;
+	Line.SetEditorRemoved(true);
 	Line.Hide();
 }
 
@@ -1491,7 +1491,7 @@ std::vector<std::vector<powerline::LinePoint>> parts_without(std::vector<powerli
 void power_editor::remove_pole(powerpole_node &Pole, bool const WholeLines)
 {
 	m_undo.push_back({.group = m_group, .pole = &Pole, .removed = true});
-	Pole.editorRemoved = true;
+	Pole.SetEditorRemoved(true);
 	Pole.Hide();
 	// the lines hung on it lose their spans to it: a line through it parts in two, one ending on it gets shorter, one left
 	// without a span goes, a part split off staying in the layer of its line. WholeLines: the lines hung on it go as a whole
@@ -1557,7 +1557,7 @@ bool power_editor::pick_instance(scene::basic_node const *Node)
 	if (Node == nullptr || Node->m_generated == false)
 		return false;
 	auto const &poles{simulation::PowerPoles.sequence()};
-	auto const found{std::ranges::find_if(poles, [Node](powerpole_node const *Pole) { return Pole->Model() == Node && false == Pole->editorRemoved; })};
+	auto const found{std::ranges::find_if(poles, [Node](powerpole_node const *Pole) { return Pole->Model() == Node && false == Pole->EditorRemoved(); })};
 	if (found == poles.end())
 		return false;
 	if (false == e.power_open())
@@ -1616,7 +1616,7 @@ bool power_editor::undo()
 		if (auto *pole{step.pole}; pole != nullptr)
 		{
 			poles.insert(pole->name());
-			pole->editorRemoved = step.created;
+			pole->SetEditorRemoved(step.created);
 			if (step.pole_before.has_value())
 				pole->Define(*step.pole_before);
 			pole->mark_dirty();
@@ -1627,7 +1627,7 @@ bool power_editor::undo()
 		}
 		if (auto *line{step.line}; line != nullptr)
 		{
-			line->editorRemoved = step.created;
+			line->SetEditorRemoved(step.created);
 			if (step.line_before.has_value())
 				line->Define(*step.line_before);
 			line->mark_dirty();
@@ -2378,7 +2378,7 @@ bool power_editor::selftest_state(std::string_view const Command) const
 		WriteLog(format("SELFTEST powerstate: status [%s]", m_status.c_str()));
 		WriteLog(format("SELFTEST powerstate: tool %d, run %zu poles, %zu placed, hover %s, selected %s, poles %zu, lines %zu", static_cast<int>(m_tool), m_run_poles.size(), m_run_placed.size(),
 		                m_hover_pole != nullptr ? m_hover_pole->name().c_str() : "none", m_selected_pole != nullptr ? m_selected_pole->name().c_str() : "none",
-		                static_cast<std::size_t>(std::ranges::count_if(simulation::PowerPoles.sequence(), [](powerpole_node const *Pole) { return false == Pole->editorRemoved; })),
+		                static_cast<std::size_t>(std::ranges::count_if(simulation::PowerPoles.sequence(), [](powerpole_node const *Pole) { return false == Pole->EditorRemoved(); })),
 		                static_cast<std::size_t>(std::ranges::count_if(simulation::PowerLines.sequence(), [](powerline_node const *Line) { return shown(Line); }))));
 		return true;
 	}

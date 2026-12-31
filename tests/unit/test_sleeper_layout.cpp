@@ -4,18 +4,13 @@
 
 #include "utilities/Globals.h"
 #include "world/Segment.h"
+#include "world/SleeperFeatures.h"
 #include "world/SleeperGeometry.h"
 #include "world/SleeperLayout.h"
 #include "world/SleeperLines.h"
 #include "world/SleeperPaths.h"
 #include "world/SleeperRules.h"
 #include "world/Track.h"
-
-// the files under test need of the tracks little but their paths. the tests link none of them, so they're taken in here
-#include "../../world/SleeperPaths.cpp" // NOSONAR(cpp:S5536) see above
-#include "../../world/SleeperFeatures.cpp" // NOSONAR(cpp:S5536) see above
-#include "../../world/SleeperLines.cpp" // NOSONAR(cpp:S5536) see above
-#include "../../world/SleeperLayout.cpp" // NOSONAR(cpp:S5536) see above
 
 #include <array>
 #include <cmath>

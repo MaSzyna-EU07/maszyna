@@ -1,0 +1,20 @@
+{
+  "description": "Two EU07 coupled with multiple control stand on td.scn, the AI driver in the front one. Told to turn round, the driver goes over to the rear one, then uncouples the other and drives off. The snapshot is taken on the run: loaded, the driver has to be in the rear locomotive and drive on, though the scenery has the driver in the front one, which isn't coupled to it any more. Without that the locomotive had nobody in it.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_units_parted.scn",
+  "vars": {
+    "uncoupling": "20"
+  },
+  "track_events": {
+    "tdo_n1734": "event0 autotest_wake"
+  },
+  "test_config": [
+    "test.standstill 0"
+  ],
+  "snapshot": { "at": 60, "until": 120 },
+  "timeout": 600,
+  "checks": [
+    { "type": "log_contains", "pattern": "1 drivers of the snapshot are in vehicles the scenery has nobody in" }
+  ]
+}

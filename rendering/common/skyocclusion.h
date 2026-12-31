@@ -214,6 +214,8 @@ class sky_occlusion
 	bool gather_valid(scene::basic_region const *Region) const;
 	bool tile_shaded(glm::ivec2 const &Tile) const;
 	bool tile_awaited(int const Slot) const;
+	// the snow lying at a place on a track, or beside a sunk one, as the maps have it
+	static float snow_at(track_ref const &Ref);
 	// the values of a tile nothing is known of yet, in the textures and in the copy of the cpu
 	void neutral(int const Slot);
 	void apply(tile_result &Result);
