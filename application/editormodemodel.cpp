@@ -43,15 +43,20 @@ http://mozilla.org/MPL/2.0/.
 #include "imgui/imgui.h"
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <cstring>
+#include <format>
 #include <fstream>
 #include <iterator>
 #include <limits>
 #include <map>
+#include <memory>
 #include <regex>
+#include <span>
 #include <sstream>
+#include <string_view>
 
 namespace
 {
@@ -168,7 +173,7 @@ std::string model_surface_of(TTrack const &Track)
 
 void editor_model_deleter::operator()(editor_model *Model) const
 {
-	delete Model;
+	std::default_delete<editor_model>{}(Model);
 }
 
 editor_model &editor_mode::model() const
@@ -216,9 +221,13 @@ std::string filled(std::string Format, std::vector<std::string> const &Arguments
 {
 	for (std::size_t i = 0; i < Arguments.size(); ++i)
 	{
-		auto const mark{"{" + std::to_string(i + 1) + "}"};
-		for (auto at{Format.find(mark)}; at != std::string::npos; at = Format.find(mark, at + Arguments[i].size()))
+		auto const mark{std::format("{{{}}}", i + 1)};
+		auto at{Format.find(mark)};
+		while (at != std::string::npos)
+		{
 			Format.replace(at, mark.size(), Arguments[i]);
+			at = Format.find(mark, at + Arguments[i].size());
+		}
 	}
 	return Format;
 }
@@ -445,7 +454,7 @@ void editor_mode::model_followed(std::set<layout::line_id> const &Changed, std::
 	}
 }
 
-void editor_mode::model_plan_drop()
+void editor_mode::model_plan_drop() const
 {
 	model().plan = {};
 }
@@ -492,6 +501,37 @@ void editor_mode::model_update()
 		answer(true);
 }
 
+namespace
+{
+
+// the entry of the node in the text of its file; empty where there's no such file, or no such node in it
+std::string entry_in(std::optional<std::string> const &File, std::string_view const Name)
+{
+	return File.has_value() ? scenery_text::node_text(*File, Name).value_or(std::string{}) : std::string{};
+}
+
+// the file the scenario index of the map is kept in between the sessions, none for the self-tests, which leave nothing behind
+std::filesystem::path index_store(std::string const &Map)
+{
+	if (selftest_script("EU07_EDITOR_SELFTEST") != nullptr)
+		return {};
+	auto name{Map};
+	std::ranges::replace_if(name, [](char const C) { return C == '/' || C == '\\' || C == ':'; }, '_');
+	return user_cache_path("scenario_index/" + name + ".txt");
+}
+
+// the files the tracks are in with the scenario's: another scenario sharing them names their tracks without including this one
+std::string index_files(std::string const &Map)
+{
+	auto files{Map};
+	for (scene::layer_handle layer{2}; scene::Layers.valid(layer); ++layer)
+		if (auto const &file{scene::Layers.layer(layer)}; file.items[static_cast<std::size_t>(scene::layer_item::track)] > 0)
+			files += scenery_text::map_separator + file.name;
+	return files;
+}
+
+} // namespace
+
 void editor_mode::model_open()
 {
 	model().tried = true;
@@ -525,7 +565,7 @@ void editor_mode::model_open()
 		WriteLog(format("Editor: project: the track %s of line %s in %s %s outside the editor", change.name.c_str(), line_name(change.line).c_str(), change.file.c_str(), change.missing ? "is gone" : "was changed"), logtype::generic);
 	// the tracks the generator wrote, found in the scene by their names; written again as the files have them while nothing changes them
 	model().tracks.clear();
-	std::map<std::string, std::optional<std::string>> files;
+	std::map<std::string, std::optional<std::string>, std::less<>> files;
 	std::map<layout::line_id, std::size_t> counts;
 	std::map<layout::line_id, std::size_t> written;
 	for (auto const &node : model().session.project().generated)
@@ -533,21 +573,17 @@ void editor_mode::model_open()
 		if (node.kind != "track" && node.kind != "switch")
 			continue;
 		++written[node.line];
-		auto *track{simulation::Paths.find(node.name)};
+		auto const *track{simulation::Paths.find(node.name)};
 		if (track == nullptr || track->m_editorremoved)
 			continue;
 		auto found{files.find(node.file)};
 		if (found == files.end())
-		{
-			found = files.emplace(node.file, model().session.file_text(node.file)).first;
-		}
+			found = files.try_emplace(node.file, model().session.file_text(node.file)).first;
 		managed_track entry;
 		entry.line = node.line;
 		entry.index = counts[node.line]++;
 		entry.kind = node.kind;
-		if (found->second.has_value())
-			if (auto const text{scenery_text::node_text(*found->second, node.name)})
-				entry.text = *text;
+		entry.text = entry_in(found->second, node.name);
 		if (auto const *source{scene::Layers.source(track)})
 			entry.offset = source->context.offset;
 		entry.baseline = export_of(*track);
@@ -558,22 +594,10 @@ void editor_mode::model_open()
 		entry.of = written[entry.line];
 	scene::Layers.path_writer = [this](TTrack const &Track, glm::dvec3 const &Offset) { return model_path_text(Track, Offset); };
 	scene::Layers.path_written = [this](TTrack const &Track, glm::dvec3 const &Offset, std::string const &Text) { model_path_written(Track, Offset, Text); };
-	// the scenario index of the map built in the background, kept between the sessions (not for the self-tests, which leave nothing behind)
-	auto &store{model().store};
-	store.clear();
-	if (selftest_script("EU07_EDITOR_SELFTEST") == nullptr)
-	{
-		auto name{map};
-		std::replace_if(name.begin(), name.end(), [](char const C) { return C == '/' || C == '\\' || C == ':'; }, '_');
-		store = user_cache_path("scenario_index/" + name + ".txt");
-	}
-	// the files the tracks are in with the scenario's: another scenario sharing them names their tracks without including this one
-	auto &files_of_tracks{model().index_map};
-	files_of_tracks = map;
-	for (scene::layer_handle layer{2}; scene::Layers.valid(layer); ++layer)
-		if (auto const &file{scene::Layers.layer(layer)}; file.items[static_cast<std::size_t>(scene::layer_item::track)] > 0)
-			files_of_tracks += scenery_text::map_separator + file.name;
-	model().index.request(folder, files_of_tracks, store);
+	// the scenario index of the map built in the background, kept between the sessions
+	model().store = index_store(map);
+	model().index_map = index_files(map);
+	model().index.request(folder, model().index_map, model().store);
 	ui()->set_status(format(STR_C("Editing on the model: %zu lines, kept in the file of the tracks"), model().session.network().lines().size()));
 }
 
@@ -598,8 +622,8 @@ std::vector<TTrack *> editor_mode::model_line_tracks(layout::line_id const Line)
 	}
 	std::ranges::sort(found, [](auto const &A, auto const &B) { return A.first < B.first; });
 	std::vector<TTrack *> result;
-	for (auto const &entry : found)
-		result.push_back(entry.second);
+	for (auto const &[index, track] : found)
+		result.push_back(track);
 	return result;
 }
 
@@ -645,7 +669,7 @@ std::string editor_mode::model_label(TTrack const *Track) const
 	return format(STR_C("Line %s (managed)"), line_name(managed->line).c_str());
 }
 
-void editor_mode::model_told(layout::outcome const &Outcome, bool const Refused, std::string const &What)
+void editor_mode::model_told(layout::outcome const &Outcome, bool const Refused, std::string const &What) const
 {
 	model().refused = Refused;
 	model().notices.clear();
@@ -668,8 +692,47 @@ void editor_mode::model_told(layout::outcome const &Outcome, bool const Refused,
 			model().notices.push_back(notice.text);
 			model().shown_notices.push_back(model_notice_shown(notice));
 		}
-	WriteLog("Editor: model: " + What + (model().notices.empty() ? std::string{} : " · " + std::to_string(model().notices.size()) + " notices of the norms"), logtype::generic);
+	auto const notes{model().notices.empty() ? std::string{} : std::format(" · {} notices of the norms", model().notices.size())};
+	WriteLog("Editor: model: " + What + notes, logtype::generic);
 }
+
+namespace
+{
+
+// the commands tried on a copy of the network one after another: how the first one refused is, none where all of them go through
+std::optional<layout::outcome> first_refusal(layout::network const &Network, std::vector<layout::command> const &Commands)
+{
+	layout::model copy{Network};
+	for (auto const &command : Commands)
+		if (auto outcome{copy.execute(command)}; false == outcome.done)
+			return outcome;
+	return std::nullopt;
+}
+
+// the lines the command changes or takes away which the user let write over
+std::set<layout::line_id> overwritten_by(project::session::effect const &Effect, std::set<layout::line_id> const &Allowed)
+{
+	std::set<layout::line_id> result;
+	for (auto const *lines : {&Effect.changed, &Effect.removed})
+		for (auto const line : *lines)
+			if (Allowed.contains(line))
+				result.insert(line);
+	return result;
+}
+
+// what the generator couldn't make as the line has it, told with the outcome: the tracks are laid, a piece a few millimetres off the line
+// say, so it isn't refused
+void add_made_errors(editor_model &Model)
+{
+	for (auto const &error : Model.made_errors)
+		if (std::ranges::find(Model.notices, error) == Model.notices.end())
+		{
+			Model.notices.push_back(error);
+			Model.shown_notices.push_back(error);
+		}
+}
+
+} // namespace
 
 void editor_mode::model_run(std::vector<layout::command> Commands, model_context Context)
 {
@@ -677,15 +740,10 @@ void editor_mode::model_run(std::vector<layout::command> Commands, model_context
 	auto &session{model().session};
 	// more than one: all of them tried on a copy first, one after another, so one refused leaves none of them carried out. Run one by one,
 	// the radius of the first vertex stayed changed when the cant of the second was refused, under "Refused, nothing changed"
-	if (Commands.size() > 1)
+	if (auto const refusal{Commands.size() > 1 ? first_refusal(session.network(), Commands) : std::nullopt}; refusal.has_value())
 	{
-		layout::model copy{session.network()};
-		for (auto const &command : Commands)
-			if (auto const outcome{copy.execute(command)}; false == outcome.done)
-			{
-				model_told(outcome, true);
-				return;
-			}
+		model_told(*refusal, true);
+		return;
 	}
 	while (false == Commands.empty())
 	{
@@ -698,7 +756,7 @@ void editor_mode::model_run(std::vector<layout::command> Commands, model_context
 		}
 		// a line changed by hand is written over only when the user says so
 		auto hand{session.hand_changed(effect, model_seen_changed())};
-		std::erase_if(hand, [&](layout::line_id const Line) { return Context.overwrite.contains(Line); });
+		std::erase_if(hand, [&Context](layout::line_id const Line) { return Context.overwrite.contains(Line); });
 		if (false == hand.empty())
 		{
 			auto &question{model().question};
@@ -719,13 +777,8 @@ void editor_mode::model_run(std::vector<layout::command> Commands, model_context
 			WriteLog(format("Editor: model: the line %s was changed by hand, the user asked", line_name(*hand.begin()).c_str()), logtype::generic);
 			return;
 		}
-		std::set<layout::line_id> overwrite;
-		for (auto const *lines : {&effect.changed, &effect.removed})
-			for (auto const line : *lines)
-				if (Context.overwrite.contains(line))
-					overwrite.insert(line);
 		auto const before{session.network()};
-		auto const applied{session.execute(command, overwrite)};
+		auto const applied{session.execute(command, overwritten_by(effect, Context.overwrite))};
 		if (false == applied.outcome.done)
 		{
 			model_told(applied.outcome, true);
@@ -738,60 +791,109 @@ void editor_mode::model_run(std::vector<layout::command> Commands, model_context
 		if (false == applied.changed.empty())
 			what = format(STR_P("%s: line %s, %zu track", "%s: line %s, %zu tracks", static_cast<long long>(created.size())), STR_C(layout::command_name(command)), line_name(*applied.changed.begin()).c_str(), created.size());
 		model_told(applied.outcome, false, what);
-		// what the generator couldn't make as the line has it, told with the outcome: the tracks are laid, a piece a few millimetres
-		// off the line say, so it isn't refused
-		for (auto const &error : model().made_errors)
-			if (std::ranges::find(model().notices, error) == model().notices.end())
-			{
-				model().notices.push_back(error);
-				model().shown_notices.push_back(error);
-			}
+		add_made_errors(model());
 		Commands.erase(Commands.begin());
 	}
 	if (Context.done)
 		Context.done(created);
 }
 
-std::vector<TTrack *> editor_mode::model_tracks_after(std::uint64_t const Token, layout::network const &Before, std::set<layout::line_id> const &Changed, std::set<layout::line_id> const &Removed, model_context const &Context)
+namespace
 {
-	auto const &after{model().session.network()};
-	// the tracks which go: of the lines changed or gone; of a turnout one of whose tracks is, its switch tracks, kept by its main track,
-	// before and after the change. Made again: the lines of their own changed, the turnouts there are now
-	std::set<layout::line_id> going;
-	std::set<layout::line_id> own;
-	std::set<layout::turnout_id> turnouts;
+
+// what a change of the model comes to for the tracks of the scene
+struct tracks_affected
+{
+	std::set<layout::line_id> going; // the tracks of these lines go
+	std::set<layout::line_id> own; // made again: the lines with tracks of their own
+	std::set<layout::turnout_id> turnouts; // and the turnouts, each whole
+};
+
+// the tracks which go: of the lines changed or gone; of a turnout one of whose tracks is, its switch tracks, kept by its main track,
+// before and after the change. Made again: the lines of their own changed, the turnouts there are now
+tracks_affected affected_by(layout::network const &Before, layout::network const &After, std::set<layout::line_id> const &Changed, std::set<layout::line_id> const &Removed)
+{
+	tracks_affected result;
 	for (auto const *lines : {&Changed, &Removed})
 		for (auto const line : *lines)
 		{
-			going.insert(line);
+			result.going.insert(line);
 			if (auto const *earlier{layout::owner_of(Before, line)})
-				going.insert(earlier->main);
-			if (auto const *now{layout::owner_of(after, line)})
+				result.going.insert(earlier->main);
+			if (auto const *now{layout::owner_of(After, line)})
 			{
-				going.insert(now->main);
-				turnouts.insert(now->id);
+				result.going.insert(now->main);
+				result.turnouts.insert(now->id);
 			}
-			else if (lines == &Changed && after.find(line) != nullptr)
-				own.insert(line);
+			else if (lines == &Changed && After.find(line) != nullptr)
+				result.own.insert(line);
 		}
 	// a turnout whose main track was there before and goes now is made again whole
-	for (auto const &[id, turnout] : after.turnouts())
-		if (going.contains(turnout.main))
-			turnouts.insert(id);
+	for (auto const &[id, turnout] : After.turnouts())
+		if (result.going.contains(turnout.main))
+			result.turnouts.insert(id);
+	return result;
+}
+
+// the surface of the first plain track which has one, empty where none does
+std::string first_surface(std::vector<TTrack *> const &Tracks)
+{
+	for (auto const *track : Tracks)
+		if (track->eType == tt_Normal)
+			if (auto surface{surface_of(*track)}; false == surface.empty())
+				return surface;
+	return {};
+}
+
+// what the generator couldn't make of a line or of a turnout (Of), logged and kept for the outcome of the command
+void tell_made_errors(editor_model &Model, std::string_view const Of, std::vector<std::string> const &Errors)
+{
+	for (auto const &error : Errors)
+	{
+		WriteLog(std::format("Editor: model: the tracks of {}: {}", Of, error), logtype::generic);
+		Model.made_errors.push_back(error);
+	}
+}
+
+// the old tracks the line takes the place of, added to the ones which go
+void add_replaced(std::vector<TTrack *> &Removed, std::vector<TTrack *> const &Replaced)
+{
+	for (auto *track : Replaced)
+		if (false == track->m_editorremoved && std::ranges::find(Removed, track) == Removed.end())
+			Removed.push_back(track);
+}
+
+// the entries the generator made of the pieces of a line given to Put, tracks of the line
+template <typename Pieces, typename Putter> void put_pieces(Pieces const &Made, layout::line_id const Line, Putter const &Put)
+{
+	for (auto const &piece : Made)
+		Put(Line, piece.text, piece.name, "track");
+}
+
+// the same of a turnout, all of them tracks of the line which keeps them (Main)
+template <typename Putter> void put_turnout(layout::generated_turnout const &Made, layout::line_id const Main, Putter const &Put)
+{
+	if (Made.parts.empty())
+		Put(Main, Made.text, Made.name, "switch");
+	for (auto const &part : Made.parts)
+		if (part.is_switch)
+			Put(Main, part.text, part.name, "switch");
+		else
+			put_pieces(part.pieces[0], Main, Put);
+}
+
+} // namespace
+
+std::vector<TTrack *> editor_mode::model_tracks_after(std::uint64_t const Token, layout::network const &Before, std::set<layout::line_id> const &Changed, std::set<layout::line_id> const &Removed, model_context const &Context)
+{
+	auto const &after{model().session.network()};
+	auto const affected{affected_by(Before, after, Changed, Removed)};
 	std::vector<TTrack *> removed;
-	auto surface{Context.surface};
 	model().made_errors.clear();
-	for (auto const line : going)
-		for (auto *track : model_line_tracks(line))
-		{
-			if (surface.empty() && track->eType == tt_Normal)
-				surface = surface_of(*track);
-			removed.push_back(track);
-		}
-	// the old tracks the line takes the place of
-	for (auto *track : Context.replaced)
-		if (false == track->m_editorremoved && std::ranges::find(removed, track) == removed.end())
-			removed.push_back(track);
+	for (auto const line : affected.going)
+		std::ranges::copy(model_line_tracks(line), std::back_inserter(removed));
+	auto surface{Context.surface.empty() ? first_surface(removed) : Context.surface};
+	add_replaced(removed, Context.replaced);
 	// the old tracks go first: the new ones take their names
 	for (auto *track : removed)
 		editor_track::retire(*track);
@@ -802,11 +904,11 @@ std::vector<TTrack *> editor_mode::model_tracks_after(std::uint64_t const Token,
 	std::vector<std::pair<TTrack *, managed_track>> entries;
 	std::map<layout::line_id, std::size_t> indices;
 	// an entry of the generator put into the scene, the track marked as the line's
-	auto const put = [&](layout::line_id const Line, std::string const &Text, std::string const &Name, std::string const &Kind) {
+	auto const put = [&](layout::line_id const Line, std::string_view const Text, std::string const &Name, std::string_view const Kind) {
 		auto const at{Text.find(" track ")};
-		if (at == std::string::npos)
+		if (at == std::string_view::npos)
 			return;
-		auto *track{editor_track::load_entry(Text.substr(at + 7), Name)};
+		auto *track{editor_track::load_entry(std::string{Text.substr(at + 7)}, Name)};
 		if (track == nullptr)
 			return;
 		managed_track entry;
@@ -818,45 +920,25 @@ std::vector<TTrack *> editor_mode::model_tracks_after(std::uint64_t const Token,
 		{
 			// another track has the name: the entry written under the one it got
 			WriteLog("Editor: model: the name " + Name + " is taken, the track is " + track->name(), logtype::generic);
-			entry.text = "node -1 0 " + track->name() + Text.substr(at);
+			entry.text = std::format("node -1 0 {}{}", track->name(), Text.substr(at));
 		}
 		created.push_back(track);
 		entries.emplace_back(track, std::move(entry));
 	};
-	for (auto const line : own)
+	for (auto const line : affected.own)
 	{
 		auto const made{model().session.generate(line)};
-		for (auto const &error : made.errors)
-		{
-			WriteLog("Editor: model: the tracks of line " + line_name(line) + ": " + error, logtype::generic);
-			model().made_errors.push_back(error);
-		}
-		for (auto const &piece : made.pieces)
-			put(line, piece.text, piece.name, "track");
+		tell_made_errors(model(), "line " + line_name(line), made.errors);
+		put_pieces(made.pieces, line, put);
 	}
-	for (auto const id : turnouts)
+	for (auto const id : affected.turnouts)
 	{
 		auto const *turnout{after.find(id)};
 		if (turnout == nullptr)
 			continue;
 		auto const made{model().session.generate(id)};
-		for (auto const &error : made.errors)
-		{
-			WriteLog(format("Editor: model: the tracks of turnout %u: %s", layout::number(id), error.c_str()), logtype::generic);
-			model().made_errors.push_back(error);
-		}
-		if (made.parts.empty())
-			put(turnout->main, made.text, made.name, "switch");
-		for (auto const &part : made.parts)
-		{
-			if (part.is_switch)
-			{
-				put(turnout->main, part.text, part.name, "switch");
-				continue;
-			}
-			for (auto const &piece : part.pieces[0])
-				put(turnout->main, piece.text, piece.name, "track");
-		}
+		tell_made_errors(model(), format("turnout %u", layout::number(id)), made.errors);
+		put_turnout(made, turnout->main, put);
 	}
 	editor_track::commit(created);
 	for (auto &[track, entry] : entries)
@@ -889,12 +971,11 @@ std::vector<TTrack *> editor_mode::model_tracks_after(std::uint64_t const Token,
 	return created;
 }
 
-void editor_mode::model_history(std::uint64_t const Token, bool const Undo)
+void editor_mode::model_history(std::uint64_t const Token, bool const Undo) const
 {
 	if (Token == 0 || false == model().session.is_open())
 		return;
-	auto const done{Undo ? model().session.undo(Token) : model().session.redo(Token)};
-	if (false == done)
+	if (auto const done{Undo ? model().session.undo(Token) : model().session.redo(Token)}; false == done)
 		WriteLog(format("Editor: model: the step %llu can't be %s: the history of the model went out of step with the editor's", static_cast<unsigned long long>(Token), Undo ? "taken back" : "brought again"), logtype::generic);
 	model().message.clear();
 	model().notices.clear();
@@ -923,10 +1004,10 @@ std::optional<std::string> editor_mode::model_path_text(TTrack const &Track, glm
 			WriteLog("Editor: model: the track " + Track.name() + " goes into a file of another placement, written by its own export", logtype::generic);
 			return std::nullopt;
 		}
-		model().written.push_back({&Track, *moved, Offset});
+		model().written.emplace_back(&Track, *moved, Offset);
 		return moved;
 	}
-	model().written.push_back({&Track, entry.text, Offset});
+	model().written.emplace_back(&Track, entry.text, Offset);
 	return entry.text;
 }
 
@@ -981,7 +1062,7 @@ std::string editor_mode::model_before_store(std::map<scene::basic_node const *, 
 		auto const place{Written.find(track)};
 		if (found == model().tracks.end() || place == Written.end())
 			continue;
-		lines[found->second.line].push_back({track->name(), text, scene::Layers.layer(place->second).name, found->second.kind});
+		lines[found->second.line].emplace_back(track->name(), text, scene::Layers.layer(place->second).name, found->second.kind);
 	}
 	for (auto const &[line, pieces] : lines)
 	{
@@ -1035,6 +1116,50 @@ bool editor_mode::model_setup()
 	return true;
 }
 
+namespace
+{
+
+// a curve the model doesn't lay yet: a compound one, or one with cant ramps of its own
+bool not_laid_yet(alignment::vertex const &Vertex)
+{
+	return Vertex.compound || Vertex.spirals || Vertex.own_ramps();
+}
+
+layout::transition_shape transition_of(alignment::design const &Design)
+{
+	return Design.shape == alignment::transition_shape::clothoid ? layout::transition_shape::clothoid : layout::transition_shape::cubic_parabola;
+}
+
+// the vertices of the design as the model has them, at the points they came out at (Points) where there are any
+std::vector<layout::vertex> vertices_of(alignment::design const &Design, std::vector<glm::dvec2> const &Points)
+{
+	std::vector<layout::vertex> result;
+	for (std::size_t i = 0; i < Design.vertices.size(); ++i)
+	{
+		auto const &vertex{Design.vertices[i]};
+		layout::vertex made;
+		made.point = i < Points.size() ? Points[i] : vertex.position;
+		made.radius = vertex.radius;
+		made.transition_in = vertex.transition_in;
+		made.transition_out = vertex.transition_out;
+		made.cant = vertex.cant;
+		result.push_back(made);
+	}
+	return result;
+}
+
+// the free end of a line of the model at the point, not of a track of a turnout; nullptr for none
+layout::node const *free_end_at(layout::network const &Network, glm::dvec3 const &Point)
+{
+	double constexpr kReach{0.01}; // m
+	for (auto const &[id, node] : Network.nodes())
+		if (node.ends.size() == 1 && layout::owner_of(Network, node.ends.front().line) == nullptr && glm::distance(node.position, Point) < kReach)
+			return &node;
+	return nullptr;
+}
+
+} // namespace
+
 bool editor_mode::model_lay(lay_line_plan const &Plan, editor_track::snap_target const &End, std::vector<TTrack *> &Created, std::string &Why)
 {
 	if (false == model_on())
@@ -1053,38 +1178,22 @@ bool editor_mode::model_lay(lay_line_plan const &Plan, editor_track::snap_target
 		Why = STR("A curve going on from the curve of a free end is laid as an old track: the model doesn't lay it yet");
 		return false;
 	}
+	if (std::ranges::any_of(design.vertices, not_laid_yet))
+	{
+		Why = STR("A compound curve, or one with cant ramps of its own, is laid as an old track: the model doesn't lay it yet");
+		return false;
+	}
 	layout::create_line line;
 	line.start = design.start;
 	line.end = design.end;
-	for (std::size_t i = 0; i < design.vertices.size(); ++i)
-	{
-		auto const &vertex{design.vertices[i]};
-		if (vertex.compound || vertex.spirals || vertex.own_ramps())
-		{
-			Why = STR("A compound curve, or one with cant ramps of its own, is laid as an old track: the model doesn't lay it yet");
-			return false;
-		}
-		layout::vertex made;
-		made.point = i < Plan.shape.vertices.size() ? Plan.shape.vertices[i] : vertex.position;
-		made.radius = vertex.radius;
-		made.transition_in = vertex.transition_in;
-		made.transition_out = vertex.transition_out;
-		made.cant = vertex.cant;
-		line.vertices.push_back(made);
-	}
-	line.transition = design.shape == alignment::transition_shape::clothoid ? layout::transition_shape::clothoid : layout::transition_shape::cubic_parabola;
+	line.vertices = vertices_of(design, Plan.shape.vertices);
+	line.transition = transition_of(design);
 	// the class of the line of the assumptions of the project, at the speed it's designed for
 	line.category = project_setup::line_class(setup_now(), design.speed);
 	// from the free end of a line of the model, or to one: the node of that end shared, the leg there on its tangent, so the line goes on
 	// from it with no kink
-	auto const free_node = [&](editor_track::snap_target const &Target) -> layout::node const * {
-		if (Target.track == nullptr || model_track(Target.track) == nullptr)
-			return nullptr;
-		double constexpr kReach{0.01}; // m
-		for (auto const &[id, node] : model_network().nodes())
-			if (node.ends.size() == 1 && layout::owner_of(model_network(), node.ends.front().line) == nullptr && glm::distance(node.position, Target.position) < kReach)
-				return &node;
-		return nullptr;
+	auto const free_node = [this](editor_track::snap_target const &Target) {
+		return Target.track == nullptr || model_track(Target.track) == nullptr ? nullptr : free_end_at(model_network(), Target.position);
 	};
 	auto const on_tangent = [](layout::node const &Node, glm::dvec2 const &Point) {
 		glm::dvec2 const at{Node.position.x, Node.position.z};
@@ -1116,7 +1225,7 @@ bool editor_mode::model_lay(lay_line_plan const &Plan, editor_track::snap_target
 	model_context context;
 	auto const *style{tool.start.track != nullptr ? tool.start.track : End.track};
 	if (style == nullptr && tool.copy_selected)
-		style = const_cast<editor_mode *>(this)->selected_track();
+		style = selected_track();
 	if (style != nullptr)
 		context.surface = surface_of(*style);
 	context.done = [&Created](std::vector<TTrack *> const &Made) { Created = Made; };
@@ -1126,12 +1235,12 @@ bool editor_mode::model_lay(lay_line_plan const &Plan, editor_track::snap_target
 
 layout::line_id editor_mode::model_plan_line() const
 {
+	using enum layout::line_id;
 	auto const line{model().plan.line};
-	if (line == layout::line_id::none || false == model_on() || m_route.chain.tracks.empty())
-		return layout::line_id::none;
-	auto const tracks{model_line_tracks(line)};
-	if (tracks.empty() || m_route.from != tracks.front() || m_route.to != tracks.back())
-		return layout::line_id::none;
+	if (line == none || false == model_on() || m_route.chain.tracks.empty())
+		return none;
+	if (auto const tracks{model_line_tracks(line)}; tracks.empty() || m_route.from != tracks.front() || m_route.to != tracks.back())
+		return none;
 	return line;
 }
 
@@ -1181,6 +1290,40 @@ bool editor_mode::route_from_model(layout::line_id const Line)
 	return true;
 }
 
+namespace
+{
+
+// the values of the curve which aren't as they were, given to the vertex of the line
+layout::set_vertex curve_change(layout::line_id const Line, layout::vertex_id const Vertex, alignment::vertex const &Was, alignment::vertex const &Now)
+{
+	layout::set_vertex set{Line, Vertex};
+	if (Now.radius != Was.radius)
+		set.radius = Now.radius;
+	if (Now.transition_in != Was.transition_in)
+		set.transition_in = Now.transition_in;
+	if (Now.transition_out != Was.transition_out)
+		set.transition_out = Now.transition_out;
+	if (Now.cant != Was.cant)
+		set.cant = Now.cant;
+	return set;
+}
+
+// done with what the last command came to kept as it's told: the route design opened anew clears it
+template <typename Action> void keeping_message(editor_model &Model, Action const &Do)
+{
+	auto const message{Model.message};
+	auto const notices{Model.notices};
+	auto const shown{Model.shown};
+	auto const shown_notices{Model.shown_notices};
+	Do();
+	Model.message = message;
+	Model.notices = notices;
+	Model.shown = shown;
+	Model.shown_notices = shown_notices;
+}
+
+} // namespace
+
 bool editor_mode::model_plan_commands(layout::line_id const Line, std::vector<layout::command> &Commands, std::string &Why) const
 {
 	auto const &plan{model().plan};
@@ -1207,30 +1350,24 @@ bool editor_mode::model_plan_commands(layout::line_id const Line, std::vector<la
 		auto now{design.vertices[i]};
 		was.position = place(plan.original, i);
 		now.position = place(design, i);
-		if (now.compound || now.spirals || now.own_ramps())
+		if (not_laid_yet(now))
 		{
 			Why = "A compound curve, or one with cant ramps of its own, isn't laid by the model yet";
 			return false;
 		}
 		// a vertex moved: move_vertex; its curve changed besides: one set_vertex with its place, one step for the vertex
 		auto const moved{glm::distance(now.position, was.position) > 1e-4};
-		layout::set_vertex set{Line, plan.vertices[i]};
-		if (now.radius != was.radius)
-			set.radius = now.radius;
-		if (now.transition_in != was.transition_in)
-			set.transition_in = now.transition_in;
-		if (now.transition_out != was.transition_out)
-			set.transition_out = now.transition_out;
-		if (now.cant != was.cant)
-			set.cant = now.cant;
-		if (set.radius || set.transition_in || set.transition_out || set.cant)
+		if (auto set{curve_change(Line, plan.vertices[i], was, now)}; set.radius.has_value() || set.transition_in.has_value() || set.transition_out.has_value() || set.cant.has_value())
 		{
 			if (moved)
 				set.point = now.position;
-			Commands.push_back(set);
+			Commands.emplace_back(set);
 		}
 		else if (moved)
-			Commands.push_back(layout::move_vertex{Line, plan.vertices[i], now.position});
+		{
+			layout::move_vertex const move{Line, plan.vertices[i], now.position};
+			Commands.emplace_back(move);
+		}
 	}
 	return true;
 }
@@ -1255,20 +1392,45 @@ bool editor_mode::model_plan_apply()
 		return true;
 	}
 	model_context context;
-	context.done = [this, line](std::vector<TTrack *> const &) {
-		auto const message{model().message};
-		auto const notices{model().notices};
-		auto const shown{model().shown};
-		auto const shown_notices{model().shown_notices};
-		route_from_model(line);
-		model().message = message;
-		model().notices = notices;
-		model().shown = shown;
-		model().shown_notices = shown_notices;
-	};
+	context.done = [this, line](std::span<TTrack *const>) { keeping_message(model(), [this, line]() { route_from_model(line); }); };
 	model_run(std::move(commands), std::move(context));
 	return true;
 }
+
+namespace
+{
+
+// the track has events, or is in an isolated circuit
+bool has_events(TTrack const &Track)
+{
+	return false == Track.m_events0.empty() || false == Track.m_events1.empty() || false == Track.m_events2.empty() || false == Track.m_events0all.empty() || false == Track.m_events1all.empty() ||
+	       false == Track.m_events2all.empty() || false == Track.Isolated.empty();
+}
+
+// the tracks go at one grade from end to end of the design
+bool even_grade(alignment::design const &Design, std::vector<TTrack *> const &Tracks, double const Length)
+{
+	auto const rise{Design.end.y - Design.start.y};
+	auto previous{Design.start};
+	double along{0.0};
+	auto const off = [&](glm::dvec3 const &Point) { return std::abs(Point.y - (Design.start.y + rise * (Length > 0.0 ? std::clamp(along / Length, 0.0, 1.0) : 0.0))); };
+	for (auto const *track : Tracks)
+	{
+		auto const &path{track->m_paths.front()};
+		auto from{path.points[segment_data::point::start]};
+		auto to{path.points[segment_data::point::end]};
+		if (glm::distance(to, previous) < glm::distance(from, previous))
+			std::swap(from, to);
+		auto const first{off(from)};
+		along += track->Length();
+		if (std::max(first, off(to)) > 0.01)
+			return false;
+		previous = to;
+	}
+	return true;
+}
+
+} // namespace
 
 bool editor_mode::model_plan_convert(std::string &Why)
 {
@@ -1279,60 +1441,29 @@ bool editor_mode::model_plan_convert(std::string &Why)
 		return false;
 	auto const &design{route.design};
 	auto const &chain{route.chain};
-	auto const events = [](TTrack const &Track) {
-		return false == Track.m_events0.empty() || false == Track.m_events1.empty() || false == Track.m_events2.empty() || false == Track.m_events0all.empty() || false == Track.m_events1all.empty() ||
-		       false == Track.m_events2all.empty() || false == Track.Isolated.empty();
-	};
 	if (false == chain.switches.empty())
 		Why = STR("A line through switches is applied to the old tracks: the switches go through the model later");
 	else if (design.start_curved || design.end_curved)
 		Why = STR("A curve going on from the curve of the track beyond is applied to the old tracks: the model doesn't lay it yet");
-	else if (std::ranges::any_of(design.vertices, [](alignment::vertex const &Vertex) { return Vertex.compound || Vertex.spirals || Vertex.own_ramps(); }))
+	else if (std::ranges::any_of(design.vertices, not_laid_yet))
 		Why = STR("A compound curve, or one with cant ramps of its own, is applied to the old tracks: the model doesn't lay it yet");
-	else if (std::ranges::any_of(chain.tracks, [&](TTrack const *Track) { return Track->eType != tt_Normal || model_track(Track) != nullptr || events(*Track); }))
+	else if (std::ranges::any_of(chain.tracks, [this](TTrack const *Track) { return Track->eType != tt_Normal || model_track(Track) != nullptr || has_events(*Track); }))
 		Why = STR("Tracks with events or in isolated circuits are applied as old tracks: their events would be lost");
 	if (false == Why.empty())
 		return false;
 	// the grade line is the model's in a later stage: an even grade from end to end, as the tracks have it, is taken over
+	if (false == even_grade(design, chain.tracks, chain.length))
 	{
-		auto const rise{design.end.y - design.start.y};
-		auto previous{design.start};
-		double along{0.0};
-		auto const off = [&](glm::dvec3 const &Point) { return std::abs(Point.y - (design.start.y + rise * (chain.length > 0.0 ? std::clamp(along / chain.length, 0.0, 1.0) : 0.0))); };
-		for (auto const *track : chain.tracks)
-		{
-			auto const &path{track->m_paths.front()};
-			auto from{path.points[segment_data::point::start]};
-			auto to{path.points[segment_data::point::end]};
-			if (glm::distance(to, previous) < glm::distance(from, previous))
-				std::swap(from, to);
-			auto const first{off(from)};
-			along += track->Length();
-			if (std::max(first, off(to)) > 0.01)
-			{
-				Why = STR("A line with a grade line of its own is applied to the old tracks: the model takes over the grade line later");
-				return false;
-			}
-			previous = to;
-		}
+		Why = STR("A line with a grade line of its own is applied to the old tracks: the model takes over the grade line later");
+		return false;
 	}
 	layout::create_line line;
 	line.start = design.start;
 	line.end = design.end;
-	for (std::size_t i = 0; i < design.vertices.size(); ++i)
-	{
-		auto const &vertex{design.vertices[i]};
-		layout::vertex made;
-		made.point = i < route.result.vertices.size() ? route.result.vertices[i] : vertex.position;
-		made.radius = vertex.radius;
-		made.transition_in = vertex.transition_in;
-		made.transition_out = vertex.transition_out;
-		made.cant = vertex.cant;
-		line.vertices.push_back(made);
-	}
-	line.transition = design.shape == alignment::transition_shape::clothoid ? layout::transition_shape::clothoid : layout::transition_shape::cubic_parabola;
+	line.vertices = vertices_of(design, route.result.vertices);
+	line.transition = transition_of(design);
 	line.category = project_setup::line_class(setup_now(), design.speed);
-	auto const tracks{chain.tracks};
+	auto const &tracks{chain.tracks};
 	std::vector<std::string> names;
 	for (auto const *track : tracks)
 		if (false == track->name().empty() && track->name() != "none")
@@ -1345,23 +1476,58 @@ bool editor_mode::model_plan_convert(std::string &Why)
 		context.replaced = tracks;
 		context.surface = surface_of(*tracks.front());
 		context.done = [this](std::vector<TTrack *> const &Created) {
-			auto const message{model().message};
-			auto const notices{model().notices};
-			auto const shown{model().shown};
-			auto const shown_notices{model().shown_notices};
-			if (auto const *managed{Created.empty() ? nullptr : model_track(Created.front())})
-				route_from_model(managed->line);
-			else
-				route_drop();
-			model().message = message;
-			model().notices = notices;
-			model().shown = shown;
-			model().shown_notices = shown_notices;
+			keeping_message(model(), [this, &Created]() {
+				if (auto const *managed{Created.empty() ? nullptr : model_track(Created.front())})
+					route_from_model(managed->line);
+				else
+					route_drop();
+			});
 		};
 		model_run({line}, context);
 	});
 	return true;
 }
+
+namespace
+{
+
+// what the last command came to: the message, and the quality line, what the norms warn of or would have otherwise
+void render_message(editor_model const &Model)
+{
+	if (false == Model.shown.empty())
+	{
+		ImGui::PushTextWrapPos(0.0f);
+		if (Model.refused)
+			ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.35f, 0.3f, 1.0f)), "%s", Model.shown.c_str());
+		else
+			ImGui::TextDisabled("%s", Model.shown.c_str());
+		ImGui::PopTextWrapPos();
+	}
+	if (false == Model.notices.empty())
+	{
+		ImGui::PushTextWrapPos(0.0f);
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.75f, 0.25f, 1.0f)), "%s", format(STR_P("The norms: %zu note", "The norms: %zu notes", static_cast<long long>(Model.notices.size())), Model.notices.size()).c_str());
+		for (auto const &notice : Model.shown_notices)
+			ImGui::BulletText("%s", notice.c_str());
+		ImGui::PopTextWrapPos();
+	}
+}
+
+// the free end of another line than the given one nearest the free end of it, and how far it is; none within 300 m: nullptr
+std::pair<layout::node const *, double> nearest_free_end(layout::network const &Network, layout::line_id const Line, layout::node const &From)
+{
+	layout::node const *nearest{nullptr};
+	double distance{300.0};
+	for (auto const &[id, other] : Network.nodes())
+		if (&other != &From && other.ends.size() == 1 && other.ends.front().line != Line && glm::distance(other.position, From.position) < distance)
+		{
+			distance = glm::distance(other.position, From.position);
+			nearest = &other;
+		}
+	return {nearest, distance};
+}
+
+} // namespace
 
 void editor_mode::render_model_plan()
 {
@@ -1371,24 +1537,7 @@ void editor_mode::render_model_plan()
 		return;
 	ImGui::TextColored(ui_style::Ink(ImVec4(0.45f, 0.85f, 0.55f, 1.0f)), "%s", format(STR_C("Line %s (managed)"), line_name(line).c_str()).c_str());
 	item_tooltip("A line of the model of the track geometry: its changes are applied as commands of the model, checked against the norms, its tracks made anew");
-	if (false == model().shown.empty())
-	{
-		ImGui::PushTextWrapPos(0.0f);
-		if (model().refused)
-			ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.35f, 0.3f, 1.0f)), "%s", model().shown.c_str());
-		else
-			ImGui::TextDisabled("%s", model().shown.c_str());
-		ImGui::PopTextWrapPos();
-	}
-	// the quality line: what the norms warn of, or would have otherwise
-	if (false == model().notices.empty())
-	{
-		ImGui::PushTextWrapPos(0.0f);
-		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.75f, 0.25f, 1.0f)), "%s", format(STR_P("The norms: %zu note", "The norms: %zu notes", static_cast<long long>(model().notices.size())), model().notices.size()).c_str());
-		for (auto const &notice : model().shown_notices)
-			ImGui::BulletText("%s", notice.c_str());
-		ImGui::PopTextWrapPos();
-	}
+	render_message(model());
 	// its curves added and taken out; a handle dragged told
 	render_model_curves();
 	if (model_plan_line() != line)
@@ -1403,7 +1552,7 @@ void editor_mode::render_model_plan()
 	if (ImGui::Button(STR_C("Split the line here")))
 	{
 		model_context context;
-		context.done = [this, line](std::vector<TTrack *> const &) { route_from_model(line); };
+		context.done = [this, line](std::span<TTrack *const>) { route_from_model(line); };
 		model_run({layout::split_line{line, split}}, context);
 		return;
 	}
@@ -1414,21 +1563,14 @@ void editor_mode::render_model_plan()
 		auto const *node{network.find(end)};
 		if (node == nullptr || node->ends.size() != 1)
 			continue;
-		layout::node const *nearest{nullptr};
-		double distance{300.0};
-		for (auto const &[id, other] : network.nodes())
-			if (id != end && other.ends.size() == 1 && other.ends.front().line != line && glm::distance(other.position, node->position) < distance)
-			{
-				distance = glm::distance(other.position, node->position);
-				nearest = &other;
-			}
+		auto const [nearest, distance]{nearest_free_end(network, line, *node)};
 		if (nearest == nullptr)
 			continue;
 		ImGui::PushID(static_cast<int>(layout::number(end)));
 		if (ImGui::Button(format(STR_C("Join the %s to line %s (%.0f m)"), end == shape->start ? STR_C("start") : STR_C("end"), line_name(nearest->ends.front().line).c_str(), distance).c_str()))
 		{
 			model_context context;
-			context.done = [this, line](std::vector<TTrack *> const &) { route_from_model(line); };
+			context.done = [this, line](std::span<TTrack *const>) { route_from_model(line); };
 			model_run({layout::join_ends{end, nearest->id}}, context);
 			ImGui::PopID();
 			return;
@@ -1517,7 +1659,7 @@ void editor_mode::model_delete_line(layout::line_id const Line)
 		names.push_back(track->name());
 	model_check_users(names, [this, Line]() {
 		model_context context;
-		context.done = [this, Line](std::vector<TTrack *> const &) {
+		context.done = [this, Line](std::span<TTrack *const>) {
 			if (model().plan.line == Line)
 			{
 				model().plan = {};
@@ -1531,7 +1673,7 @@ void editor_mode::model_delete_line(layout::line_id const Line)
 	});
 }
 
-void editor_mode::model_check_users(std::vector<std::string> Names, std::function<void()> Then, bool const Rename)
+void editor_mode::model_check_users(std::vector<std::string> Names, std::function<void()> const &Then, bool const Rename)
 {
 	if (Names.empty())
 	{
@@ -1552,19 +1694,85 @@ void editor_mode::model_check_users(std::vector<std::string> Names, std::functio
 	model_update();
 }
 
-void editor_mode::render_model_windows()
+namespace
+{
+
+// the question of the tracks changed by hand, in a window of the id; the answer is given to Tell
+template <typename Answer> void render_hand_question(model_question const &Question, std::string const &Id, Answer const &Tell)
+{
+	std::string lines;
+	for (auto const line : Question.lines)
+		lines += (lines.empty() ? "" : ", ") + line_name(line);
+	if (false == ImGui::BeginPopupModal((STR_C("Changed by hand") + Id).c_str(), nullptr, ImGuiWindowFlags_NoSavedSettings))
+		return;
+	ImGui::PushTextWrapPos(0.0f);
+	ImGui::TextUnformatted(format(STR_C("The tracks of line %s were changed by hand since the editor made them."), lines.c_str()).c_str());
+	ImGui::TextDisabled("%s", STR_C("Overwritten, they're made anew of the line as the model lays it and the change by hand is lost. Kept, the edit isn't made."));
+	ImGui::PopTextWrapPos();
+	if (ImGui::Button(STR_C("Keep the change by hand")))
+		Tell(false);
+	ImGui::SameLine();
+	if (ImGui::Button(STR_C("Overwrite")))
+		Tell(true);
+	ImGui::EndPopup();
+}
+
+// the scenarios being looked through
+template <typename Answer> void render_waiting(model_question const &Question, std::string const &Id, Answer const &Tell)
+{
+	if (false == ImGui::BeginPopupModal((STR_C("Checking the scenarios") + Id).c_str(), nullptr, ImGuiWindowFlags_NoSavedSettings))
+		return;
+	ImGui::PushTextWrapPos(0.0f);
+	ImGui::TextUnformatted(Question.rename ? STR_C("Looking through the scenarios which use the map, before the track is renamed. On a big map it takes a few minutes, once.")
+	                                       : STR_C("Looking through the scenarios which use the map, before the track goes. On a big map it takes a few minutes, once."));
+	ImGui::PopTextWrapPos();
+	if (ImGui::Button(STR_C("Cancel")))
+		Tell(false);
+	ImGui::SameLine();
+	if (ImGui::Button(Question.rename ? STR_C("Rename without checking") : STR_C("Delete without checking")))
+		Tell(true);
+	ImGui::EndPopup();
+}
+
+// the scenarios which name the tracks
+template <typename Answer> void render_users_question(model_question const &Question, std::string const &Id, Answer const &Tell)
+{
+	if (auto const count{Question.users.size()}; false == ImGui::BeginPopupModal((format(STR_P("Track used by %zu scenario", "Track used by %zu scenarios", static_cast<long long>(count)), count) + Id).c_str(), nullptr, ImGuiWindowFlags_NoSavedSettings))
+		return;
+	ImGui::PushTextWrapPos(0.0f);
+	ImGui::TextUnformatted(Question.rename ? STR_C("Renamed, the scenarios lose what they name in the map:") : STR_C("Taken away, the scenarios lose what they name in the map:"));
+	for (auto const &use : Question.users)
+	{
+		ImGui::BulletText("%s", use.scenario.c_str());
+		ImGui::Indent();
+		for (auto const &reference : use.references)
+			ImGui::TextDisabled("%s", format(STR_C("%s: %s %s (%s:%zu)"), reference.name.c_str(), STR_C(project::use_name(reference.use)), reference.from.c_str(), reference.file.c_str(), reference.line).c_str());
+		ImGui::Unindent();
+	}
+	ImGui::PopTextWrapPos();
+	if (ImGui::Button(STR_C("Cancel")))
+		Tell(false);
+	ImGui::SameLine();
+	if (ImGui::Button(Question.rename ? STR_C("Rename anyway") : STR_C("Delete anyway")))
+		Tell(true);
+	ImGui::EndPopup();
+}
+
+} // namespace
+
+void editor_mode::render_model_windows() const
 {
 	auto &question{model().question};
 	if (question.what == model_question::kind::none)
 		return;
-	char const *ids[]{"", "###modelhand", "###modelwaiting", "###modelusers"};
-	auto const id{ids[static_cast<int>(question.what)]};
+	std::array<char const *, 4> const ids{"", "###modelhand", "###modelwaiting", "###modelusers"};
+	auto const *id{ids[static_cast<std::size_t>(question.what)]};
 	if (false == question.opened)
 	{
 		ImGui::OpenPopup(id);
 		question.opened = true;
 	}
-	auto const answer = [&](bool const Yes) {
+	auto const answer = [&question](bool const Yes) {
 		auto const given{std::move(question.answer)};
 		question = {};
 		ImGui::CloseCurrentPopup();
@@ -1574,63 +1782,9 @@ void editor_mode::render_model_windows()
 	ImGui::SetNextWindowSize(ImVec2(460.0f * Global.ui_scale, 0.0f), ImGuiCond_Appearing);
 	switch (question.what)
 	{
-	case model_question::kind::hand:
-	{
-		std::string lines;
-		for (auto const line : question.lines)
-			lines += (lines.empty() ? "" : ", ") + line_name(line);
-		if (ImGui::BeginPopupModal((std::string{STR_C("Changed by hand")} + id).c_str(), nullptr, ImGuiWindowFlags_NoSavedSettings))
-		{
-			ImGui::PushTextWrapPos(0.0f);
-			ImGui::TextUnformatted(format(STR_C("The tracks of line %s were changed by hand since the editor made them."), lines.c_str()).c_str());
-			ImGui::TextDisabled("%s", STR_C("Overwritten, they're made anew of the line as the model lays it and the change by hand is lost. Kept, the edit isn't made."));
-			ImGui::PopTextWrapPos();
-			if (ImGui::Button(STR_C("Keep the change by hand")))
-				answer(false);
-			ImGui::SameLine();
-			if (ImGui::Button(STR_C("Overwrite")))
-				answer(true);
-			ImGui::EndPopup();
-		}
-		break;
-	}
-	case model_question::kind::waiting:
-		if (ImGui::BeginPopupModal((std::string{STR_C("Checking the scenarios")} + id).c_str(), nullptr, ImGuiWindowFlags_NoSavedSettings))
-		{
-			ImGui::PushTextWrapPos(0.0f);
-			ImGui::TextUnformatted(question.rename ? STR_C("Looking through the scenarios which use the map, before the track is renamed. On a big map it takes a few minutes, once.")
-			                                       : STR_C("Looking through the scenarios which use the map, before the track goes. On a big map it takes a few minutes, once."));
-			ImGui::PopTextWrapPos();
-			if (ImGui::Button(STR_C("Cancel")))
-				answer(false);
-			ImGui::SameLine();
-			if (ImGui::Button(question.rename ? STR_C("Rename without checking") : STR_C("Delete without checking")))
-				answer(true);
-			ImGui::EndPopup();
-		}
-		break;
-	case model_question::kind::scenarios:
-		if (ImGui::BeginPopupModal((format(STR_P("Track used by %zu scenario", "Track used by %zu scenarios", static_cast<long long>(question.users.size())), question.users.size()) + id).c_str(), nullptr, ImGuiWindowFlags_NoSavedSettings))
-		{
-			ImGui::PushTextWrapPos(0.0f);
-			ImGui::TextUnformatted(question.rename ? STR_C("Renamed, the scenarios lose what they name in the map:") : STR_C("Taken away, the scenarios lose what they name in the map:"));
-			for (auto const &use : question.users)
-			{
-				ImGui::BulletText("%s", use.scenario.c_str());
-				ImGui::Indent();
-				for (auto const &reference : use.references)
-					ImGui::TextDisabled("%s", format(STR_C("%s: %s %s (%s:%zu)"), reference.name.c_str(), STR_C(project::use_name(reference.use)), reference.from.c_str(), reference.file.c_str(), reference.line).c_str());
-				ImGui::Unindent();
-			}
-			ImGui::PopTextWrapPos();
-			if (ImGui::Button(STR_C("Cancel")))
-				answer(false);
-			ImGui::SameLine();
-			if (ImGui::Button(question.rename ? STR_C("Rename anyway") : STR_C("Delete anyway")))
-				answer(true);
-			ImGui::EndPopup();
-		}
-		break;
+	case model_question::kind::hand: render_hand_question(question, id, answer); break;
+	case model_question::kind::waiting: render_waiting(question, id, answer); break;
+	case model_question::kind::scenarios: render_users_question(question, id, answer); break;
 	default: break;
 	}
 }
