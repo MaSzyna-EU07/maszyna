@@ -181,6 +181,13 @@ struct LayerSwitch
 			right = low[i].x - (i == map ? 8.f : 2.f);
 		}
 	}
+	// the corner the line of the state of the map is counted from: the one of the map, or lower on a small map, where a long line would
+	// cover the switch
+	ImVec2 clearOf(ImVec2 const &Origin, std::string const &Line) const
+	{
+		auto const end{Origin.x + ImGui::CalcTextSize(Line.c_str()).x + 16.f};
+		return end < low[tracks].x ? Origin : ImVec2(Origin.x, high[tracks].y);
+	}
 	bool over(int const Part, glm::vec2 const &Mouse) const { return Mouse.x >= low[Part].x && Mouse.x < high[Part].x && Mouse.y >= low[Part].y && Mouse.y < high[Part].y; }
 	bool over(glm::vec2 const &Mouse) const { return over(tracks, Mouse) || over(map, Mouse) || over(photos, Mouse); }
 	// in the colours of the interface, the layers shown lit as a button pressed
@@ -526,7 +533,7 @@ bool editor_map::render(glm::vec2 const &Size)
 	if (photos_shown())
 		drawNote(*drawlist, ImVec2(origin.x + Size.x - 8.f, origin.y + Size.y - ImGui::GetTextLineHeight() - 6.f), STR_C("Imagery: GUGiK, geoportal.gov.pl"));
 	if (auto const line{statusLine(seen)}; false == line.empty())
-		drawInfo(*drawlist, origin, line);
+		drawInfo(*drawlist, LayerSwitch{origin, Size}.clearOf(origin, line), line);
 	if (false == m_hint.empty())
 		drawHint(*drawlist, origin, Size, m_hint);
 	drawlist->PopClipRect();
