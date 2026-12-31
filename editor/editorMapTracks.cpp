@@ -32,9 +32,6 @@ double constexpr wideFrom{5.0};
 // the lines are drawn in twice the size of the map and brought down, for smooth edges
 int constexpr fine{2};
 
-std::uint8_t constexpr edge{1};
-std::uint8_t constexpr line{2};
-
 struct Offset
 {
 	int x{0};
@@ -51,32 +48,31 @@ std::vector<Offset> disc(int const Radius)
 	return offsets;
 }
 
-// what is drawn, in pixels finer than the ones of the map
-struct Canvas
+// what is covered with a line or its edge, in pixels finer than the ones of the map
+struct Mask
 {
 	Size size;
-	std::vector<std::uint8_t> marks;
+	std::vector<bool> covered;
 
-	explicit Canvas(Size const &Map) :
+	explicit Mask(Size const &Map) :
 		size{Map.width * fine, Map.height * fine},
-		marks(static_cast<std::size_t>(size.width) * size.height, 0)
+		covered(static_cast<std::size_t>(size.width) * size.height, false)
 	{
 	}
-	void mark(int const X, int const Y, std::vector<Offset> const &Around, std::uint8_t const Mark)
+	void cover(int const X, int const Y, std::vector<Offset> const &Around)
 	{
 		for (auto const &offset : Around)
 		{
-			auto const x{X + offset.x};
-			if (auto const y{Y + offset.y}; x >= 0 && x < size.width && y >= 0 && y < size.height)
-				marks[static_cast<std::size_t>(y) * size.width + x] |= Mark;
+			if (Offset const at{X + offset.x, Y + offset.y}; at.x >= 0 && at.x < size.width && at.y >= 0 && at.y < size.height)
+				covered[static_cast<std::size_t>(at.y) * size.width + at.x] = true;
 		}
 	}
-	// how many of the fine pixels under one of the map have the mark
-	int count(int const X, int const Y, std::uint8_t const Mark) const
+	// how many of the fine pixels under one of the map are covered
+	int count(int const X, int const Y) const
 	{
 		auto found{0};
 		for (int i = 0; i < fine * fine; ++i)
-			found += (marks[static_cast<std::size_t>(Y * fine + i / fine) * size.width + X * fine + i % fine] & Mark) != 0 ? 1 : 0;
+			found += covered[static_cast<std::size_t>(Y * fine + i / fine) * size.width + X * fine + i % fine] ? 1 : 0;
 		return found;
 	}
 };
@@ -115,7 +111,8 @@ std::vector<std::uint8_t> Drawn(std::vector<std::uint8_t> const &Rgba, Size cons
 	std::vector<std::uint8_t> drawn;
 	if (Picture.width <= 0 || Picture.height <= 0 || Map.width <= 0 || Map.height <= 0 || Rgba.size() != static_cast<std::size_t>(Picture.width) * Picture.height * 4)
 		return drawn;
-	Canvas canvas{Map};
+	Mask line{Map};
+	Mask edge{Map};
 	auto const radius{Scale > wideFrom ? 2 : 1};
 	auto const inner{disc(radius)};
 	auto const outer{disc(radius + fine)};
@@ -124,10 +121,10 @@ std::vector<std::uint8_t> Drawn(std::vector<std::uint8_t> const &Rgba, Size cons
 		{
 			if (Rgba[(static_cast<std::size_t>(y) * Picture.width + x) * 4 + 3] < 128)
 				continue;
-			auto const column{static_cast<int>((x + 0.5) * canvas.size.width / Picture.width)};
-			auto const row{static_cast<int>((y + 0.5) * canvas.size.height / Picture.height)};
-			canvas.mark(column, row, inner, line);
-			canvas.mark(column, row, outer, edge);
+			auto const column{static_cast<int>((x + 0.5) * line.size.width / Picture.width)};
+			auto const row{static_cast<int>((y + 0.5) * line.size.height / Picture.height)};
+			line.cover(column, row, inner);
+			edge.cover(column, row, outer);
 		}
 	// white where there's nothing too, though clear: the pixels are blended with their neighbours when the map is zoomed
 	drawn.assign(static_cast<std::size_t>(Map.width) * Map.height * 4, 255);
@@ -136,10 +133,10 @@ std::vector<std::uint8_t> Drawn(std::vector<std::uint8_t> const &Rgba, Size cons
 		for (int x = 0; x < Map.width; ++x, pixel += 4)
 		{
 			// the line lies within its edge, so the edge alone tells how much of the pixel is covered
-			auto const covered{canvas.count(x, y, edge)};
+			auto const covered{edge.count(x, y)};
 			pixel[3] = static_cast<std::uint8_t>(covered * 255 / (fine * fine));
 			if (covered > 0)
-				std::fill_n(pixel, 3, static_cast<std::uint8_t>((covered - canvas.count(x, y, line)) * 255 / covered));
+				std::fill_n(pixel, 3, static_cast<std::uint8_t>((covered - line.count(x, y)) * 255 / covered));
 		}
 	return drawn;
 }

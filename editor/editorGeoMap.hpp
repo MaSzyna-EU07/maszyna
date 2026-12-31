@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include <glm/glm.hpp>
 
 #include "editor/editorHttp.hpp"
+#include "editor/editorMapTrackLayer.hpp"
 
 struct ImDrawList;
 struct ImVec2;
@@ -36,6 +37,8 @@ glm::dvec2 to_degrees(glm::dvec2 const &Point);
 // (north, then east, as geoportal.gov.pl shows them); false when they're neither, or the place isn't in Poland
 bool parse_place(std::string const &Text, glm::dvec2 &Point);
 bool in_poland(glm::dvec2 const &Point);
+// the pixels of the image file a map service sent, four bytes each, the north edge in the first row; false when it isn't an image
+bool decode_image(std::vector<std::uint8_t> const &Data, int &Width, int &Height, std::vector<std::uint8_t> &Pixels);
 
 } // namespace editor_geo
 
@@ -89,10 +92,6 @@ class editor_map
 	// the image shown is of the photos, not of the map: whose it is, is told under it
 	bool photos_shown() const { return m_texture != 0 && m_image_photo; }
 	void photos(bool const Photos);
-	// the tracks of the railway drawn over the map and the photos (map_tracks), from the topographic database of GUGiK: the map has them
-	// as a thin grey line. Switched in the corner of the map
-	bool tracks() const { return m_tracks.shown; }
-	void tracks(bool const Tracks);
 	// m a pixel up to which the photos are shown, further out the map
 	static constexpr double photo_scale{40.0};
 
@@ -122,13 +121,12 @@ class editor_map
 	std::optional<std::size_t> cornerAt(MapView const &View) const;
 	void drawOutline(ImDrawList &Drawlist, MapView const &View) const;
 	std::string statusLine(MapView const &View) const;
+	void drawTracks(ImDrawList &Drawlist, MapView const &View) const;
+	// the switch of the layers in the corner of the map: a click on it, true when it was hit, and its look with the notes under it
+	bool clickSwitch(ImVec2 const &Origin, glm::vec2 const &Mouse);
+	void drawSwitch(ImDrawList &Drawlist, ImVec2 const &Origin, MapView const &View) const;
 
 	void request(glm::vec2 const &Size);
-	// the tracks are asked for apart from the map: their service is slow at times, the map doesn't wait for it
-	void requestTracks(glm::vec2 const &Size);
-	void uploadTracks();
-	void releaseTracks();
-	void drawTracks(ImDrawList &Drawlist, MapView const &View) const;
 	// the request in a thread of its own; only when none is running
 	void start(std::packaged_task<image()> Task);
 	void upload();
@@ -146,22 +144,7 @@ class editor_map
 	// of the worker, one after another: made by the first one, its connection kept for the next
 	std::unique_ptr<editor_http::client> m_client;
 	std::jthread m_worker; // runs the request; declared after what the request uses, so it is joined first
-	struct TrackLayer
-	{
-		bool shown{true};
-		bool dirty{true}; // to be asked for, at the place of the map
-		glm::dvec3 place{0.0}; // the centre and the zoom they were last wanted at
-		bool tooFar{false}; // the map is zoomed out too far for them
-		std::string error;
-		std::atomic<bool> givenUp{false}; // the map moved on: what is asked for isn't wanted any more
-		std::future<image> request;
-		std::unique_ptr<editor_http::client> client;
-		std::jthread worker; // declared after what the request uses, so it is joined first
-		std::uint64_t texture{0};
-		glm::dvec2 low{0.0};
-		glm::dvec2 high{0.0};
-	};
-	TrackLayer m_tracks;
+	map_tracks::Layer m_tracks; // over the map and the photos: the map has them as a thin grey line
 	std::uint64_t m_texture{0};
 	glm::dvec2 m_image_low{0.0};
 	glm::dvec2 m_image_high{0.0};

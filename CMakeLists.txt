@@ -469,6 +469,7 @@ set(SOURCES
 "editor/editorRoadNetwork.cpp"
 "editor/editorMapCatalogue.cpp"
 "editor/editorMapTracks.cpp"
+"editor/editorMapTrackLayer.cpp"
 "editor/editorPowerData.cpp"
 "editor/editorTrackShape.cpp"
 "editor/editorGroundFollow.cpp"

@@ -12,7 +12,6 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorFormat.hpp"
 #include "editor/editorForeign.hpp"
 #include "editor/editorHttp.hpp"
-#include "editor/editorMapTracks.hpp"
 #include "editor/editorOrthophoto.hpp"
 #include "utilities/translation.h"
 
@@ -201,24 +200,6 @@ struct LayerSwitch
 	}
 };
 
-// the pixels of the image file, four bytes each, the north edge in the first row; false when it isn't an image
-bool decode_image(std::vector<std::uint8_t> const &Data, int &Width, int &Height, std::vector<std::uint8_t> &Pixels)
-{
-	int width{0};
-	int height{0};
-	int components{0};
-	// the texture loader turns the stb flip on for the whole process only once it loads its first texture: this thread
-	// keeps the north edge in the first row whatever it is by then
-	stbi_set_flip_vertically_on_load_thread(0);
-	auto *pixels{stbi_load_from_memory(Data.data(), static_cast<int>(Data.size()), &width, &height, &components, 4)};
-	if (pixels == nullptr)
-		return false;
-	Width = width;
-	Height = height;
-	Pixels.assign(pixels, pixels + static_cast<std::size_t>(width) * height * 4);
-	stbi_image_free(pixels);
-	return true;
-}
 } // namespace
 
 namespace editor_geo
@@ -264,6 +245,24 @@ glm::dvec2 to_degrees(glm::dvec2 const &Point)
 	return {glm::degrees(phi), kCentralMeridian + glm::degrees(lambda)};
 }
 
+bool decode_image(std::vector<std::uint8_t> const &Data, int &Width, int &Height, std::vector<std::uint8_t> &Pixels)
+{
+	int width{0};
+	int height{0};
+	int components{0};
+	// the texture loader turns the stb flip on for the whole process only once it loads its first texture: this thread
+	// keeps the north edge in the first row whatever it is by then
+	stbi_set_flip_vertically_on_load_thread(0);
+	auto *pixels{stbi_load_from_memory(Data.data(), static_cast<int>(Data.size()), &width, &height, &components, 4)};
+	if (pixels == nullptr)
+		return false;
+	Width = width;
+	Height = height;
+	Pixels.assign(pixels, pixels + static_cast<std::size_t>(width) * height * 4);
+	stbi_image_free(pixels);
+	return true;
+}
+
 bool in_poland(glm::dvec2 const &Point)
 {
 	return Point.x >= kPolandLow.x && Point.x <= kPolandHigh.x && Point.y >= kPolandLow.y && Point.y <= kPolandHigh.y;
@@ -296,10 +295,7 @@ editor_map::~editor_map()
 	m_closing = true;
 	if (m_request.valid())
 		m_request.wait();
-	if (m_tracks.request.valid())
-		m_tracks.request.wait();
 	release();
-	releaseTracks();
 }
 
 void editor_map::release()
@@ -315,15 +311,6 @@ void editor_map::photos(bool const Photos)
 		return;
 	m_photos = Photos;
 	m_dirty = true;
-}
-
-void editor_map::tracks(bool const Tracks)
-{
-	m_tracks.shown = Tracks;
-	if (false == Tracks)
-		m_tracks.givenUp = true;
-	else if (false == m_tracks.error.empty())
-		m_tracks.dirty = true; // switched on again, they're tried again
 }
 
 void editor_map::pick(glm::dvec2 const &Point)
@@ -457,17 +444,43 @@ std::string editor_map::statusLine(MapView const &View) const
 		info += (info.empty() ? "" : "   ") + std::string{STR_C("loading the map...")};
 	else if (false == m_error.empty())
 		info += (info.empty() ? "" : "   ") + m_error;
-	else if (m_tracks.shown && m_tracks.request.valid())
-		info += (info.empty() ? "" : "   ") + std::string{STR_C("loading the tracks...")};
-	else if (m_tracks.shown && false == m_tracks.error.empty())
-		info += (info.empty() ? "" : "   ") + m_tracks.error;
+	else if (auto const tracks{m_tracks.status()}; false == tracks.empty())
+		info += (info.empty() ? "" : "   ") + tracks;
 	return info;
+}
+
+bool editor_map::clickSwitch(ImVec2 const &Origin, glm::vec2 const &Mouse)
+{
+	LayerSwitch const layers{Origin, m_size};
+	if (false == layers.over(Mouse))
+		return false;
+	if (layers.over(LayerSwitch::tracks, Mouse))
+		m_tracks.show(false == m_tracks.shown());
+	else
+		photos(layers.over(LayerSwitch::photos, Mouse));
+	return true;
+}
+
+void editor_map::drawSwitch(ImDrawList &Drawlist, ImVec2 const &Origin, MapView const &View) const
+{
+	LayerSwitch const layers{Origin, m_size};
+	layers.draw(Drawlist, View.mouse, View.hovered, {m_tracks.shown(), false == m_photos, m_photos});
+	if (View.hovered && layers.over(LayerSwitch::tracks, View.mouse))
+		ImGui::SetTooltip("%s", STR_C("The tracks of the railway drawn in black over the map and the photos, from the topographic database BDOT10k of GUGiK"));
+	else if (View.hovered && layers.over(View.mouse))
+		ImGui::SetTooltip("%s", STR_C("The aerial photos of geoportal.gov.pl, the same as under the scenery in the editor, once the map is zoomed in"));
+	// a layer asked for but the map zoomed out too far for it
+	auto const &corner{layers.high[LayerSwitch::photos]};
+	ImVec2 const under{corner.x - 4.f, corner.y + 4.f};
+	if (m_photos && m_scale > photo_scale)
+		drawNote(Drawlist, under, STR_C("Zoom in for the photos"));
+	else if (m_tracks.tooFar())
+		drawNote(Drawlist, under, STR_C("Zoom in for the tracks"));
 }
 
 bool editor_map::render(glm::vec2 const &Size)
 {
 	upload();
-	uploadTracks();
 	m_size = Size;
 	m_corner_change.reset();
 	auto const origin{ImGui::GetCursorScreenPos()};
@@ -486,16 +499,7 @@ bool editor_map::render(glm::vec2 const &Size)
 	if (released && m_grabbed.has_value() && (m_shift || io.KeyShift))
 		m_corner_change = corner_change{*m_grabbed, {}, true};
 	// a click on the switch of the layers isn't a click on the map
-	LayerSwitch const layers{origin, Size};
-	auto clicked{released && false == m_grabbed.has_value()};
-	if (clicked && layers.over(seen.mouse))
-	{
-		if (layers.over(LayerSwitch::tracks, seen.mouse))
-			tracks(false == m_tracks.shown);
-		else
-			photos(layers.over(LayerSwitch::photos, seen.mouse));
-		clicked = false;
-	}
+	auto const clicked{released && false == m_grabbed.has_value() && false == clickSwitch(origin, seen.mouse)};
 	if (clicked)
 	{
 		m_clicked = worldAt(seen.mouse, seen.middle);
@@ -505,8 +509,7 @@ bool editor_map::render(glm::vec2 const &Size)
 
 	if (m_dirty && seconds() - m_changed > 0.25 && false == m_request.valid())
 		request(Size);
-	if (m_tracks.shown && m_tracks.dirty && false == m_dirty && false == m_tracks.request.valid())
-		requestTracks(Size);
+	m_tracks.update(Size, m_dirty);
 
 	auto *drawlist{ImGui::GetWindowDrawList()};
 	drawlist->PushClipRect(origin, ImVec2(origin.x + Size.x, origin.y + Size.y), true);
@@ -518,16 +521,7 @@ bool editor_map::render(glm::vec2 const &Size)
 		drawOutline(*drawlist, seen);
 	if (m_picked)
 		drawMark(*drawlist, screenAt(m_point, seen.middle));
-	// the switch, the layer shown lit; the photos asked for but the map zoomed out too far for them told under it
-	layers.draw(*drawlist, seen.mouse, seen.hovered, {m_tracks.shown, false == m_photos, m_photos});
-	if (seen.hovered && layers.over(LayerSwitch::tracks, seen.mouse))
-		ImGui::SetTooltip("%s", STR_C("The tracks of the railway drawn in black over the map and the photos, from the topographic database BDOT10k of GUGiK"));
-	else if (seen.hovered && layers.over(seen.mouse))
-		ImGui::SetTooltip("%s", STR_C("The aerial photos of geoportal.gov.pl, the same as under the scenery in the editor, once the map is zoomed in"));
-	if (m_photos && m_scale > photo_scale)
-		drawNote(*drawlist, ImVec2(layers.high[LayerSwitch::photos].x - 4.f, layers.high[LayerSwitch::photos].y + 4.f), STR_C("Zoom in for the photos"));
-	else if (m_tracks.shown && m_tracks.tooFar)
-		drawNote(*drawlist, ImVec2(layers.high[LayerSwitch::photos].x - 4.f, layers.high[LayerSwitch::photos].y + 4.f), STR_C("Zoom in for the tracks"));
+	drawSwitch(*drawlist, origin, seen);
 	// the photos shown: whose they are, in the corner under them, as the base map has it in its picture
 	if (photos_shown())
 		drawNote(*drawlist, ImVec2(origin.x + Size.x - 8.f, origin.y + Size.y - ImGui::GetTextLineHeight() - 6.f), STR_C("Imagery: GUGiK, geoportal.gov.pl"));
@@ -542,13 +536,7 @@ bool editor_map::render(glm::vec2 const &Size)
 void editor_map::request(glm::vec2 const &Size)
 {
 	m_dirty = false;
-	// the tracks of the place before aren't wanted any more; between the map and the photos of one place they stay
-	if (glm::dvec3 const place{m_centre, m_scale}; place != m_tracks.place)
-	{
-		m_tracks.place = place;
-		m_tracks.dirty = true;
-		m_tracks.givenUp = true;
-	}
+	m_tracks.moveTo(m_centre, m_scale);
 	auto width{std::clamp(static_cast<int>(Size.x), 64, 2048)};
 	auto height{std::clamp(static_cast<int>(Size.y), 64, 2048)};
 	// zoomed in the photos, as the orthophoto of the editor gives them, where there are any; further out the map, the photos of a whole
@@ -598,7 +586,7 @@ void editor_map::request(glm::vec2 const &Size)
 			*client = std::make_unique<editor_http::client>();
 		if (false == (*client)->get(url, data, result.error, [closing]() { return closing->load(); }))
 			return result;
-		if (false == decode_image(data, result.width, result.height, result.pixels))
+		if (false == editor_geo::decode_image(data, result.width, result.height, result.pixels))
 			result.error = STR("The map service sent no image");
 		return result;
 	}});
@@ -632,85 +620,13 @@ void editor_map::upload()
 	m_image_photo = result.photo;
 }
 
-void editor_map::requestTracks(glm::vec2 const &Size)
-{
-	m_tracks.dirty = false;
-	m_tracks.error.clear();
-	map_tracks::Size const map{std::clamp(static_cast<int>(Size.x), 64, 2048), std::clamp(static_cast<int>(Size.y), 64, 2048)};
-	auto const picture{map_tracks::Asked(map, m_scale)};
-	m_tracks.tooFar = false == picture.has_value();
-	if (m_tracks.tooFar || false == editor_geo::in_poland(m_centre))
-	{
-		releaseTracks();
-		return;
-	}
-	glm::dvec2 const half{map.width * 0.5 * m_scale, map.height * 0.5 * m_scale};
-	auto const low{m_centre - half};
-	auto const high{m_centre + half};
-	m_tracks.givenUp = false;
-	std::packaged_task<image()> task{[low, high, map, asked = *picture, scale = m_scale, closing = &m_closing, layer = &m_tracks]() {
-		image result;
-		result.low = low;
-		result.high = high;
-		if (layer->client == nullptr)
-			layer->client = std::make_unique<editor_http::client>(editor_http::geoportal_answer);
-		std::vector<std::uint8_t> data;
-		if (false == layer->client->get(map_tracks::Url(low, high, asked), data, result.error, [closing, layer]() { return closing->load() || layer->givenUp.load(); }))
-			return result;
-		map_tracks::Size got;
-		std::vector<std::uint8_t> pixels;
-		if (false == decode_image(data, got.width, got.height, pixels))
-		{
-			result.error = STR("The map service sent no image");
-			return result;
-		}
-		result.width = map.width;
-		result.height = map.height;
-		result.pixels = map_tracks::Drawn(pixels, got, map, scale);
-		return result;
-	}};
-	m_tracks.request = task.get_future();
-	// the worker of the request before is done with it, as with the map
-	m_tracks.worker = std::jthread{std::move(task)};
-}
-
-void editor_map::uploadTracks()
-{
-	if (false == m_tracks.request.valid() || m_tracks.request.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
-		return;
-	auto const result{m_tracks.request.get()};
-	if (m_tracks.givenUp)
-	{
-		// the map moved on meanwhile, or the tracks were switched off: asked for again when they're shown
-		m_tracks.dirty = true;
-		return;
-	}
-	if (false == result.error.empty() || result.pixels.empty())
-	{
-		// the tracks there were, if any, are of another place
-		releaseTracks();
-		m_tracks.error = STR("No tracks: ") + (result.error.empty() ? std::string{STR("The map service sent no image")} : result.error);
-		return;
-	}
-	releaseTracks();
-	auto *renderer{GfxRenderer ? GfxRenderer->GetImguiRenderer() : nullptr};
-	m_tracks.texture = renderer != nullptr ? renderer->Create_Image(result.pixels.data(), result.width, result.height) : 0;
-	m_tracks.low = result.low;
-	m_tracks.high = result.high;
-}
-
-void editor_map::releaseTracks()
-{
-	if (m_tracks.texture != 0 && GfxRenderer && GfxRenderer->GetImguiRenderer() != nullptr)
-		GfxRenderer->GetImguiRenderer()->Release_Image(m_tracks.texture);
-	m_tracks.texture = 0;
-}
-
 void editor_map::drawTracks(ImDrawList &Drawlist, MapView const &View) const
 {
-	if (false == m_tracks.shown || m_tracks.texture == 0)
+	if (m_tracks.texture() == 0)
 		return;
-	Drawlist.AddImage(static_cast<ImTextureID>(m_tracks.texture), screenAt({m_tracks.low.x, m_tracks.high.y}, View.middle), screenAt({m_tracks.high.x, m_tracks.low.y}, View.middle), ImVec2(0, 0), ImVec2(1, 1));
+	auto const &low{m_tracks.low()};
+	auto const &high{m_tracks.high()};
+	Drawlist.AddImage(static_cast<ImTextureID>(m_tracks.texture()), screenAt({low.x, high.y}, View.middle), screenAt({high.x, low.y}, View.middle), ImVec2(0, 0), ImVec2(1, 1));
 	// whose they are, in the corner opposite to the one the map and the photos have theirs in
 	auto const *const credit{STR_C("Tracks: GUGiK, BDOT10k")};
 	drawNote(Drawlist, ImVec2(View.middle.x - m_size.x * 0.5f + 8.f + ImGui::CalcTextSize(credit).x, View.middle.y + m_size.y * 0.5f - ImGui::GetTextLineHeight() - 6.f), credit);
