@@ -27,6 +27,8 @@ layout(std430, set = PASS_SET, binding = CAB_PROBE_SSBO) readonly buffer cab_pro
 #include "envmapping.glsl"
 #include "ssr.glsl"
 #include "conversion.glsl"
+layout(location = 7) in vec4 UserData;
+#include "bed_fade.glsl"
 #include "screen_display.glsl"
 #include "weather_common.glsl"
 #include "sky_occlusion.glsl"
@@ -57,7 +59,6 @@ const float COAT_F0 = 0.04;
 #else
 #define HIGHLIGHT_SCALE param[1].y
 #endif
-layout(location = 7) in vec4 UserData;
 #pragma param(weathering, 2, 3, 1, zero)
 
 // ---------------------------------------------------------------------

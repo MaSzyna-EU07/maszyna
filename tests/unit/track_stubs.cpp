@@ -13,6 +13,8 @@
 #include "editor/editorTrack.hpp"
 #include "world/TrackRails.h"
 #include "world/TrackSleepers.h"
+#include "world/SunkenTrackRoads.h"
+#include "vehicle/dynamic/sceneryground.h"
 #include "world/TrackBlend.h"
 #include "world/Event.h"
 #include "world/MemCell.h"
@@ -206,6 +208,14 @@ track_rails::rail_layout TTrack::plan_rails(bool const, bool const) { absent("TT
 TTrack::rail_drawing TTrack::make_rail_drawing(gfx::geometrybank_handle const &) const { absent("TTrack::make_rail_drawing"); }
 bool TTrack::lay_rail(track_rails::rail_layout const &, rail_drawing const &, gfx::vertex_array const &, track_rails::rail_course const &, geometryhandle_sequence &, geometryhandle_sequence &) { absent("TTrack::lay_rail"); }
 
+std::vector<track_bed::ClearZone> RoadsOver(TTrack const &) { absent("RoadsOver"); }
+
+namespace vehicle_dynamic {
+
+std::vector<derail_motion::mesh_ground::triangle> SceneryGround(glm::dvec2 const &, glm::dvec2 const &) { absent("SceneryGround"); }
+
+} // namespace vehicle_dynamic
+
 namespace track_sleepers {
 
 bool lays(TTrack const &) { absent("track_sleepers::lays"); }
@@ -219,6 +229,8 @@ void settle_background() { absent("track_sleepers::settle_background"); }
 
 // the blending of the textures at the joints, world/TrackBlend.cpp: the tests make no geometry, so nothing is weighed
 namespace track_blend {
+
+blending const *weighed() { absent("track_blend::weighed"); }
 
 blending setup(TTrack const &, kind const) { absent("track_blend::setup"); }
 joined_ballast ballast_at(TTrack const &, int const) { absent("track_blend::ballast_at"); }

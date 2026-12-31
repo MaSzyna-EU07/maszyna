@@ -577,11 +577,15 @@ void capture_passages(document &Document)
 {
 	for (auto const *track : Paths.sequence())
 	{
-		if (track == nullptr || (track->snow_passages() == track_snow{} && track->wheel_passages() == track_wheels{} && track->drawn_snow().Stretches().empty()))
+		if (track == nullptr || (track->snow_passages() == track_snow{} && track->wheel_passages() == track_wheels{} && track->drawn_snow().Stretches().empty() && track->uncovered().Stretches().empty() && track->swept_ground().Stretches().empty()))
 			continue;
 		auto &entry{Document.add("trackweather", track_reference(track))};
 		set_passages(entry, track->snow_passages(), track->wheel_passages());
 		set_drawn_snow(entry, track->drawn_snow());
+		// the ground of a sunk track the wheels took off its rails
+		set_drawn_snow(entry, track->uncovered(), "uncovered");
+		// and that the blades of a sunk switch pushed aside
+		set_drawn_snow(entry, track->swept_ground(), "sweptground");
 	}
 }
 
@@ -594,6 +598,10 @@ bool apply_passages(record const &Entry)
 		track->snow_passages(*snow);
 	if (auto const drawn{read_drawn_snow(Entry)}; drawn.has_value())
 		track->drawn_snow(*drawn);
+	if (auto const uncovered{read_drawn_snow(Entry, "uncovered")}; uncovered.has_value())
+		track->uncovered(*uncovered);
+	if (auto const swept{read_drawn_snow(Entry, "sweptground")}; swept.has_value())
+		track->swept_ground(*swept);
 	if (auto const wheels{read_track_wheels(Entry)}; wheels.has_value())
 		track->wheel_passages(*wheels);
 	return true;

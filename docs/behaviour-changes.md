@@ -1768,6 +1768,20 @@ existing data.
   or tracks of other measures joined end to end. The ballast of each goes half of the way over a ramp of 30 degrees, so the
   two meet at the joint; a step of 8 cm takes 7 cm on each side. Ballast which met before is as it was. Notices: everyone,
   at such joints, e.g. at the ends of the switches of `td.scn`. Needs: nothing.
+- **Tracks sunk into the ground** (feat/sunken-track), with the new optional word `sunken` of a plain track or a switch
+  (`docs/scenery-nodes.md`): the ground comes up over the sleepers and along the rails, uneven, and the edge of the ballast breaks up
+  into the ground under it. Set in the editor, "Shape of the trackbed", with a list of ready shapes. In the binary form such a track is in a
+  new layout, and the builds before refuse a package with one, so sceneries should use it only once a release reads it. In a text
+  scenery they log an unknown property and draw the ballast as usual. Its sides go on to where they meet the ground beside. The blades
+  of a switch push the ground aside as they move, and one sunk over 0.75 is covered till they and the wheels break it open. With
+  `gfx.ballast.scatter yes` (new, `no` by default) the stones of any other ballast thin out over the ground at its foot. The snow lies
+  level over a sunk track until wheels go over it, then in a trench with ragged edges and a low ridge beside (`gfx.snow drifts`,
+  `physics.snow`); in snow about 30 cm deep the blades moving under it aren't seen, as at any other switch. A saved game keeps what the
+  wheels and the blades uncovered. The ground is drawn in three grades of
+  detail by the distance from the camera. What it costs is mostly its material over the screen it takes: with one with parallax mapping
+  (`ground02`), 20 such tracks abreast filling the lower half of the screen take about 1.4 times the time of the graphics card of plain
+  ones, 12 ms instead of 9 on a GeForce RTX 5060 Laptop at 1920x1080 with 4x MSAA, and without the parallax mapping about 1 ms more.
+  Sceneries without any cost the same as before. Notices: nobody until a scenery uses it. Needs: nothing.
 - **The ballast of the `pbr_parallax` materials can be blended** (feat/ballast-joints) by `blendballast` and `blend` of the
   track, which left it sharp before. Where a track is joined to one other `pbr_parallax` material, all of its textures are
   blended in; to several, or to a ballast of the older shaders, their colours alone, over the relief of the track. The

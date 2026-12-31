@@ -121,14 +121,17 @@ TEST_CASE("a track read from its record is the track the game reads of its state
 	        " angle2 -0.5 fouling1 Fouling.t3d fouling2 none overhead 0.3 vradius 2000 railprofile S49 friction Cell_F"
 	        " timbermodel Rozjazdy/Timber.e3d None blendrails 1 10 blendballast 2 5.5 blend 3 0.25 uneven 3;A buckle 20 cwr 0"
 	        " bufferstop1 Hydraulic bufferstop2 none sleepermodel 0.6 Sleepers/S.e3d none 0.1 0.2 -0.1 -0.05 pieces1 2 " + path + ' ' + curve +
-	        " pieces2 1 " + curve + " endtrack"};
+	        " pieces2 1 " + curve + " endtrack",
+	    "node -1 0 t4 track normal 100 1.435 0.25 20 25 0 flat vis rail 4 ballast 0.2 0.5 1.1 " + path + " velocity 20 sunken 0.25 endtrack",
+	    "node -1 0 sw2 track switch 0 1.435 0.25 15 2 0 flat vis rail 4 ballast 0.2 0.5 1.1 " + path + ' ' + curve + " sunken 0.8;1.2;0.4;0.5 endtrack"};
 	for (auto const &statement : statements) {
 		auto const record{test::made(world_source_tracks::TrackType(), statement)};
 		auto const bytes{valuesOf(record)};
 		world_load::Fields fields{bytes};
 		auto const head{world_load::ReadNodeHead(fields)};
 		track_reading::Statement read;
-		REQUIRE(world_load::ReadTrack(fields, record.form, read));
+		// the layout the record is written in: the second where it holds sunken
+		REQUIRE(world_load::ReadTrack(fields, record.form, statement.find(" sunken ") == std::string::npos ? 1 : 2, read));
 		CHECK_FALSE(fields.Failed());
 		text_read text{record};
 		track_reading::Statement written;

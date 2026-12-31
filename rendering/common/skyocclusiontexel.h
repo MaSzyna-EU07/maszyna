@@ -24,6 +24,10 @@ inline constexpr float NONE_CEILING{1.0e4f};
 inline constexpr float NONE_CAP{1.0e4f};
 // no snow on a track known at a texel (gpu_upload_surface()): the snow kept below the cap as before
 inline constexpr float NO_TRACK_SNOW{-1.f};
+// beside a sunk track no train has cleared yet: the snow lies there as it comes (snow_drift.comp, snow_settle.comp)
+inline constexpr float UNCLEARED_SIDE{100.f};
+// beside one a train went through: a ragged edge and a low ridge of the snow pushed aside (snow_settle.comp)
+inline constexpr float CLEARED_SIDE{-2.f};
 inline bool has_top(float const Top)
 {
 	return Top > 0.5f * NONE_TOP;
