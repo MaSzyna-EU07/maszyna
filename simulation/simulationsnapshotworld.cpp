@@ -1029,9 +1029,11 @@ road_busstop::stop *find_bus_stop(record const &Entry)
 	{
 		if (road == nullptr || road->m_editorremoved || road->name() != Entry.name)
 			continue;
-		auto const stops{road->busstops()};
-		if (auto const found{std::ranges::find_if(stops, [&place](road_busstop::stop const &Stop) { return glm::distance(Stop.stopping_place(), place) < reach; })}; found != stops.end())
-			return &*found;
+		for (auto &stop : road->busstops())
+		{
+			if (glm::distance(stop.stopping_place(), place) < reach)
+				return &stop;
+		}
 	}
 	return nullptr;
 }
