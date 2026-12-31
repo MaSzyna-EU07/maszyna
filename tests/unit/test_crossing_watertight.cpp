@@ -214,10 +214,15 @@ std::vector<world_vertex> piece_band(segment_data const &Axis, double const Half
 	return result;
 }
 
+// a triangle of its corners
+std::array<glm::dvec3, 3> triangle_of(glm::dvec3 const &A, glm::dvec3 const &B, glm::dvec3 const &C) {
+	return {A, B, C};
+}
+
 // the triangles of the vertices added to the ones there
 void add_triangles(std::vector<world_vertex> const &Vertices, std::vector<std::array<glm::dvec3, 3>> &Into) {
 	for (std::size_t i = 0; i + 2 < Vertices.size(); i += 3)
-		Into.emplace_back(std::array{Vertices[i].position, Vertices[i + 1].position, Vertices[i + 2].position});
+		Into.push_back(triangle_of(Vertices[i].position, Vertices[i + 1].position, Vertices[i + 2].position));
 }
 
 // the road from From to To at Height laid over the tracks as the editor lays it, with the panels CBP on each, and each of its pieces
@@ -472,13 +477,13 @@ TEST_CASE("crossing watertight: the check finds a hole, a road over a panel and 
 	CHECK(std::any_of(holes.begin(), holes.end(), [](road_crossing::defect const &D) { return D.kind == "hole"; }));
 	// the road over a panel
 	auto over{crossing};
-	over.built.road.emplace_back(std::array{glm::dvec3{-0.2, 0.25, 49.8}, glm::dvec3{0.0, 0.25, 50.2}, glm::dvec3{0.2, 0.25, 49.8}});
+	over.built.road.push_back(triangle_of(glm::dvec3{-0.2, 0.25, 49.8}, glm::dvec3{0.0, 0.25, 50.2}, glm::dvec3{0.2, 0.25, 49.8}));
 	auto const covered{road_crossing::check(over.built, over.low, over.high, 0.02, 1000)};
 	CHECK(std::any_of(covered.begin(), covered.end(), [](road_crossing::defect const &D) { return D.kind == "over"; }));
 	// a block in a flangeway
 	auto blocked{crossing};
 	auto const centre{road_crossing::head_top(rail, 1, 1.0, -0.03)};
-	blocked.built.panels.emplace_back(std::array{centre + glm::dvec3{-0.05, -0.01, -0.3}, centre + glm::dvec3{0.05, -0.01, -0.3}, centre + glm::dvec3{0.0, -0.01, 0.3}});
+	blocked.built.panels.push_back(triangle_of(centre + glm::dvec3{-0.05, -0.01, -0.3}, centre + glm::dvec3{0.05, -0.01, -0.3}, centre + glm::dvec3{0.0, -0.01, 0.3}));
 	auto const filled{road_crossing::check(blocked.built, blocked.low, blocked.high, 0.02, 1000)};
 	CHECK(std::any_of(filled.begin(), filled.end(), [](road_crossing::defect const &D) { return D.kind == "flangeway"; }));
 }
@@ -771,7 +776,7 @@ std::vector<std::array<glm::dvec3, 3>> halves(glm::dvec2 const &Through, glm::dv
 				part.push_back(a + (b - a) * (da / (da - db)));
 		}
 		for (std::size_t k = 1; k + 1 < part.size(); ++k)
-			result.emplace_back(std::array{glm::dvec3{part[0].x, 0.0, part[0].y}, glm::dvec3{part[k].x, 0.0, part[k].y}, glm::dvec3{part[k + 1].x, 0.0, part[k + 1].y}});
+			result.push_back(triangle_of(glm::dvec3{part[0].x, 0.0, part[0].y}, glm::dvec3{part[k].x, 0.0, part[k].y}, glm::dvec3{part[k + 1].x, 0.0, part[k + 1].y}));
 	}
 	return result;
 }
@@ -792,8 +797,8 @@ TEST_CASE("crossing watertight: a crack the welding of the corners leaves isn't 
 		crossing.footprint.emplace_back(axis, 1.0);
 		// something for the rays at a slant to look over, deep under the road out of their reach (a ray straight down meets it)
 		if (Slant) {
-			crossing.rails.emplace_back(std::array{glm::dvec3{-1.0, -1.0, -1.0}, glm::dvec3{1.0, -1.0, -1.0}, glm::dvec3{1.0, -1.0, 1.0}});
-			crossing.rails.emplace_back(std::array{glm::dvec3{-1.0, -1.0, -1.0}, glm::dvec3{1.0, -1.0, 1.0}, glm::dvec3{-1.0, -1.0, 1.0}});
+			crossing.rails.push_back(triangle_of(glm::dvec3{-1.0, -1.0, -1.0}, glm::dvec3{1.0, -1.0, -1.0}, glm::dvec3{1.0, -1.0, 1.0}));
+			crossing.rails.push_back(triangle_of(glm::dvec3{-1.0, -1.0, -1.0}, glm::dvec3{1.0, -1.0, 1.0}, glm::dvec3{-1.0, -1.0, 1.0}));
 		}
 		return crossing;
 	};

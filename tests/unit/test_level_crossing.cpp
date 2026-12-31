@@ -69,8 +69,11 @@ std::vector<level_crossing::road_piece> relaid(level_crossing::road_piece const 
 	auto const &to{Original.axis.points[segment_data::point::end]};
 	if (first.from > 0.0)
 		pieces.push_back(road(from, glm::mix(from, to, first.from), Original.halfwidth));
-	for (auto const &piece : Result.pieces)
-		pieces.emplace_back(level_crossing::road_piece{piece.axis, Original.halfwidth});
+	for (auto const &piece : Result.pieces) {
+		auto &laid{pieces.emplace_back()};
+		laid.axis = piece.axis;
+		laid.halfwidth = Original.halfwidth;
+	}
 	if (last.to < 1.0)
 		pieces.push_back(road(glm::mix(from, to, last.to), to, Original.halfwidth));
 	return pieces;
