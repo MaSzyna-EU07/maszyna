@@ -8,18 +8,22 @@
 #include "editor/editorPhotoLay.hpp"
 #include "editor/editorTrace.hpp"
 #include "photo_noise.h"
+#include "photo_read.h"
 #include "utilities/stepped.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
+#include <format>
 #include <limits>
 #include <map>
+#include <numbers>
 #include <vector>
 
 namespace {
 
-constexpr double pi{3.14159265358979323846};
+constexpr double pi{std::numbers::pi};
 
 // the axis of a track: points every quarter of a metre, the way it runs at each, the distance along it
 struct axis_line {
@@ -72,30 +76,36 @@ struct nearest_index {
 	static std::pair<int, int> key(glm::dvec2 const &P) { return {static_cast<int>(std::floor(P.x / 2.0)), static_cast<int>(std::floor(P.y / 2.0))}; }
 	// the offset across (positive to the right of the way) and along, of the nearest axis within 3 m; false: none
 	bool locate(glm::dvec2 const &P, double &Across, double &Along, double *North = nullptr) const {
-		auto const k{key(P)};
+		auto const [x, z]{key(P)};
 		double best{9.0};
-		bool found{false};
+		std::pair nearest{-1, -1};
 		for (int dx = -2; dx <= 2; ++dx)
-			for (int dz = -2; dz <= 2; ++dz) {
-				auto const it{cells.find({k.first + dx, k.second + dz})};
-				if (it == cells.end())
-					continue;
-				for (auto const &[l, i] : it->second) {
-					auto const &line{(*lines)[l]};
-					auto const d{P - line.points[i]};
-					auto const dd{glm::dot(d, d)};
-					if (dd < best) {
-						best = dd;
-						glm::dvec2 const right{line.ways[i].y, -line.ways[i].x};
-						Across = glm::dot(d, right);
-						Along = line.along[i] + glm::dot(d, line.ways[i]);
-						if (North != nullptr)
-							*North = right.y >= 0.0 ? 1.0 : -1.0;
-						found = true;
-					}
-				}
+			for (int dz = -2; dz <= 2; ++dz)
+				if (auto const it{cells.find({x + dx, z + dz})}; it != cells.end())
+					look_in(it->second, P, best, nearest);
+		auto const [l, i]{nearest};
+		if (l < 0)
+			return false;
+		auto const &line{(*lines)[l]};
+		auto const d{P - line.points[i]};
+		glm::dvec2 const right{line.ways[i].y, -line.ways[i].x};
+		Across = glm::dot(d, right);
+		Along = line.along[i] + glm::dot(d, line.ways[i]);
+		if (North != nullptr)
+			*North = right.y >= 0.0 ? 1.0 : -1.0;
+		return true;
+	}
+
+private:
+	// the point of a cell nearer than the ones before, its line and its place in it, and the square of how far it is
+	void look_in(std::vector<std::pair<int, int>> const &Cell, glm::dvec2 const &P, double &Best, std::pair<int, int> &Nearest) const {
+		for (auto const &[l, i] : Cell) {
+			auto const d{P - (*lines)[l].points[i]};
+			if (auto const dd{glm::dot(d, d)}; dd < Best) {
+				Best = dd;
+				Nearest = {l, i};
 			}
-		return found;
+		}
 	}
 };
 
@@ -109,6 +119,36 @@ struct world {
 	double train_to{0.0};
 };
 
+// the grey of a track, so far across it and along it; North 1 where the right of its way is to the north
+double grey_of_track(double const Across, double const Along, double const North) {
+	auto value{105.0};
+	if (std::abs(Across) < 1.3)
+		value = std::fmod(std::abs(Along) + 100.0, 0.6) < 0.24 ? 150.0 : 122.0;
+	// the light head of each rail and its shadow to the north of it (the world's z)
+	for (auto const rail : {-0.75, 0.75}) {
+		if (auto const beyond{(Across - rail) * North}; std::abs(beyond) < 0.036)
+			value = 160.0;
+		else if (beyond > 0.036 && beyond < 0.2)
+			value = 45.0;
+	}
+	return value;
+}
+
+// the grey of the world at a point: the nearest of its tracks, and the train on the first one
+double grey_of(world const &World, nearest_index const &Index, nearest_index const &First, glm::dvec2 const &P) {
+	auto value{100.0 + 12.0 * std::sin(P.x * 0.31 + 0.4) * std::cos(P.y * 0.23) + 6.0 * std::sin(P.x * 1.7 + P.y * 1.3)};
+	double across{0.0};
+	double along{0.0};
+	if (double north{1.0}; Index.locate(P, across, along, &north) && std::abs(across) <= 2.2)
+		value = grey_of_track(across, along, north);
+	// its wagons 15 m long, a gap between each two
+	if (World.train_to > World.train_from && First.locate(P, across, along) && along > World.train_from && along < World.train_to && std::abs(across) < 1.5 && std::fmod(along, 16.0) > 1.0)
+		value = 75.0 + 10.0 * std::sin(P.x * 0.7);
+	if (World.crown > 0.0 && glm::length(P - World.tree) < World.crown)
+		value = 60.0 + 15.0 * std::sin(P.x * 3.1) * std::sin(P.y * 2.7);
+	return value;
+}
+
 // the photo of the world over a rectangle, 25 cm a pixel, each pixel the average of the grey over it, the noise of the camera added
 photo_snap::raster photographed(world const &World, glm::dvec2 const Low, glm::dvec2 const High, unsigned const Seed) {
 	nearest_index const index{World.tracks};
@@ -121,42 +161,10 @@ photo_snap::raster photographed(world const &World, glm::dvec2 const Low, glm::d
 	photo.height = static_cast<int>(std::ceil((High.y - photo.origin.y) / photo.step)) + 1;
 	photo.values.resize(static_cast<std::size_t>(photo.width) * photo.height);
 	photo_noise noise{Seed, 4.0};
-	auto const grey = [&](glm::dvec2 const &P) {
-		auto value{100.0 + 12.0 * std::sin(P.x * 0.31 + 0.4) * std::cos(P.y * 0.23) + 6.0 * std::sin(P.x * 1.7 + P.y * 1.3)};
-		double across{0.0};
-		double along{0.0};
-		double north{1.0};
-		if (index.locate(P, across, along, &north)) {
-			auto const off{std::abs(across)};
-			if (off <= 2.2) {
-				value = 105.0;
-				if (off < 1.3)
-					value = std::fmod(std::abs(along) + 100.0, 0.6) < 0.24 ? 150.0 : 122.0;
-				// the light head of each rail and its shadow to the north of it (the world's z)
-				for (auto const rail : {-0.75, 0.75}) {
-					auto const beyond{(across - rail) * north};
-					if (std::abs(beyond) < 0.036)
-						value = 160.0;
-					else if (beyond > 0.036 && beyond < 0.2)
-						value = 45.0;
-				}
-			}
-		}
-		// its wagons 15 m long, a gap between each two
-		if (World.train_to > World.train_from && on_first.locate(P, across, along) && along > World.train_from && along < World.train_to && std::abs(across) < 1.5 && std::fmod(along, 16.0) > 1.0)
-			value = 75.0 + 10.0 * std::sin(P.x * 0.7);
-		if (World.crown > 0.0 && glm::length(P - World.tree) < World.crown)
-			value = 60.0 + 15.0 * std::sin(P.x * 3.1) * std::sin(P.y * 2.7);
-		return value;
-	};
+	auto const grey = [&World, &index, &on_first](glm::dvec2 const &P) { return grey_of(World, index, on_first, P); };
 	for (int row = 0; row < photo.height; ++row)
-		for (int column = 0; column < photo.width; ++column) {
-			double sum{0.0};
-			for (int a = 0; a < 2; ++a)
-				for (int b = 0; b < 2; ++b)
-					sum += grey(photo.origin + glm::dvec2{column + (a + 0.5) / 2.0 - 0.5, row + (b + 0.5) / 2.0 - 0.5} * photo.step);
-			photo.at(column, row) = static_cast<float>(std::clamp(std::round(sum / 4.0 + noise()), 0.0, 255.0));
-		}
+		for (int column = 0; column < photo.width; ++column)
+			photo.at(column, row) = static_cast<float>(std::clamp(std::round(averaged(grey, photo.origin, column, row, photo.step, 2) + noise()), 0.0, 255.0));
 	return photo;
 }
 
@@ -201,8 +209,7 @@ std::pair<double, double> departures(photo_follow::result const &Run, axis_line 
 	int count{0};
 	for (std::size_t i = 1; i < Run.found.size(); ++i) {
 		double across{9.0};
-		double along{0.0};
-		if (false == index.locate(Run.found[i].position, across, along))
+		if (double along{0.0}; false == index.locate(Run.found[i].position, across, along))
 			across = 9.0;
 		worst = std::max(worst, std::abs(across));
 		sum += std::abs(across);
@@ -218,7 +225,7 @@ photo_follow::result run_along(photo_snap::raster const &Photo, axis_line const 
 
 trace::result traced_from(photo_follow::result const &Run) {
 	std::vector<glm::dvec2> points{Run.found.front().position};
-	std::vector<double> sigmas{0.05};
+	std::vector sigmas{0.05};
 	for (auto const &click : Run.clicks) {
 		points.push_back(click.position);
 		sigmas.push_back(std::max(0.03, click.sigma));
@@ -428,7 +435,7 @@ TEST_CASE("photo follow: a track laid already stops it") {
 	auto const [low, high] = bounds_of(w.tracks, 8.0);
 	auto const photo{photographed(w, low, high, 8)};
 	auto const stop{w.tracks[0].points[static_cast<std::size_t>(200.0 / 0.25)]};
-	auto const run{run_along(photo, w.tracks[0], 10.0, [&](glm::dvec2 const &P, glm::dvec2 const &) { return glm::distance(P, stop) < 3.0; })};
+	auto const run{run_along(photo, w.tracks[0], 10.0, [&stop](glm::dvec2 const &P, glm::dvec2 const &) { return glm::distance(P, stop) < 3.0; })};
 	CHECK(run.ending == photo_follow::end::laid);
 	CHECK(std::abs(run.length - 190.0) < 6.0);
 }
@@ -473,27 +480,16 @@ TEST_CASE("photo follow: the real photo of Mostówka, by hand" * doctest::skip()
 	photo.width = 4096;
 	photo.height = 6144;
 	photo.values.assign(bytes.begin(), bytes.end());
-	constexpr double mn{519143.0}, me{665400.95}, cb{0.94202}, sb{0.33557};
-	auto const at = [&](double const T, double const L) { return glm::dvec2{me + T * sb + L * cb, mn + T * cb - L * sb}; };
-	auto const frame = [&](glm::dvec2 const &P) { auto const dn{P.y - mn}; auto const de{P.x - me}; return glm::dvec2{dn * cb + de * sb, -dn * sb + de * cb}; };
-	glm::dvec2 const north{sb, cb};
-	auto const between = [](std::vector<std::pair<double, double>> const &Read, double const T) {
-		if (T <= Read.front().first)
-			return Read.front().second;
-		for (std::size_t i = 0; i + 1 < Read.size(); ++i)
-			if (T <= Read[i + 1].first)
-				return Read[i].second + (Read[i + 1].second - Read[i].second) * (T - Read[i].first) / (Read[i + 1].first - Read[i].first);
-		return Read.back().second;
-	};
-	std::vector<std::pair<double, double>> const main_read{{-40.0, -0.67}, {1140.0, -0.15}};
-	std::vector<std::pair<double, double>> const two_read{{220.0, -5.60}, {320.0, -5.55}, {420.0, -5.50}, {520.0, -5.52}, {620.0, -5.47}, {720.0, -5.45}, {820.0, -5.37}, {900.0, -5.45}};
-	char const *const endings[]{"lost", "laid", "edge", "closed", "stopped"};
+	photo_read::axis const main_read{{-40.0, -0.67}, {1140.0, -0.15}};
+	photo_read::axis const two_read{{220.0, -5.60}, {320.0, -5.55}, {420.0, -5.50}, {520.0, -5.52}, {620.0, -5.47}, {720.0, -5.45}, {820.0, -5.37}, {900.0, -5.45}};
+	constexpr std::array endings{"lost", "laid", "edge", "closed", "stopped"};
 	struct case_of {
 		char const *name;
-		std::vector<std::pair<double, double>> const *read;
+		photo_read::axis const *read;
 		double t;
 		int way;
-		double from, to; // the t the eye reading holds over
+		double from; // the t the eye reading holds over
+		double to;
 	};
 	for (auto const &c : {case_of{"main from the south", &main_read, -40.0, 1, -40.0, 1140.0}, case_of{"main north from the middle", &main_read, 545.0, 1, -40.0, 1140.0},
 	                      case_of{"track 2 north from the middle", &two_read, 500.0, 1, 220.0, 900.0},
@@ -501,19 +497,22 @@ TEST_CASE("photo follow: the real photo of Mostówka, by hand" * doctest::skip()
 		auto const source{source_of(photo)};
 		// the click on the track: snapped onto its axis there
 		photo_snap::settings snap;
-		snap.heading = north * static_cast<double>(c.way);
-		auto const start{photo_snap::find_axis(source(at(c.t, between(*c.read, c.t)), 13.0), at(c.t, between(*c.read, c.t) + 0.4), snap)};
+		snap.heading = photo_read::way() * static_cast<double>(c.way);
+		auto const l{photo_read::between(*c.read, c.t)};
+		auto const start{photo_snap::find_axis(source(photo_read::at(c.t, l), 13.0), photo_read::at(c.t, l + 0.4), snap)};
 		REQUIRE(start.found);
 		auto const began{std::chrono::steady_clock::now()};
 		auto const run{photo_follow::follow(source, start.point, start.direction, {})};
 		auto const took{std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count()};
-		double worst{0.0}, sum{0.0}, squares{0.0};
+		double worst{0.0};
+		double sum{0.0};
+		double squares{0.0};
 		int count{0};
 		for (auto const &p : run.found) {
-			auto const tl{frame(p.position)};
+			auto const tl{photo_read::read(p.position)};
 			if (tl.x < c.from || tl.x > c.to)
 				continue;
-			auto const error{tl.y - between(*c.read, tl.x)};
+			auto const error{tl.y - photo_read::between(*c.read, tl.x)};
 			worst = std::max(worst, std::abs(error));
 			sum += error;
 			squares += error * error;
@@ -522,16 +521,15 @@ TEST_CASE("photo follow: the real photo of Mostówka, by hand" * doctest::skip()
 		// the departures over the last 60 m of the run, where it ends
 		std::string tail;
 		for (auto const &p : run.found) {
-			auto const tl{frame(p.position)};
-			if (p.along >= run.length - 60.0 && tl.x >= c.from && tl.x <= c.to)
-				tail += " t " + std::to_string(static_cast<int>(std::lround(tl.x))) + ": " + std::to_string(static_cast<int>(std::lround((tl.y - between(*c.read, tl.x)) * 100.0))) + " cm;";
+			if (auto const tl{photo_read::read(p.position)}; p.along >= run.length - 60.0 && tl.x >= c.from && tl.x <= c.to)
+				tail += std::format(" t {}: {} cm;", std::lround(tl.x), std::lround((tl.y - photo_read::between(*c.read, tl.x)) * 100.0));
 		}
 		MESSAGE(c.name << ", the end of the run against the eye:" << tail);
 		auto const line{traced_from(run)};
 		std::string curves;
 		for (auto const &curve : line.curves)
-			curves += " R " + std::to_string(static_cast<int>(std::lround(curve.sharpest())));
-		auto const stopped{frame(run.stopped)};
+			curves += std::format(" R {}", std::lround(curve.sharpest()));
+		auto const stopped{photo_read::read(run.stopped)};
 		MESSAGE(c.name << ": " << run.length << " m, " << run.found.size() << " points found of " << run.looked << " looked at, " << run.clicks.size() << " clicks, end " << endings[static_cast<int>(run.ending)] << " at t "
 		               << stopped.x << " l " << stopped.y << "; against the eye (" << count << " points) mean " << (count ? sum / count * 100.0 : 0.0) << " cm, rms " << (count ? std::sqrt(squares / count) * 100.0 : 0.0)
 		               << " cm, worst " << worst * 100.0 << " cm; " << took << " ms; traced: " << (line.valid ? "valid" : "invalid") << ", " << line.curves.size() << " curves" << curves);
