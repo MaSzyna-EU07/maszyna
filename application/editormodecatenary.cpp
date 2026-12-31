@@ -6691,12 +6691,12 @@ std::string catenary_editor::catenary_overlap_console(catenary::overlap_pole con
 		spot->axis.z += Foot.z + along.y - data.pole[2];
 		data.has_spread = true;
 		data.spread = {Foot.x + along.x, Foot.y, Foot.z + along.y};
-		for (auto *point : {data.at, data.rope})
+		for (auto *point : {&data.at, &data.rope})
 		{
-			point[0] += Foot.x + along.x - data.pole[0];
-			point[2] += Foot.z + along.y - data.pole[2];
+			(*point)[0] += Foot.x + along.x - data.pole[0];
+			(*point)[2] += Foot.z + along.y - data.pole[2];
 		}
-		std::ranges::copy(std::array{Foot.x, Foot.y, Foot.z}, data.pole);
+		data.pole = {Foot.x, Foot.y, Foot.z};
 	}
 	return {};
 }
@@ -6927,7 +6927,7 @@ void catenary_editor::catenary_break_put(overlap_plan &Plan)
 		clamp.name = catenary_scene_new_name(Plan.file);
 		clamp.clamp_only = true;
 		clamp.has_at = true;
-		std::ranges::copy(std::array{Point.x, Point.y, Point.z}, clamp.at);
+		clamp.at = {Point.x, Point.y, Point.z};
 		tool.undo.emplace_back(Plan.group, false, catenary_scene_add(Plan.file, clamp), std::nullopt, std::nullopt, false);
 		return clamp.name;
 	};
@@ -7065,7 +7065,7 @@ void catenary_editor::catenary_overlap_pair(overlap_plan const &Plan, int const 
 	data.name = catenary_scene_new_anchor_name(Plan.file);
 	data.network = catenary::type_registry::pair_symbol(chain->type);
 	data.pole_type = holds->pole_type;
-	std::ranges::copy(holds->pole, data.pole);
+	data.pole = holds->pole;
 	data.on = names[Net];
 	std::ranges::copy(prior->at, data.toward.begin());
 	data.distance = 700.0;
@@ -12312,8 +12312,8 @@ void catenary_editor::render_catenary_clamp()
 	ImGui::SeparatorText(STR_C("Clamp of the wires"));
 	auto edited{false};
 	auto finished{false};
-	auto const row = [&edited, &finished](char const *Label, double *Point, char const *Tip) {
-		edited |= ImGui::DragScalarN(Label, ImGuiDataType_Double, Point, 3, 0.01f, nullptr, nullptr, "%.3f");
+	auto const row = [&edited, &finished](char const *Label, std::array<double, 3> &Point, char const *Tip) {
+		edited |= ImGui::DragScalarN(Label, ImGuiDataType_Double, Point.data(), 3, 0.01f, nullptr, nullptr, "%.3f");
 		finished |= ImGui::IsItemDeactivatedAfterEdit();
 		item_tooltip(Tip);
 	};
