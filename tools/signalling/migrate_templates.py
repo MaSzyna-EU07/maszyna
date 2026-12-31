@@ -273,7 +273,7 @@ class Template:
 def described(text):
     """The parameter of the place added to the description, which the editor fills in; it lists only a template with every parameter
     up to the last one described, so those left out before it are described as unused"""
-    rows = list(re.finditer(r'(?m)^//\$e   - \{id: (\d+),[^\n]*\n', text))
+    rows = list(re.finditer(r'(?m)^//\$e {3}- \{id: (\d+),[^\n]*\n', text))
     if not rows:
         return text
     known = {int(row[1]) for row in rows}

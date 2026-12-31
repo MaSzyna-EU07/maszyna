@@ -240,8 +240,9 @@ public:
         return {};
     }
 
-    track_list const &covered() const {
-        return m_covered; }
+    // the tracks covered, given away: the walk is over then
+    track_list take_covered() {
+        return std::move( m_covered ); }
 
 private:
     // what the rail by the listener gives for the train at the far end of the way, the given track being where it runs
@@ -301,10 +302,10 @@ std::vector<rail_line> hear_lines( rail_singing::tuning const &Tuning, std::size
         auto const behind { walk.walk( rail.track, rail.position, -1 ) };
         if( ahead.vehicle != nullptr && behind.vehicle != nullptr && trainHead( *ahead.vehicle ) == trainHead( *behind.vehicle ) ) {
             // both ways find the same train: the listener is beside it or under it, where its noise drowns the singing
-            lines.emplace_back( rail, rail_singing::heard {}, rail_singing::heard {}, walk.covered() );
+            lines.emplace_back( rail, rail_singing::heard {}, rail_singing::heard {}, walk.take_covered() );
             continue;
         }
-        lines.emplace_back( rail, ahead.sound, behind.sound, walk.covered() );
+        lines.emplace_back( rail, ahead.sound, behind.sound, walk.take_covered() );
     }
     return lines;
 }
