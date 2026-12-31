@@ -75,7 +75,6 @@ TEST_CASE("random engine: the lazy engine is seeded at the first draw only, and 
 
 TEST_CASE("random engine: what is drawn apart from the run follows its seed, and the run goes on as if nothing had been drawn")
 {
-	auto const kept{Global.random_engine};
 	Global.random_engine.seed(541u);
 	auto const expected{draws(20)};
 
@@ -102,5 +101,4 @@ TEST_CASE("random engine: what is drawn apart from the run follows its seed, and
 	CHECK(first == again);
 	CHECK(first != later);
 	CHECK(first != other);
-	Global.random_engine = kept;
 }
