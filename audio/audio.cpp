@@ -233,10 +233,10 @@ struct buffer_manager::decoder {
 void
 openal_buffer::fetch_caption() {
 
-    std::string captionfilename { name };
-    captionfilename.erase( captionfilename.rfind( '.' ) ); // cut the extension off
-    captionfilename += "-" + Global.asLang + ".txt"; // can be in various languages
-    if( auto const casedfilename { FileCased( captionfilename ) }; false == casedfilename.empty() ) {
+    std::filesystem::path captionfile { name };
+    captionfile.replace_extension(); // cut the extension off
+    captionfile += "-" + Global.asLang + ".txt"; // can be in various languages
+    if( auto const casedfilename { FileCased( captionfile ) }; false == casedfilename.empty() ) {
         // read it
         std::ifstream inputfile( casedfilename );
         caption.assign( std::istreambuf_iterator<char>( inputfile ), std::istreambuf_iterator<char>() );
