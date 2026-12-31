@@ -1386,6 +1386,11 @@ std::optional<level_crossing> read_level_crossing(record const &Entry)
 	return crossing;
 }
 
+bool of_another_type(record const &Entry, std::string_view const Type, bool const Left)
+{
+	return false == Left && Entry.has("type") && Entry.text("type") != Type;
+}
+
 std::string free_file(std::string const &File)
 {
 	std::error_code error;

@@ -2347,8 +2347,8 @@ bool match_scenery(document const &Document, bool const Same, apply_summary &Sum
 }
 
 // whether each vehicle of the snapshot is of the type it was, the reasons in the summary: the state of one type means nothing to
-// another, and an included file of the scenery may have put another vehicle under the same name. a snapshot taken before the
-// types were kept has none to compare
+// another, and an included file of the scenery may have put another vehicle under the same name. a spawn point of the road traffic
+// draws anew as the scenery loads which of its cars is of which type; they aren't put back, so their types don't matter
 bool same_vehicle_types(document const &Document, apply_summary &Summary)
 {
 	record now;
@@ -2359,7 +2359,7 @@ bool same_vehicle_types(document const &Document, apply_summary &Summary)
 	{
 		// one without a name is named by its place among the vehicles, which leads to it only while they're the same ones
 		auto const *vehicle{told || false == reference_index(entry->name).has_value() ? find_in(Vehicles, entry->name) : nullptr};
-		if (vehicle == nullptr || false == entry->has("type") || entry->text("type") == vehicle->snapshot_type())
+		if (vehicle == nullptr || false == of_another_type(*entry, vehicle->snapshot_type(), waits_off_the_road(*vehicle)))
 			continue;
 		Summary.notes.emplace_back(std::format("the vehicle {} was a {}, it's a {} now", entry->name, entry->text("type"), vehicle->snapshot_type()));
 		same = false;
@@ -2767,9 +2767,18 @@ apply_summary apply(document const &Document, bool const Force)
 	ai_driven().clear();
 	if (auto const players{Document.of("player")}; false == players.empty())
 	{
-		awaited_player() = *players.front();
-		if (driven_by_ai(Document, players.front()->name))
-			ai_driven() = players.front()->name;
+		auto const &player{*players.front()};
+		if (auto const *vehicle{find_vehicle(player.name)}; vehicle != nullptr && waits_off_the_road(*vehicle))
+		{
+			// a car of the road traffic which isn't brought back: the cab isn't kept for the car which gets its name next
+			summary.remarks.emplace_back(std::format("the player was in {}, a car of the road traffic which isn't put back, and starts outside", player.name));
+		}
+		else
+		{
+			awaited_player() = player;
+			if (driven_by_ai(Document, player.name))
+				ai_driven() = player.name;
+		}
 	}
 	// last, whatever was drawn at random on the way here doesn't count
 	apply_each(Document, "random", summary, apply_random);
