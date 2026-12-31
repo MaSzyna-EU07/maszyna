@@ -1696,6 +1696,12 @@ existing data.
 - **Vulkan: a scenery without models no longer comes out white or black** (#1632). Until the first model was drawn the
   tracks and the terrain could take a light which was never set, at random from one start to the next, with the sky as
   it should be. Notices: scenery authors who start a new scenery in the editor. Needs: nothing.
+- **Faces of old models no longer go black with a normal map** (#1650). 1775 of the 5025 `.e3d` of the game hold
+  vertices saved without a direction for the normal map (NaN), mostly on faces which show one spot or one line of
+  their texture. With a material that has a normal map (`normalmap`, `parallax`, `pbr` and the like) such a face was
+  black whatever the light. It gets a direction across its normal now, as a model without stored directions already
+  did. Notices: everyone, on some gables, edges and small parts; makers of materials. Needs: nothing; there is no
+  switch, as it's a fix.
 - **Vulkan: roads just over the ground no longer vanish away from the camera** (#1477). With the depth
   of the scene drawn before its colour (`gfx.ssr`, `gfx.postfx.ao.lighting`, `gfx.contactshadows` or `gfx.depthprepass.scene`),
   roads, lines and crossings a few centimetres over the terrain were lost under it from some 80 to 130 m on, a crossing laid
