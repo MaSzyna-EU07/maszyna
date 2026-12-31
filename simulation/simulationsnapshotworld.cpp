@@ -966,7 +966,8 @@ roadpoint_node *find_level_crossing(record const &Entry)
 	return found != points.end() ? *found : nullptr;
 }
 
-// after the vehicles, and after the memory cells, one of which tells the scenery whether the crossing is closed
+// after the vehicles, and before the memory cells: the crossing writes to its cell whether it's closed, and the cell can be one more
+// crossings share, or one an event of the scenery wrote to since
 bool apply_level_crossing(record const &Entry)
 {
 	auto *point{find_level_crossing(Entry)};
@@ -2738,10 +2739,10 @@ apply_summary apply(document const &Document, bool const Force)
 	// the snow the vehicles threw up where they were before is gone, the sources of its particles go where they are now
 	simulation::particles().snow_wake_moved();
 	// the cells after the vehicles, whose sections write to their cells as they're taken and freed
-	// the signals first: they write to their cells what follows from what is asked of them, and the cells are as saved after that
+	// the signals and the level crossings first: they write their state to their cells, and the cells are as saved after that
 	apply_each(Document, "signal", summary, apply_signal);
-	apply_each(Document, "memcell", summary, apply_memcell);
 	apply_each(Document, "levelcrossing", summary, apply_level_crossing);
+	apply_each(Document, "memcell", summary, apply_memcell);
 	apply_isolated_cells(moved);
 	auto const launchers{Events.launchers()};
 	apply_each(Document, "launcher", summary, [&Document, &launchers](record const &Entry) { return apply_launcher(Document, Entry, launchers); });
