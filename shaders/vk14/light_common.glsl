@@ -334,6 +334,18 @@ const float LEAF_TRANSLUCENCY_FOCUS = 2.0;
 // the share of the light through the leaves the shadow of the crown holds back
 const float LEAF_TRANSLUCENCY_SHADOW = 0.5;
 
+// what a surface of the reflectance F0 at normal incidence reflects at a grazing angle. everything, unless the material sets the
+// reflectance below the 2% no real surface goes under: then it fades out with F0, so specular: 0 switches the reflection off at
+// every angle (Lagarde and de Rousiers 2014). the older materials keep the full reflection, they were made with it
+float grazing_reflectance(vec3 f0)
+{
+#ifdef PBR_SURFACE
+    return clamp(50.0 * max(f0.r, max(f0.g, f0.b)), 0.0, 1.0);
+#else
+    return 1.0;
+#endif
+}
+
 // light of a light from Light_dir reflected by the surface, in the units of the diffuse shading (a white lambertian surface
 // facing the light reflects 1 of it): pi times the cook-torrance brdf with schlick's fresnel of F0, times n.l. Limit caps the
 // brdf without the n.l
@@ -348,7 +360,7 @@ vec3 specular_light(vec3 light_dir, vec3 fragnormal, vec3 f0, float roughness, f
     float NdotH = max(dot(fragnormal, H), 0.0);
     float VdotH = max(dot(V, H), 0.0);
     float brdf = D_GGX(NdotH, roughness) * G_Smith(NdotV, NdotL, roughness) / (4.0 * NdotL * NdotV);
-    vec3 fresnel = f0 + (1.0 - f0) * pow(max(1.0 - VdotH, 0.0), 5.0); // the dot of two unit vectors can come out a little over 1
+    vec3 fresnel = f0 + (grazing_reflectance(f0) - f0) * pow(max(1.0 - VdotH, 0.0), 5.0); // the dot of two unit vectors can come out a little over 1
     return fresnel * (min(brdf, limit) * NdotL * BRDF_PI);
 }
 
@@ -765,7 +777,7 @@ vec3 EnvBRDFApprox(vec3 F0, float roughness, float NoV)
     vec4 r = roughness * c0 + c1;
     float a004 = min(r.x * r.x, exp2(-9.28 * NoV)) * r.x + r.y;
     vec2 AB = vec2(-1.04, 1.04) * a004 + r.zw;
-    return F0 * AB.x + AB.y;
+    return F0 * AB.x + grazing_reflectance(F0) * AB.y;
 }
 
 // Diffuse colour of the submodel (t3d/e3d) or shape, used as the albedo multiplier:
