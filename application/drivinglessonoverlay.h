@@ -28,6 +28,13 @@ public:
 	void render();
 
 private:
+	// whether the engine is started before the first step
+	enum class preparation
+	{
+		none,
+		waiting, // for the driver to be there
+		running, // the AI driver has the controls
+	};
 	struct bar_texts
 	{
 		std::string number; // of the step; the empty ones aren't shown
@@ -40,9 +47,18 @@ private:
 	// takes the lesson of the scenario which runs, once for a scenario
 	void load();
 	bool is_met(driving_lesson::condition const &Condition, TTrain const &Train) const;
+	bool are_met(driving_lesson::conditions const &Conditions, TTrain const &Train) const;
+	// the AI driver starts the engine and gives the controls to the player. false once there is nothing more to wait for
+	bool prepare(TTrain const &Train, double Deltatime);
+	// what the player is told now: the command of the step, or what goes in its place
+	void choose_instruction(TTrain const &Train);
+	// goes on with the steps, and looks for the mistakes which end the lesson
+	void update_progress(TTrain const &Train, double Deltatime);
+	void close();
 	bar_texts texts_of_bar() const;
 	void render_command();
-	void render_ending() const;
+	// a text to read under the bar
+	void render_note(driving_lesson::texts const &Texts) const;
 	std::string key_of(std::string const &Command) const;
 	void render_pointer(TTrain const &Train) const;
 	// shows the element of the step from where it is seen best, and goes back at the next step
@@ -52,6 +68,10 @@ private:
 	std::string m_file; // of the lesson looked for
 	driving_lesson::lesson m_lesson;
 	driving_lesson::progress m_progress;
+	driving_lesson::instruction const *m_instruction{nullptr}; // one of m_lesson, for the present frame
+	driving_lesson::texts m_mistake; // the one which has ended the lesson
+	preparation m_preparation{preparation::none};
+	double m_preparationtime{0.0}; // how long the AI driver has had the controls
 	double m_finishedtime{0.0}; // how long the end of the lesson has been shown
 	std::size_t m_viewedsteps{0}; // the steps which have had their view already
 	bool m_viewmoved{false}; // the eye is where a step has put it

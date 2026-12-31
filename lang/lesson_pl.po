@@ -6,6 +6,15 @@ msgstr "Przerwij lekcję"
 msgid "Lesson completed"
 msgstr "Lekcja ukończona"
 
+msgid "Lesson not completed"
+msgstr "Lekcja nieukończona"
+
+msgid "Close the lesson"
+msgstr "Zamknij lekcję"
+
+msgid "The locomotive is being started, wait"
+msgstr "Lokomotywa jest uruchamiana, poczekaj"
+
 msgid "Move the mouse to look around"
 msgstr "Porusz myszą, żeby się rozejrzeć"
 

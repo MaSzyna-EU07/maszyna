@@ -12,7 +12,9 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <format>
+#include <stdexcept>
 
 #include <nlohmann/json.hpp>
 
@@ -23,49 +25,111 @@ namespace
 {
 
 // a mistake in the file, told to its author
-std::optional<step> parse_step(nlohmann::json const &Entry, std::string &Error)
+class file_error : public std::invalid_argument
+{
+public:
+	using std::invalid_argument::invalid_argument;
+};
+
+texts parse_texts(nlohmann::json const &Entry)
 {
 	if (false == Entry.is_object() || false == Entry.contains("text") || false == Entry["text"].is_object() || Entry["text"].empty())
-	{
-		Error = "no text";
-		return std::nullopt;
-	}
-	step result;
+		throw file_error("no text");
+	texts result;
 	for (auto const &[language, text] : Entry["text"].items())
-		result.texts.try_emplace(language, text.get<std::string>());
-	result.command = Entry.value("command", std::string{});
-	result.control = Entry.value("control", std::string{});
-	result.parts = Entry.value("parts", std::vector<std::string>{});
-	result.cover = Entry.value("cover", std::string{});
-	if (Entry.contains("view"))
-	{
-		auto const way = Entry["view"].get<std::vector<float>>();
-		if (way.size() != 3)
-		{
-			Error = R"("view" needs three numbers)";
-			return std::nullopt;
-		}
-		result.view = {way[0], way[1], way[2]};
-	}
-	result.once = Entry.value("once", false);
+		result.try_emplace(language, text.get<std::string>());
+	return result;
+}
 
-	auto const done = Entry.value("done", nlohmann::json::object()); // not braces: they would make a list of it with gcc
-	result.done.hint = done.value("hint", std::string{});
-	result.done.parameter = done.value("parameter", 0.f);
-	result.done.measure = done.value("measure", std::string{});
-	if (done.contains("min"))
-		result.done.least = done["min"].get<float>();
-	if (done.contains("max"))
-		result.done.most = done["max"].get<float>();
-	if (result.done.hint.empty() == result.done.measure.empty())
-	{
-		Error = R"("done" needs either "hint" or "measure")";
+std::optional<glm::vec3> parse_vector(nlohmann::json const &Entry, char const *Name)
+{
+	if (false == Entry.contains(Name))
 		return std::nullopt;
+	auto const values = Entry[Name].get<std::vector<float>>();
+	if (values.size() != 3)
+		throw file_error(std::format(R"("{}" needs three numbers)", Name));
+	return glm::vec3{values[0], values[1], values[2]};
+}
+
+condition parse_condition(nlohmann::json const &Entry, char const *Name)
+{
+	condition result;
+	result.hint = Entry.value("hint", std::string{});
+	result.parameter = Entry.value("parameter", 0.f);
+	result.measure = Entry.value("measure", std::string{});
+	result.place = parse_vector(Entry, "to");
+	if (Entry.contains("min"))
+		result.least = Entry["min"].get<float>();
+	if (Entry.contains("max"))
+		result.most = Entry["max"].get<float>();
+	if (result.hint.empty() == result.measure.empty())
+		throw file_error(std::format(R"("{}" needs either "hint" or "measure")", Name));
+	if (false == result.measure.empty() && false == result.least.has_value() && false == result.most.has_value())
+		throw file_error(R"("measure" needs "min" or "max")");
+	if ((result.measure == distanceMeasure) != result.place.has_value())
+		throw file_error(R"("distance" needs "to", and nothing else has it)");
+	return result;
+}
+
+// one condition, or a list of them
+conditions parse_conditions(nlohmann::json const &Entry, char const *Name)
+{
+	auto const found = Entry.value(Name, nlohmann::json::object()); // not braces: they would make a list of it with gcc
+	if (false == found.is_array())
+		return {parse_condition(found, Name)};
+	if (found.empty())
+		throw file_error(std::format(R"("{}" is empty)", Name));
+	conditions result;
+	for (auto const &entry : found)
+		result.emplace_back(parse_condition(entry, Name));
+	return result;
+}
+
+void parse_instruction(nlohmann::json const &Entry, instruction &Result)
+{
+	Result.texts = parse_texts(Entry);
+	Result.command = Entry.value("command", std::string{});
+	Result.control = Entry.value("control", std::string{});
+	Result.parts = Entry.value("parts", std::vector<std::string>{});
+	Result.cover = Entry.value("cover", std::string{});
+}
+
+step parse_step(nlohmann::json const &Entry)
+{
+	step result;
+	parse_instruction(Entry, result);
+	result.view = parse_vector(Entry, "view");
+	result.once = Entry.value("once", false);
+	result.guard = Entry.value("guard", false);
+	result.done = parse_conditions(Entry, "done");
+	for (auto const &entry : Entry.value("corrections", nlohmann::json::array()))
+	{
+		auto &correction{result.corrections.emplace_back()};
+		parse_instruction(entry, correction);
+		correction.when = parse_conditions(entry, "when");
 	}
-	if (false == result.done.measure.empty() && false == result.done.least.has_value() && false == result.done.most.has_value())
+	return result;
+}
+
+mistake parse_mistake(nlohmann::json const &Entry)
+{
+	return {.texts = parse_texts(Entry), .when = parse_conditions(Entry, "when")};
+}
+
+// the entries of a list, Name and the number of the entry told with what is wrong in it
+template <typename Parse_> auto parse_list(nlohmann::json const &List, std::string_view const Name, Parse_ const Parse)
+{
+	std::vector<decltype(Parse(List))> result;
+	for (auto const &entry : List)
 	{
-		Error = R"("measure" needs "min" or "max")";
-		return std::nullopt;
+		try
+		{
+			result.emplace_back(Parse(entry));
+		}
+		catch (file_error const &e)
+		{
+			throw file_error(std::format("{} {}: {}", Name, result.size() + 1, e.what()));
+		}
 	}
 	return result;
 }
@@ -85,17 +149,9 @@ std::optional<lesson> parse(std::string_view const Text, std::string &Error)
 			return std::nullopt;
 		}
 		lesson result;
-		for (auto const &entry : file["steps"])
-		{
-			std::string error;
-			auto parsed{parse_step(entry, error)};
-			if (false == parsed.has_value())
-			{
-				Error = std::format("step {}: {}", result.steps.size() + 1, error);
-				return std::nullopt;
-			}
-			result.steps.emplace_back(std::move(*parsed));
-		}
+		result.prepared = file.value("prepared", false);
+		result.steps = parse_list(file["steps"], "step", parse_step);
+		result.mistakes = parse_list(file.value("mistakes", nlohmann::json::array()), "mistake", parse_mistake);
 		if (file.contains("end"))
 		{
 			for (auto const &[language, text] : file["end"].items())
@@ -106,8 +162,12 @@ std::optional<lesson> parse(std::string_view const Text, std::string &Error)
 	catch (nlohmann::json::exception const &e)
 	{
 		Error = e.what();
-		return std::nullopt;
 	}
+	catch (file_error const &e)
+	{
+		Error = e.what();
+	}
+	return std::nullopt;
 }
 
 std::string file_name(std::string_view const Scenario)
@@ -147,6 +207,22 @@ bool in_range(condition const &Condition, float const Value)
 	return (false == Condition.least.has_value() || Value >= *Condition.least) && (false == Condition.most.has_value() || Value <= *Condition.most);
 }
 
+float distance_ahead(glm::dvec3 const &Head, glm::dvec3 const &Forward, glm::dvec3 const &Place)
+{
+	auto const way{glm::dvec2{Place.x, Place.z} - glm::dvec2{Head.x, Head.z}};
+	auto const length{static_cast<float>(glm::length(way))};
+	return glm::dot(way, glm::dvec2{Forward.x, Forward.z}) < 0.0 ? -length : length;
+}
+
+std::string number_of(std::vector<step> const &Steps, std::size_t const Index)
+{
+	if (Index >= Steps.size() || Steps[Index].guard)
+		return {};
+	auto const counted = [](step const &Step) { return false == Step.guard; };
+	auto const own{Steps.begin() + static_cast<std::ptrdiff_t>(Index)};
+	return std::format("{}/{}", std::count_if(Steps.begin(), own, counted) + 1, std::ranges::count_if(Steps, counted));
+}
+
 progress::progress(std::vector<bool> Once) : m_once{std::move(Once)}, m_kept(m_once.size(), false) {}
 
 std::size_t progress::first_open(std::vector<bool> const &Met) const
@@ -161,7 +237,7 @@ std::size_t progress::first_open(std::vector<bool> const &Met) const
 
 void progress::update(std::vector<bool> const &Met, double const Deltatime)
 {
-	if (finished())
+	if (finished() || failed())
 		return;
 	auto const moved_to = [&](std::size_t const Index) {
 		m_current = Index;
@@ -199,6 +275,15 @@ void progress::update(std::vector<bool> const &Met, double const Deltatime)
 		m_settle = 0.0;
 		m_tick = tickTime;
 	}
+}
+
+void progress::check(bool const Mistaken, double const Deltatime)
+{
+	// the last step ticked is the end of the lesson, the tick is only seen for a while longer
+	if (finished() || (ticked() && m_current + 1 >= m_once.size()))
+		return;
+	m_mistake = Mistaken ? m_mistake + Deltatime : 0.0;
+	m_failed = m_failed || m_mistake >= settleTime;
 }
 
 pointer place(glm::vec3 const &Point, float const Fov, glm::vec2 const &Screen, float const Margin)

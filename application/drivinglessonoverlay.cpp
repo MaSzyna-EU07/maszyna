@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
+#include "utilities/Timer.h"
 #include "utilities/translation.h"
 #include "utilities/utilities.h"
 #include "vehicle/Driver.h"
@@ -77,22 +78,38 @@ measured_value const *measure_named(std::string_view const Name)
 }
 
 // the names a lesson uses which the game doesn't know; empty if it knows them all
-std::string unknown_name(driving_lesson::step const &Step)
+std::string unknown_name(driving_lesson::conditions const &Conditions)
 {
-	if (false == Step.command.empty() && false == simulation::commandMap.contains(Step.command))
-		return std::format("unknown command \"{}\"", Step.command);
-	if (false == Step.done.hint.empty() && false == hint_named(Step.done.hint).has_value())
-		return std::format("unknown hint \"{}\"", Step.done.hint);
-	if (false == Step.done.measure.empty() && measure_named(Step.done.measure) == nullptr)
-		return std::format("unknown measure \"{}\"", Step.done.measure);
+	for (auto const &condition : Conditions)
+	{
+		if (false == condition.hint.empty() && false == hint_named(condition.hint).has_value())
+			return std::format("unknown hint \"{}\"", condition.hint);
+		if (false == condition.measure.empty() && condition.measure != driving_lesson::distanceMeasure && measure_named(condition.measure) == nullptr)
+			return std::format("unknown measure \"{}\"", condition.measure);
+	}
 	return {};
 }
 
-// a command in the text of the end which the game doesn't know; empty if it knows them all
-std::string unknown_name(driving_lesson::texts const &Ending)
+std::string unknown_name(driving_lesson::instruction const &Instruction, driving_lesson::conditions const &Conditions)
+{
+	if (false == Instruction.command.empty() && false == simulation::commandMap.contains(Instruction.command))
+		return std::format("unknown command \"{}\"", Instruction.command);
+	return unknown_name(Conditions);
+}
+
+std::string unknown_name(driving_lesson::step const &Step)
+{
+	auto result{unknown_name(Step, Step.done)};
+	for (auto correction{Step.corrections.begin()}; result.empty() && correction != Step.corrections.end(); ++correction)
+		result = unknown_name(*correction, correction->when);
+	return result;
+}
+
+// a command in a text to read which the game doesn't know; empty if it knows them all
+std::string unknown_name(driving_lesson::texts const &Texts)
 {
 	std::string result;
-	for (auto const &text : Ending | std::views::values)
+	for (auto const &text : Texts | std::views::values)
 	{
 		driving_lesson::with_keys(text, [&result](std::string_view const Name) {
 			if (std::string const command{Name}; false == simulation::commandMap.contains(command))
@@ -103,6 +120,40 @@ std::string unknown_name(driving_lesson::texts const &Ending)
 	return result;
 }
 
+std::string unknown_name(driving_lesson::mistake const &Mistake)
+{
+	auto const result{unknown_name(Mistake.when)};
+	return result.empty() ? unknown_name(Mistake.texts) : result;
+}
+
+// the first unknown name of a list, with the name and the number of its entry
+template <typename Entry_> std::string unknown_name_of(std::vector<Entry_> const &List, std::string_view const Name)
+{
+	for (std::size_t index{0}; index < List.size(); ++index)
+	{
+		if (auto const unknown{unknown_name(List[index])}; false == unknown.empty())
+			return std::format("{} {}: {}", Name, index + 1, unknown);
+	}
+	return {};
+}
+
+std::string unknown_name(driving_lesson::lesson const &Lesson)
+{
+	auto result{unknown_name_of(Lesson.steps, "step")};
+	if (result.empty())
+		result = unknown_name_of(Lesson.mistakes, "mistake");
+	return result.empty() ? unknown_name(Lesson.ending) : result;
+}
+
+// from the head of the vehicle, the way its driver looks
+float distance_to(glm::vec3 const &Place, TDynamicObject const &Vehicle)
+{
+	auto const rear{Vehicle.physics->CabOccupied() < 0 || (Vehicle.physics->CabOccupied() == 0 && Vehicle.physics->CabActive < 0)};
+	auto const head{Vehicle.CouplerPosition(rear ? VehicleEnd::rear : VehicleEnd::front)};
+	return driving_lesson::distance_ahead(head, rear ? -Vehicle.VectorFront() : Vehicle.VectorFront(), glm::dvec3{Place});
+}
+
+double constexpr preparationTime{180.0}; // the longest the AI driver may take to start the engine [s]
 double constexpr endTime{6.0}; // how long the end of the lesson is told [s]
 double constexpr endingTime{20.0}; // the same with a text to read
 
@@ -173,6 +224,10 @@ void driving_lesson_overlay::load()
 	m_file = file;
 	m_lesson = {};
 	m_progress = {};
+	m_instruction = nullptr;
+	m_mistake = {};
+	m_preparation = preparation::none;
+	m_preparationtime = 0.0;
 	m_finishedtime = 0.0;
 	m_viewedsteps = 0;
 	m_viewmoved = false;
@@ -185,15 +240,7 @@ void driving_lesson_overlay::load()
 	std::string error;
 	auto lesson{driving_lesson::parse(content, error)};
 	if (lesson.has_value())
-	{
-		for (std::size_t index{0}; index < lesson->steps.size() && error.empty(); ++index)
-		{
-			if (auto const unknown{unknown_name(lesson->steps[index])}; false == unknown.empty())
-				error = std::format("step {}: {}", index + 1, unknown);
-		}
-		if (error.empty())
-			error = unknown_name(lesson->ending);
-	}
+		error = unknown_name(*lesson);
 	if (false == error.empty())
 	{
 		ErrorLog(std::format("Bad lesson: {} in file \"{}\"", error, file));
@@ -203,16 +250,80 @@ void driving_lesson_overlay::load()
 	std::vector<bool> once;
 	std::ranges::transform(m_lesson.steps, std::back_inserter(once), &driving_lesson::step::once);
 	m_progress = driving_lesson::progress{std::move(once)};
+	m_preparation = m_lesson.prepared ? preparation::waiting : preparation::none;
 	WriteLog(std::format("Lesson of {} steps: \"{}\"", m_lesson.steps.size(), file));
 }
 
 bool driving_lesson_overlay::is_met(driving_lesson::condition const &Condition, TTrain const &Train) const
 {
+	if (Condition.place.has_value())
+		return driving_lesson::in_range(Condition, distance_to(*Condition.place, *Train.Dynamic()));
 	if (auto const *measure{measure_named(Condition.measure)}; measure != nullptr)
 		return driving_lesson::in_range(Condition, measure->read(*Train.Dynamic()->physics));
 	auto *const driver{Train.Dynamic()->Mechanik};
 	auto const hint{hint_named(Condition.hint)};
 	return driver != nullptr && hint.has_value() && driver->IsHintMet(*hint, Condition.parameter);
+}
+
+bool driving_lesson_overlay::are_met(driving_lesson::conditions const &Conditions, TTrain const &Train) const
+{
+	return std::ranges::all_of(Conditions, [&](auto const &Condition) { return is_met(Condition, Train); });
+}
+
+bool driving_lesson_overlay::prepare(TTrain const &Train, double const Deltatime)
+{
+	auto *const driver{Train.Dynamic()->Mechanik};
+	if (m_preparation == preparation::none || driver == nullptr)
+		return m_preparation != preparation::none;
+	m_preparationtime += Deltatime;
+	auto const late{m_preparationtime > preparationTime};
+	if (false == driver->EngineActive() && false == late)
+	{
+		if (m_preparation == preparation::waiting)
+			driver->TakeControl(true);
+		m_preparation = preparation::running;
+		return true;
+	}
+	if (late)
+		ErrorLog(std::format("Lesson: the engine isn't ready after {} s", preparationTime));
+	if (m_preparation == preparation::running)
+		driver->TakeControl(false);
+	m_preparation = preparation::none;
+	return false;
+}
+
+void driving_lesson_overlay::choose_instruction(TTrain const &Train)
+{
+	m_instruction = nullptr;
+	if (m_progress.finished())
+		return;
+	auto const &step{m_lesson.steps[m_progress.current()]};
+	m_instruction = &step;
+	if (m_progress.ticked())
+		return;
+	if (auto const correction{std::ranges::find_if(step.corrections, [&](auto const &Correction) { return are_met(Correction.when, Train); })}; correction != step.corrections.end())
+		m_instruction = std::to_address(correction);
+}
+
+void driving_lesson_overlay::update_progress(TTrain const &Train, double const Deltatime)
+{
+	std::vector<bool> met;
+	std::ranges::transform(m_lesson.steps, std::back_inserter(met), [&](auto const &Step) { return are_met(Step.done, Train); });
+	m_progress.update(met, Deltatime);
+	auto const mistake{std::ranges::find_if(m_lesson.mistakes, [&](auto const &Mistake) { return are_met(Mistake.when, Train); })};
+	m_progress.check(mistake != m_lesson.mistakes.end(), Deltatime);
+	if (m_progress.failed() && m_mistake.empty() && mistake != m_lesson.mistakes.end())
+		m_mistake = mistake->texts;
+}
+
+void driving_lesson_overlay::close()
+{
+	// the engine half started is given back as it is
+	if (auto const *train{simulation::Train}; m_preparation == preparation::running && train != nullptr && train->Dynamic() != nullptr && train->Dynamic()->Mechanik != nullptr)
+		train->Dynamic()->Mechanik->TakeControl(false);
+	m_preparation = preparation::none;
+	m_instruction = nullptr;
+	m_lesson = {};
 }
 
 void driving_lesson_overlay::render()
@@ -223,16 +334,26 @@ void driving_lesson_overlay::render()
 		return;
 
 	auto const deltatime{static_cast<double>(ImGui::GetIO().DeltaTime)};
-	std::vector<bool> met;
-	std::ranges::transform(m_lesson.steps, std::back_inserter(met), [&](auto const &Step) { return is_met(Step.done, *train); });
-	m_progress.update(met, deltatime);
+	if (prepare(*train, Timer::GetDeltaTime())) // the time of the simulation: the engine doesn't start with the game paused
+	{
+		render_command();
+		return;
+	}
+	update_progress(*train, deltatime);
+	if (m_progress.failed())
+	{
+		render_command();
+		render_note(m_mistake);
+		return;
+	}
+	choose_instruction(*train);
 	update_view(*train, std::min(deltatime, 0.05));
 	if (m_progress.finished())
 	{
 		m_finishedtime += deltatime;
 		if (m_finishedtime > (m_lesson.ending.empty() ? endTime : endingTime))
 		{
-			m_lesson = {};
+			close();
 			return;
 		}
 	}
@@ -242,7 +363,7 @@ void driving_lesson_overlay::render()
 	}
 	render_command();
 	if (m_progress.finished())
-		render_ending();
+		render_note(m_lesson.ending);
 }
 
 std::string driving_lesson_overlay::key_of(std::string const &Command) const
@@ -250,23 +371,26 @@ std::string driving_lesson_overlay::key_of(std::string const &Command) const
 	return m_keyhint ? key_name(m_keyhint(simulation::commandMap.at(Command))) : std::string{};
 }
 
-void driving_lesson_overlay::render_ending() const
+void driving_lesson_overlay::render_note(driving_lesson::texts const &Texts) const
 {
-	if (m_lesson.ending.empty())
+	if (Texts.empty())
 		return;
 	auto const *viewport{ImGui::GetMainViewport()};
-	auto const text{driving_lesson::with_keys(driving_lesson::text(m_lesson.ending, Global.asLang), [this](std::string_view const Name) { return key_of(std::string{Name}); })};
+	auto const text{driving_lesson::with_keys(driving_lesson::text(Texts, Global.asLang), [this](std::string_view const Name) { return key_of(std::string{Name}); })};
 	draw_note(ImVec2(viewport->GetCenter().x, viewport->WorkPos.y + viewport->Size.y * (0.012f + barHeight + 0.035f)), text, ui_look::font_loading, viewport->Size.y * 0.032f);
 }
 
 driving_lesson_overlay::bar_texts driving_lesson_overlay::texts_of_bar() const
 {
-	if (m_progress.finished())
+	if (m_preparation != preparation::none)
+		return {.command = STR("The locomotive is being started, wait"), .stop = STR("Stop the lesson")};
+	if (m_progress.failed())
+		return {.command = STR("Lesson not completed"), .stop = STR("Close the lesson")};
+	if (m_instruction == nullptr)
 		return {.command = STR("Lesson completed"), .done = true};
-	auto const &step{m_lesson.steps[m_progress.current()]};
-	return {.number = std::format("{}/{}", m_progress.current() + 1, m_lesson.steps.size()),
-	        .command = driving_lesson::text(step.texts, Global.asLang),
-	        .key = step.command.empty() ? std::string{} : key_of(step.command),
+	return {.number = driving_lesson::number_of(m_lesson.steps, m_progress.current()),
+	        .command = driving_lesson::text(m_instruction->texts, Global.asLang),
+	        .key = m_instruction->command.empty() ? std::string{} : key_of(m_instruction->command),
 	        .stop = STR("Stop the lesson"),
 	        .done = m_progress.ticked()};
 }
@@ -341,27 +465,29 @@ void driving_lesson_overlay::render_command()
 	if (stopped)
 	{
 		WriteLog("Lesson stopped by the player");
-		m_lesson = {};
+		close();
 	}
 }
 
 void driving_lesson_overlay::render_pointer(TTrain const &Train) const
 {
-	auto const &step{m_lesson.steps[m_progress.current()]};
+	if (m_instruction == nullptr)
+		return;
+	auto const &instruction{*m_instruction};
 	auto const *vehicle{Train.Dynamic()};
 	std::vector<TSubModel *> parts;
 	// the element under a flap can't be seen nor clicked: the flap comes first
-	auto const cover{std::ranges::find(Train.Controls(), step.cover, &std::pair<std::string, TGauge const *>::first)};
+	auto const cover{std::ranges::find(Train.Controls(), instruction.cover, &std::pair<std::string, TGauge const *>::first)};
 	if (auto const covered{cover != Train.Controls().end() && cover->second->GetDesiredValue() < 0.5f}; covered)
 	{
 		parts.emplace_back(cover->second->SubModel);
 	}
 	else if (vehicle->mdKabina != nullptr)
 	{
-		std::ranges::transform(step.parts, std::back_inserter(parts), [vehicle](auto const &Name) { return vehicle->mdKabina->GetFromName(Name); });
+		std::ranges::transform(instruction.parts, std::back_inserter(parts), [vehicle](auto const &Name) { return vehicle->mdKabina->GetFromName(Name); });
 	}
 	std::erase(parts, nullptr);
-	if (auto *const element{Train.Element(step.control)}; parts.empty() && element != nullptr)
+	if (auto *const element{Train.Element(instruction.control)}; parts.empty() && element != nullptr)
 		parts.emplace_back(element);
 	auto const box{Train.ElementBox(parts)};
 	auto const middle{box.middle()};
