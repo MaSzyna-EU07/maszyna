@@ -42,6 +42,7 @@ http://mozilla.org/MPL/2.0/.
 #include <span>
 #include <sstream>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 
 namespace
@@ -1303,18 +1304,19 @@ std::string editor_mode::crossing_summary(level_crossing::design_result const &R
 // workarea <surroundings|tracks|roads|terrain>   the field of work chosen
 editor_mode::selftest_result editor_mode::selftest_crossing(std::string const &command, std::istringstream &words)
 {
+	using enum editor_selftest_result;
 	if (selftest_crossing_command(command, words))
-		return selftest_result::handled;
+		return handled;
 	if (command != "expect")
-		return selftest_result::unhandled;
+		return unhandled;
 	auto const start{words.tellg()};
 	std::string what;
 	words >> what;
 	if (selftest_crossing_expected(what, words))
-		return selftest_result::handled;
+		return handled;
 	words.clear();
 	words.seekg(start);
-	return selftest_result::unhandled;
+	return unhandled;
 }
 
 namespace
@@ -1486,13 +1488,16 @@ class crossing_check
 // the commands of the self-tests of the crossings and what they may expect, a function each; the words after the name of the command
 struct editor_mode::crossing_selftest
 {
-	using handler = void (*)(editor_mode &, std::istringstream &);
-	using entry = std::pair<std::string_view, handler>;
+	template <typename mode_type> using entry = std::pair<std::string_view, void (*)(mode_type &, std::istringstream &)>;
+	// one which works with the tools of the editor, and one which only reads them
+	using work = entry<editor_mode>;
+	using look = entry<editor_mode const>;
 
 	// the one of the name done, false where there's none
-	static bool done(std::span<entry const> const Entries, std::string_view const Name, editor_mode &Mode, std::istringstream &Words)
+	template <typename mode_type, std::size_t entry_count>
+	static bool done(std::array<entry<mode_type>, entry_count> const &Entries, std::string_view const Name, std::type_identity_t<mode_type> &Mode, std::istringstream &Words)
 	{
-		auto const found{std::ranges::find(Entries, Name, &entry::first)};
+		auto const found{std::ranges::find(Entries, Name, &entry<mode_type>::first)};
 		if (found == Entries.end())
 			return false;
 		found->second(Mode, Words);
@@ -1528,7 +1533,7 @@ struct editor_mode::crossing_selftest
 		WriteLog(format("SELFTEST roadlay: %zu pieces from %.1f %.1f to %.1f %.1f at %.2f m", record.roads_created.size(), from.x, from.y, to.x, to.y, height));
 		Mode.push_road_snapshot(std::move(record));
 	}
-	static void probe(editor_mode &, std::istringstream &)
+	static void probe(editor_mode const &, std::istringstream &)
 	{
 		for (auto *road : simulation::Roads.sequence())
 		{
@@ -1558,7 +1563,7 @@ struct editor_mode::crossing_selftest
 		Mode.m_crossing.laid = nullptr;
 		WriteLog("SELFTEST crossinglaypanels: " + done);
 	}
-	static void report(editor_mode &, std::istringstream &Words)
+	static void report(editor_mode const &, std::istringstream &Words)
 	{
 		// crossingreport <x> <z>   what the piece of the road nearest the point makes of the crossing: the tracks under it and around it,
 		// whether it follows the surface of the crossing, the tracks it cuts along
@@ -1574,11 +1579,11 @@ struct editor_mode::crossing_selftest
 			                axis.points[3].z, axis.rolls[0], axis.rolls[1]));
 		}
 	}
-	static void tell_covers(editor_mode &, std::istringstream &Words)
+	static void tell_covers(editor_mode const &, std::istringstream &Words)
 	{
 		// crossingcovers <x> <z>   the panels around the piece of the road at the point and whether it leaves its surface out under each
 		auto const place{point_of(Words)};
-		auto *road{editor_road::nearest({place.x, 0.0, place.y}, 0.0)};
+		auto const *road{editor_road::nearest({place.x, 0.0, place.y}, 0.0)};
 		if (road == nullptr)
 			return;
 		auto const &axis{road->definition().axis};
@@ -1600,7 +1605,7 @@ struct editor_mode::crossing_selftest
 			                panel.top, panel.faces.size(), on ? "on the piece" : "off it", height, covered ? 1 : 0));
 		}
 	}
-	static void show_nodebank(editor_mode &Mode, std::istringstream &Words)
+	static void show_nodebank(editor_mode const &Mode, std::istringstream &Words)
 	{
 		// the window of the node bank open or closed, as its item of the menu of the windows does
 		int open{1};
@@ -1665,7 +1670,7 @@ struct editor_mode::crossing_selftest
 		if (Mode.roadTool->LanesShown() != (shown != 0))
 			Mode.roadTool->ToggleLanes();
 	}
-	static void tell_panels(editor_mode &, std::istringstream &)
+	static void tell_panels(editor_mode const &, std::istringstream &)
 	{
 		// 100 km around: the region on the plane goes through every section of the square
 		for (auto const &panel : editor_road::crossing_panels(glm::dvec2{-1e5}, glm::dvec2{1e5}))
@@ -1674,7 +1679,7 @@ struct editor_mode::crossing_selftest
 			WriteLog(format("SELFTEST crossingpanel: %zu corners, x %.3f..%.3f, z %.3f..%.3f, top %.3f", panel.outline.size(), low.x, high.x, low.y, high.y, panel.top));
 		}
 	}
-	static void expect_surface(editor_mode &, std::istringstream &Words)
+	static void expect_surface(editor_mode const &, std::istringstream &Words)
 	{
 		auto const place{point_of(Words)};
 		double height{0.0};
@@ -1684,7 +1689,7 @@ struct editor_mode::crossing_selftest
 		auto const found{road_surface_height({place.x, 0.0, place.y}, got)};
 		crossing_expectation(found && std::abs(got - height) <= tolerance, format("roadsurface %.2f %.2f", place.x, place.y), found ? format("%.4f", got) : std::string{"no road"}, format("%.4f +- %.4f", height, tolerance));
 	}
-	static void expect_railhead(editor_mode &, std::istringstream &Words)
+	static void expect_railhead(editor_mode const &, std::istringstream &Words)
 	{
 		std::string name;
 		std::string side;
@@ -1709,7 +1714,7 @@ struct editor_mode::crossing_selftest
 		crossing_expectation(found && std::abs(got - wanted) <= tolerance, format("railhead %s %s %.1f", name.c_str(), side.c_str(), distance), found ? format("%.4f", got) : std::string{"no road"},
 		                     format("%.4f +- %.4f", wanted, tolerance));
 	}
-	static void expect_outcome(editor_mode &Mode, std::istringstream &Words)
+	static void expect_outcome(editor_mode const &Mode, std::istringstream &Words)
 	{
 		std::string mode;
 		std::string text;
@@ -1719,7 +1724,7 @@ struct editor_mode::crossing_selftest
 		auto const holds{Mode.m_crossing.last.find(text) != std::string::npos};
 		crossing_expectation(holds != (mode == "lacks"), "crossing " + mode + " " + text, Mode.m_crossing.last, text);
 	}
-	static void expect_refusal(editor_mode &Mode, std::istringstream &Words)
+	static void expect_refusal(editor_mode const &Mode, std::istringstream &Words)
 	{
 		int wanted{0};
 		std::string kind{"cant"};
@@ -1731,13 +1736,13 @@ struct editor_mode::crossing_selftest
 			refused = Mode.m_crossing.breaks.has_value();
 		crossing_expectation(refused == (wanted != 0), "crossingrefused " + kind, refused ? "1" : "0", std::to_string(wanted));
 	}
-	static void expect_holes(editor_mode &Mode, std::istringstream &Words)
+	static void expect_holes(editor_mode const &Mode, std::istringstream &Words)
 	{
 		int wanted{0};
 		Words >> wanted;
 		crossing_expectation(Mode.m_crossing.defects == wanted, "crossingholes", std::to_string(Mode.m_crossing.defects), std::to_string(wanted));
 	}
-	static void expect_cover(editor_mode &, std::istringstream &Words)
+	static void expect_cover(editor_mode const &, std::istringstream &Words)
 	{
 		auto const place{point_of(Words)};
 		int wanted{0};
@@ -1747,7 +1752,7 @@ struct editor_mode::crossing_selftest
 			inside |= std::ranges::any_of(road->covers(), [&place](auto const &Cover) { return level_crossing::touches(Cover, place, place); });
 		crossing_expectation(inside == (wanted != 0), format("roadcovered %.3f %.3f", place.x, place.y), inside ? "1" : "0", std::to_string(wanted));
 	}
-	static void expect_cbp_rows(editor_mode &, std::istringstream &Words)
+	static void expect_cbp_rows(editor_mode const &, std::istringstream &Words)
 	{
 		int wanted{0};
 		std::string model;
@@ -1758,14 +1763,14 @@ struct editor_mode::crossing_selftest
 				++count;
 		crossing_expectation(count == wanted, "cbprows " + model, std::to_string(count), std::to_string(wanted));
 	}
-	static void expect_pieces(editor_mode &, std::istringstream &Words)
+	static void expect_pieces(editor_mode const &, std::istringstream &Words)
 	{
 		int wanted{0};
 		Words >> wanted;
 		auto const count{static_cast<int>(roads_laid().size())};
 		crossing_expectation(count == wanted, "roadpieces", std::to_string(count), std::to_string(wanted));
 	}
-	static void expect_length(editor_mode &, std::istringstream &Words)
+	static void expect_length(editor_mode const &, std::istringstream &Words)
 	{
 		double wanted{0.0};
 		double tolerance{0.0};
@@ -1778,7 +1783,7 @@ struct editor_mode::crossing_selftest
 		}
 		crossing_expectation(std::abs(length - wanted) <= tolerance, "roadlength", format("%.2f", length), format("%.2f within %.2f", wanted, tolerance));
 	}
-	static void expect_gap(editor_mode &, std::istringstream &Words)
+	static void expect_gap(editor_mode const &, std::istringstream &Words)
 	{
 		auto const place{point_of(Words)};
 		int wanted{0};
@@ -1792,26 +1797,28 @@ struct editor_mode::crossing_selftest
 // the command of the crossings done; false: none of them
 bool editor_mode::selftest_crossing_command(std::string_view const Command, std::istringstream &Words)
 {
-	static constexpr std::array<crossing_selftest::entry, 11> commands{{
+	static constexpr std::array<crossing_selftest::work, 6> commands{{
 		{"roadlay", &crossing_selftest::lay_road},
-		{"crossingprobe", &crossing_selftest::probe},
 		{"crossinglaypanels", &crossing_selftest::lay_panels},
-		{"crossingreport", &crossing_selftest::report},
-		{"crossingcovers", &crossing_selftest::tell_covers},
-		{"nodebank", &crossing_selftest::show_nodebank},
 		{"crossingholes", &crossing_selftest::find_holes},
 		{"crossingfix", &crossing_selftest::fix},
 		{"workarea", &crossing_selftest::choose_area},
 		{"roadlanes", &crossing_selftest::show_lanes},
+	}};
+	static constexpr std::array<crossing_selftest::look, 5> looks{{
+		{"crossingprobe", &crossing_selftest::probe},
+		{"crossingreport", &crossing_selftest::report},
+		{"crossingcovers", &crossing_selftest::tell_covers},
+		{"nodebank", &crossing_selftest::show_nodebank},
 		{"crossingpanels", &crossing_selftest::tell_panels},
 	}};
-	return crossing_selftest::done(commands, Command, *this, Words);
+	return crossing_selftest::done(commands, Command, *this, Words) || crossing_selftest::done(looks, Command, *this, Words);
 }
 
 // the expectation of the crossings checked; false: none of them
-bool editor_mode::selftest_crossing_expected(std::string_view const What, std::istringstream &Words)
+bool editor_mode::selftest_crossing_expected(std::string_view const What, std::istringstream &Words) const
 {
-	static constexpr std::array<crossing_selftest::entry, 10> expected{{
+	static constexpr std::array<crossing_selftest::look, 10> expected{{
 		{"roadsurface", &crossing_selftest::expect_surface},
 		{"railhead", &crossing_selftest::expect_railhead},
 		{"crossing", &crossing_selftest::expect_outcome},
