@@ -909,6 +909,11 @@ existing data.
   automatic couplers was gone after loading: the pair stood its length further apart than its coupler allows, and jerked. One
   the scenery put on and the player took off came back. Games saved before load as they did.
   Notices: players who load saved games. Needs: nothing.
+- **A saved game keeps an AI driver who isn't where the scenery puts one.** A driver who went over to the other locomotive or unit of the
+  train before the two were uncoupled, or whom a crew event (`Crew:`) put in a vehicle, was gone after loading: the vehicle braked to a
+  stop with nobody in it. Now the driver goes on with the orders and the timetable of the save, also from games saved before. An entry
+  of such a driver which is damaged is left out, with a line in the log, and the rest loads.
+  Notices: players who load saved games. Needs: nothing.
 - **Welded track buckles in the heat** (#378) when the scenery or an event sets it; no effect otherwise.
 - **A vehicle off the track (`physics.derailment new`) slides less far and no longer falls through the ground**
   (GH#556, #560). The friction on the ground goes from 0.3 to 0.45 on its wheels and from 0.5 to 0.7 on its side: an

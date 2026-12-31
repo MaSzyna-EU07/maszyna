@@ -1213,6 +1213,10 @@ of the two: with no vehicle of the player, the camera has to be where it was in 
 `snapshot_td_coupler_adapter` (fragment `td_coupler_adapter.scn`) loads a train coupled through an adapter over a scenery which
 puts none on.
 
+`snapshot_td_units_parted` (fragment `td_units_parted.scn`) has two locomotives whose driver goes over from the front one to the rear one,
+uncouples the other and drives off, and `snapshot_td_crew_added` (fragment `td_crew.scn`) a driver put in an empty locomotive by an event.
+Loaded, the driver has to be in the vehicle, though the scenery has nobody there nor in anything coupled to it.
+
 `snapshot_td_switch_dead_end` (fragment `td_off_track.scn`) takes its snapshot after a locomotive ran off the end of a switch thrown
 to a way nothing is joined to, while the way the switch is loaded at goes on: the end is the one of the way it was thrown to.
 

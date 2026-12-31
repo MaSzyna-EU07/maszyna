@@ -27,6 +27,10 @@ cab_state read_cab(record const &Entry, cab_state Now);
 // whether the AI drove the vehicle of the name when the snapshot was taken: its entry "driver" says so. not without one, nor with one
 // which doesn't tell
 bool driven_by_ai(document const &Document, std::string_view Vehicle);
+// whether an AI driver can be made from the entry "driver" alone, for a vehicle the scenery has nobody in: it says that the AI drives,
+// with which orders, which of them the driver is on, and with which flags. one with any of them missing or damaged makes none: it would
+// be a driver who does something else than the one of the snapshot did
+bool makes_ai_driver(record const &Entry);
 
 struct free_camera {
 	glm::dvec3 position{0.0}; // [m]
