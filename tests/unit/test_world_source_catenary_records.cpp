@@ -371,34 +371,24 @@ TEST_CASE("the keys #1050 added to the reader of the catenary become fields of t
 	CHECK(false == refused("node 1000 0 s_1 suspension support Konstrukcja_1 messenger p_1 sign2 we1 back endsuspension").empty());
 }
 
-TEST_CASE("a chain kept as a record of an older layout is read without the wires let go of, the pairs and the section breaks") {
-	auto const record{made(CatenaryType(), "node -1 0 c_1 chain power pwr suspensions s_1 s_2 endchain")};
-	world_source_binary::FieldWriter written;
-	world_source_record::Write(written, record);
-	world_source_binary::FieldReader reader{written.Bytes()};
-	auto const type{reader.U32()};
-	CHECK(reader.U32() == 3);
-	auto const form{reader.U32()};
-	std::string const lead{reader.Text()};
-	std::string const values{reader.Text()};
-	// the three absent lists, ahead of the suspensions (there, and two names); the layout 1 has none of them, the layout 2 not the last one
-	using namespace std::string_view_literals;
-	auto const lists{values.rfind("\0\0\0\1\2\0\0\0"sv)};
-	REQUIRE(lists != std::string::npos);
-	for (std::uint32_t const layout : {1, 2}) {
-		CAPTURE(layout);
-		auto kept{values};
-		kept.erase(lists, layout == 1 ? 3 : 1);
-		world_source_binary::FieldWriter older;
-		older.U32(type);
-		older.U32(layout);
-		older.U32(form);
-		older.Text(lead);
-		older.Text(kept);
-		world_source_binary::FieldReader olderReader{older.Bytes()};
+TEST_CASE("a chain is kept in the oldest layout which holds its fields, and read back from it") {
+	struct kept_chain {
+		std::string keys;
+		std::uint32_t layout;
+	};
+	// the wires let go of and the pairs came with the layout 2, the section breaks with the layout 3
+	for (auto const &[keys, layout] : {kept_chain{"", 1}, kept_chain{"free s_2 messenger ", 2}, kept_chain{"pair 2 start s_2 ", 2}, kept_chain{"section_break start s_2 c_0 ", 3}}) {
+		CAPTURE(keys);
+		auto const record{made(CatenaryType(), "node -1 0 c_1 chain power pwr " + keys + "suspensions s_1 s_2 endchain")};
+		world_source_binary::FieldWriter written;
+		world_source_record::Write(written, record);
+		world_source_binary::FieldReader header{written.Bytes()};
+		static_cast<void>(header.U32()); // the type
+		CHECK(header.U32() == layout);
+		world_source_binary::FieldReader reader{written.Bytes()};
 		world_source_record::Record read;
-		CHECK(world_source_record::Read(olderReader, read) == "");
-		CHECK(olderReader.Done());
+		CHECK(world_source_record::Read(reader, read) == "");
+		CHECK(reader.Done());
 		CHECK(world_source_record::Statement(read) == world_source_record::Statement(record));
 	}
 }
