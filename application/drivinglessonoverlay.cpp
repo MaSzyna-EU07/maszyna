@@ -288,9 +288,10 @@ bool driving_lesson_overlay::are_met(driving_lesson::conditions const &Condition
 
 bool driving_lesson_overlay::prepare(TTrain const &Train, double const Deltatime)
 {
+	using enum preparation;
 	auto *const driver{Train.Dynamic()->Mechanik};
-	if (m_preparation == preparation::none || driver == nullptr)
-		return m_preparation != preparation::none;
+	if (m_preparation == none || driver == nullptr)
+		return m_preparation != none;
 	m_preparationtime += Deltatime;
 	auto const late{m_preparationtime > preparationTime};
 	auto const ready{driver->EngineActive() && Train.Dynamic()->physics->brakePipe.Pressure() >= preparedPipe};
@@ -299,14 +300,14 @@ bool driving_lesson_overlay::prepare(TTrain const &Train, double const Deltatime
 	{
 		// each time: at the start the game itself gives the vehicle to the player, a moment after the lesson is there
 		driver->TakeControl(true);
-		m_preparation = preparation::running;
+		m_preparation = running;
 		return true;
 	}
 	if (late)
 		ErrorLog(std::format("Lesson: the engine isn't ready after {} s", preparationTime));
-	if (m_preparation == preparation::running)
+	if (m_preparation == running)
 		driver->TakeControl(false);
-	m_preparation = preparation::none;
+	m_preparation = none;
 	return false;
 }
 
