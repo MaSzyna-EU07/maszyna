@@ -4844,7 +4844,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void model_followed(std::set<layout::line_id> const &Changed, std::set<layout::line_id> const &Hand, std::set<layout::line_id> const &Off) const;
 	// a track saved with its own export, one of a line of the model: the line keeps it in its records, to have it when opened again
 	void model_path_written(TTrack const &Track, glm::dvec3 const &Offset, std::string const &Text) const;
-	void model_plan_drop();
+	void model_plan_drop() const;
 	// the setting is on and the project of the map is open
 	bool model_on() const;
 	bool model_taken() const; // the setting as it was taken when the scenery was opened, for the session
@@ -4862,9 +4862,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void model_run(std::vector<layout::command> Commands, model_context Context);
 	// the tracks of the lines the command changed made again, those of the lines gone taken away: one step of the history with its token
 	std::vector<TTrack *> model_tracks_after(std::uint64_t const Token, layout::network const &Before, std::set<layout::line_id> const &Changed, std::set<layout::line_id> const &Removed, model_context const &Context);
-	void model_told(layout::outcome const &Outcome, bool const Refused, std::string const &What = {});
+	void model_told(layout::outcome const &Outcome, bool const Refused, std::string const &What = {}) const;
 	// the editor's step of a command taken back or brought again
-	void model_history(std::uint64_t const Token, bool const Undo);
+	void model_history(std::uint64_t const Token, bool const Undo) const;
 	// the save: the text of a managed track as made; the model given to the store, to be written with the tracks (the layers the nodes
 	// written go into: Written), returns the reason why it can't be; and what the save came to
 	std::optional<std::string> model_path_text(TTrack const &Track, glm::dvec3 const &Offset);
@@ -4887,10 +4887,10 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void model_delete_line(layout::line_id const Line);
 	// the tracks of the names go, or are renamed (Rename), only after the scenarios using the map are looked through, and the user says so
 	// where any names them
-	void model_check_users(std::vector<std::string> Names, std::function<void()> Then, bool const Rename = false);
+	void model_check_users(std::vector<std::string> Names, std::function<void()> const &Then, bool const Rename = false);
 	// the track given the name (valid), as the inspector renames it: a name the scenarios use goes only when the user says so
 	void track_rename(TTrack &Track, std::string const &Name);
-	void render_model_windows();
+	void render_model_windows() const;
 	std::string model_label(TTrack const *Track) const;
 	layout::network const &model_network() const;
 	// what the last command came to as the user reads it: the reasons and the notes of the norms in the language of the editor
