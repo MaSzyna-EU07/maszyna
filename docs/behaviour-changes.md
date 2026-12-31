@@ -877,6 +877,10 @@ existing data.
   the threshold in force and the current of the automatic start. Before, a locomotive loaded from a snapshot always had the
   low one, so it could trip in the heavy start it had been saved in, and an AI driver went on by other notches. Snapshots
   taken before load as they did. Notices: players who load snapshots. Needs: nothing.
+- **A saved game keeps the energy meter of a vehicle and the lock of its automatic couplers.** The energy drawn and returned started
+  from zero after loading. Two vehicles which had hit each other too fast to couple, or had just been uncoupled, stay locked until they
+  part, as without the saved game; before, they coupled as soon as it loaded if they still touched. Games saved before load as they did.
+  Notices: players who load saved games. Needs: nothing.
 - **A saved game keeps the selector of the pantographs and three switches of the cab**: the fans of the resistors forced on, the
   mirrors kept folded, the water circuits of a diesel joined. Before, they stood after loading as the scenery starts with
   them. Games saved before load as they did. Notices: players who load saved games. Needs: nothing.
