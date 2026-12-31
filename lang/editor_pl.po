@@ -5202,6 +5202,12 @@ msgstr "Nazwa##designname"
 msgid "Otherwise the second switch diverges the same way as the first, to the other side for Rpd, to the same side for Rpj"
 msgstr "W przeciwnym razie druga zwrotnica odgałęzia się tak samo jak pierwsza, w drugą stronę dla Rpd, w tę samą dla Rpj"
 
+msgid "As Id-4 has the one-sided double switches: the parts above are the outer one of the two diverging tracks, the ones below the inner one, both from the start of the switch and the same up to the second switch"
+msgstr "Tak jak rozjazdy podwójne jednostronne w Id-4: części powyżej to zewnętrzny z dwóch torów zwrotnych, części poniżej to wewnętrzny, oba od początku rozjazdu i jednakowe aż do drugiej zwrotnicy"
+
+msgid "The second switch is on the diverging track"
+msgstr "Druga zwrotnica leży na torze zwrotnym"
+
 msgid "Own: "
 msgstr "Własny: "
 

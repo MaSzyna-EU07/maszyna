@@ -1778,6 +1778,10 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		TTrack *first{nullptr};
 		TTrack *link{nullptr};
 		TTrack *second{nullptr};
+		// the second switch goes on from the diverging track of the first, else from its main one
+		bool branched() const;
+		// the track between the two runs from the second one to the first
+		bool link_reversed() const;
 	};
 	std::optional<double_switch> double_of(TTrack const &Track) const;
 	// a slip of the scenery the track is a part of: its switches, all its tracks, the switches among them, and its ends where it joins
@@ -2036,7 +2040,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		{
 			std::string name;
 			std::array<std::string, 4> files;
-			std::array<double, 4> heights{};
+			std::array<editor_track::drive_model, 4> models{};
 			bool preferred{false};
 		};
 		std::vector<drive_family> drives;
@@ -2153,7 +2157,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool plan_switch_branch(segment_data const &Path, editor_track::joint const &Joint, switch_branch &Branch) const;
 	void lay_switch_branch(switch_branch const &Branch, editor_track::edit &Edit) const;
 	// of the joints off the main straight of the switch, the neighbours in Skip left out
-	std::vector<switch_branch> switch_branches(TTrack const &Track, std::vector<editor_track::joint> const &Joints, std::vector<TTrack const *> const &Skip = {}) const;
+	std::vector<switch_branch> switch_branches(TTrack const &Track, std::vector<editor_track::joint> const &Joints, std::vector<TTrack const *> const &Skip = {}, TTrack const *Along = nullptr) const;
 	// for the paths the switch has now; the joints of the branches which can be laid are handled, the others are left out. Gives the notes for the user
 	std::string plan_switch_branches(TTrack const &Track, std::vector<editor_track::joint> const &Joints, std::vector<switch_branch> &Branches, std::vector<bool> &Handled) const;
 	// room on the straight of the whole double switch along the axis of its first switch, and the length of the set

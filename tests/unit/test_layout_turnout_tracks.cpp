@@ -117,6 +117,64 @@ struct drawn_chain {
 	}
 };
 
+// the pieces of a path read back as they were written, joined to the bit, within half a millimetre of the line both ways; m, the farthest
+double check_pieces(segment_data const &Path, std::vector<layout::generated_piece> const &Pieces, layout::solved_line const &Line) {
+	double worst{0.0};
+	auto const &read{Path.pieces.empty() ? std::vector{Path} : Path.pieces};
+	REQUIRE(read.size() == Pieces.size());
+	CHECK(read.front().points[segment_data::point::start] == Path.points[segment_data::point::start]);
+	CHECK(read.back().points[segment_data::point::end] == Path.points[segment_data::point::end]);
+	for (std::size_t k = 0; k < read.size(); ++k) {
+		CAPTURE(k);
+		CHECK(read[k].points == Pieces[k].path.points);
+		CHECK(read[k].rolls == Pieces[k].path.rolls);
+		if (k > 0) {
+			CHECK(read[k - 1].points[segment_data::point::end] == read[k].points[segment_data::point::start]);
+			CHECK(read[k - 1].rolls[1] == read[k].rolls[0]);
+		}
+		// measured along the line as it runs
+		auto const forward{Pieces[k].from < Pieces[k].to};
+		auto const curve{layout::drawn(forward ? read[k] : geometry::reversed(read[k]))};
+		auto const from{std::min(Pieces[k].from, Pieces[k].to)};
+		auto const to{std::max(Pieces[k].from, Pieces[k].to)};
+		auto const there{layout::deviation(Line, curve, from, to)};
+		auto const back{line_from_curve(Line, curve, from, to)};
+		CHECK(there < kHalfMillimetre);
+		CHECK(back < kHalfMillimetre);
+		worst = std::max({worst, there, back});
+	}
+	return worst;
+}
+
+// the roll at the start or the end of a path, of its pieces if it has any
+float roll_at(segment_data const &Path, bool const Start) {
+	auto const index{Start ? 0U : 1U};
+	if (Path.pieces.empty()) {
+		return Path.rolls[index];
+	}
+	return (Start ? Path.pieces.front() : Path.pieces.back()).rolls[index];
+}
+
+// the tracks beyond a leg of a turnout, at the start or the end of its main path, have the same numbers there: the place and the roll as
+// each runs
+void check_beyond(layout::network const &State, layout::node const &Leg, segment_data const &Main, bool const Start) {
+	for (auto const &end : Leg.ends) {
+		if (layout::owner_of(State, end.line) != nullptr) {
+			continue;
+		}
+		auto const theirs{layout::generate(State, end.line)};
+		REQUIRE(theirs.errors.empty());
+		auto const from_start{end.end == layout::line_end::start};
+		auto const &piece{from_start ? theirs.pieces.front().path : theirs.pieces.back().path};
+		CHECK(piece.points[from_start ? segment_data::point::start : segment_data::point::end] == Leg.position);
+		CHECK(Main.points[Start ? segment_data::point::start : segment_data::point::end] == Leg.position);
+		// running on from it, the same roll; meeting it head on, the other sign
+		auto const their_roll{piece.rolls[from_start ? 0 : 1]};
+		auto const runs_on{Start != from_start};
+		CHECK(roll_at(Main, Start) == (runs_on ? their_roll : -their_roll));
+	}
+}
+
 } // namespace
 
 TEST_CASE("layout generator G: switch tracks read back by TTrack::Load: the legs at the nodes to the bit, both paths within 0.5 mm, the velocity") {
@@ -175,57 +233,14 @@ TEST_CASE("layout generator G: switch tracks read back by TTrack::Load: the legs
 			auto const &path{track->m_paths[i]};
 			CHECK(path.points[segment_data::point::start] == start);
 			CHECK(path.points[segment_data::point::end] == ends[i]);
-			// the pieces as written, joined to the bit, within half a millimetre of the line both ways
-			auto const &pieces{made.pieces[i]};
-			auto const &read{path.pieces.empty() ? std::vector<segment_data>{path} : path.pieces};
-			REQUIRE(read.size() == pieces.size());
-			CHECK(read.front().points[segment_data::point::start] == start);
-			CHECK(read.back().points[segment_data::point::end] == ends[i]);
-			auto const &solved{state.find(lines[i])->solved};
-			for (std::size_t k = 0; k < read.size(); ++k) {
-				CAPTURE(k);
-				CHECK(read[k].points == pieces[k].path.points);
-				CHECK(read[k].rolls == pieces[k].path.rolls);
-				if (k > 0) {
-					CHECK(read[k - 1].points[segment_data::point::end] == read[k].points[segment_data::point::start]);
-					CHECK(read[k - 1].rolls[1] == read[k].rolls[0]);
-				}
-				// measured along the line as it runs
-				auto const forward{pieces[k].from < pieces[k].to};
-				auto const curve{layout::drawn(forward ? read[k] : geometry::reversed(read[k]))};
-				auto const from{std::min(pieces[k].from, pieces[k].to)};
-				auto const to{std::max(pieces[k].from, pieces[k].to)};
-				auto const there{layout::deviation(solved, curve, from, to)};
-				auto const back{line_from_curve(solved, curve, from, to)};
-				CHECK(there < kHalfMillimetre);
-				CHECK(back < kHalfMillimetre);
-				worst = std::max({worst, there, back});
-			}
+			worst = std::max(worst, check_pieces(path, made.pieces[i], state.find(lines[i])->solved));
 		}
 		// the diverging track of the radius bent, the main one of the curve it lies in
 		auto const sharpest{std::ranges::min(made.pieces[1], {}, [](layout::generated_piece const &Piece) { return Piece.path.radius > 0.f ? Piece.path.radius : 1e9f; }).path.radius};
 		CHECK(sharpest == doctest::Approx(std::abs(turnout.diverging_radius)).epsilon(1e-6));
 		// the tracks on the other side of the legs have the same numbers there: the place and the roll as each runs
 		for (auto const leg : {turnout.start, turnout.main_end}) {
-			auto const &node{*state.find(leg)};
-			for (auto const &end : node.ends) {
-				if (layout::owner_of(state, end.line) != nullptr) {
-					continue;
-				}
-				auto const theirs{layout::generate(state, end.line)};
-				REQUIRE(theirs.errors.empty());
-				auto const &piece{end.end == layout::line_end::start ? theirs.pieces.front().path : theirs.pieces.back().path};
-				auto const index{end.end == layout::line_end::start ? segment_data::point::start : segment_data::point::end};
-				CHECK(piece.points[index] == node.position);
-				auto const &mine{track->m_paths[0]};
-				auto const my_index{leg == turnout.start ? segment_data::point::start : segment_data::point::end};
-				CHECK(mine.points[my_index] == node.position);
-				// running on from it, the same roll; meeting it head on, the other sign
-				auto const their_roll{piece.rolls[end.end == layout::line_end::start ? 0 : 1]};
-				auto const my_roll{(mine.pieces.empty() ? mine : (leg == turnout.start ? mine.pieces.front() : mine.pieces.back())).rolls[leg == turnout.start ? 0 : 1]};
-				auto const runs_on{(leg == turnout.start) == (end.end == layout::line_end::end)};
-				CHECK(my_roll == (runs_on ? their_roll : -their_roll));
-			}
+			check_beyond(state, *state.find(leg), track->m_paths[0], leg == turnout.start);
 		}
 	}
 	MESSAGE("the switch tracks: the farthest piece " << worst * 1000.0 << " mm from its line");

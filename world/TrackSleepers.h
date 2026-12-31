@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -137,6 +138,8 @@ beam_model const *timber_model( TTrack const &Track );
 beam_model const *plain_model( TTrack const &Track );
 // the model of timbers set for the track itself or in eu07.ini, not looking at the tracks about it
 beam_model const *own_timber_model( TTrack const &Track );
+// how high over the points of the track the tops of its timbers lie, by the plates under the feet of its rails; none where it lays none
+std::optional<double> timber_top( TTrack const &Track );
 // the model the track lays the timbers of the beams of: its own, else that of the tracks most of its timbers carry with one of their
 // own, as a switch it shares its timbers with, else the one of eu07.ini
 beam_model const *timber_model( TTrack const &Track, std::vector<beam> const &Beams );
@@ -226,5 +229,7 @@ layout_check check();
 // across all of their rails turned to the bisectors of frogs and crossings, and the plain sleepers square to each track where no
 // timber carries it, in step with the timbers. every beam is laid with one track of the cluster
 std::vector<beam> place( TTrack const &Track );
+// the beams laid with all the tracks of its cluster, those under the track among them whichever of the tracks they're laid with
+std::vector<beam> place_around( TTrack const &Track );
 
 } // namespace track_sleepers

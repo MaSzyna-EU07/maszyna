@@ -310,6 +310,20 @@ TEST_CASE("editor records: the description of a template (//$e) read and written
 
 	include_info first;
 	std::string error;
+	// where the bay of the timbers of a drive is; one which doesn't say is as before
+	folder.write("drive.inc", "//$e version: 1\n//$e category: switch drive\n//$e switch: {hand: left, drive: right, bay: 0.61, height: 0.02, seat: -0.01, across: 1.1}\n");
+	folder.write("drive_old.inc", "//$e version: 1\n//$e category: switch drive\n//$e switch: {hand: left, drive: left, default: true}\n");
+	include_info drive;
+	REQUIRE(editor_includes::load("drive.inc", drive, error));
+	CHECK(drive.switch_bay == 0.61);
+	CHECK(drive.switch_height == 0.02);
+	CHECK(drive.switch_seat == -0.01);
+	CHECK(drive.switch_across == 1.1);
+	include_info old;
+	REQUIRE(editor_includes::load("drive_old.inc", old, error));
+	CHECK_FALSE(old.switch_bay.has_value());
+	CHECK_FALSE(old.switch_seat.has_value());
+	CHECK_FALSE(old.switch_across.has_value());
 	REQUIRE(editor_includes::load("semaphore.inc", first, error));
 	CHECK(first.name == "Semaphore, 2 arms");
 	CHECK(first.category == "signals");

@@ -429,7 +429,10 @@ std::string MapStore::Open(std::string const &sceneryFolder, std::string_view co
 	m_scenarioModelBefore.clear();
 	m_modelWaiting.reset();
 	m_modelFile.clear();
-	m_files.clear();
+	{
+		std::scoped_lock const lock{m_storedLock};
+		m_files.clear();
+	}
 	m_added.clear();
 	{
 		std::scoped_lock const lock{m_textsLock};
@@ -521,33 +524,45 @@ std::string MapStore::takeTexts(std::vector<std::pair<std::string, std::string>>
 			continue;
 		}
 		auto const place{holder(name)};
-		// a layer of its own, kept as a stored file, or made in the editor and written the first time
-		if (auto const kept{place >= m_packages.size() && keepsFile(name)}; kept || (place >= m_packages.size() && m_added.contains(name) && false == Beside(name).empty())) {
-			if (auto const held{kept ? Text(name) : nullptr}; held == nullptr || *held != text) {
-				edits.files.emplace(name, &text);
-				edits.saved.emplace_back(name, &text);
-			}
+		if (place >= m_packages.size()) {
+			if (false == takeFile(name, text, edits))
+				return std::format(R"(no package holds "{}")", name);
 			continue;
 		}
-		if (place >= m_packages.size())
-			return std::format(R"(no package holds "{}")", name);
-		if (m_repeated.contains(name))
-			return std::format(R"("{}": the file is held by the packages at more than one place)", name);
-		if (text == *Text(name))
-			continue;
-		auto [entry, added]{edits.packages.try_emplace(place)};
-		if (added)
-			entry->second.first = m_packages[place].package;
-		auto &[package, changed]{entry->second};
-		auto const layer{m_sceneryFolder + name};
-		if (auto const failure{SetLayerText(package, layer, text, changed)}; false == failure.empty())
-			return std::format(R"("{}": {})", name, failure);
-		// the stamp of the file is now that of its text as the editor saved it: the files the package was made of, should they come back,
-		// aren't taken for its source
-		if (auto const file{std::ranges::find(package.files, layer)}; file != package.files.end() && package.stamps.size() == package.files.size())
-			package.stamps[static_cast<std::size_t>(file - package.files.begin())] = {text.size(), 0, world_logic_cache::text_hash(text)};
+		if (auto const failure{takeLayer(place, name, text, edits)}; false == failure.empty())
+			return failure;
+	}
+	return {};
+}
+
+bool MapStore::takeFile(std::string const &name, std::string const &text, Edits &edits) const {
+	auto const kept{keepsFile(name)};
+	if (false == kept && (false == m_added.contains(name) || Beside(name).empty()))
+		return false;
+	if (auto const held{kept ? Text(name) : nullptr}; held == nullptr || *held != text) {
+		edits.files.try_emplace(name, &text);
 		edits.saved.emplace_back(name, &text);
 	}
+	return true;
+}
+
+std::string MapStore::takeLayer(std::size_t const place, std::string const &name, std::string const &text, Edits &edits) const {
+	if (m_repeated.contains(name))
+		return std::format(R"("{}": the file is held by the packages at more than one place)", name);
+	if (text == *Text(name))
+		return {};
+	auto [entry, added]{edits.packages.try_emplace(place)};
+	if (added)
+		entry->second.first = m_packages[place].package;
+	auto &[package, changed]{entry->second};
+	auto const layer{m_sceneryFolder + name};
+	if (auto const failure{SetLayerText(package, layer, text, changed)}; false == failure.empty())
+		return std::format(R"("{}": {})", name, failure);
+	// the stamp of the file is now that of its text as the editor saved it: the files the package was made of, should they come back,
+	// aren't taken for its source
+	if (auto const file{std::ranges::find(package.files, layer)}; file != package.files.end() && package.stamps.size() == package.files.size())
+		package.stamps[static_cast<std::size_t>(file - package.files.begin())] = {text.size(), 0, world_logic_cache::text_hash(text)};
+	edits.saved.emplace_back(name, &text);
 	return {};
 }
 
@@ -622,8 +637,7 @@ std::vector<std::pair<std::string, std::optional<std::string>>> MapStore::Replac
 }
 
 std::string MapStore::Model() const {
-	auto const held{std::ranges::find_if(m_packages, [](Held const &entry) { return false == entry.package.model.empty(); })};
-	if (held != m_packages.end())
+	if (auto const held{std::ranges::find_if(m_packages, [](Held const &entry) { return false == entry.package.model.empty(); })}; held != m_packages.end())
 		return held->package.model;
 	if (false == m_scenarioModel.empty())
 		return m_scenarioModel;
@@ -658,6 +672,55 @@ std::optional<MapStore::ModelPlace> MapStore::modelPlace() const {
 	return m_packages.empty() ? std::nullopt : std::optional{ModelPlace{0}};
 }
 
+std::string MapStore::takeModel(ModelPlace const &place, Edits &edits) const {
+	auto const &model{*edits.model};
+	if (place.package != noPackage) {
+		// the model with the texts of its file, in the same write: a model as it was writes nothing
+		if (model == m_packages[place.package].package.model)
+			return {};
+		auto [entry, added]{edits.packages.try_emplace(place.package)};
+		if (added)
+			entry->second.first = m_packages[place.package].package;
+		entry->second.first.model = model;
+		return {};
+	}
+	edits.modelFile = place.file;
+	if (edits.modelFile.empty())
+		return {};
+	if (edits.modelFile == m_scenario) {
+		edits.scenarioModel = model != m_scenarioModel;
+		return {};
+	}
+	if (edits.files.contains(edits.modelFile))
+		return {};
+	auto const held{keepsFile(edits.modelFile)};
+	edits.modelText = held ? Text(edits.modelFile) : nullptr;
+	if (edits.modelText == nullptr)
+		return std::format(R"("{}", where the model of the tracks goes, can't be read)", edits.modelFile);
+	if (std::scoped_lock const lock{m_storedLock}; m_files[edits.modelFile] != model)
+		edits.files.try_emplace(edits.modelFile, edits.modelText.get());
+	return {};
+}
+
+std::string MapStore::store(Edits &edits, bool const scenarioWritten, std::vector<std::string> &written, std::vector<Snapshot> &snapshots, std::string &storedAs) {
+	for (auto const &[name, text] : edits.files) {
+		if (auto const failure{writeFile(name, *text, name == edits.modelFile ? std::optional<std::string_view>{*edits.model} : std::nullopt, snapshots)}; false == failure.empty())
+			return failure;
+	}
+	for (auto &[at, entry] : edits.packages) {
+		auto &[package, changed]{entry};
+		if (changed.empty() && package.model == m_packages[at].package.model)
+			continue;
+		if (auto const failure{writePackage(at, std::move(package), changed, snapshots)}; false == failure.empty())
+			return failure;
+		written.push_back(m_packages[at].folder);
+	}
+	if (false == scenarioWritten)
+		return {};
+	auto const kept{edits.scenario != nullptr ? nullptr : Text(m_scenario)};
+	return writeScenario(edits.scenario != nullptr ? *edits.scenario : *kept, edits.scenarioModel ? std::optional<std::string_view>{*edits.model} : std::nullopt, snapshots, storedAs);
+}
+
 std::string MapStore::Write(std::vector<std::pair<std::string, std::string>> const &texts, std::vector<std::string> &written) {
 	m_lastWrite.clear();
 	m_textsBefore.clear();
@@ -671,73 +734,39 @@ std::string MapStore::Write(std::vector<std::pair<std::string, std::string>> con
 	// the packages with the texts taken, checked whole before any is written, and the text of the scenario held, stored after them;
 	// nothing is written when it can't be
 	Edits edits;
-	auto &[edited, saved, scenario, files]{edits};
+	edits.model = model;
 	std::string storedAs;
 	auto const place{model.has_value() ? modelPlace() : std::nullopt};
 	if (model.has_value() && false == place.has_value())
 		return "there is no package for the model of the tracks";
 	if (auto const failure{takeTexts(texts, edits)}; false == failure.empty())
 		return failure;
-	// the model with the texts of its file, in the same write: a model as it was writes nothing
-	if (place.has_value() && place->package != noPackage && *model != m_packages[place->package].package.model) {
-		auto [entry, added]{edited.try_emplace(place->package)};
-		if (added)
-			entry->second.first = m_packages[place->package].package;
-		entry->second.first.model = *model;
-	}
-	auto const modelFile{place.has_value() && place->package == noPackage ? place->file : std::string{}};
-	auto const scenarioModel{false == modelFile.empty() && modelFile == m_scenario && *model != m_scenarioModel};
-	// kept here for the write of a file whose text stays
-	std::shared_ptr<std::string const> modelText;
-	if (false == modelFile.empty() && modelFile != m_scenario && false == files.contains(modelFile)) {
-		auto const held{keepsFile(modelFile)};
-		modelText = held ? Text(modelFile) : nullptr;
-		if (modelText == nullptr)
-			return std::format(R"("{}", where the model of the tracks goes, can't be read)", modelFile);
-		if (std::scoped_lock const lock{m_storedLock}; m_files[modelFile] != *model)
-			files.emplace(modelFile, modelText.get());
-	}
+	if (auto const failure{place.has_value() ? takeModel(*place, edits) : std::string{}}; false == failure.empty())
+		return failure;
 	// a file not there before: the index of the scenario has to list it, or it would be taken for one nothing reads
-	auto const filesAdded{std::ranges::any_of(files, [this](auto const &entry) { return false == m_filesBefore.contains(entry.first) && false == m_storedBefore.contains(entry.first); })};
-	auto const scenarioWritten{false == m_scenario.empty() && (scenario != nullptr || scenarioModel || filesAdded)};
-	if (scenarioWritten) {
-		if (auto const failure{scenarioOnDisk()}; false == failure.empty())
-			return failure;
-	}
+	auto const filesAdded{std::ranges::any_of(edits.files, [this](auto const &entry) { return false == m_filesBefore.contains(entry.first) && false == m_storedBefore.contains(entry.first); })};
+	auto const scenarioWritten{false == m_scenario.empty() && (edits.scenario != nullptr || edits.scenarioModel || filesAdded)};
+	if (auto const failure{scenarioWritten ? scenarioOnDisk() : std::string{}}; false == failure.empty())
+		return failure;
 	std::vector<Snapshot> snapshots;
 	// what this call wrote goes back as it was, byte for byte, so no package is left with a part of the save
-	for (auto const &[name, text] : files) {
-		if (auto const failure{writeFile(name, *text, name == modelFile ? std::optional<std::string_view>{*model} : std::nullopt, snapshots)}; false == failure.empty())
-			return undone(failure, snapshots);
-	}
-	for (auto &[at, entry] : edited) {
-		auto &[package, changed]{entry};
-		if (changed.empty() && package.model == m_packages[at].package.model)
-			continue;
-		if (auto const failure{writePackage(at, std::move(package), changed, snapshots)}; false == failure.empty())
-			return undone(failure, snapshots);
-		written.push_back(m_packages[at].folder);
-	}
-	if (scenarioWritten) {
-		auto const kept{scenario != nullptr ? nullptr : Text(m_scenario)};
-		if (auto const failure{writeScenario(scenario != nullptr ? *scenario : *kept, scenarioModel ? std::optional<std::string_view>{*model} : std::nullopt, snapshots, storedAs)}; false == failure.empty())
-			return undone(failure, snapshots);
-	}
-	if (scenario != nullptr)
-		saved.emplace_back(m_scenario, scenario);
+	if (auto const failure{store(edits, scenarioWritten, written, snapshots, storedAs)}; false == failure.empty())
+		return undone(failure, snapshots);
+	if (edits.scenario != nullptr)
+		edits.saved.emplace_back(m_scenario, edits.scenario);
 	if (snapshots.empty())
 		return {};
 	m_storedAsBefore = m_storedAs;
 	m_scenarioModelBefore = m_scenarioModel;
 	if (scenarioWritten)
 		m_storedAs = std::move(storedAs);
-	if (scenarioModel)
+	if (edits.scenarioModel)
 		m_scenarioModel = *model;
 	std::scoped_lock const lock{m_textsLock};
 	m_lastWrite = std::move(snapshots);
 	m_textsBefore = m_texts;
 	// the texts as the editor saved them, where its spans point, rather than made anew (placeAdded() may move what it added)
-	for (auto const &[name, text] : saved)
+	for (auto const &[name, text] : edits.saved)
 		m_texts[name] = std::make_shared<std::string const>(*text);
 	return {};
 }

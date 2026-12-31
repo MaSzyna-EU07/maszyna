@@ -263,6 +263,12 @@ void read_switch(YAML::Node const &Drive, include_info &Info)
 	Info.switch_drive = Drive["drive"].as<std::string>("");
 	Info.switch_default = Drive["default"].as<bool>(false);
 	Info.switch_height = Drive["height"].as<double>(0.0);
+	if (auto const &bay{Drive["bay"]}; bay.IsDefined() && bay.IsScalar())
+		Info.switch_bay = bay.as<double>();
+	if (auto const &seat{Drive["seat"]}; seat.IsDefined() && seat.IsScalar())
+		Info.switch_seat = seat.as<double>();
+	if (auto const &across{Drive["across"]}; across.IsDefined() && across.IsScalar())
+		Info.switch_across = across.as<double>();
 }
 
 // what a signal is, with the events of its aspects and of the speeds it repeats

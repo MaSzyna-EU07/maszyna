@@ -19,6 +19,7 @@ http:
 #include <glm/glm.hpp>
 
 #include "world/Segment.h"
+#include "world/TrackSleepers.h"
 #include "editor/editorAlignment.hpp"
 #include "editor/editorSwitchDesign.hpp"
 #include "world/TrackUneven.h"
@@ -219,7 +220,26 @@ class editor_track
 		glm::dvec2 tilt{0.0};
 		bool rightswitch{false};
 	};
-	// the drive of the switch by the tips of its blades, where the rods throw them over
+	// how a model of a drive is made
+	struct drive_model
+	{
+		// m along the switch from its zero to the middle between the two timbers it's screwed to, with its rods; none: its zero goes by the
+		// tips of the blades
+		std::optional<double> bay;
+		double height{0.0}; // of its zero over the points of the track, which lie at the foot of the rail
+		std::optional<double> seat; // how high in it the undersides of its plates are, which lie on the timbers
+		double across{1.15}; // how far from the middle of the track the middles of those plates are
+	};
+	// how far past the tips of the blades the rods of the drive go at least, and where they go with no timbers to go between
+	static double constexpr rods_least{0.1};
+	static double constexpr rods_plain{0.325};
+	// how far from the joint before the blades, along the main track of the switch, the rods of its drive go: the middle of the first bay with
+	// room for them past the tips of the blades, between two of the timbers as they lie under the plates of the drive, turned to the track or
+	// not; none where they leave none. Across: from the middle of the track to those plates, to the right looking from the joint, below 0 to
+	// the left
+	static std::optional<double> timber_bay(TTrack const &Switch, std::vector<track_sleepers::beam> const &Timbers, double const Across);
+	// where the zero of the drive goes: its rods at the Bay of the timbers of the switch, or where they go without
+	static std::optional<drive_spot> drive_spot_of(TTrack const &Switch, drive_model const &Model, std::optional<double> Bay = std::nullopt);
 	static std::optional<drive_spot> drive_spot_of(TTrack const &Switch);
 	// how far along the main track of the switch the tips of its blades lie, where the pre-blade stretch from the joint ends: as the
 	// blades are shaped, else where the diverging track is broken at the tip of a blade planed back from the start; 0 at the start
@@ -459,10 +479,11 @@ class editor_track
 		bool double_slip{false};
 		std::string type{"Rz"};
 		std::string rail{"-"};
-		// the second switch of a double one, starting on the main track of the first at the stagger
+		// the second switch of a double one, starting on the main track of the first at the stagger, or branched on its diverging track
 		std::array<segment_data, 2> second;
-		segment_data link; // plain track from the main track of the first switch to the start of the second one
+		segment_data link; // plain track from the first switch to the start of the second one
 		double stagger{0.0};
+		bool branched{false};
 		bool own{false};
 		bool movable{false}; // the frog with a movable nose
 		double heel{0.0}; // where the moving blades end, 0: as long as the flangeway behind them needs

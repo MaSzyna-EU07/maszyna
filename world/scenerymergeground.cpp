@@ -499,6 +499,26 @@ chunk_ptr Ground::Chunk(chunk_key const &key) const {
 	return m_read.insert_or_assign(key, std::move(chunk)).first->second;
 }
 
+namespace {
+
+// the chunks of the terrain made, by the packs they are written in: those of the base, and those the ones of the added terrain lie over
+std::map<heightmap::pack_key, std::set<chunk_key>> packsMade(Ground const *base, Ground const *added, ChunkMaking const &making) {
+	std::map<heightmap::pack_key, std::set<chunk_key>> packs;
+	if (base != nullptr) {
+		for (auto const &[key, pack] : base->Chunks())
+			packs[heightmap::pack_of(key)].insert(key);
+	}
+	if (added != nullptr) {
+		for (auto const &[key, pack] : added->Chunks()) {
+			for (auto const &over : making.Over(key))
+				packs[heightmap::pack_of(over)].insert(over);
+		}
+	}
+	return packs;
+}
+
+} // namespace
+
 std::string JoinGround(Ground const *base, Ground const *added, Placement const &placement, GroundRule const &rule, std::string const &folder) {
 	manifest made{base != nullptr ? base->Description() : added->Description()};
 	Palettes palettes;
@@ -530,18 +550,7 @@ std::string JoinGround(Ground const *base, Ground const *added, Placement const 
 	if (failure || false == heightmap::save_manifest(root / "terrain.yaml", made, &error))
 		return std::format(R"(the terrain "{}" can't be written: {})", folder, failure ? failure.message() : error);
 	ChunkMaking making{base, added, placement, rule, palettes};
-	std::map<heightmap::pack_key, std::set<chunk_key>> packs;
-	if (base != nullptr) {
-		for (auto const &[key, pack] : base->Chunks())
-			packs[heightmap::pack_of(key)].insert(key);
-	}
-	if (added != nullptr) {
-		for (auto const &[key, pack] : added->Chunks()) {
-			for (auto const &over : making.Over(key))
-				packs[heightmap::pack_of(over)].insert(over);
-		}
-	}
-	for (auto const &[pack, keys] : packs) {
+	for (auto const &[pack, keys] : packsMade(base, added, making)) {
 		std::vector<chunk_ptr> chunks;
 		for (auto const &key : keys) {
 			if (auto chunk{making.Make(key)}; chunk != nullptr)

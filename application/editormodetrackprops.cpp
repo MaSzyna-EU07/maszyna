@@ -1187,6 +1187,9 @@ std::size_t editor_mode::tracks_apply(std::vector<TTrack *> const &Tracks, funct
 			else
 				track->mark_dirty();
 		}
+		// the drives of the switches go by their timbers, which another model of them or none changes
+		if (Rebuild)
+			switch_drives_committed(changed);
 		++m_track_values.generation;
 	}
 	if (Tracks.size() > 1 || locked > 0)
