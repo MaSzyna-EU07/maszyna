@@ -385,6 +385,10 @@ std::optional<level_crossing> read_level_crossing(record const &Entry);
 // Left: the vehicle takes no state of the entry, whatever its type, as a car of the road traffic waiting at its spawn point. an entry
 // without a type, of a snapshot taken before they were kept or of a vehicle gone from the simulation, has none to compare
 bool of_another_type(record const &Entry, std::string_view Type, bool Left);
+// whether the entry is of a car of the road traffic, one a spawn point puts on the road and takes back to its set: it has "traffic 1".
+// a snapshot taken before that was kept has only the name the point gave the car, "<name of the point>:<number>"; Isspawn tells
+// whether the scenery has a spawn point of the name given
+bool of_road_traffic(record const &Entry, function_ref<bool(std::string const &)> Isspawn);
 // the file to write in place of File, which is taken already: "<stem>_2<extension>", "<stem>_3<extension>"... the first
 // one which isn't. returns: File itself if it isn't taken
 std::string free_file(std::string const &File);

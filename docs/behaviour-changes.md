@@ -854,8 +854,10 @@ existing data.
 - **A game saved with cars of a spawn point on the road loads every time** (#1638). A point with vehicles of several types draws
   anew, as the scenery loads, which of its cars is of which type, and the saved game was refused when a car on the road was of
   another type than its name has now ("the vehicle ... was a ..., it's a ... now"). A scenery with a few such points hardly ever
-  loaded. The cars aren't put back, as before: the points send new ones, so their types don't matter any more. The game loads for
-  a player who sat in such a car too, but the player starts outside, with the free camera. Saved games made before load as well.
+  loaded. The cars aren't put back, as before: the points send new ones, so their types don't matter any more, nor does a car the
+  scenery hasn't now, as the point got fewer of them or the files of a vehicle are missing. The game loads for a player who sat in
+  such a car too, but the player starts outside, with the free camera. Saved games made before load as well, but for a car which is
+  missing now if its point has another name or none.
   Notices: whoever loads a game saved in a scenery with road traffic. Needs: nothing.
 - **A saved game goes on with the AI driving the player's train when the AI drove it** (#1404; [Shift]+[Q]). Before, the player always
   took the train over on loading, and it ran on with nobody at the controls; [Q] takes it over as ever. A game saved with the player

@@ -385,6 +385,25 @@ TEST_CASE("snapshot: a state of another type of vehicle is told, but for one whi
 	CHECK_FALSE(snapshot::of_another_type(snapshot::record{"vehicle", "autotest_cars:1"}, "dynamic/road/golf/golf", false));
 }
 
+TEST_CASE("snapshot: a car of the road traffic is told by its key, or by the name of its spawn point")
+{
+	auto const isspawn = [](std::string const &Name) { return Name == "spawn_5" || Name == "a:b"; };
+	auto const told = [&isspawn](std::string const &Name) { return snapshot::of_road_traffic(snapshot::record{"vehicle", Name}, isspawn); };
+	// a snapshot which keeps it needs no point of the name
+	snapshot::record kept{"vehicle", "gone:3"};
+	CHECK_FALSE(snapshot::of_road_traffic(kept, isspawn));
+	kept.set("traffic", true);
+	CHECK(snapshot::of_road_traffic(kept, isspawn));
+	// an older one
+	CHECK(told("spawn_5:12"));
+	CHECK(told("a:b:1"));
+	CHECK_FALSE(told("spawn_6:12"));
+	CHECK_FALSE(told("spawn_5"));
+	CHECK_FALSE(told("spawn_5:"));
+	CHECK_FALSE(told("spawn_5:12a"));
+	CHECK_FALSE(told(":12"));
+}
+
 TEST_CASE("snapshot: what a junction keeps of a lane comes back, and a damaged entry leaves it as it was")
 {
 	junction_signals::LaneMemory const waiting{.velocity = 0.0, .sign = 1, .blocked = true, .stopped = true, .waited = 12.200000000000003};

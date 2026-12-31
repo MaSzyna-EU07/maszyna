@@ -1435,6 +1435,8 @@ void capture_vehicles(document &Document)
 			continue;
 		auto &entry{Document.add("vehicle", vehicle_reference(vehicle))};
 		vehicle->snapshot_save(entry);
+		if (vehicle->MyTrack != nullptr && Roadpoints.pools(*vehicle))
+			entry.set("traffic", true);
 		if (auto const found{contacts.find(vehicle)}; found != contacts.end())
 			set_flank_contacts(entry, found->second);
 	}
@@ -1612,6 +1614,18 @@ bool waits_off_the_road(TDynamicObject const &Vehicle)
 	return false == Vehicle.bEnabled && Vehicle.MyTrack == nullptr;
 }
 
+// whether the vehicle of the entry isn't put back: a car of the road traffic which waits off the road now (Vehicle), or which the scenery
+// hasn't (nullptr), as its point has fewer cars or couldn't make this one
+bool stays_off_the_road(record const &Entry, TDynamicObject const *Vehicle)
+{
+	if (Vehicle != nullptr)
+		return waits_off_the_road(*Vehicle);
+	return of_road_traffic(Entry, [](std::string const &Name) {
+		auto const *point{Roadpoints.find(Name)};
+		return point != nullptr && point->definition().kind == roadpoint_node::kind_type::spawn;
+	});
+}
+
 // the vehicles of the snapshot's entries
 struct vehicle_entries {
 	std::vector<std::pair<TDynamicObject *, record const *>> known; // to put where the snapshot has them
@@ -1629,6 +1643,11 @@ vehicle_entries read_vehicles(std::vector<record const *> const &Entries, apply_
 		if (vehicle == nullptr || vehicle->physics == nullptr)
 		{
 			++Summary.skipped;
+			if (vehicle == nullptr && stays_off_the_road(*entry, vehicle))
+			{
+				++traffic;
+				continue;
+			}
 			Summary.notes.emplace_back(std::format("vehicle {} of the snapshot isn't in the scenery", entry->name));
 			continue;
 		}
@@ -2281,8 +2300,8 @@ private:
 			auto const told{m_scenery.vehicles || false == reference_index(entry->name).has_value()};
 			auto const *vehicle{told ? find_in(Vehicles, entry->name) : nullptr};
 			known.emplace(vehicle);
-			// one gone from the simulation isn't needed
-			if (entry->value("removed", false))
+			// one gone from the simulation isn't needed, nor is a car of the road traffic, which isn't put back where it was
+			if (entry->value("removed", false) || stays_off_the_road(*entry, vehicle))
 				continue;
 			if (vehicle == nullptr)
 				m_reasons.emplace_back(std::format("the vehicle {} isn't in the scenery", entry->name));
@@ -2768,9 +2787,12 @@ apply_summary apply(document const &Document, bool const Force)
 	if (auto const players{Document.of("player")}; false == players.empty())
 	{
 		auto const &player{*players.front()};
-		if (auto const *vehicle{find_vehicle(player.name)}; vehicle != nullptr && waits_off_the_road(*vehicle))
+		auto const vehicles{Document.of("vehicle")};
+		auto const entry{std::ranges::find(vehicles, player.name, &record::name)};
+		if (entry != vehicles.end() && stays_off_the_road(**entry, find_vehicle(player.name)))
 		{
-			// a car of the road traffic which isn't brought back: the cab isn't kept for the car which gets its name next
+			// a car of the road traffic which isn't brought back: the cab isn't kept for the car which gets its name next, nor waited for
+			Global.local_start_vehicle = "ghostview";
 			summary.remarks.emplace_back(std::format("the player was in {}, a car of the road traffic which isn't put back, and starts outside", player.name));
 		}
 		else
