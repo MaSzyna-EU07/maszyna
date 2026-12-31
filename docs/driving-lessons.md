@@ -38,6 +38,8 @@ it is in, and the scenario starts without the lesson.
 A text is given by the language (`en`, `pl`, ...); a language which isn't there gets the English one. In `end` and in the text of a mistake the
 name of a command in braces, `{trainbrakeservice}`, is replaced by the key the player has for it.
 
+A lesson with `prepared` or `mistakes` isn't given in a game loaded from a save: what has been carried out isn't kept in it.
+
 ## A step
 
 | Field | Meaning |
@@ -73,4 +75,4 @@ name of a command in braces, `{trainbrakeservice}`, is replaced by the key the p
 | `linecontactors` | 1 when closed, else 0 |
 | `converter`, `compressor` | 1 when switched on, else 0 |
 | `converterrelay` | 1 when the overload relay of the converter has tripped, else 0 |
-| `distance` | from the head of the train to the place `to`, three numbers in the system of the scenery [m]; negative once the place is behind |
+| `distance` | from the head of the train to the place `to`, three numbers in the system of the scenery [m]; negative once the place is behind. The head stays the one of the cab the lesson started in |

@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "input/command.h"
 
 #include <functional>
+#include <optional>
 #include <string>
 
 class TTrain;
@@ -74,6 +75,7 @@ private:
 	double m_preparationtime{0.0}; // how long the AI driver has had the controls
 	double m_readytime{0.0}; // how long the engine has run without a break since then
 	double m_finishedtime{0.0}; // how long the end of the lesson has been shown
+	std::optional<bool> m_back; // the rear of the vehicle is its head in the lesson, known once the player is in a cab
 	std::size_t m_viewedsteps{0}; // the steps which have had their view already
 	bool m_viewmoved{false}; // the eye is where a step has put it
 	glm::vec3 m_viewway{0.f}; // how it got there
