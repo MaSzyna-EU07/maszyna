@@ -2505,6 +2505,7 @@ struct schedule {
 	std::optional<document> pending; // the one to load, read ahead for its header
 	std::optional<free_camera> camera; // the free camera of the one to load
 	std::size_t written{0}; // how many of the saves are done
+	bool loaded{false}; // one was put over its scenery
 	bool player{false}; // the one to load was picked by the player in the launcher (request_saved_game())
 	bool refused{false}; // and it wasn't put over its scenery, which the player is to be told
 	bool changed{false}; // and it was, though the scenery has changed, which they're to be told too
@@ -3324,7 +3325,10 @@ void start()
 	awaited_player().reset();
 	ai_driven().clear();
 	if (schedule.pending.has_value())
+	{
 		loaded = load_pending(schedule);
+		schedule.loaded = loaded;
+	}
 	// a snapshot asked for at the very time the simulation starts from
 	update();
 	if (loaded && Timer::GetDeltaTime() == 0.0)
@@ -3333,6 +3337,11 @@ void start()
 		// not after this start. the snapshot was taken at the end of a frame, before that draw: it's made up for here
 		Random(1.0, 100.0);
 	}
+}
+
+bool loaded()
+{
+	return requested().loaded;
 }
 
 void update()

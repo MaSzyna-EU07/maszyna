@@ -96,6 +96,21 @@ std::string with_keys(std::string_view Text, function_ref<std::string(std::strin
 bool in_range(condition const &Condition, float Value);
 // how far it is from Head to Place [m], in a straight line on the map; negative once Place is behind. Forward: the way the driver looks
 float distance_ahead(glm::dvec3 const &Head, glm::dvec3 const &Forward, glm::dvec3 const &Place);
+// whether the lesson can be given in a game which goes on from a saved one. what has been carried out isn't saved: the engine would be
+// taken from the player on the way, and a place passed before would count as a mistake
+bool can_go_on(lesson const &Lesson);
+
+// which end of the vehicle is the head of the train in the lesson: the one of the cab it started in, also when the player goes to the other
+class train_head
+{
+public:
+	// Cab: where the player is, 1 or -1, and 0 between the cabs. Active: the cab the vehicle is driven from
+	void update(int Cab);
+	bool is_rear(int Cab, int Active) const;
+
+private:
+	int m_cab{0}; // 0 until the player is in a cab
+};
 // the number of the step and how many there are, "3/11", the guards not counted; empty for a guard
 std::string number_of(std::vector<step> const &Steps, std::size_t Index);
 

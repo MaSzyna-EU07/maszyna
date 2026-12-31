@@ -137,6 +137,42 @@ TEST_CASE("driving lesson: how far it is to a place") {
 	CHECK(distance_ahead(head, forward, head) == 0.f);
 }
 
+TEST_CASE("driving lesson: the head of the train stays when the player goes to the other cab") {
+	for (int const cab : {1, -1}) {
+		train_head head;
+		// not in a cab yet: the one the vehicle is driven from tells
+		head.update(0);
+		CHECK(head.is_rear(0, cab) == (cab < 0));
+		CHECK(head.is_rear(cab, 0) == (cab < 0));
+		head.update(cab);
+		// through the engine room to the other cab, which is then the active one
+		for (int const at : {0, -cab, 0, cab}) {
+			head.update(at);
+			CHECK(head.is_rear(at, at) == (cab < 0));
+		}
+	}
+	// the train stands before the sign: seen from the other cab it is still ahead, so nothing was passed
+	train_head head;
+	head.update(1);
+	head.update(-1);
+	glm::dvec3 const forward{0.0, 0.0, head.is_rear(-1, -1) ? -1.0 : 1.0};
+	CHECK(distance_ahead({0.0, 0.0, 736.0}, forward, {0.0, 0.0, 1200.0}) == doctest::Approx(464.f));
+}
+
+TEST_CASE("driving lesson: a loaded game gets only a lesson which can go on") {
+	std::string error;
+	auto const plain{parse(R"({ "steps": [ { "text": { "en": "A" }, "done": { "measure": "speed", "min": 5 } } ] })", error)};
+	REQUIRE(plain.has_value());
+	CHECK(can_go_on(*plain));
+	auto const prepared{parse(R"({ "prepared": true, "steps": [ { "text": { "en": "A" }, "done": { "measure": "speed", "min": 5 } } ] })", error)};
+	REQUIRE(prepared.has_value());
+	CHECK_FALSE(can_go_on(*prepared));
+	auto const mistaken{parse(R"({ "steps": [ { "text": { "en": "A" }, "done": { "measure": "speed", "min": 5 } } ],
+		"mistakes": [ { "text": { "en": "B" }, "when": { "measure": "speed", "min": 50 } } ] })", error)};
+	REQUIRE(mistaken.has_value());
+	CHECK_FALSE(can_go_on(*mistaken));
+}
+
 TEST_CASE("driving lesson: a mistake ends it for good") {
 	progress lesson{{false, false}};
 	lesson.update({false, false}, 0.05);
