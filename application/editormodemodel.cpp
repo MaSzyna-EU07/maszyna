@@ -836,7 +836,7 @@ tracks_affected affected_by(layout::network const &Before, layout::network const
 }
 
 // the surface of the first plain track which has one, empty where none does
-std::string first_surface(std::vector<TTrack *> const &Tracks)
+std::string first_surface(std::span<TTrack *const> const Tracks)
 {
 	for (auto const *track : Tracks)
 		if (track->eType == tt_Normal)
@@ -904,7 +904,7 @@ std::vector<TTrack *> editor_mode::model_tracks_after(std::uint64_t const Token,
 	std::vector<std::pair<TTrack *, managed_track>> entries;
 	std::map<layout::line_id, std::size_t> indices;
 	// an entry of the generator put into the scene, the track marked as the line's
-	auto const put = [&](layout::line_id const Line, std::string_view const Text, std::string const &Name, std::string_view const Kind) {
+	auto const put = [&created, &entries, &indices](layout::line_id const Line, std::string_view const Text, std::string const &Name, std::string_view const Kind) {
 		auto const at{Text.find(" track ")};
 		if (at == std::string_view::npos)
 			return;
@@ -1408,7 +1408,7 @@ bool has_events(TTrack const &Track)
 }
 
 // the tracks go at one grade from end to end of the design
-bool even_grade(alignment::design const &Design, std::vector<TTrack *> const &Tracks, double const Length)
+bool even_grade(alignment::design const &Design, std::span<TTrack *const> const Tracks, double const Length)
 {
 	auto const rise{Design.end.y - Design.start.y};
 	auto previous{Design.start};
@@ -1436,7 +1436,7 @@ bool editor_mode::model_plan_convert(std::string &Why)
 {
 	if (false == model_on() || model_plan_line() != layout::line_id::none)
 		return false;
-	auto &route{m_route};
+	auto const &route{m_route};
 	if (false == route.result.valid || route.chain.tracks.empty())
 		return false;
 	auto const &design{route.design};
