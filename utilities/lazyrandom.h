@@ -31,8 +31,8 @@ void set_thread_lazy_random_engine(lazy_random_engine *Engine);
 lazy_random_engine *thread_lazy_random_engine();
 
 // for what only the machine of the player loads, and at a time of its own (the cab): while it lives, the draws from the engine of the
-// run come from one seeded by the seed of the run and the name of what is loaded, so they are the same each time. then the engine of
-// the run goes on as if nothing had been drawn. Seed of own_draw_seed(), Key of own_draw_key()
+// run come from one seeded with Seed and Key (own_draw_seed(), own_draw_key()), the same ones for the same two. then the engine of the
+// run goes on as if nothing had been drawn
 class own_run_draws
 {
   public:

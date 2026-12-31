@@ -1082,8 +1082,7 @@ existing data.
 - **A saved game loaded with the player in a cab goes on as the one which was saved, also in what depends on chance.** The cab
   loads after the saved state is back, and the sounds it draws from the sets of its `.mmd` (`[ a b ]`) used up numbers of the
   simulation: cars chose other ways at the junctions, and the wind changed otherwise. A cab now draws its sounds apart from the
-  simulation, by the seed of the game and the name of the vehicle: the same ones after loading, and each time the player gets in,
-  where they were drawn anew. Notices: players who load saved games. Needs: nothing.
+  simulation, still anew each time the player gets in. Notices: players who load saved games. Needs: nothing.
 - **A saved game keeps the dimmer of the headlights** of a vehicle with a switch of its own for it (`moderndimmer_sw:`, the
   Vectron). Before, it went back to its default position as the cab was made after loading. The games saved before hold the
   position too, and get it back as well. Notices: players who load saved games. Needs: nothing.
