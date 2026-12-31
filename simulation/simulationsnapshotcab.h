@@ -17,7 +17,8 @@ http://mozilla.org/MPL/2.0/.
 #include <optional>
 #include <string_view>
 
-// where the player was in a simulation snapshot: the lights and the radio of the cab, in the entry "player", and who drove the vehicle;
+// where the player was in a simulation snapshot: the lights and the radio of the cab and the measurement of the length of
+// the train, in the entry "player", and who drove the vehicle;
 // without a vehicle, the free camera, in the entry "camera"
 namespace simulation::snapshot {
 

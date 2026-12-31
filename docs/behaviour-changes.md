@@ -870,6 +870,10 @@ existing data.
   the start, without its state, or was left on the bridge turned the wrong way, and the controls of the turntable took it for standing at
   the track chosen last. Saved games made before load as they did. Notices: whoever saves a game at a turntable (`linia61`, sceneries with
   one placed in the editor). Needs: nothing.
+- **A car a spawn point sends again no longer collides with one far ahead.** A car taken off the road waits for its next turn. As it
+  was put back at the point, the distance to the car ahead was measured once from where it had been taken off. With another car
+  there by then the two collided, tens of metres apart, and both were wrecks. Notices: scenery authors and players with road
+  traffic of spawn points (`zmigrodtd`). Needs: nothing.
 - **A game saved with cars of a spawn point on the road loads every time** (#1638). A point with vehicles of several types draws
   anew, as the scenery loads, which of its cars is of which type, and the saved game was refused when a car on the road was of
   another type than its name has now ("the vehicle ... was a ..., it's a ... now"). A scenery with a few such points hardly ever
@@ -1100,6 +1104,9 @@ existing data.
 - **A saved game keeps the dimmer of the headlights** of a vehicle with a switch of its own for it (`moderndimmer_sw:`, the
   Vectron). Before, it went back to its default position as the cab was made after loading. The games saved before hold the
   position too, and get it back as well. Notices: players who load saved games. Needs: nothing.
+- **A saved game keeps the measurement of the length of the train** started with the button in the cab (`distancecounter_sw:`):
+  the distance gone so far, and the first press where two are needed. Before, it was off after loading, and the signal that
+  the whole train has passed never came. Older saves load as before. Notices: players who load saved games. Needs: nothing.
 - **A saved game keeps how the cars of the AI drive** (#1600; `physics.roadsimple`, on by default). Which cars go by the light model,
   what their drivers asked for last and the acceleration weren't kept, so after a load the cars went by the forces of the
   train model until their drivers decided again, and drove otherwise than in the game which was saved. Trains weren't

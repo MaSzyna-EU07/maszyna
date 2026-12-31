@@ -225,6 +225,18 @@ std::uint32_t own_draw_key(std::string_view const Name)
 	return key;
 }
 
+own_run_draws::own_run_draws(std::uint32_t const Seed, std::uint32_t const Key)
+{
+	m_run.engine = Global.random_engine;
+	std::seed_seq seed{Seed, Key};
+	Global.random_engine.seed(seed);
+}
+
+own_run_draws::~own_run_draws()
+{
+	Global.random_engine = *m_run.engine;
+}
+
 void set_thread_lazy_random_engine(lazy_random_engine *Engine)
 {
 	t_lazy_random_engine = Engine;
@@ -1596,7 +1608,7 @@ std::vector<std::string> deserialize_shuffled_set(cParser &Input, char const *Br
 	// we retrieve all entries, then put them in a random order
 	std::vector<std::string> tokens;
 	// the set counts as open until all of its entries are read
-	if (cParser::random_set_scope const set{Input}; set.taken())
+	if (auto const set{Input.openRandomSet()}; set.taken())
 	{
 		for (token = deserialize_random_set(Input, Break); false == token.empty() && token != "]"; token = deserialize_random_set(Input, Break))
 		{
