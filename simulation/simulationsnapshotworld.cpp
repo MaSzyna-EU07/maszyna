@@ -2788,8 +2788,7 @@ apply_summary apply(document const &Document, bool const Force)
 	{
 		auto const &player{*players.front()};
 		auto const vehicles{Document.of("vehicle")};
-		auto const entry{std::ranges::find(vehicles, player.name, &record::name)};
-		if (entry != vehicles.end() && stays_off_the_road(**entry, find_vehicle(player.name)))
+		if (auto const entry{std::ranges::find(vehicles, player.name, &record::name)}; entry != vehicles.end() && stays_off_the_road(**entry, find_vehicle(player.name)))
 		{
 			// a car of the road traffic which isn't brought back: the cab isn't kept for the car which gets its name next, nor waited for
 			Global.local_start_vehicle = "ghostview";

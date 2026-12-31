@@ -387,8 +387,8 @@ TEST_CASE("snapshot: a state of another type of vehicle is told, but for one whi
 
 TEST_CASE("snapshot: a car of the road traffic is told by its key, or by the name of its spawn point")
 {
-	auto const isspawn = [](std::string const &Name) { return Name == "spawn_5" || Name == "a:b"; };
-	auto const told = [&isspawn](std::string const &Name) { return snapshot::of_road_traffic(snapshot::record{"vehicle", Name}, isspawn); };
+	auto const isspawn = [](std::string_view const Name) { return Name == "spawn_5" || Name == "a:b"; };
+	auto const told = [&isspawn](std::string_view const Name) { return snapshot::of_road_traffic(snapshot::record{"vehicle", Name}, isspawn); };
 	// a snapshot which keeps it needs no point of the name
 	snapshot::record kept{"vehicle", "gone:3"};
 	CHECK_FALSE(snapshot::of_road_traffic(kept, isspawn));
