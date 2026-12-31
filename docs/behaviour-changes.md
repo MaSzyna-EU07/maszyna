@@ -860,6 +860,11 @@ existing data.
   the moment it took to see the train again, so the cars standing at it could move up a little, and one closed for the last seconds
   after a train opened at once, while its memory cell went on telling the scenery it was closed, until the next train. Games saved
   before load as they did. Notices: whoever loads a game at such a crossing. Needs: nothing.
+- **A saved game keeps the turntables and the traversers.** Where the bridge stands or how it moves, whether it's locked, and the
+  tracks it joins come back. Before, it stood as at the start of the scenery: a vehicle on it was put back where the scenery had it at
+  the start, without its state, or was left on the bridge turned the wrong way, and the controls of the turntable took it for standing at
+  the track chosen last. Saved games made before load as they did. Notices: whoever saves a game at a turntable (`linia61`, sceneries with
+  one placed in the editor). Needs: nothing.
 - **A saved game goes on with the AI driving the player's train when the AI drove it** (#1404; [Shift]+[Q]). Before, the player always
   took the train over on loading, and it ran on with nobody at the controls; [Q] takes it over as ever. A game saved with the player
   driving loads with the player driving, and with the player in another cab of the train the AI drives, the AI keeps the train and
@@ -1041,7 +1046,7 @@ existing data.
 - **A snapshot of the simulation keeps what the events changed of the models** (Ctrl+Shift+F9, `--snapshot-at`). After
   `--load-snapshot` the barriers and the arms of the semaphores stand where they were, an animation under way goes on and
   launches the event at its end, and the skins changed and the models, tracks and wires hidden or shown by events stay so. Before,
-  all of these were as at the start of the scenery. The turntables and the animation clips of models still aren't kept.
+  all of these were as at the start of the scenery. The animation clips of models still aren't kept.
   The format of the snapshots is of version 6. Older ones load as before, with a line in the log, and one of a newer version
   is refused: before, it was used for what the game knew of it. Notices: players and testers who load snapshots. Needs: nothing.
 - **A snapshot of the simulation keeps the weather changed since the start**: the described clouds, fog, wind and

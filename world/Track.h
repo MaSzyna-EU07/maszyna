@@ -377,6 +377,8 @@ public:
     // tracks joined otherwise than by the Connect...() above, as a region of the logic loaded late joins them: what was worked out along
     // the joined tracks is worked out again
     static void JointsChanged();
+    // puts a turntable as a saved game has it, wherever its model is now: lying there, locked and joined to the tracks at its ends, or let go of
+    void restore_turntable( bool const Locked, float const Angle, glm::dvec3 const &Shift );
     bool Switch(int i, float const t = -1.f, float const d = -1.f);
     bool SwitchForced(int i, TDynamicObject *o);
     // a switch run through by a vehicle (world/switchfork.h), damaged
@@ -637,6 +639,8 @@ private:
     // Switch() for a switch, for a turntable: State 0 locks it and joins the tracks it stands at, 1 releases it to turn
     void throw_switch( int const Path, float const Speed, float const Delay );
     void set_turntable( int const State );
+    // lays the track of a turntable turned by Angle in degrees and shifted by Shift, with the vehicles on it
+    void lay_turntable( float const Angle, glm::dvec3 const &Shift );
     // RaAnimate() for a switch and for a turntable, returns: whether the animation goes on
     bool animate_switch();
     bool animate_turntable();
