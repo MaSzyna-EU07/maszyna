@@ -42,6 +42,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/MemCell.h"
 #include "world/Road.h"
 #include "world/RoadOrder.h"
+#include "world/RoadPoint.h"
 #include "simulation/signals.h"
 #include "world/Track.h"
 #include "world/Traction.h"
@@ -925,6 +926,62 @@ bool apply_crossing_look(record const &Entry)
 		return false;
 	finding.closed = (Entry.value("closed", 0, 0, 1) == 1);
 	return Vehicles.contacts().RestoreCrossingFinding(finding);
+}
+
+// the level crossings of the roads: whether each is closed, for how long yet, and the trains it saw the last time. without it one
+// closed would be open for a moment, until it sees that a train is getting closer, and at once after the train is gone
+void capture_level_crossings(document &Document)
+{
+	for (auto const *point : Roadpoints.sequence())
+	{
+		if (point == nullptr || point->m_editorremoved || point->definition().kind != roadpoint_node::kind_type::crossing)
+			continue;
+		auto const now{point->remembered()};
+		level_crossing crossing{.closed = now.closed, .hold = now.hold, .look = now.look, .seen = {}};
+		// in the order of the table, not of where the vehicles are in the memory of the computer
+		for (auto const *vehicle : Vehicles.sequence())
+		{
+			if (auto const seen{now.seen.find(vehicle)}; seen != now.seen.end())
+				crossing.seen.emplace_back(vehicle_reference(vehicle), seen->second);
+		}
+		auto const &place{point->definition().position};
+		auto &entry{Document.add("levelcrossing", point->name())};
+		entry.set_numbers("place", std::array{place.x, place.y, place.z});
+		set_level_crossing(entry, crossing);
+	}
+}
+
+roadpoint_node *find_level_crossing(record const &Entry)
+{
+	constexpr double reach{0.1}; // m
+	auto const place{Entry.numbers("place")};
+	if (place.size() != 3)
+		return nullptr;
+	glm::dvec3 const position{place[0], place[1], place[2]};
+	auto const &points{Roadpoints.sequence()};
+	auto const found{std::ranges::find_if(points, [&Entry, &position](roadpoint_node const *Point) {
+		return Point != nullptr && false == Point->m_editorremoved && Point->definition().kind == roadpoint_node::kind_type::crossing && Point->name() == Entry.name &&
+		       glm::distance(Point->definition().position, position) < reach;
+	})};
+	return found != points.end() ? *found : nullptr;
+}
+
+// after the vehicles, and before the memory cells: the crossing writes to its cell whether it's closed, and the cell can be one more
+// crossings share, or one an event of the scenery wrote to since
+bool apply_level_crossing(record const &Entry)
+{
+	auto *point{find_level_crossing(Entry)};
+	auto const crossing{read_level_crossing(Entry)};
+	if (point == nullptr || false == crossing.has_value())
+		return false;
+	roadpoint_node::crossing_memory memory{.closed = crossing->closed, .hold = crossing->hold, .look = crossing->look, .seen = {}};
+	for (auto const &[reference, distance] : crossing->seen)
+	{
+		if (auto const *vehicle{find_vehicle(reference)}; vehicle != nullptr)
+			memory.seen.try_emplace(vehicle, distance);
+	}
+	point->restore(memory);
+	return true;
 }
 
 // the tracks made on the run, each by the track of the scenery it was made at and the end of it. they come back in
@@ -2601,6 +2658,7 @@ document capture()
 	gather("crossings", result, capture_crossings);
 	gather("junctions", result, capture_junctions);
 	gather("level crossings", result, capture_crossing_looks);
+	gather("level crossings of roads", result, capture_level_crossings);
 	gather("made tracks", result, capture_made_tracks);
 	gather("power", result, capture_power);
 	gather("events", result, capture_events);
@@ -2681,8 +2739,9 @@ apply_summary apply(document const &Document, bool const Force)
 	// the snow the vehicles threw up where they were before is gone, the sources of its particles go where they are now
 	simulation::particles().snow_wake_moved();
 	// the cells after the vehicles, whose sections write to their cells as they're taken and freed
-	// the signals first: they write to their cells what follows from what is asked of them, and the cells are as saved after that
+	// the signals and the level crossings first: they write their state to their cells, and the cells are as saved after that
 	apply_each(Document, "signal", summary, apply_signal);
+	apply_each(Document, "levelcrossing", summary, apply_level_crossing);
 	apply_each(Document, "memcell", summary, apply_memcell);
 	apply_isolated_cells(moved);
 	auto const launchers{Events.launchers()};

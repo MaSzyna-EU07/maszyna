@@ -325,6 +325,54 @@ TEST_CASE("snapshot: entries and keys of a newer version pass through a reader w
 	CHECK(loose.records[1] == *read.find("memcell", "a"));
 }
 
+TEST_CASE("snapshot: a level crossing of a road comes back as its last look at the rails left it")
+{
+	snapshot::level_crossing const waiting{.closed = true, .hold = 3.8000000000000003, .look = 0.12, .seen = {{"EU07-424", 312.5}, {"#17", 330.25}}};
+	SUBCASE("through the text of the file")
+	{
+		snapshot::document document;
+		document.add("snapshot", "1").set("scenery", "td.scn");
+		snapshot::set_level_crossing(document.add("levelcrossing", "autotest_crossing"), waiting);
+		snapshot::set_level_crossing(document.add("levelcrossing", "open"), {.hold = -1234.5});
+		auto const read{snapshot::parse(snapshot::to_text(document))};
+		CHECK(read.problems.empty());
+		REQUIRE(read.records.size() == 3);
+		CHECK(snapshot::read_level_crossing(read.records[1]) == waiting);
+		CHECK(snapshot::read_level_crossing(read.records[2]) == snapshot::level_crossing{.hold = -1234.5});
+		CHECK(snapshot::take_refusals().empty());
+	}
+	SUBCASE("a time no crossing has isn't taken, nor is an entry without a word of it being closed")
+	{
+		for (auto const &[key, value] : {std::pair{"hold", "1e6"}, std::pair{"hold", "nan"}, std::pair{"look", "5"}, std::pair{"look", "soon"}, std::pair{"closed", "word"}})
+		{
+			CAPTURE(key);
+			CAPTURE(value);
+			snapshot::record entry{"levelcrossing", "autotest_crossing"};
+			snapshot::set_level_crossing(entry, waiting);
+			entry.set(key, std::string{value});
+			CHECK_FALSE(snapshot::read_level_crossing(entry).has_value());
+			CHECK_FALSE(snapshot::take_refusals().empty());
+		}
+		CHECK_FALSE(snapshot::read_level_crossing(snapshot::record{"levelcrossing", "autotest_crossing"}).has_value());
+	}
+	SUBCASE("a train at a place it can't be at is left out, and a count past the entry takes none")
+	{
+		snapshot::record entry{"levelcrossing", "autotest_crossing"};
+		snapshot::set_level_crossing(entry, waiting);
+		entry.set("seen1at", -5.0);
+		auto const crossing{snapshot::read_level_crossing(entry)};
+		REQUIRE(crossing.has_value());
+		REQUIRE(crossing->seen.size() == 1);
+		CHECK(crossing->seen.front().first == "#17");
+		CHECK_FALSE(snapshot::take_refusals().empty());
+		entry.set("seen", 1000000);
+		auto const none{snapshot::read_level_crossing(entry)};
+		REQUIRE(none.has_value());
+		CHECK(none->seen.empty());
+		CHECK_FALSE(snapshot::take_refusals().empty());
+	}
+}
+
 TEST_CASE("snapshot: what a junction keeps of a lane comes back, and a damaged entry leaves it as it was")
 {
 	junction_signals::LaneMemory const waiting{.velocity = 0.0, .sign = 1, .blocked = true, .stopped = true, .waited = 12.200000000000003};
