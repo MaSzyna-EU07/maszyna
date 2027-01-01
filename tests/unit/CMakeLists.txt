@@ -218,6 +218,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/world/Sweep.cpp"
 	"${CMAKE_SOURCE_DIR}/world/CrossingPanels.cpp"
 	"${CMAKE_SOURCE_DIR}/world/Segment.cpp"
+	# the fences the animals at the tracks don't run through (test_animal_fences.cpp)
+	"${CMAKE_SOURCE_DIR}/world/animalfenceway.cpp"
 	# and the speed of a car turning at crossroads made of them (test_road_turn.cpp)
 	"${CMAKE_SOURCE_DIR}/world/roadturn.cpp"
 	# the layers of a scenery opened in the editor and their save (test_scenelayers_save_characterisation.cpp), on the same stand-ins

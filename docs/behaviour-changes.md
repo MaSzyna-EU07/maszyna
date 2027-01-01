@@ -1429,6 +1429,12 @@ existing data.
   In the physics the difference is in the 5th significant digit (the doors) or further. Notices: nobody by eye; anyone
   comparing physics logs or the results of scenario tests digit by digit with those of an older build. Needs: nothing.
 
+- **The deer and the wild boars no longer run through fences.** An animal at the tracks ran away over any ground it could,
+  fences, walls, hedges and noise screens in the way or not. It now runs to the side with none of them in the way, and none is
+  put where both sides are fenced off. What counts are the models of the folder `ogrodzenia/` and those whose file begins
+  with `ogrodzen`, `plot`, `parkan`, `siatka`, `ekranakust` or is called `mur`;
+  a fence made of `triangles` is not seen. The log tells `Deer not put at ...: a fence <model>`. Notices: players; fewer
+  animals on fenced lines. Needs: nothing.
 - **Every other deer is a herd of five wild boars** (#890). With the deer on (`deer yes`, the default since #573), each
   time an animal is put ahead of the train it is, at random half the time, a herd of wild boars rooting on the track
   instead of a deer. Frightened by the horn or the train coming near (the same `deer.*` keys), they gallop away along the
