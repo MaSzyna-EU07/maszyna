@@ -7637,6 +7637,20 @@ std::size_t fittings_lost(catenary::chain const *First, std::size_t const Pa, ca
 		lost += catenary::loose_fittings(*Second, Pb == 0 && false == Second->anchor_end.empty());
 	return lost;
 }
+
+// why pole Pa of First can't be joined with pole Pb of Second (catenary_connect_join) at a section break; empty - it can
+std::string break_problem(catenary::chain const *First, std::size_t const Pa, catenary::chain const *Second, std::size_t const Pb)
+{
+	using enum catenary::join_obstacle;
+	auto const first{First != nullptr ? catenary::joining_obstacle(*First, Pa, Pa == 0) : none};
+	// the second chain is turned only when it is put on the end of the first one by its own end
+	auto const second{Second != nullptr ? catenary::joining_obstacle(*Second, Pb, First != nullptr && Pb != 0) : none};
+	if (first == clamped_end || second == clamped_end)
+		return STR("This end of the chain is clamped to the wires of another one at a section break: no span goes on from it");
+	if (first == turned_break || second == turned_break)
+		return STR("A chain with a section break can't be turned round: start from the pole of the other chain");
+	return {};
+}
 } // namespace
 
 // the chain the span ends up in: From's chain with From last then To (and To's chain from To on), or From put before To on To's
@@ -7789,10 +7803,10 @@ void catenary_editor::catenary_connections_repoint(std::string_view const File, 
 	for (std::size_t index = 0; index < catenary_chain_size(); ++index)
 	{
 		auto const *before{catenary_chain_get(index)};
-		if (before == nullptr || before->connections.empty() || catenary_chain_file(index) != File)
+		if (before == nullptr || (before->connections.empty() && false == catenary::has_section_break(*before)) || catenary_chain_file(index) != File)
 			continue;
 		auto data{*before};
-		auto touched{false};
+		auto touched{catenary::repoint_section_breaks(data, Old, New, OnNew)};
 		for (auto &connection : data.connections)
 		{
 			if (false == moved(*before, connection))
@@ -7882,6 +7896,11 @@ void catenary_editor::catenary_connect(std::size_t const To)
 	if (false == chain_end(chaina, pa) || false == chain_end(chainb, pb))
 	{
 		tool.status = STR("The pole is in the middle of a chain: the spans go on from the ends of a chain only");
+		return;
+	}
+	if (auto const problem{break_problem(chaina, pa, chainb, pb)}; false == problem.empty())
+	{
+		tool.status = problem;
 		return;
 	}
 	++tool.group;

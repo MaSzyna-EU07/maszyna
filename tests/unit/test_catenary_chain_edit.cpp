@@ -196,3 +196,96 @@ TEST_CASE("catenary chain: the fittings of the span to the anchor are counted be
 	CHECK(anchored.insulators.size() == 1);
 	CHECK(anchored.connections.size() == 1);
 }
+
+TEST_CASE("catenary chain: turned round, the single pair still goes to the same anchor") {
+	auto turned{line()};
+	turned.pairs = {{.number = 1, .end = true, .from = "p2"}};
+	catenary::reverse_chain(turned, lengths);
+	REQUIRE(turned.pairs.size() == 1);
+	CHECK(turned.pairs.front().number == 1);
+	CHECK(turned.pairs.front().from == "p2");
+	CHECK_FALSE(turned.pairs.front().end);
+}
+
+TEST_CASE("catenary chain: joined with another one, it takes over its free wires, pairs and section break") {
+	chain first;
+	first.name = "a";
+	first.suspensions = {"p0", "p1"};
+	first.free_wires = {{"p0", true}};
+	first.pairs = {{.number = 1, .end = false, .from = "p0"}, {.number = 2, .end = true, .from = "p1"}};
+	first.section_break[1] = {.pole = "p0", .other = "gone"};
+	chain second;
+	second.name = "b";
+	second.suspensions = {"q0", "q1", "q2", "q3", "q4"};
+	second.free_wires = {{"q3", false}};
+	second.pairs = {{.number = 1, .end = false, .from = "q0"}, {.number = 2, .end = true, .from = "q2"}};
+	second.section_break[1] = {.pole = "q1", .other = "c"};
+	catenary::append_chain(first, second);
+	CHECK(first.free_wires == std::vector<std::pair<std::string, bool>>{{"p0", true}, {"q3", false}});
+	// the single pairs towards the joined ends are gone
+	REQUIRE(first.pairs.size() == 2);
+	CHECK(first.pairs[0].from == "p0");
+	CHECK(first.pairs[1].from == "q2");
+	CHECK(first.section_break[1].pole == "q1");
+	CHECK(first.section_break[1].other == "c");
+}
+
+TEST_CASE("catenary chain: cut in two, the free wires, pairs and section break go with their part") {
+	chain whole;
+	whole.name = "a";
+	whole.suspensions = {"p0", "p1", "p2", "p3", "p4", "p5"};
+	whole.free_wires = {{"p0", true}, {"p4", true}};
+	whole.section_break[1] = {.pole = "p2", .other = "b"};
+	auto const first{catenary::chain_part(whole, 0, 2, true)};
+	auto const second{catenary::chain_part(whole, 2, 6, false)};
+	CHECK(first.free_wires == std::vector<std::pair<std::string, bool>>{{"p0", true}});
+	CHECK(second.free_wires == std::vector<std::pair<std::string, bool>>{{"p4", true}});
+	CHECK_FALSE(catenary::has_section_break(first));
+	CHECK(second.section_break[1].pole == "p2");
+	// cut between its poles there is no section break left
+	CHECK_FALSE(catenary::has_section_break(catenary::chain_part(whole, 0, 4, true)));
+	CHECK_FALSE(catenary::has_section_break(catenary::chain_part(whole, 4, 6, false)));
+
+	// a single pair from p1 to the end: through the whole second part
+	whole.pairs = {{.number = 2, .end = true, .from = "p1"}};
+	auto const before{catenary::chain_part(whole, 0, 3, true)};
+	auto const after{catenary::chain_part(whole, 3, 6, false)};
+	REQUIRE(before.pairs.size() == 1);
+	CHECK(before.pairs.front().from == "p1");
+	REQUIRE(after.pairs.size() == 1);
+	CHECK(after.pairs.front().from == "p3");
+	CHECK(after.pairs.front().number == 2);
+	CHECK(catenary::chain_part(whole, 0, 1, true).pairs.empty());
+
+	// and one from p4 to the start: through the whole first part
+	whole.pairs = {{.number = 1, .end = false, .from = "p4"}};
+	auto const start{catenary::chain_part(whole, 0, 3, true)};
+	REQUIRE(start.pairs.size() == 1);
+	CHECK(start.pairs.front().from == "p2");
+	CHECK(catenary::chain_part(whole, 5, 6, false).pairs.empty());
+}
+
+TEST_CASE("catenary chain: a section break keeps its end from being joined and its chain from being turned round") {
+	using enum catenary::join_obstacle;
+	auto met{line()};
+	met.section_break[1] = {.pole = "p0", .other = "b"};
+	CHECK(catenary::joining_obstacle(met, 3, false) == clamped_end);
+	CHECK(catenary::joining_obstacle(met, 0, true) == turned_break);
+	CHECK(catenary::joining_obstacle(met, 0, false) == none);
+	CHECK(catenary::joining_obstacle(line(), 0, true) == none);
+}
+
+TEST_CASE("catenary chain: a section break follows the name of the other chain, joined and cut") {
+	auto met{line()};
+	met.section_break[1] = {.pole = "p0", .other = "b"};
+	CHECK_FALSE(catenary::repoint_section_breaks(met, "x", "c", nullptr));
+	CHECK(catenary::repoint_section_breaks(met, "b", "c", nullptr));
+	CHECK(met.section_break[1].other == "c");
+	// cut in two: with the part which has the pole
+	chain part;
+	part.suspensions = {"r0", "r1"};
+	CHECK_FALSE(catenary::repoint_section_breaks(met, "c", "d", &part));
+	part.suspensions = {"p0", "r1"};
+	CHECK(catenary::repoint_section_breaks(met, "c", "d", &part));
+	CHECK(met.section_break[1].other == "d");
+}

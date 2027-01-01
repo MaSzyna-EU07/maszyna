@@ -5606,6 +5606,7 @@ chain_points( scene_chain const &Chain ) {
 bool held_rope( scene_chain const &Chain, std::size_t Position, double *Rope );
 bool second_net( scene_chain const &Chain, std::size_t Point );
 bool raw_point( scene_chain const &Chain, std::size_t Point, double *Wire, double *Rope, bool &Anchored, bool &WireKnown, bool &RopeKnown );
+bool raw_held_point( scene_chain const &Chain, std::size_t Point, double *Wire, double *Rope, bool &Anchored, bool &WireKnown, bool &RopeKnown );
 bool single_contact( scene_chain const &Chain );
 
 // the suspension at the point Point of the chain (with the anchorings); empty - an anchoring
@@ -6109,15 +6110,15 @@ break_beside( scene_chain const &Chain ) {
     return kBreakClampBeside + ( type != nullptr && type->type.contact_count > 1 ? 0.5 * type->contact_spacing : 0.0 );
 }
 
-// ... the contact wires at a point of a chain as it holds them, with no wires hung between its neighbours (chain_wire() asks them, and the clamped ends
-// of the two chains would ask each other)
+// ... the contact wires at a point of a chain as it holds them, with no wires hung between its neighbours and nothing moved by a section break
+// (the clamped ends of the two chains would ask each other, without an end when a file has both breaks at the same end)
 bool
 break_wire( scene_chain const &Chain, std::size_t const Point, std::array<double, 3> &Wire ) {
     std::array<double, 3> rope;
     bool anchored;
     bool wireknown;
     bool ropeknown;
-    return raw_point( Chain, Point, Wire.data(), rope.data(), anchored, wireknown, ropeknown );
+    return raw_held_point( Chain, Point, Wire.data(), rope.data(), anchored, wireknown, ropeknown );
 }
 
 // how far past the mast the clamp of the lifted wires is: where they come beside the wires of the other chain going straight on from the break, on
@@ -6190,9 +6191,10 @@ break_middle_point( scene_chain const &Chain, std::size_t const Point, double *W
 }
 
 // punkt łańcucha bez rozwiązywania przewodu i liny przechodzących swobodnie: WireKnown / RopeKnown - false, gdy w tym miejscu nic ich
-// nie trzyma (druga sieć wysięgnika bez tego uchwytu); Wire i Rope są wtedy przybliżone (w punkcie A wysięgnika)
+// nie trzyma (druga sieć wysięgnika bez tego uchwytu); Wire i Rope są wtedy przybliżone (w punkcie A wysięgnika). Without what a section
+// break moves (raw_point)
 bool
-raw_point( scene_chain const &Chain, std::size_t Point, double *Wire, double *Rope, bool &Anchored, bool &WireKnown, bool &RopeKnown ) {
+raw_held_point( scene_chain const &Chain, std::size_t Point, double *Wire, double *Rope, bool &Anchored, bool &WireKnown, bool &RopeKnown ) {
     auto const &data { Chain.data };
     Anchored = false;
     RopeKnown = true;
@@ -6218,22 +6220,28 @@ raw_point( scene_chain const &Chain, std::size_t Point, double *Wire, double *Ro
     for( int i = 0; i < 3; ++i ) { Wire[ i ] += suspension.swing_wire[ i ]; }
     if( second_net( Chain, Point ) ) { raw_second_net_point( Chain, Point, suspension, Wire, Rope, WireKnown, RopeKnown ); }
     else { raw_first_net_point( Chain, Point, suspension, Wire, Rope, WireKnown ); }
-    // wires the suspension lets go of
-    auto const listed { Point + ( data.anchor_start.empty() ? 0u : 1u ) };
+    return true;
+}
+
+// ... with the points of a section break where the other wires put them, and without the wires which the suspension lets go of
+bool
+raw_point( scene_chain const &Chain, std::size_t const Point, double *Wire, double *Rope, bool &Anchored, bool &WireKnown, bool &RopeKnown ) {
+    if( false == raw_held_point( Chain, Point, Wire, Rope, Anchored, WireKnown, RopeKnown ) ) { return false; }
+    if( Anchored ) { return true; }
     // a section break: the messenger wire of the outgoing chain begins in the clamp of the mast P1, the clamped end lies by the wires it is clamped to
-    if( auto const start { section_break_at( Chain, 0 ) }; start.has_value() && listed == start->pole && false == RopeKnown ) {
-        rope_of( suspension.data, Rope );
+    if( auto const start { section_break_at( Chain, 0 ) }; start.has_value() && Point == start->pole && false == RopeKnown ) {
+        if( auto const index { suspension_named( Chain.file, listed_at( Chain, Point ) ) }; index < Suspensions.size() ) { rope_of( Suspensions[ index ].data, Rope ); }
         RopeKnown = true;
     }
     glm::dvec3 const listedwire { Wire[ 0 ], Wire[ 1 ], Wire[ 2 ] };
-    break_clamp_point( Chain, listed, Wire );
+    break_clamp_point( Chain, Point, Wire );
     // the messenger wire of the span isn't drawn; over the clamp, so that none of it is left past the end of the contact wires
     Rope[ 0 ] += Wire[ 0 ] - listedwire.x;
     Rope[ 1 ] += Wire[ 1 ] - listedwire.y;
     Rope[ 2 ] += Wire[ 2 ] - listedwire.z;
-    break_middle_point( Chain, listed, Wire );
-    if( wire_free( Chain, listed, false ) ) { WireKnown = false; }
-    if( wire_free( Chain, listed, true ) ) { RopeKnown = false; }
+    break_middle_point( Chain, Point, Wire );
+    if( wire_free( Chain, Point, false ) ) { WireKnown = false; }
+    if( wire_free( Chain, Point, true ) ) { RopeKnown = false; }
     return true;
 }
 

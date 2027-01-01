@@ -16674,6 +16674,12 @@ msgstr "Usuń druty przęsła"
 msgid "The wires between these two poles go, the poles stay: the chain splits in two (a part with one pole and no anchor stops being a chain). Ctrl+Z takes it back"
 msgstr "Druty między tymi dwoma słupami znikają, słupy zostają: łańcuch dzieli się na dwa (część z jednym słupem i bez kotwienia przestaje być łańcuchem). Ctrl+Z cofa"
 
+msgid "This end of the chain is clamped to the wires of another one at a section break: no span goes on from it"
+msgstr "Ten koniec łańcucha jest zapięty na drutach innego przy przerwie sekcyjnej: dalej nie idzie z niego żadne przęsło"
+
+msgid "A chain with a section break can't be turned round: start from the pole of the other chain"
+msgstr "Łańcucha z przerwą sekcyjną nie da się odwrócić: zacznij od słupa drugiego łańcucha"
+
 msgid "The wires between %s and %s removed, the poles stay (Ctrl+Z takes it back)"
 msgstr "Druty między %s a %s usunięte, słupy zostają (Ctrl+Z cofa)"
 
