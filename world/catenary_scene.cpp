@@ -11519,9 +11519,20 @@ double constexpr kBreakEqualiserReach { 0.20 };                         // m, fr
 double constexpr kBreakTrace { 0.02 };                                  // m
 double constexpr kBreakRopeHalf { 0.5 * kBreakInsulator + kBreakLink + kSection5120 };  // half of the part of the wire it takes the place of
 
+// the clamp at the end of a contact wire: 5120, on tarnished wires the older wedge one 5110, as in the anchorings
+struct break_wire_clamp {
+    std::string_view part;
+    double length;      // m, from its hole to the wire
+};
+break_wire_clamp
+break_wire_clamp_of( scene_chain const &Chain ) {
+    return Chain.data.state == 1 ? break_wire_clamp { "5110-01", 0.0632 } : break_wire_clamp { "5120-01", kSection5120 };
+}
+
 double
 break_insulator_half( scene_chain const &Chain ) {
-    return single_contact( Chain ) ? kBreakRopeHalf : 0.5 * kBreakInsulator + kBreakEqualiserLink + kBreakEqualiser + kSection5120;
+    auto const clamp { break_wire_clamp_of( Chain ).length };
+    return 0.5 * kBreakInsulator + clamp + ( single_contact( Chain ) ? kBreakLink : kBreakEqualiserLink + kBreakEqualiser );
 }
 
 bool
@@ -12590,22 +12601,22 @@ private:
         // the pair of wires is on the side of the other mast; on this side the single wire comes to the clamp of the mast
         auto const outgoing { met.end == 0 };
         auto const along3 { middle_of( after.wires ) - middle_of( before.wires ) };
-        insulator( middle_of( cut.wires ), outgoing ? along3 : -along3, cut.wires.size() > 1 );
+        insulator( middle_of( cut.wires ), outgoing ? along3 : -along3, cut.wires.size() > 1, break_wire_clamp_of( chain ) );
         auto const from { middle_of( cut.wires ) - glm::normalize( outgoing ? along3 : -along3 ) * kBreakRopeHalf };
         add_tube( copper, { from, outgoing ? a : glm::dvec3 { wb[ 0 ], wb[ 1 ], wb[ 2 ] } }, kBreakWireRadius );
-        if( outgoing ) { insulator( cut.ropes.front(), after.ropes.front() - before.ropes.front(), false ); }
+        if( outgoing ) { insulator( cut.ropes.front(), after.ropes.front() - before.ropes.front(), false, { "5120-01", kSection5120 } ); }
     }
     // Along: away from the mast; Pair: two wires at that end
-    void insulator( glm::dvec3 const &At, glm::dvec3 Along, bool const Pair ) {
+    void insulator( glm::dvec3 const &At, glm::dvec3 Along, bool const Pair, break_wire_clamp const &Clamp ) {
         if( glm::length( Along ) < 1e-6 ) { return; }
         Along = glm::normalize( Along );
         auto const from { At - Along * ( 0.5 * kBreakInsulator ) };
         auto const to { At + Along * ( 0.5 * kBreakInsulator ) };
         auto const skin { wire_state_skin( chain.data.state ) };
         span_part( chain, span, "esn_2025", from, Along, {}, skin );
-        end_clamp( from, -Along, skin );
-        if( Pair ) { equaliser( to, Along, skin ); }
-        else { end_clamp( to, Along, skin ); }
+        end_clamp( from, -Along, skin, Clamp );
+        if( Pair ) { equaliser( to, Along, skin, Clamp ); }
+        else { end_clamp( to, Along, skin, Clamp ); }
     }
     // a link between the lugs of the insulator, from its hole From: in the models its plate lies Aside of the axis (along their Y), as it goes beside an eye;
     // here it is on the axis, with a bolt through both lugs
@@ -12618,17 +12629,17 @@ private:
         add_box( steel, From - across * ( lugs + 0.5 * head ), across, head, 0.024 );
         add_box( steel, From + across * ( lugs + 0.5 * head ), across, head, 0.024 );
     }
-    // the link 6511 from the hole From of the insulator and the clamp 5120 of the wire
-    void end_clamp( glm::dvec3 const &From, glm::dvec3 const &Along, std::string const &Skin ) {
+    // the link 6511 from the hole From of the insulator and the clamp of the wire
+    void end_clamp( glm::dvec3 const &From, glm::dvec3 const &Along, std::string const &Skin, break_wire_clamp const &Clamp ) {
         lug_link( "6511-01", 0.0155, From, Along, Skin );
-        span_part( chain, span, "5120-01", From + Along * kBreakLink, Along, {}, Skin );
+        span_part( chain, span, std::string { Clamp.part }, From + Along * kBreakLink, Along, {}, Skin );
     }
     // the link 4730 from the hole From of the insulator, the equaliser 4410 and the pair of wires in clamps 5120 on its holes
-    void equaliser( glm::dvec3 const &From, glm::dvec3 const &Along, std::string const &Skin ) {
+    void equaliser( glm::dvec3 const &From, glm::dvec3 const &Along, std::string const &Skin, break_wire_clamp const &Clamp ) {
         auto const hole { From + Along * kBreakEqualiserLink };
         lug_link( "4730-01", 0.008, From, Along, Skin );
         span_part( chain, span, "4410-01", hole, Along, {}, Skin );
-        auto const end { hole + Along * ( kBreakEqualiser + kSection5120 + kBreakEqualiserReach ) };
+        auto const end { hole + Along * ( kBreakEqualiser + Clamp.length + kBreakEqualiserReach ) };
         auto const cut { own_cut( end ) };
         if( cut.wires.size() < 2 ) { return; }
         auto const across { glm::normalize( glm::dvec3 { -Along.z, 0.0, Along.x } ) };
@@ -12637,9 +12648,9 @@ private:
             auto const first_nearer { side * glm::dot( cut.wires[ 0 ] - cut.wires[ 1 ], across ) > 0.0 };
             auto const &wire { cut.wires[ first_nearer ? 0 : 1 ] };
             auto const toward { glm::normalize( wire - pin ) };
-            span_part( chain, span, "5120-01", pin, toward, {}, Skin );
+            span_part( chain, span, std::string { Clamp.part }, pin, toward, {}, Skin );
             // the wire of the span goes to the clamp itself, unless the pair is in another spacing than the holes
-            if( std::abs( glm::dot( wire - pin, across ) ) > 0.005 ) { add_tube( copper, { pin + toward * kSection5120, wire }, kBreakWireRadius ); }
+            if( std::abs( glm::dot( wire - pin, across ) ) > 0.005 ) { add_tube( copper, { pin + toward * Clamp.length, wire }, kBreakWireRadius ); }
         }
     }
 
