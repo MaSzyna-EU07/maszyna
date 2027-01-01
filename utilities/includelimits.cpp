@@ -45,7 +45,7 @@ bool include_limits::directive::taken() const
 	return false;
 }
 
-include_limits::random_set::random_set(include_limits &Limits, std::string const &In, std::size_t const Line) : m_limits{Limits}
+include_limits::random_set::random_set(include_limits &Limits, std::string_view const In, std::size_t const Line) : m_limits{Limits}
 {
 	if (++m_limits.sets == 1)
 	{

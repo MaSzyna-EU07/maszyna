@@ -294,12 +294,12 @@ void set_drawn_snow(record &Entry, DrawnSnow const &Snow, std::string_view const
 	for (auto const &stretch : Snow.Stretches())
 		numbers.insert(numbers.end(), {stretch.from, stretch.to, stretch.brought});
 	if (false == numbers.empty())
-		Entry.set(std::string{Key}, numbers_text(numbers));
+		Entry.set(Key, numbers_text(numbers));
 }
 
 std::optional<DrawnSnow> read_drawn_snow(record const &Entry, std::string_view const Key)
 {
-	auto const *text{Entry.find(std::string{Key})};
+	auto const *text{Entry.find(Key)};
 	if (text == nullptr)
 		return std::nullopt;
 	auto const numbers{text_numbers(*text)};
@@ -316,7 +316,7 @@ std::optional<DrawnSnow> read_drawn_snow(record const &Entry, std::string_view c
 	}
 	if (stretches.empty() || stretches.size() * 3 != numbers.size())
 	{
-		Entry.refuse(std::string{Key}, "its numbers can't be read or are out of their range");
+		Entry.refuse(Key, "its numbers can't be read or are out of their range");
 		return std::nullopt;
 	}
 	DrawnSnow snow;
