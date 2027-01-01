@@ -6132,7 +6132,8 @@ break_clamp_point( scene_chain const &Chain, std::size_t const Point, double *Wi
         auto const gap { glm::dot( plan( lifted ) - plan( a ), across ) };
         auto const side { gap < 0.0 ? -1.0 : 1.0 };
         auto const closing { -side * glm::dot( run, across ) / std::max( 1.0, glm::dot( run, way ) ) };
-        auto const farthest { std::max( 0.5 * length, std::min( length - 3.0, glm::dot( glm::dvec2 { Wire[ 0 ], Wire[ 2 ] } - plan( a ), way ) ) ) };
+        // (the place of the card, before the clamps of the next mast)
+        auto const farthest { std::min( glm::dot( glm::dvec2 { Wire[ 0 ], Wire[ 2 ] } - plan( a ), way ), std::max( 0.5 * length, length - 3.0 ) ) };
         auto const t { break_clamp_distance( std::abs( gap ), closing, break_beside( *other ), farthest ) / length };
         auto const beside { side * break_beside( *other ) };
         Wire[ 0 ] = std::lerp( a[ 0 ], b[ 0 ], t ) + across.x * beside;
@@ -6197,7 +6198,12 @@ raw_point( scene_chain const &Chain, std::size_t Point, double *Wire, double *Ro
         rope_of( suspension.data, Rope );
         RopeKnown = true;
     }
+    glm::dvec3 const listedwire { Wire[ 0 ], Wire[ 1 ], Wire[ 2 ] };
     break_clamp_point( Chain, listed, Wire );
+    // the messenger wire of the span isn't drawn; over the clamp, so that none of it is left past the end of the contact wires
+    Rope[ 0 ] += Wire[ 0 ] - listedwire.x;
+    Rope[ 1 ] += Wire[ 1 ] - listedwire.y;
+    Rope[ 2 ] += Wire[ 2 ] - listedwire.z;
     break_middle_point( Chain, listed, Wire );
     if( wire_free( Chain, listed, false ) ) { WireKnown = false; }
     if( wire_free( Chain, listed, true ) ) { RopeKnown = false; }
@@ -11509,13 +11515,13 @@ double constexpr kBreakEqualiserSpread { 0.04 };                        // m, it
 double constexpr kBreakInsulator { 0.60043 };                           // m, the insulator from hole to hole
 double constexpr kBreakLink { 0.075 };                                  // m, the link 4710 between the insulator and a clamp 5120 (card 63-0413)
 double constexpr kBreakEqualiserLink { 0.17 };                          // m, the link 4730 between the insulator and the equaliser (card 63-0413)
-double constexpr kBreakEqualiserReach { 0.20 };                         // m, from the clamps of the pair to where the wires are in their spacing
+double constexpr kBreakEqualiserReach { 0.20 };                         // m, from the clamps of the pair to where the wires are in their spacing (over the wires of the span, which go to the clamps)
 double constexpr kBreakTrace { 0.02 };                                  // m
 double constexpr kBreakRopeHalf { 0.5 * kBreakInsulator + kBreakLink + kSection5120 };  // half of the part of the wire it takes the place of
 
 double
 break_insulator_half( scene_chain const &Chain ) {
-    return single_contact( Chain ) ? kBreakRopeHalf : 0.5 * kBreakInsulator + kBreakEqualiserLink + kBreakEqualiser + kSection5120 + kBreakEqualiserReach;
+    return single_contact( Chain ) ? kBreakRopeHalf : 0.5 * kBreakInsulator + kBreakEqualiserLink + kBreakEqualiser + kSection5120;
 }
 
 bool
@@ -12230,7 +12236,7 @@ clear_break_insulators( scene_chain const &Chain, std::size_t const Span ) {
             glm::dvec2 const mast { end == 0 ? wa[ 0 ] : wb[ 0 ], end == 0 ? wa[ 2 ] : wb[ 2 ] };
             auto const away { glm::normalize( glm::dvec2 { end == 0 ? wb[ 0 ] : wa[ 0 ], end == 0 ? wb[ 2 ] : wa[ 2 ] } - mast ) };
             auto const first { glm::dot( mast + away * std::max( 0.0, kBreakFromPole - kBreakRopeHalf - margin ) - from, way ) };
-            auto const last { glm::dot( mast + away * ( kBreakFromPole + break_insulator_half( other ) + margin ) - from, way ) };
+            auto const last { glm::dot( mast + away * ( kBreakFromPole + break_insulator_half( other ) + kBreakEqualiserReach + margin ) - from, way ) };
             if( std::max( first, last ) < 0.0 || std::min( first, last ) > plan ) { continue; }
             catenary_span_keep_clear( *Chain.spans[ Span ], std::min( first, last ), std::max( first, last ) );
         }
