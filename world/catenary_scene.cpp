@@ -5941,9 +5941,10 @@ free_rope( scene_chain const &Chain, std::size_t const Point, double *Rope ) {
     if( Point == 0 || false == pulloff_run( Chain, Point - 1, length.first, length.last, before, length.full ) ) { return false; }
     bool anchored;
     bool wireknown;
-    bool ropeknown;
-    if( false == raw_point( Chain, length.first, length.wirea.data(), length.ropea.data(), anchored, wireknown, ropeknown ) || false == ropeknown
-     || false == raw_point( Chain, length.last, length.wireb.data(), length.ropeb.data(), anchored, wireknown, ropeknown ) || false == ropeknown ) { return false; }
+    bool firstknown;
+    bool lastknown;
+    if( false == raw_point( Chain, length.first, length.wirea.data(), length.ropea.data(), anchored, wireknown, firstknown ) || false == firstknown
+     || false == raw_point( Chain, length.last, length.wireb.data(), length.ropeb.data(), anchored, wireknown, lastknown ) || false == lastknown ) { return false; }
     std::array<double, 3> previous;
     std::array<double, 3> here;
     if( false == chain_wire( Chain, Point - 1, previous.data() ) || false == chain_wire( Chain, Point, here.data() ) ) { return false; }
