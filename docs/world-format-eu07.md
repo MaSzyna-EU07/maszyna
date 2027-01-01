@@ -1999,11 +1999,23 @@ radii, which may then differ from what the edited text would give; a cell whose 
 passed over. A compile writes it anew. Only the search of `connect_section_end()` reads the reach: the farther area changes nothing
 else a load of the text wouldn't have, since the text's cells reach at least as far.
 
+The planet (`world.planet`) lays its cells out otherwise than the plane, so the file of the plane says nothing there: on baltyk_km
+all of its 149 cells are of no cell of the catenary on the planet. `--build-caches` therefore writes a second file beside it,
+`scenery/source/<scenario>.reach.planet.eu07`: the same fields under the kind `ESPR`, with the placement of the scenery
+(`world_geometry::PlacementKey()`: the body with its radii, the anchor and the `//$g` line) as a text between the layout and the
+count. The cells come from a pass of their own (`--world-reach-only`), which the run starts once the packages are written: the
+program loads the packages just written with `world.planet` on, every model made, notes the cells and ends, logging to its own files
+in `logs/`. The pass goes whatever `world.planet` says, but not with `world.planet.ecef`, whose loads don't stream; when it fails,
+`errors.txt` tells of it and the other files stay as written. The file of the plane is only written by a load on the plane. A load
+on the planet reads the planet's file and passes over one made at another placement or for another planet, or a damaged one, with one
+line in the log; where there is none (packages made before) it goes as before, by the file of the plane.
+
 Check: unit tests (`test_traction_reach.cpp`: the cells back bit for bit, a file of a newer layout, of another kind, cut short, with
 bytes over or with a value no load writes refused; `tests/world/test_traction_reach_region.cpp`: an end whose partner lies in a cell
 reached only through a long track in it, found in the region of the text, not found without the track, found once the reach of the
 text is raised, and a reach of no cell or not sane refused), and the physics logs of the vehicles from the packages with the tiles
-against the text on baltyk_km, td, tomaszewo_test01 and l053_poranek.
+against the text on baltyk_km, td, tomaszewo_test01 and l053_poranek, and
+on the planet on baltyk_km and linia61_regio, where the file is also byte for byte the one a pass from the text writes.
 
 **Records** (version 7 of the package, 22.12.2026). The target of E3 is a world format with no text in it: every statement the game
 reads is kept as typed fields, not as the words of its statement. A package of version 6 still holds most of a run as text, and

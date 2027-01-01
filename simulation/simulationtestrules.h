@@ -68,6 +68,9 @@ struct test_command_line {
 	// --world-source-only, with --build-caches: the pass of a run with world.terrain which writes the packages of the source only, from a
 	// load without world.terrain as a world.source load reads them (source_pass_arguments()); the run starts it itself
 	bool world_source_only{false};
+	// --world-reach-only, with --build-caches: the pass which loads the packages just written onto the planet and writes the reach of the
+	// cells of the catenary there only (world/tractionreach.h, ReachPassArguments()); the run starts it itself
+	bool world_reach_only{false};
 	std::string error; // what's wrong with them; empty if nothing
 };
 
@@ -171,6 +174,11 @@ void apply_cache_build_settings(global_settings &Settings);
 bool source_pass_wanted(global_settings const &Settings);
 // the arguments of that pass (after the program): those of the run (Arguments, after the program) and --world-source-only
 std::vector<std::string> source_pass_arguments(std::span<std::string const> Arguments);
+// whether a run of --build-caches which wrote the packages of the source goes on to the pass for the planet, whatever world.planet says.
+// not with world.planet.ecef, whose loads don't stream the surroundings and so don't read what it writes
+bool ReachPassWanted(global_settings const &Settings);
+// the arguments of that pass (after the program): those of the run (Arguments, after the program) and --world-reach-only
+std::vector<std::string> ReachPassArguments(std::span<std::string const> Arguments);
 // whether the region keeps none of the shapes of the scenery as it loads (scene::basic_region::LeaveShapesOut()): in that pass
 // (--world-source-only) of a scenery going onto the planet (Onplanet), nothing written holds them. the packages are made of the tape,
 // and no binary terrain file is written on the planet, while the terrain of a large scenery read from its text doesn't fit in memory

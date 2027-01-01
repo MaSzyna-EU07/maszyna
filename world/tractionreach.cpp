@@ -25,6 +25,8 @@ namespace traction_reach {
 namespace {
 
 inline constexpr std::uint32_t reach_type{world_cache::four_cc('E', 'S', 'T', 'R')};
+// the file of the planet, with the placement ahead of the count of the cells
+inline constexpr std::uint32_t planet_reach_type{world_cache::four_cc('E', 'S', 'P', 'R')};
 // the bytes of a cell in the fields: its middle as three float64 and its radius as a float32
 constexpr std::size_t cellBytes{3 * 8 + 4};
 
@@ -35,18 +37,20 @@ bool Sane(Cell const &cell) {
 	return bounded(cell.centre.x) && bounded(cell.centre.y) && bounded(cell.centre.z) && std::isfinite(cell.radius) && cell.radius >= 0.f && cell.radius <= largestRadius;
 }
 
-std::string FileName(std::string_view const sceneryFolder, std::string_view scenario) {
+std::string FileName(std::string_view const sceneryFolder, std::string_view scenario, bool const planet) {
 	if (scenario.ends_with(".scn"))
 		scenario.remove_suffix(4);
 	// a launcher starts its own copy of a scenario, with '$' ahead of the name: the maps are the same, so is the file made with them
 	auto const name{scenario.find_last_of("/\\") + 1};
 	auto const plain{std::min(scenario.find_first_not_of('$', name), scenario.size())};
-	return std::format("{}source/{}{}.reach.eu07", sceneryFolder, scenario.substr(0, name), scenario.substr(plain));
+	return std::format("{}source/{}{}.reach{}.eu07", sceneryFolder, scenario.substr(0, name), scenario.substr(plain), planet ? ".planet" : "");
 }
 
-std::string Bytes(std::vector<Cell> const &cells) {
+std::string Bytes(std::vector<Cell> const &cells, std::string_view const placement) {
 	world_source_binary::FieldWriter fields;
 	fields.U32(layoutVersion);
+	if (false == placement.empty())
+		fields.Text(placement);
 	fields.U32(static_cast<std::uint32_t>(cells.size()));
 	for (auto const &cell : cells) {
 		fields.F64(cell.centre.x);
@@ -54,17 +58,19 @@ std::string Bytes(std::vector<Cell> const &cells) {
 		fields.F64(cell.centre.z);
 		fields.F32(cell.radius);
 	}
-	return world_source_binary::Pack(reach_type, {fields.Bytes()});
+	return world_source_binary::Pack(placement.empty() ? reach_type : planet_reach_type, {fields.Bytes()});
 }
 
-std::string Decode(std::string_view const bytes, std::vector<Cell> &result) {
+std::string Decode(std::string_view const bytes, std::vector<Cell> &result, std::string_view const placement) {
 	result.clear();
 	std::string unpacked;
-	if (auto const failure{world_source_binary::Unpack(bytes, reach_type, unpacked)}; false == failure.empty())
+	if (auto const failure{world_source_binary::Unpack(bytes, placement.empty() ? reach_type : planet_reach_type, unpacked)}; false == failure.empty())
 		return failure;
 	world_source_binary::FieldReader fields{unpacked};
 	if (auto const layout{fields.U32()}; layout > layoutVersion)
 		return std::format("of the layout {}, newer than this build reads ({})", layout, layoutVersion);
+	if (false == placement.empty() && fields.Text() != placement)
+		return fields.Failed() ? "its fields are broken" : "made for another placement of the scenery or another planet";
 	auto const count{fields.U32()};
 	// no more cells than the fields can hold: a broken count isn't a reason to allocate it
 	if (fields.Failed() || count > unpacked.size() / cellBytes)
@@ -91,15 +97,15 @@ std::string Decode(std::string_view const bytes, std::vector<Cell> &result) {
 	return {};
 }
 
-std::string Write(std::filesystem::path const &path, std::vector<Cell> const &cells) {
+std::string Write(std::filesystem::path const &path, std::vector<Cell> const &cells, std::string_view const placement) {
 	std::error_code error;
 	std::filesystem::create_directories(path.parent_path(), error);
-	if (auto const bytes{Bytes(cells)}; bytes.empty() || false == WriteFileWhole(path, bytes))
+	if (auto const bytes{Bytes(cells, placement)}; bytes.empty() || false == WriteFileWhole(path, bytes))
 		return std::format(R"("{}" couldn't be written)", path.generic_string());
 	return {};
 }
 
-std::string Read(std::filesystem::path const &path, std::vector<Cell> &result) {
+std::string Read(std::filesystem::path const &path, std::vector<Cell> &result, std::string_view const placement) {
 	result.clear();
 	std::ifstream file{path, std::ios_base::binary};
 	if (false == file.is_open())
@@ -107,7 +113,7 @@ std::string Read(std::filesystem::path const &path, std::vector<Cell> &result) {
 	std::string const bytes{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
 	if (file.bad())
 		return std::format(R"("{}" can't be read)", path.generic_string());
-	return Decode(bytes, result);
+	return Decode(bytes, result, placement);
 }
 
 } // namespace traction_reach

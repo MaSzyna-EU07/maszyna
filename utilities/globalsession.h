@@ -138,6 +138,8 @@ struct GlobalSession {
         bool reuse_segments{ false };
         // --world-source-only: with --build-caches, the pass of a run with world.terrain which writes the packages of the source only
         bool world_source_only{ false };
+        // --world-reach-only: with --build-caches, the pass which writes the reach of the cells of the catenary on the planet only
+        bool world_reach_only{ false };
         // the command line (after the program), which the pass of --build-caches writing the packages is started with, and the game which
         // goes back to the list of the saved games
         std::vector<std::string> arguments;

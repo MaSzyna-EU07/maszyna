@@ -37,6 +37,8 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/scene.h"
 #include "simulation/simulationtestrules.h"
 #include "utilities/utilities.h"
+#include "world/scenarioindex.h"
+#include "world/tractionreach.h"
 
 #include <filesystem>
 #include <format>
@@ -84,6 +86,30 @@ std::optional<simulation::test_verdict> runSourcePass()
 		// without world.terrain is
 		return simulation::test_verdict{result, "the pass writing the packages of the source wrote the binary terrain file, run --build-caches again to build the caches"};
 	return simulation::test_verdict{simulation::test_result::error, std::format("the caches weren't built: the pass writing the packages of the source ended with {}, its log is in logs/", code)};
+}
+
+// --build-caches: the reach of the cells of the catenary on the planet, for a load of the packages there which streams the surroundings
+// (world/tractionreach.h), comes from a pass of its own, as the planet lays its cells out otherwise than the plane: this program run
+// with the same command line and --world-reach-only, once the packages it reads are written. a pass which fails takes nothing from the
+// caches written: a load on the planet goes as without its file. the one found is of the packages before, so it's removed first
+void runReachPass()
+{
+	auto const &scenario{Global.SceneryFile};
+	// a scenario without packages has no index, and that a launcher wrote ($ ahead of its name) no files of its own
+	if (scenario[scenario.find_last_of("/\\") + 1] == '$' || FileCased(scenario_index::FileName(Global.asCurrentSceneryPath, scenario)).empty())
+		return;
+	std::error_code ignored;
+	std::filesystem::remove(FileOnDisk(traction_reach::FileName(Global.asCurrentSceneryPath, scenario, true)), ignored);
+	WriteLog("World source: the reach of the cells of the catenary on the planet is written by a pass there (--world-reach-only), its log is in logs/");
+	std::string error;
+	auto const started{StartSelf(simulation::ReachPassArguments(Global.test.arguments), false, error)};
+	if (false == started.has_value())
+	{
+		ErrorLog(std::format("Bad world source: the pass writing the reach of the cells of the catenary on the planet couldn't be started: {}", error));
+		return;
+	}
+	if (auto const code{SelfProcessEnded(*started, true).value_or(-1)}; code != static_cast<int>(simulation::test_result::pass))
+		ErrorLog(std::format("Bad world source: the pass writing the reach of the cells of the catenary on the planet ended with {}, its log is in logs/", code));
 }
 
 // the parts of the bar of the loading screen: the scenery, up to loadedPart, then the programs of the materials, up to
@@ -207,6 +233,8 @@ void scenarioloader_mode::finish_cache_build() {
 	}
 	auto const verdict{simulation::cache_build_verdict(state->cachefiles, state->cachefailures, state->binaryTerrain, state->binaryTerrainWritten)};
 	state.reset();
+	if (verdict.result == simulation::test_result::pass && simulation::ReachPassWanted(Global))
+		runReachPass();
 	simulation::test().finish(verdict.result, verdict.reason);
 }
 

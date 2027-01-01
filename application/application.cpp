@@ -1834,7 +1834,7 @@ bool command_line_reader::take(std::string_view const Argument)
 	{
 		take_seed();
 	}
-	else if (Argument == "--test" || Argument == "--test-no-assets" || Argument == "--keep-binary-terrain" || Argument == "--reuse-segments" || Argument == "--player-settings" || Argument == "--world-source-only")
+	else if (Argument == "--test" || Argument == "--test-no-assets" || Argument == "--keep-binary-terrain" || Argument == "--reuse-segments" || Argument == "--player-settings" || Argument == "--world-source-only" || Argument == "--world-reach-only")
 	{
 		// integration test: the scenery runs unattended and the exit code is the result (eu07/maszyna#541). taken by
 		// parse_test_command_line() already, applied once the settings files are read
@@ -2015,6 +2015,7 @@ void take_test_options(simulation::test_command_line const &Options, std::span<c
 	Global.test.keep_binary_terrain = Options.keep_binary_terrain;
 	Global.test.reuse_segments = Options.reuse_segments;
 	Global.test.world_source_only = Options.world_source_only;
+	Global.test.world_reach_only = Options.world_reach_only;
 	Global.test.arguments.assign(Arguments.begin() + 1, Arguments.end());
 }
 
