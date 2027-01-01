@@ -454,6 +454,7 @@ set(SOURCES
 "editor/editorRoadGrade.cpp"
 "editor/editorRoadLayout.cpp"
 "editor/editorAlignment.cpp"
+"editor/editorWideTurn.cpp"
 "editor/editorTrace.cpp"
 "editor/editorTraceStation.cpp"
 "editor/editorPhotoSnap.cpp"
@@ -493,6 +494,7 @@ set(SOURCES
 "editor/editorStation.cpp"
 "editor/editorSwitchDesign.cpp"
 "editor/editorConnections.cpp"
+"editor/editorSwitchPlace.cpp"
 "application/editormodeconnection.cpp"
 "application/editormoderails.cpp"
 "application/editormodeconnectioncurve.cpp"
@@ -562,6 +564,7 @@ set(SOURCES
 "application/editorsetupui.cpp"
 "application/editormodesetup.cpp"
 "application/editormodeswitchplace.cpp"
+"application/editormodeswitchspot.cpp"
 "application/editormodetrackgizmo.cpp"
 "application/editormoderecords.cpp"
 "application/editormodeopenscenery.cpp"
@@ -1354,6 +1357,7 @@ set(CORE_SOURCES
 "utilities/parser.cpp"
 # the words of a text the parser reads
 "utilities/wordreader.cpp"
+"utilities/includelimits.cpp"
 # the tape a scenery parser records and replays, for the cache of the world format
 "utilities/parsertape.cpp"
 # a file mapped into memory, for a tape too large to be held whole while it is split

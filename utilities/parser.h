@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include "utilities/includelimits.h"
 #include "utilities/parsertape.h"
 #include "utilities/wordreader.h"
 
@@ -254,20 +255,8 @@ class cParser //: public std::stringstream
 	bool skipUnrecorded = false;
 	bool sceneryLayers = false; // included scenery files are registered as scenery layers (scenery opened for editing)
 
-	// counts a random set ("[") among those being read for the time of its reading, see deserialize_shuffled_set()
-	class random_set_scope
-	{
-	  public:
-		explicit random_set_scope(cParser &Parser);
-		~random_set_scope();
-		random_set_scope(random_set_scope const &) = delete;
-		random_set_scope &operator=(random_set_scope const &) = delete;
-		// whether the set is read as one: past the limit its "[" is a word like any other. told of once for each file the loader reads
-		bool taken() const;
-
-	  private:
-		cParser &m_parser;
-	};
+	// counts the random set ("[") just read among those being read until its end, see deserialize_shuffled_set()
+	[[nodiscard]] include_limits::random_set openRandomSet() { return {limits(), fullName(), Line()}; }
 
   private:
     // types:
@@ -300,7 +289,6 @@ class cParser //: public std::stringstream
             head = 0; }
     };
 	bool includeAllowed(std::string_view includefile) const;
-	bool includeTaken(std::string_view includefile);
 	void startIncludeFromParser(cParser &srcParser, bool ToLower, std::string includefile);
 	bool leaveTerrainOut(cParser &srcParser, std::string const &includefile, std::string const &layername) const;
 	bool takeIncludeTape(std::string const &includefile, std::vector<std::string> const &includeparameters);
@@ -359,29 +347,12 @@ class cParser //: public std::stringstream
 	parser_tape::reader *m_replay { nullptr };
 	std::streamoff mReplayPosition { 0 }; // how much of the tape is replayed, up to the token read last
 	bool mReplayEnded { false };
-	// the files included for one the outermost parser reads, that parser's, and what of their limits was told of (includeTaken())
-	struct includes_count {
-		std::size_t opened { 0 };
-		bool deepTold { false };
-		bool manyTold { false };
-		// the include directives being read, one inside the parameters of another, and where the first of them is
-		int directives { 0 };
-		cParser const *firstDirective { nullptr };
-		std::size_t firstLine { 0 };
-		bool endsTold { false };
-		// the random sets being read, one inside another, and where the first of them is
-		int sets { 0 };
-		std::string firstSetFile;
-		std::size_t firstSetLine { 0 };
-		bool setsTold { false };
-	};
-	class directive_scope;
-	bool directiveTaken() const;
-	includes_count &includesCount();
+	// the limits of the text the outermost parser reads, made when the first of them is asked about
+	include_limits &limits();
 	std::streamoff mOpenParameter { -1 }; // of an include without its end: where the last of its parameters starts, for tellMissingEnd()
 	bool mIncludeInside { false }; // another include stands among the parameters of the one read last, for tellMissingEnd()
 	void tellMissingEnd(std::streamoff From, std::size_t Line);
-	std::shared_ptr<includes_count> mIncludes;
+	std::shared_ptr<include_limits> mLimits;
 	int mIncludeDepth { 0 }; // how many files the one read is included in
 };
 

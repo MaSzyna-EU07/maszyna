@@ -88,7 +88,7 @@ std::vector<segment_data> arc_then_straight(glm::dvec3 const &Point, glm::dvec2 
 			angle = turn;
 		}
 	}
-	if (rest < 0.0 || angle > glm::pi<double>())
+	if (rest < 0.0 || angle > glm::radians(geometry::kWidestArc))
 		return {};
 	auto pieces{arc_pieces(Point, Direction, Grade, Radius, angle, Side)};
 	if (rest < 0.01)
@@ -109,7 +109,7 @@ std::vector<segment_data> straight_then_arc(glm::dvec3 const &Point, glm::dvec2 
 	if (lead < 0.5)
 		return arc_through(Point, Direction, Grade, Offset);
 	auto const angle{2.0 * std::atan2(lateral, along - lead)};
-	if (angle > glm::pi<double>())
+	if (angle > glm::radians(geometry::kWidestArc))
 		return {};
 	auto pieces{straight_piece(Point, Direction, Grade, lead)};
 	auto const arc{arc_pieces(pieces.back().points[segment_data::point::end], Direction, Grade, Radius, angle, Side)};

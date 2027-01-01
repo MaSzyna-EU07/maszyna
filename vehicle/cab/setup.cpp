@@ -964,6 +964,10 @@ cab_state TTrain::CabState() const
 	state.fm_volume = m_fmradiovolume;
 	if (m_fmradiotuned)
 		state.fm_dial = m_fmradiodial;
+	if (m_distancecounter >= 0.f)
+		state.measured_distance = m_distancecounter;
+	if (trainLengthMeasureTimer >= 0.f)
+		state.measurement_press = trainLengthMeasureTimer;
 	return state;
 }
 
@@ -985,6 +989,8 @@ void TTrain::CabState(cab_state const &State)
 		m_fmradiodial = *State.fm_dial;
 		m_fmradiotuned = true;
 	}
+	m_distancecounter = State.measured_distance.value_or(-1.f);
+	trainLengthMeasureTimer = State.measurement_press.value_or(-1.f);
 	// the switch of the lamp of the cab and the knobs of the receiver follow their states by themselves
 	ggCabLightDimButton.PutValue(Cabine[iCabn].bLightDim ? 1.f : 0.f);
 	ggInstrumentLightButton.PutValue(InstrumentLightActive ? 1.f : 0.f);

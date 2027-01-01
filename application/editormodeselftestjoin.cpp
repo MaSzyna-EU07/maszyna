@@ -1363,7 +1363,7 @@ editor_mode::selftest_result editor_mode::selftest_lay_bends(std::istringstream 
 	m_lay.active = true;
 	lay_cancel();
 	if (m_lay.mode != lay_mode::straights)
-		lay_switch_mode();
+		lay_choose_mode(lay_mode::straights);
 	selftest_lay_point(end.position);
 	glm::dvec2 position{end.position.x, end.position.z};
 	auto heading{std::atan2(bend->direction.y, bend->direction.x)};
@@ -1383,15 +1383,14 @@ editor_mode::selftest_result editor_mode::selftest_lay_bends(std::istringstream 
 void editor_mode::selftest_lay_mode(std::string_view const Which)
 {
 	using enum lay_mode;
-	// default: as for the user who hasn't chosen, traced where the photo is on
-	m_lay.shape_chosen = Which != "default";
 	m_lay.mode = straights;
 	if (Which == "traced")
 		m_lay.mode = traced;
 	else if (Which == "curve")
 		m_lay.mode = curve;
-	if (false == m_lay.shape_chosen)
-		lay_shape_default();
+	// the tool goes with the shape: the photo is traced by a tool of its own
+	if (lay_tab())
+		m_track_tab = m_lay.mode == traced ? track_tab::trace : track_tab::lay;
 	lay_trim();
 	if (m_lay.mode != curve)
 		std::ranges::fill(m_lay.modes, m_lay.mode);
@@ -1712,7 +1711,7 @@ void editor_mode::selftest_lay_drag_start(selftest_drag &drag, std::istringstrea
 	m_stretch_cache.clear();
 	m_turned_last = 0.0;
 	if (m_lay.mode != lay_mode::straights)
-		lay_switch_mode();
+		lay_choose_mode(lay_mode::straights);
 	glm::dvec2 const start{x, z};
 	glm::dvec2 const direction{std::cos(glm::radians(heading)), std::sin(glm::radians(heading))};
 	glm::dvec2 const left{-direction.y, direction.x};

@@ -1218,6 +1218,7 @@ std::string editor_mode::switch_refused(std::string Text)
     // not in the status line as well: told there, it stayed after the next switch was laid
     ui()->set_refusal(Text);
     m_switch.refusal = Text;
+    m_switch.beside = nullptr; // whoever knows what leaves no room for it tells it after
     return Text;
 }
 
@@ -7050,7 +7051,7 @@ void tutorial_terrain_sketch(ImDrawList &List, ImVec2 const Low, ImVec2 const Hi
 struct editor_mode::tutorial_lesson
 {
 	// what the button under a lesson does: opens the tool the lesson is about, or switches the view
-	enum class trial { reading, top, lay, turnout, select, profile, terrain, plan, trainset, signals, station };
+	enum class trial { reading, top, lay, trace, turnout, select, profile, terrain, plan, trainset, signals, station };
 	struct input
 	{
 		char const *keys;
@@ -7099,7 +7100,7 @@ std::vector<editor_mode::tutorial_lesson> const &editor_mode::tutorial_lessons()
 	    {"Laying from the photo",
 	     // the clip of the curves showed Tab: none till one of the photo traced is recorded
 	     nullptr,
-	     {{"LMB", "With the photo on, the lay tool traces it: click points along the middle of the track you see, on the straights every 100-300 m, on the curves closer. The first point turns the view from above on"},
+	     {{"LMB", "Turn Digitize on, on the toolbar, and click points along the middle of the track you see, on the straights every 100-300 m, on the curves closer. The first point turns the view from above on"},
 	      {"LMB", "Straights and curves are recognised by themselves, very gentle ones and compound ones too. The labels tell what was understood: a straight and its length, a curve and its radius"},
 	      {"LMB", "An orange label: the curve is sharper than the rules allow at the speed of the line, so it is laid slower there, as the label says"},
 	      {"LMB", "The cursor holds to the middle of the track seen on the photo: a cyan diamond and the rails found, the label tells how well it's known. Where no track shows, the point is where you click"},
@@ -7107,10 +7108,9 @@ std::vector<editor_mode::tutorial_lesson> const &editor_mode::tutorial_lessons()
 	      {"Space", "Follows the track on the photo from the last point, the way of the cursor, straight on through the turnouts and under trains, till it can't be seen or a track laid: its points are added as clicks. Esc stops it"},
 	      {"Backspace", "Takes back the last point, or the whole run of Space. A point gone yellow is one the line could not follow: take it back and click again"},
 	      {"Enter", "Lays the track. The next clicks carry it on from its end; Esc ends it"},
-	      {"Tab", "Switches to the bends: each point a corner of straights, rounded with a curve. Without the photo laying starts with the bends"},
 	      {"wheel", "The wheel alone zooms, as everywhere; a click near the edge of the view moves the view on"}},
 	     {{first_step::trace_points, "Click a few points along the track on the photo"}, {first_step::trace, "Press Enter to lay them"}},
-	     trial::lay},
+	     trial::trace},
 	    {"Radius of the curves at the bends",
 	     nullptr,
 	     {{"LMB", "Where the line turns, two straight pieces meet at a corner no train could take, so the editor rounds it off with a curve"},
@@ -7437,7 +7437,7 @@ void editor_mode::render_tutorial_goals(tutorial_lesson const &Lesson)
 			ImGui::TextWrapped("%s", text.c_str());
 	}
 	// its room kept while there is ground under the mouse: the window fits its contents, and would jump with each move of the mouse
-	if (Lesson.action == tutorial_lesson::trial::lay && ui()->mode() == nodebank_panel::TRACK)
+	if ((Lesson.action == tutorial_lesson::trial::lay || Lesson.action == tutorial_lesson::trial::trace) && ui()->mode() == nodebank_panel::TRACK)
 		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.7f, 0.2f, GfxRenderer->Mouse_Hit() ? 0.0f : 1.0f)), "%s", format(STR_C("There is no ground under the mouse: the track will lie flat at height 0. Real ground: %s"), editor_commands::key_text(editor_commands::command::area_geotools)).c_str());
 }
 
@@ -7470,6 +7470,9 @@ void editor_mode::render_tutorial_trial(tutorial_lesson const &Lesson)
 	{
 	case trial::lay:
 		button = {ui::with_key(STR_C("Lay track"), editor_commands::command::tracks_lay), track_tab::lay, track_tab::lay};
+		break;
+	case trial::trace:
+		button = {STR_C("Digitize"), track_tab::trace, track_tab::trace};
 		break;
 	case trial::turnout:
 		button = {ui::with_key(STR_C("The switch tool"), editor_commands::command::tracks_switch), track_tab::turnout, track_tab::turnout};
