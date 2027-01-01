@@ -445,7 +445,10 @@ TEST_CASE("the straight track goes on through a turnout which begins before the 
 	for (auto i = 0; i < 60; ++i)
 		straight.emplace_back(0.0, 15.0 + 3.0 * i);
 	bool backwards{false};
-	SUBCASE("told from the turnout on") {}
+	SUBCASE("told from the turnout on")
+	{
+		// as it lies above
+	}
 	SUBCASE("told towards it") { backwards = true; }
 	photo_auto::track main;
 	photo_auto::track branch;
