@@ -12389,12 +12389,18 @@ bool catenary_editor::render_chain_span_clamps(catenary::chain const &chain, std
 {
 	auto const &tool{m_catenary};
 	auto const index{static_cast<std::size_t>(tool.chain_selected)};
-	if (ImGui::Button(STR_C("Clamp the contact wires here")))
+	auto const broken{catenary::inside_section_break(chain, Span + 1)};
+	ImGui::BeginDisabled(broken);
+	auto const clamped{ImGui::Button(STR_C("Clamp the contact wires here"))};
+	ImGui::EndDisabled();
+	if (clamped)
 	{
 		catenary_clamp_add(index, Span);
 		return false;
 	}
 	item_tooltip("A clamp in the middle of this span with no pole and no cantilever, under a bridge, in a tunnel or at any model: it holds the contact wires, the messenger wire goes past it as it hangs. Its place is set by numbers afterwards");
+	if (broken)
+		ImGui::TextWrapped("%s", break_refusal().c_str());
 	auto const file{catenary_chain_file(index)};
 	for (auto const &name : {chain.suspensions[Span], chain.suspensions[Span + 1]})
 	{
@@ -12421,11 +12427,6 @@ void catenary_editor::catenary_clamp_add(std::size_t const Chain, std::size_t co
 	auto const *chain{catenary_chain_get(Chain)};
 	if (chain == nullptr || Span + 1 >= chain->suspensions.size())
 		return;
-	if (catenary::inside_section_break(*chain, Span + 1))
-	{
-		tool.status = break_refusal();
-		return;
-	}
 	auto const file{catenary_chain_file(Chain)};
 	auto const *before{suspension_called(chain->suspensions[Span], file)};
 	auto const *after{suspension_called(chain->suspensions[Span + 1], file)};
@@ -19705,7 +19706,16 @@ void catenary_editor::draw_overlay_placing(std::string const &network, screen_pr
 	draw_pole(projection, drawlist, spot.data, colour, 3.0f);
 	projection.line(drawlist, spot.axis + glm::dvec3{0.0, kRailTop, 0.0}, pole_of(spot.data), colour, 1.5f);
 	chain_insert insert;
-	if (catenary_insert_at(spot, insert))
+	auto const inserting{catenary_insert_at(spot, insert)};
+	// a second cantilever on a pole goes into no chain
+	auto const fresh{tool.umbrella_from < 0 && tool.anchor_cantilever < 0};
+	if (fresh && catenary_place_in_break(inserting ? &insert : nullptr, inserting ? catenary_chain_file(static_cast<std::size_t>(insert.chain)) : catenary_continue_file()))
+	{
+		// by the cursor: the status is at the bottom of the panel, out of sight mostly
+		if (ImVec2 point; projection.project(wire_of(spot.data) + glm::dvec3{0.0, 0.6, 0.0}, point))
+			overlay_label(drawlist, ImVec2(point.x + 6.0f, point.y - 14.0f), overlay_color::invalid, STR("A section break: no pole goes in here"));
+	}
+	else if (inserting)
 		draw_overlay_insert(spot, insert, projection, drawlist);
 	else if (auto const *previous{CatenaryView.placing ? last_pole_near(wire_of(spot.data)) : nullptr}; previous != nullptr)
 		draw_overlay_span_counter(spot, previous, network, projection, drawlist);
