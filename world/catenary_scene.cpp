@@ -5930,6 +5930,15 @@ pulloff_ropes( scene_chain const &Chain ) {
     return changed;
 }
 
+// the wires at a point which holds the messenger wire; false - there are none, or it doesn't
+bool
+rope_held_point( scene_chain const &Chain, std::size_t const Point, std::array<double, 3> &Wire, std::array<double, 3> &Rope ) {
+    bool anchored;
+    bool wireknown;
+    bool ropeknown;
+    return raw_point( Chain, Point, Wire.data(), Rope.data(), anchored, wireknown, ropeknown ) && ropeknown;
+}
+
 // the messenger wire at the point Point which lets go of it: where the wire hung between the suspensions holding it goes past; false - there is no
 // such length
 bool
@@ -5937,14 +5946,7 @@ free_rope( scene_chain const &Chain, std::size_t const Point, double *Rope ) {
     pulloff_length length;
     double before;
     if( Point == 0 || false == pulloff_run( Chain, Point - 1, length.first, length.last, before, length.full ) ) { return false; }
-    // the wires at a point which holds the messenger wire; false - there are none, or it doesn't
-    auto const held = [ &Chain ]( std::size_t const At, std::array<double, 3> &Wire, std::array<double, 3> &Messenger ) {
-        bool anchored;
-        bool wireknown;
-        bool ropeknown;
-        return raw_point( Chain, At, Wire.data(), Messenger.data(), anchored, wireknown, ropeknown ) && ropeknown;
-    };
-    if( false == held( length.first, length.wirea, length.ropea ) || false == held( length.last, length.wireb, length.ropeb ) ) { return false; }
+    if( false == rope_held_point( Chain, length.first, length.wirea, length.ropea ) || false == rope_held_point( Chain, length.last, length.wireb, length.ropeb ) ) { return false; }
     std::array<double, 3> previous;
     std::array<double, 3> here;
     if( false == chain_wire( Chain, Point - 1, previous.data() ) || false == chain_wire( Chain, Point, here.data() ) ) { return false; }
