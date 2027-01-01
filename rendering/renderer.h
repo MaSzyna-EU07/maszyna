@@ -154,7 +154,7 @@ public:
     virtual auto Bank_Settled( gfx::geometrybank_handle const & /*Bank*/, float const /*Priority*/ ) -> bool { return true; }
     // the data of a streamed bank given by the thread which read it as the bank was made (world.streaming). returns: whether it was taken
     virtual auto Supply_Bank( gfx::geometrybank_handle const & /*Bank*/, gfx::bank_data & /*Data*/ ) -> bool { return false; }
-    // the streaming of the textures (gfx.textures.streaming): whether the renderer reads the textures of the models ahead through
+    // the streaming of the textures: whether the renderer reads the textures of the models ahead through
     // Prefetch_Textures(), which the prefetch of the models calls (rendering/common/modelprefetch.h). the opengl renderer goes through
     // the cells for them itself
     virtual auto Prefetches_Textures() const -> bool { return false; }
@@ -162,7 +162,7 @@ public:
     virtual void Prefetch_Textures( TModel3d * /*Model*/, material_data const * /*Skins*/, glm::dvec3 const & /*Origin*/ ) { /* nothing to do by default */ }
     // the data of the textures of the material read ahead of its drawing (the shapes and the tracks of the scenery)
     virtual void Prefetch_Material( material_handle const /*Material*/, glm::dvec3 const & /*Origin*/ ) { /* nothing to do by default */ }
-    // the textures whose data the workers are reading now (gfx.textures.streaming), for the loading screen
+    // the textures whose data the workers are reading now, for the loading screen
     virtual auto Textures_Being_Read() const -> std::size_t { return 0; }
     // the textures read ahead around the start made on the gpu before the simulation starts (the loading screen): Collect, while the
     // prefetch goes through the area, gathers them; Make_Start_Textures() has them made and returns how many aren't made yet

@@ -1605,6 +1605,15 @@ existing data.
 
 ## Rendering
 
+- **The textures left behind are let go of after a minute, not ten, and the textures are always streamed.** What stands or
+  runs farther than the draw range and 500 m from the camera gives its textures back a minute after it was last within
+  reach or drawn, those which were loaded at the start and never drawn too (these stayed for the whole session before). What
+  is within reach stays, in view or not. The data of a texture isn't kept in the memory after it went to the card: it is
+  read from its file again when it is needed. This was so with Vulkan already, and is new with OpenGL. The keys
+  `gfx.resource.sweep`, `gfx.resource.move`, `gfx.textures.streaming`, `gfx.textures.releasedistance` and
+  `gfx.vulkan.releasetextures` are read past: none of this can be turned off. Notices: players, by the memory of the card
+  and of the process; after a jump of the camera to a place left over a minute ago the textures come a moment later. Needs:
+  nothing.
 - **The outlines of the clouds no longer jump, and some clouds change their shape faster** (#1353). The edges of all
   clouds of a layer changed at once every few kilometres they moved over the camera: 1.8 to 5.6 km for altocumulus,
   stratocumulus and cumulus, 10 km and more for the other thick clouds. For that the slow change of the shapes goes about 6 times faster for cumulonimbus, 5 for altostratus, 4 for nimbostratus, 3 for stratus and 2.4 for towering

@@ -131,7 +131,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	bool Streams_Banks() const override;
 	bool Bank_Settled(gfx::geometrybank_handle const &Bank, float const Priority) override;
 	bool Supply_Bank(gfx::geometrybank_handle const &Bank, gfx::bank_data &Data) override;
-	// the streaming of the textures (gfx.textures.streaming): read ahead by the prefetch of the models
+	// the streaming of the textures: read ahead by the prefetch of the models
 	bool Prefetches_Textures() const override;
 	void Prefetch_Textures(TModel3d *Model, material_data const *Skins, glm::dvec3 const &Origin) override;
 	std::size_t Textures_Being_Read() const override;
@@ -903,7 +903,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	texture_source &used_texture(texture_handle const Texture);
 	std::uint32_t push_draw_block();
 	void open_instance_window();
-	void update_texture_release();
+	void keepVehicleTextures();
 
 	// the objects of the vulkan api: made by the main renderer, taken from it by a walker
 	std::unique_ptr<context> m_contextstore;
@@ -1056,7 +1056,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	// the state of the draws of the walk being recorded
 	struct draw_state;
 	std::unique_ptr<draw_state> m_draw;
-	gfx::ModelTextures modelTextures; // for the release and the read ahead of textures
+	gfx::ModelTextures modelTextures; // for the keeping and the read ahead of textures
 
 	// the season and the weather the materials were last given
 	struct simulation_state

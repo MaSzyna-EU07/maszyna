@@ -7,7 +7,7 @@ obtain one at
 http://mozilla.org/MPL/2.0/.
 */
 
-// the release of the textures of far vehicles, and the read ahead of the textures around the camera (gfx.textures.streaming)
+// the read ahead of the textures around the camera, by which they stay on the card too
 
 #include "stdafx.h"
 #include "rendering/opengl46/opengl46renderer.h"
@@ -31,17 +31,7 @@ http://mozilla.org/MPL/2.0/.
 //   - Global.SleeperDistance == 0 (sleeper rendering globally disabled)
 //   - the track has no sleepermodel
 //   - the track is farther than Global.SleeperDistance meters from the camera
-// releases gl textures used only by vehicles farther than gfx.textures.releasedistance times the draw range
-void opengl46_renderer::Update_Texture_Release()
-{
-	if (m_colorpass.draw_range <= 0.f)
-	{
-		return;
-	}
-	modelTextures.ReleaseFar(m_textures, m_materials, m_colorpass.pass_camera.position(), m_colorpass.draw_range);
-}
-
-// with gfx.textures.streaming the data of a texture is read when it's going to be drawn, not with the scenery: the textures of the
+// the data of a texture is read when it's going to be drawn, not with the scenery: the textures of the
 // whole scenery don't fit in memory. the cells of the region within the draw range and a margin around the camera are gone through
 // a few in a frame, and the textures of what they hold which will be seen from there are read ahead, as are the ones of the vehicles
 // nearby. what is drawn without that waits for its data to be read
@@ -107,6 +97,7 @@ void opengl46_renderer::Update_Texture_Prefetch()
 	{
 		m_prefetchvehicletime = now;
 		Prefetch_Vehicles(camera, cullRange);
+		modelTextures.KeepVehicles(m_textures, m_materials, camera, cullRange);
 	}
 	// the data read for what wasn't drawn after all goes: when the camera went away from where it was read for (the instances which
 	// wanted it are out of reach then), or after a while (the details of models seen only from close, a turn not taken)
@@ -188,26 +179,17 @@ void opengl46_renderer::Prefetch_Cell(scene::basic_section &Section, std::size_t
 	Prefetch_Instances(cell.m_instancetranslucent, Camera, Margin);
 }
 
-// the instances which will be seen from within the margin. the ones asked for once aren't gone through again until they're out of
-// reach, it's when their data could have been dropped
+// the instances which will be seen from within the margin, each asked for every while so that its textures stay
+// (texture_bank::mark_as_needed())
 void opengl46_renderer::Prefetch_Instances(scene::basic_cell::instance_sequence const &Instances, glm::dvec3 const &Camera, double const Margin)
 {
 	for (auto *instance : Instances)
 	{
 		auto const distance{glm::length(instance->location() - Camera)};
-		if (auto const reach{std::sqrt(instance->m_rangesquaredmax * Global.fDistanceFactor) + Margin}; (distance > reach) || (false == instance->visible()))
-		{
-			if (distance > reach + Margin)
-			{
-				instance->m_texturesprefetched = false;
-			}
-			continue;
-		}
-		if (true == instance->m_texturesprefetched)
+		if (auto const reach{std::sqrt(instance->m_rangesquaredmax * Global.fDistanceFactor) + Margin}; (distance > reach) || (false == instance->visible()) || (false == gfx::textures_due(*instance)))
 		{
 			continue;
 		}
-		instance->m_texturesprefetched = true;
 		Prefetch_Model(instance->Model(), Camera);
 		for (auto const skin : instance->Material()->replacable_skins)
 		{

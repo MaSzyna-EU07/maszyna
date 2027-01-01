@@ -1593,18 +1593,12 @@ void vulkan14_renderer::Update(double const Deltatime)
 		updateEnvironment();
 	}
 
-	if (m_context && m_context->textures && (true == Global.ResourceSweep) && (true == simulation::is_ready))
+	if (m_context && m_context->textures && (true == simulation::is_ready))
 	{
 		// garbage collection
 		m_geometry.update();
+		keepVehicleTextures();
 		m_context->textures->update();
-	}
-	if ((Global.gfx_texture_releasedistance > 0.f) && (true == simulation::is_ready))
-	{
-		update_texture_release();
-	}
-	if (m_context && m_context->textures && (true == simulation::is_ready))
-	{
 		vk14::RelieveMemory(*m_context->textures, m_context->resources);
 	}
 	if (Prefetches_Textures() && (true == simulation::is_ready) && (m_colorpass.draw_range > 0.f))

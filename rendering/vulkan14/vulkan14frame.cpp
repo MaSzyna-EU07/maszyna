@@ -5769,18 +5769,16 @@ void vulkan14_renderer::update_screenshot()
 	screenshot_manager::save(std::move(image), width, height);
 }
 
-// textures used only by vehicles farther than gfx.textures.releasedistance times the draw range give their images back
-// (opengl46_renderer::Update_Texture_Release())
-void vulkan14_renderer::update_texture_release()
+// the textures of the vehicles within reach stay, as those of the scenery do by the reading ahead (texture_bank::update())
+void vulkan14_renderer::keepVehicleTextures()
 {
-	if (!m_context || !m_context->textures || (m_colorpass.draw_range <= 0.f))
+	if (m_colorpass.draw_range > 0.f)
 	{
-		return;
+		modelTextures.KeepVehicles(*m_context->textures, m_materials, m_colorpass.pass_camera.position(), m_colorpass.draw_range + 500.0);
 	}
-	modelTextures.ReleaseFar(*m_context->textures, m_materials, m_colorpass.pass_camera.position(), m_colorpass.draw_range);
 }
 
-// the streaming of the textures (gfx.textures.streaming): the data of the textures of the models read ahead of their drawing by the
+// the streaming of the textures: the data of the textures of the models read ahead of their drawing by the
 // workers of the textures, as the opengl renderer has it read (Update_Texture_Prefetch()), and let go of when it isn't drawn
 bool vulkan14_renderer::Prefetches_Textures() const
 {

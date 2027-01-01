@@ -35,7 +35,6 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/winheaders.h"
 
 #include <array>
-#include <bit>
 #include <cstddef>
 #include <format>
 #include <span>
@@ -590,20 +589,6 @@ bool bptc_supported() {
         return false;
     }();
     return supported; }
-
-// format of a compressed texture read back from the gpu, given as the image would have it: the driver tells the srgb variant
-// of the format, which the mapping doesn't take. with the components hint of the texture the linear one gives the same gl
-// format again on the next upload
-GLint readback_format( GLint const Internalformat ) {
-    switch( Internalformat ) {
-        case GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT1_EXT: { return GL_COMPRESSED_RGBA_S3TC_DXT1_EXT; }
-        case GL_COMPRESSED_SRGB_S3TC_DXT1_EXT:       { return GL_COMPRESSED_RGB_S3TC_DXT1_EXT; }
-        case GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT3_EXT: { return GL_COMPRESSED_RGBA_S3TC_DXT3_EXT; }
-        case GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT5_EXT: { return GL_COMPRESSED_RGBA_S3TC_DXT5_EXT; }
-        case GL_COMPRESSED_SRGB_ALPHA_BPTC_UNORM:    { return GL_COMPRESSED_RGBA_BPTC_UNORM; }
-        default:                                     { return Internalformat; }
-    }
-}
 
 } // namespace
 
@@ -1325,9 +1310,9 @@ texture_source::load_DDS() {
     request->blocksize = blockSize;
     data_components = components;
     data_state = resource_state::loading;
-    // with gfx.textures.streaming the data is read when it's going to be needed (prefetch()), or the first time the texture is
-    // made: the data of textures nothing draws yet would take the memory for nothing. otherwise it's read now, alongside the
-    // rest of the load, and taken over when the texture is made
+    // the data is read when it's going to be needed (prefetch()), or the first time the texture is
+    // made: the data of textures nothing draws yet would take the memory for nothing. for the pictures of single models
+    // it's read now, alongside the rest of the load, and taken over when the texture is made
     if( false == Global.gfx_texture_streaming ) {
         prefetch();
     }
@@ -1383,7 +1368,7 @@ texture_source::load_KTX2() {
         return;
     }
     // the levels are read and unpacked by a worker thread, everything else about the texture is known already: now, or when
-    // they're needed with gfx.textures.streaming (as the data of a dds file)
+    // they're needed (as the data of a dds file)
     request = std::make_shared<texture_request>();
     request->file = path;
     request->flip = flip;
@@ -1604,8 +1589,7 @@ opengl_texture::upload_format() {
     }
 
     auto const format { mapping[ precompressed ? data_format : data_components ][ components_hint ] };
-    // data read back from the card (Global.ResourceMove) is in the format it was made in, which can be one the
-    // mapping doesn't start from (srgb)
+    // a format the mapping doesn't start from goes as it is
     return ( ( format == 0 ) && precompressed ) ? data_format : format;
 }
 
@@ -1654,10 +1638,8 @@ opengl_texture::upload_data() {
         glGenerateMipmap( target );
     }
 
-    if( true == Global.ResourceMove
-     || false == Global.ResourceSweep
-     || true == streamed() ) {
-        // if garbage collection is disabled we don't expect having to upload the texture more than once
+    if( true == streamed() ) {
+        // read from the file again when it's needed after a release
         data = std::vector<unsigned char>();
         data_state = resource_state::none;
     }
@@ -1801,7 +1783,7 @@ texture_source::prefetch( glm::dvec3 const *Origin ) {
     texture_loader::instance().submit( request );
 }
 
-// the data of the texture is read from its file by worker threads when it's needed (gfx.textures.streaming), and not kept
+// the data of the texture is read from its file by worker threads when it's needed, and not kept
 // after the upload: it can be read again
 bool
 texture_source::streamed() const {
@@ -1817,7 +1799,7 @@ texture_source::read_again() {
     return ( std::exchange( drawninto, false ) || streamed() );
 }
 
-// releases resources allocated on the opengl end, storing local copy if requested
+// releases resources allocated on the opengl end
 void
 opengl_texture::release() {
 
@@ -1830,82 +1812,12 @@ opengl_texture::release() {
         data_state = resource_state::none;
         reload_on_use = true;
     }
-    else if( true == Global.ResourceMove && !is_rendertarget ) {
-        // if resource move is enabled we don't keep a cpu side copy after upload
-        // so need to re-acquire the data before release
-        // TBD, GE#663: instead of vram-ram transfer fetch the data 'normally' from the disk using worker thread
-        if( type == "make:" ) {
-            // auto generated textures only store a stub
-            make_stub();
-        }
-        else {
-	        ::glBindTexture(target, id );
-	        GLint iscompressed {};
-	        ::glGetTexLevelParameteriv(target, 0, GL_TEXTURE_COMPRESSED, &iscompressed );
-	        if( ( iscompressed != GL_TRUE )
-	         || ( false == read_back_compressed() ) ) {
-	            // the texture didn't get compressed during upload, or got a format the upload doesn't take
-	            read_back_uncompressed();
-	        }
-	        data_state = resource_state::good;
-        }
-    }
     // release opengl resources
     ::glDeleteTextures( 1, &id );
     id = -1;
     is_ready = false;
 
     return;
-}
-
-// copies all mipmaps of the compressed gl texture into the data, in the layout of a dds file. returns false, leaving the data as
-// it was, when the format can't be uploaded again as it is. all levels are kept since the driver may not generate mipmaps
-// of a compressed format; without them the texture would be incomplete and drawn black
-bool
-opengl_texture::read_back_compressed() {
-
-    GLint internalformat {};
-    ::glGetTexLevelParameteriv( target, 0, GL_TEXTURE_INTERNAL_FORMAT, &internalformat );
-    auto const format { readback_format( internalformat ) };
-    if( ( false == precompressed_formats.contains( format ) )
-     || ( false == mapping.contains( format ) ) ) {
-        return false;
-    }
-    auto const levelcount { static_cast<int>( std::bit_width( std::max( data_width, data_height ) ) ) };
-    std::vector<unsigned char> leveldata;
-    auto mapcount { 0 };
-    while( mapcount < levelcount ) {
-        GLint levelwidth {};
-        GLint levelsize {};
-        ::glGetTexLevelParameteriv( target, mapcount, GL_TEXTURE_WIDTH, &levelwidth );
-        ::glGetTexLevelParameteriv( target, mapcount, GL_TEXTURE_COMPRESSED_IMAGE_SIZE, &levelsize );
-        if( ( levelwidth <= 0 ) || ( levelsize <= 0 ) ) {
-            // the levels past the last one present weren't made
-            break;
-        }
-        auto const offset { leveldata.size() };
-        leveldata.resize( offset + static_cast<std::size_t>( levelsize ) );
-        ::glGetCompressedTexImage( target, mapcount, &leveldata[ offset ] );
-        ++mapcount;
-    }
-    if( mapcount == 0 ) {
-        return false;
-    }
-    data.swap( leveldata );
-    data_format = format;
-    data_mapcount = static_cast<unsigned int>( mapcount );
-    return true;
-}
-
-// copies the top level of the gl texture into the data as plain rgba, the mipmaps are generated again on upload
-void
-opengl_texture::read_back_uncompressed() {
-
-    data_format = GL_RGBA;
-    data_type = GL_UNSIGNED_BYTE;
-    data.resize( data_width * data_height * 4 );
-    ::glGetTexImage( target, 0, data_format, GL_UNSIGNED_BYTE, &data[ 0 ] );
-    data_mapcount = 1;
 }
 
 void
@@ -2182,7 +2094,6 @@ void
 opengl_texture::unload_object() {
 
     delete_thread_textures();
-    // deleted outright: release() would read the texture back from the card with gfx.resource.move, only for it to be dropped
     if( ( id != invalid_id ) && ( id != 0 ) ) {
         ::glDeleteTextures( 1, &id );
     }
@@ -2197,42 +2108,23 @@ opengl_texture::on_failed() {
     id = 0;
 }
 
-// starts a scan for gl textures used only by vehicles far away
+// keeps a texture of something within reach of the camera
 void
-texture_bank::begin_release_scan() {
+texture_bank::mark_as_needed( texture_handle const Texture, glm::dvec3 const &Origin ) {
 
-    m_releasescantime = std::chrono::steady_clock::now();
-    // textures bound from now on are stamped with the time of this scan, the sweep may not be running
-    m_garbagecollector.refresh();
+    if( ( Texture <= 0 )
+     || ( Texture >= static_cast<texture_handle>( m_textures.size() ) ) ) {
+        return;
+    }
     if( m_neededtimes.size() < m_textures.size() ) {
         m_neededtimes.resize( m_textures.size() );
     }
-}
-
-// marks texture of a vehicle as needed if the vehicle is near, otherwise only as one used by vehicles
-void
-texture_bank::mark_as_needed( texture_handle const Texture, bool const Near ) {
-
-    if( ( Texture <= 0 )
-     || ( Texture >= static_cast<texture_handle>( m_neededtimes.size() ) ) ) {
-        return;
-    }
-    auto &needed { m_neededtimes[ Texture ] };
-    if( true == Near ) {
-        needed = m_releasescantime;
-        auto &texture { *m_textures[ Texture ].first };
-        if( ( true == texture.reload_on_use )
-         && ( false == texture.busy() ) // another thread of the renderer reads it by itself
-         && ( texture.data_state == resource_state::none ) ) {
-            // the vehicle came back, the texture is read again before it's drawn (in the background with gfx.textures.streaming)
-            texture.reload_on_use = false;
-            texture.load();
-            texture.prefetch();
-        }
-    }
-    else if( needed == resource_timestamp() ) {
-        // from now on the texture can be released, if no vehicle near enough needs it for a while
-        needed = m_releasescantime;
+    m_neededtimes[ Texture ] = resource_timestamp::clock::now();
+    // one made by another thread of the renderer is past waiting for its data, which that thread takes over
+    if( auto &texture { *m_textures[ Texture ].first }; ( false == texture.busy() )
+     && ( true == texture.reload_on_use ) ) {
+        // what was let go of is within reach again: read before it's drawn
+        texture.prefetch( &Origin );
     }
 }
 
@@ -2278,39 +2170,6 @@ texture_bank::unload( texture_handle const Texture, bool const Drawn ) {
     texture.reload_on_use = true;
 }
 
-// releases gl textures of vehicles not needed nor drawn for a while
-void
-texture_bank::release_unneeded() {
-
-    // the delay keeps textures of a vehicle moving back and forth around the release distance from going in and out
-    auto const delay { std::chrono::seconds{ 10 } };
-
-    auto releasecount { 0 };
-    for( std::size_t index = 1; index < m_neededtimes.size(); ++index ) {
-        if(auto const needed { m_neededtimes[ index ] }; ( needed == resource_timestamp() )
-         || ( m_releasescantime - needed < delay ) ) {
-            continue;
-        }
-        auto const &[ source, timestamp ] { m_textures[ index ] };
-        auto &texture { *source };
-        if( false == texture.releasable() ) {
-            continue;
-        }
-        if( m_releasescantime - timestamp < delay ) {
-            // drawn lately, the texture is also used by something else than far vehicles
-            continue;
-        }
-        texture.release();
-        // without the resource sweep the data isn't kept after upload, it'll have to be read again
-        texture.reload_on_use = ( texture.data_state == resource_state::none );
-        ++releasecount;
-    }
-    if( releasecount > 0 ) {
-        // released gl names can be given to new textures, the unit cache can't trust them
-        released();
-    }
-}
-
 // releases the textures unused the longest
 memory_count
 texture_bank::release_longest_unused( std::uint64_t const Bytes, std::chrono::steady_clock::duration const Idle ) {
@@ -2325,20 +2184,20 @@ texture_bank::release_longest_unused( std::uint64_t const Bytes, std::chrono::st
     std::vector<gfx::UnusedResource> unused;
     for( std::size_t index = 1; index < m_textures.size(); ++index ) {
         auto const &[ source, timestamp ] { m_textures[ index ] };
-        if( ( timestamp == resource_timestamp() ) // drawn by nothing which marks it
+        auto const ofscene { ( index < m_neededtimes.size() ) && ( m_neededtimes[ index ] != resource_timestamp() ) };
+        if( ( ( timestamp == resource_timestamp() ) && ( false == ofscene ) ) // drawn by nothing which marks it
          || ( true == source->busy() )
          || ( false == source->releasable() ) ) {
             continue;
         }
-        // a texture of a vehicle near enough is read again as soon as it goes (mark_as_needed())
-        auto const used { index < m_neededtimes.size() ? std::max( timestamp, m_neededtimes[ index ] ) : timestamp };
-        if( used >= now ) { continue; }
-        unused.emplace_back( index, static_cast<std::uint64_t>( source->size ) * 1024, now - used );
+        // within reach or not: what isn't in view goes before what is
+        if( timestamp >= now ) { continue; }
+        unused.emplace_back( index, static_cast<std::uint64_t>( source->size ) * 1024, now - timestamp );
     }
     for( auto const index : gfx::LongestUnused( std::move( unused ), Bytes, Idle ) ) {
         auto &texture { *m_textures[ index ].first };
         texture.release();
-        // as in release_unneeded()
+        // without a copy of the data kept it has to be read again
         texture.reload_on_use = ( texture.data_state == resource_state::none );
         ++result.count;
         result.bytes += static_cast<std::uint64_t>( texture.size ) * 1024;
@@ -2353,7 +2212,22 @@ texture_bank::release_longest_unused( std::uint64_t const Bytes, std::chrono::st
 void
 texture_bank::update() {
 
-    if( m_garbagecollector.sweep() > 0 ) {
+    auto releasecount { m_garbagecollector.sweep() };
+    // what the camera left behind goes much sooner. one within reach which the camera doesn't look at stays, or it would be drawn
+    // white for a moment when the camera turns to it
+    auto const now { resource_timestamp::clock::now() };
+    for( std::size_t index = 1; index < m_neededtimes.size(); ++index ) {
+        auto const &[ source, timestamp ] { m_textures[ index ] };
+        if( ( false == gfx::LeftBehind( m_neededtimes[ index ], timestamp, now ) )
+         || ( true == source->busy() )
+         || ( false == source->releasable() ) ) {
+            continue;
+        }
+        source->release();
+        source->reload_on_use = ( source->data_state == resource_state::none );
+        ++releasecount;
+    }
+    if( releasecount > 0 ) {
         released();
     }
 }
@@ -2408,7 +2282,7 @@ texture_bank::prefetch( texture_handle const Texture, glm::dvec3 const &Origin )
      || ( Texture >= static_cast<texture_handle>( m_textures.size() ) ) ) {
         return;
     }
-    // one made by another thread of the renderer is past waiting for its data, which that thread takes over
+    mark_as_needed( Texture, Origin );
     if( auto &texture { *m_textures[ Texture ].first }; false == texture.busy() ) {
         texture.prefetch( &Origin );
     }
