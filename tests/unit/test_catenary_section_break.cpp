@@ -171,6 +171,13 @@ TEST_CASE("catenary section break: the clamped ends lie by the wires of the othe
 	beside(0.15 + 0.10 * 22.0 / 60.0);
 }
 
+TEST_CASE("catenary section break: two chains which name each other at the same end still load") {
+	wiredScene const world{pole("p1", -0.15, 100.0, "136 3") + pole("p2", 0.15, 135.0, "135 3") + clampAt("ma", -0.1, 118.0) + clampAt("mb", 0.1, 117.0) + clampAt("ea", 0.0, 157.0) +
+	                       clampAt("eb", 0.05, 157.0) + chainOf("a", "section_break end p1 b suspensions p1 ma p2 ea") + chainOf("b", "section_break end p1 a suspensions p1 mb p2 eb")};
+	CHECK(wiredScene::span("a_3").points.size() == 4);
+	CHECK(wiredScene::span("b_3").points.size() == 4);
+}
+
 TEST_CASE("catenary section break: the chains aren't joined there") {
 	wiredScene const world{sectionBreak()};
 	for (std::size_t chain = 0; chain < catenary_chain_size(); ++chain) {
