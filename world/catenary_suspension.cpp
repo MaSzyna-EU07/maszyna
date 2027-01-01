@@ -40,7 +40,7 @@ std::string_view constexpr guy_error { "\"guy\" needs six values: direction in d
 
 // keywords inside the entry of a suspension
 bool is_keyword( std::string const &Token ) {
-    static std::set<std::string, std::less<>> const keywords { "support", "scheme", "messenger", "contact", "insulators", "override", "skin", "pole_skin", "at", "attach", "rope", "pole", "umbrella", "spread", "shared_pole", "above_pole", "no_y", "stay_shift", "strut_shift", "turn_by_hand", "lean", "pull_from", "stay_gap", "arms_spread", "rope_shift", "cord_shift", "cord_band", "stay_hole", "arrester", "arrester_away", "arrester_earth_at", "arrester_lead_at", "dismantled", "dismantled_steady", "dismantled_insulators", "dismantled_turn", "dismantled_tilt", "sign", "sign2", "pole_lift", "guy", "foundation", "foundation_lift", "number", "endsuspension" };
+    static std::set<std::string, std::less<>> const keywords { "support", "scheme", "messenger", "contact", "insulators", "override", "skin", "pole_skin", "at", "attach", "rope", "pole", "umbrella", "spread", "shared_pole", "above_pole", "no_y", "clamp_only", "stay_shift", "strut_shift", "turn_by_hand", "lean", "pull_from", "stay_gap", "arms_spread", "rope_shift", "cord_shift", "cord_band", "stay_hole", "arrester", "arrester_away", "arrester_earth_at", "arrester_lead_at", "dismantled", "dismantled_steady", "dismantled_insulators", "dismantled_turn", "dismantled_tilt", "sign", "sign2", "pole_lift", "guy", "foundation", "foundation_lift", "number", "endsuspension" };
     return keywords.contains( Token );
 }
 
@@ -214,6 +214,33 @@ void chain_messenger_from( chain_reader &Chain ) {
     if( Chain.one( listed ) && Chain.one( holder ) ) { Chain.line.messenger_from.emplace_back( listed, holder ); }
 }
 
+void chain_free( chain_reader &Chain ) {
+    std::string listed;
+    std::string wire;
+    if( false == Chain.one( listed ) || false == Chain.one( wire ) ) { return; }
+    if( wire != "messenger" && wire != "contact" ) { Chain.fail( std::format( R"("free" takes messenger or contact, not "{}")", wire ) ); return; }
+    Chain.line.free_wires.emplace_back( listed, wire == "messenger" );
+}
+
+void chain_pair( chain_reader &Chain ) {
+    chain::wire_pair pair;
+    std::string number;
+    std::string side;
+    if( false == Chain.one( number ) || false == Chain.one( side ) || false == Chain.one( pair.from ) ) { return; }
+    if( ( number != "1" && number != "2" ) || ( side != "start" && side != "end" ) ) { Chain.fail( R"("pair" takes 1 or 2, start or end and a suspension)" ); return; }
+    pair.number = number == "2" ? 2 : 1;
+    pair.end = side == "end";
+    Chain.line.pairs.push_back( pair );
+}
+
+void chain_section_break( chain_reader &Chain ) {
+    std::string side;
+    chain::break_end met;
+    if( false == Chain.one( side ) || false == Chain.one( met.pole ) || false == Chain.one( met.other ) ) { return; }
+    if( side != "start" && side != "end" ) { Chain.fail( std::format( R"("section_break" takes start or end, not "{}")", side ) ); return; }
+    Chain.line.section_break[ side == "end" ? 1 : 0 ] = met;
+}
+
 void chain_insulator( chain_reader &Chain ) {
     chain::section_insulator insulator;
     std::string power;
@@ -265,6 +292,9 @@ constexpr auto kChainKeys { std::to_array<key_reader<chain_reader>>( {
     { "second_net", chain_second_net },
     { "connection", chain_connection },
     { "messenger_from", chain_messenger_from },
+    { "free", chain_free },
+    { "pair", chain_pair },
+    { "section_break", chain_section_break },
     { "insulator", chain_insulator },
     { "hangers", []( chain_reader &Chain ) { for( auto &value : Chain.line.hangers ) { Chain.number( value ); } } },
     { "suspensions", chain_suspensions },
@@ -785,6 +815,12 @@ constexpr auto kAnchorKeys { std::to_array<key_reader<anchor_reader>>( {
         Anchor.line.safety_up = ( value == "up" );
         if( value != "up" && value != "down" ) { Anchor.fail( "\"safety\" takes up or down: the way the arms 4600 of the device go" ); }
     } },
+    { "limiter", []( anchor_reader &Anchor ) {
+        Anchor.line.limiter = Anchor.one();
+        if( Anchor.line.limiter != "messenger" && Anchor.line.limiter != "contact" && Anchor.line.limiter != "both" ) {
+            Anchor.fail( "\"limiter\" takes messenger, contact or both: the devices with the safety device 4600 of two arms" );
+        }
+    } },
     { "dismantled", anchor_dismantled },
     { "dismantled_weights", anchor_dismantled_weights },
     { "dismantled_lift", anchor_dismantled_lift },
@@ -1021,6 +1057,7 @@ constexpr auto kSuspensionKeys { std::to_array<key_reader<suspension_reader>>( {
     { "shared_pole", []( suspension_reader &Suspension ) { suspension_flag( Suspension, Suspension.entry.shared_pole, "\"shared_pole\" takes no values" ); } },
     { "above_pole", []( suspension_reader &Suspension ) { suspension_flag( Suspension, Suspension.entry.above_pole, "\"above_pole\" takes no values" ); } },
     { "no_y", []( suspension_reader &Suspension ) { suspension_flag( Suspension, Suspension.entry.no_y, "\"no_y\" takes no values" ); } },
+    { "clamp_only", []( suspension_reader &Suspension ) { suspension_flag( Suspension, Suspension.entry.clamp_only, "\"clamp_only\" takes no values" ); } },
     { "arrester", suspension_arrester },
     { "dismantled", suspension_dismantled },
     { "dismantled_steady", suspension_dismantled_steady },
@@ -1056,6 +1093,10 @@ constexpr auto kSuspensionKeys { std::to_array<key_reader<suspension_reader>>( {
 // entry with its points given directly: the support and the spans are not needed, but the points have to be complete
 void check_explicit_points( suspension_reader &Suspension ) {
     auto const &entry { Suspension.entry };
+    if( entry.clamp_only ) {
+        if( false == entry.has_at || entry.has_attach || entry.has_pole || entry.card != 0 ) { Suspension.fail( R"("clamp_only" needs "at", without "attach", "pole" and "scheme")" ); }
+        return;
+    }
     if( false == entry.has_at || false == ( entry.has_attach || entry.has_pole ) ) { Suspension.fail( R"(explicit points need "at" and either "attach" or "pole")" ); }
     if( entry.has_attach && entry.has_pole ) { Suspension.fail( R"("attach" and "pole" can't be used together)" ); }
     if( entry.card == 0 ) { Suspension.fail( "explicit points need a \"scheme\"" ); }
@@ -1066,7 +1107,7 @@ void check_explicit_points( suspension_reader &Suspension ) {
 
 void check_suspension( suspension_reader &Suspension, std::set<std::string, std::less<>> &Names ) {
     auto &entry { Suspension.entry };
-    if( entry.has_at || entry.has_attach || entry.has_rope || entry.has_pole ) { check_explicit_points( Suspension ); }
+    if( entry.has_at || entry.has_attach || entry.has_rope || entry.has_pole || entry.clamp_only ) { check_explicit_points( Suspension ); }
     else {
         if( entry.support.empty() ) { Suspension.fail( "missing \"support\"" ); }
         if( entry.messenger.empty() && entry.contact.empty() ) { Suspension.fail( R"(no spans listed under "messenger" or "contact")" ); }
@@ -1280,6 +1321,7 @@ std::string write_suspension( suspension const &Entry ) {
     text += written_suspension_arrester( Entry );
     text += written_suspension_dismantled( Entry );
     text += written_suspension_fitting( Entry );
+    if( Entry.clamp_only ) { text += " clamp_only"; }
     return text + " endsuspension";
 }
 
@@ -1331,6 +1373,16 @@ std::string written_chain_insulators( chain const &Entry ) {
     return text;
 }
 
+std::string written_chain_wires( chain const &Entry ) {
+    std::string text;
+    for( auto const &[ listed, messenger ] : Entry.free_wires ) { text += std::format( " free {} {}", listed, messenger ? "messenger" : "contact" ); }
+    for( auto const &pair : Entry.pairs ) { text += std::format( " pair {} {} {}", pair.number, pair.end ? "end" : "start", pair.from ); }
+    for( std::size_t end = 0; end < 2; ++end ) {
+        if( auto const &met { Entry.section_break[ end ] }; false == met.pole.empty() ) { text += std::format( " section_break {} {} {}", end == 0 ? "start" : "end", met.pole, met.other ); }
+    }
+    return text;
+}
+
 std::string written_chain_connections( chain const &Entry ) {
     std::string text;
     for( auto const &connection : Entry.connections ) {
@@ -1363,6 +1415,7 @@ std::string write_chain( chain const &Entry ) {
     for( auto const &[ name, on ] : Entry.shared ) { text += std::format( " shared {}{}", name, on ? " on" : " off" ); }
     text += written_chain_insulators( Entry );
     text += written_chain_connections( Entry );
+    text += written_chain_wires( Entry );
     text += " suspensions";
     for( auto const &name : Entry.suspensions ) { text += " " + name; }
     return text + " endchain";
@@ -1573,6 +1626,7 @@ std::string write_anchor( anchor const &Entry ) {
     text += write_guys( Entry.guys );
     text += write_foundation( Entry.foundation_variant, Entry.foundation_skin );
     if( Entry.foundation_lift != 0.0 ) { text += " foundation_lift " + number( Entry.foundation_lift, 3 ); }
+    if( false == Entry.limiter.empty() ) { text += " limiter " + Entry.limiter; }
     return text + " endanchor";
 }
 

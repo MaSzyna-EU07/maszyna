@@ -284,6 +284,7 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/world/catenary_power.cpp"
 	# and the scene of the catenary put together from its files, in the world of catenary_scene_world.cpp (test_catenary_scene_*.cpp)
 	"${CMAKE_SOURCE_DIR}/world/catenary_scene.cpp"
+	"${CMAKE_SOURCE_DIR}/world/catenary_follow.cpp"
 	# and the shader files made ready to compile: their includes, the directives of the materials
 	"${CMAKE_SOURCE_DIR}/rendering/common/shadersource.cpp"
 	# and the cadastral parcels of ULDK read and joined

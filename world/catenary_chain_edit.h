@@ -93,8 +93,45 @@ inline void drop_loose_fittings(chain &Chain, bool const Anchored)
 	std::erase_if(Chain.connections, [&loose](auto const &Connection) { return loose(Connection.after); });
 }
 
+// the chain has a section break: its two ends aren't alike there (the entry names the first of the two poles), so it can't be turned round
+inline bool has_section_break(chain const &Chain)
+{
+	return std::ranges::any_of(Chain.section_break, [](chain::break_end const &Met) { return false == Met.pole.empty(); });
+}
+
+// what keeps a chain from being joined by its pole on Position: that end is clamped to the wires of another chain at a section break, or the
+// chain would have to be turned round (Turned) with one
+enum class join_obstacle
+{
+	none,
+	clamped_end,
+	turned_break
+};
+inline join_obstacle joining_obstacle(chain const &Chain, std::size_t const Position, bool const Turned)
+{
+	if (false == Chain.section_break[Position == 0 ? 0 : 1].pole.empty())
+		return join_obstacle::clamped_end;
+	return Turned && has_section_break(Chain) ? join_obstacle::turned_break : join_obstacle::none;
+}
+
+// the section breaks of Chain with the chain Old, called New now. OnNew: Old was cut in two and this part of it has the new name; the break
+// goes with its pole. Returns whether there was one
+inline bool repoint_section_breaks(chain &Chain, std::string_view const Old, std::string_view const New, chain const *const OnNew)
+{
+	auto touched{false};
+	for (auto &met : Chain.section_break)
+	{
+		if (met.pole.empty() || met.other != Old || (OnNew != nullptr && chain_position(*OnNew, met.pole) >= OnNew->suspensions.size()))
+			continue;
+		met.other = New;
+		touched = true;
+	}
+	return touched;
+}
+
 // the chain the other way round: what is at its ends (the anchors, the holders of the middle anchor's rope) changes ends with the list,
-// what stands in a span is counted from the other pole of it. Lengths: of the spans between its poles, in plan (m)
+// what stands in a span is counted from the other pole of it. Lengths: of the spans between its poles, in plan (m). Not for a chain with a
+// section break (joining_obstacle)
 inline void reverse_chain(chain &Chain, std::span<double const> const Lengths)
 {
 	// a fitting in the span to the anchor would come before the first pole, which no entry can say
@@ -135,6 +172,9 @@ inline void reverse_chain(chain &Chain, std::span<double const> const Lengths)
 	std::swap(Chain.isolated[0], Chain.isolated[1]);
 	std::swap(Chain.isolated_at[0], Chain.isolated_at[1]);
 	std::swap(Chain.isolated_hidden[0], Chain.isolated_hidden[1]);
+	// the single pair goes on towards the same anchor
+	for (auto &pair : Chain.pairs)
+		pair.end = false == pair.end;
 }
 
 // "from_at" / "to_at" of a disconnector whose lead is on Point of Chain, for the lead to stay in its span once the chain is joined
@@ -163,6 +203,9 @@ inline void append_chain(chain &Chain, chain Second)
 	// the spans to the anchors of the joined ends are gone
 	std::erase_if(Chain.shared, [&Chain](auto const &Shared) { return false == Chain.suspensions.empty() && Shared.first == Chain.suspensions.back(); });
 	std::erase_if(Second.shared, [](auto const &Shared) { return Shared.first == "start"; });
+	// so are the single pairs towards them: left there, they would go on through the other chain
+	std::erase_if(Chain.pairs, [](auto const &Pair) { return Pair.end; });
+	std::erase_if(Second.pairs, [](auto const &Pair) { return false == Pair.end; });
 	// its own source goes with it, also from the insulators written with it: left there, it would go on past them with the chain
 	// showing another one
 	for (auto &insulator : Second.insulators)
@@ -174,6 +217,8 @@ inline void append_chain(chain &Chain, chain Second)
 	append(Chain.suspensions, Second.suspensions);
 	append(Chain.second_net, Second.second_net);
 	append(Chain.messenger_from, Second.messenger_from);
+	append(Chain.free_wires, Second.free_wires);
+	append(Chain.pairs, Second.pairs);
 	append(Chain.insulators, Second.insulators);
 	append(Chain.connections, Second.connections);
 	append(Chain.shared, Second.shared);
@@ -184,6 +229,7 @@ inline void append_chain(chain &Chain, chain Second)
 	Chain.isolated[1] = Second.isolated[1];
 	Chain.isolated_at[1] = Second.isolated_at[1];
 	Chain.isolated_hidden[1] = Second.isolated_hidden[1];
+	Chain.section_break[1] = Second.section_break[1];
 	if (Chain.middle.empty() && false == Second.middle.empty())
 	{
 		Chain.middle = Second.middle;
@@ -193,6 +239,26 @@ inline void append_chain(chain &Chain, chain Second)
 		Chain.middle_ground = Second.middle_ground;
 		Chain.middle_skin = Second.middle_skin;
 	}
+}
+
+// the single pairs of a part of a chain: one which began in the other part and goes on through the whole of this one begins at its first pole
+// past the cut, one towards the other end of the chain stays there
+inline void part_pairs(chain &Part, bool const Start)
+{
+	auto const outside = [&Part](chain::wire_pair const &Pair) { return chain_position(Part, Pair.from) >= Part.suspensions.size(); };
+	std::erase_if(Part.pairs, [&outside, Start](auto const &Pair) { return Pair.end == Start && outside(Pair); });
+	for (auto &pair : Part.pairs)
+		if (outside(pair) && false == Part.suspensions.empty())
+			pair.from = Start ? Part.suspensions.back() : Part.suspensions.front();
+}
+
+// the section break of a part of a chain: only at the end which the part keeps, and with all its four points (the two poles, the one between
+// them and the clamp)
+inline void part_section_break(chain &Part, bool const Start)
+{
+	Part.section_break[Start ? 1 : 0] = {};
+	if (auto &met{Part.section_break[Start ? 0 : 1]}; Part.suspensions.size() < 4 || chain_position(Part, met.pole) >= Part.suspensions.size())
+		met = {};
 }
 
 // the poles From..To-1 of the chain with what stands in the spans between them. Start: the part with the beginning of the chain,
@@ -224,6 +290,9 @@ inline chain chain_part(chain const &Before, std::size_t const From, std::size_t
 		result.middle.clear();
 	std::erase_if(result.messenger_from, [&has](auto const &Pair) { return false == has(Pair.first); });
 	std::erase_if(result.second_net, [&has](std::string const &Name) { return false == has(Name); });
+	std::erase_if(result.free_wires, [&has](auto const &Free) { return false == has(Free.first); });
+	part_pairs(result, Start);
+	part_section_break(result, Start);
 	drop_loose_fittings(result, false == result.anchor_end.empty());
 	std::erase_if(result.shared, [&has, Start](auto const &Shared) { return Shared.first == "start" ? false == Start : false == has(Shared.first); });
 	if (false == result.parallel.empty() && result.suspensions.size() < 2)

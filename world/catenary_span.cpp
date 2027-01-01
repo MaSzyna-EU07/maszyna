@@ -19,7 +19,9 @@ http://mozilla.org/MPL/2.0/.
 #include <functional>
 #include <filesystem>
 #include <map>
+#include <ranges>
 #include <numbers>
+#include <numeric>
 #include <memory>
 
 #include "world/Traction.h"
@@ -81,6 +83,10 @@ struct catenary_span {
     std::array<double, 2> pull { 0.0, 0.0 };                              // start of the span from the first suspension of the distance and the length of the distance
     std::array<bool, 2> gapped { false, false };                          // gap for a section insulator: [0] contact wires, [1] messenger wire
     std::array<std::array<double, 2>, 2> gap {};          // from - to, in the plan from pPoint1
+    std::array<bool, 2> anchored { false, false };                        // the end of the span at an anchoring (the word "anchored")
+    bool undropped { false };                                             // its droppers aren't drawn (catenary_span_undropped())
+    bool held { false };                                                  // its contact wires hang on another chain, bent at the ends (catenary_span_bends())
+    std::array<double, 2> bends { 0.0, 0.0 };
     std::array<bool, 2> no_y { false, false };                            // mast without Y at the end of the span (the word "noy")
 };
 
@@ -184,6 +190,19 @@ y_at( TTraction const &Traction, int const End ) {
     return ( glm::length( rope - neighbourrope ) < 0.05 );
 }
 
+// the height over the straight line of contact wires bent at the ends of a span of the length Length: a parabola over kBendReach on each side of the
+// bend (an ASSUMPTION, close to what the weight and the tension of two wires give)
+double constexpr kBendReach { 5.0 };
+double
+bend_height( std::array<double, 2> const &Bends, double const Length, double const X ) {
+    auto const reach { std::min( kBendReach, 0.5 * Length ) };
+    auto const from_end = [ reach ]( double const Bend, double const Distance ) {
+        auto const left { std::max( 0.0, reach - Distance ) };
+        return Bend * left * left / ( 4.0 * reach );
+    };
+    return from_end( Bends[ 0 ], X ) + from_end( Bends[ 1 ], Length - X );
+}
+
 // computes the span alone, with the Y ropes where they are common with the neighbours; false when it can't (reports the error once)
 bool
 solve( TTraction const &Traction, catenary::span_solution &Solution ) {
@@ -199,6 +218,19 @@ solve( TTraction const &Traction, catenary::span_solution &Solution ) {
             + " can't be calculated, " + error + "; legacy geometry used instead" );
         Traction.m_catenaryspan->definition = nullptr;
         return false;
+    }
+    auto const &anchored { Traction.m_catenaryspan->anchored };
+    if( Traction.m_catenaryspan->hangergaps.empty() && anchored[ 0 ] != anchored[ 1 ] ) {
+        Solution.result.anchor_droppers = catenary::anchor_dropper_places( Solution.length, anchored[ 0 ] );
+    }
+    if( Traction.m_catenaryspan->held ) {
+        auto &contact { Solution.result.contact };
+        contact.clear();
+        auto const pieces { std::max( 1, static_cast<int>( std::ceil( Solution.length ) ) ) };
+        for( int piece = 0; piece <= pieces; ++piece ) {
+            auto const x { Solution.length * piece / pieces };
+            contact.push_back( { x, bend_height( Traction.m_catenaryspan->bends, Solution.length, x ) } );
+        }
     }
     return true;
 }
@@ -251,6 +283,9 @@ in_gap( catenary_span const &Span, int const Which, double const At ) {
     return Span.gapped[ Which ] && At > Span.gap[ Which ][ 0 ] && At < Span.gap[ Which ][ 1 ];
 }
 
+// a remnant of a wire beside a gap shorter than this isn't drawn: the trace left at a mast for the circuit (section_gap_text()), m
+double constexpr kGapRemnant { 0.03 };
+
 // section of a contact or messenger wire without its part in the gap; A, B - positions of its ends along the span
 void
 keep_outside_gap( catenary::span_element const &element, double const a, double const b, double const g0, double const g1, std::vector<catenary::span_element> &kept ) {
@@ -262,12 +297,12 @@ keep_outside_gap( catenary::span_element const &element, double const a, double 
     };
     // parts of the section before the gap and beyond it
     auto const at = [ & ]( double const D ) { return lerp( element.from, element.to, ( D - a ) / ( b - a ) ); };
-    if( lo < g0 ) {
+    if( g0 - lo > kGapRemnant ) {
         auto piece { element };
         if( a < b ) { piece.to = at( g0 ); } else { piece.from = at( g0 ); }
         kept.push_back( piece );
     }
-    if( hi > g1 ) {
+    if( hi - g1 > kGapRemnant ) {
         auto piece { element };
         if( a < b ) { piece.from = at( g1 ); } else { piece.to = at( g1 ); }
         kept.push_back( piece );
@@ -327,6 +362,10 @@ build( TTraction const &Traction, catenary::span_geometry &Geometry, bool const 
     }
     catenary::build_geometry( *definition( Traction ), solution, spanpoints, Traction.WireOffset, Geometry, plans[ 0 ], plans[ 1 ] );
     if( Gaps ) { cut_gaps( Traction, Geometry ); }
+    if( Traction.m_catenaryspan->undropped ) {
+        std::erase_if( Geometry.elements, []( catenary::span_element const &Element ) { return Element.kind == catenary::element_kind::hanger; } );
+        std::erase_if( Geometry.fittings, []( catenary::span_fitting const &Fitting ) { return Fitting.kind == catenary::fitting_kind::rope_clamp || Fitting.kind == catenary::fitting_kind::wire_clamp; } );
+    }
     return true;
 }
 
@@ -592,6 +631,7 @@ catenary_span_assign( TTraction &Traction, std::string const &Symbol, double con
         span->rope2set[ end ] = Extra.rope2set[ end ];
         span->rope2[ end ] = catenary::vec3 { Extra.rope2[ end ].x, Extra.rope2[ end ].y, Extra.rope2[ end ].z };
     }
+    if( Extra.anchored != nullptr ) { span->anchored = { Extra.anchored[ 0 ], Extra.anchored[ 1 ] }; }
     if( Extra.spread != nullptr ) { span->spread[ 0 ] = Extra.spread[ 0 ]; span->spread[ 1 ] = Extra.spread[ 1 ]; }
     Traction.m_catenaryspan = span;
     if( false == Global.CatenaryProcedural ) { return; }
@@ -726,8 +766,17 @@ y_clamp_model( catenary::wire_data const &Rope, bool const Old ) {
 std::string const kSpacerModel { "siec_trakcyjna/components/5310-01.t3d" };
 std::string const kThimbleModel { "siec_trakcyjna/components/6301-01.t3d" };
 std::string const kCrimpModel { "siec_trakcyjna/components/6311-01.t3d" };
-// clamp which joins two messenger wires (5430, version 07 - L120): zero on the axis of the upper one, "wire" - axis of the lower one (5 cm lower); the wire along Y
+// clamp which joins two messenger wires (5430, version 07 - L120): zero on the axis of the upper one, "wire" - axis of the lower one (5 cm lower); the wire along X
+// of the model
 std::string const kLinkClampModel { "siec_trakcyjna/components/5430-07.t3d" };
+// clamp in the place where the lower messenger wire leaves the upper one and goes on as the Y rope: the parallel clamp of two wires 5500
+// (card 23-5500; an assumption: there is no card of the Y for two messenger wires, and nothing else uses this clamp), version 06 - L95,
+// 07 - L120. Zero on the axis of the upper wire, "wire_2_start" - axis of the lower one (3 cm lower), the wires along X of the model
+std::string
+rope_pair_model( catenary::wire_data const &Rope ) {
+    auto const thin { Rope.area > 0.0 && Rope.area * 1e6 <= 100.0 };
+    return std::string( "siec_trakcyjna/components/" ) + ( thin ? "5500-06" : "5500-07" ) + ".t3d";
+}
 // clamp of the limiter at a crossing (5380 = BN-68/9317-43, card 0561): zero on the axis of the lower contact wire, "wire" - axis of the section
 // of wire above it; the contact wire along X of the model
 std::string const kLimiterClampModel { "siec_trakcyjna/components/5380-01.t3d" };
@@ -817,14 +866,23 @@ struct clamp_taking {
         if( batch == batches.end() ) { batch = batches.insert( batches.end(), fitting_batch { Model, {} } ); }
         batch->places.push_back( Place );
     }
-    // koniec elementu Kind w punkcie Position (To - koniec "to", inaczej "from") przeniesiony do At
-    void move_end( catenary::element_kind const Kind, glm::dvec3 const &Position, bool const To, glm::dvec3 const &At ) {
+    // the droppers which end at Position (To - with their end "to", otherwise "from") moved to the eye At of its clamp. Two of them from one clamp (a span to
+    // an anchoring: a cord to each contact wire) go side by side on the pin of the eye, each on the side of its wire
+    void end_hangers( glm::dvec3 const &Position, bool const To, glm::dvec3 const &At, glm::dvec3 const &Along ) {
+        auto const across { glm::normalize( glm::dvec3 { -Along.z, 0.0, Along.x } ) };
+        std::vector<std::pair<double, catenary::vec3 *>> ends;
         for( auto &element : geometry.elements ) {
-            if( element.kind != Kind ) { continue; }
             auto &end { To ? element.to : element.from };
-            if( false == same_point( end, Position ) ) { continue; }
-            end = catenary::vec3 { At.x, At.y, At.z };
-            return;
+            auto const &far_end { To ? element.from : element.to };
+            if( element.kind != catenary::element_kind::hanger || false == same_point( end, Position ) ) { continue; }
+            ends.emplace_back( glm::dot( glm::dvec3 { far_end.x, far_end.y, far_end.z }, across ), &end );
+        }
+        std::ranges::sort( ends );
+        double constexpr beside { 0.009 };      // m, the thickness of a thimble 6301-01
+        for( std::size_t index = 0; index < ends.size(); ++index ) {
+            auto const place { At + across * ( beside * ( static_cast<double>( index ) - 0.5 * static_cast<double>( ends.size() - 1 ) ) ) };
+            *ends[ index ].second = catenary::vec3 { place.x, place.y, place.z };
+            eyes.emplace_back( place, Along );
         }
     }
     // Y rope at the clamp 5520 (Jan, 2026-12-04: moving its end alone broke the line of the rope when the last section was shorter than the clamp): the points
@@ -855,12 +913,12 @@ struct clamp_taking {
             auto const close = [ &P ]( catenary::vec3 const &Q ) { return std::hypot( Q.x - P.x, Q.z - P.z ) < 0.1 && std::abs( Q.y - P.y ) < 0.15; };
             return close( Element.from ) || close( Element.to ); } );
     }
-    // sections of the Y rope from the clamp to the first dropper on it
+    // sections of the Y rope from the clamp to the first dropper on it, or to its end at the axis of the suspension
     struct y_chain {
         std::vector<std::size_t> elements;   // in the order from the clamp
-        glm::dvec3 target;                   // other end of the last of them
+        std::vector<glm::dvec3> nodes;       // the ends of the sections, from the clamp
         bool towardclamp { false };          // the rope goes towards the clamp (its end "to" at End)
-        bool found { false };
+        bool dropper { false };              // it ends at a dropper
     };
     // the next section of the Y rope with an end at the point At; the number of the elements when there is none
     std::size_t next_y( std::vector<std::size_t> const &Chain, glm::dvec3 const &At ) const {
@@ -873,39 +931,45 @@ struct clamp_taking {
     }
     y_chain y_chain_from( glm::dvec3 const &End ) const {
         y_chain chain;
-        chain.target = End;
-        auto next { next_y( chain.elements, chain.target ) };
+        chain.nodes.push_back( End );
+        auto next { next_y( chain.elements, End ) };
         while( next != geometry.elements.size() ) {
             auto const &element { geometry.elements[ next ] };
-            auto const tofirst { same_point( element.from, chain.target ) };
+            auto const tofirst { same_point( element.from, chain.nodes.back() ) };
             if( chain.elements.empty() ) { chain.towardclamp = false == tofirst; }
             auto const other { tofirst ? element.to : element.from };
-            glm::dvec3 const point { other.x, other.y, other.z };
-            auto const reach { std::hypot( point.x - End.x, point.z - End.z ) };
-            if( reach > 4.0 ) { return chain; }
             chain.elements.push_back( next );
-            chain.target = point;
-            chain.found = ( reach > 0.3 && near_hanger( other ) ) || reach > 1.5;
-            next = chain.found || chain.elements.size() >= 64 ? geometry.elements.size() : next_y( chain.elements, chain.target );
+            chain.nodes.emplace_back( other.x, other.y, other.z );
+            chain.dropper = std::hypot( other.x - End.x, other.z - End.z ) > 0.3 && near_hanger( other );
+            next = chain.dropper || chain.elements.size() >= 64 ? geometry.elements.size() : next_y( chain.elements, chain.nodes.back() );
         }
         return chain;
     }
-    // the Y rope leaves the clamp at the angle of the clamp (Jan, 2026-12-04, 01:22: it went up and then broke down to the first dropper): the sections from
-    // the end End to the first dropper on the rope (at most 4 m; without a dropper - the first point further than 1.5 m) replaced with a straight line to
-    // the dropper which leaves the direction Exit smoothly (y_start -> y_end of the clamp)
+    // the Y rope leaves the clamp at the angle of the clamp (Jan, 2026-12-04, 01:22: it went up and then broke down to the first dropper): from the end End
+    // it starts in the direction Exit (y_start -> y_end of the clamp) and goes over smoothly into its line, lowered by what the clamp takes it down.
+    // The lowering goes away evenly up to the first dropper, where the rope has its bend anyway; without a dropper on this half slower and slower up to
+    // the axis of the suspension. It used to go away within 1.5 m, and the rope bent upwards there, which no loaded rope does (Jan, 2027-01-01)
     void bend_y( glm::dvec3 const &End, glm::dvec3 const &Exit ) {
-        using catenary::element_kind;
-        auto chain { y_chain_from( End ) };
-        if( false == chain.found || glm::length( Exit ) < 1e-9 ) { return; }
-        auto const target { chain.target };
-        auto const chord { glm::length( target - End ) };
-        // the rope between the clamp and the dropper carries nothing - it is straight; only at the clamp it goes smoothly from its direction into the straight line
-        // (Bézier arc End -> Q -> R, Q on the direction of the clamp, R on the line Q -> dropper)
-        auto const bend { std::min( 0.25, chord / 3.0 ) };
+        auto const chain { y_chain_from( End ) };
+        auto const &nodes { chain.nodes };
+        if( nodes.size() < 2 || glm::length( Exit ) < 1e-9 ) { return; }
+        auto const away = [ &End ]( glm::dvec3 const &P ) { return std::hypot( P.x - End.x, P.z - End.z ); };
+        auto const reach { away( nodes.back() ) };
+        if( reach < 0.3 ) { return; }
+        // Bézier arc End -> Q -> R, Q on the direction of the clamp, R on the lowered line
+        auto const bend { std::min( 0.08, reach / 3.0 ) };
         auto const q { End + glm::normalize( Exit ) * bend };
-        auto const r { q + glm::normalize( target - q ) * bend };
-        std::ranges::sort( chain.elements, std::greater<>() );
-        for( auto const index : chain.elements ) { geometry.elements.erase( geometry.elements.begin() + static_cast<std::ptrdiff_t>( index ) ); }
+        // the line of the rope before the change: the first section was moved to the clamp, so the next one tells it
+        auto const &first { nodes[ 1 ] };
+        auto const slope { nodes.size() > 2 ? ( nodes[ 2 ].y - first.y ) / std::max( 1e-6, away( nodes[ 2 ] ) - away( first ) ) : 0.0 };
+        auto const lowered { nodes.size() > 2 ? q.y - ( first.y + slope * ( away( q ) - away( first ) ) ) : 0.0 };
+        std::vector<glm::dvec3> line { q };
+        for( auto const &node : nodes | std::views::drop( 1 ) ) {
+            if( away( node ) < away( q ) + bend ) { continue; }
+            auto const left { ( reach - away( node ) ) / ( reach - away( q ) ) };
+            line.emplace_back( node.x, node.y + lowered * ( chain.dropper ? left : left * left ), node.z );
+        }
+        auto const r { q + glm::normalize( line[ 1 ] - q ) * std::min( bend, glm::length( line[ 1 ] - q ) ) };
         std::vector<glm::dvec3> curve;
         int constexpr steps { 6 };
         for( int step = 0; step <= steps; ++step ) {
@@ -913,13 +977,19 @@ struct clamp_taking {
             auto const u { 1.0 - t };
             curve.push_back( End * ( u * u ) + q * ( 2.0 * u * t ) + r * ( t * t ) );
         }
-        curve.push_back( target );
-        for( std::size_t index = 1; index < curve.size(); ++index ) {
-            catenary::vec3 const from { curve[ index - 1 ].x, curve[ index - 1 ].y, curve[ index - 1 ].z };
-            catenary::vec3 const to { curve[ index ].x, curve[ index ].y, curve[ index ].z };
-            // the direction of the sections as before the change
-            if( chain.towardclamp ) { geometry.elements.emplace_back( to, from, element_kind::y_rope ); }
-            else { geometry.elements.emplace_back( from, to, element_kind::y_rope ); }
+        curve.insert( curve.end(), line.begin() + 1, line.end() );
+        replace_y( chain, curve );
+    }
+    // the sections Chain of the Y rope replaced with the line Curve, their direction as before the change
+    void replace_y( y_chain const &Chain, std::vector<glm::dvec3> const &Curve ) {
+        auto removed { Chain.elements };
+        std::ranges::sort( removed, std::greater<>() );
+        for( auto const index : removed ) { geometry.elements.erase( geometry.elements.begin() + static_cast<std::ptrdiff_t>( index ) ); }
+        for( std::size_t index = 1; index < Curve.size(); ++index ) {
+            catenary::vec3 const from { Curve[ index - 1 ].x, Curve[ index - 1 ].y, Curve[ index - 1 ].z };
+            catenary::vec3 const to { Curve[ index ].x, Curve[ index ].y, Curve[ index ].z };
+            if( Chain.towardclamp ) { geometry.elements.emplace_back( to, from, catenary::element_kind::y_rope ); }
+            else { geometry.elements.emplace_back( from, to, catenary::element_kind::y_rope ); }
         }
     }
     // clamp of a dropper (5420 on the contact wire, 5440 on the messenger wire): the dropper ends in its eye
@@ -933,8 +1003,7 @@ struct clamp_taking {
         auto const place { place_along_x( glm::dvec3 { Fitting.position.x, Fitting.position.y, Fitting.position.z }, glm::dvec3 { Fitting.along.x, Fitting.along.y, Fitting.along.z } ) };
         add( model, place );
         auto const at { fitting_point( place, eye ) };
-        move_end( catenary::element_kind::hanger, place.position, wire, at );
-        eyes.emplace_back( at, glm::dvec3 { Fitting.along.x, Fitting.along.y, Fitting.along.z } );
+        end_hangers( place.position, wire, at, glm::dvec3 { Fitting.along.x, Fitting.along.y, Fitting.along.z } );
         return true;
     }
     // end of a dropper at the eye Eye, going Into the dropper; Along - the wire in the clamp. Returns the path of the cord around the thimble
@@ -1010,18 +1079,41 @@ struct clamp_taking {
         }
         return true;
     }
+    // at which end of the span the clamp is: the Y rope ends in it ("to") - at the start, begins ("from") - at the end
+    bool y_ends_at( glm::dvec3 const &Position ) const {
+        return std::ranges::any_of( geometry.elements, [ &Position ]( catenary::span_element const &Element ) {
+            return Element.kind == catenary::element_kind::y_rope && same_point( Element.to, Position ); } );
+    }
+    // the clamp 5500 on both wires, from the place where the lower one leaves into the span (there they run side by side). It stands level, so
+    // at the height of the wires in the middle of its length
+    bool lower_rope_clamp( catenary::span_fitting const &Fitting ) {
+        auto const model { rope_pair_model( definition.messenger_wire ) };
+        glm::dvec3 lower;
+        glm::dvec3 end;
+        if( false == point( model, "wire_2_start", lower ) || false == point( model, "wire_1_end", end ) ) { return false; }
+        glm::dvec3 const position { Fitting.position.x, Fitting.position.y, Fitting.position.z };
+        glm::dvec3 const along { Fitting.along.x, 0.0, Fitting.along.z };
+        auto const atstart { y_ends_at( position ) };
+        // the fall of the lower wire from the clamp into the span
+        auto slope { 0.0 };
+        for( auto const &element : geometry.elements ) {
+            if( element.kind != catenary::element_kind::messenger || false == same_point( atstart ? element.from : element.to, position ) ) { continue; }
+            auto const &next { atstart ? element.to : element.from };
+            if( auto const run { std::hypot( next.x - position.x, next.z - position.z ) }; run > 1e-6 ) { slope = ( next.y - position.y ) / run; }
+        }
+        glm::dvec3 const up { 0.0, 0.5 * ( definition.type.y_junction_drop - lower.y ) + 0.5 * slope * glm::length( end ), 0.0 };
+        add( model, place_along_x( position + up, atstart ? along : along * -1.0 ) );
+        return true;
+    }
     // clamp of the Y rope (5520): +X of the model towards the suspension (-along at the start of the span, +along at its end); the Y rope from the suspension
-    // ends at "y_end". Only with a single messenger wire (with two the Y rope goes over into the lower one)
+    // ends at "y_end". With two messenger wires the Y rope goes over into the lower one, so the clamp of both (5500) is here
     bool y_clamp( catenary::span_fitting const &Fitting ) {
-        if( definition.type.messenger_count > 1 ) { return false; }
+        if( definition.type.messenger_count > 1 ) { return lower_rope_clamp( Fitting ); }
         y_clamp_part part;
         if( false == find_y_clamp( part ) ) { return false; }
         glm::dvec3 const position { Fitting.position.x, Fitting.position.y, Fitting.position.z };
         glm::dvec3 const along { Fitting.along.x, 0.0, Fitting.along.z };
-        // at which end of the span: the Y rope ends here ("to") - at the start, begins ("from") - at the end
-        auto const atstart { std::ranges::any_of(geometry.elements, [ &position ]( catenary::span_element const &Element ) {
-            return Element.kind == catenary::element_kind::y_rope && same_point( Element.to, position ); } ) };
-        auto const toward { atstart ? along * -1.0 : along };
+        auto const toward { y_ends_at( position ) ? along * -1.0 : along };
         // X of the model (engine: -x) towards the suspension: "along" of the part = up × direction to the suspension
         // an old clamp whose rope leaves it at zero - X away from the suspension
         auto const place { place_along_x( position, part.flip ? toward * -1.0 : toward ) };
@@ -1043,10 +1135,13 @@ struct clamp_taking {
     // clamp which joins two messenger wires (5430): zero on the axis of the upper one (the placeholder solid was halfway between them); the link between the messenger wires
     // disappears at this place - the clamp replaces it
     bool link_clamp( catenary::span_fitting const &Fitting ) {
-        if( glm::dvec3 lower; false == point( kLinkClampModel, "wire", lower ) ) { return false; }
         auto const stack { definition.type.messenger_stack };
+        if( glm::dvec3 lower; false == point( kLinkClampModel, "wire", lower ) ) { return false; }
         glm::dvec3 const top { Fitting.position.x, Fitting.position.y + 0.5 * stack, Fitting.position.z };
-        add( kLinkClampModel, catenary_fitting_place { top, glm::dvec3 { Fitting.along.x, Fitting.along.y, Fitting.along.z } } );
+        // beside the clip of the hanger (5440), not in it: 5430 is 3.5 cm long, 5440 2.4 cm (an assumption)
+        double constexpr aside { 0.04 };
+        glm::dvec3 const along { Fitting.along.x, Fitting.along.y, Fitting.along.z };
+        add( kLinkClampModel, place_along_x( top + aside * along, along ) );
         std::erase_if( geometry.elements, [ &top, stack ]( catenary::span_element const &Element ) {
             return Element.kind == catenary::element_kind::link && same_point( Element.to, top ) && std::abs( Element.to.y - Element.from.y - stack ) < 1e-6; } );
         return true;
@@ -1526,6 +1621,48 @@ catenary_span_gaps( TTraction const &Traction, double const *Contact, double con
         span.gapped[ which ] = ( given[ which ] != nullptr && given[ which ][ 1 ] > given[ which ][ 0 ] );
         if( span.gapped[ which ] ) { span.gap[ which ][ 0 ] = given[ which ][ 0 ]; span.gap[ which ][ 1 ] = given[ which ][ 1 ]; }
     }
+}
+
+void
+catenary_span_undropped( TTraction &Traction ) {
+    if( false == static_cast<bool>( Traction.m_catenaryspan ) ) { return; }
+    Traction.m_catenaryspan->undropped = true;
+    if( Traction.m_geometry != null_handle ) { catenary_span_refresh( Traction ); }
+}
+
+void
+catenary_span_bends( TTraction &Traction, double const Atstart, double const Atend ) {
+    if( false == static_cast<bool>( Traction.m_catenaryspan ) ) { return; }
+    Traction.m_catenaryspan->held = true;
+    Traction.m_catenaryspan->bends = { Atstart, Atend };
+    if( Traction.m_geometry != null_handle ) { catenary_span_refresh( Traction ); }
+}
+
+void
+catenary_span_keep_clear( TTraction &Traction, double const From, double const To ) {
+    if( false == static_cast<bool>( Traction.m_catenaryspan ) || Traction.m_catenaryspan->hangergaps.size() < 2 ) { return; }
+    auto &gaps { Traction.m_catenaryspan->hangergaps };
+    auto const length { std::accumulate( gaps.begin(), gaps.end(), 0.0 ) };
+    double constexpr fromend { 0.3 };       // m, no dropper nearer to the end of the span
+    double constexpr apart { 0.5 };         // m, nor nearer to another one
+    std::vector<double> places;
+    auto at { 0.0 };
+    for( std::size_t index = 0; index + 1 < gaps.size(); ++index ) {
+        at += gaps[ index ];
+        auto place { at };
+        if( at > From && at < To ) {
+            auto const before { at - From < To - at };
+            place = ( before && From > fromend ) || To > length - fromend ? From : To;
+        }
+        if( place < fromend || place > length - fromend || ( false == places.empty() && place - places.back() < apart ) ) { continue; }
+        places.push_back( place );
+    }
+    if( places.empty() ) { return; }
+    gaps.clear();
+    auto previous { 0.0 };
+    for( auto const place : places ) { gaps.push_back( place - previous ); previous = place; }
+    gaps.push_back( length - previous );
+    if( Traction.m_geometry != null_handle ) { catenary_span_refresh( Traction ); }
 }
 
 // masts without Y at the ends of the span (the word "noy"); the lines and the solids will be made anew with the geometry

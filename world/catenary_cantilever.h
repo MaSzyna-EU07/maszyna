@@ -105,6 +105,9 @@ struct cantilever_scheme {
                                     // the cantilever is put together without warnings (or with the fewest of them), trying from the one nearest
     double tube_prefer { 0.0 };     // to the preferred lift (e.g. the position of the assemblies)
     std::map<std::string, std::string, std::less<>> roles; // role -> part
+    // the attachment of the strut follows the messenger wire when that hangs at another height than in the scheme: the cards with three
+    // attachments and the horizontal tube which holds the messenger wire alone (100x, 101x)
+    bool strut_follows() const;
 };
 
 // assembly settings common to all the schemes

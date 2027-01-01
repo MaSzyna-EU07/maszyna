@@ -97,6 +97,7 @@ struct suspension {
     // the mast is put by another entry in the same place (the third cantilever among spread ones, on the axis of the mast): this one only uses it
     bool   shared_pole { false };
     bool   above_pole { false };         // the mountings may go above the highest position on the mast (a higher clamp of the messenger wire; masts too low - temporarily)
+    bool   clamp_only { false };         // holds the wires at its points with no cantilever of the catalogue: under a bridge, in a tunnel, at any model ("clamp_only")
     bool   no_y { false };               // no Y suspension at this mast, although the type of the catenary has it ("no_y"; user 2026-12-13)
     // the upper mounting (of the stay) moved vertically relative to the card, ±2.5 m (Jan, 2026-10-26, ±0.5 → ±2.5 m 2026-11-18, tubular cantilevers): the solver
     // chooses a shorter or a longer tube / rod of the stay from the same family of parts for it; entry "stay_shift <m>"
@@ -279,6 +280,27 @@ struct chain {
     // a pull-off of the contact wires): at the point <suspension of the list> of the chain the contact wires go through its "at", the messenger wire through "rope" of the suspension
     // <holding the messenger wire>. Entry "messenger_from <of the list> <holding the messenger wire>", before "suspensions"
     std::vector<std::pair<std::string, std::string>> messenger_from;
+    // a suspension of the list lets go of the messenger wire (true) or of the contact wires (false): they go past it, to the next point which
+    // holds them. Entry "free <suspension> messenger|contact", before "suspensions"
+    std::vector<std::pair<std::string, bool>> free_wires;
+    // catenary with two messenger and two contact wires, anchored in pairs: from the suspension to the start / the end of the chain only
+    // one pair goes on, the messenger wire and the contact wire of the number (1 - the upper messenger wire, 2 - the lower one). The other pair is a
+    // chain of its own, from that suspension to its anchoring. Entry "pair <number> start|end <suspension>", before "suspensions"
+    struct wire_pair {
+        int number { 1 };
+        bool end { true };      // to the end of the chain; false - to its start
+        std::string from;
+    };
+    std::vector<wire_pair> pairs;
+    // section break (cards 0071 / 0073 / 0075 of the old Kolprojekt): two chains meet between the masts P1 and P2 with no anchorings. The messenger
+    // wire is one, with an insulator behind P1; the contact wires run side by side, each lifted at one of the masts with an insulator there and
+    // clamped past it to the contact wires of the other chain. The incoming chain ends ... P1, a point between them, P2, the clamp; the outgoing
+    // one begins with the clamp, P1, a point between them, P2 ... Entry "section_break start|end <P1> <other chain>", before "suspensions"
+    struct break_end {
+        std::string pole;       // P1: the messenger wire of this chain ends (end) or begins (start) on it
+        std::string other;      // the chain it meets there
+    };
+    std::array<break_end, 2> section_break;     // at the start, at the end; without a mast - none
     // section insulators: in the span behind the suspension "after", of the kind "resin" (for one or two wires by the type of the catenary) or
     // "ceramic"; the spans behind it are fed by "power" (empty - the power supply of the chain). By default in the middle of the span, "at" - the distance from the suspension
     // "after" along the span in metres (Jan, 2026-10-30: to move it). Entry "insulator <suspension> <kind> <power supply|-> [at <m>]
@@ -387,6 +409,9 @@ struct anchor {
     // anti-break device 4600 turned with its arms up (Jan, 2026-12-21: two anchorings on a mast with stays on both
     // sides, the arms went into the stay when down); entry "safety up"
     bool        safety_up { false };
+    // the devices of a split anchoring with the safety device 4600 of two arms (a "V") in place of the two arms and the bar of the card;
+    // entry "limiter messenger|contact|both", empty - as in the card
+    std::string limiter;
     // dismantling (Jan, 2026-11-24), only when the chain with this anchoring is dismantled ("dismantled" > 0): "dismantled intact|cut|looted|gone|
     // construction" - 0 whole (the weights hang, the wires cut right behind the clamps), 1 cut (the stack of weights on the ground, ends of the wires),
     // 2 looted (only what is screwed right to the mast), 3 nothing, 4 under construction (holders, rollers and the lever, without weights and the chains

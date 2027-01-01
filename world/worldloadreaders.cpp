@@ -421,10 +421,8 @@ private:
 };
 
 std::unique_ptr<Statement> readCatenary(std::uint32_t const Form, std::uint32_t const Version, Fields &Values, Origin const &Where) {
-	if (Version != 1)
-		return nullptr;
 	std::vector<std::string> tokens;
-	if (false == ReadCatenary(Values, Form, tokens))
+	if (false == ReadCatenary(Values, Form, Version, tokens))
 		return nullptr;
 	return std::make_unique<catenary_statement>(Where, std::move(tokens));
 }
