@@ -861,6 +861,8 @@ struct catenary_editor
 		std::size_t to{0};
 	};
 	bool catenary_insert_at(catenary_spot const &Spot, chain_insert &Insert) const;
+	// the new pole (Insert: put into a span, otherwise the chain goes on to it) would come inside a section break
+	bool catenary_place_in_break(chain_insert const *Insert, std::string const &File) const;
 	void catenary_place_inserted(chain_insert const &Insert, std::string const &Name);
 	// the low voltage line a pole put with its wires at Wire would have a span of the catenary cross: the spans it splits
 	// the one of Insert into, or the one from the last pole of the chain going on (in File); nullptr when none

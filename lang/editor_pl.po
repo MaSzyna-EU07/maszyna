@@ -16806,6 +16806,12 @@ msgstr "Druty między tymi dwoma słupami znikają, słupy zostają: łańcuch d
 msgid "This end of the chain is clamped to the wires of another one at a section break: no span goes on from it"
 msgstr "Ten koniec łańcucha jest zapięty na drutach innego przy przerwie sekcyjnej: dalej nie idzie z niego żadne przęsło"
 
+msgid "A section break: no pole goes in here"
+msgstr "Przerwa sekcyjna: tu słupa nie wstawisz"
+
+msgid "The place is inside a section break, which has only its two poles, the point between them and the clamp: nothing goes in there"
+msgstr "To miejsce jest wewnątrz przerwy sekcyjnej, która ma tylko swoje dwa słupy, punkt między nimi i zacisk: nic tam nie wstawisz"
+
 msgid "A chain with a section break can't be turned round: start from the pole of the other chain"
 msgstr "Łańcucha z przerwą sekcyjną nie da się odwrócić: zacznij od słupa drugiego łańcucha"
 

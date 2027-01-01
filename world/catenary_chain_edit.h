@@ -115,6 +115,17 @@ inline join_obstacle joining_obstacle(chain const &Chain, std::size_t const Posi
 	return Turned && has_section_break(Chain) ? turned_break : none;
 }
 
+// a suspension put into the list of the chain before Position (its number of suspensions: at the end) would come among the four points of a
+// section break: the two poles, the one between them and the clamp. They are counted from the end of the chain, so the break would be gone
+inline bool inside_section_break(chain const &Chain, std::size_t const Position)
+{
+	auto const count{Chain.suspensions.size()};
+	auto const &[start, end]{Chain.section_break};
+	auto const first{start.pole.empty() ? count : chain_position(Chain, start.pole)};
+	auto const second{end.pole.empty() ? count : chain_position(Chain, end.pole)};
+	return (first < count && Position <= first + 2) || (second < count && Position > second);
+}
+
 // the section breaks of Chain with the chain Old, called New now. OnNew: Old was cut in two and this part of it has the new name; the break
 // goes with its pole. Returns whether there was one
 inline bool repoint_section_breaks(chain &Chain, std::string_view const Old, std::string_view const New, chain const *const OnNew)

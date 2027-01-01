@@ -1401,7 +1401,8 @@ existing data.
   crossing cantilevers 0181, 0182, 0184 and 0192-0194 goes into their second clamps, not beside them; a scenery which has one gets its wires there.
   The editor puts the messenger wire of the cantilevers 011x, 013x and 015x over the axis of the track, with the two contact wires on the two sides of
   it. Notices: scenery authors of the new catenary. Older builds report `section_break` and a card with `break` in the log, and draw the chain without
-  its droppers and insulators there. Needs, for the parts of it which are data: `traction_overlaps.txt`, and `traction_catalog.txt` for the right names
+  its droppers and insulators there. The editor puts no pole and no clamp among the points of a section break, as the break would be gone.
+  Needs, for the parts of it which are data: `traction_overlaps.txt`, and `traction_catalog.txt` for the right names
   of 0181-0184 and 0192-0194.
 - **The catenary's Y rope at a low suspension, and a suspension without one** (this branch, `siec-y-niskie-hk`). Where
   the system height at a suspension (the messenger over the contact wires) is under 1 m, the Y rope there takes the
