@@ -2090,6 +2090,7 @@ class Vehicle
 	void FindUniversalNoPowerPosition();
 	void CheckUniversalEmergency();
 	void CheckUniversalEmergencyBrake();
+	void CheckFirstPipeFill();
 	void CreateBrakeValve();
 	void CreateBrakeHandles();
 	void CreateBrakePipes();

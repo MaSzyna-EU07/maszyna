@@ -2,6 +2,7 @@
 #include "doctest.h"
 
 #include "consist.h"
+#include "dieselelectric.h"
 
 #include "physics/components/braking.h"
 #include "simulation/simulationsnapshot.h"
@@ -120,6 +121,43 @@ TEST_CASE("first fill of the brake pipe: air left in the pipe as the low voltage
 	cold.battery(true);
 	cold.unit.run(1.0);
 	CHECK(cold.cab().brakes.pipeLock.filled);
+}
+
+TEST_CASE("first fill of the brake pipe: some air left in the pipe, between LPOn and LPOff, doesn't do without the button") {
+	for (auto const key : {true, false}) {
+		CAPTURE(key);
+		cold_unit cold{key};
+		cold.cab().UniversalBrakeButton(0, 1);
+		REQUIRE(cold.release(60.0) > 4.8);
+		cold.cab().UniversalBrakeButton(0, 0);
+		cold.handle(bh_FB);
+		cold.unit.run(30.0);
+		cold.battery(false);
+		cold.unit.run(5.0);
+		REQUIRE_FALSE(cold.cab().lowVoltage.Is24vAvailable());
+		cold.battery(true);
+		cold.unit.run(1.0);
+		REQUIRE(cold.cab().brakePipe.Pressure() > 2.8);
+		REQUIRE(cold.cab().brakePipe.Pressure() < 4.3);
+		CHECK(cold.cab().brakes.pipeLock.locked == key);
+		auto const pressure{cold.release(60.0)};
+		CHECK((pressure < 4.0) == key);
+		cold.cab().UniversalBrakeButton(0, 1);
+		CHECK(cold.release(60.0) > 4.8);
+	}
+}
+
+TEST_CASE("first fill of the brake pipe: the key is ignored without the button or LPOff, and the log says so") {
+	for (auto const *missing : {"", "UBB1", "LPOff"}) {
+		CAPTURE(missing);
+		test::log_capture const log;
+		auto car{definition::fiz("impuls_v1/31we-a_pr").set("Brake", "FirstPipeFillByButton", "Yes")};
+		if (*missing != 0) {
+			car.set("Brake", missing, *missing == 'U' ? 0 : -1);
+		}
+		vehicle const loco{car};
+		CHECK(test::Logged(log, "FirstPipeFillByButton ignored in") == (*missing != 0));
+	}
 }
 
 TEST_CASE("first fill of the brake pipe: a battery switched off changes nothing while the other car feeds the 24 V circuit") {

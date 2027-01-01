@@ -67,4 +67,9 @@ bool holds_unlocking(bool const Locked, bool const Button, double const Position
 	return Locked && (false == Button) && (Position <= Unlockposition) && (Unlockposition < Running);
 }
 
+bool presses_unlocking(bool const Locked, double const Acceleration, bool const Standing, bool const Filling) {
+
+	return Locked && ((Acceleration > -0.03) || (Standing && Filling));
+}
+
 } // namespace brake_charge

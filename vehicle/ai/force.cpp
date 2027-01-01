@@ -764,10 +764,10 @@ void TController::control_releaser() {
 void TController::control_main_pipe() {
 
     // unlocking main pipe
-	if( ( AccDesired > -0.03
-       // standing to charge before the first start, as in control_releaser()
-       || ( bBrakeChargeStart && ( occupied->Vel < EU07_AI_NOMOVEMENT ) ) )
-     && true == occupied->brakes.pipeLock.locked ) {
+	// standing to charge before the first start, as in control_releaser(), or for the first filling, which the handle doesn't do
+	if( brake_charge::presses_unlocking(
+	        occupied->brakes.pipeLock.locked, AccDesired, occupied->Vel < EU07_AI_NOMOVEMENT,
+	        bBrakeChargeStart || occupied->brakes.pipeLock.AwaitsFirstFill() ) ) {
 		UniversalBrakeButtons |= TUniversalBrake::ub_UnlockPipe;
 	}
 	else if (false == occupied->brakes.pipeLock.locked ) {

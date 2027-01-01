@@ -79,4 +79,8 @@ bool release_waits(bool Charged, bool Standing, bool Trainbrakeapplied);
 // unlocks the pipe (HandlePipeUnlockPos)
 bool holds_unlocking(bool Locked, bool Button, double Position, double Unlockposition, double Running);
 
+// whether the driver presses the button which unlocks the locked brake pipe (Locked): asking for an acceleration (Acceleration
+// [m/s2]), or standing (Standing) with a pipe to fill before the start (Filling)
+bool presses_unlocking(bool Locked, double Acceleration, bool Standing, bool Filling);
+
 } // namespace brake_charge

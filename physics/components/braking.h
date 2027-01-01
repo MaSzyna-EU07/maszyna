@@ -194,7 +194,7 @@ struct EmergencyValve
 	double flow = 0.0; // the air through it in the last step
 };
 
-// the lock of the brake pipe in an emergency application
+// the lock of an emptied brake pipe: after an emergency application and, with FirstPipeFillByButton, until its first filling
 struct PipeLock
 {
 	double onPressure = -1.0; // LPOn
@@ -208,13 +208,15 @@ struct PipeLock
 	// notes the pressure of the pipe and the 24 V; to be called each step
 	void Update(double const Pressure, bool const LowVoltage)
 	{
-		locked = Pressure < (locked ? offPressure : onPressure);
 		filled = LowVoltage && (filled || Pressure >= offPressure);
+		locked = Pressure < (locked || AwaitsFirstFill() ? offPressure : onPressure);
 	}
+	// whether the pipe takes the button to fill, not having been filled since the 24 V came on
+	bool AwaitsFirstFill() const { return firstFillByButton && !filled; }
 	// whether the driver's valve is kept from filling the pipe with its handle at the given position
 	bool Holds(double const HandlePosition) const
 	{
-		bool const unlockedByHandle{HandlePosition <= unlockHandlePosition && (filled || !firstFillByButton)};
+		bool const unlockedByHandle{HandlePosition <= unlockHandlePosition && !AwaitsFirstFill()};
 		return locked && !unlockPressed && !unlockedByHandle;
 	}
 };

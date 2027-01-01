@@ -66,5 +66,8 @@ waits for the line breakers of the dead unit, with the files of the game as well
 
 ## Not there
 
+- The lock of the brake pipe (`LPOn`, `LPOff`, `HandlePipeUnlockPos`, the button of `UBB1`) and `FirstPipeFillByButton`, which
+  the files of the variants in the game have or take: the DTR doesn't tell of them. That the units of Koleje Dolnośląskie
+  take the button for the first filling only is what a user of them tells.
 - Two distributors for the three cars, the ED and the EP brake by the bogie, the load the shared bogies take of both cars.
 - The curve of the tractive force of the maker, and the voltage of the line it depends on (`PvsU`).
