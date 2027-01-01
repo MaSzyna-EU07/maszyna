@@ -2674,9 +2674,9 @@ job_pole_skin( cantilever_job const &Job, std::string const &Pole ) {
     auto const &Suspension { Job.suspension };
     auto const &data { Suspension.data };
     auto const *poletype { Job.catalog.pole( Pole ) };
-    // zwis z własną teksturą w katalogu (stare bramki): tekstura bramki do niego nie pasuje, najwyżej inny stopień zużycia tej samej
+    // zwis z własną teksturą w katalogu (stare bramki): tekstura bramki do niego nie pasuje, tylko te z jego zestawu (jak na liście w edytorze)
     if( poletype != nullptr && false == poletype->drop.empty() && false == poletype->skin.empty() ) {
-        return data.pole_skin.starts_with( std::string_view( poletype->skin ).substr( 0, poletype->skin.rfind( '_' ) + 1 ) ) ? data.pole_skin : poletype->skin;
+        return catenary::skin_set( data.pole_skin ) == catenary::skin_set( poletype->skin ) ? data.pole_skin : poletype->skin;
     }
     if( false == data.pole_skin.empty() ) { return data.pole_skin; }
     if( poletype != nullptr && false == poletype->drop.empty() ) {

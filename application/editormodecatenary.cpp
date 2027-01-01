@@ -17919,6 +17919,14 @@ bool mast_skin(catenary::cantilever_catalog const *Catalog, std::string const &S
 {
 	return Catalog != nullptr && std::ranges::any_of(Catalog->masts(), [&Skin](auto const &Item) { return std::ranges::find(Item.second.skins, Skin) != Item.second.skins.end(); });
 }
+
+// whether a gantry on the mast takes the texture: one of its list, or any but those of the masts with a list
+bool gantry_skin_fits(catenary::cantilever_catalog const *Catalog, catenary::gantry_mast const *Mast, std::string const &Skin)
+{
+	if (Mast != nullptr && false == Mast->skins.empty())
+		return std::ranges::find(Mast->skins, Skin) != Mast->skins.end();
+	return false == mast_skin(Catalog, Skin);
+}
 } // namespace
 
 // the texture of the new gantry
@@ -17928,8 +17936,8 @@ void catenary_editor::render_gantry_texture()
 	auto const *catalog{catenary_scene_catalog()};
 	auto const *mast{catalog != nullptr ? mast_at(*catalog, tool.masts, tool.mast_first) : nullptr};
 	auto const skins{gantry_skins(mast)};
-	// a texture of the other kind of masts chosen before doesn't fit these
-	if (auto const own{mast != nullptr && false == mast->skins.empty()}; tool.gantry_skin[0] == '\0' || own != mast_skin(catalog, tool.gantry_skin))
+	// a texture chosen before for other masts doesn't fit these
+	if (tool.gantry_skin[0] == '\0' || false == gantry_skin_fits(catalog, mast, tool.gantry_skin))
 		*std::format_to_n(tool.gantry_skin, sizeof(tool.gantry_skin) - 1, "{}", skins.front()).out = '\0';
 	ImGui::PushItemWidth(200.0f * Global.ui_scale);
 	if (ImGui::BeginCombo(STR_C("Texture"), tool.gantry_skin))
@@ -18475,7 +18483,7 @@ void catenary_editor::render_catenary_beam_reversal()
 	for (auto const span : gantry_group(static_cast<std::size_t>(tool.gantry_selected)))
 	{
 		auto const *gantry{catenary_gantry_get(span)};
-		if (auto const *beam{gantry != nullptr ? catalog->beam(gantry->beam) : nullptr}; beam == nullptr || beam->model.empty() || gantry->masts[1].empty())
+		if (auto const *beam{gantry != nullptr ? catalog->beam(gantry->beam) : nullptr}; beam == nullptr || (beam->model.empty() && false == beam->girder.has_value()) || gantry->masts[1].empty())
 			continue; // a single element or the beam in the model of a semi-gantry
 		glm::dvec2 const middle{0.5 * (gantry->points[0][0] + gantry->points[1][0]), 0.5 * (gantry->points[0][2] + gantry->points[1][2])};
 		spans.emplace_back(glm::dot(middle, along), span);
