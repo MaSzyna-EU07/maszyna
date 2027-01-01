@@ -11,8 +11,8 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
-#include <cstring>
 #include <span>
 #include <type_traits>
 #include <vector>
@@ -27,8 +27,8 @@ struct RecordRun
 	std::size_t count{0};
 };
 
-// the runs of the records of Now which differ from those of Sent in the same places, or have none there. compared as bytes, so the
-// records have to be without padding
+// the runs of the records of Now which differ from those of Sent in the same places, or have none there. compared as bytes, as
+// the gpu gets them
 template <typename Record_>
 	requires std::is_trivially_copyable_v<Record_>
 std::vector<RecordRun> ChangedRecords(std::span<Record_ const> const Now, std::span<Record_ const> const Sent)
@@ -36,7 +36,7 @@ std::vector<RecordRun> ChangedRecords(std::span<Record_ const> const Now, std::s
 	std::vector<RecordRun> runs;
 	for (std::size_t i = 0; i < Now.size(); ++i)
 	{
-		if ((i < Sent.size()) && (std::memcmp(&Now[i], &Sent[i], sizeof(Record_)) == 0))
+		if ((i < Sent.size()) && std::ranges::equal(std::as_bytes(Now.subspan(i, 1)), std::as_bytes(Sent.subspan(i, 1))))
 		{
 			continue;
 		}

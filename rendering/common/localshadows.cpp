@@ -726,23 +726,29 @@ std::vector<light_array::light_record const *> const &headlight_shadows::pick_he
 	return m_headlights.picked;
 }
 
+void headlight_shadows::fitHeadlightMaps(int const Count, int const Size, bool const Needed)
+{
+	if ((static_cast<std::size_t>(Count) == m_headlights.slots.size()) && (Size == m_headlights.size))
+	{
+		return;
+	}
+	// made once there are headlights to cast shadows, as the maps of the lamps
+	if ((Count > 0) && Needed)
+	{
+		allocate_headlights(Count, Size);
+	}
+	else if (false == m_headlights.slots.empty())
+	{
+		release_headlights();
+	}
+}
+
 void headlight_shadows::update_headlights(std::vector<light_array::light_record const *> const &Lights, unsigned int const Framestamp)
 {
 	m_headlights.wanted.clear();
 	auto const level{std::clamp(Global.gfx_lights_shadows, 0, 3)};
 	auto const count{level > 0 ? std::clamp(Global.gfx_lights_shadows_headlights, 0, static_cast<int>(gl::MAX_HEADLIGHT_SHADOWS)) : 0};
-	if (auto const size{count > 0 ? setup(level).headlightsize : 0}; (static_cast<std::size_t>(count) != m_headlights.slots.size()) || (size != m_headlights.size))
-	{
-		// made once there are headlights to cast shadows, as the maps of the lamps
-		if ((count > 0) && (false == Lights.empty()))
-		{
-			allocate_headlights(count, size);
-		}
-		else if (false == m_headlights.slots.empty())
-		{
-			release_headlights();
-		}
-	}
+	fitHeadlightMaps(count, count > 0 ? setup(level).headlightsize : 0, false == Lights.empty());
 	if (m_headlights.slots.empty())
 	{
 		return;

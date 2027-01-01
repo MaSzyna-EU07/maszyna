@@ -83,7 +83,7 @@ std::shared_ptr<buffer> default_userdata::get(resources const &Resources, std::s
 	// the banks made before keep the smaller one they were given; twice as long each time, so few are made
 	constexpr std::size_t smallest{65536};
 	auto const count{std::max({Count, 2 * m_count, smallest})};
-	std::vector<gfx::vertex_userdata> const userdata(count, no_userdata);
+	std::vector const userdata(count, no_userdata);
 	auto const bytes{static_cast<VkDeviceSize>(count * sizeof(gfx::vertex_userdata))};
 	auto made{std::make_shared<buffer>()};
 	if ((false == made->create(*Resources.memory, bytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, memory_kind::device, "default user data")) ||
