@@ -675,7 +675,7 @@ bool editor_mode::CurvedCrossover::planCrossover()
 		m_request.side = -m_request.side;
 		m_plan = connection::plan(m_request);
 	}
-	if (false == m_plan.valid)
+	if (false == connection::settle(m_request, m_plan, m_tool.connection_shorter()))
 		return fail(m_plan.error.empty() ? std::string{STR("The crossover doesn't fit on the curve")} : m_plan.error);
 	return true;
 }

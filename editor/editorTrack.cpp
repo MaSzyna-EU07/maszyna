@@ -1617,7 +1617,17 @@ bool walkChain(TTrack *From, TTrack const *To, bool const Throughend, bool const
 
 } // namespace
 
-bool editor_track::find_chain(TTrack *From, TTrack const *To, chain &Chain, std::string &Error, bool const Switches)
+namespace
+{
+
+bool holds(editor_track::chain const &Way, TTrack const *Track)
+{
+	return Track != nullptr && std::ranges::find(Way.tracks, Track) != Way.tracks.end();
+}
+
+} // namespace
+
+bool editor_track::find_chain(TTrack *From, TTrack const *To, chain &Chain, std::string &Error, bool const Switches, TTrack const *Through)
 {
 	Chain = {};
 	if (From == nullptr || To == nullptr)
@@ -1633,9 +1643,20 @@ bool editor_track::find_chain(TTrack *From, TTrack const *To, chain &Chain, std:
 
 	Chain.tracks = {From};
 	Chain.forward = {true};
-	if (From != To && false == walkChain(From, To, true, Switches, Chain) && false == walkChain(From, To, false, Switches, Chain))
+	if (From != To)
 	{
-		Chain = {};
+		// on past its end first, then the other way; on a closed line both lead there, the one through the track asked for is taken
+		auto found{walkChain(From, To, true, Switches, Chain)};
+		if (chain back; (false == found || (Through != nullptr && false == holds(Chain, Through))) && walkChain(From, To, false, Switches, back) && (false == found || holds(back, Through)))
+		{
+			Chain = std::move(back);
+			found = true;
+		}
+		if (false == found)
+			Chain = {};
+	}
+	if (Chain.tracks.empty())
+	{
 		Error = Switches ? "The selected paths aren't connected along the main tracks of the switches" : "The selected paths aren't connected by a chain of regular paths (switches end the chain)";
 		return false;
 	}

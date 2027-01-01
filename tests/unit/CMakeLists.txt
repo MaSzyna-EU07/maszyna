@@ -58,6 +58,7 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/network/backend/asio.cpp"
 	# the geometry of the lines the track editor designs, standing on its own, with the elements they are made of
 	"${CMAKE_SOURCE_DIR}/editor/editorAlignment.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/editorWideTurn.cpp"
 	"${CMAKE_SOURCE_DIR}/editor/layout/layoutElements.cpp"
 	# the structures under the tracks: one model of parts, and the crossing of a road with a track (test_structure.cpp, test_crossing.cpp)
 	"${CMAKE_SOURCE_DIR}/editor/editorStructure.cpp"
@@ -85,6 +86,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/editor/editorSwitchCurve.cpp"
 	# the connections of the switches of a station (test_connection_plan_characterisation.cpp), with the switches they are made of
 	"${CMAKE_SOURCE_DIR}/editor/editorConnections.cpp"
+	# and where one goes which has no room where it was dragged (test_switch_place.cpp)
+	"${CMAKE_SOURCE_DIR}/editor/editorSwitchPlace.cpp"
 	# the sources of terrain and imagery beyond geoportal.gov.pl (test_foreign_geotiff_characterisation.cpp)
 	"${CMAKE_SOURCE_DIR}/editor/editorForeign.cpp"
 	"${CMAKE_SOURCE_DIR}/editor/editorSwitchDesign.cpp"

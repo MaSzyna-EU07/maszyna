@@ -21,6 +21,8 @@ http:
 #include <cstdio>
 #include <functional>
 #include <limits>
+#include <numbers>
+#include <numeric>
 #include <optional>
 
 namespace alignment
@@ -30,7 +32,7 @@ namespace
 {
 
 double const kGravity{9.81};
-double const kPi{std::numbers::pi};
+constexpr double kPi{std::numbers::pi};
 
 using geometry::cross;
 using geometry::plan_of;
@@ -469,6 +471,16 @@ std::optional<CurveSpan> curveSpan(std::vector<element> const &Elements, std::si
 	return span;
 }
 
+// whether the element is an arc which goes on in the next one, of another vertex: the halves of one turn, its cant kept over the joint
+bool arcGoesOn(std::vector<element> const &Elements, int const Index)
+{
+	if (Index < 0 || Index + 1 >= static_cast<int>(Elements.size()))
+		return false;
+	auto const &one{Elements[Index]};
+	auto const &next{Elements[Index + 1]};
+	return one.kind == element_kind::arc && next.kind == element_kind::arc && one.vertex != next.vertex && one.turn == next.turn && std::abs(one.radius - next.radius) <= 1e-3 * one.radius && std::abs(one.cant - next.cant) < 1.0;
+}
+
 void pushCant(result &R, double const Chainage, double const Cant)
 {
 	if (false == R.cants.empty() && std::abs(R.cants.back().x - Chainage) < 1e-6 && std::abs(R.cants.back().y - Cant) < 1e-6)
@@ -563,9 +575,11 @@ void make_cants(design const &Design, result &R)
 	double reached{0.0}; // where the cant of the curve before is down to 0 again
 	for (std::size_t k = 0; k < Design.vertices.size(); ++k)
 	{
-		auto const span{curveSpan(R.elements, k)};
+		auto span{curveSpan(R.elements, k)};
 		if (false == span.has_value())
 			continue;
+		span->continuedin = span->continuedin || arcGoesOn(R.elements, span->first - 1);
+		span->continuedout = span->continuedout || arcGoesOn(R.elements, span->last);
 		auto const start{span->start};
 		auto const end{span->end};
 		if (span->continuedin || span->continuedout)
@@ -1416,6 +1430,25 @@ class LineLayer
 		}
 	}
 
+	// whether the curve goes on into the one of the next vertex as one arc: both of one radius turning the same way, of the same cant,
+	// with neither transitions nor a straight between them, as the halves of a turn of a half circle
+	bool goesOn(std::size_t const K) const
+	{
+		if (K + 1 >= count)
+			return false;
+		auto const &one{fits[K]};
+		auto const &next{fits[K + 1]};
+		if (auto const plain = [](FittedCurve const &Fit) { return false == Fit.compound && false == Fit.spirals && Fit.deflection > 1e-7; }; false == plain(one) || false == plain(next) || one.transition_out > 0.0 || next.transition_in > 0.0 || std::abs(one.radius - next.radius) > 1e-3 * one.radius || std::abs(one.cant - next.cant) >= 1.0)
+			return false;
+		auto const turn{turnAt(K)};
+		auto const after{turnAt(K + 1)};
+		if (turn.side != after.side || turn.reverse || after.reverse)
+			return false;
+		auto const out{curve_tangents(plan.shape, one.transition_in, 0.0, one.radius, turn.in, turn.out, turn.side).out};
+		auto const in{curve_tangents(plan.shape, 0.0, next.transition_out, next.radius, after.in, after.out, after.side).in};
+		return glm::distance(polygon[K + 1], polygon[K + 2]) - out - in < 0.01;
+	}
+
 	// a curve of one radius, or of two transitions meeting
 	bool layArc(std::size_t const K, VertexTurn const &Turn)
 	{
@@ -1456,6 +1489,16 @@ class LineLayer
 		}
 		report.recommended = recommend(report.speed, fit.radius, plan.norms);
 		report.spirals = fit.spirals;
+		auto const goingin{K > 0 && goesOn(K - 1)};
+		if (auto const goingout{goesOn(K)}; goingin || goingout)
+		{
+			report.radii = {fit.radius};
+			report.cants = {fit.cant};
+			report.curvature_in = goingin ? 1.0 / fit.radius : 0.0;
+			report.cant_in = goingin ? fit.cant : 0.0;
+			report.curvature_out = goingout ? 1.0 / fit.radius : 0.0;
+			report.cant_out = goingout ? fit.cant : 0.0;
+		}
 		line.curves.push_back(report);
 		if (plan.norms.checked)
 			checkArc(K, report);
@@ -1520,9 +1563,12 @@ class LineLayer
 		}
 		if (Report.cant > norms.cant_max + 1e-6)
 			line.warnings.emplace_back(format(STR_C("Vertex %zu: cant %.0f mm exceeds %.0f mm"), K + 1, Report.cant, norms.cant_max));
-		if (auto const required{transition_length(Report.speed, radius, Report.cant, norms)}; Report.transition_in + 1e-6 < required || Report.transition_out + 1e-6 < required)
+		// where the arc goes on into the one of the next vertex it needs no transition
+		auto const entry{Report.curvature_in <= 0.0};
+		auto const exit{Report.curvature_out <= 0.0};
+		if (auto const required{transition_length(Report.speed, radius, Report.cant, norms)}; (entry && Report.transition_in + 1e-6 < required) || (exit && Report.transition_out + 1e-6 < required))
 			line.warnings.emplace_back(format(STR_C("Vertex %zu: transition curves shorter than the required %.0f m"), K + 1, required));
-		if (Report.cant > 0.0 && (Report.transition_in <= 0.0 || Report.transition_out <= 0.0))
+		if (Report.cant > 0.0 && ((entry && Report.transition_in <= 0.0) || (exit && Report.transition_out <= 0.0)))
 			line.warnings.emplace_back(format(STR_C("Vertex %zu: cant without a transition curve to ramp it"), K + 1));
 	}
 
@@ -1857,6 +1903,9 @@ std::optional<join_result> straight_join(join_frame const &Frame)
 	return straight;
 }
 
+// the widest turn a single arc is laid with, a little short of a loop closing on itself
+double constexpr kWidestArc{geometry::kWidestArc * kPi / 180.0};
+
 std::optional<join_result> arc_join(join_frame const &Frame)
 {
 	auto const &a{Frame.request.start};
@@ -1868,7 +1917,7 @@ std::optional<join_result> arc_join(join_frame const &Frame)
 	int const side{lateral > 0.0 ? 1 : -1};
 	auto const radius{Frame.distance * Frame.distance / (2.0 * std::abs(lateral))};
 	auto const kink{std::abs(geometry::signed_angle(turned(Frame.start_direction, side * angle), Frame.end_direction))};
-	if (angle >= kPi - 1e-3 || kink > Frame.tolerance)
+	if (angle > kWidestArc || kink > Frame.tolerance)
 		return std::nullopt;
 	join_result arc;
 	arc.kind = join_kind::arc;
@@ -1907,10 +1956,29 @@ design join_design(join_frame const &Frame, join_kind const Kind)
 	return shape;
 }
 
+// the curve of the join laid as the halves of one turn, where the ends ask for a turn of about a half circle or more
+bool turnedRound(design &Shape)
+{
+	Shape.vertices.resize(1);
+	return split_turn(Shape, true) && halves_of_turn(Shape);
+}
+
 std::optional<join_result> fitted_join(join_frame const &Frame, join_kind const Kind)
 {
 	auto shape{join_design(Frame, Kind)};
-	auto const r{compute_recommended(shape)};
+	auto r{compute_recommended(shape)};
+	// a turn of a half circle or so: one curve in two halves, not two curves with a vertex a quarter of the way from each end
+	if (auto turn{shape}; Kind == join_kind::reverse_curve && turnedRound(turn))
+	{
+		auto const sharpest = [](result const &Line) { return Line.curves.empty() ? 0.0 : std::ranges::min(Line.curves, {}, &curve_report::radius).radius; };
+		// round the longer way only where that's gentler
+		auto const about{is_wide(geometry::signed_angle(Frame.start_direction, Frame.end_direction))};
+		if (auto const laid{compute(turn)}; laid.valid && (about || false == r.valid || sharpest(laid) >= sharpest(r)))
+		{
+			shape = std::move(turn);
+			r = laid;
+		}
+	}
 	if (auto const sharp{std::ranges::any_of(r.curves, [](curve_report const &Report) { return Report.radius < 10.0; })}; false == r.valid || sharp || turning(r) > Frame.heading + kPi + 1e-6 || r.length > 3.0 * Frame.distance + 1.0)
 		return std::nullopt;
 	join_result curve;
@@ -2393,8 +2461,13 @@ class LayoutMaker
 		auto chain{begin()};
 		chain_spiral(chain, k0, curvature, plan->entry, c0, plan->cant);
 		auto const centre{chain.position + perpendicular(chain.direction) / curvature};
-		auto const angle{geometry::signed_angle(chain.position - centre, target - centre) * side};
-		if (angle <= 1e-4 || angle >= kPi)
+		auto angle{geometry::signed_angle(chain.position - centre, target - centre) * side};
+		// a target beside the end or behind it: the arc goes round by more than a half circle
+		constexpr double kBeside{0.2};
+		auto const round{glm::dot(direction, target - start) < kBeside * glm::distance(target, start)};
+		if (round && angle < kWidestArc - 2.0 * kPi)
+			angle += 2.0 * kPi;
+		if (angle <= 1e-4 || angle > (round ? kWidestArc : kPi))
 			return std::nullopt;
 		chain_arc(chain, curvature, angle / std::abs(curvature), plan->cant);
 		return finished(chain, curvature, *plan, Share);
@@ -2526,7 +2599,8 @@ std::optional<lay_result> lay_on(lay_request const &Request)
 	glm::dvec2 const target{Request.target.x, Request.target.z};
 	auto const offset{target - start};
 	auto const chord{glm::length(offset)};
-	if (chord < 0.5 || glm::dot(offset, direction) <= 0.0)
+	// a target beside the end or behind it is reached by an arc, not by a straight; straight back there's nothing to lay
+	if (chord < 0.5 || (glm::dot(offset, direction) <= 0.0 && (Request.kind == lay_kind::straight || std::abs(cross(direction, offset)) < std::sin(0.5 * (2.0 * kPi - kWidestArc)) * chord)))
 		return std::nullopt;
 	LayoutMaker const maker{Request, start, direction, target};
 	auto const cant{maker.cant()};
@@ -4268,6 +4342,480 @@ result ease_corners(design &Design, std::vector<char> &Corners, corner_radii con
 namespace
 {
 
+// a turn laid with two vertices: the straights it joins, and the way of the line between the vertices
+struct HalvedTurn
+{
+	glm::dvec2 start;
+	glm::dvec2 in;
+	glm::dvec2 end;
+	glm::dvec2 out;
+	glm::dvec2 middle{0.0};
+
+	struct spans
+	{
+		double middle; // between the vertices
+		double after; // from the second one to the end
+	};
+	// how far apart the vertices are and how far the second one is before the end, the first one that far along the first straight;
+	// both change evenly with it. None where the middle line runs along the last straight
+	std::optional<spans> beyond(double const Along) const
+	{
+		auto const offset{end - start - in * Along};
+		auto const determinant{cross(middle, out)};
+		if (std::abs(determinant) < 0.05)
+			return std::nullopt;
+		return spans{cross(offset, out) / determinant, cross(middle, offset) / determinant};
+	}
+	int side() const { return cross(in, middle) > 0.0 ? 1 : -1; }
+	double first() const { return geometry::signed_angle(in, middle); }
+	double second() const { return geometry::signed_angle(middle, out); }
+};
+
+// the lines of the design either side of its two vertices; none where two points of it lie at one place
+std::optional<HalvedTurn> halvedTurn(design const &Design)
+{
+	if (Design.vertices.size() != 2 || glm::length(Design.start_direction) < 1e-9 || glm::length(Design.end_direction) < 1e-9)
+		return std::nullopt;
+	HalvedTurn turn{plan_of(Design.start), glm::normalize(Design.start_direction), plan_of(Design.end), glm::normalize(Design.end_direction)};
+	auto const between{turn.end - turn.out * Design.vertices.back().offset - turn.start - turn.in * Design.vertices.front().offset};
+	if (glm::length(between) < 1e-3)
+		return std::nullopt;
+	turn.middle = glm::normalize(between);
+	return turn;
+}
+
+// the two curves of a turn with the transitions asked for, each shortened where it would turn more than most of its half of the turn at the
+// radius: how far they reach along the straights
+class TurnCurves
+{
+  public:
+	TurnCurves(design const &Design, HalvedTurn const &Turn) : turn{Turn}, shape{Design.shape}, entry{Design.vertices.front().transition_in}, exit{Design.vertices.back().transition_out} {}
+
+	// Apart: with a straight between the two, each with transitions of its own there
+	double entryAt(double const Radius, bool const Apart) const { return fitting(entry, turn.first(), Radius, Apart); }
+	double exitAt(double const Radius, bool const Apart) const { return fitting(exit, turn.second(), Radius, Apart); }
+	tangent_lengths before(double const Radius, bool const Apart) const
+	{
+		auto const length{entryAt(Radius, Apart)};
+		return curve_tangents(shape, length, Apart ? length : 0.0, Radius, turn.in, turn.middle, turn.side());
+	}
+	tangent_lengths after(double const Radius, bool const Apart) const
+	{
+		auto const length{exitAt(Radius, Apart)};
+		return curve_tangents(shape, Apart ? length : 0.0, length, Radius, turn.middle, turn.out, turn.side());
+	}
+	// the radius their curves fill the room between the vertices with
+	double filling(double const Room, bool const Apart) const
+	{
+		double low{0.1};
+		double high{1e6};
+		for (int i = 0; i < 80; ++i)
+		{
+			auto const middle{(low + high) * 0.5};
+			(before(middle, Apart).out + after(middle, Apart).in > Room ? high : low) = middle;
+		}
+		return low;
+	}
+
+  private:
+	// the transition turns no more than a share of the half of the turn, less than a half of it where there are two
+	double fitting(double const Length, double const Angle, double const Radius, bool const Apart) const
+	{
+		auto const share{Apart ? 0.45 : 0.8};
+		auto const length{std::min(Length, spirals_length(shape, 2.0 * std::min(share * std::abs(Angle), 1.0), Radius))};
+		return length < 1.0 ? 0.0 : length;
+	}
+
+	HalvedTurn const &turn;
+	transition_shape shape;
+	double entry;
+	double exit;
+};
+
+// the radius the curves of the turn are laid with, the one wanted where a straight is left between them
+struct TurnRadius
+{
+	double radius;
+	bool apart;
+};
+
+TurnRadius turnRadius(TurnCurves const &Curves, double const Room, double const Wanted)
+{
+	auto const whole{Curves.filling(Room, false)};
+	if (Wanted >= whole * (1.0 - 1e-3))
+		return {whole, false};
+	auto const parted{Curves.filling(Room, true)};
+	if (Wanted > (whole + parted) * 0.5)
+		return {whole, false};
+	return {std::min(Wanted, parted), true};
+}
+
+// a turn by the angle halved, the arc with no transitions which begins right at the start of the line, or ends right at its end: how far
+// the first vertex is along the first straight and the radius; none where no such arc joins the ends
+struct ShortestArc
+{
+	double along;
+	double radius;
+};
+
+std::optional<ShortestArc> shortestArc(HalvedTurn const &Turn, double const Angle)
+{
+	auto const none{Turn.beyond(0.0)};
+	auto const one{Turn.beyond(1.0)};
+	if (false == none.has_value() || false == one.has_value())
+		return std::nullopt;
+	auto const middlegrowth{one->middle - none->middle};
+	auto const aftergrowth{one->after - none->after};
+	auto const reach{std::tan(std::abs(Angle) * 0.25)}; // of an arc of 1 m along each of the straights
+	std::optional<ShortestArc> best;
+	auto const consider = [&Turn, &best, reach](double const Along, double const Tangent) {
+		if (auto const laid{Turn.beyond(Along)}; false == (Tangent > 1e-3) || Along < Tangent - 1e-6 || false == laid.has_value() || laid->after < Tangent - 1e-6)
+			return;
+		if (false == best.has_value() || Tangent / reach > best->radius)
+			best = ShortestArc{Along, Tangent / reach};
+	};
+	// from the start: the vertex as far along as the arc reaches, the middle line twice that
+	if (std::abs(2.0 - middlegrowth) > 1e-6)
+	{
+		auto const tangent{none->middle / (2.0 - middlegrowth)};
+		consider(tangent, tangent);
+	}
+	// up to the end: the same of the second vertex
+	if (auto const slope{middlegrowth - 2.0 * aftergrowth}; std::abs(slope) > 1e-6)
+	{
+		auto const along{(2.0 * none->after - none->middle) / slope};
+		consider(along, none->after + aftergrowth * along);
+	}
+	return best;
+}
+
+// the vertices moved out along their straights as far as their curves reach, the middle line kept the way it runs where it can be
+bool roomMade(design &Design, HalvedTurn const &Turn, double const First, double const Last)
+{
+	auto &before{Design.vertices.front().offset};
+	auto &after{Design.vertices.back().offset};
+	auto const needed{First - std::max(0.0, Design.start_reserve)};
+	auto const neededafter{Last - std::max(0.0, Design.end_reserve)};
+	if (before >= needed - 1e-7 && after >= neededafter - 1e-7)
+		return true;
+	auto const none{Turn.beyond(0.0)};
+	auto const one{Turn.beyond(1.0)};
+	auto along{std::max(before, needed)};
+	if (none.has_value() && one.has_value() && one->after - none->after > 0.05)
+	{
+		along = std::max(along, (neededafter - none->after) / (one->after - none->after));
+		if (auto const laid{Turn.beyond(along)}; laid.has_value() && laid->middle > 1.0)
+		{
+			before = along;
+			after = laid->after;
+			return false;
+		}
+	}
+	before = along;
+	after = std::max(after, neededafter);
+	return false;
+}
+
+// the wider the turn, the slower the vertices moved out and the arc growing with them settle: once two moves tell how they shrink, moved
+// by all that is left at once. What the next pass compares its move with
+std::optional<double> movedOn(design &Design, HalvedTurn const &Turn, double const Moved, std::optional<double> const &Earlier)
+{
+	if (false == Earlier.has_value() || Moved <= 0.0 || Moved >= *Earlier)
+		return Moved;
+	auto const ratio{Moved / *Earlier};
+	auto const along{Design.vertices.front().offset + Moved * std::min(ratio / (1.0 - ratio), 100.0) + 1e-6};
+	if (auto const laid{Turn.beyond(along)}; laid.has_value() && laid->middle > 1.0 && laid->after > 0.1)
+	{
+		Design.vertices.front().offset = along;
+		Design.vertices.back().offset = laid->after;
+	}
+	return std::nullopt;
+}
+
+// two curves between the ends, most often a reverse curve: the vertices where they can be the largest, up to about as large as the ends are apart, the
+// line no longer than it has to be
+bool splitReverse(design &Design)
+{
+	auto const start{plan_of(Design.start)};
+	auto const end{plan_of(Design.end)};
+	auto const in{glm::normalize(Design.start_direction)};
+	auto const out{glm::normalize(Design.end_direction)};
+	auto const distance{glm::distance(start, end)};
+	if (distance < 1.0)
+		return false;
+	auto const radius = [&start, &end, &in, &out, distance](double const Before, double const After) {
+		auto const between{end - out * After - start - in * Before};
+		auto const length{glm::length(between)};
+		if (length < 1e-3)
+			return 0.0;
+		auto const middle{between / length};
+		auto const first{std::tan(0.5 * std::abs(geometry::signed_angle(in, middle)))};
+		auto const last{std::tan(0.5 * std::abs(geometry::signed_angle(middle, out)))};
+		return std::min({4.0 * distance, Before / std::max(1e-9, first), After / std::max(1e-9, last), length / std::max(1e-9, first + last)});
+	};
+	auto const worth = [&start, &end, &in, &out, &radius, distance](double const Before, double const After) {
+		auto const between{glm::length(end - out * After - start - in * Before)};
+		return std::min(radius(Before, After), 0.75 * distance) - 0.04 * (Before + After + between);
+	};
+	glm::dvec2 best{distance / 3.0};
+	auto most{worth(best.x, best.y)};
+	auto const consider = [&best, &most, &worth](double const Before, double const After) {
+		if (auto const value{worth(Before, After)}; value > most)
+		{
+			most = value;
+			best = {Before, After};
+		}
+	};
+	constexpr int kSteps{24};
+	auto const step = [&distance](int const Index) { return distance * std::pow(10.0, -1.5 + 2.0 * Index / kSteps); };
+	for (int i = 0; i <= kSteps; ++i)
+		for (int j = 0; j <= kSteps; ++j)
+			consider(step(i), step(j));
+	auto share{0.1};
+	while (share > 1e-4)
+	{
+		auto const from{best};
+		for (auto const one : {-share, 0.0, share})
+			for (auto const other : {-share, 0.0, share})
+				consider(from.x * (1.0 + one), from.y * (1.0 + other));
+		share *= 0.7;
+	}
+	Design.vertices.front().offset = best.x;
+	Design.vertices.back().offset = best.y;
+	for (auto &vertex : Design.vertices)
+		vertex.radius = std::min({vertex.radius, radius(best.x, best.y), distance});
+	return Design.vertices.front().radius >= kTraceRadiusMin;
+}
+
+// the curves of the reverse curve with the transitions and the cant of the norms, as large as fit with them; false where none do
+bool reverseByNorms(design &Design)
+{
+	auto const most{Design.vertices.front().radius};
+	auto const laid = [&Design, &most](double const Share) {
+		for (auto &vertex : Design.vertices)
+		{
+			vertex.radius = most * Share;
+			recommended_curve(vertex, Design.speed, Design.norms);
+		}
+		auto const line{fit_between(Design)};
+		return line.valid && transitionsKept(Design, line) && line.radius_warnings.empty();
+	};
+	auto low{kTraceRadiusMin / most};
+	if (laid(1.0))
+		return true;
+	if (low >= 1.0 || false == laid(low))
+	{
+		// no room for the transitions of the norms: two arcs
+		for (auto &vertex : Design.vertices)
+		{
+			vertex.radius = most * (1.0 - 1e-6);
+			vertex.transition_in = 0.0;
+			vertex.transition_out = 0.0;
+			vertex.cant = 0.0;
+		}
+		return true;
+	}
+	auto high{1.0};
+	for (int i = 0; i < 20; ++i)
+	{
+		auto const middle{(low + high) * 0.5};
+		(laid(middle) ? low : high) = middle;
+	}
+	return laid(low);
+}
+
+// a vertex halved: the entry stays with the first half, the exit with the second one
+void halveVertex(design &Design)
+{
+	auto whole{Design.vertices.empty() ? vertex{} : Design.vertices.front()};
+	whole.reverse_turn = false;
+	whole.compound = false;
+	whole.spirals = false;
+	whole.share = 1.0;
+	whole.first_cant = -1.0;
+	whole.arcs.clear();
+	Design.vertices.assign(2, whole);
+	Design.vertices.front().ramp_out_length = -1.0;
+	Design.vertices.back().ramp_in_length = -1.0;
+}
+
+} // namespace
+
+bool straights_miss(design const &Design)
+{
+	if (Design.vertices.size() != 1 || glm::length(Design.start_direction) < 1e-9 || glm::length(Design.end_direction) < 1e-9)
+		return false;
+	if (glm::dvec2 meeting; tangent_intersection(Design, meeting))
+	{
+		// about a half circle: the straights meet, but so far off that no vertex could be got hold of there
+		constexpr double kHalf{5.0 * std::numbers::pi / 180.0};
+		return kPi - std::abs(geometry::signed_angle(glm::normalize(Design.start_direction), glm::normalize(Design.end_direction))) < kHalf;
+	}
+	return false == Design.vertices.front().reverse_turn && false == collinear(Design);
+}
+
+bool halves_of_turn(design const &Design)
+{
+	auto const turn{halvedTurn(Design)};
+	if (false == turn.has_value())
+		return false;
+	auto const &first{Design.vertices.front()};
+	auto const &last{Design.vertices.back()};
+	auto const plain = [](vertex const &Vertex) { return false == Vertex.compound && false == Vertex.spirals && false == Vertex.reverse_turn; };
+	return turn->first() * turn->second() > 0.0 && std::abs(turn->first() + turn->second()) > 0.5 * kPi && plain(first) && plain(last) && std::abs(first.radius - last.radius) <= 1e-3 * first.radius;
+}
+
+void settle_turn(design &Design)
+{
+	auto &vertices{Design.vertices};
+	std::optional<double> earlier; // how far out the pass before moved the vertices
+	for (int pass = 0; pass < 60; ++pass)
+	{
+		auto const from{vertices.front().offset};
+		auto const turn{halvedTurn(Design)};
+		if (false == turn.has_value() || turn->first() * turn->second() <= 0.0)
+			return;
+		TurnCurves const curves{Design, *turn};
+		auto const room{glm::distance(turn->start + turn->in * vertices.front().offset, turn->end - turn->out * vertices.back().offset)};
+		auto const [radius, apart]{turnRadius(curves, room, std::max(1.0, vertices.front().radius))};
+		if (false == roomMade(Design, *turn, curves.before(radius, apart).in, curves.after(radius, apart).out))
+		{
+			earlier = movedOn(Design, *turn, vertices.front().offset - from, earlier);
+			continue;
+		}
+		vertices.front().radius = radius;
+		vertices.back().radius = radius;
+		vertices.front().transition_in = curves.entryAt(radius, apart);
+		vertices.front().transition_out = apart ? vertices.front().transition_in : 0.0;
+		vertices.back().transition_out = curves.exitAt(radius, apart);
+		vertices.back().transition_in = apart ? vertices.back().transition_out : 0.0;
+		vertices.back().cant = vertices.front().cant;
+		return;
+	}
+}
+
+void slide_turn(design &Design, bool const Atend, double const Offset)
+{
+	auto const turn{halvedTurn(Design)};
+	if (false == turn.has_value())
+		return;
+	auto const none{turn->beyond(0.0)};
+	auto const one{turn->beyond(1.0)};
+	if (false == none.has_value() || false == one.has_value())
+		return;
+	auto const growth{one->after - none->after};
+	auto along{Offset};
+	if (Atend)
+	{
+		if (std::abs(growth) < 1e-6)
+			return;
+		along = (Offset - none->after) / growth;
+	}
+	auto const laid{turn->beyond(along)};
+	if (along < 0.1 || false == laid.has_value() || laid->middle < 1.0 || laid->after < 0.1)
+		return;
+	Design.vertices.front().offset = along;
+	Design.vertices.back().offset = laid->after;
+}
+
+bool split_turn(design &Design, bool const Norms, double const At)
+{
+	if (Design.vertices.size() > 1 || glm::length(Design.start_direction) < 1e-9 || glm::length(Design.end_direction) < 1e-9)
+		return false;
+	HalvedTurn turn{plan_of(Design.start), glm::normalize(Design.start_direction), plan_of(Design.end), glm::normalize(Design.end_direction)};
+	auto const angle{geometry::signed_angle(turn.in, turn.out)};
+	// less than this is a curve of one vertex or a reverse curve, more a loop nobody asked for
+	constexpr double kLeast{100.0 * std::numbers::pi / 180.0};
+	constexpr double kMost{260.0 * std::numbers::pi / 180.0};
+	std::array ways{angle, angle > 0.0 ? angle - 2.0 * kPi : angle + 2.0 * kPi};
+	std::optional<ShortestArc> found;
+	for (auto const way : ways)
+	{
+		if (found.has_value() || std::abs(way) < kLeast || std::abs(way) > kMost)
+			continue;
+		turn.middle = turned(turn.in, way * 0.5);
+		found = shortestArc(turn, way);
+		// too sharp, or going far out: the ends are nearer one another by a reverse curve or by two curves with a straight between them
+		if (found.has_value() && (found->radius < kTraceRadiusMin || found->radius > glm::distance(turn.start, turn.end)))
+			found.reset();
+	}
+	auto trial{Design};
+	auto const wanted{Design.vertices.empty() ? std::numeric_limits<double>::max() : Design.vertices.front().radius};
+	halveVertex(trial);
+	if (false == found.has_value())
+	{
+		if (false == splitReverse(trial) || (Norms && false == reverseByNorms(trial)))
+			return false;
+		Design = std::move(trial);
+		return true;
+	}
+	auto along{found->along};
+	if (auto const there{turn.beyond(At)}; At > along && there.has_value() && there->after > 1.0 && there->middle > 1.0)
+		along = At;
+	auto const laid{turn.beyond(along)};
+	trial.vertices.front().offset = along;
+	trial.vertices.back().offset = laid->after;
+	for (auto &half : trial.vertices)
+	{
+		half.radius = std::min(wanted, laid->middle * 0.5 / std::tan(std::abs(turn.first()) * 0.5));
+		if (Norms)
+			recommended_curve(half, trial.speed, trial.norms);
+		// one arc, whatever its transitions leave it, unless a smaller radius is asked for
+		if (half.radius < wanted)
+			half.radius = wanted;
+	}
+	settle_turn(trial);
+	// the transitions make the arc smaller, and a smaller one is laid slower
+	if (Norms)
+	{
+		auto &first{trial.vertices.front()};
+		auto const allowed{std::max(1.0, std::min(trial.speed, speed_limit(first.radius, trial.norms)))};
+		first.cant = ramped_cant(first.cant, std::min(first.transition_in, trial.vertices.back().transition_out), allowed, trial.norms);
+		trial.vertices.back().cant = first.cant;
+	}
+	Design = std::move(trial);
+	return true;
+}
+
+bool split_curve(design &Design, double const Turn, double const Length)
+{
+	if (Design.vertices.size() != 1 || Design.vertices.front().compound || Design.vertices.front().spirals || std::abs(Turn) < 0.5 * kPi || std::abs(Turn) > 340.0 * kPi / 180.0)
+		return false;
+	HalvedTurn turn{plan_of(Design.start), glm::normalize(Design.start_direction), plan_of(Design.end), glm::normalize(Design.end_direction)};
+	turn.middle = turned(turn.in, Turn * 0.5);
+	auto trial{Design};
+	halveVertex(trial);
+	TurnCurves const curves{trial, turn};
+	auto const radius{trial.vertices.front().radius};
+	auto const [before, inner]{curves.before(radius, false)};
+	auto const [innerafter, after]{curves.after(radius, false)};
+	// what's left of the line beside the curve lies on its straights, as much on the one as on the other but for what the ends are apart
+	auto along{before};
+	auto const least{turn.beyond(before)};
+	if (false == least.has_value())
+		return false;
+	if (least->after < after)
+		along += after - least->after;
+	auto const [entry, exit]{std::pair{trial.vertices.front().transition_in, trial.vertices.back().transition_out}};
+	auto const arc{radius * std::abs(Turn) + 0.5 * (entry + exit)};
+	if (auto const laid{turn.beyond(along)}; laid.has_value() && Length > 0.0)
+		along += std::max(0.0, 0.5 * (Length - arc - (along - before) - (laid->after - after)));
+	auto const laid{turn.beyond(along)};
+	if (false == laid.has_value() || laid->middle < 1.0)
+		return false;
+	trial.vertices.front().offset = along;
+	trial.vertices.back().offset = laid->after;
+	// one arc filling the room it was given, whatever the rounding left of it
+	for (auto &half : trial.vertices)
+		half.radius = kTraceRadiusMax;
+	settle_turn(trial);
+	Design = std::move(trial);
+	return true;
+}
+
+namespace
+{
+
 // a curve a single radius follows the points about as closely as this needs no more of them
 constexpr double kStretchClose{0.08};
 
@@ -5639,8 +6187,233 @@ class GoingOnFitter
 
 } // namespace
 
+namespace
+{
+
+// how far the line turns from its first straight along the points to its last one, to the left positive, a half circle and more told apart
+// from the shorter way round
+double turnAlong(design const &Base, std::vector<glm::dvec2> const &Points, bool const Toend)
+{
+	auto heading{glm::normalize(Base.start_direction)};
+	auto at{plan_of(Base.start)};
+	auto total{0.0};
+	auto const towards = [&heading, &total](glm::dvec2 const &Next) {
+		total += geometry::signed_angle(heading, Next);
+		heading = Next;
+	};
+	for (auto const &point : Points)
+		if (auto const chord{point - at}; glm::length(chord) > 0.5)
+		{
+			towards(glm::normalize(chord));
+			at = point;
+		}
+	if (Toend)
+		towards(glm::normalize(Base.end_direction));
+	return total;
+}
+
+// a curve of one radius turning by about a half circle or more, from the straight the design starts with along the points to the last one of
+// them, where it ends heading as it does there
+class WideTurn
+{
+  public:
+	WideTurn(design const &Base, std::vector<glm::dvec2> const &Points) : base{Base}, points{Points}, turn{turnAlong(Base, Points, true)}, side{turn > 0.0 ? 1 : -1} {}
+
+	std::optional<trace_stretch> fitted() const
+	{
+		if (points.size() < 3 || glm::length(base.start_direction) < 1e-9)
+			return std::nullopt;
+		residuals_of const residuals{[this](std::vector<double> const &Parameters, std::vector<double> &Residuals) { return laid_residuals(chained(shapeOf(Parameters)).shape, points, Residuals); }};
+		// near the curve first, by the plain distances: the ones told less of further off lead there slowly
+		residuals_of const distances{[this](std::vector<double> const &Parameters, std::vector<double> &Residuals) { return offsetsFrom(shapeOf(Parameters), Residuals); }};
+		std::vector<double> best;
+		auto lowest{std::numeric_limits<double>::max()};
+		// from the start on, and with a straight before the curve
+		for (auto const lead : {0.0, 0.1, 0.25})
+		{
+			auto const first{started(lead)};
+			std::vector parameters{first.lead / kScale, std::log(first.radius) / kLogScale, std::sqrt(first.transition) / kRoot};
+			least_squares(parameters, distances);
+			if (auto const cost{least_squares(parameters, residuals)}; cost < lowest)
+			{
+				lowest = cost;
+				best = parameters;
+			}
+		}
+		if (best.empty())
+			return std::nullopt;
+		// the transitions half as long as the norms ask for at least, where the points don't show how long they are: the rest fitted to them
+		auto const shape{shapeOf(best)};
+		auto const shortest{std::sqrt(std::min(std::floor(0.5 * wanted(shape.radius)), 0.4 * kPi * shape.radius)) / kRoot};
+		std::optional<Shape> chosen;
+		lowest = std::numeric_limits<double>::max();
+		for (auto const transition : {shortest, std::max(shortest, best.back())})
+		{
+			residuals_of const rest{[this, transition](std::vector<double> const &Parameters, std::vector<double> &Residuals) { return laid_residuals(chained(shapeOf({Parameters[0], Parameters[1], transition})).shape, points, Residuals); }};
+			std::vector parameters{best[0], best[1]};
+			if (auto const cost{least_squares(parameters, rest)}; cost < lowest)
+			{
+				lowest = cost;
+				chosen = shapeOf({parameters[0], parameters[1], transition});
+			}
+		}
+		return chosen.has_value() ? laid(*chosen) : std::nullopt;
+	}
+
+  private:
+	// the parameters a small part of what they stand for: the step the fit takes its derivatives with moves the curve more than the chords
+	// the points are measured against do
+	static constexpr double kScale{5000.0};
+	static constexpr double kLogScale{20.0};
+	static constexpr double kRoot{30.0};
+	static constexpr double kWidest{340.0 * kPi / 180.0};
+	struct Shape
+	{
+		double lead{0.0};
+		double radius{0.0};
+		double transition{0.0};
+		double turn{0.0}; // of the whole curve, positive
+	};
+
+	bool offsetsFrom(Shape const &Curve, std::vector<double> &Offsets) const
+	{
+		auto const chain{chained(Curve)};
+		auto const line{sample_plan(chain.shape, 0.0, chain.shape.length, std::clamp(chain.shape.length / 300.0, 0.5, 4.0))};
+		Offsets.clear();
+		for (auto const &point : points)
+			Offsets.push_back(project_on(line, point).offset);
+		return true;
+	}
+	Shape started(double const Lead) const
+	{
+		auto length{0.0};
+		auto at{plan_of(base.start)};
+		for (auto const &point : points)
+		{
+			length += glm::distance(at, point);
+			at = point;
+		}
+		auto const angle{std::clamp(std::abs(turn), 1.0, kWidest)};
+		auto const radius{std::clamp(length * (1.0 - Lead) / angle, kTraceRadiusMin, kTraceRadiusMax)};
+		return {length * Lead, radius, 0.25 * wanted(radius), angle};
+	}
+	double speedAt(double const Radius) const { return std::max(1.0, std::min(std::max(1.0, base.speed), speed_limit(Radius, base.norms))); }
+	double wanted(double const Radius) const { return recommend(speedAt(Radius), Radius, base.norms).transition; }
+	Shape shapeOf(std::vector<double> const &Parameters) const
+	{
+		Shape shape;
+		shape.lead = std::max(-std::max(0.0, base.start_reserve), Parameters[0] * kScale);
+		shape.radius = std::exp(std::clamp(Parameters[1] * kLogScale, std::log(kTraceRadiusMin), std::log(kTraceRadiusMax)));
+		// the two transitions turn no more than most of the curve
+		shape.transition = std::min({kRoot * kRoot * Parameters[2] * Parameters[2], longest_transition(base.speed, shape.radius, base.norms), 0.4 * kPi * shape.radius});
+		reachLast(shape);
+		return shape;
+	}
+	// the curve turned as far as it takes to end abreast of the last point
+	void reachLast(Shape &Curve) const
+	{
+		auto low{std::max(0.5 * kPi, std::abs(turn) - 0.8)};
+		auto high{std::min(kWidest, std::abs(turn) + 0.8)};
+		for (int i = 0; i < 40; ++i)
+		{
+			Curve.turn = 0.5 * (low + high);
+			auto const chain{chained(Curve)};
+			(glm::dot(chain.direction, points.back() - chain.position) > 0.0 ? low : high) = Curve.turn;
+		}
+	}
+	element_chain chained(Shape const &Curve) const
+	{
+		element_chain chain;
+		chain.direction = glm::normalize(base.start_direction);
+		chain.position = plan_of(base.start) + chain.direction * std::min(0.0, Curve.lead);
+		auto const curvature{side / Curve.radius};
+		chain_straight(chain, std::max(0.0, Curve.lead));
+		chain_spiral(chain, 0.0, curvature, Curve.transition, 0.0, 0.0);
+		chain_arc(chain, curvature, Curve.radius * Curve.turn - Curve.transition, 0.0);
+		chain_spiral(chain, curvature, 0.0, Curve.transition, 0.0, 0.0);
+		chain.shape.valid = true;
+		return chain;
+	}
+	std::optional<trace_stretch> laid(Shape const &Curve) const
+	{
+		auto const chain{chained(Curve)};
+		auto line{base};
+		line.end = {chain.position.x, base.end.y, chain.position.y};
+		line.end_direction = chain.direction;
+		line.end_reserve = 0.0;
+		vertex curve;
+		plain_curve(curve, Curve.radius, Curve.transition, std::max(1.0, base.speed), base.norms);
+		line.vertices = {curve};
+		// a curve beginning before the start: split from there, its first vertex measured from the start again
+		auto const before{std::min(0.0, Curve.lead)};
+		auto const start{plan_of(base.start) + glm::normalize(base.start_direction) * before};
+		line.start = {start.x, base.start.y, start.y};
+		line.start_reserve = 0.0;
+		if (false == split_curve(line, side * Curve.turn, chain.shape.length))
+			return std::nullopt;
+		line.start = base.start;
+		line.start_reserve = base.start_reserve;
+		line.vertices.front().offset += before;
+		auto result{stretch_of(line, points)};
+		if (result.has_value())
+		{
+			result->leaving = line.end_direction;
+			result->ending = chain.position;
+		}
+		return result;
+	}
+
+	design const &base;
+	std::vector<glm::dvec2> const &points;
+	double turn;
+	int side;
+};
+
+// the same between two straights both given: how far along the first of them the curve goes is all there's left to find
+std::optional<trace_stretch> wideBetween(design const &Base, std::vector<glm::dvec2> const &Points)
+{
+	auto start{Base};
+	start.vertices.clear();
+	start.start_curved = false;
+	start.end_curved = false;
+	std::optional<trace_stretch> best;
+	auto bestalong{0.0};
+	auto const consider = [&start, &best, &bestalong, &Points](double const Along) {
+		auto trial{start};
+		if (false == split_turn(trial, true, Along))
+			return;
+		if (auto const laid{stretch_of(trial, Points)}; laid.has_value() && (false == best.has_value() || laid->rms < best->rms))
+		{
+			best = laid;
+			bestalong = Along;
+		}
+	};
+	auto const reach{std::accumulate(Points.begin(), Points.end(), 1.0, [&Base](double const Most, glm::dvec2 const &Point) { return std::max(Most, glm::distance(plan_of(Base.start), Point)); })};
+	constexpr int kSteps{30};
+	for (int i = 0; i <= kSteps; ++i)
+		consider(2.0 * reach * i / kSteps);
+	auto step{reach / kSteps};
+	while (step > 0.02)
+	{
+		for (auto const way : {-1.0, 1.0})
+			consider(std::max(0.0, bestalong + way * step));
+		step *= 0.5;
+	}
+	return best;
+}
+
+} // namespace
+
+bool turns_wide(design const &Base, std::vector<glm::dvec2> const &Points)
+{
+	constexpr double kWide{155.0 * kPi / 180.0};
+	return Points.size() >= 3 && glm::length(Base.start_direction) > 1e-9 && glm::length(Base.end_direction) > 1e-9 && std::abs(turnAlong(Base, Points, true)) > kWide;
+}
+
 trace_stretch fit_going_on(design const &Base, std::vector<glm::dvec2> const &Points)
 {
+	if (false == Base.start_curved)
+		return WideTurn{Base, Points}.fitted().value_or(trace_stretch{});
 	if (Points.empty() || false == Base.start_curved || Base.start_radius <= 0.0 || glm::length(Base.start_direction) < 1e-9)
 		return {};
 	return GoingOnFitter{Base, Points}.fitted().value_or(trace_stretch{});
@@ -5972,6 +6745,9 @@ trace_stretch fit_trace_stretch(design const &Base, std::vector<glm::dvec2> cons
 {
 	if (Points.empty() || glm::length(Base.start_direction) < 1e-9 || glm::length(Base.end_direction) < 1e-9)
 		return {};
+	if (turns_wide(Base, Points))
+		if (auto const wide{wideBetween(Base, Points)}; wide.has_value())
+			return *wide;
 	return StretchChooser{Base, Points, Radii, Straights}.choose();
 }
 
