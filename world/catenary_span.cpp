@@ -866,14 +866,23 @@ struct clamp_taking {
         if( batch == batches.end() ) { batch = batches.insert( batches.end(), fitting_batch { Model, {} } ); }
         batch->places.push_back( Place );
     }
-    // koniec elementu Kind w punkcie Position (To - koniec "to", inaczej "from") przeniesiony do At
-    void move_end( catenary::element_kind const Kind, glm::dvec3 const &Position, bool const To, glm::dvec3 const &At ) {
+    // the droppers which end at Position (To - with their end "to", otherwise "from") moved to the eye At of its clamp. Two of them from one clamp (a span to
+    // an anchoring: a cord to each contact wire) go side by side on the pin of the eye, each on the side of its wire
+    void end_hangers( glm::dvec3 const &Position, bool const To, glm::dvec3 const &At, glm::dvec3 const &Along ) {
+        auto const across { glm::normalize( glm::dvec3 { -Along.z, 0.0, Along.x } ) };
+        std::vector<std::pair<double, catenary::vec3 *>> ends;
         for( auto &element : geometry.elements ) {
-            if( element.kind != Kind ) { continue; }
             auto &end { To ? element.to : element.from };
-            if( false == same_point( end, Position ) ) { continue; }
-            end = catenary::vec3 { At.x, At.y, At.z };
-            return;
+            auto const &far_end { To ? element.from : element.to };
+            if( element.kind != catenary::element_kind::hanger || false == same_point( end, Position ) ) { continue; }
+            ends.emplace_back( glm::dot( glm::dvec3 { far_end.x, far_end.y, far_end.z }, across ), &end );
+        }
+        std::ranges::sort( ends );
+        double constexpr beside { 0.009 };      // m, the thickness of a thimble 6301-01
+        for( std::size_t index = 0; index < ends.size(); ++index ) {
+            auto const place { At + across * ( beside * ( static_cast<double>( index ) - 0.5 * static_cast<double>( ends.size() - 1 ) ) ) };
+            *ends[ index ].second = catenary::vec3 { place.x, place.y, place.z };
+            eyes.emplace_back( place, Along );
         }
     }
     // Y rope at the clamp 5520 (Jan, 2026-12-04: moving its end alone broke the line of the rope when the last section was shorter than the clamp): the points
@@ -994,8 +1003,7 @@ struct clamp_taking {
         auto const place { place_along_x( glm::dvec3 { Fitting.position.x, Fitting.position.y, Fitting.position.z }, glm::dvec3 { Fitting.along.x, Fitting.along.y, Fitting.along.z } ) };
         add( model, place );
         auto const at { fitting_point( place, eye ) };
-        move_end( catenary::element_kind::hanger, place.position, wire, at );
-        eyes.emplace_back( at, glm::dvec3 { Fitting.along.x, Fitting.along.y, Fitting.along.z } );
+        end_hangers( place.position, wire, at, glm::dvec3 { Fitting.along.x, Fitting.along.y, Fitting.along.z } );
         return true;
     }
     // end of a dropper at the eye Eye, going Into the dropper; Along - the wire in the clamp. Returns the path of the cord around the thimble
