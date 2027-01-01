@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include <functional>
 #include <filesystem>
 #include <map>
+#include <ranges>
 #include <numbers>
 #include <memory>
 
@@ -878,12 +879,12 @@ struct clamp_taking {
             auto const close = [ &P ]( catenary::vec3 const &Q ) { return std::hypot( Q.x - P.x, Q.z - P.z ) < 0.1 && std::abs( Q.y - P.y ) < 0.15; };
             return close( Element.from ) || close( Element.to ); } );
     }
-    // sections of the Y rope from the clamp to the first dropper on it
+    // sections of the Y rope from the clamp to the first dropper on it, or to its end at the axis of the suspension
     struct y_chain {
         std::vector<std::size_t> elements;   // in the order from the clamp
-        glm::dvec3 target;                   // other end of the last of them
+        std::vector<glm::dvec3> nodes;       // the ends of the sections, from the clamp
         bool towardclamp { false };          // the rope goes towards the clamp (its end "to" at End)
-        bool found { false };
+        bool dropper { false };              // it ends at a dropper
     };
     // the next section of the Y rope with an end at the point At; the number of the elements when there is none
     std::size_t next_y( std::vector<std::size_t> const &Chain, glm::dvec3 const &At ) const {
@@ -896,39 +897,45 @@ struct clamp_taking {
     }
     y_chain y_chain_from( glm::dvec3 const &End ) const {
         y_chain chain;
-        chain.target = End;
-        auto next { next_y( chain.elements, chain.target ) };
+        chain.nodes.push_back( End );
+        auto next { next_y( chain.elements, End ) };
         while( next != geometry.elements.size() ) {
             auto const &element { geometry.elements[ next ] };
-            auto const tofirst { same_point( element.from, chain.target ) };
+            auto const tofirst { same_point( element.from, chain.nodes.back() ) };
             if( chain.elements.empty() ) { chain.towardclamp = false == tofirst; }
             auto const other { tofirst ? element.to : element.from };
-            glm::dvec3 const point { other.x, other.y, other.z };
-            auto const reach { std::hypot( point.x - End.x, point.z - End.z ) };
-            if( reach > 4.0 ) { return chain; }
             chain.elements.push_back( next );
-            chain.target = point;
-            chain.found = ( reach > 0.3 && near_hanger( other ) ) || reach > 1.5;
-            next = chain.found || chain.elements.size() >= 64 ? geometry.elements.size() : next_y( chain.elements, chain.target );
+            chain.nodes.emplace_back( other.x, other.y, other.z );
+            chain.dropper = std::hypot( other.x - End.x, other.z - End.z ) > 0.3 && near_hanger( other );
+            next = chain.dropper || chain.elements.size() >= 64 ? geometry.elements.size() : next_y( chain.elements, chain.nodes.back() );
         }
         return chain;
     }
-    // the Y rope leaves the clamp at the angle of the clamp (Jan, 2026-12-04, 01:22: it went up and then broke down to the first dropper): the sections from
-    // the end End to the first dropper on the rope (at most 4 m; without a dropper - the first point further than 1.5 m) replaced with a straight line to
-    // the dropper which leaves the direction Exit smoothly (y_start -> y_end of the clamp)
+    // the Y rope leaves the clamp at the angle of the clamp (Jan, 2026-12-04, 01:22: it went up and then broke down to the first dropper): from the end End
+    // it starts in the direction Exit (y_start -> y_end of the clamp) and goes over smoothly into its line, lowered by what the clamp takes it down.
+    // The lowering goes away evenly up to the first dropper, where the rope has its bend anyway; without a dropper on this half slower and slower up to
+    // the axis of the suspension. It used to go away within 1.5 m, and the rope bent upwards there, which no loaded rope does (Jan, 2027-01-01)
     void bend_y( glm::dvec3 const &End, glm::dvec3 const &Exit ) {
-        using catenary::element_kind;
-        auto chain { y_chain_from( End ) };
-        if( false == chain.found || glm::length( Exit ) < 1e-9 ) { return; }
-        auto const target { chain.target };
-        auto const chord { glm::length( target - End ) };
-        // the rope between the clamp and the dropper carries nothing - it is straight; only at the clamp it goes smoothly from its direction into the straight line
-        // (Bézier arc End -> Q -> R, Q on the direction of the clamp, R on the line Q -> dropper)
-        auto const bend { std::min( 0.25, chord / 3.0 ) };
+        auto const chain { y_chain_from( End ) };
+        auto const &nodes { chain.nodes };
+        if( nodes.size() < 2 || glm::length( Exit ) < 1e-9 ) { return; }
+        auto const away = [ &End ]( glm::dvec3 const &P ) { return std::hypot( P.x - End.x, P.z - End.z ); };
+        auto const reach { away( nodes.back() ) };
+        if( reach < 0.3 ) { return; }
+        // Bézier arc End -> Q -> R, Q on the direction of the clamp, R on the lowered line
+        auto const bend { std::min( 0.25, reach / 3.0 ) };
         auto const q { End + glm::normalize( Exit ) * bend };
-        auto const r { q + glm::normalize( target - q ) * bend };
-        std::ranges::sort( chain.elements, std::greater<>() );
-        for( auto const index : chain.elements ) { geometry.elements.erase( geometry.elements.begin() + static_cast<std::ptrdiff_t>( index ) ); }
+        // the line of the rope before the change: the first section was moved to the clamp, so the next one tells it
+        auto const &first { nodes[ 1 ] };
+        auto const slope { nodes.size() > 2 ? ( nodes[ 2 ].y - first.y ) / std::max( 1e-6, away( nodes[ 2 ] ) - away( first ) ) : 0.0 };
+        auto const lowered { nodes.size() > 2 ? q.y - ( first.y + slope * ( away( q ) - away( first ) ) ) : 0.0 };
+        std::vector<glm::dvec3> line { q };
+        for( auto const &node : nodes | std::views::drop( 1 ) ) {
+            if( away( node ) < away( q ) + bend ) { continue; }
+            auto const left { ( reach - away( node ) ) / ( reach - away( q ) ) };
+            line.emplace_back( node.x, node.y + lowered * ( chain.dropper ? left : left * left ), node.z );
+        }
+        auto const r { q + glm::normalize( line[ 1 ] - q ) * std::min( bend, glm::length( line[ 1 ] - q ) ) };
         std::vector<glm::dvec3> curve;
         int constexpr steps { 6 };
         for( int step = 0; step <= steps; ++step ) {
@@ -936,13 +943,19 @@ struct clamp_taking {
             auto const u { 1.0 - t };
             curve.push_back( End * ( u * u ) + q * ( 2.0 * u * t ) + r * ( t * t ) );
         }
-        curve.push_back( target );
-        for( std::size_t index = 1; index < curve.size(); ++index ) {
-            catenary::vec3 const from { curve[ index - 1 ].x, curve[ index - 1 ].y, curve[ index - 1 ].z };
-            catenary::vec3 const to { curve[ index ].x, curve[ index ].y, curve[ index ].z };
-            // the direction of the sections as before the change
-            if( chain.towardclamp ) { geometry.elements.emplace_back( to, from, element_kind::y_rope ); }
-            else { geometry.elements.emplace_back( from, to, element_kind::y_rope ); }
+        curve.insert( curve.end(), line.begin() + 1, line.end() );
+        replace_y( chain, curve );
+    }
+    // the sections Chain of the Y rope replaced with the line Curve, their direction as before the change
+    void replace_y( y_chain const &Chain, std::vector<glm::dvec3> const &Curve ) {
+        auto removed { Chain.elements };
+        std::ranges::sort( removed, std::greater<>() );
+        for( auto const index : removed ) { geometry.elements.erase( geometry.elements.begin() + static_cast<std::ptrdiff_t>( index ) ); }
+        for( std::size_t index = 1; index < Curve.size(); ++index ) {
+            catenary::vec3 const from { Curve[ index - 1 ].x, Curve[ index - 1 ].y, Curve[ index - 1 ].z };
+            catenary::vec3 const to { Curve[ index ].x, Curve[ index ].y, Curve[ index ].z };
+            if( Chain.towardclamp ) { geometry.elements.emplace_back( to, from, catenary::element_kind::y_rope ); }
+            else { geometry.elements.emplace_back( from, to, catenary::element_kind::y_rope ); }
         }
     }
     // clamp of a dropper (5420 on the contact wire, 5440 on the messenger wire): the dropper ends in its eye
