@@ -1605,7 +1605,7 @@ existing data.
 
 ## Rendering
 
-- **The textures left behind are let go of after a minute, not ten, and the textures are always streamed.** What stands or
+- **The textures left behind are let go of after a minute, not ten, and the textures are always streamed** (#1713). What stands or
   runs farther than the draw range and 500 m from the camera gives its textures back a minute after it was last within
   reach or drawn, those which were loaded at the start and never drawn too (these stayed for the whole session before). What
   is within reach stays, in view or not. The data of a texture isn't kept in the memory after it went to the card: it is
