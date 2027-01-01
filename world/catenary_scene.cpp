@@ -11474,13 +11474,16 @@ bool overlap_insulator_at( scene_chain const &Chain, std::size_t Span, double co
 // the insulators 7210 of a section break: behind the mast on which the wires are lifted, towards the other one. In the contact wires (two of them end
 // on the equaliser 4410, a single one goes on to the mast) and, behind P1, in the messenger wire
 double constexpr kBreakFromPole { 1.0 };                                // m, from the mast to the middle of the insulator
-double constexpr kBreakEqualiser { 0.154 };                             // m, the equaliser 4410 from its hole to the wires
+double constexpr kBreakEqualiser { 0.1541 };                            // m, the equaliser 4410 from its hole to the wires
+double constexpr kBreakEqualiserSpread { 0.04 };                        // m, its holes of the wires from its axis
+double constexpr kBreakEqualiserWire { 0.25 };                          // m, the single wire between the insulator and the hole of the equaliser
+double constexpr kBreakEqualiserReach { 0.20 };                         // m, from the clamps of the pair to where the wires are in their spacing
 double constexpr kBreakTrace { 0.02 };                                  // m
-double constexpr kBreakRopeHalf { 0.5 * kSection7210 + kSection5120 };  // half of the part of the wire it takes the place of
+double constexpr kBreakRopeHalf { 0.5 * kSection7210 };                 // half of the part of the wire it takes the place of: it has its own wedge clamps
 
 double
 break_insulator_half( scene_chain const &Chain ) {
-    return 0.5 * kSection7210 + ( single_contact( Chain ) ? kSection5120 : kBreakEqualiser );
+    return kBreakRopeHalf + ( single_contact( Chain ) ? 0.0 : kBreakEqualiserWire + kBreakEqualiser + kSection5120 + kBreakEqualiserReach );
 }
 
 bool
@@ -12302,7 +12305,7 @@ public:
         if( met.end == 0 ) {
             // P1, the outgoing chain: a cord from its messenger wire behind the insulator, a dropper of the lifted wires
             cord( first + way * kCordFromPole, true );
-            dropper( first + way * kDropperFromPole, false );
+            dropper( first + way * ( single_contact( chain ) ? kDropperFromPole : kDoubleFirst ), false );
             return;
         }
         // the incoming chain: its cord before P1, and the wires past P1 on the messenger wire of the other chain
@@ -12321,10 +12324,15 @@ private:
     static double constexpr kDropperFromPole { 1.9 };
     static double constexpr kSingleFirst { 3.5 };
     static double constexpr kSingleStep { 8.0 };
-    static double constexpr kDoubleFirst { 2.0 };
+    static double constexpr kDoubleFirst { 2.4 };
     static double constexpr kDoubleStep { 4.0 };
     static double constexpr kBreakWireRadius { 0.0056 }; // m, Djp 100
     static double constexpr kDropperInsulator { 0.17 };  // m, the insulator 7120
+    static double constexpr kInsulatorRim { 0.016 };     // m, the rim of the hole of its upper lug over its zero
+    static double constexpr kInsulatorPin { 0.0025 };    // m, a thimble on its lower pin: the insert rests on the top of the pin
+    static double constexpr kEyeBar { 0.0055 };          // m, the bar of the eye of a clamp from the middle of its hole
+    static double constexpr kContactClampEye { 0.0475 }; // m, the eye of 5420 over the contact wire
+    static double constexpr kCordTail { 0.07 };          // m, a cord from the sleeve of a thimble to where it runs alone
 
     static glm::dvec3 middle_of( std::vector<glm::dvec3> const &Wires ) {
         glm::dvec3 sum { 0.0 };
@@ -12352,38 +12360,85 @@ private:
         auto const bottom { cut.wires[ Number % cut.wires.size() ] };
         auto const height { top->y - bottom.y };
         if( height < 0.1 ) { return; }
-        add_box( copper, *top, cut.along, 0.05, 0.03 );
-        add_box( copper, bottom + glm::dvec3 { 0.0, 0.01, 0.0 }, cut.along, 0.05, 0.02 );
-        if( false == Insulated || height < 2.0 * kDropperInsulator ) {
-            add_tube( copper, { *top, bottom }, kSectionHangerRadius );
-            return;
-        }
-        // the insulator a third of the way down
-        auto const down { ( bottom - *top ) / height };
-        auto const upper { *top + down * ( height / 3.0 ) };
-        auto const lower { upper + down * kDropperInsulator };
-        // (the model hangs from its zero along its -Y, the pins of its eyes along its X)
-        auto const back { -down };
-        auto const along { glm::normalize( cut.along - back * glm::dot( cut.along, back ) ) };
-        auto const across { glm::cross( along, back ) };
-        std::vector<catenary::cantilever_placement> fittings;
-        eye_cord( upper, *top, across, upper, fittings );
-        eye_cord( lower, bottom, across, upper, fittings );
-        section_cord_fittings( chain, span, fittings, upper, chain.data.state );
-        place_part( "7120-01", upper, { along, back, across }, wire_state_skin( chain.data.state ) );
+        hang( *top, bottom, cut.along, Insulated );
     }
 
-    // the cord of a dropper from an eye of its insulator to a wire, on a thimble in the eye; too short for one - bare
-    void eye_cord( glm::dvec3 const &Eye, glm::dvec3 const &End, glm::dvec3 const &Across, glm::dvec3 const &Origin, std::vector<catenary::cantilever_placement> &Fittings ) {
+    // a dropper from the messenger wire at Top to the contact wire at Bottom: the clamps 5440 and 5420, between their eyes a cord on thimbles, with
+    // Insulated the insulator 7120 a third of the way down
+    void hang( glm::dvec3 const &Top, glm::dvec3 const &Bottom, glm::dvec3 const &Along, bool const Insulated ) {
+        std::vector<catenary::cantilever_placement> fittings;
+        auto const from { messenger_eye( Top, Bottom, Along, fittings ) };
+        auto const to { contact_eye( Top, Bottom, Along, fittings ) };
+        auto const reach { glm::length( to - from ) };
+        auto const down { ( to - from ) / reach };
+        // the thimbles on the bars of the eyes, in the plane of the wire
+        cord_end const upperend { from + down * kEyeBar, Along };
+        cord_end const lowerend { to - down * kEyeBar, Along };
+        if( false == Insulated || reach < 2.0 * kDropperInsulator ) {
+            thimbled_cord( upperend, lowerend, Top, fittings );
+        }
+        else {
+            auto const upper { from + down * ( reach / 3.0 ) };
+            auto const lower { upper + down * kDropperInsulator };
+            // (the model hangs from its zero along its -Y, the pins of its eyes along its X)
+            auto const back { -down };
+            auto const along { glm::normalize( Along - back * glm::dot( Along, back ) ) };
+            auto const across { glm::cross( along, back ) };
+            // at the top the thimble goes through the hole of the lug, around its rim; at the bottom it hangs on the pin
+            thimbled_cord( upperend, { upper + back * kInsulatorRim, along }, Top, fittings );
+            thimbled_cord( { lower + back * kInsulatorPin, across }, lowerend, Top, fittings );
+            place_part( "7120-01", upper, { along, back, across }, wire_state_skin( chain.data.state ) );
+        }
+        section_cord_fittings( chain, span, fittings, Top, chain.data.state );
+    }
+    // the eye of the clamp 5440 put on the messenger wire at Top, turned towards the dropper
+    glm::dvec3 messenger_eye( glm::dvec3 const &Top, glm::dvec3 const &Bottom, glm::dvec3 const &Along, std::vector<catenary::cantilever_placement> &Fittings ) const {
+        auto const *network { chain.data.type.empty() ? nullptr : catenary::types().find( chain.data.type ) };
+        vee_cord clamp;
+        clamp.clamp = vee_clamp_part( network != nullptr && network->messenger_wire.area > 0.0 ? network->messenger_wire.area * 1e6 : 120.0 );
+        if( cantilevers() != nullptr ) { read_clamp_eye( cantilevers()->models() + clamp.clamp + ".t3d", clamp.eye ); }
+        return section_scene( vee_clamp( clamp, section_local( Top, Top ), section_local( Top + Along, Top ), section_local( Bottom, Top ), Fittings ), Top );
+    }
+    // the eye of the clamp 5420 put on the contact wire at Bottom
+    static glm::dvec3 contact_eye( glm::dvec3 const &Top, glm::dvec3 const &Bottom, glm::dvec3 const &Along, std::vector<catenary::cantilever_placement> &Fittings ) {
+        catenary::cantilever_placement placement;
+        placement.role = "cord_fitting";
+        placement.part = "5420-05";
+        auto const at { section_local( Bottom, Top ) };
+        auto const along { section_local( Top + Along, Top ) };
+        glm::dvec3 const up { 0.0, 0.0, 1.0 };
+        auto const across { glm::cross( up, along ) };
+        for( int row = 0; row < 3; ++row ) {
+            placement.position[ row ] = axis_of( at, row );
+            placement.rotation[ row * 3 + 0 ] = axis_of( along, row );
+            placement.rotation[ row * 3 + 1 ] = axis_of( across, row );
+            placement.rotation[ row * 3 + 2 ] = axis_of( up, row );
+        }
+        Fittings.push_back( placement );
+        return Bottom + glm::dvec3 { 0.0, kContactClampEye, 0.0 };
+    }
+    // the end of a cord: the middle of its thimble and a direction in the plane of the thimble
+    struct cord_end {
+        glm::dvec3 eye;
+        glm::dvec3 side;
+    };
+    // a cord between two ends, on a thimble at each of them; too short for them - bare
+    void thimbled_cord( cord_end const &From, cord_end const &To, glm::dvec3 const &Origin, std::vector<catenary::cantilever_placement> &Fittings ) {
         auto const style { cord_end_style_of( kSectionHangerRadius, false ) };
-        if( glm::length( End - Eye ) < 2.0 * catenary_crimp_at( style.tip ) ) {
-            add_tube( copper, { Eye, End }, kSectionHangerRadius );
+        auto const reach { glm::length( To.eye - From.eye ) };
+        if( reach < 2.0 * ( catenary_crimp_at( style.tip ) + kCordTail ) ) {
+            add_tube( copper, { From.eye, To.eye }, kSectionHangerRadius );
             return;
         }
-        auto const eye { section_local( Eye, Origin ) };
-        auto path { cord_thimble( { eye, glm::normalize( section_local( End, Origin ) - eye ), section_local( Origin + Across, Origin ) }, kSectionHangerRadius, style, Fittings ) };
+        auto const into { ( To.eye - From.eye ) / reach };
+        auto const thimble = [ &style, &Origin, &Fittings ]( cord_end const &End, glm::dvec3 const &Into ) {
+            auto const side { glm::normalize( End.side - Into * glm::dot( End.side, Into ) ) };
+            return cord_thimble( { section_local( End.eye, Origin ), section_local( Origin + Into, Origin ), section_local( Origin + side, Origin ) }, kSectionHangerRadius, style, Fittings );
+        };
+        auto path { thimble( From, into ) };
+        auto const other { thimble( To, -into ) };
+        path.insert( path.end(), other.rbegin(), other.rend() );
         for( auto &point : path ) { point = section_scene( point, Origin ); }
-        path.push_back( End );
         add_tube( copper, path, kSectionHangerRadius );
     }
 
@@ -12410,7 +12465,7 @@ private:
         auto const run { std::hypot( clamped.x - from.x, clamped.z - from.z ) };
         cord( from + past * ( kCordFromPole + 0.6 ), false );
         if( auto const cut { own_cut( from + past * ( 0.5 * run ) ) }; cut.valid() ) {
-            if( auto const top { rope_at( from + past * ( 0.5 * run ), false ) }; top.has_value() ) { add_tube( copper, { *top, middle_of( cut.wires ) }, kSectionHangerRadius ); }
+            if( auto const top { rope_at( from + past * ( 0.5 * run ), false ) }; top.has_value() ) { hang( *top, cut.wires.front(), cut.along, false ); }
         }
         // between the wires of both chains: towards those of the other one by half of the clamp
         glm::dvec3 const across { -past.z, 0.0, past.x };
@@ -12452,10 +12507,29 @@ private:
         // (the model goes from its zero along its +X, span_part() lays -X along the direction)
         auto const from { At - Along * ( 0.5 * kSection7210 ) };
         auto const to { At + Along * ( 0.5 * kSection7210 ) };
+        // (with its own wedge clamps, the wires end in them)
         auto const skin { wire_state_skin( chain.data.state ) };
         span_part( chain, span, "7210-01", from, -Along, {}, skin );
-        span_part( chain, span, "5120-01", from, -Along, {}, skin );
-        span_part( chain, span, Pair ? "4410-01" : "5120-01", to, Along, {}, skin );
+        if( Pair ) { equaliser( to, Along, skin ); }
+    }
+    // the equaliser 4410 behind the insulator, on a short single wire from From; the pair of wires in clamps 5120 on its holes
+    void equaliser( glm::dvec3 const &From, glm::dvec3 const &Along, std::string const &Skin ) {
+        auto const hole { From + Along * kBreakEqualiserWire };
+        span_part( chain, span, "5120-01", hole, -Along, {}, Skin );
+        span_part( chain, span, "4410-01", hole, Along, {}, Skin );
+        add_tube( copper, { From, hole - Along * kSection5120 }, kBreakWireRadius );
+        auto const end { hole + Along * ( kBreakEqualiser + kSection5120 + kBreakEqualiserReach ) };
+        auto const cut { own_cut( end ) };
+        if( cut.wires.size() < 2 ) { return; }
+        auto const across { glm::normalize( glm::dvec3 { -Along.z, 0.0, Along.x } ) };
+        for( auto const side : { -1.0, 1.0 } ) {
+            auto const pin { hole + Along * kBreakEqualiser + across * ( side * kBreakEqualiserSpread ) };
+            auto const first_nearer { side * glm::dot( cut.wires[ 0 ] - cut.wires[ 1 ], across ) > 0.0 };
+            auto const &wire { cut.wires[ first_nearer ? 0 : 1 ] };
+            auto const toward { glm::normalize( wire - pin ) };
+            span_part( chain, span, "5120-01", pin, toward, {}, Skin );
+            add_tube( copper, { pin + toward * kSection5120, wire }, kBreakWireRadius );
+        }
     }
 
     // a model with its axes X, Y, Z laid along Axes in the scenery
