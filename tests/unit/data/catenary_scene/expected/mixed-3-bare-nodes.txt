@@ -21,7 +21,7 @@ log Catenary: 11 cantilever(s) assembled from 236 part(s)
 # # # # vis type 2C120-2C noy start endtraction :: 1 0.4 4 3 0.04
 # # # # vis type 2C120-2C noy start noy end endtraction :: 1 0.4 4 3 0.04
 # # # # vis type 2C120-2C parallel l1_3 gap contact # # gap messenger # # endtraction with l1_3 :: 1 0.4 4 3 0.04 7.947 10.853 8.926 9.874
-# # # # vis type 2C120-2C rope2 end # # # gap contact # # gap messenger # # endtraction :: 1 0.4 0 3 0.04 -31.722 84.746 -1525.03 1.523 2.47 1.523 2.47
+# # # # vis type 2C120-2C rope2 end # # # anchored end gap contact # # gap messenger # # endtraction :: 1 0.4 0 3 0.04 -31.722 84.746 -1525.03 1.523 2.47 1.523 2.47
 # # # # vis type 2C120-2C rope2 start # # # anchored start endtraction :: 1 0.4 0 3 0.04 -10.967 83.81 -1688.837
 # # # # vis type 2C120-2C-3 gap contact # # gap messenger # # :: 3 1.2 0 9 0.12 -3 115.523 -3 115.523
 alu1 # at # # # :: 4 7020 -110.185 344.13 -6446.701
@@ -292,7 +292,7 @@ log Catenary: feeder "feed" ends at "a3" without an anchoring (23-0419) - a feed
 log Catenary: feeder "feed" ends at "a0" without an anchoring (23-0419) - a feeder can't end on an insulator 0301
 log Catenary: feeder "feed" ends at "a3" without an anchoring (23-0419) - a feeder can't end on an insulator 0301
 # # # :: 52 -1350.773 4166.093 -84818.598
-# # # # vis type 2C120-2C rope2 end # # # gap contact # # gap messenger # # endtraction :: 1 0.4 0 3 0.04 -31.722 84.75 -1525.031 1.524 2.471 1.524 2.471
+# # # # vis type 2C120-2C rope2 end # # # anchored end gap contact # # gap messenger # # endtraction :: 1 0.4 0 3 0.04 -31.722 84.75 -1525.031 1.524 2.471 1.524 2.471
 alu1 # at # # # :: 4 7020 -110.185 344.127 -6447.151
 alu2 # at # # # :: 6 3708 -137.539 504.047 -9909.162
 alu4 # at # # # :: 3 2880 -80.906 254.2 -4880.474
@@ -380,7 +380,7 @@ log Bad scenario: suspension "a3" can't be assembled: cantilever 1253-4 on pole 
 # # # :: 52 -1350.772 4166.093 -84818.597
 # # # # vis type 2C120-2C gap contact # # gap messenger # # endtraction :: 1 0.4 4 3 0.04 15.677 18.583 16.655 17.604
 # # # # vis type 2C120-2C parallel l1_3 endtraction with l1_3 :: 1 0.4 4 3 0.04
-# # # # vis type 2C120-2C rope2 end # # # endtraction :: 1 0.4 0 3 0.04 -31.722 84.75 -1525.031
+# # # # vis type 2C120-2C rope2 end # # # anchored end endtraction :: 1 0.4 0 3 0.04 -31.722 84.75 -1525.031
 # # # # vis type 2C120-2C rope2 start # # # anchored start gap contact # # gap messenger # # endtraction :: 1 0.4 0 3 0.04 -10.967 83.81 -1688.837 36.004 36.952 36.004 36.952
 alu2 # at # # # :: 6 3708 -137.976 504.018 -9908.738
 alu4 # at # # # :: 3 2880 -80.908 254.2 -4880.474

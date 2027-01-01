@@ -99,7 +99,8 @@ span_result solve_free_span( network_type const &Type, double Length, double Hei
 
 // the droppers of a span of the length Length to an anchoring (Atstart: at its start): every kAnchorDropperGap from the suspension while at least
 // kAnchorDropperFree is left to the end of the wires. By the cards 13-0078-30 and 13-0078-35 (59 m from K1 to the mast of the anchoring: three,
-// 12, 24 and 37 m from K1); a span of 22-23 m has none, as on 33-0060 and 23-0060. An ASSUMPTION for the lengths between
+// the first 12 m from K1). A shorter one, of kAnchorDropperFree at least, has the first of them: the spans of 22-24 m of the usual tension
+// overlaps, where the cards draw none (Jan 2027-01-01)
 inline constexpr double kAnchorDropperGap { 12.25 };
 inline constexpr double kAnchorDropperFree { 18.0 };
 std::vector<double> anchor_dropper_places( double Length, bool Atstart );
