@@ -86,6 +86,8 @@ struct texture_request {
         std::chrono::steady_clock::time_point time;
         bool ahead { false }; // read ahead of the camera, which was at the origin then
         glm::dvec3 origin { 0.0 };
+        // nothing drew it for so long that the data was given back: it isn't read ahead again, only when it's drawn
+        bool undrawn { false };
     };
     submission submit;
     // results, written by the thread reading the data
@@ -1764,6 +1766,7 @@ texture_source::prefetch( glm::dvec3 const *Origin ) {
         load();
     }
     if( ( request == nullptr ) || ( true == request->submit.submitted ) ) { return; }
+    if( ( Origin != nullptr ) && ( true == request->submit.undrawn ) ) { return; }
 
     if( request->tga.decoded ) {
         // what the material takes of the texture is known by now. only the colours are compressed: the blocks show on normal maps
@@ -2184,8 +2187,8 @@ texture_bank::release_longest_unused( std::uint64_t const Bytes, std::chrono::st
     std::vector<gfx::UnusedResource> unused;
     for( std::size_t index = 1; index < m_textures.size(); ++index ) {
         auto const &[ source, timestamp ] { m_textures[ index ] };
-        auto const ofscene { ( index < m_neededtimes.size() ) && ( m_neededtimes[ index ] != resource_timestamp() ) };
-        if( ( ( timestamp == resource_timestamp() ) && ( false == ofscene ) ) // drawn by nothing which marks it
+        if( auto const ofscene { ( index < m_neededtimes.size() ) && ( m_neededtimes[ index ] != resource_timestamp() ) };
+            ( ( timestamp == resource_timestamp() ) && ( false == ofscene ) ) // drawn by nothing which marks it
          || ( true == source->busy() )
          || ( false == source->releasable() ) ) {
             continue;
@@ -2305,12 +2308,14 @@ texture_bank::drop_read_ahead( std::chrono::steady_clock::duration const Age, gl
         if( false == request.submit.submitted ) {
             continue;
         }
-        if( ( now - request.submit.time < Age )
+        auto const undrawn { now - request.submit.time >= Age };
+        if( ( false == undrawn )
          && ( ( false == request.submit.ahead ) || ( glm::length2( Camera - request.submit.origin ) <= Distance * Distance ) ) ) {
             continue;
         }
         if( true == texture_loader::instance().drop( request ) ) {
             request.submit.submitted = false;
+            request.submit.undrawn = undrawn;
             ++count;
         }
     }

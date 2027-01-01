@@ -1608,8 +1608,9 @@ existing data.
 - **The textures left behind are let go of after a minute, not ten, and the textures are always streamed** (#1713). What stands or
   runs farther than the draw range and 500 m from the camera gives its textures back a minute after it was last within
   reach or drawn, those which were loaded at the start and never drawn too (these stayed for the whole session before). What
-  is within reach stays, in view or not. The data of a texture isn't kept in the memory after it went to the card: it is
-  read from its file again when it is needed. This was so with Vulkan already, and is new with OpenGL. The keys
+  is within reach stays, in view or not. The data of a DDS or KTX2 texture isn't kept in the memory after it went to the
+  card: it is read from its file again when it is needed. This was so with Vulkan already, and is new with OpenGL. The
+  other files (TGA, PNG, BMP) keep theirs, with `gfx.resource.move yes` too, which dropped it. The keys
   `gfx.resource.sweep`, `gfx.resource.move`, `gfx.textures.streaming`, `gfx.textures.releasedistance` and
   `gfx.vulkan.releasetextures` are read past: none of this can be turned off. Notices: players, by the memory of the card
   and of the process; after a jump of the camera to a place left over a minute ago the textures come a moment later. Needs:
