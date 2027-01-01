@@ -349,6 +349,19 @@ void add_rails( std::vector<road_end_loop::Rail> &Rails, TSegment const &Path, g
     }
 }
 
+// the same of all the ways of a Track, a switch has several
+void add_rails( std::vector<road_end_loop::Rail> &Rails, TTrack const &Track, glm::dvec3 const &End ) {
+
+    if( Track.eType == tt_Switch && Track.SwitchExtension != nullptr ) {
+        for( auto const &path : Track.SwitchExtension->Segments ) {
+            if( path != nullptr ) { add_rails( Rails, *path, End ); }
+        }
+    }
+    else if( auto const path { Track.CurrentSegment() }; path != nullptr ) {
+        add_rails( Rails, *path, End );
+    }
+}
+
 // how far the loop at the End of a road going along Forward there may go, short of the rails (world/roadendloop.h)
 double loop_reach( glm::dvec3 const &End, glm::dvec3 const &Forward ) {
 
@@ -359,15 +372,7 @@ double loop_reach( glm::dvec3 const &End, glm::dvec3 const &Forward ) {
     std::vector<road_end_loop::Rail> rails;
     for( auto const *track : simulation::Paths.sequence() ) {
         // the rails of the scenery, not those made past the end of a track
-        if( track == nullptr || ( track->iCategoryFlag & ( 15 | 0x80 ) ) != 1 ) { continue; }
-        if( track->eType == tt_Switch && track->SwitchExtension != nullptr ) {
-            for( auto const &path : track->SwitchExtension->Segments ) {
-                if( path != nullptr ) { add_rails( rails, *path, end ); }
-            }
-        }
-        else if( auto const path { track->CurrentSegment() }; path != nullptr ) {
-            add_rails( rails, *path, end );
-        }
+        if( track != nullptr && ( track->iCategoryFlag & ( 15 | 0x80 ) ) == 1 ) { add_rails( rails, *track, end ); }
     }
     return road_end_loop::Reach( { end.x, end.z }, glm::normalize( level ), rails );
 }
