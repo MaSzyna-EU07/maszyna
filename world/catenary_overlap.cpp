@@ -165,11 +165,12 @@ private:
         else { fail( "unexpected \"" + Word + "\" in the header of " + card.name ); }
     }
     void end_card() {
+        using enum overlap_role;
         open = false;
         if( card.poles.size() < 2 ) { fail( card.name + " has fewer than two poles" ); }
         if( card.first_crossing() >= card.poles.size() ) { fail( card.name + " has no crossing pole" ); }
-        if( card.section_break() && ( card.poles.size() != 2 || card.poles[ 0 ].net != std::array { overlap_role::work, overlap_role::lift } || card.poles[ 1 ].net != std::array { overlap_role::lift, overlap_role::work } ) ) {
-            fail( "a section break needs two poles, \"work lift\" and \"lift work\": " + card.name );
+        if( card.section_break() && ( card.poles.size() != 2 || card.poles[ 0 ].net != std::array { work, lift } || card.poles[ 1 ].net != std::array { lift, work } ) ) {
+            fail( R"(a section break needs two poles, "work lift" and "lift work": )" + card.name );
         }
         if( good ) { output.push_back( card ); }
     }

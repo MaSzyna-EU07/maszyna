@@ -15,6 +15,7 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <string_view>
 
 namespace {
 
@@ -43,14 +44,14 @@ std::size_t anchoredChain() {
 	return catenary_chain_size();
 }
 
-catenary::anchor const *anchorNamed(std::string const &name) {
+catenary::anchor const *anchorNamed(std::string_view const name) {
 	for (std::size_t index = 0; index < catenary_anchor_size(); ++index)
 		if (auto const *const data{catenary_anchor_get(index)}; data != nullptr && data->name == name)
 			return data;
 	return nullptr;
 }
 
-void addSuspension(std::string const &file, std::string const &name, glm::dvec3 const &place) {
+void addSuspension(std::string const &file, std::string_view const name, glm::dvec3 const &place) {
 	catenary::suspension data;
 	data.name = name;
 	data.has_at = true;
@@ -64,7 +65,6 @@ void addSuspension(std::string const &file, std::string const &name, glm::dvec3 
 // same way), its wire 0.3 m from the other one there and 3 m at its next pole; its index
 std::size_t addPassing(std::size_t const anchored, double const shared, bool const back, bool const withAnchor) {
 	auto const file{catenary_chain_file(anchored)};
-	auto const anchor{*catenary_chain_anchor_span(anchored, true)};
 	auto const *const span{catenary_chain_member_span(anchored, 0)};
 	REQUIRE(span != nullptr);
 	auto const first{span->SceneryPoint(0)};

@@ -1584,6 +1584,19 @@ std::string write_gantry( gantry const &Entry ) {
     return text + " endgantry";
 }
 
+namespace {
+
+// what the anchor is put on: another pole or the mast of a gantry, and the file they are in
+std::string write_anchor_hold( anchor const &Entry ) {
+    std::string text;
+    if( false == Entry.on.empty() ) { text += " on " + Entry.on; }
+    if( false == Entry.gantry.empty() ) { text += std::format( " gantry {} {}", Entry.gantry, Entry.mast + 1 ); }
+    if( false == Entry.file.empty() && false == text.empty() ) { text += " file " + Entry.file; }
+    return text;
+}
+
+} // namespace
+
 std::string write_anchor( anchor const &Entry ) {
 
     auto const number = []( double const Value, int const Precision ) {
@@ -1600,10 +1613,7 @@ std::string write_anchor( anchor const &Entry ) {
     std::string text { "node " + number( Entry.range_max, 0 ) + " " + number( Entry.range_min, 0 ) + " " + ( Entry.name.empty() ? std::string( "none" ) : Entry.name ) + " anchor" };
     text += " device " + Entry.device;
     if( false == Entry.network.empty() ) { text += " network " + Entry.network; }
-    text += " pole " + Entry.pole_type + " " + point( Entry.pole );
-    if( false == Entry.on.empty() ) { text += " on " + Entry.on; }
-    if( false == Entry.gantry.empty() ) { text += std::format( " gantry {} {}", Entry.gantry, Entry.mast + 1 ); }
-    if( false == Entry.file.empty() && ( false == Entry.on.empty() || false == Entry.gantry.empty() ) ) { text += " file " + Entry.file; }
+    text += " pole " + Entry.pole_type + " " + point( Entry.pole ) + write_anchor_hold( Entry );
     text += " toward " + point( Entry.toward ) + " distance " + number( Entry.distance, 1 );
     if( false == Entry.color.empty() ) { text += " color " + Entry.color; }
     if( false == Entry.top_color.empty() ) { text += " top_color " + Entry.top_color; }

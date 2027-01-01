@@ -219,8 +219,7 @@ solve( TTraction const &Traction, catenary::span_solution &Solution ) {
         Traction.m_catenaryspan->definition = nullptr;
         return false;
     }
-    auto const &anchored { Traction.m_catenaryspan->anchored };
-    if( Traction.m_catenaryspan->hangergaps.empty() && anchored[ 0 ] != anchored[ 1 ] ) {
+    if( auto const &anchored { Traction.m_catenaryspan->anchored }; Traction.m_catenaryspan->hangergaps.empty() && anchored[ 0 ] != anchored[ 1 ] ) {
         Solution.result.anchor_droppers = catenary::anchor_dropper_places( Solution.length, anchored[ 0 ] );
     }
     if( Traction.m_catenaryspan->held ) {

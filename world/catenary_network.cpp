@@ -271,7 +271,7 @@ namespace {
 
 // one messenger wire and one contact wire of a type with two of each, each at its own tension; without the Y, which such a type makes of its
 // lower messenger wire. A type with single wires stays as it is
-std::unique_ptr<network_definition> single_pair( network_definition const &Whole, std::string const &Symbol ) {
+std::unique_ptr<network_definition> single_pair( network_definition const &Whole, std::string_view const Symbol ) {
     auto pair { std::make_unique<network_definition>( Whole ) };
     auto &type { pair->type };
     type.symbol = Symbol;
