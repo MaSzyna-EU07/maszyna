@@ -571,6 +571,12 @@ bool file_takes_entries(std::string const &File)
 	return included || (catenary_file_name_valid(File) && false == catenary_scene_file_foreign(File));
 }
 
+// why a suspension isn't put into a chain there (catenary::inside_section_break)
+std::string break_refusal()
+{
+	return STR("The place is inside a section break, which has only its two poles, the point between them and the clamp: nothing goes in there");
+}
+
 // why the file takes no entries (file_takes_entries)
 std::string file_refusal(std::string const &File)
 {
@@ -5617,6 +5623,20 @@ std::string catenary_editor::catenary_pole_name(std::string const &File, int Cha
 	return catenary_scene_new_name(File);
 }
 
+bool catenary_editor::catenary_place_in_break(chain_insert const *const Insert, std::string const &File) const
+{
+	auto const &tool{m_catenary};
+	if (Insert != nullptr)
+	{
+		auto const *chain{catenary_chain_get(static_cast<std::size_t>(Insert->chain))};
+		return chain != nullptr && catenary::inside_section_break(*chain, Insert->after + 1);
+	}
+	if (false == tool.chaining || tool.last < 0 || tool.chain < 0 || catenary_chain_file(static_cast<std::size_t>(tool.chain)) != File)
+		return false;
+	auto const *chain{catenary_chain_get(static_cast<std::size_t>(tool.chain))};
+	return chain != nullptr && catenary::inside_section_break(*chain, tool.append ? chain->suspensions.size() : 0);
+}
+
 // the span from the last pole: a new chain of the two, or one more pole of the chain
 void catenary_editor::catenary_place_continue(std::string const &File, std::string const &Name)
 {
@@ -5692,6 +5712,11 @@ void catenary_editor::catenary_place(catenary_spot const &Spot)
 	if (auto const *crossed{catenary_span_crosses_low_voltage(wire_of(data), inserting ? &insert : nullptr, file)}; crossed != nullptr)
 	{
 		tool.status = low_voltage_problem(*crossed);
+		return;
+	}
+	if (catenary_place_in_break(inserting ? &insert : nullptr, file))
+	{
+		tool.status = break_refusal();
 		return;
 	}
 	if (false == inserting && false == file_takes_entries(file))
@@ -5978,6 +6003,11 @@ bool catenary_editor::catenary_pole_into_chain(std::size_t const Index)
 		way = catenary_chain_way(chain, false).value_or(glm::dvec2{0.0});
 	if (glm::length(way) < 0.1)
 		return false;
+	if (auto const &current{*catenary_chain_get(chain)}; catenary::inside_section_break(current, first) || catenary::inside_section_break(current, last))
+	{
+		tool.status = break_refusal();
+		return false;
+	}
 	std::vector<std::size_t> group{members.begin() + static_cast<std::ptrdiff_t>(first), members.begin() + static_cast<std::ptrdiff_t>(last)};
 	group.insert(group.end(), loose.begin(), loose.end());
 	std::ranges::stable_sort(group, [&at, &way](std::size_t const L, std::size_t const R) { return glm::dot(at(L), way) < glm::dot(at(R), way); });
@@ -6433,6 +6463,11 @@ void catenary_editor::catenary_rope_lift_create(std::size_t const Index, std::op
 	auto const sourcedata{*current};
 	auto const source{*found};
 	auto const chaindata{chain != nullptr ? *chain : catenary::chain{}};
+	if (wires_only(sourcedata) && catenary::inside_section_break(chaindata, catenary::chain_position(chaindata, sourcedata.name)))
+	{
+		tool.status = break_refusal();
+		return;
+	}
 	// the messenger of the chain here (from its holder) and where the new one holds it: that high higher, in the axis of the pole
 	auto const rope{lifted_rope_point(sourcedata, chaindata, Index)};
 	auto const foot{pole_of(sourcedata)};
@@ -12386,6 +12421,11 @@ void catenary_editor::catenary_clamp_add(std::size_t const Chain, std::size_t co
 	auto const *chain{catenary_chain_get(Chain)};
 	if (chain == nullptr || Span + 1 >= chain->suspensions.size())
 		return;
+	if (catenary::inside_section_break(*chain, Span + 1))
+	{
+		tool.status = break_refusal();
+		return;
+	}
 	auto const file{catenary_chain_file(Chain)};
 	auto const *before{suspension_called(chain->suspensions[Span], file)};
 	auto const *after{suspension_called(chain->suspensions[Span + 1], file)};

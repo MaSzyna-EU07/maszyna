@@ -275,6 +275,21 @@ TEST_CASE("catenary chain: a section break keeps its end from being joined and i
 	CHECK(catenary::joining_obstacle(line(), 0, true) == none);
 }
 
+TEST_CASE("catenary chain: nothing is put among the points of a section break") {
+	chain made;
+	made.suspensions = {"clamp", "p1", "middle", "p2", "p3", "p4", "q1", "between", "q2", "end"};
+	CHECK_FALSE(catenary::inside_section_break(made, 0));
+	CHECK_FALSE(catenary::inside_section_break(made, 10));
+	made.section_break[0] = {.pole = "p1", .other = "b"};
+	made.section_break[1] = {.pole = "q1", .other = "c"};
+	for (std::size_t place = 0; place <= made.suspensions.size(); ++place)
+		CHECK(catenary::inside_section_break(made, place) == (place < 4 || place > 6));
+	// a pole which isn't in the chain: there is no break to keep
+	made.section_break = {};
+	made.section_break[1] = {.pole = "gone", .other = "c"};
+	CHECK_FALSE(catenary::inside_section_break(made, 10));
+}
+
 TEST_CASE("catenary chain: a section break follows the name of the other chain, joined and cut") {
 	auto met{line()};
 	met.section_break[1] = {.pole = "p0", .other = "b"};
