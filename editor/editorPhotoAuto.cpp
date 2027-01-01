@@ -2472,11 +2472,11 @@ int finder::part_at(int const Track, std::size_t const Upto, std::size_t const F
 	return index;
 }
 
-int finder::cut_each(bool (finder::*const Part)(int))
+int finder::cut_each(function_ref<bool(int)> const Part)
 {
 	auto cut{0};
 	for (int i = 0; i < static_cast<int>(m_tracks.size()); ++i)
-		if ((this->*Part)(i))
+		if (Part(i))
 			++cut;
 	for (auto i = static_cast<int>(m_tracks.size()) - 1; i >= 0; --i)
 		if (m_tracks[i].axis.size() < 3)
@@ -2557,7 +2557,7 @@ bool finder::part_crossing(int const Track)
 
 int finder::cut_crossing()
 {
-	return cut_each(&finder::part_crossing);
+	return cut_each([this](int const Track) { return part_crossing(Track); });
 }
 
 bool finder::vehicles_from(int const Track, std::size_t const Upto, double const Least)
@@ -2604,7 +2604,7 @@ bool finder::part_blind(int const Track)
 
 int finder::cut_blind()
 {
-	return cut_each(&finder::part_blind);
+	return cut_each([this](int const Track) { return part_blind(Track); });
 }
 
 double finder::seen_off(glm::dvec2 const &At, glm::dvec2 const &Way, int const One, int const Other) const
@@ -2679,7 +2679,7 @@ bool finder::part_led(int const Track)
 
 int finder::cut_led()
 {
-	return cut_each(&finder::part_led);
+	return cut_each([this](int const Track) { return part_led(Track); });
 }
 
 int finder::other_beside(int const Track) const
@@ -2768,8 +2768,12 @@ std::optional<double> told_upto(std::vector<photo_follow::point> const &Axis, st
 	if (front == Ends.end() || *front > Axis.front().along + (many ? kVehicleLong : kVehicleEnd))
 		return std::nullopt;
 	auto told{*front};
-	for (auto end = front; end != Ends.end() && *end - told < (many ? 2.0 : 1.0) * kVehicleLong; ++end)
-		told = *end;
+	for (auto const end : std::ranges::subrange{front, Ends.end()})
+	{
+		if (end - told >= (many ? 2.0 : 1.0) * kVehicleLong)
+			break;
+		told = end;
+	}
 	if (told == *front)
 		return std::nullopt;
 	// a train by now: its flat wagons, empty, show no ends

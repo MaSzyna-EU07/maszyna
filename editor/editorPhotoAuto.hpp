@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "editor/editorPhotoFollow.hpp"
 #include "editor/editorTraceStation.hpp"
+#include "utilities/functionref.h"
 
 // The tracks of an area of the aerial photo found by themselves. The photo is looked at along lines across the area for the axis of a
 // track (editor/editorPhotoSnap); from each axis found the track is followed both ways (editor/editorPhotoFollow), straight on through
@@ -247,7 +248,7 @@ class finder
 	void exchange(turnout const &Turnout);
 	void cover_all();
 	// each track cut at the first place Part finds on it, the rests too; the specks left of them forgotten. How many were cut
-	int cut_each(bool (finder::*Part)(int));
+	int cut_each(function_ref<bool(int)> Part);
 	bool part_crossing(int Track);
 	bool part_blind(int Track);
 	bool part_led(int Track);
