@@ -38,7 +38,6 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <array>
 #include <functional>
-#include <format>
 #include <condition_variable>
 #include <deque>
 #include <fstream>
@@ -542,7 +541,7 @@ void makeFollowup(simulation::terrain_followup const &Followup, Context &Load, O
 	if (statement == nullptr && Followup.file.empty())
 		statement = TextStatement(Where, Followup.text, world_source_scenery::terrain_tag, "the editor data of its binary terrain file");
 	else if (statement == nullptr)
-		statement = TextStatement(Where, std::format("include \"{}{}\" end", Global.asCurrentSceneryPath, Followup.file), world_source_scenery::terrain_tag, reason);
+		statement = TextStatement(Where, IncludeDirective(Followup.file, {}), world_source_scenery::terrain_tag, reason); // from the scenery folder, which the text way adds
 	statement->Make(Load);
 	Count(*statement);
 }
