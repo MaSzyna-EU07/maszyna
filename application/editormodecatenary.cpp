@@ -4298,7 +4298,7 @@ void catenary_editor::catenary_apply_to(std::size_t const Index, catenary_spot c
 	auto &tool{m_catenary};
 	auto const index{Index};
 	auto const *current{catenary_scene_get(index)};
-	if (current == nullptr || Spot.card == 0)
+	if (current == nullptr || current->clamp_only || Spot.card == 0)
 		return;
 	auto data{Spot.data};
 	// what the panel doesn't set stays as it was
@@ -4455,6 +4455,9 @@ void catenary_editor::catenary_copy(std::vector<std::size_t> const &Targets)
 	{
 		if (static_cast<int>(index) == tool.selected)
 			continue;
+		// a point which only clamps the wires (halfway a section break, its clamped end) has no pole and gets none
+		if (auto const *clamp{catenary_scene_get(index)}; clamp != nullptr && clamp->clamp_only)
+			continue;
 		if (cantilever && false == catenary_copy_cantilever(index, source))
 		{
 			++failed;
@@ -4513,7 +4516,7 @@ bool catenary_editor::catenary_restagger(std::size_t const Index, double const S
 	auto const *found{current != nullptr ? catenary_spot_of(Index) : nullptr};
 	auto const *catalog{catenary_scene_catalog()};
 	auto const *own{current != nullptr && catalog != nullptr && current->has_pole ? catalog->pole(current->pole_type) : nullptr};
-	if (found == nullptr || own == nullptr)
+	if (found == nullptr || own == nullptr || current->clamp_only)
 		return false;
 	auto spot{*found};
 	spot.curve = Curve;
