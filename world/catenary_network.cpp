@@ -688,7 +688,8 @@ private:
         auto const atstart { hanger.x < 0.5 * length };
         auto const &yplan { atstart ? ystart : yend };
         auto const upper { hanger.on_y ? yrope( hanger.x, top, yplan, false == atstart ) : rope( hanger.x, top ) };
-        auto const lower { contact( hanger.x, shift ) };
+        auto lower { contact( hanger.x, shift ) };
+        if( result.contact.size() > 1 ) { lower.y += height_at( result.contact, hanger.x ); }
         output.elements.emplace_back( upper, lower, element_kind::hanger );
         output.fittings.emplace_back( upper, along, fitting_kind::rope_clamp, 0.0, hanger.on_y );
         output.fittings.emplace_back( lower, along, fitting_kind::wire_clamp );

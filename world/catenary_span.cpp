@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include <map>
 #include <ranges>
 #include <numbers>
+#include <numeric>
 #include <memory>
 
 #include "world/Traction.h"
@@ -84,6 +85,8 @@ struct catenary_span {
     std::array<std::array<double, 2>, 2> gap {};          // from - to, in the plan from pPoint1
     std::array<bool, 2> anchored { false, false };                        // the end of the span at an anchoring (the word "anchored")
     bool undropped { false };                                             // its droppers aren't drawn (catenary_span_undropped())
+    bool held { false };                                                  // its contact wires hang on another chain, bent at the ends (catenary_span_bends())
+    std::array<double, 2> bends { 0.0, 0.0 };
     std::array<bool, 2> no_y { false, false };                            // mast without Y at the end of the span (the word "noy")
 };
 
@@ -187,6 +190,19 @@ y_at( TTraction const &Traction, int const End ) {
     return ( glm::length( rope - neighbourrope ) < 0.05 );
 }
 
+// the height over the straight line of contact wires bent at the ends of a span of the length Length: a parabola over kBendReach on each side of the
+// bend (an ASSUMPTION, close to what the weight and the tension of two wires give)
+double constexpr kBendReach { 5.0 };
+double
+bend_height( std::array<double, 2> const &Bends, double const Length, double const X ) {
+    auto const reach { std::min( kBendReach, 0.5 * Length ) };
+    auto const from_end = [ reach ]( double const Bend, double const Distance ) {
+        auto const left { std::max( 0.0, reach - Distance ) };
+        return Bend * left * left / ( 4.0 * reach );
+    };
+    return from_end( Bends[ 0 ], X ) + from_end( Bends[ 1 ], Length - X );
+}
+
 // computes the span alone, with the Y ropes where they are common with the neighbours; false when it can't (reports the error once)
 bool
 solve( TTraction const &Traction, catenary::span_solution &Solution ) {
@@ -206,6 +222,15 @@ solve( TTraction const &Traction, catenary::span_solution &Solution ) {
     auto const &anchored { Traction.m_catenaryspan->anchored };
     if( Traction.m_catenaryspan->hangergaps.empty() && anchored[ 0 ] != anchored[ 1 ] ) {
         Solution.result.anchor_droppers = catenary::anchor_dropper_places( Solution.length, anchored[ 0 ] );
+    }
+    if( Traction.m_catenaryspan->held ) {
+        auto &contact { Solution.result.contact };
+        contact.clear();
+        auto const pieces { std::max( 1, static_cast<int>( std::ceil( Solution.length ) ) ) };
+        for( int piece = 0; piece <= pieces; ++piece ) {
+            auto const x { Solution.length * piece / pieces };
+            contact.push_back( { x, bend_height( Traction.m_catenaryspan->bends, Solution.length, x ) } );
+        }
     }
     return true;
 }
@@ -923,7 +948,7 @@ struct clamp_taking {
         auto const reach { away( nodes.back() ) };
         if( reach < 0.3 ) { return; }
         // Bézier arc End -> Q -> R, Q on the direction of the clamp, R on the lowered line
-        auto const bend { std::min( 0.25, reach / 3.0 ) };
+        auto const bend { std::min( 0.08, reach / 3.0 ) };
         auto const q { End + glm::normalize( Exit ) * bend };
         // the line of the rope before the change: the first section was moved to the clamp, so the next one tells it
         auto const &first { nodes[ 1 ] };
@@ -1594,6 +1619,41 @@ void
 catenary_span_undropped( TTraction &Traction ) {
     if( false == static_cast<bool>( Traction.m_catenaryspan ) ) { return; }
     Traction.m_catenaryspan->undropped = true;
+    if( Traction.m_geometry != null_handle ) { catenary_span_refresh( Traction ); }
+}
+
+void
+catenary_span_bends( TTraction &Traction, double const Atstart, double const Atend ) {
+    if( false == static_cast<bool>( Traction.m_catenaryspan ) ) { return; }
+    Traction.m_catenaryspan->held = true;
+    Traction.m_catenaryspan->bends = { Atstart, Atend };
+    if( Traction.m_geometry != null_handle ) { catenary_span_refresh( Traction ); }
+}
+
+void
+catenary_span_keep_clear( TTraction &Traction, double const From, double const To ) {
+    if( false == static_cast<bool>( Traction.m_catenaryspan ) || Traction.m_catenaryspan->hangergaps.size() < 2 ) { return; }
+    auto &gaps { Traction.m_catenaryspan->hangergaps };
+    auto const length { std::accumulate( gaps.begin(), gaps.end(), 0.0 ) };
+    double constexpr fromend { 0.3 };       // m, no dropper nearer to the end of the span
+    double constexpr apart { 0.5 };         // m, nor nearer to another one
+    std::vector<double> places;
+    auto at { 0.0 };
+    for( std::size_t index = 0; index + 1 < gaps.size(); ++index ) {
+        at += gaps[ index ];
+        auto place { at };
+        if( at > From && at < To ) {
+            auto const before { at - From < To - at };
+            place = ( before && From > fromend ) || To > length - fromend ? From : To;
+        }
+        if( place < fromend || place > length - fromend || ( false == places.empty() && place - places.back() < apart ) ) { continue; }
+        places.push_back( place );
+    }
+    if( places.empty() ) { return; }
+    gaps.clear();
+    auto previous { 0.0 };
+    for( auto const place : places ) { gaps.push_back( place - previous ); previous = place; }
+    gaps.push_back( length - previous );
     if( Traction.m_geometry != null_handle ) { catenary_span_refresh( Traction ); }
 }
 

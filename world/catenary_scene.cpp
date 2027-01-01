@@ -6093,41 +6093,70 @@ break_wire( scene_chain const &Chain, std::size_t const Point, std::array<double
     return raw_point( Chain, Point, Wire.data(), rope.data(), anchored, wireknown, ropeknown );
 }
 
-// ... whether the span of the other chain is one the wires can be clamped to: not between the masts of the break nor past them
-bool
-break_clamped_to( scene_chain const &Other, std::size_t const End, std::size_t const Span ) {
-    auto const met { section_break_at( Other, End ) };
-    if( false == met.has_value() ) { return true; }
-    return End == 0 ? Span >= met->pole + 2 : Span < met->pole;
+// how far past the mast the clamp of the lifted wires is: where they come beside the wires of the other chain going straight on from the break, on
+// their own side of them, so that on a curve they don't cross them (Jan 2027-01-01); going away from them - at Farthest. Gap: the distance of the
+// lifted wires from those at the mast, Closing: by how much a metre they come nearer, Beside: where they are clamped
+double
+break_clamp_distance( double const Gap, double const Closing, double const Beside, double const Farthest ) {
+    double constexpr nearest { 8.0 };       // m, the cord and the dropper before the clamp fit (an ASSUMPTION)
+    if( Gap > Beside && Closing * Farthest < Gap - Beside ) { return Farthest; }
+    return std::min( Farthest, Gap > Beside ? std::max( nearest, ( Gap - Beside ) / Closing ) : nearest );
 }
 
+// the clamp is in the span of the other chain which begins at the mast where the wires are lifted
 void
 break_clamp_point( scene_chain const &Chain, std::size_t const Point, double *Wire ) {
     for( std::size_t end = 0; end < 2; ++end ) {
         auto const met { section_break_at( Chain, end ) };
         if( false == met.has_value() || Point != ( end == 0 ? 0 : met->clamped + 1 ) ) { continue; }
         auto const *other { break_other( Chain, end ) };
+        if( other == nullptr ) { return; }
+        auto const mast { end == 0 ? met->pole : met->clamped };
+        auto const &names { other->data.suspensions };
+        auto const found { std::ranges::find( names, Chain.data.suspensions[ mast - ( Chain.data.anchor_start.empty() ? 0u : 1u ) ] ) };
+        if( found == names.end() ) { return; }
+        auto const met_at { static_cast<std::size_t>( found - names.begin() ) + ( other->data.anchor_start.empty() ? 0u : 1u ) };
+        if( end == 0 && met_at == 0 ) { return; }
         std::array<double, 3> lifted;
-        if( other == nullptr || false == break_wire( Chain, end == 0 ? 1 : met->clamped, lifted ) ) { return; }
-        glm::dvec2 const place { Wire[ 0 ], Wire[ 2 ] };
-        for( std::size_t span = 0; span + 1 < chain_points( *other ); ++span ) {
-            if( false == break_clamped_to( *other, 1 - end, span ) ) { continue; }
-            std::array<double, 3> a;
-            std::array<double, 3> b;
-            if( false == break_wire( *other, span, a ) || false == break_wire( *other, span + 1, b ) ) { continue; }
-            glm::dvec2 const from { a[ 0 ], a[ 2 ] };
-            glm::dvec2 const way { b[ 0 ] - a[ 0 ], b[ 2 ] - a[ 2 ] };
-            auto const length { glm::length( way ) };
-            if( length < 1e-3 ) { continue; }
-            auto const t { glm::dot( place - from, way ) / ( length * length ) };
-            glm::dvec2 const across { -way.y / length, way.x / length };
-            if( t < 0.0 || t > 1.0 || std::abs( glm::dot( place - from, across ) ) > 2.0 ) { continue; }
-            auto const side { glm::dot( glm::dvec2 { lifted[ 0 ], lifted[ 2 ] } - from, across ) < 0.0 ? -break_beside( *other ) : break_beside( *other ) };
-            Wire[ 0 ] = std::lerp( a[ 0 ], b[ 0 ], t ) + across.x * side;
-            Wire[ 1 ] = std::lerp( a[ 1 ], b[ 1 ], t );
-            Wire[ 2 ] = std::lerp( a[ 2 ], b[ 2 ], t ) + across.y * side;
-            return;
-        }
+        std::array<double, 3> before;
+        std::array<double, 3> a;
+        std::array<double, 3> b;
+        if( false == break_wire( Chain, mast, lifted ) || false == break_wire( Chain, end == 0 ? met->pole + 2 : met->pole, before )
+         || false == break_wire( *other, met_at, a ) || false == break_wire( *other, end == 0 ? met_at - 1 : met_at + 1, b ) ) { return; }
+        auto const plan = []( std::array<double, 3> const &P ) { return glm::dvec2 { P[ 0 ], P[ 2 ] }; };
+        auto const length { glm::length( plan( b ) - plan( a ) ) };
+        auto const run { plan( lifted ) - plan( before ) };
+        if( length < 1.0 || glm::length( run ) < 1.0 ) { return; }
+        auto const way { ( plan( b ) - plan( a ) ) / length };
+        glm::dvec2 const across { -way.y, way.x };
+        auto const gap { glm::dot( plan( lifted ) - plan( a ), across ) };
+        auto const side { gap < 0.0 ? -1.0 : 1.0 };
+        auto const closing { -side * glm::dot( run, across ) / std::max( 1.0, glm::dot( run, way ) ) };
+        auto const farthest { std::max( 0.5 * length, std::min( length - 3.0, glm::dot( glm::dvec2 { Wire[ 0 ], Wire[ 2 ] } - plan( a ), way ) ) ) };
+        auto const t { break_clamp_distance( std::abs( gap ), closing, break_beside( *other ), farthest ) / length };
+        auto const beside { side * break_beside( *other ) };
+        Wire[ 0 ] = std::lerp( a[ 0 ], b[ 0 ], t ) + across.x * beside;
+        Wire[ 1 ] = std::lerp( a[ 1 ], b[ 1 ], t );
+        Wire[ 2 ] = std::lerp( a[ 2 ], b[ 2 ], t ) + across.y * beside;
+        return;
+    }
+}
+
+// the contact wires of a section break halfway between its masts: in the plan straight between them, at the height of the point
+void
+break_middle_point( scene_chain const &Chain, std::size_t const Point, double *Wire ) {
+    for( std::size_t end = 0; end < 2; ++end ) {
+        auto const met { section_break_at( Chain, end ) };
+        if( false == met.has_value() || Point != met->pole + 1 ) { continue; }
+        std::array<double, 3> a;
+        std::array<double, 3> b;
+        if( false == break_wire( Chain, met->pole, a ) || false == break_wire( Chain, met->pole + 2, b ) ) { return; }
+        glm::dvec2 const from { a[ 0 ], a[ 2 ] };
+        auto const way { glm::dvec2 { b[ 0 ], b[ 2 ] } - from };
+        if( glm::length( way ) < 1.0 ) { return; }
+        auto const t { std::clamp( glm::dot( glm::dvec2 { Wire[ 0 ], Wire[ 2 ] } - from, way ) / glm::dot( way, way ), 0.0, 1.0 ) };
+        Wire[ 0 ] = from.x + way.x * t;
+        Wire[ 2 ] = from.y + way.y * t;
         return;
     }
 }
@@ -6169,6 +6198,7 @@ raw_point( scene_chain const &Chain, std::size_t Point, double *Wire, double *Ro
         RopeKnown = true;
     }
     break_clamp_point( Chain, listed, Wire );
+    break_middle_point( Chain, listed, Wire );
     if( wire_free( Chain, listed, false ) ) { WireKnown = false; }
     if( wire_free( Chain, listed, true ) ) { RopeKnown = false; }
     return true;
@@ -12152,6 +12182,61 @@ span_without_length( scene_chain const &Chain, std::size_t const Span ) {
         && std::hypot( wireb[ 0 ] - wirea[ 0 ], wireb[ 1 ] - wirea[ 1 ], wireb[ 2 ] - wirea[ 2 ] ) < 0.01;
 }
 
+// the contact wires between the masts of a section break hang on the droppers, so they have no sag of their own and bend smoothly halfway, where they
+// begin to rise to the mast they are lifted at
+void
+bend_break_wires( scene_chain const &Chain, std::size_t const Span ) {
+    if( Chain.spans[ Span ] == nullptr ) { return; }
+    for( std::size_t end = 0; end < 2; ++end ) {
+        auto const met { section_break_at( Chain, end ) };
+        if( false == met.has_value() || Span < met->pole || Span > met->pole + 1 ) { continue; }
+        std::array<std::array<double, 3>, 3> wires;
+        for( std::size_t point = 0; point < 3; ++point ) {
+            if( false == chain_wire( Chain, met->pole + point, wires[ point ].data() ) ) { return; }
+        }
+        auto const slope = [ &wires ]( std::size_t const From ) {
+            auto const &a { wires[ From ] };
+            auto const &b { wires[ From + 1 ] };
+            return ( b[ 1 ] - a[ 1 ] ) / std::max( 1.0, std::hypot( b[ 0 ] - a[ 0 ], b[ 2 ] - a[ 2 ] ) );
+        };
+        auto const bend { slope( 1 ) - slope( 0 ) };
+        catenary_span_bends( *Chain.spans[ Span ], Span == met->pole ? 0.0 : bend, Span == met->pole ? bend : 0.0 );
+        return;
+    }
+}
+
+// the droppers of the span beside the insulators in the wires of a chain which meets this one at a section break: moved off them (Jan 2027-01-01: they
+// went through the insulator, and one joined the sections over it)
+void
+clear_break_insulators( scene_chain const &Chain, std::size_t const Span ) {
+    if( Chain.spans[ Span ] == nullptr || Chain.data.name.empty() ) { return; }
+    auto const &path { *Chain.spans[ Span ] };
+    glm::dvec2 const from { path.SceneryPoint( 0 ).x, path.SceneryPoint( 0 ).z };
+    auto const run { glm::dvec2 { path.SceneryPoint( 1 ).x, path.SceneryPoint( 1 ).z } - from };
+    auto const plan { glm::length( run ) };
+    if( plan < 1.0 ) { return; }
+    auto const way { run / plan };
+    double constexpr margin { 0.10 };       // m
+    for( auto const &other : Chains ) {
+        if( other.removed || &other == &Chain || other.file != Chain.file ) { continue; }
+        for( std::size_t end = 0; end < 2; ++end ) {
+            auto const met { section_break_at( other, end ) };
+            std::array<double, 3> wa;
+            std::array<double, 3> wb;
+            double along { 0.0 };
+            if( false == met.has_value() || other.data.section_break[ end ].other != Chain.data.name || false == chain_wire( other, met->insulated, wa.data() )
+             || false == chain_wire( other, met->insulated + 1, wb.data() ) || false == break_insulator_at( other, met->insulated, wa.data(), wb.data(), along ) ) { continue; }
+            // on the side of the mast a clamp, on the other one the equaliser with the pair of wires
+            glm::dvec2 const mast { end == 0 ? wa[ 0 ] : wb[ 0 ], end == 0 ? wa[ 2 ] : wb[ 2 ] };
+            auto const away { glm::normalize( glm::dvec2 { end == 0 ? wb[ 0 ] : wa[ 0 ], end == 0 ? wb[ 2 ] : wa[ 2 ] } - mast ) };
+            auto const first { glm::dot( mast + away * std::max( 0.0, kBreakFromPole - kBreakRopeHalf - margin ) - from, way ) };
+            auto const last { glm::dot( mast + away * ( kBreakFromPole + break_insulator_half( other ) + margin ) - from, way ) };
+            if( std::max( first, last ) < 0.0 || std::min( first, last ) > plan ) { continue; }
+            catenary_span_keep_clear( *Chain.spans[ Span ], std::min( first, last ), std::max( first, last ) );
+        }
+    }
+}
+
 bool
 make_span( scene_chain &Chain, std::size_t const Span ) {
     if( Span >= Chain.spans.size() ) { return false; }
@@ -12175,6 +12260,8 @@ make_span( scene_chain &Chain, std::size_t const Span ) {
     }
     // behind P1 of a section break the droppers of the messenger wire hold the contact wires of the other chain (section_break_parts())
     if( auto const start { section_break_at( Chain, 0 ) }; start.has_value() && start->insulated == Span && Chain.spans[ Span ] != nullptr ) { catenary_span_undropped( *Chain.spans[ Span ] ); }
+    bend_break_wires( Chain, Span );
+    clear_break_insulators( Chain, Span );
     measure_spans( Chain );
     return Chain.spans[ Span ] != nullptr;
 }
@@ -12317,7 +12404,7 @@ public:
         auto const last { 0.5 * length - 0.5 };
         auto const count { std::max( 1, static_cast<int>( std::ceil( ( last - start ) / step - 1e-6 ) ) ) };
         for( int k = 0; k <= count; ++k ) { dropper( first + way * std::lerp( start, last, static_cast<double>( k ) / count ), true, static_cast<std::size_t>( k ) ); }
-        dropper( second - way * kDropperFromPole, true );
+        dropper( second - way * ( single_contact( chain ) ? kDropperFromPole : kDoubleFirst ), true );
     }
 
 private:
@@ -12326,7 +12413,7 @@ private:
     static double constexpr kDropperFromPole { 1.9 };
     static double constexpr kSingleFirst { 3.5 };
     static double constexpr kSingleStep { 8.0 };
-    static double constexpr kDoubleFirst { 2.0 };
+    static double constexpr kDoubleFirst { 2.3 };
     static double constexpr kDoubleStep { 4.0 };
     static double constexpr kBreakWireRadius { 0.0056 }; // m, Djp 100
     static double constexpr kDropperInsulator { 0.17 };  // m, the insulator 7120

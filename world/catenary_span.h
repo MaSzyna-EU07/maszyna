@@ -62,6 +62,11 @@ void catenary_span_gaps( TTraction const &Traction, double const *Contact, doubl
 void catenary_span_no_y( TTraction const &Traction, bool Start, bool End );
 // droppers of the span not drawn, the messenger wire hanging as with them (section break: they hold the wires of the other chain)
 void catenary_span_undropped( TTraction &Traction );
+// contact wires held by the droppers of another chain (section break): without their own sag, bent smoothly at the ends of the span by the
+// changes of their slope there (At start, at end; 0 - none) shared with the next span
+void catenary_span_bends( TTraction &Traction, double Atstart, double Atend );
+// the droppers from From to To (in the plan from pPoint1) go to the nearer end of it, off the insulators of another chain there
+void catenary_span_keep_clear( TTraction &Traction, double From, double To );
 // gap in the contact wires (section insulator), in the plan from pPoint1; false - without a gap
 bool catenary_span_contact_gap( TTraction const &Traction, double &From, double &To );
 // point of the messenger wire (Messenger) or of the axis of the contact wires at the distance Along in the plan from the first end of the span, of a span
