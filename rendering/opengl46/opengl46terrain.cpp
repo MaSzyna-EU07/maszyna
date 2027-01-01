@@ -69,9 +69,10 @@ void opengl46_terrain_materials::gpu_white(texture_source &Texture)
 void opengl46_terrain_materials::gpu_storage(texture_array const &Array, int const Layers, bool const Fresh)
 {
 	auto &texture{m_gltextures.texture(Array.handle)};
+	auto const previous{texture.id};
+	auto const previousLayers{texture.layers};
 	if (Fresh)
 	{
-		::glDeleteTextures(1, &texture.id);
 		::glGenTextures(1, &texture.id);
 	}
 	auto const format{Array.srgb ? GL_SRGB8_ALPHA8 : GL_RGBA8};
@@ -82,6 +83,13 @@ void opengl46_terrain_materials::gpu_storage(texture_array const &Array, int con
 	::glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_REPEAT);
 	set_anisotropy(GL_TEXTURE_2D_ARRAY);
 	::glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, format, Array.size, Array.size, Layers, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+	if (Fresh)
+	{
+		// the layers it had stay
+		::glCopyImageSubData(previous, GL_TEXTURE_2D_ARRAY, 0, 0, 0, 0, texture.id, GL_TEXTURE_2D_ARRAY, 0, 0, 0, 0, Array.size, Array.size, previousLayers);
+		::glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
+		::glDeleteTextures(1, &previous);
+	}
 	texture.data_width = Array.size;
 	texture.data_height = Array.size;
 	texture.layers = Layers;

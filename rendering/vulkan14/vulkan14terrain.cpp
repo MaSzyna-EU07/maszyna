@@ -67,6 +67,31 @@ void transition_levels(command_stream *Commands, image const &Map, std::uint32_t
 	Commands->pipeline_barrier2(&dependency);
 }
 
+// the layers of From into the first ones of To (in TRANSFER_DST_OPTIMAL), of the same size and format, with their mipmaps
+void copy_layers(command_stream &Commands, image &From, image const &To)
+{
+	transition(&Commands, From, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+	std::vector<VkImageCopy2> regions;
+	for (std::uint32_t level = 0; level < From.desc().mips; ++level)
+	{
+		VkImageCopy2 region{};
+		region.sType = VK_STRUCTURE_TYPE_IMAGE_COPY_2;
+		region.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, level, 0, From.desc().layers};
+		region.dstSubresource = region.srcSubresource;
+		region.extent = {std::max(From.desc().extent.width >> level, 1u), std::max(From.desc().extent.height >> level, 1u), 1};
+		regions.push_back(region);
+	}
+	VkCopyImageInfo2 info{};
+	info.sType = VK_STRUCTURE_TYPE_COPY_IMAGE_INFO_2;
+	info.srcImage = From.handle();
+	info.srcImageLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+	info.dstImage = To.handle();
+	info.dstImageLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+	info.regionCount = static_cast<std::uint32_t>(regions.size());
+	info.pRegions = regions.data();
+	Commands.copy_image2(&info);
+}
+
 } // namespace
 
 terrain_materials::~terrain_materials()
@@ -159,6 +184,8 @@ void terrain_materials::gpu_storage(texture_array const &Array, int const Layers
 {
 	auto const index{static_cast<std::size_t>(&Array - arrays().data())};
 	auto &images{m_images[index]};
+	// one made since the last frame has nothing of its own yet, only what it was to take over
+	auto const previous{images.clear ? images.previous : images.map};
 	let_go(images);
 	image_desc desc;
 	desc.format = (Array.srgb ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM);
@@ -198,8 +225,9 @@ void terrain_materials::gpu_storage(texture_array const &Array, int const Layers
 		images.layers.push_back(view);
 	}
 	images.map = map;
-	// cleared by the next frame, before anything reads it
+	// filled by the next frame, before anything reads it
 	images.clear = true;
+	images.previous = previous;
 	target.adopt(map, m_resources->sampling->repeat_aniso);
 }
 
@@ -263,10 +291,18 @@ void terrain_materials::begin_frame(command_stream *const Commands, std::uint64_
 			continue;
 		}
 		images.clear = false;
+		transition(Commands, *images.map, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_CLEAR_BIT | VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+		// the arrays only grow
+		auto const kept{images.previous ? images.previous->desc().layers : 0u};
+		if (images.previous)
+		{
+			copy_layers(*Commands, *images.previous, *images.map);
+			m_resources->deletions->push(Value, [previous = std::move(images.previous)]() { /* the capture is held until the gpu is done with the copy */ });
+			images.previous.reset();
+		}
 		// the layers not copied yet read black, as the storage of opengl starts out on most drivers
-		transition(Commands, *images.map, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
 		VkClearColorValue const zero{};
-		VkImageSubresourceRange const range{VK_IMAGE_ASPECT_COLOR_BIT, 0, VK_REMAINING_MIP_LEVELS, 0, VK_REMAINING_ARRAY_LAYERS};
+		VkImageSubresourceRange const range{VK_IMAGE_ASPECT_COLOR_BIT, 0, VK_REMAINING_MIP_LEVELS, kept, VK_REMAINING_ARRAY_LAYERS};
 		Commands->clear_color_image(images.map->handle(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &zero, 1, &range);
 		transition(Commands, *images.map, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
 	}
