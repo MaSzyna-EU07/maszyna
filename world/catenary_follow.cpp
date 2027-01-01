@@ -35,7 +35,7 @@ point_of( std::array<double, 3> const &Point ) {
 // one change followed
 class follower::run {
 public:
-    run( follower &Owner, rails_changed const &Change ) : owner { Owner }, change { Change }, structures { catenary_scene_structures_standing() }, moves( structures.size() ) {
+    run( follower &Owner, rails_changed const &Change ) : owner { Owner }, change { Change }, moves( structures.size() ) {
         for( std::size_t structure = 0; structure < structures.size(); ++structure ) {
             for( auto const index : structures[ structure ].suspensions ) {
                 suspension_structure[ index ] = structure;
@@ -88,9 +88,8 @@ private:
     };
 
     std::optional<rail_pair> rail_of( key const &Element, glm::dvec3 const &Wire, std::optional<double> Before, std::optional<double> const &Now ) const {
-        auto const kept { owner.fitted.find( Element ) };
         // the rail it was left over last, also where that track was taken away since, or where two of them meet with a step
-        if( kept != owner.fitted.end() && glm::length( kept->second.wire - Wire ) < kMoved ) { Before = kept->second.last; }
+        if( auto const kept { owner.fitted.find( Element ) }; kept != owner.fitted.end() && glm::length( kept->second.wire - Wire ) < kMoved ) { Before = kept->second.last; }
         if( false == Before.has_value() ) { return std::nullopt; }
         return rail_pair { Element, Wire, *Before, Now.value_or( *Before ) };
     }
@@ -234,7 +233,7 @@ private:
 
     follower &owner;
     rails_changed const &change;
-    std::vector<catenary_structure> structures;
+    std::vector<catenary_structure> structures { catenary_scene_structures_standing() };
     std::vector<std::optional<double>> moves;
     std::map<std::size_t, std::size_t> suspension_structure;
     std::map<name, std::size_t, std::less<>> names;

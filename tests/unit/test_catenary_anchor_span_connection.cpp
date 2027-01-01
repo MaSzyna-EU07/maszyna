@@ -14,6 +14,7 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <string_view>
 
 namespace {
 
@@ -35,7 +36,7 @@ void load(std::string const &file) {
 }
 
 // a suspension of the wires alone at the place
-void addSuspension(std::string const &file, std::string const &name, glm::dvec3 const &place) {
+void addSuspension(std::string const &file, std::string_view const name, glm::dvec3 const &place) {
 	catenary::suspension data;
 	data.name = name;
 	data.has_at = true;
@@ -61,13 +62,13 @@ bool linked(TTraction const *const first, TTraction const *const second) {
 // a chain of one span beside the span to the anchor, joined with it: by the connection on the list of the anchored chain, or (at the
 // anchor of the start, which has no pole before it) on the list of the chain beside
 void joinBeside(std::size_t const anchored, bool const start) {
-	auto const ends{*catenary_chain_anchor_span(anchored, start)};
+	auto const [first, last]{*catenary_chain_anchor_span(anchored, start)};
 	auto const file{catenary_chain_file(anchored)};
 	std::string const mark{start ? "start" : "end"};
-	auto const way{glm::normalize(glm::dvec3{ends.second.x - ends.first.x, 0.0, ends.second.z - ends.first.z})};
+	auto const way{glm::normalize(glm::dvec3{last.x - first.x, 0.0, last.z - first.z})};
 	glm::dvec3 const aside{-way.z * 2.0, 0.0, way.x * 2.0};
-	addSuspension(file, mark + "_a", ends.first + aside);
-	addSuspension(file, mark + "_b", ends.second + aside);
+	addSuspension(file, mark + "_a", first + aside);
+	addSuspension(file, mark + "_b", last + aside);
 	catenary::chain beside;
 	beside.name = mark + "_beside";
 	beside.power = catenary_chain_get(anchored)->power;

@@ -109,9 +109,10 @@ enum class join_obstacle
 };
 inline join_obstacle joining_obstacle(chain const &Chain, std::size_t const Position, bool const Turned)
 {
+	using enum join_obstacle;
 	if (false == Chain.section_break[Position == 0 ? 0 : 1].pole.empty())
-		return join_obstacle::clamped_end;
-	return Turned && has_section_break(Chain) ? join_obstacle::turned_break : join_obstacle::none;
+		return clamped_end;
+	return Turned && has_section_break(Chain) ? turned_break : none;
 }
 
 // the section breaks of Chain with the chain Old, called New now. OnNew: Old was cut in two and this part of it has the new name; the break
