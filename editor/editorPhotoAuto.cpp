@@ -2169,6 +2169,8 @@ void finder::exchange(turnout const &Turnout)
 	straight.into = branch.into;
 	aside.from = Turnout.main;
 	aside.into = main.into;
+	// fitted to begin somewhat before the first point told of the track: from that point on then
+	start = std::max(start, main.axis.front().along);
 	auto const [tip, way]{point_on(main, start)};
 	for (auto const &point : main.axis)
 		if (point.along <= start)
