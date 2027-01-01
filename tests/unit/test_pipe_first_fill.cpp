@@ -1,0 +1,133 @@
+#include "stdafx.h"
+#include "doctest.h"
+
+#include "consist.h"
+
+#include "physics/components/braking.h"
+
+#include <string>
+
+// the first filling of the brake pipe since the low voltage came on, held off until the button is pressed
+// (FirstPipeFillByButton), in a unit with the lock of the pipe (LPOn, LPOff) its handle undoes (HandlePipeUnlockPos)
+
+using test::definition;
+using test::vehicle;
+
+namespace {
+
+// two cars with a cab, the pipe empty, as a unit standing cold, its low voltage on
+struct cold_unit {
+	explicit cold_unit(bool const Key) {
+		for (auto const *name : {"impuls_v1/31we-a_pr", "impuls_v1/31we-d_pr"}) {
+			auto car{definition::fiz(name).set("Brake", "HandlePipeUnlockPos", 2).remove("Security")}; // nobody minds the vigilance device
+			if (Key) {
+				car.set("Brake", "FirstPipeFillByButton", "Yes");
+			}
+			unit.add(car, 0);
+		}
+		for (std::size_t index = 0; index < unit.size(); ++index) {
+			unit[index]->brakePipe.reservoir->CreatePress(0.0);
+			unit[index]->brakes.SetIndependentPosition(0.0); // its end vents the pipe (EIMCtrlEmergency)
+			unit[index].hold_main_reservoir(9.0);
+		}
+		battery(true);
+		unit.run(1.0);
+		man(0);
+		handle(bh_EB);
+		unit.run(5.0);
+		REQUIRE(unit[0]->lowVoltage.Is24vAvailable());
+		REQUIRE(unit[0]->brakes.pipeLock.locked);
+	}
+	// the driver in the cab of the car
+	void man(std::size_t const Index) {
+		handle(bh_NP); // as ChangeCab() leaves it: at the emergency position it would go on venting the pipe
+		cab().CabDeactivisation(true);
+		cab().SetCabOccupied(0);
+		lead = Index;
+		cab().SetCabOccupied(Index == 0 ? 1 : -1);
+		cab().CabActivisation(true);
+	}
+	void battery(bool const State) {
+		for (std::size_t index = 0; index < unit.size(); ++index) {
+			unit[index]->lowVoltage.SwitchBattery(State);
+		}
+	}
+	physics::Vehicle &cab() { return unit[lead].physics(); }
+	void handle(int const Function) { cab().BrakeLevelSet(cab().brakes.driverValve->GetPos(Function)); }
+	// the pressure after the handle has been in the running position for the time
+	double release(double const Seconds) {
+		handle(bh_RP);
+		unit.run(Seconds);
+		return cab().brakePipe.Pressure();
+	}
+	void emergency() {
+		handle(bh_EB);
+		unit.run(30.0);
+		REQUIRE(cab().brakePipe.Pressure() < 2.0);
+	}
+	test::consist unit;
+	std::size_t lead{0};
+};
+
+} // namespace
+
+TEST_CASE("first fill of the brake pipe: it takes the button held until the pipe has its pressure, then the handle does") {
+	cold_unit cold{true};
+	CHECK(cold.release(60.0) < 0.5);
+	// let go too soon, the pipe stays locked
+	cold.cab().UniversalBrakeButton(0, 1);
+	for (auto count{0}; count < 600 && cold.cab().brakePipe.Pressure() < 3.0; ++count) {
+		cold.unit.run(0.1);
+	}
+	REQUIRE(cold.cab().brakePipe.Pressure() >= 3.0);
+	cold.cab().UniversalBrakeButton(0, 0);
+	CHECK(cold.release(60.0) < 4.0);
+	CHECK(cold.cab().brakes.pipeLock.locked);
+	cold.cab().UniversalBrakeButton(0, 1);
+	CHECK(cold.release(60.0) > 4.8);
+	cold.cab().UniversalBrakeButton(0, 0);
+	// after an emergency braking the handle is enough, in the other cab too
+	cold.emergency();
+	CHECK(cold.release(60.0) > 4.8);
+	cold.emergency();
+	cold.man(1);
+	CHECK(cold.release(60.0) > 4.8);
+	// the low voltage off: the next filling is a first one again
+	cold.emergency();
+	cold.battery(false);
+	cold.unit.run(5.0);
+	cold.battery(true);
+	CHECK(cold.release(60.0) < 2.0);
+	cold.cab().UniversalBrakeButton(0, 1);
+	CHECK(cold.release(60.0) > 4.8);
+}
+
+TEST_CASE("first fill of the brake pipe: without the key the handle fills it from the start") {
+	cold_unit cold{false};
+	CHECK(cold.release(60.0) > 4.8);
+}
+
+TEST_CASE("first fill of the brake pipe: air left in the pipe as the low voltage comes on counts as a filling") {
+	cold_unit cold{true};
+	cold.battery(false);
+	for (std::size_t index = 0; index < cold.unit.size(); ++index) {
+		cold.unit[index].hold_brake_pipe(5.0);
+	}
+	cold.unit.run(1.0);
+	CHECK_FALSE(cold.cab().brakes.pipeLock.filled);
+	cold.battery(true);
+	cold.unit.run(1.0);
+	CHECK(cold.cab().brakes.pipeLock.filled);
+}
+
+TEST_CASE("first fill of the brake pipe: a battery switched off changes nothing while the other car feeds the 24 V circuit") {
+	cold_unit cold{true};
+	cold.cab().UniversalBrakeButton(0, 1);
+	REQUIRE(cold.release(60.0) > 4.8);
+	cold.cab().UniversalBrakeButton(0, 0);
+	cold.emergency();
+	cold.cab().lowVoltage.SwitchBattery(false);
+	cold.unit.run(5.0);
+	REQUIRE(cold.cab().lowVoltage.Is24vAvailable());
+	CHECK(cold.release(60.0) > 4.8);
+}

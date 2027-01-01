@@ -459,6 +459,7 @@ struct physics::Vehicle::snapshot_members
 		Visit("emergencyvalveopen", V.brakes.emergencyValve.open);
 		Visit("lockpipe", V.brakes.pipeLock.locked);
 		Visit("unlockpipe", V.brakes.pipeLock.unlockPressed);
+		Visit("pipefilled", V.brakes.pipeLock.filled);
 		Visit("departuresignal", V.departureSignalOn);
 		Visit("sanddoseauto", V.SandDoseAuto);
 		Visit("sanddoseautoallow", V.SandDoseAutoAllow);

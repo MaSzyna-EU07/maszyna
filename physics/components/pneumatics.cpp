@@ -829,8 +829,8 @@ void physics::Vehicle::UpdateMainValve(double dt)
 // the pressure the driver's handle is fed from: the main pipe's, or the brake pipe's own with the pipe locked
 double physics::Vehicle::MainValveSupply()
 {
-	brakes.pipeLock.locked = brakePipe.Pressure() < (brakes.pipeLock.locked ? brakes.pipeLock.offPressure : brakes.pipeLock.onPressure);
-	bool lock_new = (brakes.pipeLock.locked && !brakes.pipeLock.unlockPressed && brakes.HandlePositionReal() > brakes.pipeLock.unlockHandlePosition) || (brakes.config.emergencyCutsOffDriverValve && brakes.emergencyValve.flow > 0); // new simple codition based on .fiz
+	brakes.pipeLock.Update(brakePipe.Pressure(), lowVoltage.Is24vAvailable());
+	bool lock_new = brakes.pipeLock.Holds(brakes.HandlePositionReal()) || (brakes.config.emergencyCutsOffDriverValve && brakes.emergencyValve.flow > 0); // new simple codition based on .fiz
 	if (bool const lock_old = brakes.config.driverValveType == TBrakeHandle::FV4a // old complex condition based on assumptions
 	                          && brakePipe.Pressure() < 2.75 && (brakes.distributor->GetStatus() & b_rls) == 0 && brakes.config.subsystem == TBrakeSubSystem::ss_LSt && trainType != train_type::emu && !brakes.pipeLock.unlockPressed;
 	    lock_old || lock_new)

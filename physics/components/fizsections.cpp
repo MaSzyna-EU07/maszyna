@@ -378,6 +378,7 @@ void physics::Vehicle::LoadFIZ_Brake(std::string const &line)
 	extract_value(brakes.pipeLock.onPressure, "LPOn", line, "-1");
 	extract_value(brakes.pipeLock.offPressure, "LPOff", line, "-1");
 	extract_value(brakes.pipeLock.unlockHandlePosition, "HandlePipeUnlockPos", line, "-3");
+	extract_value(brakes.pipeLock.firstFillByButton, "FirstPipeFillByButton", line, "");
 	extract_value(brakes.config.emergencyCutsOffDriverValve, "EmergencyCutsOffHandle", line, "");
 	{
 		std::map<std::string, CompressorSupply, std::less<>> compressorpowers{
