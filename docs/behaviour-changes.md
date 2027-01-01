@@ -1972,6 +1972,11 @@ existing data.
   and roads came out up to twice as bright as they are. Under `param_specular: 0.5` this reflection now fades with the parameter,
   and with 0 there is none. Metals darker than any real one fade the same way. From 0.5 up nothing changes, nor do the
   materials of the other shaders. Notices: makers of `pbr` materials; the SVN has none yet. Needs: nothing.
+- **The blades of grass no longer stand in rows** (#1475). Each blade of the grass of the heightmap terrain has another place
+  than before. They stood in straight rows, seen best on lawns from some 20 m on; now they are scattered. The crops of the
+  fields take their places the same way. How many blades are drawn, how far, and their shapes and colours are as they were.
+  With `gfx.grass.light yes` the furrows 25 cm apart stay, as its tufts make them; the sward of `gfx.grass.natural` has places
+  of its own and is as it was. Notices: everyone, in the look of the grass. Needs: nothing; there is no switch, as it's a fix.
 
 ## Editor
 
