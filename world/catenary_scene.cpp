@@ -11513,8 +11513,8 @@ double constexpr kBreakFromPole { 1.0 };                                // m, fr
 double constexpr kBreakEqualiser { 0.1541 };                            // m, the equaliser 4410 from its hole to the wires
 double constexpr kBreakEqualiserSpread { 0.04 };                        // m, its holes of the wires from its axis
 double constexpr kBreakInsulator { 0.60043 };                           // m, the insulator from hole to hole
-double constexpr kBreakLink { 0.075 };                                  // m, the link 4710 between the insulator and a clamp 5120 (card 63-0413)
-double constexpr kBreakEqualiserLink { 0.17 };                          // m, the link 4730 between the insulator and the equaliser (card 63-0413)
+double constexpr kBreakLink { 0.075 };                                  // m, the link 6511 between the insulator and a clamp 5120 (the lists of the cards 0431 - 0435)
+double constexpr kBreakEqualiserLink { 0.17 };                          // m, the link 4730 between the insulator and the equaliser (the same lists)
 double constexpr kBreakEqualiserReach { 0.20 };                         // m, from the clamps of the pair to where the wires are in their spacing (over the wires of the span, which go to the clamps)
 double constexpr kBreakTrace { 0.02 };                                  // m
 double constexpr kBreakRopeHalf { 0.5 * kBreakInsulator + kBreakLink + kSection5120 };  // half of the part of the wire it takes the place of
@@ -12381,8 +12381,8 @@ add_anchor_ropes( scene_chain const &Chain, std::size_t const Span, std::vector<
 // wire of the other chain, the cords between the wires of one section and the clamps at the end of the wires
 class break_drawing {
 public:
-    break_drawing( scene_chain &Drawn, std::size_t const Number, break_layout const &Met, std::vector<catenary::solid_vertex> &Copper, connector_clamps &Clamps )
-        : chain { Drawn }, span { Number }, met { Met }, other { break_other( Drawn, Met.end ) }, copper { Copper }, clamps { Clamps } {
+    break_drawing( scene_chain &Drawn, std::size_t const Number, break_layout const &Met, std::vector<catenary::solid_vertex> &Steel, std::vector<catenary::solid_vertex> &Copper, connector_clamps &Clamps )
+        : chain { Drawn }, span { Number }, met { Met }, other { break_other( Drawn, Met.end ) }, steel { Steel }, copper { Copper }, clamps { Clamps } {
         std::array<double, 3> wire;
         known = chain_wire( chain, met.pole, wire.data() );
         first = { wire[ 0 ], wire[ 1 ], wire[ 2 ] };
@@ -12607,15 +12607,26 @@ private:
         if( Pair ) { equaliser( to, Along, skin ); }
         else { end_clamp( to, Along, skin ); }
     }
-    // the link 4710 from the hole From of the insulator and the clamp 5120 of the wire
+    // a link between the lugs of the insulator, from its hole From: in the models its plate lies Aside of the axis (along their Y), as it goes beside an eye;
+    // here it is on the axis, with a bolt through both lugs
+    void lug_link( std::string const &Part, double const Aside, glm::dvec3 const &From, glm::dvec3 const &Along, std::string const &Skin ) {
+        auto const across { glm::normalize( glm::cross( Along, glm::dvec3 { 0.0, 1.0, 0.0 } ) ) };
+        span_part( chain, span, Part, From - across * Aside, Along, {}, Skin );
+        double constexpr lugs { 0.0165 };       // m, the outer faces of the lugs from the axis
+        double constexpr head { 0.010 };        // m
+        add_tube( steel, { From - across * ( lugs + 1.5 * head ), From + across * ( lugs + head ) }, 0.008 );
+        add_box( steel, From - across * ( lugs + 0.5 * head ), across, head, 0.024 );
+        add_box( steel, From + across * ( lugs + 0.5 * head ), across, head, 0.024 );
+    }
+    // the link 6511 from the hole From of the insulator and the clamp 5120 of the wire
     void end_clamp( glm::dvec3 const &From, glm::dvec3 const &Along, std::string const &Skin ) {
-        span_part( chain, span, "4710-01", From, Along, {}, Skin );
+        lug_link( "6511-01", 0.0155, From, Along, Skin );
         span_part( chain, span, "5120-01", From + Along * kBreakLink, Along, {}, Skin );
     }
     // the link 4730 from the hole From of the insulator, the equaliser 4410 and the pair of wires in clamps 5120 on its holes
     void equaliser( glm::dvec3 const &From, glm::dvec3 const &Along, std::string const &Skin ) {
         auto const hole { From + Along * kBreakEqualiserLink };
-        span_part( chain, span, "4730-01", From, Along, {}, Skin );
+        lug_link( "4730-01", 0.008, From, Along, Skin );
         span_part( chain, span, "4410-01", hole, Along, {}, Skin );
         auto const end { hole + Along * ( kBreakEqualiser + kSection5120 + kBreakEqualiserReach ) };
         auto const cut { own_cut( end ) };
@@ -12627,7 +12638,8 @@ private:
             auto const &wire { cut.wires[ first_nearer ? 0 : 1 ] };
             auto const toward { glm::normalize( wire - pin ) };
             span_part( chain, span, "5120-01", pin, toward, {}, Skin );
-            add_tube( copper, { pin + toward * kSection5120, wire }, kBreakWireRadius );
+            // the wire of the span goes to the clamp itself, unless the pair is in another spacing than the holes
+            if( std::abs( glm::dot( wire - pin, across ) ) > 0.005 ) { add_tube( copper, { pin + toward * kSection5120, wire }, kBreakWireRadius ); }
         }
     }
 
@@ -12647,6 +12659,7 @@ private:
     std::size_t span;
     break_layout met;
     scene_chain const *other;
+    std::vector<catenary::solid_vertex> &steel;
     std::vector<catenary::solid_vertex> &copper;
     connector_clamps &clamps;
     bool known { false };
@@ -12657,14 +12670,14 @@ private:
 };
 
 void
-section_break_parts( scene_chain &Chain, std::size_t const Span, std::vector<catenary::solid_vertex> &Copper, connector_clamps &Clamps ) {
+section_break_parts( scene_chain &Chain, std::size_t const Span, std::vector<catenary::solid_vertex> &Steel, std::vector<catenary::solid_vertex> &Copper, connector_clamps &Clamps ) {
     for( std::size_t end = 0; end < 2; ++end ) {
         auto const met { section_break_at( Chain, end ) };
         if( false == met.has_value() ) { continue; }
         // P1 with the span before it, as far as the clamped end
         auto const from { met->pole > 0 ? met->pole - 1 : 0 };
         auto const to { end == 0 ? met->pole + 1 : met->clamped };
-        if( Span >= from && Span <= to ) { break_drawing { Chain, Span, *met, Copper, Clamps }.draw(); }
+        if( Span >= from && Span <= to ) { break_drawing { Chain, Span, *met, Steel, Copper, Clamps }.draw(); }
     }
 }
 
@@ -12700,7 +12713,7 @@ add_shaped_parts( scene_chain &Chain, std::size_t const Span, std::vector<catena
     }
     // linki odgromników do liny nośnej (z kształtu liny przęsła)
     arrester_leads( Chain, Span, Copper, clamps );
-    section_break_parts( Chain, Span, Copper, clamps );
+    section_break_parts( Chain, Span, Rope, Copper, clamps );
     connector_clamp_models( Chain, Span, clamps );
     // izolator sekcyjny (modele; części przęsła stawiane od nowa razem z nim)
     section_insulator( Chain, Span, Rope );
