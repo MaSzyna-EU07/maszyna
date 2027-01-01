@@ -19,7 +19,7 @@ class TTrack;
 // tests
 namespace simulation::region_release {
 
-// what the track has on it or belongs to: a vehicle, a movement, a road, an isolated section shared with the tracks outside the region
+// what the track has on it or belongs to: a vehicle, a movement, a road, a buckle made during the game, an isolated section shared with the tracks outside the region
 // (Sharedsections). empty when nothing keeps it
 std::string refusal_of_inside_track(TTrack const *Track, std::unordered_set<TIsolated const *> const &Sharedsections);
 

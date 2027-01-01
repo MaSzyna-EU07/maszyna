@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include <glm/glm.hpp>
 
 #include "simulation/simulationsnapshot.h"
+#include "simulation/simulationsnapshotcab.h"
 
 #include <chrono>
 #include <optional>
@@ -108,6 +109,8 @@ std::optional<std::uint32_t> requested_seed();
 std::optional<float> requested_time_offset();
 // the vehicle the player was in when the snapshot to be loaded was taken, if it tells
 std::string requested_player_vehicle();
+// where the free camera starts: where it was when the snapshot to be loaded was taken, if it tells, or the first camera of the scenery
+free_camera start_camera();
 // whether the snapshot to be loaded was taken in a session which loaded the logic of the scenery whole, so this one has to as well
 // (world.regions): its header names no regions. false when there's no snapshot to load
 bool requested_whole_logic();
@@ -117,8 +120,9 @@ std::vector<std::vector<std::uint64_t>> requested_region_groups();
 // called when the simulation is about to start: loads the snapshot asked for
 void start();
 // called when the cab of a vehicle the player enters was made: the first one of the vehicle they were in when the snapshot loaded was
-// taken gets its lights and its radio as they were. they enter it in the first frame, after the snapshot is put over the scenery
-void cab_made(TTrain &Cab);
+// taken gets its lights and its radio as they were, and the dimmer of the headlights goes back to Dimmer, where it was before the cab
+// was made. they enter it in the first frame, after the snapshot is put over the scenery
+void cab_made(TTrain &Cab, int Dimmer);
 // called when the player gets into the cab of the vehicle: whether the AI goes on driving it, as it did when the snapshot loaded was
 // taken. only for the first cab the player gets into after that
 bool take_ai_driver(std::string_view Vehicle);

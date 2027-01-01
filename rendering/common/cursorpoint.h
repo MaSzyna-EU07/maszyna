@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include "rendering/common/cursordepths.h"
+#include "rendering/common/depthbias.h"
 
 #include <glm/glm.hpp>
 
@@ -29,7 +30,7 @@ struct CursorBlock
 	glm::ivec2 position{0}; // the pixel under the cursor
 	glm::ivec2 corner{0};   // of the block of pixels around it, for the slope of the depth there
 	glm::ivec2 size{0};
-	bool biased{false}; // drawn by the depth pass of the scene, a little farther than it lies
+	DepthBias bias; // the depths are drawn with: the one of the depth pass of the scene, none in the colour pass
 	glm::mat4 view{1.f};
 	glm::mat4 projection{1.f};
 	glm::vec4 viewport{0.f};

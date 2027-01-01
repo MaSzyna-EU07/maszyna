@@ -117,7 +117,9 @@ std::vector<glm::dvec3> TTrack::endpoints() const
 	}
 	return points;
 }
-double TTrack::snow_at(double const, double const) const { return test::snow_on_tracks(); }
+double TTrack::snow_drawn(double const) const { return test::snow_on_tracks(); }
+bool TTrack::is_sunken() const { return false; }
+void TTrack::snow_driven(double const, double const) { m_snowdrive = ++m_snowdrives; }
 
 // the region ---------------------------------------------------------------------------------------------------------------
 

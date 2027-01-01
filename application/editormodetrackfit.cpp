@@ -316,7 +316,7 @@ std::optional<editor_mode::LayingCursor> editor_mode::laying_cursor() const
 
 bool editor_mode::laying_shown() const
 {
-	return current_work_area() != work_area::terrain && (ui()->mode() != nodebank_panel::TRACK || m_track_tab == track_tab::lay || m_track_tab == track_tab::path);
+	return current_work_area() != work_area::terrain && (ui()->mode() != nodebank_panel::TRACK || lay_tab() || m_track_tab == track_tab::path);
 }
 
 void editor_mode::terrain_after_tracks(std::function<void()> const &Change)
@@ -348,6 +348,8 @@ bool editor_mode::stop_track_fit()
 {
 	auto &state{m_nmt_state};
 	auto const lines{state.stage == nmt_state::automatic::grading && state.lines > 0};
+	if (state.stage == nmt_state::automatic::grading)
+		nmt_close_steps();
 	state.probes.clear();
 	state.left.clear();
 	state.done.clear();
@@ -415,6 +417,7 @@ void editor_mode::render_track_terrain(std::vector<TTrack *> const &Tracks)
 	item_tooltip("The formations of the selected tracks taken out of the terrain: the ground goes back to how it was before them");
 	ImGui::EndDisabled();
 	terrainModel->RenderFollowSwitch();
+	render_catenary_follow();
 	ImGui::Separator();
 	ImGui::TextDisabled("%s", STR_C("All the tracks of the scenery"));
 	render_nmt_all_tracks(false);
@@ -558,8 +561,11 @@ void editor_mode::render_nmt_all_tracks(bool const Terrain_panel)
 	if (false == placed)
 	{
 		ImGui::PushTextWrapPos(0.0f);
-		ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", format(STR_C("First the place of the scenery on the map: Terrain (%s), Terrain model (NMT), step 1"), editor_commands::key_text(editor_commands::command::area_terrain)).c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.75f, 0.3f, 1.0f)), "%s", STR_C("First show where the scenery lies"));
 		ImGui::PopTextWrapPos();
+		if (ImGui::Button(external_data_text().c_str()))
+			open_external_data();
+		item_tooltip("Where the scenery lies, the download area, the aerial photos and the terrain model");
 	}
 	// three ways as cards, each with a sketch and the case it's for, the one to take first lit: what to click is seen at a glance.
 	// The tracks fitted already stay as they are: a track laid or changed since goes onto the model, all of them only when asked
@@ -641,7 +647,7 @@ void editor_mode::render_nmt_finding(nmt_state::finding const &finding, std::siz
 	auto const *label{finding.what == kind::off ? STR_C("off the line") : STR_C("apart from the model")};
 	if (finding.what == kind::refused)
 		label = STR_C("refused");
-	ImGui::TextColored(colour, "%s", label);
+	ImGui::TextColored(ui_style::Ink(colour), "%s", label);
 	ImGui::SameLine();
 	ImGui::TextUnformatted(finding.text.c_str());
 	if (ImGui::IsItemHovered() && false == finding.text.empty())
@@ -678,7 +684,7 @@ void editor_mode::render_nmt_result()
 		ImGui::TextDisabled(STR_C("Turntables set level: %zu"), state.levelled);
 	if (state.findings.empty())
 	{
-		ImGui::TextColored(good, "%s", STR_C("Nothing to look at: every line lies on the model"));
+		ImGui::TextColored(ui_style::Ink(good), "%s", STR_C("Nothing to look at: every line lies on the model"));
 		return;
 	}
 	// the refused first, then the paths off their lines, then the lines apart from the model, the farther the sooner
@@ -755,18 +761,23 @@ std::size_t editor_mode::nmt_join_ends()
 namespace
 {
 
-// the ends of the paths of the track put to the turntables they run up to
+// an end of a path of the track put to the turntables it runs up to
+template <typename Turntable_>
+void add_rim_end(TTrack &Track, int const Path, bool const Atend, std::vector<Turntable_> &Turntables)
+{
+	auto const end{end_of(Track, Path, Atend)};
+	for (auto &table : Turntables)
+		if (on_rim(end, table.centre, table.rim))
+			table.ends.emplace_back(&Track, Path, Atend);
+}
+
+// the same of both ends of all its paths
 template <typename Turntable_>
 void add_rim_ends(TTrack &Track, std::vector<Turntable_> &Turntables)
 {
 	for (int path = 0; path < static_cast<int>(Track.m_paths.size()); ++path)
 		for (auto const atend : {false, true})
-		{
-			auto const end{end_of(Track, path, atend)};
-			for (auto &table : Turntables)
-				if (on_rim(end, table.centre, table.rim))
-					table.ends.emplace_back(&Track, path, atend);
-		}
+			add_rim_end(Track, path, atend, Turntables);
 }
 
 } // namespace
@@ -801,7 +812,6 @@ std::vector<editor_mode::nmt_state::turntable> editor_mode::nmt_turntables() con
 // the heights of the tracks running up to the turntable: of the ones fitted already and of the model beside its rim
 void editor_mode::nmt_rim_heights(nmt_state::turntable const &table, std::vector<double> &fitted, std::vector<double> &model)
 {
-	auto const &state{m_nmt_state};
 	for (auto const &[track, path, atend] : table.ends)
 	{
 		auto const end{end_of(*track, path, atend)};
@@ -1752,7 +1762,7 @@ void editor_mode::nmt_line_fit::apply()
 		}
 		else
 			bridges.push_back(stretch);
-	std::erase_if(bridges, [&](profile::departure const &Bridge) { return Bridge.to - Bridge.from < kCulvert; });
+	std::erase_if(bridges, [](profile::departure const &Bridge) { return Bridge.to - Bridge.from < kCulvert; });
 	profile.fitting = true;
 	mode.profile_apply(false, bridges, Laid ? kFewest : 0.0);
 	profile.fitting = false;
@@ -2181,7 +2191,7 @@ std::unordered_set<TTrack const *> editor_mode::nmt_laid_since(std::size_t const
 bool editor_mode::nmt_fit_laid(std::size_t const From, glm::dvec3 const End)
 {
 	auto &state{m_nmt_state};
-	if (EditorSettings.heights() != editorSettings::lay_heights::fitted || state.stage != nmt_state::automatic::idle || false == terrainModel->Model().placed() || From >= m_history.size())
+	if (lay_heights_now() != editorSettings::lay_heights::fitted || state.stage != nmt_state::automatic::idle || false == terrainModel->Model().placed() || From >= m_history.size())
 		return false;
 	std::unordered_set<TTrack const *> laid;
 	for (auto step{From}; step < m_history.size(); ++step)
@@ -2203,6 +2213,7 @@ bool editor_mode::nmt_fit_laid(std::size_t const From, glm::dvec3 const End)
 	auto loose{std::exchange(state.loose, {})};
 	auto turntables{std::exchange(state.turntables, nmt_turntables())};
 	auto const departures{state.departures};
+	auto const hand{model_hand_lines()};
 	auto const applied{nmt_fit_line(*last, [&laid](TTrack const *Other) { return false == laid.contains(Other); }, true)};
 	auto const error{m_profile.error};
 	state.laid = std::move(fitted_lines);
@@ -2216,6 +2227,7 @@ bool editor_mode::nmt_fit_laid(std::size_t const From, glm::dvec3 const End)
 		m_history[step].joined = true;
 	if (applied)
 	{
+		model_follow_tracks(hand);
 		laid = nmt_laid_since(From);
 		if (auto *track{track_ending_at(laid, End)}; track != nullptr)
 		{
@@ -3346,8 +3358,7 @@ void editor_mode::nmt_share_grades()
 // the model offset by how far the tracks lie from it, lift; kept: the same of the tracks fitted already
 void editor_mode::nmt_auto_offset(double const lift, std::vector<double> &kept)
 {
-	auto &state{m_nmt_state};
-	if (state.unfitted && false == kept.empty())
+	if (m_nmt_state.unfitted && false == kept.empty())
 	{
 		// the tracks fitted already stay where they are, and the model keeps the offset they were fitted to, told by them
 		std::ranges::nth_element(kept, kept.begin() + kept.size() / 2);
@@ -3424,6 +3435,8 @@ void editor_mode::nmt_auto_begin()
 	std::ranges::nth_element(differences, differences.begin() + differences.size() / 2);
 	nmt_auto_offset(differences[differences.size() / 2], kept);
 	terrainModel->SetOffset(terrainModel->Offset(), true);
+	state.before = m_history.empty() ? 0 : m_history.back().serial;
+	state.hand = model_hand_lines();
 	nmt_join_ends();
 	state.levelled = nmt_level_turntables();
 	nmt_auto_queue();
@@ -3487,8 +3500,18 @@ bool editor_mode::nmt_auto_line()
 		WriteLog("Editor: NMT - " + terrainModel->Error(), logtype::generic);
 		return false;
 	}
-	std::erase_if(state.left, [&](TTrack const *Track) { return done.contains(Track); });
+	std::erase_if(state.left, [&done](TTrack const *Track) { return done.contains(Track); });
 	return true;
+}
+
+void editor_mode::nmt_close_steps()
+{
+	auto first{true};
+	for (auto &step : m_history)
+		if (step.serial > m_nmt_state.before)
+			step.joined = std::exchange(first, false) ? step.joined : true;
+	if (false == first)
+		model_follow_tracks(m_nmt_state.hand);
 }
 
 void editor_mode::nmt_auto_step()
@@ -3519,6 +3542,7 @@ void editor_mode::nmt_auto_step()
 	m_profile.samples.clear();
 	m_profile.followed.clear();
 	nmt_share_grades();
+	nmt_close_steps();
 	state.done.clear();
 	state.laid.clear();
 	state.paths.clear();

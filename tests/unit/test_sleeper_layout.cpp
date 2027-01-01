@@ -4,18 +4,13 @@
 
 #include "utilities/Globals.h"
 #include "world/Segment.h"
+#include "world/SleeperFeatures.h"
 #include "world/SleeperGeometry.h"
 #include "world/SleeperLayout.h"
 #include "world/SleeperLines.h"
 #include "world/SleeperPaths.h"
 #include "world/SleeperRules.h"
 #include "world/Track.h"
-
-// the files under test need of the tracks little but their paths. the tests link none of them, so they're taken in here
-#include "../../world/SleeperPaths.cpp" // NOSONAR(cpp:S5536) see above
-#include "../../world/SleeperFeatures.cpp" // NOSONAR(cpp:S5536) see above
-#include "../../world/SleeperLines.cpp" // NOSONAR(cpp:S5536) see above
-#include "../../world/SleeperLayout.cpp" // NOSONAR(cpp:S5536) see above
 
 #include <array>
 #include <cmath>
@@ -407,6 +402,9 @@ TEST_CASE("sleepers: a line takes the rails of the paths whose sleepers would me
 	// out of the plane only the ones too close to be parted, which is a fault
 	check({{2.4, 1.1, false}}, false, 0);
 	check({{2.1, 1.1, true}}, false, 1);
+	// too close to one the line takes, however far from the one laying it, as the main track of a scissors crossing past the diverging ones
+	check({{2.1, 1.0, true}, {4.2, 1.1, true}}, false, 1);
+	check({{2.1, 1.0, true}, {4.5, 1.1, false}}, false, 0);
 	// not one past a track the line doesn't take, on the same side
 	check({{2.3, 1.1, false}, {2.4, 1.0, false}}, false, 0);
 	check({{2.3, 1.1, false}, {-2.4, 1.0, true}}, false, 0);
@@ -652,4 +650,79 @@ TEST_CASE("sleepers: two tracks laid together share timbers only where they're t
 			CHECK_FALSE(beams[index].plain);
 		}
 	}
+}
+
+TEST_CASE("sleepers: the tracks behind a switch with a model of timbers go on with its timbers") {
+	test::scenery_scope scenery;
+	auto const path = [](glm::dvec3 const &From, glm::dvec3 const &To) {
+		segment_data data;
+		data.points[segment_data::point::start] = From;
+		data.points[segment_data::point::end] = To;
+		return data;
+	};
+	auto const laid = [&scenery, &path](std::string_view const Name, glm::dvec3 const &From, glm::dvec3 const &To) -> TTrack & {
+		auto &track{scenery.track({path(From, To)})};
+		track.m_name = Name;
+		track.Segment = std::make_shared<TSegment>(&track);
+		track.Segment->Init(From, To, 20.0);
+		return track;
+	};
+	// 1:9 apart, 1.8 m at the end of the switch
+	auto const apart = [](double const Along) { return glm::dvec3{Along / 9.0, 1.0, Along}; };
+	auto &panel{scenery.track({path({0.0, 1.0, 0.0}, {0.0, 1.0, 16.2}), path({0.0, 1.0, 0.0}, apart(16.2))}, tt_Switch)};
+	panel.m_name = "switch";
+	panel.SwitchExtension = std::make_shared<TSwitchExtension>(&panel, 2);
+	for (int index{0}; index < 2; ++index) {
+		panel.SwitchExtension->Segments[index] = std::make_shared<TSegment>(&panel);
+		panel.SwitchExtension->Segments[index]->Init({0.0, 1.0, 0.0}, index == 0 ? glm::dvec3{0.0, 1.0, 16.2} : apart(16.2), 20.0);
+	}
+	auto const &main{laid("main", {0.0, 1.0, 16.2}, {0.0, 1.0, 60.0})};
+	auto const &diverging{laid("diverging", apart(16.2), apart(60.0))};
+	auto const &before{laid("before", {0.0, 1.0, -40.0}, {0.0, 1.0, 0.0})};
+	auto const &beside{laid("beside", {-4.5, 1.0, -40.0}, {-4.5, 1.0, 60.0})};
+
+	// a switch with no model of its own gives none
+	CHECK(sleepers::panel_by(main) == nullptr);
+	panel.m_timber_model_name = "timbers";
+	CHECK(sleepers::panel_by(main) == &panel);
+	CHECK(sleepers::panel_by(diverging) == &panel);
+	// the sleepers of these meet those of no other track
+	CHECK(sleepers::panel_by(before) == nullptr);
+	CHECK(sleepers::panel_by(beside) == nullptr);
+	CHECK(sleepers::panel_by(panel) == nullptr);
+
+	// laid together, no beam lies over another, and past the switch timbers carry both
+	auto const cluster{sleepers::cluster_of(main)};
+	CHECK(cluster.size() == 3);
+	auto const beams{sleepers::lay_out(cluster, 1)};
+	std::vector<sleepers::beam_box> boxes;
+	auto shared{0};
+	for (auto const &[track, placed] : beams->beams)
+		for (auto const &beam : placed) {
+			auto const box{sleepers::box_of(beam)};
+			CHECK(std::ranges::all_of(boxes, [&box](sleepers::beam_box const &Other) { return sleepers::apart(Other, box); }));
+			boxes.push_back(box);
+			if (box.centre.y > 16.5 && box.half > 1.6)
+				++shared;
+		}
+	CHECK(shared >= 4);
+
+	// further than the timbers of a switch reach
+	auto const &distant{laid("far", {0.0, 1.0, 100.0}, {0.0, 1.0, 140.0})};
+	auto const &parallel{laid("close", {2.0, 1.0, 100.0}, {2.0, 1.0, 140.0})};
+	CHECK(sleepers::panel_by(distant) == nullptr);
+	CHECK(sleepers::panel_by(parallel) == nullptr);
+}
+
+TEST_CASE("The ballast goes down under the timbers of a track with sleepers of its own, no further than they need")
+{
+	namespace sleepers = track_sleepers;
+	// a plain track: its ballast is already moved by the shift set for its sleepers
+	CHECK(sleepers::lowering_left(0.0, 0.0) == doctest::Approx(sleepers::bed_drop));
+	CHECK(sleepers::lowering_left(-0.02, -0.02) == doctest::Approx(sleepers::bed_drop - 0.02));
+	CHECK(sleepers::lowering_left(-0.1, -0.1) == doctest::Approx(0.0));
+	CHECK(sleepers::lowering_left(0.05, 0.05) == doctest::Approx(sleepers::bed_drop + 0.05));
+	// a switch: its ballast isn't moved by the shift, so it goes all the way
+	CHECK(sleepers::lowering_left(0.0, -0.1) == doctest::Approx(0.1));
+	CHECK(sleepers::lowering_left(0.0, 0.0) == doctest::Approx(sleepers::bed_drop));
 }

@@ -378,10 +378,12 @@ struct EndedLine {
 std::vector<EndedLine> endedLines(std::string_view const text) {
 	std::vector<EndedLine> lines;
 	std::size_t begin{0};
-	for (auto end{text.find('\n')}; end != std::string_view::npos; end = text.find('\n', begin)) {
+	auto end{text.find('\n')};
+	while (end != std::string_view::npos) {
 		auto const carriage{end > begin && text[end - 1] == '\r'};
 		lines.emplace_back(text.substr(begin, end - begin - (carriage ? 1 : 0)), carriage);
 		begin = end + 1;
+		end = text.find('\n', begin);
 	}
 	lines.emplace_back(text.substr(begin), false);
 	return lines;
@@ -1625,9 +1627,11 @@ std::string ConvertTextFile(fs::path const &file, fs::path &stored) {
 	if (auto const before{bytesIfThere(stored)}; before.has_value()) {
 		// a copy of its own for each one replaced: <file>.bak, .bak2, ...
 		auto backup{withBak(stored)};
-		for (auto number = 2; bytesIfThere(backup).has_value(); ++number) {
+		auto number{2};
+		while (bytesIfThere(backup).has_value()) {
 			backup = withBak(stored);
 			backup += std::to_string(number);
+			++number;
 		}
 		if (false == WriteFileWhole(backup, *before))
 			return std::format("\"{}\" can't be written", PathText(backup));
@@ -1803,6 +1807,17 @@ std::optional<std::string> nameInFile(std::string const &bytes, fs::path const &
 		return nameInRegion(region, name);
 	return nameInText(file, store.parent_path().parent_path(), name);
 }
+// the same of an entry of their folder; none for a folder and for a file which has no names of templates
+std::optional<std::string> nameInEntry(fs::directory_entry const &entry, fs::path const &store, std::uint64_t const name) {
+	auto const &file{entry.path()};
+	// the region of the number 0 has the name of the file of a package too, in the folder logic/
+	auto const isPackageFile{file.filename() == "package.eu07" && file.parent_path().filename() != "logic"};
+	std::error_code error;
+	std::string bytes;
+	if (isPackageFile || false == entry.is_regular_file(error) || file.extension() != ".eu07" || false == readBytes(file, bytes))
+		return std::nullopt;
+	return nameInFile(bytes, file, store, name);
+}
 
 } // namespace
 
@@ -1815,14 +1830,10 @@ std::string Document::TemplateName() const {
 	// the store is <sceneries>/source/prefabs/, the packages are beside it
 	std::error_code error;
 	fs::recursive_directory_iterator entry{m_path.parent_path().parent_path(), fs::directory_options::skip_permission_denied, error};
-	for (; false == static_cast<bool>(error) && entry != fs::recursive_directory_iterator{}; entry.increment(error)) {
-		std::string bytes;
-		// the region of the number 0 has the name of the file of a package too, in the folder logic/
-		auto const isPackageFile{entry->path().filename() == "package.eu07" && entry->path().parent_path().filename() != "logic"};
-		if (false == entry->is_regular_file(error) || entry->path().extension() != ".eu07" || isPackageFile || false == readBytes(entry->path(), bytes))
-			continue;
-		if (auto const found{nameInFile(bytes, entry->path(), m_path.parent_path(), name)}; found.has_value())
+	while (false == static_cast<bool>(error) && entry != fs::recursive_directory_iterator{}) {
+		if (auto const found{nameInEntry(*entry, m_path.parent_path(), name)}; found.has_value())
 			return *found;
+		entry.increment(error);
 	}
 	return {};
 }

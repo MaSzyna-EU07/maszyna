@@ -121,7 +121,7 @@ Place placeOf(Script const &script, std::size_t const at) {
 
 } // namespace
 
-std::unordered_map<std::string, std::vector<std::size_t>> const &ScriptHelp::own(Script const &script) const {
+ScriptHelp::OwnNames const &ScriptHelp::own(Script const &script) {
 	if (m_ownOf == script.Revision())
 		return m_own;
 	m_ownOf = script.Revision();
@@ -152,7 +152,7 @@ std::string ScriptHelp::NameAt(Script const &script, std::size_t const at) const
 	return IsNumber(name) || Lowered(name) == "none" || Lowered(name) == place.part->endWord ? std::string{} : name;
 }
 
-std::optional<std::size_t> ScriptHelp::DefinedAt(Script const &script, std::string_view const name) const {
+std::optional<std::size_t> ScriptHelp::DefinedAt(Script const &script, std::string_view const name) {
 	auto const &names{own(script)};
 	auto const found{names.find(Lowered(name))};
 	return found == names.end() ? std::nullopt : std::optional{found->second.front()};
@@ -170,21 +170,20 @@ std::vector<std::size_t> ScriptHelp::UsedAt(Script const &script, std::string_vi
 	return places;
 }
 
-void ScriptHelp::addUnknown(Script const &script, std::vector<ScriptProblem> &problems) const {
+void ScriptHelp::addUnknown(Script const &script, std::vector<ScriptProblem> &problems) {
 	auto const &names{own(script)};
 	for (auto const &part : script.Parts()) {
 		for (auto const &[word, refers] : part.references) {
 			auto const written{unquoted(script.Word(part, word))};
-			auto const lower{Lowered(written)};
 			// the cells the game keeps itself have names of their own
-			if (false == isChecked(refers) || lower.find("(p") != std::string::npos || lower.starts_with("__simulation.") || names.contains(lower) || m_names->Find(lower) != nullptr || (m_package && m_package(lower)))
+			if (auto const lower{Lowered(written)}; false == isChecked(refers) || lower.find("(p") != std::string::npos || lower.starts_with("__simulation.") || names.contains(lower) || m_names->Find(lower) != nullptr || (m_package && m_package(lower)))
 				continue;
 			problems.emplace_back(Severity::warning, part.begin + part.words[word].begin, part.begin + part.words[word].end, std::format("nothing is called \"{}\" in the scenarios which use this file", written));
 		}
 	}
 }
 
-std::vector<ScriptProblem> ScriptHelp::NameProblems(Script const &script) const {
+std::vector<ScriptProblem> ScriptHelp::NameProblems(Script const &script) {
 	std::vector<ScriptProblem> problems;
 	auto const &names{own(script)};
 	// two events of one name, unless the scenarios join them; an event and a memory cell of one name are two things
@@ -210,7 +209,7 @@ std::vector<ScriptProblem> ScriptHelp::NameProblems(Script const &script) const 
 	return problems;
 }
 
-void ScriptHelp::addNames(Script const &script, std::string const &written, std::vector<Completion> &words) const {
+void ScriptHelp::addNames(Script const &script, std::string_view const written, std::vector<Completion> &words) {
 	for (auto const wanted : {0, 1}) {
 		std::vector<Completion> found;
 		for (auto const &[lower, places] : own(script)) {
@@ -234,7 +233,7 @@ void ScriptHelp::addNames(Script const &script, std::string const &written, std:
 	}
 }
 
-Completions ScriptHelp::Complete(Script const &script, std::size_t const at) const {
+Completions ScriptHelp::Complete(Script const &script, std::size_t const at) {
 	auto const place{placeOf(script, at)};
 	Completions result{place.begin, place.end, {}};
 	auto const written{Lowered(std::string_view{script.Text()}.substr(place.begin, at - place.begin))};

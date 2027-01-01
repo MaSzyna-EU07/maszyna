@@ -161,6 +161,81 @@ TEST_CASE("elf controller: EIMCtrlMainEmergency shifts the positions up by the e
 	}
 }
 
+TEST_CASE("elf controller: the full braking position demands all of the braking at once, kept until the releasing position (eu07/maszyna#738)") {
+	for (auto const emergency : {false, true}) {
+		CAPTURE(emergency);
+		elf unit{emergency};
+		REQUIRE(unit.ready);
+		REQUIRE(unit.charged);
+		auto &physics{unit.cab()};
+		// the positions of the controller, from full braking to neutral, which lets the brake go
+		auto const full{physics.EIMCtrlEmergencyPositions()};
+		auto const brake{full + 1};
+		auto const hold{full + 2};
+		auto const release{full + 3};
+		REQUIRE(release == physics.MainCtrlNoPowerPos());
+		REQUIRE(physics.MainCtrlPos() == release);
+		REQUIRE(physics.eimic == doctest::Approx(0.0));
+		auto const charged{physics.brakePipe.Pressure()};
+
+		// the ordinary braking goes up with time
+		unit.set_controller(brake);
+		unit.unit.step(unit.line);
+		CHECK(physics.eimic == doctest::Approx(-0.01));
+		unit.wait(2.0);
+		CHECK(physics.eimic < -0.05);
+		CHECK(physics.eimic > -0.5);
+
+		// the full one is there after a single step of the physics, and the driver's aid shows it
+		unit.set_controller(full);
+		REQUIRE(physics.MainCtrlPos() == full);
+		CHECK_FALSE(physics.IsMainCtrlEmergencyPos());
+		unit.unit.step(unit.line);
+		CHECK(physics.eimic == doctest::Approx(-1.0));
+		CHECK(physics.EimicReal() == doctest::Approx(-1.0));
+		unit.wait(5.0);
+		CHECK(physics.eimic == doctest::Approx(-1.0));
+
+		// kept back in the holding position, and in the braking one on the way there
+		unit.set_controller(brake);
+		unit.wait(2.0);
+		CHECK(physics.eimic == doctest::Approx(-1.0));
+		unit.set_controller(hold);
+		unit.wait(10.0);
+		CHECK(physics.eimic == doctest::Approx(-1.0));
+		CHECK(physics.EimicReal() == doctest::Approx(-1.0));
+
+		// the releasing position lets it go with time
+		unit.set_controller(release);
+		unit.wait(2.0);
+		CHECK(physics.eimic > -0.95);
+		CHECK(physics.eimic < -0.5);
+		unit.wait(10.0);
+		CHECK(physics.eimic == doctest::Approx(0.0));
+
+		// all of it with the brake pipe left charged
+		CHECK(physics.brakePipe.Pressure() > charged - 0.05);
+	}
+}
+
+TEST_CASE("elf controller: a train braked in the ordinary way keeps its part of the braking in the holding position") {
+	for (auto const emergency : {false, true}) {
+		CAPTURE(emergency);
+		elf unit{emergency};
+		REQUIRE(unit.ready);
+		auto &physics{unit.cab()};
+		auto const full{physics.EIMCtrlEmergencyPositions()};
+		unit.set_controller(full + 1);
+		unit.wait(2.0);
+		unit.set_controller(full + 2);
+		auto const demand{physics.eimic};
+		REQUIRE(demand < -0.05);
+		REQUIRE(demand > -0.5);
+		unit.wait(10.0);
+		CHECK(physics.eimic == doctest::Approx(demand));
+	}
+}
+
 TEST_CASE("elf controller: EIMCtrlMainEmergency with the old MCPN gets its positions all the same") {
 	vehicle car{definition::fiz("elf_v1/21we-a").set("Cntrl", "EIMCtrlMainEmergency", "Yes")};
 	CHECK(car->MainCtrlPosNo == 5);

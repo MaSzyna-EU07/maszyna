@@ -143,6 +143,9 @@ void TDynamicObject::place_on_track(TTrack *Track, double fDist, bool Reversed)
 	// zrobiło tego
 	Move( 0.0001 );
 	ABuCheckMyTrack(); // zmiana toru na ten, co oś Axle0 (oś z przodu)
+	// the distances to the neighbours are measured from here before the next move, which would set it: from where the vehicle was before
+	// it was put here, one going by there was hit from afar
+	physics->SetLoc({ -vPosition.x, vPosition.z, vPosition.y });
 }
 
 // the crew entry of the scenery as the one letter the rest of the code goes by
@@ -773,6 +776,7 @@ TDynamicObject::Init(std::string const &Name, // nazwa pojazdu, np. "EU07-424"
 
     findSections();
     placeAxleSounds( *Track, Reversed, fDist );
+    placeAxleRails( *Track );
     // McZapkie-250202 end.
     Track->AddDynamicObject(this); // wstawiamy do toru na pozycję 0, a potem przesuniemy
     // McZapkie: zmieniono na ilosc osi brane z chk

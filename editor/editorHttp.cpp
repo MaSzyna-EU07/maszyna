@@ -48,6 +48,7 @@ struct client::platform
 	HINTERNET session{nullptr};
 #elif defined(EU07_WITH_CURL)
 	CURL *curl{nullptr};
+	long answer{20}; // s
 #endif
 };
 
@@ -255,7 +256,7 @@ class transfer
 
 } // namespace
 
-client::client() :
+client::client(int const Answer) :
 	m_platform(std::make_unique<platform>())
 {
 	// the editor names itself and its build, as the services it asks want to know who asks them
@@ -266,7 +267,7 @@ client::client() :
 	if (m_platform->session == nullptr) // automatic proxy needs windows 8.1+
 		m_platform->session = ::WinHttpOpen(agent, WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC);
 	if (m_platform->session != nullptr)
-		::WinHttpSetTimeouts(m_platform->session, 10000, 10000, 15000, 20000);
+		::WinHttpSetTimeouts(m_platform->session, 10000, 10000, 15000, Answer * 1000);
 }
 
 client::~client()
@@ -431,9 +432,10 @@ curl_library const &libcurl()
 }
 } // namespace
 
-client::client() :
+client::client(int const Answer) :
 	m_platform(std::make_unique<platform>())
 {
+	m_platform->answer = Answer;
 	if (auto const &curl{libcurl()}; curl.loaded)
 		m_platform->curl = curl.easy_init();
 }
@@ -523,7 +525,7 @@ bool client::get_stream(std::string const &Url, sink const &Sink, std::uint64_t 
 	curl.easy_setopt(handle, CURLOPT_NOSIGNAL, 1L);
 	curl.easy_setopt(handle, CURLOPT_CONNECTTIMEOUT, 10L);
 	curl.easy_setopt(handle, CURLOPT_LOW_SPEED_LIMIT, 1L);
-	curl.easy_setopt(handle, CURLOPT_LOW_SPEED_TIME, 20L);
+	curl.easy_setopt(handle, CURLOPT_LOW_SPEED_TIME, m_platform->answer);
 	curl.easy_setopt(handle, CURLOPT_WRITEFUNCTION, write);
 	curl.easy_setopt(handle, CURLOPT_WRITEDATA, &received);
 	curl.easy_setopt(handle, CURLOPT_NOPROGRESS, 0L);
@@ -551,7 +553,7 @@ bool client::get_stream(std::string const &Url, sink const &Sink, std::uint64_t 
 
 #else
 
-client::client() = default;
+client::client(int const) {}
 client::~client() = default;
 
 bool client::get_stream(std::string const &, sink const &, std::uint64_t &Length, std::string &Error, stop_check const &, stream_options const &)

@@ -79,7 +79,7 @@ void leave_out_surroundings( std::vector<std::size_t> const &Places );
 // the regions of the logic of a package made from its records but for what of them only shows (world_load::Part::logic): their files
 // are read again as the camera comes near, as those of the tiles are, and their statements which only show made, with what places them;
 // the models of the tiles among them are let go of as it leaves. only their names are kept, of those with anything which only shows
-void add_shows( std::vector<std::unique_ptr<world_load::ReadRegion>> Regions );
+void add_shows( std::vector<std::unique_ptr<world_load::ReadRegion>> &&Regions );
 // once the scenery has loaded: the tiles of the ring around the camera read and made, before the first frame. Serializer makes their
 // statements, now and as the camera moves
 void finish_surroundings( state_serializer &Serializer );

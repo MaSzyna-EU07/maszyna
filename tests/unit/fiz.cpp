@@ -12,39 +12,40 @@ namespace test::fiz {
 namespace {
 
 // the lists of LoadFIZ_Parse(), as bits of the set of the ones reading a row
-constexpr unsigned brake_table{1 << 0}; // startBPT
-constexpr unsigned motor_table{1 << 1}; // startMPT
-constexpr unsigned motor_table0{1 << 2}; // startMPT0
-constexpr unsigned resistors{1 << 3}; // startRLIST
-constexpr unsigned universal{1 << 4}; // startUCLIST
-constexpr unsigned diesel{1 << 5}; // startDLIST
-constexpr unsigned diesel_momentum{1 << 6}; // startDIZELMOMENTUMLIST
-constexpr unsigned diesel_v2n{1 << 7}; // startDIZELV2NMAXLIST
-constexpr unsigned hydro{1 << 8}; // startHYDROTCLIST
-constexpr unsigned diesel_pmax{1 << 9}; // startPMAXLIST
-constexpr unsigned field{1 << 10}; // startFFLIST
-constexpr unsigned field_brake{1 << 11}; // startFFEDLIST
-constexpr unsigned generator{1 << 12}; // startWWLIST
-constexpr unsigned generator_ui{1 << 13}; // startDEGENUI
-constexpr unsigned wipers{1 << 14}; // startWiperList
-constexpr unsigned dimmer{1 << 15}; // startDimmerList
-constexpr unsigned lights{1 << 16}; // startLIGHTSLIST
-constexpr unsigned compressors{1 << 17}; // startCOMPRESSORLIST
-constexpr unsigned generator_emergency{1 << 18}; // startWWLISTEMERGENCY
-constexpr unsigned generator_ui_emergency{1 << 19}; // startDEGENUIEMERGENCY
-constexpr unsigned diesel_full_load{1 << 20}; // startDIESELFULLLOAD
-constexpr unsigned field_rheostat{1 << 21}; // startFIELDRHEOSTAT
-constexpr unsigned load_schedule{1 << 22}; // startLOADSCHEDULE
-constexpr unsigned alternator_limit{1 << 23}; // startALTERNATORLIMIT
+constexpr std::uint64_t brake_table{1ULL << 0}; // startBPT
+constexpr std::uint64_t motor_table{1ULL << 1}; // startMPT
+constexpr std::uint64_t motor_table0{1ULL << 2}; // startMPT0
+constexpr std::uint64_t resistors{1ULL << 3}; // startRLIST
+constexpr std::uint64_t universal{1ULL << 4}; // startUCLIST
+constexpr std::uint64_t diesel{1ULL << 5}; // startDLIST
+constexpr std::uint64_t diesel_momentum{1ULL << 6}; // startDIZELMOMENTUMLIST
+constexpr std::uint64_t diesel_v2n{1ULL << 7}; // startDIZELV2NMAXLIST
+constexpr std::uint64_t hydro{1ULL << 8}; // startHYDROTCLIST
+constexpr std::uint64_t diesel_pmax{1ULL << 9}; // startPMAXLIST
+constexpr std::uint64_t field{1ULL << 10}; // startFFLIST
+constexpr std::uint64_t field_brake{1ULL << 11}; // startFFEDLIST
+constexpr std::uint64_t generator{1ULL << 12}; // startWWLIST
+constexpr std::uint64_t generator_ui{1ULL << 13}; // startDEGENUI
+constexpr std::uint64_t wipers{1ULL << 14}; // startWiperList
+constexpr std::uint64_t dimmer{1ULL << 15}; // startDimmerList
+constexpr std::uint64_t lights{1ULL << 16}; // startLIGHTSLIST
+constexpr std::uint64_t compressors{1ULL << 17}; // startCOMPRESSORLIST
+constexpr std::uint64_t generator_emergency{1ULL << 18}; // startWWLISTEMERGENCY
+constexpr std::uint64_t generator_ui_emergency{1ULL << 19}; // startDEGENUIEMERGENCY
+constexpr std::uint64_t diesel_full_load{1ULL << 20}; // startDIESELFULLLOAD
+constexpr std::uint64_t field_rheostat{1ULL << 21}; // startFIELDRHEOSTAT
+constexpr std::uint64_t load_schedule{1ULL << 22}; // startLOADSCHEDULE
+constexpr std::uint64_t alternator_limit{1ULL << 23}; // startALTERNATORLIMIT
 // the lists of the SM41's main circuit (startCIRCUITLIST) and the tables of its governor (governorTable), one read at a time
-constexpr unsigned exciter_magnetisation{1 << 24};
-constexpr unsigned tacho_generator{1 << 25};
-constexpr unsigned excitation_steps{1 << 26};
-constexpr unsigned generator_magnetisation{1 << 27};
-constexpr unsigned generator_iron_loss{1 << 28};
-constexpr unsigned diesel_part_load{1 << 29};
-constexpr unsigned diesel_fill_steps{1 << 30};
-constexpr unsigned generator_ui_shunt{1u << 31}; // startDEGENUISHUNT
+constexpr std::uint64_t exciter_magnetisation{1ULL << 24};
+constexpr std::uint64_t tacho_generator{1ULL << 25};
+constexpr std::uint64_t excitation_steps{1ULL << 26};
+constexpr std::uint64_t generator_magnetisation{1ULL << 27};
+constexpr std::uint64_t generator_iron_loss{1ULL << 28};
+constexpr std::uint64_t diesel_part_load{1ULL << 29};
+constexpr std::uint64_t diesel_fill_steps{1ULL << 30};
+constexpr std::uint64_t generator_ui_shunt{1ULL << 31}; // startDEGENUISHUNT
+constexpr std::uint64_t drive_curve{1ULL << 32}; // driveCurve
 
 // the issection() calls of LoadFIZ_Parse()
 std::array const sections{
@@ -97,6 +98,8 @@ std::array const sections{
     section{"DMList", ':', diesel_momentum, "END-DML"},
     section{"HTCList", ':', hydro, "END-HTCL"},
     section{"PmaxList", ':', diesel_pmax, "END-PML"},
+    section{"PvsU", ':', drive_curve, "END-PVU"},
+    section{"EDFList", ':', drive_curve, "END-EDF"},
     section{"V2NList", ':', diesel_v2n, "END-V2NL"},
     section{"ffList", ':', field, "endff"},
     section{"ffBrakeList", ':', field_brake, "endff"},
@@ -125,7 +128,7 @@ std::array const sections{
 // the lines closing lists, checked by the loader before the sections in this order, each closing the brake table too
 struct closing {
 	std::string_view line;
-	unsigned lists;
+	std::uint64_t lists;
 };
 std::array const closings{
     closing{"END-MPT", motor_table | motor_table0},
@@ -136,6 +139,8 @@ std::array const closings{
     closing{"END-V2NL", diesel_v2n},
     closing{"END-HTCL", hydro},
     closing{"END-PML", diesel_pmax},
+    closing{"END-EDF", drive_curve},
+    closing{"END-PVU", drive_curve},
     closing{"endff", field | field_brake},
     closing{"endwl", wipers},
     closing{"endDimmerList", dimmer},
@@ -240,9 +245,9 @@ std::string section_values(section const &Section, std::string const &Line) {
 }
 
 // the lists reading a row: the first one open, in the order of the loader's checks, which carries on past the dimmer list
-unsigned row_readers(unsigned const Active) {
-	unsigned readers{0};
-	for (unsigned list = brake_table; list <= compressors; list <<= 1) {
+std::uint64_t row_readers(std::uint64_t const Active) {
+	std::uint64_t readers{0};
+	for (std::uint64_t list = brake_table; list <= compressors; list <<= 1) {
 		if ((Active & list) == 0) {
 			continue;
 		}
@@ -256,7 +261,7 @@ unsigned row_readers(unsigned const Active) {
 
 std::vector<std::string> reading(std::vector<std::string> const &Lines) {
 	std::vector<std::string> result;
-	unsigned active{0};
+	std::uint64_t active{0};
 	for (auto const &line : Lines) {
 		if (line.empty()) {
 			active &= ~brake_table;

@@ -209,10 +209,10 @@ TEST_CASE("macbook keyboard preset: the keys of the driving commands give them")
 TEST_CASE("keyboard bindings: saved and read back, they are the same, entries without a description too")
 {
 	ScratchFolder const folder{"keyboard_bindings_save"};
-	auto const file{(folder.path / "eu07_input-keyboard.ini").generic_string()};
+	auto const file{folder.path / "eu07_input-keyboard.ini"};
 	std::filesystem::copy_file(EU07_GAME_DATA "/eu07_input-keyboard-macbook.ini", file);
 
-	PresetKeyboard saved{file};
+	PresetKeyboard saved{file.generic_string()};
 	REQUIRE(saved.loaded);
 	// every other entry without a description, the first one among them
 	bool clear{true};
@@ -226,9 +226,9 @@ TEST_CASE("keyboard bindings: saved and read back, they are the same, entries wi
 	}
 	saved.dump_bindings();
 
-	PresetKeyboard readBack{file};
+	PresetKeyboard readBack{file.generic_string()};
 	CHECK(readBack.loaded);
 	CHECK(std::filesystem::exists(file));
-	CHECK_FALSE(std::filesystem::exists(file + ".tmp"));
+	CHECK_FALSE(std::filesystem::exists(folder.path / "eu07_input-keyboard.ini.tmp"));
 	CHECK(readBack.bindings() == saved.bindings());
 }

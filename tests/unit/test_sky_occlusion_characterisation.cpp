@@ -21,7 +21,9 @@
 #include <array>
 #include <bit>
 #include <cmath>
+#include <condition_variable>
 #include <cstdint>
+#include <deque>
 #include <format>
 #include <limits>
 #include <memory>
@@ -37,18 +39,23 @@
 // in for that of the game; each frame waits for the thread to have nothing left to do, so the maps come out the same every time.
 // every tenth texel of the maps across and along goes into the texts in data/skyocclusion, and a hash of them whole
 
-// what the thread of the maps has yet to do, which only the maps themselves know
-template <auto Jobs_, auto Dirty_, auto Mutex_, auto Wake_> struct sky_occlusion_thread {
-	friend auto &jobs_of(gfx::sky_occlusion &Maps) { return Maps.*Jobs_; } // NOSONAR(cpp:S995) the member is given out to be changed
-	friend std::vector<bool> &dirty_of(gfx::sky_occlusion &Maps) { return Maps.*Dirty_; } // NOSONAR(cpp:S995) the member is given out to be changed
-	friend std::mutex &mutex_of(gfx::sky_occlusion &Maps) { return Maps.*Mutex_; } // NOSONAR(cpp:S995) the member is given out to be changed
-	friend std::condition_variable &wake_of(gfx::sky_occlusion &Maps) { return Maps.*Wake_; } // NOSONAR(cpp:S995) the member is given out to be changed
+// what the thread of the maps has yet to do, which only the thread itself knows
+template <auto Worker_> struct sky_occlusion_thread {
+	friend gfx::sky_occlusion_worker &worker_of(gfx::sky_occlusion &Maps) { return Maps.*Worker_; } // NOSONAR(cpp:S995) the member is given out to be changed
 };
-auto &jobs_of(gfx::sky_occlusion &Maps);
-std::vector<bool> &dirty_of(gfx::sky_occlusion &Maps);
-std::mutex &mutex_of(gfx::sky_occlusion &Maps);
-std::condition_variable &wake_of(gfx::sky_occlusion &Maps);
-template struct sky_occlusion_thread<&gfx::sky_occlusion::m_jobs, &gfx::sky_occlusion::m_workerdirty, &gfx::sky_occlusion::m_mutex, &gfx::sky_occlusion::m_wake>;
+template <auto Jobs_, auto Dirty_, auto Mutex_, auto Wake_> struct sky_occlusion_work {
+	friend std::deque<gfx::sky_occlusion_worker::raster_job> &jobs_in(gfx::sky_occlusion_worker &Worker) { return Worker.*Jobs_; } // NOSONAR(cpp:S995) the member is given out to be changed
+	friend std::vector<bool> &dirty_in(gfx::sky_occlusion_worker &Worker) { return Worker.*Dirty_; } // NOSONAR(cpp:S995) the member is given out to be changed
+	friend std::mutex &mutex_in(gfx::sky_occlusion_worker &Worker) { return Worker.*Mutex_; } // NOSONAR(cpp:S995) the member is given out to be changed
+	friend std::condition_variable &wake_in(gfx::sky_occlusion_worker &Worker) { return Worker.*Wake_; } // NOSONAR(cpp:S995) the member is given out to be changed
+};
+gfx::sky_occlusion_worker &worker_of(gfx::sky_occlusion &Maps);
+std::deque<gfx::sky_occlusion_worker::raster_job> &jobs_in(gfx::sky_occlusion_worker &Worker);
+std::vector<bool> &dirty_in(gfx::sky_occlusion_worker &Worker);
+std::mutex &mutex_in(gfx::sky_occlusion_worker &Worker);
+std::condition_variable &wake_in(gfx::sky_occlusion_worker &Worker);
+template struct sky_occlusion_thread<&gfx::sky_occlusion::m_worker>;
+template struct sky_occlusion_work<&gfx::sky_occlusion_worker::m_jobs, &gfx::sky_occlusion_worker::m_dirty, &gfx::sky_occlusion_worker::m_mutex, &gfx::sky_occlusion_worker::m_wake>;
 
 // a tree which sways, which only the loader of the models marks
 template <auto Member_> struct model_sways {
@@ -74,12 +81,12 @@ class kept_maps final : public gfx::sky_occlusion {
 	void settle() {
 		for (auto quiet{0}; active() && quiet < 3;) {
 			give_empty_job();
-			wake_of(*this).notify_one();
+			wake_in(worker_of(*this)).notify_one();
 			while (jobs_left()) {
 				std::this_thread::yield();
 			}
-			std::scoped_lock const lock{mutex_of(*this)};
-			auto const idle{jobs_of(*this).empty() && std::ranges::none_of(dirty_of(*this), [](bool const Dirty) { return Dirty; })};
+			std::scoped_lock const lock{mutex_in(worker_of(*this))};
+			auto const idle{jobs_in(worker_of(*this)).empty() && std::ranges::none_of(dirty_in(worker_of(*this)), [](bool const Dirty) { return Dirty; })};
 			quiet = idle ? quiet + 1 : 0;
 		}
 	}
@@ -143,13 +150,13 @@ class kept_maps final : public gfx::sky_occlusion {
 		return text + "\n";
 	}
 	void give_empty_job() {
-		std::scoped_lock const lock{mutex_of(*this)};
-		jobs_of(*this).emplace_back();
-		jobs_of(*this).back().generation = std::numeric_limits<std::uint32_t>::max();
+		std::scoped_lock const lock{mutex_in(worker_of(*this))};
+		jobs_in(worker_of(*this)).emplace_back();
+		jobs_in(worker_of(*this)).back().generation = std::numeric_limits<std::uint32_t>::max();
 	}
 	bool jobs_left() {
-		std::scoped_lock const lock{mutex_of(*this)};
-		return false == jobs_of(*this).empty();
+		std::scoped_lock const lock{mutex_in(worker_of(*this))};
+		return false == jobs_in(worker_of(*this)).empty();
 	}
 	texel_values &at(int const X, int const Y, int const Size, int const Texel) {
 		auto const side{gfx::sky_occlusion::layout_of(1).side()};
@@ -376,6 +383,43 @@ TEST_CASE("sky occlusion: the surface for the snow") {
 	scene.frames(3);
 	text += scene.seen("a renderer without the snow", false);
 	test::check_golden_text("skyocclusion/snow", text, tolerance);
+}
+
+TEST_CASE("sky occlusion: the snow on a track the wheels clear is read at once, the others every second") {
+	sky_scene scene;
+	test::setting const snow{Global.gfx_snow, 1};
+	test::setting const lying{Global.physics_snow, true};
+	test::setting const time{test::simulation_time(), 100.0};
+	scene.maps->draw_snow(true);
+	scene.build();
+	auto &track{scene.path({-20.3, 0.9, -40.0}, {-4.6, 0.7, 45.0})};
+	auto &beside{scene.path({12.0, 0.9, -40.0}, {12.0, 0.7, 45.0})};
+	test::snow_on_tracks() = 0.12;
+	scene.frames();
+	test::simulation_time() += 2.0;
+	scene.frame();
+	auto const covered{scene.maps->text()};
+	test::snow_on_tracks() = 0.0;
+	test::simulation_time() += 0.1;
+	scene.frame();
+	CHECK(scene.maps->text() == covered);
+	track.snow_driven(0.0, 10.0);
+	test::simulation_time() += 0.1;
+	scene.frame();
+	auto const cleared{scene.maps->text()};
+	CHECK(cleared != covered);
+	// no sooner than a twentieth of a second after the last time
+	beside.snow_driven(0.0, 10.0);
+	test::simulation_time() += 0.01;
+	scene.frame();
+	CHECK(scene.maps->text() == cleared);
+	test::simulation_time() += 0.1;
+	scene.frame();
+	auto const both{scene.maps->text()};
+	CHECK(both != cleared);
+	test::simulation_time() += 1.0;
+	scene.frame();
+	CHECK(scene.maps->text() == both);
 }
 
 TEST_CASE("sky occlusion: the scenery changes") {

@@ -28,7 +28,8 @@ layout(location = 0) out vec4 out_color;
 void main()
 {
 	vec3 fragnormal = normalize(f_normal);
-	// buried by the surface of the drifts, where the snow lies; the blades over it keep their colour
+	// buried by the surface of the drifts or cut by the depth of the snow (snow_over() of grass_plant.glsl); the blades over it keep
+	// their colour
 	snow_receiver = false;
 	glossiness = phong_glossiness(6.0);
 	metalic = 0.0;
@@ -51,6 +52,8 @@ void main()
 	}
 	pbr_roughness = leaf ? 0.8 : 0.6;
 	pbr_occlusion = leaf ? mix(0.75, 0.25, f_canopy.z) : 1.0;
+	if (f_canopy.w < -1.5)
+		pbr_occlusion = mix(0.95, 0.35, f_canopy.z * clamp((-2.0 - f_canopy.w) / 3.0, 0.0, 1.0));
 	float specular = 0.5 * pbr_occlusion;
 #else
 	float specular = 0.2;

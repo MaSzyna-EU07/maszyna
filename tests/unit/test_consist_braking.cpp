@@ -22,9 +22,14 @@ namespace {
 
 // a three-car Elf ready to run, standing with its brakes released, driven from the front cab of the head car
 struct elf {
-	elf() {
-		for (auto const *car : {"elf_v1/21we-a", "elf_v1/21we-b", "elf_v1/21we-c"}) {
-			unit.add(definition::fiz(car), unit.size() == 0 ? 1 : 0);
+	// Engine: more keys of the Engine: line of each car
+	explicit elf(std::vector<std::pair<char const *, nlohmann::ordered_json>> const &Engine = {}) {
+		for (auto const *path : {"elf_v1/21we-a", "elf_v1/21we-b", "elf_v1/21we-c"}) {
+			auto car{definition::fiz(path)};
+			for (auto const &[key, value] : Engine) {
+				car.set("Engine", key, value);
+			}
+			unit.add(car, unit.size() == 0 ? 1 : 0);
 		}
 		ready = test::start_up(test::driving(unit), line);
 		for (int i = 0; i < 3 && cab().DirActive <= 0; ++i) {
@@ -60,6 +65,7 @@ struct elf {
 constexpr std::size_t mass{0}; // [t]
 constexpr std::size_t deceleration{1}; // the most of the service braking [m/s2]
 constexpr std::size_t demand{2}; // [kN]
+constexpr std::size_t electrodynamic{4}; // the most of the ED brakes [kN]
 constexpr std::size_t saturated{7}; // the vehicles taking no more of the EP force
 
 // where the electropneumatic brakes of the cars stand at full braking at a standstill, with the most each takes set to the
@@ -83,6 +89,37 @@ struct limited_braking {
 	double over{0.0};
 };
 
+// full braking at 60 km/h
+struct running_braking {
+	explicit running_braking(elf &Unit) {
+		Unit.cab().SetMainCtrlPos(0);
+		for (int step = 0; step < 1500; ++step) {
+			for (auto *car : Unit.cars) {
+				car->SetSpeedForTest(60.0);
+			}
+			Unit.step(0.005);
+		}
+		most = Unit.blending.Figures()[electrodynamic];
+		for (auto const *car : Unit.cars) {
+			motors -= car->Ft() * 0.001;
+			cylinders += car->brakes.cylinderPressure;
+		}
+	}
+	double most{0.0}; // of the ED brakes, as the blending counts it [kN]
+	double motors{0.0}; // what they give [kN]
+	double cylinders{0.0}; // the sum of the pressures [bar]
+};
+
+// the inverters past the first half of each car switched off
+void halve_inverters(elf const &Unit) {
+	for (auto *car : Unit.cars) {
+		auto const count{car->inductionMotor.inverterCount};
+		for (auto index = 0; index < count; ++index) {
+			car->SwitchInverter(static_cast<std::size_t>(index), 2 * index < count);
+		}
+	}
+}
+
 } // namespace
 
 TEST_CASE("consist braking: the full braking position demands the most deceleration of the consist, over all its mass") {
@@ -101,6 +138,31 @@ TEST_CASE("consist braking: the full braking position demands the most decelerat
 	CHECK(figures[mass] == doctest::Approx(mass_t));
 	// the holding brake standing still asks for no more than the service braking does
 	CHECK(figures[demand] == doctest::Approx(amax * mass_t));
+}
+
+TEST_CASE("consist braking: the full braking position demands it at once, and the driver's aid shows as much (eu07/maszyna#738)") {
+	elf unit;
+	REQUIRE(unit.ready);
+	unit.cab().SetMainCtrlPos(unit.cab().MainCtrlNoPowerPos());
+	unit.step(10.0);
+	REQUIRE(unit.cab().eimic == doctest::Approx(0.0));
+	// what the consist of a mass and of the most deceleration of the service braking is asked for, of the whole of it
+	auto const share = [&unit]() {
+		auto const &figures{unit.blending.Figures()};
+		return figures[demand] / (figures[deceleration] * figures[mass]);
+	};
+	for (auto *car : unit.cars) {
+		car->SetSpeedForTest(50.0);
+	}
+	unit.cab().SetMainCtrlPos(0);
+	unit.blending.Update(unit.cab(), unit.cars, {}, 0.01);
+	CHECK(unit.cab().EimicReal() == doctest::Approx(-1.0));
+	CHECK(share() == doctest::Approx(1.0));
+	// the holding position keeps it
+	unit.cab().SetMainCtrlPos(2);
+	unit.blending.Update(unit.cab(), unit.cars, {}, 0.01);
+	CHECK(unit.cab().EimicReal() == doctest::Approx(-1.0));
+	CHECK(share() == doctest::Approx(1.0));
 }
 
 TEST_CASE("consist braking: standing at full braking, every car brakes with its electropneumatic brake") {
@@ -322,7 +384,7 @@ constexpr auto fade_ignored{"EdFadeRate ignored"};
 
 bool logged(test::log_capture const &Log, std::string_view const Text) {
 	auto const lines{Log.lines()};
-	return std::ranges::any_of(lines, [Text](std::string const &Line) { return Line.find(Text) != std::string::npos; });
+	return std::ranges::any_of(lines, [Text](std::string_view const Line) { return Line.find(Text) != std::string::npos; });
 }
 
 // the ED brake of a Vectron, which has a lever of its own for it, at full with the speed held: its force at each of the speeds [kN]
@@ -497,6 +559,117 @@ TEST_CASE("consist braking: the pull of the grade is the one on the whole train,
 	CHECK(holds(-0.02, 0.02));
 }
 
+namespace {
+
+// the Elf held by its holding brake, on the level or a grade, then power demanded, with the state of the start every 0.1 s
+struct held_start {
+	struct moment {
+		double shown{0.0}; // the demand of the controller, as the cab shows it
+		double force{0.0}; // of all the motors [kN]
+		double current{0.0}; // the most of the motor currents [A]
+		double inverter{0.0}; // the frequency the sound of the inverters goes by
+		double speed{0.0}; // [km/h]
+	};
+	held_start(double const Delay, double const Release, double const Gradient = 0.0) {
+		elf unit;
+		REQUIRE(unit.ready);
+		put_on_rails(unit);
+		unit.line.gradient = Gradient;
+		unit.cab().brakes.holding.releaseDelay = Delay;
+		unit.cab().brakes.holding.releaseForce = Release;
+		unit.cab().SetMainCtrlPos(0);
+		unit.step(5.0);
+		// the driver waits at neutral, held by the holding brake. straight from braking the ED brake would keep the motors for a while
+		unit.cab().SetMainCtrlPos(unit.cab().MainCtrlNoPowerPos());
+		unit.step(5.0);
+		REQUIRE(unit.cab().ShuntMode);
+		REQUIRE(unit.cab().brakes.cylinderPressure > 1.0);
+		unit.cab().SetMainCtrlPos(unit.cab().MainCtrlPosNo);
+		for (int tenth = 0; tenth < 120; ++tenth) {
+			unit.step(0.095);
+			moment now;
+			now.shown = unit.cab().EimicReal();
+			now.speed = unit.cab().Vel;
+			position += unit.cab().V() * 0.1;
+			back = std::min(back, position);
+			for (auto const *car : unit.cars) {
+				now.force += std::abs(car->Ft()) * 0.001;
+				now.current = std::max(now.current, std::abs(car->inductionMotor.state.fieldCurrent));
+				now.inverter = std::max(now.inverter, car->inductionMotor.inverterFrequency);
+			}
+			run.emplace_back(now);
+		}
+	}
+	moment const &at(double const Seconds) const { return run[static_cast<std::size_t>(std::lround(Seconds * 10.0)) - 1]; }
+	std::vector<moment> run;
+	double position{0.0}; // at the end [m]
+	double back{0.0}; // the furthest it rolled back [m]
+};
+
+} // namespace
+
+TEST_CASE("consist braking: the motors stay off until the holding brake lets go, then come in from nothing") {
+	// as the EN76 starts: the demand rises after 1 s, the brake lets go after 2 s
+	held_start const start{2.0, 0.0};
+	for (auto const second : {0.2, 0.9, 1.5, 1.9, 2.1, 2.5, 3.0, 3.5, 4.0, 6.0, 8.0}) {
+		auto const &now{start.at(second)};
+		MESSAGE(second << " s: demand " << now.shown << ", " << now.force << " kN, " << now.current << " A, inverter " << now.inverter << ", " << now.speed << " km/h");
+	}
+	for (int tenth = 1; tenth < 20; ++tenth) {
+		CAPTURE(tenth);
+		CHECK(start.at(0.1 * tenth).force < 0.1);
+		CHECK(start.at(0.1 * tenth).current < 1.0);
+		CHECK(start.at(0.1 * tenth).inverter < 0.001);
+		CHECK(start.at(0.1 * tenth).speed < 0.01);
+	}
+	// the demand shown isn't held back
+	CHECK(start.at(1.9).shown > 0.1);
+	// no jump as the brake lets go, nor anywhere on the way to the demand
+	auto const full{start.at(12.0).force};
+	for (std::size_t index = 1; index < start.run.size(); ++index) {
+		CAPTURE(index);
+		CHECK(start.run[index].force - start.run[index - 1].force < 0.1 * full);
+	}
+	CHECK(start.at(2.5).force > 1.0);
+	CHECK(start.at(8.0).speed > 5.0);
+}
+
+TEST_CASE("consist braking: the motors of a holding brake without a delay, or one waiting for them, aren't held back") {
+	held_start const undelayed{0.0, 0.0};
+	CHECK(undelayed.at(0.5).force > 0.5);
+	// the brake waits for the force of the motors: without it, it would never let go
+	held_start const waiting{2.0, 1.1};
+	CHECK(waiting.at(1.9).force > 1.0);
+	CHECK(waiting.at(8.0).speed > 5.0);
+}
+
+TEST_CASE("consist braking: with the motors off until the holding brake lets go, the unit starts up a grade of 20 permille") {
+	held_start const start{2.0, 0.0, -0.02};
+	MESSAGE("back " << start.back << " m, at the end " << start.position << " m, " << start.at(12.0).speed << " km/h");
+	CHECK(start.back > -0.05);
+	CHECK(start.position > 5.0);
+}
+
+TEST_CASE("consist braking: the motors follow the demand at once under way") {
+	elf unit;
+	REQUIRE(unit.ready);
+	put_on_rails(unit);
+	unit.cab().brakes.holding.releaseDelay = 2.0;
+	for (auto *car : unit.cars) {
+		car->SetSpeedForTest(40.0);
+	}
+	unit.cab().SetMainCtrlPos(unit.cab().MainCtrlNoPowerPos());
+	unit.step(5.0);
+	REQUIRE_FALSE(unit.cab().ShuntMode);
+	unit.cab().SetMainCtrlPos(unit.cab().MainCtrlPosNo);
+	// short of the delay, with what was left of the braking before gone
+	unit.step(1.5);
+	for (auto const *car : unit.cars) {
+		CHECK(car->brakes.holding.tractionLimit == 1.0);
+	}
+	CHECK(unit.cab().Ft() > 10000.0);
+}
+
 TEST_CASE("consist braking: the holding brake comes in under its speed and is off over twice of it") {
 	auto const shunting = [](double const HoldingSpeed, double const Speed, bool const Before) {
 		elf unit;
@@ -519,4 +692,58 @@ TEST_CASE("consist braking: the holding brake comes in under its speed and is of
 	CHECK(shunting(1.0, 0.9, false));
 	CHECK(shunting(1.0, 1.9, true));
 	CHECK_FALSE(shunting(1.0, 2.1, true));
+}
+
+TEST_CASE("consist braking: half of the inverters out, the others brake with EDInverterLoss and the air makes up for the rest") {
+	elf whole{{{"InvNo", 2}}};
+	elf cut{{{"InvNo", 2}}};
+	elf halved{{{"InvNo", 2}, {"EDInverterLoss", "Proportional"}}};
+	REQUIRE(whole.ready);
+	REQUIRE(cut.ready);
+	REQUIRE(halved.ready);
+	halve_inverters(cut);
+	halve_inverters(halved);
+	running_braking const all{whole};
+	running_braking const none{cut};
+	running_braking const half{halved};
+	REQUIRE(all.motors > 50.0);
+	CHECK(none.most == 0.0);
+	CHECK(none.motors == doctest::Approx(0.0));
+	CHECK(half.most == doctest::Approx(0.5 * all.most));
+	CHECK(half.motors == doctest::Approx(0.5 * all.motors).epsilon(0.05));
+	CHECK(half.cylinders > all.cylinders);
+	CHECK(half.cylinders < none.cylinders);
+}
+
+TEST_CASE("consist braking: the driver's limit cuts the ED brakes and the air makes up for it") {
+	elf plain;
+	elf limited{{{"EDLimitPN", 20}}};
+	REQUIRE(plain.ready);
+	REQUIRE(limited.ready);
+	for (auto *car : limited.cars) {
+		car->inductionMotor.ToggleBrakingLimit();
+	}
+	running_braking const all{plain};
+	running_braking const cut{limited};
+	CHECK(cut.motors > 0.0);
+	CHECK(cut.motors < 20.5 * 3.0);
+	CHECK(cut.motors < all.motors);
+	CHECK(cut.cylinders > all.cylinders);
+}
+
+TEST_CASE("consist braking: an emergency braking goes by the air alone with EDEmergencyOff") {
+	for (auto const threshold : {0.0, 3.0}) {
+		CAPTURE(threshold);
+		elf unit{{{"EDEmergencyOff", threshold}}};
+		REQUIRE(unit.ready);
+		unit.blending.Update(unit.cab(), unit.cars, {}, 0.01);
+		auto const before{unit.blending.Figures()[electrodynamic]};
+		CHECK(before > 0.0);
+		for (auto *car : unit.cars) {
+			car->brakePipe.SetPressure(2.0);
+		}
+		REQUIRE(unit.cab().brakePipe.Pressure() < 3.0);
+		unit.blending.Update(unit.cab(), unit.cars, {}, 0.01);
+		CHECK(unit.blending.Figures()[electrodynamic] == (threshold > 0.0 ? 0.0 : before));
+	}
 }

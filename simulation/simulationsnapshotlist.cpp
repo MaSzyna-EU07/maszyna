@@ -139,16 +139,19 @@ std::string saved_games_folder()
 std::vector<std::string> list_arguments(std::span<std::string const> const Arguments)
 {
 	std::vector<std::string> kept;
-	for (std::size_t index{0}; index < Arguments.size(); ++index)
+	auto named{false}; // the argument before was -ini: this one is the name of its file, whatever it looks like
+	for (auto const &argument : Arguments)
 	{
-		auto const &argument{Arguments[index]};
-		if (argument == "-vr")
-			kept.emplace_back(argument);
-		else if (argument == "-ini" && index + 1 < Arguments.size())
+		if (named)
 		{
+			kept.emplace_back("-ini");
 			kept.emplace_back(argument);
-			kept.emplace_back(Arguments[++index]);
+			named = false;
 		}
+		else if (argument == "-vr")
+			kept.emplace_back(argument);
+		else
+			named = argument == "-ini";
 	}
 	kept.emplace_back("--saved-games");
 	return kept;
@@ -221,35 +224,48 @@ std::optional<saved_game> read_saved_game(std::string const &File)
 	return game;
 }
 
+namespace
+{
+
+// the game saved in the file of the entry; none when it's another file, or can't be read
+std::optional<saved_game> game_of(std::filesystem::directory_entry const &Entry)
+{
+	std::string file;
+	try
+	{
+		file = Entry.path().generic_string();
+	}
+	catch (std::system_error const &)
+	{
+		// a name the code page of the system can't hold isn't one the game wrote
+		return std::nullopt;
+	}
+	if (std::error_code error; false == file.ends_with(extension) || false == Entry.is_regular_file(error))
+		return std::nullopt;
+	try
+	{
+		return read_saved_game(file);
+	}
+	catch (std::system_error const &)
+	{
+		// a damaged file can name a scenery the system has no name for; the others are listed
+		ErrorLog(std::format("saved games: \"{}\" can't be read", file));
+		return std::nullopt;
+	}
+}
+
+} // namespace
+
 std::vector<saved_game> saved_games()
 {
 	std::vector<saved_game> games;
 	std::error_code error;
 	std::filesystem::directory_iterator entry{saved_games_folder(), std::filesystem::directory_options::skip_permission_denied, error};
-	for (; entry != std::filesystem::directory_iterator{}; entry.increment(error))
+	while (entry != std::filesystem::directory_iterator{})
 	{
-		std::string file;
-		try
-		{
-			file = entry->path().generic_string();
-		}
-		catch (std::system_error const &)
-		{
-			// a name the code page of the system can't hold isn't one the game wrote
-			continue;
-		}
-		if (false == file.ends_with(extension) || false == entry->is_regular_file(error))
-			continue;
-		try
-		{
-			if (auto game{read_saved_game(file)}; game.has_value())
-				games.emplace_back(std::move(*game));
-		}
-		catch (std::system_error const &)
-		{
-			// a damaged file can name a scenery the system has no name for; the others are listed
-			ErrorLog(std::format("saved games: \"{}\" can't be read", file));
-		}
+		if (auto game{game_of(*entry)}; game.has_value())
+			games.emplace_back(std::move(*game));
+		entry.increment(error);
 	}
 	std::ranges::stable_sort(games, std::ranges::greater{}, &saved_game::saved);
 	return games;

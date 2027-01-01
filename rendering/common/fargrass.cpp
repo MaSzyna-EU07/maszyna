@@ -31,6 +31,8 @@ float constexpr far_heads{0.35f};
 // the blades end, 70 m and more away, and the table of a chunk stays small: 64 x 68 texels rather than 251 x 255 for a paint of a
 // sample per metre
 int constexpr far_grass_intervals{63};
+// a kind which follows the seasons less than this stays green in winter
+float constexpr follows_winter{0.5f};
 
 // the samples of a paint of Samples intervals along a side the point Index of Intervals along it stands for: those nearer to it
 // than to its neighbours
@@ -54,6 +56,15 @@ std::uint8_t far_grass_average(std::uint8_t const *Plane, int const Samples, int
 	return static_cast<std::uint8_t>((sum + count / 2) / count);
 }
 
+// how deep the shade under a sward of the kind is with gfx.grass.natural: none under a lawn, whole under a meadow; below 0 for a crop,
+// which is no part of the sward. 0 without the setting
+float shadeDepth(grass_kind const &Kind, bool const Natural)
+{
+	if (false == Natural)
+		return 0.f;
+	return GrassKindIsCrop(Kind) ? -1.f : std::clamp((Kind.height - 0.05f) / 0.2f, 0.f, 1.f);
+}
+
 } // namespace
 
 glm::vec3 GrassSeason(int const Yearday)
@@ -74,6 +85,12 @@ glm::vec3 GrassSeason(int const Yearday)
 			return glm::mix(year[i - 1].value, year[i].value, t * t * (3.f - 2.f * t));
 		}
 	return year[std::size(year) - 1].value;
+}
+
+float GrassDormancy(glm::vec3 const &Season)
+{
+	auto const t{std::clamp((Season.x - 0.5f) / 0.15f, 0.f, 1.f)};
+	return t * t * (3.f - 2.f * t);
 }
 
 glm::vec4 GrassFrameLod(float const Distance, float const FadeDistance)
@@ -99,6 +116,11 @@ bool GrassKindIsCrop(gfx::grass_kind const &Kind)
 	return Kind.archetype != 0 || Kind.reach > 0.f;
 }
 
+float GrassKindDormancy(gfx::grass_kind const &Kind, float const Dormant)
+{
+	return (GrassKindIsCrop(Kind) || Kind.seasonal < follows_winter) ? 0.f : Dormant * Kind.seasonal;
+}
+
 bool GrassKindDrawn(gfx::grass_kind const &Kind, float const Crops)
 {
 	return Crops > 0.f || false == GrassKindIsCrop(Kind);
@@ -111,14 +133,20 @@ float GrassShade()
 	return albedo * std::exp(-0.3f * leaves * (1.f - far_tops));
 }
 
-glm::vec3 FarGrassColour(gfx::grass_kind const &Kind, glm::vec3 const &Season)
+glm::vec3 FarGrassColour(gfx::grass_kind const &Kind, glm::vec3 const &Season, float const Dormant)
 {
 	// as the blades of grass_plant.glsl on average, which dry out at 0.6 to 1.4 times the dryness of the season
 	auto const dry{std::clamp(Season.x * Kind.seasonal, 0.f, 1.f)};
 	auto const bottom{glm::mix(Kind.base, Kind.dry * 0.45f, dry)};
-	auto const fresh{glm::mix(glm::vec3{1.f}, glm::vec3{1.08f, 1.22f, 0.85f}, Season.y * Kind.seasonal * (1.f - dry))};
+	auto const fresh{glm::mix(glm::vec3{1.f}, grassSpring, Season.y * Kind.seasonal * (1.f - dry))};
 	auto const top{glm::mix(Kind.tip, Kind.dry, dry) * fresh};
-	auto const field{glm::mix(bottom, top, far_tops)};
+	auto field{glm::mix(bottom, top, far_tops)};
+	if (auto const dormant{GrassKindDormancy(Kind, Dormant)}; dormant > 0.f)
+	{
+		// the lush blades and the muddy ones, by their shares
+		auto const lush{glm::mix(Kind.base, Kind.tip * glm::mix(glm::vec3{1.f}, grassSpring, grassLushFresh), far_tops)};
+		field = glm::mix(field, glm::mix(field * grassMud, lush, grassLush), dormant);
+	}
 	return (Kind.archetype != 0 ? glm::mix(field, Kind.head, far_heads) : field);
 }
 
@@ -171,16 +199,20 @@ std::vector<float> FarGrassTable(std::vector<float> const &Layers, int const Col
 		// the blades of grass lit as the ground under them are darker with gfx.grass.shade, the crops and the blades of
 		// gfx.grass.light are as they were
 		auto const shaded{Frame.shade && false == Frame.light && Paint.kinds[kind].archetype == 0};
-		auto const colour{FarGrassColour(Paint.kinds[kind], Frame.season) * (shaded ? GrassShade() : 1.f)};
+		auto const sward{Frame.natural && false == GrassKindIsCrop(Paint.kinds[kind])};
+		auto tone{shaded ? GrassShade() : 1.f};
+		if (sward)
+			tone = grassNaturalAlbedo * grassNaturalShade;
+		auto const colour{FarGrassColour(Paint.kinds[kind], Frame.season, Frame.dormant) * tone};
 		auto const lod{GrassKindLod(Paint.kinds[kind], Frame.lod, Frame.crops)};
 		std::ranges::copy(std::array{colour.r, colour.g, colour.b, 1.f}, texel(kind, 2));
 		// the blades of a sparse kind, or fewer of them drawn (gfx.grass.density), hide less of the ground: the cover was fitted to
 		// those of a kind of the default density; gfx.grass.light draws more blades of the grasses
 		auto const light{(Frame.light && false == GrassKindIsCrop(Paint.kinds[kind])) ? grassLightDensity : 1.f};
 		auto const thickness{std::max(0.f, Paint.kinds[kind].density * Frame.density * light / gfx::grass_kind{}.density)};
-		std::ranges::copy(std::array{lod.y, lod.z, thickness}, texel(kind, 3));
+		std::ranges::copy(std::array{lod.y, lod.z, thickness, shadeDepth(Paint.kinds[kind], Frame.natural)}, texel(kind, 3));
 	}
-	*texel(4, 3) = static_cast<float>(Paint.side);
+	std::ranges::copy(std::array{static_cast<float>(Paint.side), Frame.natural ? 1.f : 0.f}, texel(4, 3));
 	auto const side{static_cast<std::size_t>(Paint.side)};
 	for (std::size_t row = 0; row < side; ++row)
 		for (std::size_t column = 0; column < side; ++column)

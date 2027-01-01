@@ -108,6 +108,13 @@ public:
     // sets base pitch of the emitter to specified value
     sound_source &
         pitch( float const Pitch );
+    // how fast the sound fades with the distance when heard inside the vehicle carrying it, through its body, and the volume trim going
+    // with it; rolloff -1: as heard outside
+    void
+        RolloffInside( float const rolloff, float const trim );
+    // the distance up to which the sound keeps its full volume, where the listener is now
+    float
+        ReferenceDistance();
     // owner setter/getter
     void
         owner( TDynamicObject const *Owner );
@@ -162,6 +169,9 @@ public:
         range( float const Range );
     float
         range() const;
+    // the files the sound plays now, in their order: the opening bookend, if any, and the main sound. none for a sound of chunks
+    std::vector<std::string>
+        PlayedFiles() const;
     // sets the main sound of the emitter to specified buffer, such as one made by the code
     void
         main_buffer( audio::buffer_handle const Buffer );
@@ -374,6 +384,8 @@ private:
     bool m_soundchunksempty { true }; // helper, cached check whether sample table is linked with any actual samples
     int m_crossfaderange {}; // range of transition from one chunk to another
     std::optional< std::array<float, 6> > m_soundproofing; // custom soundproofing parameters
+    float rolloffInside { -1.f }; // how fast the sound fades with the distance when heard inside its owner; -1: as heard outside
+    float rolloffTrimInside { 1.f }; // the volume trim going with rolloffInside
     int m_explicit {}; // parameters given explicitly in the definition, combination of explicit_parameter flags
     // optional inside variant, played instead of this definition when the listener is enclosed in its vehicle (at most one;
     // a vector, as the type isn't complete yet)

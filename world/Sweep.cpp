@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "world/Sweep.h"
+#include "world/CrossingPanels.h"
 #include "editor/editorGauge.hpp"
 
 #include "model/MdlMngr.h"
@@ -16,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/renderer.h"
 #include "scene/scene.h"
 #include "simulation/simulation.h"
+#include "utilities/functionref.h"
 #include "utilities/globalsimulation.h"
 #include "utilities/Logs.h"
 #include "utilities/parser.h"
@@ -351,7 +353,7 @@ world_vertex blend(world_vertex const &A, world_vertex const &B, double const T)
 }
 
 // the part of the polygon on one side of the plane Along = Cut: Side 1 keeps what's beyond it, -1 what's before it
-std::vector<world_vertex> clip(std::vector<world_vertex> const &Polygon, std::function<double(glm::dvec3 const &)> const &Along, double const Cut, double const Side)
+std::vector<world_vertex> clip(std::vector<world_vertex> const &Polygon, function_ref<double(glm::dvec3 const &)> const Along, double const Cut, double const Side)
 {
 	std::vector<world_vertex> result;
 	for (std::size_t i = 0; i < Polygon.size(); ++i)
@@ -369,7 +371,7 @@ std::vector<world_vertex> clip(std::vector<world_vertex> const &Polygon, std::fu
 }
 
 // triangles cut across the axis of the model into slices, so a long face bends with the curve instead of spanning it straight
-std::vector<world_vertex> slices(std::vector<world_vertex> const &Vertices, std::function<double(glm::dvec3 const &)> const &Along, double const Low, double const Width)
+std::vector<world_vertex> slices(std::vector<world_vertex> const &Vertices, function_ref<double(glm::dvec3 const &)> const Along, double const Low, double const Width)
 {
 	std::vector<world_vertex> result;
 	result.reserve(Vertices.size());
@@ -418,10 +420,28 @@ struct layout
 	bool edge_far{false};
 };
 
-// the models with anything to show, in the space of what's laid
+// a crossing panel made of its drawings, named in the place of the model (world/CrossingPanels.h)
+laid_model panel_model(crossing_panels::spec const &Panel, glm::dmat4 const &Scaling)
+{
+	model_part part;
+	part.material = GfxRenderer->Fetch_Material(crossing_panels::texture);
+	part.vertices = crossing_panels::geometry(Panel);
+	for (auto &vertex : part.vertices)
+		vertex.position = glm::dvec3(Scaling * glm::dvec4(vertex.position, 1.0));
+	laid_model model;
+	model.parts.push_back(std::move(part));
+	return model;
+}
+
+// the models with anything to show, in the space of what's laid; or a crossing panel in their place
 void gather_models(sweep_node const &Sweep, std::vector<laid_model> &Models)
 {
 	auto const scaling{glm::scale(glm::dmat4(1.0), Sweep.definition().scale)};
+	if (crossing_panels::spec panel; crossing_panels::parse(Sweep.definition().model, panel))
+	{
+		Models.push_back(panel_model(panel, scaling));
+		return;
+	}
 	for (auto const &entry : Sweep.items())
 	{
 		laid_model model;
@@ -1377,22 +1397,18 @@ double sweep_node::project(glm::dvec3 const &Point, double &Lateral) const
 
 double sweep_node::model_length() const
 {
-	auto const pieces{items()};
-	auto const scaling{glm::scale(glm::dmat4(1.0), m_state.scale)};
+	std::vector<laid_model> models;
+	gather_models(*this, models);
 	double low{std::numeric_limits<double>::max()};
 	double high{-std::numeric_limits<double>::max()};
-	for (auto const &entry : pieces)
-	{
-		std::vector<model_part> parts;
-		gather_parts(entry.model->Root, scaling * entry.transform, entry.skins, entry.model->instance_parts().lights_on, parts);
-		for (auto const &part : parts)
+	for (auto const &model : models)
+		for (auto const &part : model.parts)
 			for (auto const &vertex : part.vertices)
 			{
 				auto const along{m_state.along_x ? vertex.position.x : vertex.position.z};
 				low = std::min(low, along);
 				high = std::max(high, along);
 			}
-	}
 	return high > low ? high - low : 0.0;
 }
 

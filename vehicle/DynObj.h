@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/components/hosetrains.h"
 #include "vehicle/derailmotion.h"
 #include "vehicle/dynamic/trackmoves.h"
+#include "vehicle/dynamic/vehiclecontacts.h"
 #include "world/TrkFoll.h"
 #include "world/SwitchJoint.h"
 #include "vehicle/Button.h"
@@ -36,6 +37,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/mirrors.h"
 #include "vehicle/doorwings.h"
 #include "vehicle/pantographclip.h"
+#include "vehicle/snowahead.h"
 #include "scripting/scriptscreenrules.h"
 
 #include <array>
@@ -55,8 +57,6 @@ class record; // simulation/simulationsnapshot.h
 namespace driver_figure { struct cab_place; } // vehicle/driverfigure.h
 namespace etcstrackside { struct RouteRequest; } // vehicle/etcstrackside.h
 enum class script_language; // scripting/scriptscreens.h
-
-#define EU07_SOUND_BOGIESOUNDS
 
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
@@ -230,6 +230,7 @@ class TDynamicObject { // klasa pojazdu
 
     friend opengl46_renderer;
     friend class vehicle_table;
+    friend class vehicle_contacts;
 
 public:
     static bool bDynamicRemove; // moved from ground
@@ -480,11 +481,41 @@ private:
         TTrack const *rails { nullptr }; // under the axle at the last look, for comparing alone
         bool inswitch { false }; // those rails are of a switch
         SwitchJoint switchjoint; // the joint at the end of a switch near it then
+        TTrack *under { nullptr }; // the track right under the axle, which may be past an end of that of the follower
+        int path { 0 }; // the path of that track the axle runs on
+        double along { 0.0 }; // the place of the axle along that track
+        double railLength { 0.0 }; // the length of the rails under the axle, 0: none to count, as on a switch or a jointless track
+        double sinceSwitch { -1.0 }; // how far the axle has run past the end of a switch while it goes by the joints of its follower's track, -1: it hasn't
     };
     // whether the axle has just passed a rail joint. On a track with dipping joints it goes by them, elsewhere the axle counts a rail off itself
     bool axle_passed_joint( axle_sounds &Axle, double const Move, int const Direction ) const;
-    // whether it has just passed the joint at an end of a switch
-    bool axle_passed_switch_end( axle_sounds &Axle ) const;
+    // whether it has just passed the joint at an end of a switch. With slipAsOne not where a double slip goes on past the end of its part
+    bool axle_passed_switch_end( axle_sounds &Axle, bool const slipAsOne ) const;
+    // sound.switchclatter: the axle counts the rails of the plain track under itself, and clatters on the joints where a switch or a double slip
+    // meets other tracks and on the gaps of their frogs and crossings
+    static bool axlePassedRails( axle_sounds &axle, TTrackFollower const &follower, double const offset, double const move, int const direction );
+    // whether the axle, Offset ahead of the Follower, has just run over a joint at an end of a switch or a double slip, or over a gap in it
+    static bool passedSwitchFeature( axle_sounds &axle, TTrackFollower const &follower, double const offset, double const step );
+    // the same for an axle going by the joints of its track, over which axlePassedRails() doesn't look at the switches
+    bool axlePassedGap( axle_sounds &axle, double const move ) const;
+
+    // the sounds coming from each of the bogies. GE#682: the brakes and the squeal in curves still come from one place of the vehicle,
+    // from every bogie they would be heard otherwise
+    class bogie_sounds {
+    public:
+        // adds a bogie, Offset [m] along the vehicle from its centre, negative ahead of it
+        void AddBogie( float const Offset );
+        // gives every bogie the noise of running; with no bogies placed the vehicle has one, where the noise is
+        void SetNoise( sound_source const &Noise );
+        bool Empty() const { return noise.empty(); }
+        // the noise of the first one: all of them have the same settings
+        sound_source const &Noise() const { return noise.front(); }
+        void PlayNoise( float const Pitch, float const Gain );
+        void StopNoise( bool const Skipend = false );
+
+    private:
+        std::vector<sound_source> noise;
+    };
 
     struct powertrain_sounds {
         sound_source inverter { sound_placement::engine };
@@ -593,6 +624,7 @@ private:
     AirCoupler btCoupler1; // sprzegi
     AirCoupler btCoupler2;
     ByEnd<TModel3d *> m_coupleradapters = { nullptr, nullptr };
+    ByEnd<std::string> m_coupleradaptermodels; // the names of these models, for a simulation snapshot
     AirCoupler btCPneumatic1; // sprzegi powietrzne //yB - zmienione z Button na AirCoupler - krzyzyki
     AirCoupler btCPneumatic2;
     AirCoupler btCPneumatic1r; // ABu: to zeby nie bylo problemow przy laczeniu wagonow,
@@ -685,8 +717,11 @@ private:
     // moving part and other external sounds
     sound_source m_startjolt { sound_placement::general }; // movement start jolt, played once on initial acceleration at slow enough speed
     bool m_startjoltplayed { false };
+    TTrackFollower m_wheelprobe; // goes over the tracks the wheels of a bogie went over, clear_drawn_snow()
+    std::vector<TTrackFollower::Passage> m_wheelpassages;
     bool m_snowwake { false }; // it's among the vehicles throwing up a cloud of snow (gfx.snow.wake), particle_manager::insert_snow_wake()
     double m_snowahead { 0.0 }; // m, the snow lying on the track just before the vehicle, not yet cleared by its axles
+    std::array<snow_ahead::Axle, 2> m_axlesnow; // the snow Axle0 and Axle1 run into, meet_snow()
     double m_snowlifted { 0.0 }; // m, the snow it throws up: before it, or beside the track behind a vehicle which cleared it (snow_wake::Lifted())
     float m_snowthrown { 0.f }; // 0..1, how much of a cloud it makes of that at its speed, in the snow as it lies now (snow_wake::Strength())
     ByEnd<coupler_sounds> m_couplersounds; // always front and rear
@@ -698,11 +733,7 @@ private:
     sound_source sHorn1 { sound_placement::external, 5 * EU07_SOUND_RUNNINGNOISECUTOFFRANGE };
     sound_source sHorn2 { sound_placement::external, 5 * EU07_SOUND_RUNNINGNOISECUTOFFRANGE };
     sound_source sHorn3 { sound_placement::external, 5 * EU07_SOUND_RUNNINGNOISECUTOFFRANGE };
-#ifdef EU07_SOUND_BOGIESOUNDS
-    std::vector<sound_source> m_bogiesounds; // TBD, GE#682: wrapper for all bogie-related sounds (noise, brakes, squeal etc)
-#else
-    sound_source m_outernoise { sound_placement::external, EU07_SOUND_RUNNINGNOISECUTOFFRANGE };
-#endif
+    bogie_sounds m_bogiesounds;
     sound_source m_wheelflat { sound_placement::external, EU07_SOUND_RUNNINGNOISECUTOFFRANGE };
     sound_source rscurve { sound_placement::external, EU07_SOUND_RUNNINGNOISECUTOFFRANGE }; // youBy
     sound_source rsDerailment { sound_placement::external, 2 * EU07_SOUND_RUNNINGNOISECUTOFFRANGE }; // McZapkie-051202
@@ -758,6 +789,8 @@ private:
     // the axle the vehicle is counted by, and the other one
     TTrackFollower const &LeadingAxle() const { return iAxleFirst ? Axle1 : Axle0; }
     TTrackFollower const &TrailingAxle() const { return iAxleFirst ? Axle0 : Axle1; }
+    // a search of find_vehicle() along the tracks
+    struct VehicleSearch;
     // whether the end of the vehicle at specified coupler is clear of the way of the fork for a vehicle of specified width
     bool ClearOfForkWay( TTrack const &Fork, std::size_t const Way, int const Coupler, double const Width ) const;
     // ABuFindObject() for such a fork, over the way of it into the bay or the one of the lane: Direction 1 looks the way of the
@@ -770,9 +803,13 @@ private:
     // the way of the switch an axle of the vehicle is on, -1 off it or with its axles on both ways of it
     int path_on( TTrack const *Switch ) const;
     void ABuCheckMyTrack();
-    // the snow on the track under the axles into Track (the more of the two: the leading one meets it), the places the moving
-    // vehicle goes over pushed clear of it (TTrack::snow_at(), physics.snow)
+    // the snow lying on the track before each axle (m_axlesnow), before any of it is pushed away in this update
+    void meet_snow();
+    // the snow the vehicle runs into into Track (the more of its two axles: the leading one meets it), the places the moving
+    // vehicle goes over pushed clear of it (TTrack::snow_cleared(), physics.snow)
     void snow_on_track( TTrackParam &Track );
+    // the snow drawn on the tracks gone where the wheels went as the vehicle moved by Distance (TTrack::snow_drawn())
+    void clear_drawn_snow( double const Distance );
     // the friction of the heads of the rails under the vehicle, as the weather (physics/weatherphysics.h) and the wheels gone over
     // them left them; the wheels of a moving vehicle go over them now
     void rails_on_track( TTrackParam &Track );
@@ -1048,6 +1085,20 @@ private:
     void moveByPhysics( double moveLength, double dt1 );
     double clatterVolume() const;
     void updateAxleClatter( double dDOMoveLen );
+    // the clatter of the axles on the step; false where it isn't followed
+    bool followAxleClatter( double dDOMoveLen );
+    // the counts of the axles on a change of the rail length under the centre of the vehicle
+    void resetAxleCounts();
+    // the rails the axles count from, as the vehicle is placed on the Track
+    void placeAxleRails( TTrack const &track );
+    // sound.clatterinside: how fast the clatter of the vehicle's own wheels fades with the distance heard inside it. As recordings in the
+    // cars and at the open window of a coach have it: the second axle of a bogie about 3 dB quieter than the first, the far bogie about 5 dB
+    static constexpr float clatterRolloffInside { 0.2f };
+    // the volume trim of the clatter heard inside, so that all the axles together are as loud as they were heard before, where the listener is
+    void trimClatterInside();
+    float clatterTrim { 1.f }; // the last trim passed on to the clatter of the axles
+    // forgets where the axles were, when the clatter isn't followed: the next step takes them from where they are then
+    void forgetAxlePlaces();
     void applyJointJolt( int axleindex );
     void updateWheelAngles( double dt1 );
     void updateCurrentCollectors( double dt1 );
@@ -1523,13 +1574,6 @@ public:
 
 
 
-class flank_zones; // vehicle/dynamic/flankzones.h
-class RoadZones; // vehicle/dynamic/roadzones.h
-struct LevelCrossing; // vehicle/dynamic/roadzones.h
-namespace roadcontact {
-struct Share; // vehicle/roadcontact.h
-}
-
 class vehicle_table : public basic_table<TDynamicObject> {
 
 public:
@@ -1566,36 +1610,14 @@ public:
     // where they are without reading each of them. a vehicle moved outside the update is seen there after the next update
     std::vector<glm::dvec3> const &
         positions() const { return m_positions; }
-    // physics.collisions new: the fouling zones and the flank contacts going on of update_flank_contacts(), for the snapshots
-    // (simulation/simulationsnapshot.h, flank_contact). none before the first update looked for them; the one which isn't
-    // const makes them, without the zones, which the next update builds
-    flank_zones const *
-        flank_state() const { return m_flankzones.get(); }
-    flank_zones &
-        flank_state();
-    // the editor changed the rail tracks in place (moved, reshaped, connected or retired one): the fouling zones of the flank
-    // contacts and the crossing zones of the road collisions are made anew at the next update
+    // the vehicles running into each other: off the track, at the switches and on the roads
+    vehicle_contacts const &
+        contacts() const { return m_contacts; }
+    vehicle_contacts &
+        contacts() { return m_contacts; }
+    // the editor changed the rail tracks in place, see vehicle_contacts::tracks_changed()
     void
         tracks_changed() const;
-    // the level crossings of the road collisions, none before the first update made them or without the road collisions
-    RoadZones const *
-        CrossingZones() const;
-    // whether the rail vehicles near the level crossing keep it closed to the road traffic (crossing_yield::Closed()): looked at
-    // again at most once a second of the simulation, for the drivers of the cars, which are updated one after another
-    bool
-        CrossingClosed( LevelCrossing const &Crossing ) const;
-    // for a simulation snapshot: what CrossingClosed() found and still goes by, at the crossing with that point. without it a
-    // driver of the loaded simulation looks at another moment than the one of the run which went on, and stops or goes later
-    struct CrossingFinding {
-        glm::dvec3 point { 0.0 };
-        double checkedAt { 0.0 }; // [s] by Timer::GetTime()
-        bool closed { false };
-    };
-    std::vector<CrossingFinding>
-        CrossingFindings() const;
-    // returns: false if no crossing is there
-    bool
-        RestoreCrossingFinding( CrossingFinding const &Finding );
     // a test run without the assets: the frames of the engines of the vehicles' draws count from the start of the test
     void
         restart_draws() { m_drawframe = 0; }
@@ -1753,69 +1775,7 @@ private:
         updateTrackEnds( std::vector<std::uint8_t> const &Coarse );
     std::vector<std::uint32_t> m_flagged; // the places of the vehicles a check of physics.parallelchecks found, kept for the memory
     std::vector<glm::dvec3> m_positions; // of positions()
-    // physics.derailment new: the bodies of the vehicles off the track and those near them run into each other instead
-    // of into one another: the impulses of the hits, the bodies moved apart, a vehicle on the rails pushed off them;
-    // what the bodies overlap by goes to the log every second
-    void
-        update_off_track_contacts( double const Deltatime );
-    // physics.collisions new: the bodies of the vehicles on the rails at the switches, up to their fouling points, run into
-    // each other from the side (vehicle/flankcontact.h): the force of the contact along their rails and across them, the
-    // wheels of a vehicle pushed over the rail off it. looked at only for a vehicle moving with an axle in a fouling zone
-    // with physics.collisions monitor the log tells of the contacts and they don't act; with physics.trackcheck the vehicles
-    // standing foul of a switch at the start go to the log, whatever the collisions
-    void
-        update_flank_contacts( double const Deltatime );
-    // the fouling zones, made if they aren't, or made anew if the tracks changed
-    void
-        prepare_flank_zones();
-    // physics.trackcheck: the vehicles with a corner of the body in the room of the other way of a switch, closer to its axis
-    // than half the spacing of the axes at the fouling point (trackcheck: <vehicle>: stands foul of the switch ...)
-    void
-        log_foul_vehicles() const;
-    // the vehicle and those on the other way of the switch of a zone it is in, added to Pairs: the pairs of update_flank_contacts()
-    void
-        gather_flank_pairs( TDynamicObject *Vehicle, std::vector<std::pair<TDynamicObject *, TDynamicObject *>> &Pairs ) const;
-    // one pair of them in the update; not Acting (physics.collisions monitor) the log tells of it only
-    void
-        flank_contact( TDynamicObject &First, TDynamicObject &Second, double const Deltatime, bool const Acting ) const;
-    // physics.collisions.road: the road vehicles and the trains meet at the level crossings, the road vehicles at the junctions
-    // (vehicle/roadcontact.h): looked at only for a vehicle moving with an axle on a track of a crossing zone
-    // (vehicle/dynamic/roadzones.h). the zones are made at the first update, and again when the tracks changed
-    void
-        makeRoadZones();
-    void
-        updateRoadContacts( double const deltaTime );
-    // the vehicle and those on the tracks of the zones it is in, added to pairs: the pairs of updateRoadContacts()
-    void
-        gatherRoadPairs( TDynamicObject *vehicle, std::vector<std::pair<TDynamicObject *, TDynamicObject *>> &pairs ) const;
-    // one pair of them in the update; not Acting (physics.collisions monitor) the log tells of it only
-    void
-        roadContact( TDynamicObject &first, TDynamicObject &second, bool const acting );
-    static void
-        pushOnRails( TDynamicObject const &Vehicle, derail_motion::contact_body const &Body, TDynamicObject &Other, derail_motion::contact_body const &Otherbody, glm::dvec3 const &Impulse, derail_motion::contact const &Hit, double const Deltatime );
-    static void
-        offTrackContact( TDynamicObject &vehicle, derail_motion::footprint const &print, TDynamicObject &other, double const Deltatime, std::pair<double, std::string> &deepest );
-    void
-        log_overlaps( double const Deltatime, double const deepest, std::string_view const deepestpair, bool const resting );
-    static void
-        pushOffTrack( TDynamicObject &vehicle, std::pair<glm::dvec3, double> const &change, bool const struck, glm::dvec3 const &shift, bool const shifted );
-    // a contact of update_off_track_contacts() of a vehicle off the track with a road vehicle on its lane
-    // (vehicle_dynamic::RoadWreckMeets()), the footprints in the plan: the hit by the rules of the road collisions, not by those
-    // of a vehicle on the rails, the road vehicle a wreck as it would be on its lane; then the one off the track moved out
-    static void
-        roadWreckContact( TDynamicObject &loose, derail_motion::footprint const &loosePrint, TDynamicObject &car, derail_motion::footprint const &carPrint, derail_motion::contact const &hit );
-    // the share of a road hit the vehicle takes; a wreck leaves its lane thrown by the hit, which the motion off the track
-    // (vehicle/derailmotion.h) takes on
-    static void
-        takeRoadShare( TDynamicObject &vehicle, roadcontact::Share const &share, std::string_view const why );
-
     double m_odometersavetimer { 0.0 }; // simulation time since the odometers were last saved
-    // the most the bodies overlapped by, of the vehicles of update_off_track_contacts(), since it was logged last [m], and
-    // which ones; till the next line in the log [s]; once all of them came to rest it is logged no more
-    double m_overlapmost { 0.0 };
-    std::string m_overlappair;
-    double m_overlapdue { 1.0 };
-    bool m_overlaplogged { false };
     std::vector<physics::Vehicle *> m_brakepipes; // the vehicles of update_brake_pipes(), kept for the memory
     // a test run without the assets (test.noassets), and world.regions (global_settings::own_draws()): each vehicle, or group of the
     // steps of the physics, draws from an engine seeded by the frame and its name, not by the run's engine, so the trains draw the same
@@ -1825,21 +1785,7 @@ private:
     // the trains of the hoses of m_brakepipes, which change seldom: kept from one step to the next while they stay
     physics::hose_trains_cache m_hosetrains;
     std::vector<std::weak_ptr<derail_motion::mesh_ground const>> m_offtrackterrains; // of off_track_terrain()
-    // the fouling zones of the switches and the contacts going on, of update_flank_contacts(); the pairs of an update
-    std::shared_ptr<flank_zones> m_flankzones;
-    std::vector<std::pair<TDynamicObject *, TDynamicObject *>> m_flankpairs;
-    bool m_foulchecked { false }; // the vehicles standing foul went to the log (physics.trackcheck)
-    // the crossing zones of updateRoadContacts(); the pairs of an update
-    std::shared_ptr<RoadZones> roadZones;
-    std::vector<std::pair<TDynamicObject *, TDynamicObject *>> roadPairs;
-    // two vehicles in a road contact: what the log tells when they part
-    struct RoadMeeting {
-        std::string names; // "<first> and <second>"
-        double depth { 0.0 }; // the most they overlapped by [m]
-        bool seen { false }; // in the contact in this update
-    };
-    // by the pair, the places of the vehicles in the table, the earlier first: told in the same order in every run
-    std::map<std::pair<std::uint32_t, std::uint32_t>, RoadMeeting> roadMeetings;
+    vehicle_contacts m_contacts;
 };
 
 

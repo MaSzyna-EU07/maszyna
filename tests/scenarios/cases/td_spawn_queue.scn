@@ -1,0 +1,12 @@
+// added by tests/scenarios/run.py to td.scn, whose own trainsets were removed: a road with one lane each way, a point which sends cars
+// along it and a car nobody drives standing on the lane. the cars come to a stand behind it, are taken off the road after 15 s and are
+// sent again. the point is there before FirstInit, so its cars are made as the scenery loads. the case says how far from the point the
+// car stands (parked, from the start of the lane; the point is 10 m along it), how often a car goes, at what speed, and how many there are
+node -1 0 autotest_road road -3000.0 60.0 0.0 0 0 0 0 0 0 0 -2600.0 60.0 0.0 0 0 lanes 1 1 width 3.5 velocity 50 surface none texlength 4 side both none 0 none kerb 0 slope 0 0 markings none friction 0.9 environment flat endroad
+node -1 0 autotest_cars spawn -2990.0 60.0 1.75 interval {{interval}} variation 0 velocity {{velocity}} count {{count}}
+node -1 0 autotest_cars_golf dynamic road\golf none golf none 0 headdriver 0 0 enddynamic
+endspawn
+FirstInit
+trainset none autotest_road:f1 {{parked}} 0
+node -1 0 {{vehicle}} dynamic road\golf none golf 0 nobody 0 0 enddynamic
+endtrainset

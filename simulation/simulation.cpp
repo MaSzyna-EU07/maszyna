@@ -132,6 +132,12 @@ state_manager::update_regions( double const Deltatime ) {
     m_serializer->update_regions( Deltatime );
 }
 
+void
+state_manager::UpdateCameraRegions( glm::dvec3 const &Camera, double const RealTime ) {
+
+    m_serializer->UpdateCameraRegions( Camera, RealTime );
+}
+
 std::optional<std::vector<std::vector<std::uint64_t>>> const &
 state_manager::late_regions() const {
 
@@ -151,7 +157,7 @@ state_manager::release_restored( std::map<std::uint64_t, region_release::region_
 }
 
 // stores class data in specified file, in legacy (text) format
-void
+std::string
 state_manager::export_as_text( std::string const &Scenariofile ) const {
 
     return m_serializer->export_as_text( Scenariofile );
@@ -497,10 +503,12 @@ bool move_player(TTrain &Senderlocaltrain, TDynamicObject *Targetvehicle) {
 // a cab for the vehicle
 void make_train(TDynamicObject *Targetvehicle) {
 	auto train{std::make_unique<TTrain>()};
+	// setting up the cab puts the dimmer of the headlights to its default, also over the position a snapshot brought back
+	auto const dimmer{Targetvehicle->physics->DimmerPosition()};
 	if (train->Init(Targetvehicle)) {
 		auto &cab{*train};
 		Trains.insert(train.release());
-		snapshot::cab_made(cab);
+		snapshot::cab_made(cab, dimmer);
 		return;
 	}
 	train.reset();
@@ -524,6 +532,15 @@ void enter_vehicle(command_data const &Command) {
 	}
 	if (!targetvehicle)
 		return;
+
+	if( targetvehicle->MyTrack == nullptr ) {
+		// a car of the road traffic waiting at its spawn point, as the one the player sat in is after a saved game loads
+		if( targetvehicle->name() == Global.local_start_vehicle ) {
+			WriteLog( "The vehicle of the player, \"" + Global.local_start_vehicle + "\", isn't on the road now, the player starts outside" );
+			Global.local_start_vehicle = "ghostview";
+		}
+		return;
+	}
 
 	if( auto *senderlocaltrain { Trains.find_id( command_bounds::Train( Command.param2 ) ) };
 	    senderlocaltrain != nullptr && false == move_player( *senderlocaltrain, targetvehicle ) ) {
@@ -934,7 +951,7 @@ void state_manager::delete_eventlauncher(TEventLauncher *launcher) const {
 	if (launcher == nullptr) {
 		return;
 	}
-	launcher->dRadius = 0.0f; // disable it
+	launcher->disable();
 }
 
 // passes specified sound to all vehicles within range as a radio message broadcasted on specified channel

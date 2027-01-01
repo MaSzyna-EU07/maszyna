@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "scene/scenenode.h"
+#include "scene/diffusetexture.h"
 #include "scene/nodewords.h"
 
 #include "model/Model3d.h"
@@ -21,7 +22,6 @@ http://mozilla.org/MPL/2.0/.
 
 #include <chrono>
 #include <format>
-#include <map>
 
 // stores content of the struct in provided output stream
 void
@@ -312,19 +312,8 @@ shape_node::make( node_words::ShapeSource const &Source, scene::node_data const 
 	m_data.material = GfxRenderer->Fetch_Material( token );
 
     // determine way to proceed from the assigned diffuse texture
-    // TBT, GE#692: add methods to material manager to access these simpler
-    auto const texturehandle = m_data.material != null_handle ? GfxRenderer->Material(m_data.material)->GetTexture(0) : null_handle;
-    auto const &texture = texturehandle ? GfxRenderer->Texture(texturehandle) : *ITexture::null_texture(); // dirty workaround for lack of better api
-    bool const clamps = texturehandle ? contains(texture.get_traits(), 's') : false;
-    bool const clampt = texturehandle ? contains(texture.get_traits(), 't') : false;
-
-    // remainder of legacy 'problend' system -- geometry assigned a texture with '@' in its name is treated as translucent, opaque otherwise
-    if( texturehandle != null_handle ) {
-        m_data.translucent = contains(texture.get_name(), '@') && true == texture.get_has_alpha() ? true : false;
-    }
-    else {
-        m_data.translucent = false;
-    }
+    auto const texture { DiffuseTextureOf( m_data.material ) };
+    m_data.translucent = texture.translucent;
 
     // geometry
     enum class subtype {
@@ -342,8 +331,8 @@ shape_node::make( node_words::ShapeSource const &Source, scene::node_data const 
     TriangleAssembler assembler{ m_data.vertices, m_name };
     for( auto vertex : Source.vertices ) {
         // clamp texture coordinates if texture wrapping is off
-        if( true == clamps ) { vertex.texture.s = std::clamp( vertex.texture.s, 0.001f, 0.999f ); }
-        if( true == clampt ) { vertex.texture.t = std::clamp( vertex.texture.t, 0.001f, 0.999f ); }
+        if( texture.clampS ) { vertex.texture.s = std::clamp( vertex.texture.s, 0.001f, 0.999f ); }
+        if( texture.clampT ) { vertex.texture.t = std::clamp( vertex.texture.t, 0.001f, 0.999f ); }
         // convert all data to gl_triangles to allow data merge for matching nodes
         switch( nodetype ) {
             case triangles: { assembler.addTriangle( vertex ); break; }
@@ -487,11 +476,9 @@ shape_node::merge( shape_node &Shape ) {
     if( m_data.material != Shape.m_data.material
      || m_data.lighting != Shape.m_data.lighting
      || m_data.terrainfile != Shape.m_data.terrainfile
-     || m_data.terrain != Shape.m_data.terrain
-     || m_data.clumpPlanes != Shape.m_data.clumpPlanes ) {
+     || m_data.terrain != Shape.m_data.terrain ) {
         // (shapes of different terrain files are kept apart, so the editor can tell which file the geometry comes from, and those of
-        // the terrain files from the others, so that the height layer is made of those alone. the planes of the clumps of grass are
-        // left out near the camera, so nothing else goes in with them)
+        // the terrain files from the others, so that the height layer is made of those alone)
         // can't merge nodes with different appearance
         return false;
     }
@@ -597,64 +584,6 @@ shape_node::compute_radius() {
             glm::length2( vertex.position - m_data.area.center ) );
     }
     m_data.area.radius = static_cast<float>( std::sqrt( squaredradius ) );
-}
-
-namespace {
-
-// the middle of the vertices, the centre of the area of a shape
-glm::dvec3
-middleOfVertices( std::vector<world_vertex> const &vertices ) {
-
-    glm::dvec3 middle { 0.0 };
-    for( auto const &vertex : vertices ) {
-        middle += vertex.position;
-    }
-    return vertices.empty() ? middle : middle / static_cast<double>( vertices.size() );
-}
-
-} // namespace
-
-std::vector<shape_node>
-shape_node::SplitOff( function_ref<std::optional<std::int64_t>( world_vertex const *triangle )> const keyOf ) {
-
-    std::vector<shape_node> parts;
-    if( ( m_data.geometry != null_handle ) || ( false == m_data.userdata.empty() ) ) { return parts; }
-    // the vertices aside, so the parts copy the rest of the data without them
-    auto vertices { std::move( m_data.vertices ) };
-    m_data.vertices.clear();
-    std::vector<world_vertex> kept;
-    std::map<std::int64_t, std::size_t> partOf;
-    auto const triangles { vertices.size() / 3 * 3 };
-    for( std::size_t first = 0; first < triangles; first += 3 ) {
-        auto const begin { vertices.begin() + static_cast<std::ptrdiff_t>( first ) };
-        auto const group { keyOf( &vertices[ first ] ) };
-        if( false == group.has_value() ) {
-            kept.insert( kept.end(), begin, begin + 3 );
-            continue;
-        }
-        auto const [ entry, added ] { partOf.try_emplace( *group, parts.size() ) };
-        if( added ) {
-            auto &part { parts.emplace_back() };
-            part.m_name = m_name;
-            part.m_data = m_data;
-            part.owner = owner;
-        }
-        auto &target { parts[ entry->second ].m_data.vertices };
-        target.insert( target.end(), begin, begin + 3 );
-    }
-    if( true == parts.empty() ) {
-        m_data.vertices = std::move( vertices );
-        return parts;
-    }
-    kept.insert( kept.end(), vertices.begin() + static_cast<std::ptrdiff_t>( triangles ), vertices.end() );
-    m_data.vertices = std::move( kept );
-    m_data.area.center = middleOfVertices( m_data.vertices );
-    invalidate_radius();
-    for( auto &part : parts ) {
-        part.m_data.area.center = middleOfVertices( part.m_data.vertices );
-        part.compute_radius();
-    }
-    return parts;
 }
 
 void shape_node::invalidate_radius() {

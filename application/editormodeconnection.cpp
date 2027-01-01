@@ -248,7 +248,7 @@ bool editor_mode::plan_connection(connection::request &Request, connection::resu
 			plan_connection_fan(Request, target, travel, offset, exclude);
 	}
 	Result = connection::plan(Request);
-	return Result.valid;
+	return connection::settle(Request, Result, tool.connection_shorter());
 }
 
 void editor_mode::mark_connection(connection::kind const Kind)
@@ -515,6 +515,9 @@ std::string editor_mode::connection_readout(connection::result const &Plan) cons
 
 void editor_mode::insert_connection()
 {
+	// a crossover between two lines of the model: the solver's, a command of the model
+	if (model_connection())
+		return;
 	auto &tool{m_switch};
 	connection::request request;
 	connection::result plan;

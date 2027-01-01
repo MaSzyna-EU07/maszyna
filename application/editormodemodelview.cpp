@@ -101,7 +101,7 @@ void renderModelFailure(std::vector<std::string> const &Problems)
 	{
 		std::filesystem::path const file{Global.model_view};
 		ImGui::PushTextWrapPos(ImGui::GetFontSize() * 36.f);
-		ImGui::TextColored(failed_colour, "%s", format(STR_C("The model %s couldn't be read"), data_text_to_utf8(file.filename().string()).c_str()).c_str());
+		ImGui::TextColored(ui_style::Ink(failed_colour), "%s", format(STR_C("The model %s couldn't be read"), data_text_to_utf8(file.filename().string()).c_str()).c_str());
 		ImGui::TextDisabled("%s", data_text_to_utf8(file.parent_path().string()).c_str());
 		ImGui::Separator();
 		for (auto const &problem : Problems)
@@ -226,7 +226,7 @@ bool ModelViewer::Render()
 	// what its loading couldn't find or read: all of it, and in a panel over the view too, when the model couldn't be read
 	if (view.failed)
 	{
-		ImGui::TextColored(failed_colour, "%s", STR_C("The model couldn't be read:"));
+		ImGui::TextColored(ui_style::Ink(failed_colour), "%s", STR_C("The model couldn't be read:"));
 		for (auto const &problem : view.problems)
 			ImGui::TextWrapped("%s", problem.c_str());
 		renderModelFailure(view.problems);

@@ -1836,7 +1836,7 @@ TEST_CASE("a package of the binary form of a newer version, or broken, isn't rea
 	REQUIRE(world_source::read_header(packagefolder, header));
 
 	auto newer{bytes};
-	newer[8] = static_cast<char>(world_source_binary::version + 1);
+	newer[8] = static_cast<char>(world_source_binary::model_version + 1);
 	folder.write("source/map/a.eu07/package.eu07", newer);
 	CHECK_FALSE(world_source::read_header(packagefolder, header));
 	std::string text;
@@ -3087,6 +3087,134 @@ TEST_CASE("the editor saves a scenario stored only into its stored scenario and 
 		CHECK(maps.Write({{"main.scn", text}}, written).empty());
 		CHECK(written.empty());
 		CHECK(files_of(folder.path("source")) == before);
+	}
+	SUBCASE("the model of the tracks goes into the file its tracks are in, alone or with them, and stays through what is written later") {
+		CHECK(maps.Model().empty());
+		std::vector<std::string> written;
+		maps.SetModel("model 1", "main.scn");
+		CHECK(maps.ModelWaits());
+		REQUIRE(maps.Write({}, written).empty());
+		CHECK_FALSE(maps.ModelWaits());
+		CHECK(maps.Model() == "model 1");
+		CHECK(world_source::StoredModel(stored) == "model 1");
+		CHECK(written.empty());
+		// the text as it was, and a second one with the text in one write
+		std::string back;
+		REQUIRE(world_source::ReadStoredFile(stored, back));
+		CHECK(back == text);
+		maps.SetModel("model 2", "main.scn");
+		REQUIRE(maps.Write({{"main.scn", text + "FirstInit\n"}}, written).empty());
+		CHECK(world_source::StoredModel(stored) == "model 2");
+		// taken back with it
+		CHECK(maps.TakeBack().empty());
+		CHECK(maps.Model() == "model 1");
+		CHECK(world_source::StoredModel(stored) == "model 1");
+		REQUIRE(world_source::ReadStoredFile(stored, back));
+		CHECK(back == text);
+		// a write of the text alone keeps it, and the same model again writes nothing
+		REQUIRE(maps.Write({{"main.scn", text + "FirstInit\n"}}, written).empty());
+		CHECK(world_source::StoredModel(stored) == "model 1");
+		auto const now{files_of(folder.path("source"))};
+		maps.SetModel("model 1", "main.scn");
+		REQUIRE(maps.Write({}, written).empty());
+		CHECK(files_of(folder.path("source")) == now);
+	}
+	SUBCASE("a layer made in the editor goes into a stored file, with the model of its tracks, listed in the index, taken back whole") {
+		std::string const layer{"nowe/tory.scm"};
+		std::string const content{"// scenery layer created in the editor\nnode -1 0 t9 track normal 100 1.435 0.2 25 20 0 flat vis 0 0 0 0 0 0 0 0 0 0 100 0 endtrack\n"};
+		CHECK_FALSE(maps.Holds(layer));
+		CHECK(maps.Text(layer) == nullptr);
+		CHECK(maps.Beside(layer) == "source/files/nowe/tory.scm.eu07");
+		// one with its text on the disk, one of a package and the scenario itself aren't kept so
+		folder.write("tekst.scm", "// text\n");
+		CHECK(maps.Beside("tekst.scm").empty());
+		CHECK(maps.Beside("main.scn").empty());
+		CHECK(maps.Beside("../obok.scm").empty());
+
+		auto const edited{text + "include nowe/tory.scm end\n"};
+		std::vector<std::string> written;
+		// refused until the editor says it made it
+		CHECK_FALSE(maps.Write({{layer, content}, {"main.scn", edited}}, written).empty());
+		CHECK_FALSE(std::filesystem::exists(folder.path("source/files/nowe/tory.scm.eu07")));
+		maps.AddFile(layer);
+		// of the next write alone, so given anew with each save
+		maps.SetModel("model of the layer", layer);
+		REQUIRE(maps.Write({{layer, content}, {"main.scn", edited}}, written).empty());
+		CHECK_FALSE(std::filesystem::exists(folder.path(layer)));
+		CHECK(maps.Holds(layer));
+		CHECK_FALSE(maps.Fixed(layer));
+		CHECK(maps.Model() == "model of the layer");
+		auto const file{folder.path("source/files/nowe/tory.scm.eu07")};
+		CHECK(world_source::StoredModel(file) == "model of the layer");
+		CHECK(world_source::StoredModel(stored).empty());
+		std::string back;
+		REQUIRE(world_source::ReadStoredFile(file, back));
+		CHECK(back == content);
+		// the index lists it, so that it isn't taken for one nothing reads
+		scenario_index::Index index;
+		REQUIRE(scenario_index::Read(indexfile, index).empty());
+		REQUIRE(index.stored.has_value());
+		CHECK(std::ranges::find(*index.stored, layer) != index.stored->end());
+		// what the versions of the scenery keep: the layer, not there before, and the stored scenario with its index
+		auto const replaced{maps.Replaced()};
+		auto const kept{std::ranges::find(replaced, std::string{"source/files/nowe/tory.scm.eu07"}, [](auto const &entry) { return entry.first; })};
+		REQUIRE(kept != replaced.end());
+		CHECK_FALSE(kept->second.has_value());
+		CHECK(std::ranges::any_of(replaced, [](auto const &entry) { return entry.first == "source/files/main.scn.eu07" && entry.second.has_value(); }));
+
+		// opened again: read as a layer, its model with it; a change of its text alone keeps the model
+		world_source_editor::MapStore again;
+		again.Open(folder.path(), edited);
+		REQUIRE(again.OpenScenario("main.scn").empty());
+		REQUIRE(again.Text(layer) != nullptr);
+		CHECK(*again.Text(layer) == content);
+		CHECK(again.Holds(layer));
+		CHECK(again.Model() == "model of the layer");
+		REQUIRE(again.Write({{layer, content + "// more\n"}}, written).empty());
+		CHECK(world_source::StoredModel(file) == "model of the layer");
+		CHECK(again.TakeBack().empty());
+		REQUIRE(world_source::ReadStoredFile(file, back));
+		CHECK(back == content);
+
+		// the save which made it taken back: gone, and not of the store any more
+		CHECK(maps.TakeBack().empty());
+		CHECK_FALSE(std::filesystem::exists(file));
+		CHECK_FALSE(maps.Holds(layer));
+		CHECK(maps.Model().empty());
+		CHECK(*maps.Text("main.scn") == text);
+	}
+	SUBCASE("a file the tools keep by themselves goes into a stored file and into the export") {
+		REQUIRE(maps.WriteBeside("main_obrotnice.scm", "// controls\n").empty());
+		CHECK_FALSE(std::filesystem::exists(folder.path("main_obrotnice.scm")));
+		std::size_t files{0};
+		REQUIRE(maps.Export("main.scn", folder.path("export"), files).empty());
+		std::string exported;
+		REQUIRE(read_file(folder.path("export/main_obrotnice.scm"), exported));
+		CHECK(exported == "// controls\n");
+	}
+	SUBCASE("the model of tracks of a map goes into its package, read by whoever opens it, kept by a write of the package") {
+		std::vector<world_source::stored_run> runs;
+		REQUIRE(world_source::StoredScenarioRuns(stored, runs).empty());
+		world_source::package package;
+		auto const root{folder.path() + runs.back().folder};
+		REQUIRE(world_source::ReadPackage(root, package).empty());
+		REQUIRE_FALSE(package.layers.empty());
+		auto const layer{package.layers.front().substr(folder.path().size())};
+		std::vector<std::string> written;
+		maps.SetModel("model of the map", layer);
+		REQUIRE(maps.Write({}, written).empty());
+		CHECK(written.size() == 1);
+		CHECK(world_source::StoredModel(stored).empty());
+		world_source::package now;
+		REQUIRE(world_source::ReadPackage(root, now).empty());
+		CHECK(now.model == "model of the map");
+		CHECK(now.runs.size() == package.runs.size());
+		REQUIRE(world_source::write(root, now).empty());
+		world_source_editor::MapStore again;
+		again.Open(folder.path(), text);
+		CHECK(again.Model() == "model of the map");
+		CHECK(maps.TakeBack().empty());
+		CHECK(maps.Model().empty());
 	}
 	SUBCASE("a trainset added goes into the stored scenario and its index, the packages stay, and the export gives the text") {
 		auto const edited{text + "trainset T1 Track_A 0 0\nnode -1 0 V1 dynamic pkp/wagon none wagon 0 nobody 3 0 enddynamic\nendtrainset\n"};

@@ -606,7 +606,7 @@ void shadow_fitter::measure(command_stream *Commands, depth_source const &Depth,
 	m_readback.push(Commands, Slot, Value, m_buffer.handle(), 0, sizeof(gl::shadow_fit_data));
 }
 
-shadow_fitter::result const *shadow_fitter::latest(std::uint64_t const Completed)
+shadow_fitter::result const *shadow_fitter::take_newest(std::uint64_t const Completed)
 {
 	if (gl::shadow_fit_data data; m_readback.pop(Completed, &data, sizeof(data)))
 	{

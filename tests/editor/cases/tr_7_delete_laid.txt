@@ -1,0 +1,19 @@
+# Laying from the photo: Del on the track just laid, whose end the tool goes on from. The next points don't start from the end of the
+# track deleted, they begin a line of their own. The empty ground north-east of the fixture
+wait 5
+tap f3
+wait 2
+tap l
+wait 2
+laymode traced
+laysigma 0.15
+layp 2000 6000 2150 6000 2300 6000
+wait 2
+layenter
+wait 2
+expect laycontinue 1
+deletetrack
+wait 3
+expect laycontinue 0
+expect laypanel ready shown
+quit

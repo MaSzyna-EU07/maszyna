@@ -331,9 +331,8 @@ std::optional<Exif> ReadExif(std::span<std::uint8_t const> const Jpeg)
 		exif.pitch = applePitch(tiff.Text(camera, 0x927C));
 
 	auto const latitude{coordinate(tiff, gps, 2, 'S')};
-	auto const longitude{coordinate(tiff, gps, 4, 'W')};
 	// a phone without a fix may write zeros, a broken file anything
-	if (latitude.has_value() && longitude.has_value() && (*latitude != 0.0 || *longitude != 0.0) && std::abs(*latitude) < 85.0 && std::abs(*longitude - 19.0) < 60.0)
+	if (auto const longitude{coordinate(tiff, gps, 4, 'W')}; latitude.has_value() && longitude.has_value() && (*latitude != 0.0 || *longitude != 0.0) && std::abs(*latitude) < 85.0 && std::abs(*longitude - 19.0) < 60.0)
 		exif.degrees = glm::dvec2{*latitude, *longitude};
 	exif.direction = tiff.Fraction(gps, 17);
 	exif.magnetic = tiff.Text(gps, 16).starts_with('M');

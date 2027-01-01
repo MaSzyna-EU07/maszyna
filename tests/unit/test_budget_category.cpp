@@ -342,6 +342,24 @@ TEST_CASE("a package holds the category of each of its models once, and one with
 	CHECK(again.categories == read.categories);
 }
 
+TEST_CASE("a package file holds the categories and the model of its tracks together") {
+	test::scratch_folder const folder{"budget_category_model"};
+	auto package{packageOf("node 300 0 none model 1 2 3 0 grass.t3d none endmodel\n")};
+	package.model = "the model";
+	writeRecords(folder.path("both"), package);
+	CHECK(versionOf(folder.path("both/package.eu07"), world_source_binary::package_type) == world_source_binary::model_version);
+	world_source::package read;
+	REQUIRE(world_source::ReadPackage(folder.path("both"), read) == "");
+	CHECK(read.model == "the model");
+	REQUIRE(read.categories.size() == 1);
+	CHECK(read.categories.at("grass") == Category::grass);
+	CHECK(read.stands_for == package.stands_for);
+	// without the model the fields are of the version of the categories
+	read.model.clear();
+	writeRecords(folder.path("plain"), read);
+	CHECK(versionOf(folder.path("plain/package.eu07"), world_source_binary::package_type) == world_source_binary::category_version);
+}
+
 TEST_CASE("the categories of a package are noted whether the load takes it from its text or from its records") {
 	test::scratch_folder const folder{"budget_category_load"};
 	auto package{packageOf("node 300 0 none model 1 2 3 0 bud/shed.t3d none endmodel\n")};

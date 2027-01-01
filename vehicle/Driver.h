@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include <string>
 #include <string_view>
 #include "utilities/Classes.h"
+#include "utilities/functionref.h"
 #include "utilities/utilities.h"
 #include "physics/vehicletypes.h"
 #include "physics/components/fieldshuntbutton.h"
@@ -29,6 +30,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/brakecharge.h"
 #include "vehicle/blackbox.h"
 #include "vehicle/aipower.h"
+#include "vehicle/gensettakeover.h"
 #include "vehicle/ainotching.h"
 
 namespace speed_target { struct position; }
@@ -354,7 +356,7 @@ public:
     // what the driver goes by on the route, for the screens of the cab and the events
     double DesiredVelocity() const { return VelDesired; }
     // a bus is to stand where it is, in a bay (world/RoadBusStop.h). it's told so again and again, and goes on once it no longer is
-    void HoldAtBusStop() { busStopHoldEnd = ElapsedTime + 1.0; }
+    void HoldAtBusStop() { busStopHoldEnd = ElapsedTime + bus_stop_hold; }
     // the resultant acceleration the driver wants, gravity included, as it compares it with AbsAccS [m/s2]
     double DesiredAcceleration() const { return AccDesired + fAccDesiredGravity; }
     double RoadVelocity() const { return VelRoad; }
@@ -374,7 +376,7 @@ public:
     // timetable and what it has made up its mind about, written to an entry of the snapshot and set from one. Left tells
     // the vehicles the load left as the scenery made them, which can't be the ends of the consist
     void snapshot_save( simulation::snapshot::record &Entry ) const;
-    void snapshot_load( simulation::snapshot::record const &Entry, std::function<bool( TDynamicObject const * )> const &Left );
+    void snapshot_load( simulation::snapshot::record const &Entry, function_ref<bool( TDynamicObject const * )> Left );
 private:
     void snapshot_save_table( simulation::snapshot::record &Entry ) const;
     bool snapshot_load_table( simulation::snapshot::record const &Entry );
@@ -461,6 +463,9 @@ private:
     // the same for the vehicles other than those with series motors, which took power on such a section before: these too are to take
     // none, unless they go too slowly to run through it
     bool holdsPowerOff() const;
+    // the traction is fed by the genset of a vehicle whose AI may take it (AI: GensetTakeover), so a section run without power
+    // asks for nothing but the pantographs down
+    bool runsOnGenset() const;
     bool runsWithPantographsDown() const {
         return fOverhead2 > 0.0 || iOverheadDown != 0 || powerlessAhead == powerless_section::Running::lowered; }
     void control_pantographs_setup( int const Setup );
@@ -513,6 +518,11 @@ private:
 	void GuardOpenDoor();
     void pick_optimal_speed( double const Range );
     void adjust_desired_speed_for_obstacles();
+    void stop_short_of_closed_crossing( double const Vel );
+    void follow_road_vehicle( double const Vel, double const Speed );
+    void adjust_desired_speed_for_vehicle_ahead( double const Vel, double const Speed );
+    void slow_down_near_vehicle_ahead( double const Vel, double const Speed );
+    void slow_down_behind_slow_vehicle( double const Speed );
     void adjust_desired_speed_for_limits();
     void set_velocity_for_uncoupling();
     bool increase_train_brake();
@@ -523,7 +533,11 @@ private:
     void adjust_desired_speed_for_final_approach( double const Vel );
     void adjust_desired_speed_for_braking_curve( double const Vel );
     void adjust_desired_speed_for_target_speed( double const Range );
+    void adjust_acceleration_towards_target( double const Vel );
+    void decide_start_towards_target();
     void adjust_desired_speed_for_current_speed();
+    void slow_down_to_desired_speed( double const Vel, double const Stopping, double const Slowing );
+    void hold_desired_speed_downhill( double const Vel );
     void adjust_desired_speed_for_braking_test();
     void control_tractive_and_braking_force();
     // physics.roadsimple: what the driver of a road vehicle asks for, handed to the vehicle for the steps till its next decision
@@ -615,6 +629,7 @@ private:
     ByEnd<int> m_lighthints = { -1, -1 }; // suggested light patterns
     double AccPreferred = 0.0; // preferowane przyspieszenie (wg psychiki kierującego, zmniejszana przy wykryciu kolizji)
     double AccDesired = 0.0; // przyspieszenie, jakie ma utrzymywać (<0:nie przyspieszaj,<-0.1:hamuj)
+    static constexpr double bus_stop_hold{1.0}; // [s] how long a bus is held for by one call of the stop
     double busStopHoldEnd = -1.0; // the time until which a bus is to stand in a bay [s]
     double VelDesired = 0.0; // predkość, z jaką ma jechać, wynikająca z analizy tableki; <=VelSignal
     double fAccDesiredAv = 0.0; // uśrednione przyspieszenie z kolejnych przebłysków świadomości, żeby ograniczyć migotanie
@@ -969,9 +984,23 @@ private:
     void prepare_devices();
     void prepare_brakes();
     bool is_engine_prepared() const;
-    // tells in the log, once, of standing with the pantographs up and no voltage (eu07/maszyna#421)
-    void report_power_stall( bool const Poweravailable, double const Pantographpressure );
+    // standing with the pantographs up and no voltage (eu07/maszyna#421), and telling of it in the log, once
+    ai_power::stall power_stall( bool const Poweravailable, double const Pantographpressure ) const;
+    void report_power_stall( ai_power::stall const Stall );
     ai_power::reporter m_powerstall; // the reports of report_power_stall()
+    // the driver of a dual-mode vehicle changing between the wire and the genset by itself (vehicle/ai/genset.cpp). Stall is
+    // what power_stall() found
+    void control_genset( ai_power::stall const Stall );
+    void switch_traction_source( bool const Genset, std::string_view const Reason );
+    void control_heating_on_genset();
+    void control_train_heating();
+    double train_heating_power() const;
+    void switch_engine_heating( bool const Heaters, bool const Coupled );
+    void control_pantographs_on_genset();
+    bool is_wire_overhead() const;
+    double traction_voltage() const;
+    double traction_min_voltage() const;
+    genset_takeover::Driver m_gensettakeover;
     void close_line_breaker();
     bool ReleaseEngine();
     void Doors( bool const Open, int const Side = 0 );

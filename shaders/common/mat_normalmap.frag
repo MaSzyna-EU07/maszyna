@@ -29,6 +29,8 @@ layout(MATERIAL_TEXTURE(0)) uniform sampler2D diffuse;
 layout(MATERIAL_TEXTURE(1)) uniform sampler2D normalmap;
 
 #define NORMALMAP
+// the ploughed and the harrowed fields have puddles in a downpour (puddles.glsl)
+#define FIELD_SOIL
 #include "light_common.glsl"
 #include "apply_fog.glsl"
 #include "tonemapping.glsl"

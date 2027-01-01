@@ -165,12 +165,14 @@ group_handle node_groups::close() { // NOSONAR signature from scene/scenenodegro
 	return null_handle;
 }
 
+#ifndef EU07_TRACK_TESTS // whose nodes are the game's: scene/scenenode.cpp is a part of eu07_track_tests
 // basic_node has no key function for the Itanium C++ ABI (tooltip() is declared plain but defined inline), so
 // GCC and Clang emit its vtable wherever scenenode.h is used, here too, and the vtable wants radius_().
 // the same as the game's, in scene/scenenode.cpp
 float basic_node::radius_() const {
 	return 0.f;
 }
+#endif
 
 // the checksum of the slices of the packs of the heightmap terrain (scene/heightmapterrain.cpp): the CRC-32 of zlib, as the game's
 std::uint32_t terrain_file::checksum(char const *Data, std::size_t const Size) {
@@ -185,8 +187,12 @@ std::vector<float> const &TModel3d::lod_bounds() {
 }
 
 // the text way of a load from records (world/worldload.h) needs the serializer, which the tests don't have
-void world_load::MakeText(Context &, std::string const &, Origin const &) {}
-void world_load::TemplateGroup(bool) {}
+void world_load::MakeText(Context &, std::string const &, Origin const &) {
+	// no serializer to give the text to
+}
+void world_load::TemplateGroup(bool) {
+	// no serializer to group for
+}
 // and so do the readers of the types: every record goes the text way, but for those of a test which gives readers of its own
 namespace test {
 world_load::Reader (*readerOf)(std::uint32_t){nullptr}; // NOSONAR(cpp:S5421) set by the test which gives readers of its own

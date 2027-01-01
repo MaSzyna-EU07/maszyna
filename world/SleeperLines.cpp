@@ -86,12 +86,24 @@ struct carried_path {
     double sine { 0.0 };
 };
 
+// whether the sleepers of the path crossing the line would meet those of the path the line takes; where Tight, even cut short
+bool close_to( crossing const &Crossing, carried_path const &Carried, bool const Tight ) {
+
+    auto const reach { Tight ? Crossing.path->rails + Carried.rails + 2.0 * beam_overhang_min + end_gap : Crossing.path->half + Carried.half + end_gap };
+    return std::abs( Crossing.across - Carried.across ) * std::min( Crossing.sine, Carried.sine ) < reach;
+}
+
 // whether the plain sleepers of the path crossing the line would meet the sleepers of a path the line takes already
 bool meets( crossing const &Crossing, std::vector<carried_path> const &Taken, bool const Tight ) {
 
-    return std::ranges::any_of( Taken, [ &Crossing, Tight ]( carried_path const &Carried ) {
-        auto const reach { Tight ? Crossing.path->rails + Carried.rails + 2.0 * beam_overhang_min + end_gap : Crossing.path->half + Carried.half + end_gap };
-        return std::abs( Crossing.across - Carried.across ) * std::min( Crossing.sine, Carried.sine ) < reach; } );
+    return std::ranges::any_of( Taken, [ &Crossing, Tight ]( carried_path const &Carried ) { return close_to( Crossing, Carried, Tight ); } );
+}
+
+// whether the path crossing the line runs too close to be parted to the one the line is led along, or to one it takes on the way to it
+bool pressed( crossing const &Crossing, std::vector<carried_path> const &Taken ) {
+
+    return std::ranges::any_of( Taken, [ &Crossing ]( carried_path const &Carried ) {
+        return Carried.across * Crossing.across >= 0.0 && std::abs( Carried.across ) <= std::abs( Crossing.across ) && close_to( Crossing, Carried, true ); } );
 }
 
 // whether the line takes the rails of the crossing: at a narrow angle, meeting a path it takes, coplanar or too close to be parted
@@ -104,10 +116,12 @@ bool takes( sampled_path const &Path, glm::dvec2 const &Forward, crossing const 
         return false;
     }
     if( off_plane( *Crossing.path, Crossing.point, Path ) > coplanar_tolerance ) {
-        if( std::abs( Crossing.across ) * Crossing.sine >= shared_spacing( *Crossing.path, Path ) ) {
+        // to any the line takes on the way, not only the one it's led along: past the diverging tracks of a scissors crossing the main track
+        // has no room for beams of its own, however far the other main track is
+        if( false == pressed( Crossing, Taken ) ) {
             return false;
         }
-        // too close to the path to be parted, out of the plane of its rails
+        // too close to one of them to be parted, out of the plane of the rails of the path
         if( Count ) {
             ++faults().offplane;
         }
@@ -128,7 +142,7 @@ bool blocked( crossing const &Crossing, std::vector<crossing> const &Crossings, 
 
 // the paths whose rails the line of the beam through the point of the path takes, marked among the paths of its cluster crossing
 // the line: those whose plain sleepers would meet the sleepers of the path or of any the line takes already, at a narrow enough
-// angle to the line, and in one plane with the path unless they run too close to be parted
+// angle to the line, and in one plane with the path unless they run too close to any the line takes to be parted
 // the timber takes the rails of a path whose plain sleepers would meet those of a path it takes already; where Tight, only of one so
 // close that their sleepers couldn't be laid apart even cut short
 void carry( sampled_path const &Path, glm::dvec2 const &Forward, glm::dvec2 const &Along, std::vector<crossing> &Crossings, bool const Tight, bool const Count ) {

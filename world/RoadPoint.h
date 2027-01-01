@@ -95,6 +95,14 @@ class roadpoint_node : public scene::basic_node
 		glm::dvec3 direction{0.0, 0.0, 1.0}; // the way the lane goes there
 		float width{3.5f}; // of the lane
 	};
+	// what a level crossing goes by from one look at the rails to the next, for a saved game
+	struct crossing_memory
+	{
+		bool closed{false};
+		double hold{0.0}; // [s] left for the crossing to stay closed after the last train was seen
+		double look{0.0}; // [s] left to the next look at the rails
+		std::map<TDynamicObject const *, double> seen; // rail vehicles near, with how far [m] each was the last time
+	};
 	// constructors
 	explicit roadpoint_node(scene::node_data const &Nodedata);
 	// methods
@@ -134,6 +142,9 @@ class roadpoint_node : public scene::basic_node
 	{
 		return m_closed;
 	}
+	crossing_memory remembered() const;
+	// puts it back, with the orders the drivers have at the stops
+	void restore(crossing_memory const &Memory);
 	std::vector<stop_data> const &stops() const
 	{
 		return m_stops;

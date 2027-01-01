@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "application/editormodeterrainchunks.h"
 #include "application/editormodeshared.h"
+#include "application/uistyle.h"
 #include "editor/editorFormat.hpp"
 #include "editor/editorTerrain.hpp"
 #include "editor/editorTerrainStreamer.hpp"
@@ -278,10 +279,10 @@ template <typename ChunkList, typename GoTo> void renderChunkRow(ChunkList &list
 		ImGui::TextUnformatted(STR_C("loaded"));
 		break;
 	case edited:
-		ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.35f, 1.0f), "%s", STR_C("changed, not saved"));
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.75f, 0.35f, 1.0f)), "%s", STR_C("changed, not saved"));
 		break;
 	case added:
-		ImGui::TextColored(ImVec4(0.45f, 0.9f, 0.45f, 1.0f), "%s", STR_C("new, not saved"));
+		ImGui::TextColored(ui_style::Ink(ImVec4(0.45f, 0.9f, 0.45f, 1.0f)), "%s", STR_C("new, not saved"));
 		break;
 	default:
 		break;

@@ -10,6 +10,8 @@ http:
 
 #include "stdafx.h"
 #include "application/editormode.h"
+#include "application/editorflow.h"
+#include "application/editormodemodel.h"
 #include "application/editoruilayer.h"
 #include "application/editorprojection.h"
 #include "application/editormodeshared.h"
@@ -323,7 +325,7 @@ editor_mode::parallel_offer editor_mode::straight_parallel_offer(editor_track::s
 			{
 				best = error;
 				offer.nearby = true;
-				offer.snaps = error < kParallelSnapWindow && angle <= kParallelSnapAngle;
+				offer.snaps = m_straights.snap_parallel && error < kParallelSnapWindow && angle <= kParallelSnapAngle;
 				offer.spacing = spacing;
 				offer.distance = std::abs(distance);
 				offer.angle = angle;
@@ -348,7 +350,7 @@ glm::dvec3 editor_mode::snap_straight_direction(glm::dvec3 const &Pivot, glm::dv
 {
 	glm::dvec2 const offset{Moved.x - Pivot.x, Moved.z - Pivot.z};
 	auto const length{glm::length(offset)};
-	if (length < 1e-3)
+	if (length < 1e-3 || false == m_straights.snap_parallel)
 		return Moved;
 	auto const direction{offset / length};
 	for (auto const &other : m_straights.neighbours)
@@ -560,6 +562,33 @@ void editor_mode::render_straight_values(editor_track::straight const &line)
 	}
 }
 
+// the break or the S-curve on: what to click next, its curves, the way out
+void editor_mode::render_straight_step()
+{
+	auto &state{m_straights};
+	if (state.tool == 1)
+	{
+		ImGui::SeparatorText(STR_C("Break"));
+		editor_flow::step_line(state.tool_placed ? STR_C("Drag the end of the straight to turn it, let go to lay it") : STR_C("Press on the straight where it's to turn, and drag"), STR_C("Esc cancels"));
+	}
+	else
+	{
+		ImGui::SeparatorText(STR_C("S-curve"));
+		std::array const steps{STR_C("1 of 4: click where the track leaves the straight"), STR_C("2 of 4: click where it's shifted, beside the straight"), STR_C("3 of 4: click where it starts back"), STR_C("4 of 4: click where it's back on the straight")};
+		editor_flow::step_line(steps[std::min<std::size_t>(state.detour.size(), 3)], STR_C("Esc cancels"));
+	}
+	if (ImGui::Button(STR_C("Leave it")))
+	{
+		state.tool = 0;
+		state.tool_placed = false;
+		state.detour.clear();
+	}
+	item_tooltip("Back to the straight, nothing changed");
+	render_straight_curves();
+	if (false == state.status.empty())
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.7f, 0.2f, 1.0f)), "%s", state.status.c_str());
+}
+
 void editor_mode::render_straight_ui()
 {
 	auto &state{m_straights};
@@ -567,24 +596,28 @@ void editor_mode::render_straight_ui()
 	if (line.tracks.empty())
 	{
 		if (false == state.status.empty())
-			ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), "%s", state.status.c_str());
+			ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.7f, 0.2f, 1.0f)), "%s", state.status.c_str());
 		return;
 	}
 	metric_tiles({{format("%.2f m", line.length), STR_C("length"), ImGui::GetColorU32(ImGuiCol_Text)},
 	              {format("%.2f\xc2\xb0", line.azimuth), STR_C("azimuth"), ImGui::GetColorU32(ImGuiCol_Text)},
 	              {format("%+.2f \xe2\x80\xb0", line.grade * 1000.0), STR_C("grade"), ImGui::GetColorU32(ImGuiCol_Text)},
 	              {format("%zu", line.tracks.size()), STR_C("paths"), ImGui::GetColorU32(ImGuiCol_TextDisabled)}});
-	if (false == m_straights.neighbours.empty())
-		ImGui::TextDisabled("%s", STR_C("Nearby straight: the diamond snaps parallel at 4.00 / 4.50 / 4.75 m"));
+	// one thing at a time: the break or the S-curve on, the panel is only of it
+	if (state.tool != 0 || false == state.detour.empty())
+	{
+		render_straight_step();
+		return;
+	}
+	ImGui::Checkbox(STR_C("Keep parallel to the straight beside"), &state.snap_parallel);
+	item_tooltip("The straight dragged stops at the spacings of the tracks of a line, 3.50 to 6.00 m, and turns parallel to the one beside it");
 
 	render_straight_tools(line);
-	if (state.tool != 0)
-		render_straight_curves();
 	if (false == state.status.empty())
-		ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), "%s", state.status.c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.7f, 0.2f, 1.0f)), "%s", state.status.c_str());
 	if (false == state.set.empty())
 	{
-		ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.15f, 1.0f), STR_C("Group: %zu straights move together"), state.set.size());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.6f, 0.15f, 1.0f)), STR_C("Group: %zu straights move together"), state.set.size());
 		ImGui::SameLine();
 		if (ImGui::SmallButton(STR_C("Clear")))
 			state.set.clear();
@@ -875,6 +908,9 @@ void editor_mode::cancel_track_tools()
 		m_route_dragging = false;
 		m_route.design = m_route_drag_from;
 		route_update();
+		// the line the model would lay and its text by the mouse go with the drag
+		if (m_model != nullptr)
+			m_model->preview = {};
 	}
 	if (m_point_drag.active)
 	{
@@ -1517,6 +1553,7 @@ bool editor_mode::start_curve_fit(editor_track::straight const &Line, int const 
 	auto const other_end = [](editor_track::curve const &Curve, glm::dvec3 const &Joint) { return editor_track::touches(*Curve.from, Joint) ? Curve.to : Curve.from; };
 	m_route.from = state.fit_has_before ? other_end(state.fit_before, Line.start) : own_end(Line.start);
 	m_route.to = state.fit_has_after ? other_end(state.fit_after, Line.end) : own_end(Line.end);
+	m_route.through = Line.tracks.empty() ? nullptr : Line.tracks.front();
 	route_reset();
 	if (m_route.chain.tracks.empty())
 		return false;
@@ -1533,8 +1570,13 @@ void editor_mode::update_curve_fit(glm::dvec3 const &Start, glm::dvec3 const &En
 	glm::dvec2 const end{design.end.x, design.end.z};
 	auto const startdirection{glm::normalize(design.start_direction)};
 	auto const enddirection{glm::normalize(design.end_direction)};
-	auto const first{cross(point - start, direction) / cross(startdirection, direction)};
-	auto const last{cross(end - point, direction) / cross(enddirection, direction)};
+	// along the straights the curves come from and go to, to where the one dragged crosses them; 0 where it runs along them
+	auto const crossing = [&direction](glm::dvec2 const &Offset, glm::dvec2 const &Along) {
+		auto const across{cross(Along, direction)};
+		return std::abs(across) > 1e-6 ? cross(Offset, direction) / across : 0.0;
+	};
+	auto const first{crossing(point - start, startdirection)};
+	auto const last{crossing(end - point, enddirection)};
 	auto const make = [&](editor_track::curve const &Curve, double const Offset) {
 		alignment::vertex vertex;
 		vertex.radius = Curve.radius > 0.0 ? std::round(Curve.radius) : 1000.0;
@@ -1549,22 +1591,34 @@ void editor_mode::update_curve_fit(glm::dvec3 const &Start, glm::dvec3 const &En
 		vertex.offset = std::max(0.1, Offset);
 		return vertex;
 	};
-	design.vertices.clear();
+	// a curve of about a half circle or more is laid with two vertices: as large as fits between the straight dragged and the one beyond it
+	auto const middle{(Start + End) * 0.5};
+	auto before{design};
+	before.end = middle;
+	before.end_direction = direction;
+	before.end_reserve = 0.0;
+	auto after{design};
+	after.start = middle;
+	after.start_direction = direction;
+	after.start_reserve = 0.0;
+	std::vector<alignment::vertex> vertices;
 	if (state.fit_has_before)
-		design.vertices.push_back(make(state.fit_before, first));
-	else
+		vertices = alignment::turn_vertices(before, make(state.fit_before, first), state.fit_before.turn);
+	if (state.fit_has_after)
+		std::ranges::copy(alignment::turn_vertices(after, make(state.fit_after, last), state.fit_after.turn), std::back_inserter(vertices));
+	design.vertices = std::move(vertices);
+	if (false == state.fit_has_before)
 	{
 		design.start = Start;
 		design.start_direction = direction;
 		design.start_reserve = 0.0;
 	}
-	if (state.fit_has_after)
-		design.vertices.push_back(make(state.fit_after, last));
-	else
+	if (false == state.fit_has_after)
 	{
 		design.end = End;
 		design.end_direction = direction;
 		design.end_reserve = 0.0;
 	}
 	route_update();
+	route_back_to_laid();
 }

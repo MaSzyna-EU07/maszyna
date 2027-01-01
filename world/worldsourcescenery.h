@@ -23,6 +23,9 @@ http://mozilla.org/MPL/2.0/.
 namespace world_load {
 class Fields;
 }
+namespace model_words {
+struct record_values;
+}
 
 // the types of the records of the source packages (docs/world-format-eu07.md, section 13, "Records") of what a scenery is built of: the
 // model instances (node ... model ... endmodel, TAnimModel::Load()), the triangles (node ... triangles ... endtri) and the lines
@@ -77,5 +80,8 @@ void ReadLinesSource(world_load::Fields &values, scene::node_words::LinesSource 
 // the files in lower case, and the words as written
 std::vector<std::string> ReadTerrainFiles(world_load::Fields &values);
 std::vector<std::string> ReadHeightmapWords(world_load::Fields &values);
+// the values of a record of a model of the layout, past its place and its turn, as the words of its text have them; false for a layout
+// it doesn't know
+bool ReadModelSource(world_load::Fields &values, std::uint32_t layout, model_words::record_values &model);
 
 } // namespace world_source_scenery

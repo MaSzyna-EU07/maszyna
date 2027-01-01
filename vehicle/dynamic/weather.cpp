@@ -22,28 +22,42 @@ http://mozilla.org/MPL/2.0/.
 #include "environment/snowcover.h"
 #include "utilities/utilities.h"
 #include "vehicle/snowwake.h"
+#include "vehicle/wheelreach.h"
+#include "vehicle/wheelsweep.h"
 #include "rendering/particles.h"
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
+
+void TDynamicObject::meet_snow() {
+
+    for( auto const &[ follower, met ] : { std::pair{ &Axle0, &m_axlesnow[ 0 ] }, std::pair{ &Axle1, &m_axlesnow[ 1 ] } } ) {
+        auto const *track { follower->GetTrack() };
+        // the tracks of the trains; the roads keep their snow as they are, and none lies in a tunnel
+        if( ( false == Global.physics_snow ) || ( track == nullptr ) || ( ( track->iCategoryFlag & 1 ) == 0 ) || ( track->eEnvironment == e_tunnel ) ) {
+            met->Clear();
+            continue;
+        }
+        met->Meet( track, follower->GetTranslation(), track->Length(), [ track ]( double const Distance ) { return track->snow_at( Distance, 0.0 ); } );
+    }
+}
 
 void TDynamicObject::snow_on_track( TTrackParam &Track ) {
 
     Track.snow = 0.0;
     Track.snow_density = 0.0;
-    m_snowahead = 0.0;
     m_snowlifted = 0.0;
     m_snowthrown = 0.f;
+    // what holds the vehicle back is the snow its leading axle meets: the other one goes where that one cleared the track
+    m_snowahead = std::max( m_axlesnow[ 0 ].Snow(), m_axlesnow[ 1 ].Snow() );
     if( false == Global.physics_snow ) { return; }
+    Track.snow = m_snowahead;
     auto const moving { std::abs( physics->V() ) > 0.05 };
     for( auto const *axle : { &Axle0, &Axle1 } ) {
         auto *track { axle->GetTrack() };
         // the tracks of the trains; the roads keep their snow as they are
         if( ( track == nullptr ) || ( ( track->iCategoryFlag & 1 ) == 0 ) ) { continue; }
-        // a metre and a half to either side, without the slack of the passage: behind the axle it's cleared, before it not yet
-        auto const distance { axle->GetTranslation() };
-        m_snowahead = std::max( { m_snowahead, track->snow_at( distance + 1.5, 0.0 ), track->snow_at( distance - 1.5, 0.0 ) } );
-        Track.snow = std::max( Track.snow, track->snow_at( axle->GetTranslation() ) );
         if( moving ) {
             track->snow_cleared( axle->GetTranslation() );
         }
@@ -63,6 +77,31 @@ void TDynamicObject::snow_on_track( TTrackParam &Track ) {
     if( auto const level { SnowWakeLevel() }; moving && ( false == m_snowwake ) && ( m_snowlifted > 0.02 ) && ( level > snow_wake::LEVEL_NONE ) ) {
         m_snowwake = true;
         simulation::particles().insert_snow_wake( this, { 0.0, 0.25, 0.0 }, static_cast<float>( std::max( physics->Dim.L - 1.0, 1.0 ) ), level );
+    }
+}
+
+void TDynamicObject::clear_drawn_snow( double const Distance ) {
+
+    // the test mode draws nothing. with gfx.snow put on in the game, the tracks are cleared by the vehicles going over them from then on
+    auto const snow { Global.physics_snow && ( Global.gfx_snow != 0 ) };
+    // the ground over the rails of a sunk track goes the same way
+    if( ( false == snow && false == TTrack::any_coverable() ) || Global.test.enabled || ( Distance == 0.0 ) || physics->OffTrack.active() ) { return; }
+    WheelBase const base { physics->BDist(), physics->ADist(), physics->Dim.L, physics->AxleArangement.find_first_of( "C3" ) != std::string::npos };
+    ListedWheels ahead;
+    ListedWheels behind;
+    for( auto const &axle : m_axlesounds ) {
+        ( axle.offset >= 0.0 ? ahead : behind ).Add( std::abs( axle.offset ) );
+    }
+    m_wheelprobe.MakeProbe( this, &m_wheelpassages );
+    for( auto const &[ axle, wheels ] : { std::pair { &Axle0, &ahead }, std::pair { &Axle1, &behind } } ) {
+        // the tracks of the trains; the roads keep their snow as they are
+        if( auto const *track { axle->GetTrack() }; ( track == nullptr ) || ( ( track->iCategoryFlag & 1 ) == 0 ) ) { continue; }
+        m_wheelpassages.clear();
+        SweepWheels( *axle, m_wheelprobe, WheelReach( base, *wheels ), Distance );
+        for( auto const &passage : m_wheelpassages ) {
+            if( snow ) { passage.track->snow_driven( passage.from, passage.to ); }
+            passage.track->uncover( passage.from, passage.to );
+        }
     }
 }
 
@@ -102,17 +141,16 @@ void TDynamicObject::rails_on_track( TTrackParam &Track ) {
     }
     auto const &rails { simulation::Environment.weather().rails().state() };
     auto factor { 1.0 };
-    for( auto const *axle : { &Axle0, &Axle1 } ) {
+    for( auto const &[ axle, met ] : { std::pair{ &Axle0, &m_axlesnow[ 0 ] }, std::pair{ &Axle1, &m_axlesnow[ 1 ] } } ) {
         auto const *track { axle->GetTrack() };
         if( ( track == nullptr ) || ( ( track->iCategoryFlag & 1 ) == 0 ) ) { continue; }
         auto const distance { axle->GetTranslation() };
         // a tunnel keeps its rails dry and clean
         auto const open { track->eEnvironment != e_tunnel };
-        auto const snow { open ? track->snow_at( distance ) : 0.0 };
         // the worse of the two: the leading axle, on the rail no wheels went over lately
         factor = std::min(
             factor,
-            weather_physics::adhesion_factor( settings, open ? rails : weather_physics::railhead{}, snow, track->since_wheels( distance ) ) );
+            weather_physics::adhesion_factor( settings, open ? rails : weather_physics::railhead{}, met->Snow(), track->since_wheels( distance ) ) );
     }
     Track.friction = Track.friction_dry * factor;
     if( std::abs( physics->V() ) > 0.05 ) {

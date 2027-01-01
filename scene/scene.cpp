@@ -30,14 +30,11 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/placedblocks.h"
 #include "scene/heightlayer.h"
 #include "scene/sharedcache.h"
-#include "scene/grassclumps.h"
-#include "scene/grassground.h"
 #include "scene/ownednodes.h"
 #include "world/TrackRails.h"
 #include "rendering/renderer.h"
 #include "rendering/geometrystreamer.h"
 #include "rendering/common/walksync.h"
-#include "rendering/common/fieldinsects.h"
 #include "widgets/map_objects.h"
 #include "vehicle/aiwire.h"
 #include "physics/vehicle.h"
@@ -161,7 +158,7 @@ basic_cell::on_click( TAnimModel const *Instance ) const {
 
     for( auto *launcher : m_eventlaunchers ) {
         if( launcher->name() == Instance->name()
-         && glm::length2(launcher->location() - Instance->location()) < launcher->dRadius
+         && glm::length2(launcher->location() - Instance->location()) < launcher->range_squared()
          && true == launcher->check_conditions() ) {
             launch_event( launcher, true );
         }
@@ -282,15 +279,15 @@ basic_cell::update_events() const {
     // event launchers
     for( auto *launcher : m_eventlaunchers ) {
         glm::dvec3 campos = Global.pCamera.Pos;
-        double radius = launcher->dRadius;
-        if (launcher->train_triggered && simulation::Train) {
+        double radius = launcher->range_squared();
+        if (launcher->is_train_triggered() && simulation::Train) {
             campos = simulation::Train->Dynamic()->HeadPosition();
             radius *= Timer::GetDeltaTime() * simulation::Train->Dynamic()->GetVelocity() * 0.277;
         }
 
         if( launcher->check_conditions()
             && ( radius < 0.0
-                || glm::distance2( launcher->location(), campos ) < launcher->dRadius ) ) {
+                || glm::distance2( launcher->location(), campos ) < launcher->range_squared() ) ) {
             if( launcher->check_activation() )
                 launch_event( launcher, true );
             if( launcher->check_activation_key() )
@@ -889,9 +886,6 @@ basic_cell::MakeGeometry( gfx::geometrybank_handle const &Bank, gfx::geometryban
 
     if( false == made.shapes ) {
         made.shapes = true;
-        if( true == ClassicGrassClumps::Wanted() ) {
-            TakeGrassClumps();
-        }
         for( auto &shape : m_shapesopaque )      { shape.create_geometry( shapeBank ); }
         for( auto &shape : m_shapestranslucent ) { shape.create_geometry( shapeBank ); }
     }
@@ -1001,59 +995,6 @@ basic_cell::PathMade( TTrack const &Path ) const {
     return ( found == m_paths.end() ) || ( static_cast<std::size_t>( found - m_paths.begin() ) < made.paths );
 }
 
-namespace {
-
-// the kind of the clumps of grass a shape may hold, by its material: gfx::ModelKind()
-int
-clumpKind( shape_node const &shape ) {
-
-    auto const *material { ( shape.data().material != null_handle ) ? GfxRenderer->Material( shape.data().material ) : nullptr };
-    if( material == nullptr ) { return -1; }
-    auto name { material->GetName() };
-    std::ranges::transform( name, name.begin(), []( unsigned char const Character ) { return static_cast<char>( std::tolower( Character ) ); } );
-    return gfx::ModelKind( name );
-}
-
-// the planes of the clumps of grass of the shape moved into planes, one shape for each square of the clumps, drawn beyond the reach
-// of the blades (scene_walk), and the places of the clumps kept. returns: whether the shape has nothing left
-bool
-takeClumpsOf( shape_node &shape, std::vector<shape_node> &planes ) {
-
-    auto const kind { clumpKind( shape ) };
-    if( kind < 0 ) { return false; }
-    auto parts { shape.SplitOff( [ kind ]( world_vertex const *triangle ) -> std::optional<std::int64_t> {
-        auto const plane { ClassicGrassClumps::PlaneOf( triangle ) };
-        if( false == plane.has_value() ) { return std::nullopt; }
-        GrassClumps().Add( plane->foot, kind );
-        return ClassicGrassClumps::Square( plane->foot ); } ) };
-    if( true == parts.empty() ) { return false; }
-    for( auto &part : parts ) {
-        part.ClumpPlanes();
-        planes.push_back( std::move( part ) );
-    }
-    return shape.data().vertices.empty();
-}
-
-} // namespace
-
-void
-basic_cell::TakeGrassClumps() {
-
-    for( auto *shapes : { &m_shapesopaque, &m_shapestranslucent } ) {
-        std::vector<shape_node> planes;
-        std::vector<std::size_t> emptied;
-        for( std::size_t index = 0; index < shapes->size(); ++index ) {
-            if( takeClumpsOf( ( *shapes )[ index ], planes ) ) {
-                emptied.push_back( index );
-            }
-        }
-        for( auto const index : emptied | std::views::reverse ) {
-            shapes->erase( shapes->begin() + static_cast<std::ptrdiff_t>( index ) );
-        }
-        std::ranges::move( planes, std::back_inserter( *shapes ) );
-    }
-}
-
 void basic_cell::create_map_geometry(std::vector<gfx::basic_vertex> &Bank, const gfx::geometrybank_handle Extra) const
 {
     if (!m_active)
@@ -1093,18 +1034,18 @@ glm::vec3 basic_cell::find_nearest_track_point(const glm::dvec3 &pos) const
 
 // executes event assigned to specified launcher
 void
-basic_cell::launch_event( TEventLauncher *Launcher, bool local_only ) const {
+basic_cell::launch_event( TEventLauncher const *Launcher, bool local_only ) const {
 	WriteLog( "Eventlauncher: " + Launcher->name() );
 	if (!local_only) {
-		if( Launcher->Event1 ) {
-			simulation::Events.AddToQuery( Launcher->Event1, nullptr );
+		if( Launcher->first_event() ) {
+			simulation::Events.AddToQuery( Launcher->first_event(), nullptr );
 		}
 	} else {
         command_relay commandrelay;
-        if (Global.shiftState && Launcher->Event2 != nullptr)
-			commandrelay.post(user_command::queueevent, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &Launcher->Event2->name());
-		else if (Launcher->Event1)
-			commandrelay.post(user_command::queueevent, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &Launcher->Event1->name());
+        if (Global.shiftState && Launcher->second_event() != nullptr)
+			commandrelay.post(user_command::queueevent, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &Launcher->second_event()->name());
+		else if (Launcher->first_event())
+			commandrelay.post(user_command::queueevent, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &Launcher->first_event()->name());
 	}
 }
 
@@ -2487,9 +2428,6 @@ section_in_region( int const Row, int const Column ) {
 basic_region::basic_region() = default;
 
 basic_region::~basic_region() {
-
-    GrassClumps().Clear();
-    GrassGround().Clear();
 
     m_sections.clear();
     // no section waits on a damaged file any more, and the next start writes it anew

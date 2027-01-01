@@ -39,7 +39,7 @@ struct LongMessageFrame {              // structure for the communication with E
     };
 };
 
-void Navigate( std::string const &ClassName, UINT Msg, WPARAM wParam, LPARAM lParam );
+void Navigate( char const *ClassName, UINT Msg, WPARAM wParam, LPARAM lParam );
 
 // Message: the bytes of a MessageFrame as they came, possibly fewer than the whole of it
 void OnCommandGet( std::span<char const> Message );

@@ -1,0 +1,34 @@
+# Curves: two free ends side by side, heading the same way out, joined with a half circle at once, no vertex being possible between
+# their straights. ua and ub: straights 400 m apart, both ending at z 2300; joined, nothing is left open and nothing kinks at them. The
+# curve opened in the plan tool then is one curve: dragging a vertex of it slides it, letting go lays it, the ends still joined
+# The vertex has to lie in the view: a window of 1600x900 given with --ini
+#> append node -1 0 ua track normal 100 1.435 0.15 25.0 20 0 flat vis rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1 2000 0 2000 0 0 0 0 0 0 0 2000 0 2300 0 0 endtrack
+#> append node -1 0 ub track normal 100 1.435 0.15 25.0 20 0 flat vis rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1 2400 0 2000 0 0 0 0 0 0 0 2400 0 2300 0 0 endtrack
+wait 5
+softcursor 1
+tap f3
+wait 3
+join 2000 2300 2400 2300
+wait 2
+expect joint ua end 0.01 0.1 1
+expect joint ub end 0.01 0.1 1
+expect steps 1
+camera 2200 900 2300 2200 0 2300.5
+wait 3
+route 2200 2500 1
+wait 3
+expect route ua out
+mouseat 2200 0 2500
+wait 1
+mouseat 2000 0 2500
+wait 3
+button left press
+wait 2
+glide 2000 0 2470 6 2
+wait 2
+button left release
+wait 5
+expect steps 2
+expect joint ua end 0.01 0.1 1
+expect joint ub end 0.01 0.1 1
+quit

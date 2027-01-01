@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include <string_view>
 #include <vector>
 
+#include "utilities/functionref.h"
 #include "world/budgetcategory.h"
 #include "world/worldcache.h"
 #include "world/worldsourcebinary.h"
@@ -241,6 +242,6 @@ std::string NotedName(std::string_view file);
 // template are an error in the log, once for the template, and the first one read is used. Path: the file of a definition as it is on
 // the disk. Read: the definition read, where the caller wants it. Text: false where the caller only asks whether it's there, so that
 // the text of a definition of records isn't made
-bool ReadNoted(std::string const &sceneryFolder, std::string const &name, std::function<std::string(std::string const &)> const &path, std::string &bytes, Definition *read = nullptr, bool text = true);
+bool ReadNoted(std::string const &sceneryFolder, std::string const &name, function_ref<std::string(std::string const &)> path, std::string &bytes, Definition *read = nullptr, bool text = true);
 
 } // namespace world_source_prefab

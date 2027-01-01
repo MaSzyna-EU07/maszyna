@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/transparenthash.h"
 #include "world/whoismode.h"
 #include "world/eventnames.h"
+#include "world/eventqueue.h"
 
 #include <algorithm>
 #include <functional>
@@ -59,8 +60,10 @@ public:
         static constexpr int track_free { 1 << 4 };
         static constexpr int probability { 1 << 5 };
     };
-// constructor
+// constructors
     basic_event() = default;
+    basic_event( basic_event const & ) = delete;
+    basic_event &operator=( basic_event const & ) = delete;
 // destructor
     virtual ~basic_event();
 // types
@@ -86,9 +89,9 @@ public:
     };
     // a test of the conditions of updatevalues, addvalues and multiple as written, before it is made sense of
     struct ConditionTest {
-        enum class Kind { trackOccupied, trackFree, probability, memCompare, memCompareEx, unknown };
+        enum class Kind { trackOccupied, trackFree, withChance, memCompare, memCompareEx, unknown };
         Kind kind { Kind::unknown };
-        // of probability
+        // of withChance
         float probability { 0.f };
         // of memcompareex: how the comparisons go together
         std::string pass;
@@ -179,7 +182,6 @@ public:
     scene::group_handle group() const;
 	std::string const &name() const { return m_name; }
 // members
-    basic_event *m_next { nullptr }; // następny w kolejce // GE#674: replace with event list in the manager
     basic_event *m_sibling { nullptr }; // kolejny event z tą samą nazwą - od wersji 378
     std::string m_name;
     bool m_ignored { false }; // replacement for tp_ignored
@@ -1048,11 +1050,10 @@ public:
     inline void purge (TEventLauncher *Launcher) {
 		m_radiodrivenlaunchers.purge(Launcher);
 		m_inputdrivenlaunchers.purge(Launcher); }
-    // returns first event in the queue
-    inline
-    basic_event *
-        begin() {
-            return QueryRootEvent; }
+    // the events in the queue, in the order they run in
+    event_queue<basic_event> const &
+        queued() const {
+            return m_queue; }
 
 	basic_event*
 	    FindEventById(uint32_t id);
@@ -1199,8 +1200,6 @@ private:
         log_lost_call( basic_event &Event, TDynamicObject const *Owner );
     static double
         departure_delay( basic_event const &Event, TDynamicObject const &Owner );
-    void
-        insert_queued( basic_event *Event );
 // types
     using event_sequence = std::deque<basic_event *>;
     using event_map = std::unordered_map<std::string, std::size_t, transparent_string_hash, std::equal_to<>>;
@@ -1226,14 +1225,13 @@ private:
     // name of the event and of the vehicle which launched it
     deferred_events m_deferred;
     std::map<std::uint64_t, std::vector<std::pair<std::string, std::string>>> m_deferredlaunches;
-    // legacy version of the above
-    basic_event *QueryRootEvent { nullptr };
+    event_queue<basic_event> m_queue;
     basic_event *m_workevent { nullptr };
     event_map m_eventmap;
     basic_table<TEventLauncher> m_inputdrivenlaunchers;
     basic_table<TEventLauncher> m_radiodrivenlaunchers;
     eventlauncher_sequence m_launcherqueue;
-	command_relay m_relay;
+	[[no_unique_address]] command_relay m_relay;
 	bool m_suspended { false }; // see suspend()
     // a test run without the assets (test.noassets): each run of an event, and each global launcher, draws from an engine seeded by
     // the frame and its name (and the number of the run of the event in the frame), not from the run's engine, so the trains draw

@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editormodeatpetcs.h"
 #include "application/editormodeshared.h"
 #include "application/editorprojection.h"
+#include "application/uistyle.h"
 #include "editor/editorFormat.hpp"
 #include "simulation/simulation.h"
 #include "utilities/Logs.h"
@@ -401,7 +402,7 @@ void AtpTool::renderProblems() const
 	auto const problems{problemsOf(*selected, draft)};
 	if (problems.empty())
 	{
-		ImGui::TextColored(kFineText, "%s", STR_C("No problems found"));
+		ImGui::TextColored(ui_style::Ink(kFineText), "%s", STR_C("No problems found"));
 		return;
 	}
 	for (auto const &problem : problems)
@@ -529,7 +530,7 @@ void AtpTool::renderCheckAll()
 		return;
 	if (checked.empty())
 	{
-		ImGui::TextColored(kFineText, "%s", STR_C("No problems found"));
+		ImGui::TextColored(ui_style::Ink(kFineText), "%s", STR_C("No problems found"));
 		return;
 	}
 	auto const errors{std::ranges::count_if(checked, [](auto const &Entry) { return std::ranges::any_of(Entry.second, &AtpProblem::error); })};

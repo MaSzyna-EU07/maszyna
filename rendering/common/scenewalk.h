@@ -276,6 +276,13 @@ class scene_walk
 	void flushPathBatch(material_handle &Batchmaterial);
 	bool beginPathBatch(material_handle &Batchmaterial, material_handle const Material);
 	bool farTrack(TTrack const &track) const;
+	// the bed of a plain track or a switch and the ground over its rails: of a sunk one as fine as its distance asks for
+	void gatherBed(TTrack const &Track, std::vector<gfx::geometrybank_handle> &Into) const;
+	void gatherFringes(TTrack const &Track, std::vector<gfx::geometrybank_handle> &Into) const;
+	bool farBed(TTrack const &Track) const;
+	std::size_t bedLevel(glm::dvec3 const &Middle, double Radius) const; // how fine a stretch of the bed is drawn (track_bed::BedLevel)
+	void markBuriedRails( TTrack const &track, bool const rails, material_handle &Batchmaterial );
+	bool railsBuried( TTrack const &track ) const;
 	void renderPathFirst(TTrack *track, material_handle &Batchmaterial);
 	void renderPathSecond(TTrack *track, material_handle &Batchmaterial);
 	void renderPathThird(TTrack const *track, material_handle &Batchmaterial);
@@ -303,6 +310,7 @@ class scene_walk
 	void Render_Alpha(scene::basic_region *Region);
 	void Render_Alpha(cell_sequence::reverse_iterator First, cell_sequence::reverse_iterator Last);
 	void renderCellTranslucentShapes(scene::basic_cell const &Cell);
+	void renderPathFringes(TTrack const &Track); // the edges of its bed
 	void renderCellTranslucentNodes(scene::basic_cell const &Cell); // the models and vehicles
 	void renderCellWires(scene::basic_cell const &Cell);
 	void Render_Alpha(TAnimModel *Instance);
@@ -523,7 +531,7 @@ class scene_walk
 	// and whenever scene::node_state_version does, as instances are shown, hidden or drawn on their own
 	unsigned int m_instancerecordsversion{1};
 	// the model block of the draw being made
-	gl::model_ubs model_ubs;
+	gl::model_ubs model_ubs{};
 	unsigned int m_framestamp{0}; // id of currently rendered gfx frame
 	unsigned int m_timbersweepframe{0}; // the frame the beams of the tracks far away were last let go in
 	unsigned int m_timberlayframe{0}; // the frame the time spent laying the beams is counted for

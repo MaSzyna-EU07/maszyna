@@ -402,6 +402,13 @@ TSegment::find_nearest_point( glm::dvec3 const &Point ) const {
     }
 }
 
+double
+TSegment::DistanceToNearestPoint( glm::dvec3 const &Point, double const Direction ) const {
+
+    auto const nearest { find_nearest_point( Point ) };
+    return ( Direction > 0 ? nearest : 1.0 - nearest ) * fLength;
+}
+
 const double fDirectionOffset = 0.1; // length of the vector for finding the direction
 
 glm::dvec3 TSegment::GetDirection(double const fDistance) const
@@ -646,32 +653,37 @@ void store_edge( glm::vec3 **const edges, glm::vec3 const &point ) {
     }
 }
 
-// the part of a loft between two sections, the profile passing from one to another; last: it's the one at the end of the segment
+// the part of a loft between two sections, the profile passing from one to another; last: it's the one at the end of the segment.
+// corners: the ones of the start, left as the ones of the end for the next part
 template <typename Emit>
-void loft_transition( loft_shape const &shape, loft_section const &start, loft_section const &end, Emit const &emit, glm::vec3 **const edges, bool const last ) {
+void loft_transition( loft_shape const &shape, std::vector<loft_corner> &corners, loft_section const &start, loft_section const &end, Emit const &emit, glm::vec3 **const edges, bool const last ) {
 
     for( std::size_t j = 0; j < shape.count; ++j ) {
-        auto const startcorner { shape.transition( start, j ) };
-        emit( startcorner, start );
+        auto &corner { corners[ j ] };
+        corner.texture.y = start.texture; // the mapping begins anew with each part
+        emit( corner, start );
         if( j == 0 ) { // this is for the first point
-            store_edge( edges, startcorner.point );
+            store_edge( edges, corner.point );
         }
         // for a trapezium the other end has other coordinates
-        auto const endcorner { shape.transition( end, j ) };
-        emit( endcorner, end );
+        corner = shape.transition( end, j );
+        emit( corner, end );
         if( j == 0 && last ) { // this is for the first point
-            store_edge( edges, endcorner.point );
+            store_edge( edges, corner.point );
         }
     }
 }
 
 // the same with one profile all the way
 template <typename Emit>
-void loft_profile( loft_shape const &shape, loft_section const &start, loft_section const &end, Emit const &emit ) {
+void loft_profile( loft_shape const &shape, std::vector<loft_corner> &corners, loft_section const &start, loft_section const &end, Emit const &emit ) {
 
     for( std::size_t j = 0; j < shape.count; ++j ) {
-        emit( shape.profile( start, j ), start );
-        emit( shape.profile( end, j ), end );
+        auto &corner { corners[ j ] };
+        corner.texture.y = start.texture;
+        emit( corner, start );
+        corner = shape.profile( end, j );
+        emit( corner, end );
     }
 }
 
@@ -741,6 +753,14 @@ bool TSegment::RenderLoft( gfx::vertex_array &Output, glm::dvec3 const &Origin, 
         }
     };
 
+    // the corners of the section the next part begins with
+    std::vector<loft_corner> corners;
+    corners.reserve( iNumShapePoints );
+    loft_section const first { pos1, parallel1, jmm2, m2, tv1, s };
+    for( std::size_t j = 0; j < iNumShapePoints; ++j ) {
+        corners.emplace_back( Transition ? shape.transition( first, j ) : shape.profile( first, j ) );
+    }
+
     while( i < iEnd ) {
 
         ++i; // the next point of the broken line
@@ -773,14 +793,13 @@ bool TSegment::RenderLoft( gfx::vertex_array &Output, glm::dvec3 const &Origin, 
             parallel2 = glm::vec3{ world_geometry::view_vector( m_setting.joints[ 1 ]->second ) };
         }
 
-        // GE#678: refactor the loop, there's no need to calculate starting points for each segment when we can copy the end points of the previous one
         loft_section const start { pos1, parallel1, jmm1, m1, tv1, s - step };
         loft_section const end { pos2, parallel2, jmm2, m2, tv2, s };
         if( Transition ) {
-            loft_transition( shape, start, end, emit, p, i == iSegCount );
+            loft_transition( shape, corners, start, end, emit, p, i == iSegCount );
         }
         else if( bRender ) {
-            loft_profile( shape, start, end, emit );
+            loft_profile( shape, corners, start, end, emit );
         }
         pos1 = pos2;
         parallel1 = parallel2;

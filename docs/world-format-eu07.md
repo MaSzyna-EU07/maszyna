@@ -2264,7 +2264,8 @@ definition, never for each instance.
   data and without it. The text form of a package holds neither the categories nor the marks. Builds which read up to version 8 refuse a
   package or a definition of version 9.
 - **The load from the records** (`world.load.records`) notes the categories as the load from the text does. The reader of the records of
-  models takes layout 1 only yet, so a marked model goes the text way, where the mark isn't seen.
+  models takes both layouts, so a marked model is made of its record like any other, in the definition of a prefab too. It reads past the
+  mark, which the text doesn't have either: nothing is left out yet, so nothing asks a loaded model for it.
 - **For the renderer.** What is left out is a matter of the settings, not of the format. Only a model nothing refers to may be: an
   animal, a car or a fence may be moved by an event.
 
@@ -2299,7 +2300,10 @@ of files of their own:
   event, an isolated circuit, a memory cell or a profile of the rails. A word the loop of the attributes doesn't know is left out,
   as the game reads past it. The values the game reads whole with `;` in them (`uneven 1;2;3`, `buckle`, `cwr`, `bufferstop1`,
   `bufferstop2`) are one word of the record, written in quotes; a statement whose reader splits its words at `;` is read as
-  before (the words split without `;` are tried only where those split at it aren't the game's). A number the game reads through a
+  before (the words split without `;` are tried only where those split at it aren't the game's). How deep the track has sunk
+  (`sunken`) is an optional group of the look, of the second layout of the type: a track without it is written in the first one, as
+  before. It is the last word of the statement; a statement with it elsewhere, or of an invisible track, stays text. A build
+  before the second layout refuses a package with such a record as newer than it reads. A number the game reads through a
   stream (`undefined` as a width, which it reads as 0) is kept as the number it reads.
 - **A span of the catenary** (`TRAC`, `node ... traction ... endtraction`): the power source (a name), the voltage, the current, the
   resistivity, the material, the thickness of the wire, the damage, the two ends of the contact wire and of the messenger, the least
@@ -2391,7 +2395,11 @@ Three types:
   `scheme`, `hangers`), a list of the names up to the next key (`messenger`, `contact`, `suspensions`, `poles`), a list of groups of
   a key which comes again (`guy`, `override`, `mast` / `tip`, `messenger_from`, `shared`), and of a key followed by its own keys
   (`isolated ... at ... hidden`, `insulator ... at ... skin ... name`, `connection ... at`, the `holder` of an earthing with its
-  settings, the `outlet` of a substation with its breaker) a list of groups with optional members. The fields go in the order
+  settings, the `outlet` of a substation with its breaker) a list of groups
+  with optional members. The layout 2 has the `free` and `pair` of a chain and the `clamp_only` of a suspension,
+  the layout 3 the `section_break` of a chain, the layout 4 the `drive` of a disconnector; a record of an older layout is
+  read without them
+  (`Field::since`). The fields go in the order
   `catenary::write_suspension()` and the others write their keys, which is the order of the files the editor writes; an entry whose
   keys are in another order stays text (`its keys aren't in the order the editor writes them`), as its record would write them
   otherwise. An entry the reader reports a fault of stays text, the game reading it as before. A record is made only where
@@ -2519,6 +2527,23 @@ same for `stored scenario` and `stored file`). The builds which don't read versi
 written whole goes back whole where the save fails or is taken back: the editor keeps the bytes of every file of it beforehand and
 removes those the save made. A save into a package of version 8 writes only the files of the regions it changed, as before. Whether
 a region file is older is read from its header alone.
+
+**The model of the tracks** (version 10). What the scenery editor knows of the tracks beyond the tracks themselves - the lines
+with their curves, grades and turnouts, the norms they are laid to, which tracks were made of which line - is kept in the very file its
+tracks are in: `package.eu07` of the package of their map, the stored file of a layer, or the stored scenario for the tracks of the scenario itself
+(`MapStore::SetModel()`). The save writes it in one write with the tracks, taken back with them where the save fails. The version wraps
+the older ones rather than following them: the fields of the file as before, the bytes of the model (the kind `ESTP`, with a schema of
+its own, `editor/project/projectFile.hpp`), their count (8 bytes) and the version of the fields (4 bytes). A file without a model is
+written as before, byte for byte. Only `ESPK`, `ESSC` and `ESFL` can be of version 10; the fields inside are of version 9 where they hold budget categories. The game reads the fields and
+passes the model over; every writer keeps it (the patch, the compiler, `eu07-package`), and the text form, which can't hold it, is refused for such a package by
+`unpack`. Builds which read the format up to version 9 refuse a file with a model. A scenery of text has no model: its tracks are edited the old way.
+
+The wizard of a new scenery makes the scenario stored only (`scenario_index::StoreNew()`), with no text file; "Export to .scn" gives the
+text. What the editor adds to a scenery it reads from the packages or a stored scenario is binary too: a new layer, the controls of the
+turntables, the keys of the movable noses and a new catenary file go into stored files (`source/files/<name>.eu07`,
+`LayerStore::Beside()`), in the write of the scenery, listed in the index of the scenario so that no prune takes them. A file whose text
+is on the disk stays text. The versions of the scenery (File / Save version) keep the stored scenario, its index and the stored files as
+they are; the packages of the maps stay out of them, as before. `eu07-package store <scenario.scn>` does the same to a scenario file which has no maps in packages.
 
 **The tool eu07-package** (21.12.2026). Since the packages are binary, a person can't read one in a text editor, so the build makes
 a small program beside the game, `eu07-package` (`eu07-package.exe` on Windows, `tools/package/`), which shows and edits the files of

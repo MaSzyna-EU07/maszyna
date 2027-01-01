@@ -263,6 +263,12 @@ void read_switch(YAML::Node const &Drive, include_info &Info)
 	Info.switch_drive = Drive["drive"].as<std::string>("");
 	Info.switch_default = Drive["default"].as<bool>(false);
 	Info.switch_height = Drive["height"].as<double>(0.0);
+	if (auto const &bay{Drive["bay"]}; bay.IsDefined() && bay.IsScalar())
+		Info.switch_bay = bay.as<double>();
+	if (auto const &seat{Drive["seat"]}; seat.IsDefined() && seat.IsScalar())
+		Info.switch_seat = seat.as<double>();
+	if (auto const &across{Drive["across"]}; across.IsDefined() && across.IsScalar())
+		Info.switch_across = across.as<double>();
 }
 
 // what a signal is, with the events of its aspects and of the speeds it repeats
@@ -636,6 +642,24 @@ bool switch_bed(std::string const &File)
 	return true;
 }
 
+namespace
+{
+
+// the speed of the signal itself of the aspects of Ie-1, as signal_speeds() gives it
+constexpr std::array<std::pair<std::string_view, int>, 17> aspect_speeds{{{"S2", -1}, {"S3", -1}, {"S4", -1}, {"S5", -1}, {"S6", 100}, {"S7", 100}, {"S8", 100}, {"S9", 100}, {"S10", 40}, {"S11", 40}, {"S12", 40}, {"S13", 40},
+                                                                          {"S10a", 60}, {"S11a", 60}, {"S12a", 60}, {"S13a", 60}, {"Sz", 40}}};
+
+void add_aspect_speeds(include_info const &Info, std::vector<int> &Speeds)
+{
+	if (Info.signal_kind != "main" && Info.signal_kind != "block" && Info.signal_kind != "substitute")
+		return;
+	for (auto const &[aspect, speed] : aspect_speeds)
+		if (std::ranges::any_of(Info.signal_aspects, [aspect](auto const &Shown) { return Shown.first == aspect; }) && std::ranges::find(Speeds, speed) == Speeds.end())
+			Speeds.push_back(speed);
+}
+
+} // namespace
+
 bool signal_speeds(std::string const &File, std::vector<int> &Speeds)
 {
 	Speeds.clear();
@@ -666,6 +690,13 @@ bool signal_speeds(std::string const &File, std::vector<int> &Speeds)
 		{
 			Speeds.push_back(own);
 		}
+	}
+	if (std::ranges::find(tokens, "endsignal") != tokens.end())
+	{
+		// the template of a signal by what it means (docs/signalling.md) writes no commands: the speeds are those of its aspects
+		include_info info;
+		if (std::string error; parse(text, info, error))
+			add_aspect_speeds(info, Speeds);
 	}
 	std::ranges::sort(Speeds);
 	return true;
@@ -1013,7 +1044,7 @@ std::vector<found_template> find_templates(std::filesystem::path const &Root, st
 		std::error_code status;
 		if (file->is_directory(status))
 		{
-			if (auto const folder{std::filesystem::canonical(file->path(), status)}; false == static_cast<bool>(status) && false == folders.emplace(folder).second)
+			if (auto folder{std::filesystem::canonical(file->path(), status)}; false == static_cast<bool>(status) && false == folders.insert(std::move(folder)).second)
 			{
 				file.disable_recursion_pending();
 			}

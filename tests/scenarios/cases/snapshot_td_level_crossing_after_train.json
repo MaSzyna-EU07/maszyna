@@ -1,0 +1,55 @@
+{
+  "description": "The crossing of snapshot_td_level_crossing_approach saved in the seconds it stays closed after the train went by. After the load it has to open when it would have, and its memory cell has to tell so.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_road_rail_crossing.scn",
+  "vars": {
+    "options": "clearance 6 warning 400",
+    "trainsets": [
+      "trainset none autotest_rail_5 1 60",
+      "node -1 0 autotest_train dynamic pkp\\4e_v1 4e-004 4e 0 nobody 0 0 enddynamic",
+      "endtrainset",
+      "trainset none autotest_road:f1 70.0 40.0",
+      "node -1 0 {{vehicle}} dynamic road\\golf none golf 0 headdriver 0 0 enddynamic",
+      "endtrainset",
+      "trainset none autotest_road:f1 45.0 40.0",
+      "node -1 0 autotest_car_2 dynamic road\\golf none golf 0 headdriver 0 0 enddynamic",
+      "endtrainset",
+      "trainset none autotest_road:f1 20.0 40.0",
+      "node -1 0 autotest_car_3 dynamic road\\golf none golf 0 headdriver 0 0 enddynamic",
+      "endtrainset",
+      "trainset none autotest_road:b1 60.0 40.0",
+      "node -1 0 autotest_car_4 dynamic road\\golf none golf 0 headdriver 0 0 enddynamic",
+      "endtrainset",
+      "trainset none autotest_road:b1 20.0 40.0",
+      "node -1 0 autotest_car_5 dynamic road\\golf none golf 0 headdriver 0 0 enddynamic",
+      "endtrainset"
+    ]
+  },
+  "test_config": [
+    "test.standstill 0"
+  ],
+  "timeout": 600,
+  "ini": [
+    "test.roadtraffic yes",
+    "physics.collisions new"
+  ],
+  "snapshot": {
+    "at": 42,
+    "until": 60
+  },
+  "checks": [
+    {
+      "type": "log_contains",
+      "pattern": "Level crossing \"autotest_crossing\" opened by the trains"
+    },
+    {
+      "type": "log_lacks",
+      "pattern": "have nothing in the scenery to go to"
+    },
+    {
+      "type": "log_lacks",
+      "pattern": "road collision: \\S+ hit"
+    }
+  ]
+}

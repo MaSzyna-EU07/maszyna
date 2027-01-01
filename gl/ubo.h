@@ -276,7 +276,8 @@ namespace gl
         // has carried them in this frame, zw in the frame of tree_wind_past, m in x and z of the world wrapped to wind::gustPeriod;
         // x below 0 with gfx.wind.gusts off. the same in every pass of a frame
         glm::vec4 wind_gust{-1.f};
-        // x: 1 when the grass and the plants of the scenery are in shades by their place (gfx.grass.light, plant_shade.glsl)
+        // x: 1 when the grass and the plants of the scenery are in shades by their place (gfx.grass.light, plant_shade.glsl); y: 1 when
+        // the leaves of the trees let the light from behind them through (treegenx.leaflight, light_common.glsl)
         glm::vec4 vegetation{0.f};
         // the insects the glasses of the occupied cab of the vehicle of the wipers meet (mat_bugs_windscreen), counted in seconds of
         // driving at 100 km/h, none below 20 km/h, more the faster: those ahead of the camera along the vehicle only while it goes
@@ -435,7 +436,13 @@ namespace gl
         float alpha_mult;
         float shadow_tone;
         // 1 for the parts of the occupied cab, which the probe of the cab lights and reflects (gl::scene_ubs::cab_probe_box), 2 for the
-        // low poly interiors of the vehicles (gl::scene_ubs::env_params)
+        // low poly interiors of the vehicles (gl::scene_ubs::env_params). BURIED_RAILS for the rails of a track the snow lying on it
+        // hides, which the shaders lay the snow over past the maps of the drifts (snow.glsl). VEHICLE_OUTSIDE for the rest of a vehicle,
+        // which the shaders lay no snow on (light_common.glsl). SUNK_BED for the bed of a sunk track, which lies as high as the heads of
+        // its rails or over them, and has the snow the wheels keep off those, and where there is one for the ground beside it; anywhere else it's as 0
+        static constexpr float BURIED_RAILS{-1.f};
+        static constexpr float VEHICLE_OUTSIDE{-2.f};
+        static constexpr float SUNK_BED{0.25f};
         float cab_interior{0.f};
         // the part of a numbered light the draw is of, for the instanced draws of the models with lights (gfx.instancedlights):
         // 0 none, 1 + slot for the part lit (Light_On##), 9 + slot for the part dark (Light_Off##). the shaders hide it for the
@@ -842,7 +849,9 @@ namespace gl
         // the vehicle the camera is in, whose air is clear of that haze (gfx::SnowWakeField::ClearBoxOf()): the world around the
         // camera of the fog volume to the box of the vehicle, -1 .. 1 inside. all zero when the camera is in none
         glm::mat4 snow_wake_clear;
-        // x: 1 with the spectral atmosphere (gfx.atmosphere.spectral): the air between the camera and the land, the light of a thick fog
+        // x: 1 with the spectral atmosphere (gfx.atmosphere.spectral): the air between the camera and the land, the light of a thick fog.
+        // y: 1 when the surface of the drifts of the snow is drawn (gfx::weather_state::snow_surface())
+        // z: how much of the hollows of the bare fields is under water, 0..1 (environment/fieldpuddles.h)
         glm::vec4 sky_model;
         std::array<cloud_layer_ubs, MAX_CLOUD_LAYERS> cloud_layers;
         // filled on the gpu (fog_horizon.comp) while the atmosphere is used, by the cpu otherwise

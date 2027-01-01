@@ -6,7 +6,8 @@
 //              packing of unreal engine and gltf. without the texture: no occlusion, roughness: alone, no metal
 //   emissive   the light the surface emits (sRGB), whatever falls on it. without the texture: none
 // and the parameters
-//   specular    the specular level of the parts which aren't metal, 1 for the reflectance of 4% (the level 0.5 of the tools)
+//   specular    the specular level of the parts which aren't metal, 1 for the reflectance of 4% (the level 0.5 of the tools).
+//              under 0.5 the reflection at a grazing angle fades too, with 0 there is none at any angle
 //   reflection  how much of the reflected surroundings is the environment map and the scene, the rest the ambient light
 //   emissive    scales the emissive texture
 //   roughness   scales the roughness of the texture

@@ -13,6 +13,9 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/bufferstop.h"
 #include "utilities/functionref.h"
 #include "utilities/parser.h"
+#include "world/JunctionSignals.h"
+#include "world/RoadBusService.h"
+#include "world/TrackBuckle.h"
 
 #include <algorithm>
 #include <array>
@@ -100,13 +103,19 @@ std::string_view heading(std::string_view const Type)
 	    entry{"random", "random number engine"},
 	    entry{"memcell", "memory cells: text, value 1, value 2"},
 	    entry{"switch", "switches: the path set, the damage of a run through"},
+	    entry{"turntable", "turntables and traversers: 0 locked or 1 let go of, the speed limit, the angle and the shift of the track, the parts of the model away from their rest"},
 	    entry{"track", "tracks changed by events: speed limit, damage"},
+	    entry{"trackbuckle", "tracks buckled or straightened during the game: how far to the side, the length and the centre of the buckle"},
 	    entry{"trackweather", "tracks the vehicles cleared of the snow, and when their wheels went over them"},
 	    entry{"bufferstop", "buffer stops a vehicle met: absorber, slid, crush, demolished, overrun, ridden up, peak force, the contact under way"},
 	    entry{"crossing", "road crossings: the way through which was taken last"},
+	    entry{"junction", "road junctions: when each looks at the traffic next, and of each lane leading in its first vehicle and what it was told"},
 	    entry{"crossinglook", "level crossings the drivers of the cars looked at in the last second: where, when, closed by a train or not"},
+	    entry{"levelcrossing", "level crossings of the roads: closed or not, the seconds left to stay so and to the next look at the rails, the trains near"},
+	    entry{"busstop", "bays for the buses: the bus the stop deals with, what it's at, how long it stood, waited for a gap and was let out"},
 	    entry{"madetrack", "tracks made on the run where a track of the scenery ends: turning loops, derailing tracks"},
 	    entry{"powersource", "traction power sources: voltage, current, admittance now and before, output, fuses, their timer and count"},
+	    entry{"disconnector", "disconnectors of the catenary: 0 closed, 1 open, 2 earthed"},
 	    entry{"isolated", "isolated sections: axles counted in"},
 	    entry{"event", "queued events: seconds left, the vehicle which set them off"},
 	    entry{"launcher", "event launchers: their timers"},
@@ -117,6 +126,7 @@ std::string_view heading(std::string_view const Type)
 	    entry{"vehicle", "vehicles: place, speed, couplings, load, machinery, flank contacts"},
 	    entry{"driver", "drivers: orders, timetable"},
 	    entry{"player", "the vehicle of the player, the lights and the radio of its cab"},
+	    entry{"camera", "the free camera, with the player in no vehicle: place, angles in radians"},
 	};
 	auto const lookup{std::ranges::find(headings, Type, &entry::first)};
 	return lookup != headings.end() ? lookup->second : std::string_view{};
@@ -1200,6 +1210,13 @@ constexpr std::size_t buffer_stop_numbers{11};
 constexpr std::array buffer_stop_magnitudes{std::size_t{0}, std::size_t{1}, std::size_t{2}, std::size_t{6}, std::size_t{7}};
 // the numbers of a hit: the end of the track, the speed, the worst outcome, the crush of the end, reported, pending
 constexpr std::size_t buffer_stop_hit_numbers{6};
+// what a junction keeps of a lane, in the order of its key: the speed of the order, the sign shown, going on alone, told to wait, let
+// through, its stop made, waited, idle, and of the lights: closed, decided, passing, the time of the red one
+constexpr std::size_t junction_lane_numbers{12};
+// of those, the times
+constexpr std::array junction_lane_times{std::size_t{6}, std::size_t{7}, std::size_t{11}};
+constexpr int last_road_sign{2}; // road_order::sign_kind::lights
+constexpr double fastest_road_order{1000.0}; // [km/h]
 
 double flag(bool const Value)
 {
@@ -1244,6 +1261,43 @@ bool read_buffer_stop(record const &Entry, int const End, bufferstop::state &Sta
 	State.elastic.force = values[8];
 	State.elastic.deflection = values[9];
 	State.sliding = values[10] != 0.0;
+	return true;
+}
+
+void set_junction_lane(record &Entry, std::size_t const Lane, junction_signals::LaneMemory const &Memory)
+{
+	Entry.set_numbers(std::format("lane{}", Lane + 1),
+	                  std::array{Memory.velocity, static_cast<double>(Memory.sign), flag(Memory.alone), flag(Memory.blocked), flag(Memory.committed), flag(Memory.stopped), Memory.waited, Memory.idle,
+	                             flag(Memory.light.closed), flag(Memory.light.decided), flag(Memory.light.passing), Memory.light.redTime});
+}
+
+bool read_junction_lane(record const &Entry, std::size_t const Lane, junction_signals::LaneMemory &Memory)
+{
+	auto const key{std::format("lane{}", Lane + 1)};
+	if (false == Entry.has(key))
+		return false;
+	auto const values{text_numbers(Entry.text(key))};
+	if (values.size() != junction_lane_numbers)
+	{
+		Entry.refuse(key, "it isn't the twelve numbers of a lane of a junction");
+		return false;
+	}
+	auto const sign{whole_number(values[1], 0, last_road_sign)};
+	if (false == sign.has_value() || values[0] < -1.0 || values[0] > fastest_road_order ||
+	    std::ranges::any_of(junction_lane_times, [&values](std::size_t const Index) { return values[Index] < 0.0; }))
+	{
+		Entry.refuse(key, "the order of the lane isn't one, or a time is below zero");
+		return false;
+	}
+	Memory = {.velocity = values[0],
+	          .sign = *sign,
+	          .alone = values[2] != 0.0,
+	          .blocked = values[3] != 0.0,
+	          .committed = values[4] != 0.0,
+	          .stopped = values[5] != 0.0,
+	          .waited = values[6],
+	          .idle = values[7],
+	          .light = {.closed = values[8] != 0.0, .decided = values[9] != 0.0, .passing = values[10] != 0.0, .redTime = values[11]}};
 	return true;
 }
 
@@ -1303,6 +1357,95 @@ switch_damage read_switch_damage(record const &Entry)
 	Entry.get("runthroughtold", damage.told);
 	Entry.get("runthroughsplittold", damage.splittold);
 	return damage;
+}
+
+void set_buckle(record &Entry, track_buckle::shape const &Shape)
+{
+	if (false == track_buckle::active(Shape))
+	{
+		Entry.set("amplitude", 0.0);
+		return;
+	}
+	Entry.set("amplitude", Shape.amplitude).set("length", Shape.length).set("centre", Shape.centre);
+}
+
+std::optional<track_buckle::shape> read_buckle(record const &Entry)
+{
+	constexpr double longest_track{1e6}; // m, whether it lies on its track is for the track to tell
+	track_buckle::shape shape;
+	if (false == Entry.get("amplitude", shape.amplitude, -track_buckle::most_amplitude, track_buckle::most_amplitude))
+		return std::nullopt;
+	if (shape.amplitude == 0.0)
+		return track_buckle::shape{};
+	if (false == Entry.get("length", shape.length, track_buckle::least_length, track_buckle::most_length) || false == Entry.get("centre", shape.centre, 0.0, longest_track))
+		return std::nullopt;
+	return shape;
+}
+
+void set_bus_stop(record &Entry, road_busstop::service_memory const &Memory)
+{
+	Entry.set("phase", static_cast<int>(Memory.now)).set("settled", Memory.settled).set("stood", Memory.stood).set("waited", Memory.waited);
+	Entry.set("idle", Memory.idle).set("pause", Memory.pause);
+}
+
+std::optional<road_busstop::service_memory> read_bus_stop(record const &Entry)
+{
+	constexpr double longest{1e9}; // s, a bus waits for a gap for as long as there's none
+	road_busstop::service_memory memory;
+	using enum road_busstop::phase;
+	if (false == Entry.get("phase", memory.now, arriving, released) || false == Entry.get("settled", memory.settled, 0.0, longest) ||
+	    false == Entry.get("stood", memory.stood, 0.0, longest) || false == Entry.get("waited", memory.waited, -road_busstop::longest_pause, longest) ||
+	    false == Entry.get("idle", memory.idle, 0.0, longest) || false == Entry.get("pause", memory.pause, 0.0, road_busstop::longest_pause))
+		return std::nullopt;
+	return memory;
+}
+
+void set_level_crossing(record &Entry, level_crossing const &Crossing)
+{
+	Entry.set("closed", Crossing.closed).set("hold", Crossing.hold).set("look", Crossing.look).set("seen", Crossing.seen.size());
+	auto index{0};
+	for (auto const &[vehicle, distance] : Crossing.seen)
+	{
+		auto const key{std::format("seen{}", ++index)};
+		Entry.set(key, vehicle).set(key + "at", distance);
+	}
+}
+
+std::optional<level_crossing> read_level_crossing(record const &Entry)
+{
+	constexpr double longest_hold{60.0}; // s, far past the time a crossing stays closed after a train
+	constexpr double longest_open{1e9}; // s, the time goes on below zero while there's no train
+	constexpr double longest_look{1.0}; // s, past the time from one look to the next
+	constexpr double farthest{1e6}; // m
+	level_crossing crossing;
+	if (false == Entry.get("closed", crossing.closed) || false == Entry.get("hold", crossing.hold, -longest_open, longest_hold) ||
+	    false == Entry.get("look", crossing.look, -longest_look, longest_look))
+		return std::nullopt;
+	auto const count{read_count(Entry, "seen").value_or(0)};
+	for (std::size_t index{1}; index <= count; ++index)
+	{
+		auto const key{std::format("seen{}", index)};
+		auto distance{0.0};
+		if (false == Entry.get(key + "at", distance, 0.0, farthest))
+			continue;
+		crossing.seen.emplace_back(Entry.text(key), distance);
+	}
+	return crossing;
+}
+
+bool of_another_type(record const &Entry, std::string_view const Type, bool const Left)
+{
+	return false == Left && Entry.has("type") && Entry.text("type") != Type;
+}
+
+bool of_road_traffic(record const &Entry, function_ref<bool(std::string const &)> const Isspawn)
+{
+	if (Entry.value("traffic", false))
+		return true;
+	auto const colon{Entry.name.rfind(':')};
+	if (colon == std::string::npos || colon + 1 == Entry.name.size() || Entry.name.find_first_not_of("0123456789", colon + 1) != std::string::npos)
+		return false;
+	return Isspawn(Entry.name.substr(0, colon));
 }
 
 std::string free_file(std::string const &File)

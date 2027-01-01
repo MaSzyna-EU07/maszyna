@@ -165,6 +165,9 @@ struct GlobalGraphics : GlobalSimulation {
     // treegenx.translucency: the sun shines through the leaves of the trees of TreeGenX (mat_leaves.frag); off, they are drawn as
     // any textured model (mat_default)
     bool treegenx_translucency = false;
+    // treegenx.leaflight: with treegenx.translucency the leaves also let through the light of the sky and of the sun which falls on
+    // their other side, so the shaded side of a crown isn't black. false: they are lit from the side they face alone, as before
+    bool treegenxLeafLight = false;
     // the time of the year the trees of TreeGenX are made for: auto (from the date the scenery starts at), spring, summer, autumn, winter
     std::string treegenx_season{"auto"};
     // treegenx.generate: the game makes the models of the trees a scenery asks for and doesn't find (models/treegenx/, with
@@ -223,13 +226,7 @@ struct GlobalGraphics : GlobalSimulation {
     // (opengl 4.6) grass of the heightmap terrain, grown where it's painted: drawn, how far from the camera (metres), and how
     // many blades of the density painted (1: all)
     bool gfx_grass = true;
-    // (opengl 4.6, vulkan 1.4) the clumps of grass of the classic sceneries (crossed planes, grass.inc and the like) drawn as the
-    // blades of the grass within its reach, the planes beyond it (scene/grassclumps.h). false: the planes all the way, as before
-    bool gfx_grass_classic = false;
-    // (opengl 4.6, vulkan 1.4) blades of grass on the ground of the classic sceneries, the nearly level scenery triangles of a
-    // grass material within the reach of the blades, away from the tracks and roads (scene/grassground.h). false: the bare
-    // ground textures, as before
-    bool grassGround = false;
+    bool ballastScatter = false; // the stones of the trackbeds thin out over the ground at their foot, gfx.ballast.scatter
     // (opengl 4.6, vulkan 1.4) the heightmap terrain takes the colour of the grass painted on it where the blades fade out and
     // beyond them, so the patch of the blades around the camera doesn't show. false: the ground as it's painted, as before
     bool gfx_grass_far = false;
@@ -240,6 +237,13 @@ struct GlobalGraphics : GlobalSimulation {
     // deeper down a blade and the lower the sun the more, their colour is brought down to what a leaf reflects and they have
     // no highlight (grass_plant.glsl). false: the colours of the kinds as they are, with the highlight, as before
     bool gfx_grass_shade = true;
+    // gfx.grass.winter: from the late autumn till the early spring four blades of grass in five are brown and muddy green, the fifth
+    // is lush (gfx::GrassDormancy()); off: all of them dry out as before
+    bool grassWinter = true;
+    // (opengl 4.6, vulkan 1.4) gfx.grass.natural: the grass as a sward of thin blades growing in tufts and bowed under their weight, with
+    // flowering stems, dead blades and herbs in it, tall and low by the patch, the sun fading down into it and the ground dark
+    // under it (grass_natural.glsl). it brings gfx.grass.light and gfx.grass.far with it. false: the grass by the settings above
+    bool grassNatural = false;
     float gfx_grass_distance = 60.f;
     // (opengl 4.6) the grass thins out from gfx_grass_distance to here, where it ends
     float gfx_grass_fadedistance = 70.f;
@@ -469,6 +473,9 @@ struct GlobalGraphics : GlobalSimulation {
     // gfx.wetsurfaces: the surfaces in the open darker and glossier where wet, glassy where iced, as the weather leaves the rails
     // (environment/railsurface.h); in the opengl 4.6 and the vulkan renderers. off by default, as gfx_snow
     bool gfx_wetsurfaces { false };
+    // gfx.puddles: a downpour leaves puddles on the ploughed and the harrowed fields (environment/fieldpuddles.h, puddles.glsl), in the
+    // opengl 4.6 and the vulkan renderers. off: the fields as before
+    bool fieldPuddles { true };
     // gfx.snow.wake: the cloud of snow the vehicles throw up going through the loose snow on the tracks (vehicle/snowwake.h); only
     // with gfx.snow and physics.snow on. 0 (no): none; 1 (medium): the haze of the snow in the fog of the main view on a coarser
     // map and a few particles under the vehicles next to the camera; 2 (max): the haze on a finer map, more particles, further
