@@ -4,6 +4,8 @@
 #include "consist.h"
 
 #include "physics/components/braking.h"
+#include "simulation/simulationsnapshot.h"
+#include "simulation/simulationsnapshotmover.h"
 
 #include <string>
 
@@ -130,4 +132,16 @@ TEST_CASE("first fill of the brake pipe: a battery switched off changes nothing 
 	cold.unit.run(5.0);
 	REQUIRE(cold.cab().lowVoltage.Is24vAvailable());
 	CHECK(cold.release(60.0) > 4.8);
+}
+
+TEST_CASE("first fill of the brake pipe: a snapshot of the simulation keeps it") {
+	vehicle first{definition::fiz("impuls_v1/31we-a_pr")};
+	first->brakes.pipeLock.filled = true;
+	simulation::snapshot::record entry{"vehicle", first->Name};
+	simulation::snapshot::capture_mover(entry, first.physics());
+
+	vehicle second{definition::fiz("impuls_v1/31we-a_pr")};
+	REQUIRE_FALSE(second->brakes.pipeLock.filled);
+	simulation::snapshot::apply_mover(second.physics(), entry);
+	CHECK(second->brakes.pipeLock.filled);
 }

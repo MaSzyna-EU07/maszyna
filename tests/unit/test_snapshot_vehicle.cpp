@@ -619,18 +619,6 @@ TEST_CASE("snapshot: the handing over of the ED brake and the air of the springs
 	CHECK_MESSAGE(restored == saved, differences(saved, restored));
 }
 
-TEST_CASE("snapshot: the first filling of the brake pipe comes back")
-{
-	vehicle first{definition::fiz("4e_v1/4e")};
-	first->brakes.pipeLock.filled = true;
-	auto const saved{through_text(state_of(first.physics()))};
-
-	vehicle second{definition::fiz("4e_v1/4e")};
-	REQUIRE_FALSE(second->brakes.pipeLock.filled);
-	snapshot::apply_mover(second.physics(), saved);
-	CHECK(second->brakes.pipeLock.filled);
-}
-
 TEST_CASE("snapshot: the threshold of the motor overload relay comes back")
 {
 	vehicle first{definition::fiz("4e_v1/4e")};
