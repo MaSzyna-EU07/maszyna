@@ -255,6 +255,23 @@ class finder
 	bool is_track(photo_snap::result const &Axis) const;
 	// the photo isn't the same about its two rails: none
 	bool rails_differ(track const &Track) const;
+	// the axis of a track seen there about that way, within Reach metres and Spread degrees, where none found before runs
+	std::optional<photo_snap::result> new_axis(glm::dvec2 const &At, glm::dvec2 const &Way, double Reach, double Spread) const;
+	// the track beside another one, the nearest one that way aside, and where it was met; -1 none
+	std::pair<int, glm::dvec2> beside_at(int Track, glm::dvec2 const &On, glm::dvec2 const &Way, glm::dvec2 const &Beside) const;
+	// how plain the rails of two tracks are, the fainter ones: a share of the usual
+	double plain_at(glm::dvec2 const &On, glm::dvec2 const &Beside, glm::dvec2 const &Way) const;
+	// the crossovers seen from one place of a track, to the track on its left (Hand above 0) or on its right
+	std::vector<crossover> crossovers_at(int Track, double Along, double Hand, std::vector<double> const &Ratios) const;
+	// the tracks lying on the way across a slip, the nearest one before it and beyond it; -1 none
+	std::pair<int, int> across_at(slip const &Slip) const;
+	// what of a track lies beyond the slip, away from it: Way 1 on along the way across, -1 back
+	std::optional<track> part_beyond(slip const &Slip, int Track, double Way) const;
+	// the part made that track; -1: nothing of it
+	int keep(int Index, std::optional<track> const &Part);
+	// a track crossing at the slip, seen on both sides of it, made two; the other slips led to the one of them they lie by
+	void part_in_two(slip &Slip, int Whole, std::optional<track> const &Before, std::optional<track> const &After, std::vector<slip> &All);
+	void cut(slip &Slip, std::vector<slip> &All);
 };
 
 } // namespace photo_auto

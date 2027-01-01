@@ -299,6 +299,15 @@ glm::dvec2 left_of(glm::dvec2 const &Way)
 	return {-Way.y, Way.x};
 }
 
+// from a point into the cell it lies in and into each one about that
+std::array const kCellsAbout{glm::dvec2{-kCell, -kCell}, glm::dvec2{-kCell, 0.0}, glm::dvec2{-kCell, kCell}, glm::dvec2{0.0, -kCell}, glm::dvec2{0.0, 0.0},
+                             glm::dvec2{0.0, kCell},     glm::dvec2{kCell, -kCell}, glm::dvec2{kCell, 0.0},  glm::dvec2{kCell, kCell}};
+
+seed seed_of(photo_snap::result const &Axis)
+{
+	return {Axis.point, Axis.direction, Axis.strength};
+}
+
 } // namespace
 
 std::pair<glm::dvec2, glm::dvec2> point_on(track const &Track, double const Along)
@@ -353,7 +362,11 @@ void finder::cover(int const Track)
 		auto const [at, way]{point_on(found, along)};
 		while (next + 1 < found.axis.size() && found.axis[next].along < along)
 			++next;
-		m_cells[cell_of(at)].push_back({at, way, Track, found.axis[next].led});
+		auto &one{m_cells[cell_of(at)].emplace_back()};
+		one.point = at;
+		one.way = way;
+		one.track = Track;
+		one.led = found.axis[next].led;
 		m_ways[cell_of(at, kWays)] = way;
 	}
 }
@@ -379,24 +392,23 @@ int finder::covered(glm::dvec2 const &Point, glm::dvec2 const &Way, double const
 {
 	auto best{Distance};
 	auto result{-1};
-	for (auto const dx : {-kCell, 0.0, kCell})
-		for (auto const dy : {-kCell, 0.0, kCell})
+	for (auto const &by : kCellsAbout)
+	{
+		auto const cell{m_cells.find(cell_of(Point + by))};
+		if (cell == m_cells.end())
+			continue;
+		for (auto const &one : cell->second)
 		{
-			auto const cell{m_cells.find(cell_of(Point + glm::dvec2{dx, dy}))};
-			if (cell == m_cells.end())
+			auto const from{Point - one.point};
+			if (std::abs(glm::dot(from, one.way)) > 0.8 || false == same_way(one.way, Way, Turn))
 				continue;
-			for (auto const &one : cell->second)
+			if (auto const off{std::abs(glm::dot(from, left_of(one.way)))}; off < best)
 			{
-				auto const from{Point - one.point};
-				if (std::abs(glm::dot(from, one.way)) > 0.8 || false == same_way(one.way, Way, Turn))
-					continue;
-				if (auto const off{std::abs(glm::dot(from, left_of(one.way)))}; off < best)
-				{
-					best = off;
-					result = one.track;
-				}
+				best = off;
+				result = one.track;
 			}
 		}
+	}
 	return result;
 }
 
@@ -459,8 +471,10 @@ bool finder::is_track(photo_snap::result const &Axis) const
 		auto at{Axis.point};
 		auto way{Axis.direction * side};
 		auto missed{0};
-		for (int i = 0; i < kRailsPlaces && missed < 2; ++i)
+		for (int i = 0; i < kRailsPlaces; ++i)
 		{
+			if (missed > 1)
+				break;
 			at += way * kRailsStep;
 			photo_snap::settings settings;
 			settings.rails = m_rails;
@@ -519,35 +533,44 @@ std::vector<seed> finder::seeds_along(glm::dvec2 const &A, glm::dvec2 const &B, 
 		if (false == axis.found || covered(axis.point, axis.direction, 1.0) >= 0)
 			continue;
 		if (std::ranges::none_of(result, [&axis](seed const &Other) { return glm::distance(Other.point, axis.point) < 1.5 * kCell && std::abs(glm::dot(Other.point - axis.point, left_of(axis.direction))) < 0.6; }) && is_track(axis))
-			result.push_back({axis.point, axis.direction, axis.strength});
+			result.push_back(seed_of(axis));
 	}
 	return result;
+}
+
+std::optional<photo_snap::result> finder::new_axis(glm::dvec2 const &At, glm::dvec2 const &Way, double const Reach, double const Spread) const
+{
+	photo_snap::settings settings;
+	settings.rails = m_rails;
+	settings.reach = Reach;
+	settings.strength = kSeed;
+	settings.quick = true;
+	settings.heading = Way;
+	settings.spread = Spread;
+	auto const axis{photo_snap::find_axis(m_photo(At, 9.0), At, settings)};
+	return axis.found && covered(axis.point, axis.direction, 1.0, kFrog) < 0 ? std::optional{axis} : std::nullopt;
 }
 
 std::vector<seed> finder::seeds_beside(int const Track, double const From, double const To) const
 {
 	std::vector<seed> result;
 	auto const &track{m_tracks[Track]};
+	auto const look = [this, &result](glm::dvec2 const &At, glm::dvec2 const &Way, double const Turn) {
+		auto const leaving{glm::normalize(Way + left_of(Way) * (Turn * std::tan(glm::radians(6.0))))};
+		if (auto const axis{new_axis(At, leaving, 1.3, 4.0)}; axis.has_value() && false == same_way(axis->direction, Way, 1.5) && is_track(*axis))
+			result.push_back(seed_of(*axis));
+	};
 	for (auto const along : stepped_below(From, std::min(To, track.length()), kBeside))
 		for (auto const side : {-1.0, 1.0})
-			for (auto const turn : {-1.0, 1.0})
-			{
-				// off to the side by what a turnout leads to within some twenty metres, at its angle
-				auto const [on, way]{point_on(track, along)};
-				auto const at{on + left_of(way) * (side * kOff)};
-				if (covered(at, way, 1.6, kFrog) >= 0)
-					continue;
-				photo_snap::settings settings;
-				settings.rails = m_rails;
-				settings.reach = 1.3;
-				settings.strength = kSeed;
-				settings.quick = true;
-				settings.heading = glm::normalize(way + left_of(way) * (turn * std::tan(glm::radians(6.0))));
-				settings.spread = 4.0;
-				auto const axis{photo_snap::find_axis(m_photo(at, 9.0), at, settings)};
-				if (axis.found && false == same_way(axis.direction, way, 1.5) && covered(axis.point, axis.direction, 1.0, kFrog) < 0 && is_track(axis))
-					result.push_back({axis.point, axis.direction, axis.strength});
-			}
+		{
+			// off to the side by what a turnout leads to within some twenty metres, at its angle
+			auto const [on, way]{point_on(track, along)};
+			auto const at{on + left_of(way) * (side * kOff)};
+			if (covered(at, way, 1.6, kFrog) >= 0)
+				continue;
+			look(at, way, -1.0);
+			look(at, way, 1.0);
+		}
 	return result;
 }
 
@@ -555,25 +578,18 @@ std::vector<seed> finder::seeds_around(int const Track, double const From, doubl
 {
 	std::vector<seed> result;
 	auto const &track{m_tracks[Track]};
+	auto const look = [this, &result](glm::dvec2 const &At, glm::dvec2 const &Way) {
+		if (covered(At, Way, 0.7 * kAroundStep, 13.0) >= 0)
+			return;
+		if (auto const axis{new_axis(At, Way, 0.6 * kAroundStep, 13.0)}; axis.has_value() && is_track(*axis))
+			result.push_back(seed_of(*axis));
+	};
 	for (auto const along : stepped_below(From, std::min(To, track.length()), kAround))
 	{
 		auto const [on, way]{point_on(track, along)};
 		for (auto const side : {-1.0, 1.0})
 			for (auto const off : stepped_below(kAroundFrom, kAroundTo, kAroundStep))
-			{
-				auto const at{on + left_of(way) * (side * off)};
-				if (covered(at, way, 0.7 * kAroundStep, 13.0) >= 0)
-					continue;
-				photo_snap::settings settings;
-				settings.rails = m_rails;
-				settings.reach = 0.6 * kAroundStep;
-				settings.strength = kSeed;
-				settings.quick = true;
-				settings.heading = way;
-				settings.spread = 13.0;
-				if (auto const axis{photo_snap::find_axis(m_photo(at, 9.0), at, settings)}; axis.found && covered(axis.point, axis.direction, 1.0, kFrog) < 0 && is_track(axis))
-					result.push_back({axis.point, axis.direction, axis.strength});
-			}
+				look(on + left_of(way) * (side * off), way);
 	}
 	return result;
 }
@@ -582,6 +598,12 @@ std::vector<seed> finder::seeds_beyond(int const Track) const
 {
 	std::vector<seed> result;
 	auto const &track{m_tracks[Track]};
+	auto const look = [this, &result](glm::dvec2 const &At, glm::dvec2 const &Out) {
+		if (covered(At, Out, 0.7 * kAroundStep, kBeyondTurn) >= 0)
+			return;
+		if (auto const axis{new_axis(At, Out, 0.6 * kAroundStep, kBeyondTurn)}; axis.has_value() && axis->sleepers)
+			result.push_back(seed_of(*axis));
+	};
 	for (auto const last : {false, true})
 	{
 		if ((last ? track.into : track.from) >= 0)
@@ -590,20 +612,7 @@ std::vector<seed> finder::seeds_beyond(int const Track) const
 		auto const out{last ? end.direction : -end.direction};
 		for (auto const on : kBeyondEnd)
 			for (auto const off : stepped(-kBeyondSide, kBeyondSide, kAroundStep))
-			{
-				auto const at{end.position + out * on + left_of(out) * off};
-				if (covered(at, out, 0.7 * kAroundStep, kBeyondTurn) >= 0)
-					continue;
-				photo_snap::settings settings;
-				settings.rails = m_rails;
-				settings.reach = 0.6 * kAroundStep;
-				settings.strength = kSeed;
-				settings.quick = true;
-				settings.heading = out;
-				settings.spread = kBeyondTurn;
-				if (auto const axis{photo_snap::find_axis(m_photo(at, 9.0), at, settings)}; axis.found && axis.sleepers && covered(axis.point, axis.direction, 1.0, kFrog) < 0)
-					result.push_back({axis.point, axis.direction, axis.strength});
-			}
+				look(end.position + out * on + left_of(out) * off, out);
 	}
 	return result;
 }
@@ -656,60 +665,71 @@ std::pair<double, double> rails_at(photo_snap::raster const &Photo, glm::dvec2 c
 
 } // namespace
 
+std::pair<int, glm::dvec2> finder::beside_at(int const Track, glm::dvec2 const &On, glm::dvec2 const &Way, glm::dvec2 const &Beside) const
+{
+	for (auto const off : stepped_below(kApartLeast, kApartMost, 0.5))
+	{
+		auto const at{On + Beside * off};
+		if (auto const found{covered(at, Way, 0.3, kOtherTurn)}; found >= 0 && found != Track)
+			return {found, at};
+	}
+	return {-1, On};
+}
+
+double finder::plain_at(glm::dvec2 const &On, glm::dvec2 const &Beside, glm::dvec2 const &Way) const
+{
+	auto const seen{std::min(rails_at(m_photo(On, 10.0), On, Way, m_rails).first, rails_at(m_photo(Beside, 10.0), Beside, Way, m_rails).first)};
+	return std::clamp(seen / (kPieceSeen * m_fainter), kPalest, 1.0);
+}
+
+std::vector<crossover> finder::crossovers_at(int const Track, double const Along, double const Hand, std::vector<double> const &Ratios) const
+{
+	std::vector<crossover> result;
+	auto const [on, way]{point_on(m_tracks[Track], Along)};
+	auto const beside_way{left_of(way) * Hand};
+	auto const [to, other]{beside_at(Track, on, way, beside_way)};
+	if (to < 0)
+		return result;
+	// of two running the same way the right one has the other to its left, and of two each to the right of the other one is enough
+	if (Hand < 0.0 && (to < Track || glm::dot(point_on(m_tracks[to], place_near(to, other)).second, way) > 0.0))
+		return result;
+	auto const apart{std::abs(place_by(m_tracks[to], on, place_near(to, other), 30.0).y)};
+	if (apart < kApartLeast || apart > kApartMost)
+		return result;
+	auto const middle{on + beside_way * (0.5 * apart)};
+	auto const photo{m_photo(middle, 10.0)};
+	if (photo.values.empty())
+		return result;
+	std::optional<double> plain;
+	for (auto const ratio : Ratios)
+		for (auto const side : {-1.0, 1.0})
+		{
+			auto const across{glm::normalize(way + left_of(way) * (side / ratio))};
+			auto const [strength, beside]{rails_at(photo, middle, across, m_rails)};
+			if (strength < kPalest * kPieceSeen * m_fainter)
+				continue;
+			// no more is asked of it than the fainter of the two tracks beside it shows
+			if (false == plain.has_value())
+				plain = plain_at(on, on + beside_way * apart, way);
+			auto const at{middle + left_of(across) * beside};
+			if (strength < *plain * kPieceSeen * m_fainter || covered(at, across, 1.2, kFrog) >= 0)
+				continue;
+			auto &one{result.emplace_back()};
+			std::tie(one.from, one.to) = side * Hand > 0.0 ? std::pair{Track, to} : std::pair{to, Track};
+			one.middle = at;
+			one.way = across;
+			one.strength = strength;
+			one.plain = *plain;
+		}
+	return result;
+}
+
 std::vector<crossover> finder::crossovers(int const Track, double const From, double const To, std::vector<double> const &Ratios) const
 {
 	std::vector<crossover> result;
-	auto const &track{m_tracks[Track]};
-	for (auto const along : stepped_below(From, std::min(To, track.length()), kPieceStep))
+	for (auto const along : stepped_below(From, std::min(To, m_tracks[Track].length()), kPieceStep))
 		for (auto const hand : {1.0, -1.0})
-	{
-		auto const [on, way]{point_on(track, along)};
-		// the track beside it, the nearest one: to the left, 1, or to the right, -1
-		auto const beside_way{left_of(way) * hand};
-		std::optional<glm::dvec2> other;
-		auto to{-1};
-		for (auto const off : stepped_below(kApartLeast, kApartMost, 0.5))
-			if (auto const found{covered(on + beside_way * off, way, 0.3, kOtherTurn)}; to < 0 && found >= 0 && found != Track)
-			{
-				to = found;
-				other = on + beside_way * off;
-			}
-		if (to < 0)
-			continue;
-		// of two running the same way the right one has the other to its left, and of two each to the right of the other one is enough
-		if (hand < 0.0 && (to < Track || glm::dot(point_on(m_tracks[to], place_near(to, *other)).second, way) > 0.0))
-			continue;
-		auto const place{place_by(m_tracks[to], on, place_near(to, *other), 30.0)};
-		auto const apart{std::abs(place.y)};
-		if (apart < kApartLeast || apart > kApartMost)
-			continue;
-		auto const middle{on + beside_way * (0.5 * apart)};
-		auto const photo{m_photo(middle, 10.0)};
-		if (photo.values.empty())
-			continue;
-		std::optional<double> plain;
-		for (auto const ratio : Ratios)
-			for (auto const side : {-1.0, 1.0})
-			{
-				auto const across{glm::normalize(way + left_of(way) * (side / ratio))};
-				auto const [strength, beside]{rails_at(photo, middle, across, m_rails)};
-				if (strength < kPalest * kPieceSeen * m_fainter)
-					continue;
-				// no more is asked of it than the fainter of the two tracks beside it shows
-				if (false == plain.has_value())
-				{
-					auto const beside_it{on + beside_way * apart};
-					auto const seen{std::min(rails_at(m_photo(on, 10.0), on, way, m_rails).first, rails_at(m_photo(beside_it, 10.0), beside_it, way, m_rails).first)};
-					plain = std::clamp(seen / (kPieceSeen * m_fainter), kPalest, 1.0);
-				}
-				if (strength < *plain * kPieceSeen * m_fainter)
-					continue;
-				auto const at{middle + left_of(across) * beside};
-				if (covered(at, across, 1.2, kFrog) >= 0)
-					continue;
-				result.push_back({side * hand > 0.0 ? Track : to, side * hand > 0.0 ? to : Track, at, across, {}, -1, strength, *plain});
-			}
-	}
+			std::ranges::copy(crossovers_at(Track, along, hand, Ratios), std::back_inserter(result));
 	// each once, as the photo shows it best
 	std::ranges::sort(result, std::ranges::greater{}, &crossover::strength);
 	std::vector<crossover> once;
@@ -726,8 +746,7 @@ namespace
 double aside_at(trace_station::turnout_shape const &Shape, double const Along)
 {
 	auto const &line{Shape.diverging};
-	auto const next{std::ranges::upper_bound(line, Along, {}, &glm::dvec2::x)};
-	auto const second{next == line.begin() ? line.begin() + 1 : (next == line.end() ? line.end() - 1 : next)};
+	auto const second{std::clamp(std::ranges::upper_bound(line, Along, {}, &glm::dvec2::x), line.begin() + 1, line.end() - 1)};
 	auto const first{second - 1};
 	return std::max(0.0, first->y + (Along - first->x) * (second->y - first->y) / std::max(1e-6, second->x - first->x));
 }
@@ -738,20 +757,96 @@ double grey_at(photo_snap::raster const &Photo, glm::dvec2 const &Point)
 	return Photo.sample(Point, grey) ? static_cast<double>(grey) : std::numeric_limits<double>::quiet_NaN();
 }
 
+// a crossover drawn with turnouts of one shape, between two tracks so far apart
+struct drawn_crossover
+{
+	trace_station::turnout_shape const &shape;
+	double apart{0.0};
+	double half{0.0}; // m from its middle to its tips
+
+	// how far from the track it leaves, so far from its middle on
+	double off_main(double const On) const { return On < 0.0 ? aside_at(shape, half + On) : apart - aside_at(shape, half - On); }
+};
+
+// where a crossover lies: its middle along the track it leaves, the side it leaves to and the way it runs along that
+struct crossover_place
+{
+	track const &main;
+	double middle{0.0};
+	double side{1.0};
+	double forth{1.0};
+
+	glm::dvec2 at(double const On, double const Off) const
+	{
+		auto const [foot, way]{point_on(main, middle + forth * On)};
+		return foot + left_of(way) * (side * Off);
+	}
+};
+
+// which turnouts the photo shows a crossover made of
+struct crossover_judge
+{
+	crossover const &asked;
+	photo_snap::raster const &photo;
+	crossover_place place;
+	double rails{1.5};
+	double least{0.0}; // grey levels its rails have to be darker by
+	std::optional<crossover> best;
+
+	// how much darker its rails are than what's beside them, moved along the track and aside; nothing where too few places tell it
+	std::optional<double> darker(drawn_crossover const &Drawn, double const Moved, double const Beside) const
+	{
+		auto sum{0.0};
+		auto count{0};
+		for (auto const on : stepped_below(-Drawn.half + 1.0, Drawn.half - 1.0, 0.5))
+			for (auto const rail : {-0.5 * rails, 0.5 * rails})
+			{
+				auto const off{Drawn.off_main(on) + rail};
+				// by the rails of the two tracks nothing tells the one from the other
+				if (std::min({std::abs(off + 0.5 * rails), std::abs(off - 0.5 * rails), std::abs(off - Drawn.apart + 0.5 * rails), std::abs(off - Drawn.apart - 0.5 * rails)}) < 0.45)
+					continue;
+				auto const by{0.5 * (grey_at(photo, place.at(on + Moved, off + Beside - 0.28)) + grey_at(photo, place.at(on + Moved, off + Beside + 0.28))) - grey_at(photo, place.at(on + Moved, off + Beside))};
+				if (std::isnan(by))
+					continue;
+				sum += std::clamp(by, -15.0, 25.0);
+				++count;
+			}
+		return count < 40 ? std::nullopt : std::optional{sum / count};
+	}
+
+	// kept where the photo shows it better than the ones tried before
+	void look(drawn_crossover const &Drawn, int const Shape, double const Moved, double const Beside)
+	{
+		auto const strength{darker(Drawn, Moved, Beside)};
+		if (false == strength.has_value() || *strength < std::max(least, best.has_value() ? best->strength : 0.0))
+			return;
+		best = asked;
+		best->strength = *strength;
+		best->shape = Shape;
+		best->axis.clear();
+		for (auto const on : stepped(-Drawn.half, Drawn.half, 1.5))
+			if (Drawn.off_main(on) > 1.0 && Drawn.off_main(on) < Drawn.apart - 1.0)
+				best->axis.push_back(place.at(on + Moved, Drawn.off_main(on)));
+	}
+};
+
 } // namespace
 
 std::optional<crossover> finder::judged(crossover const &Crossover, std::vector<trace_station::turnout_shape> const &Shapes) const
 {
 	auto const &main{m_tracks[Crossover.from]};
 	auto const middle{place_by(main, Crossover.middle, place_near(Crossover.from, Crossover.middle), 60.0)};
-	auto const abreast{point_on(main, middle.x).first};
+	auto const [abreast, way]{point_on(main, middle.x)};
 	auto const apart{std::abs(place_by(m_tracks[Crossover.to], abreast, place_near(Crossover.to, abreast), 60.0).y)};
-	auto const side{middle.y < 0.0 ? -1.0 : 1.0};
-	auto const forth{glm::dot(point_on(main, middle.x).second, Crossover.way) < 0.0 ? -1.0 : 1.0};
 	auto const photo{m_photo(Crossover.middle, kCrossoverHalf)};
 	if (photo.values.empty())
 		return std::nullopt;
-	std::optional<crossover> best;
+	crossover_judge judge{Crossover,
+	                      photo,
+	                      {main, middle.x, middle.y < 0.0 ? -1.0 : 1.0, glm::dot(way, Crossover.way) < 0.0 ? -1.0 : 1.0},
+	                      m_rails,
+	                      std::max(Crossover.plain, kPalestCrossover) * kCrossoverSeen * m_fainter,
+	                      {}};
 	for (std::size_t s = 0; s < Shapes.size(); ++s)
 	{
 		auto const &shape{Shapes[s]};
@@ -762,42 +857,11 @@ std::optional<crossover> finder::judged(crossover const &Crossover, std::vector<
 			half += 0.05;
 		if (half >= kCrossoverHalf - kCrossoverMoved)
 			continue;
-		// how far from the track it leaves, so far from its middle on
-		auto const off_main = [&shape, half, apart](double const On) { return On < 0.0 ? aside_at(shape, half + On) : apart - aside_at(shape, half - On); };
-		auto const at = [&main, &middle, side, forth](double const On, double const Off) {
-			auto const [foot, way]{point_on(main, middle.x + forth * On)};
-			return foot + left_of(way) * (side * Off);
-		};
 		for (auto const moved : stepped(-kCrossoverMoved, kCrossoverMoved, 0.25))
 			for (auto const beside : {-0.1, 0.0, 0.1, 0.2})
-			{
-				auto sum{0.0};
-				auto count{0};
-				for (auto const on : stepped_below(-half + 1.0, half - 1.0, 0.5))
-					for (auto const rail : {-0.5 * m_rails, 0.5 * m_rails})
-					{
-						auto const off{off_main(on) + rail};
-						// by the rails of the two tracks nothing tells the one from the other
-						if (std::min({std::abs(off + 0.5 * m_rails), std::abs(off - 0.5 * m_rails), std::abs(off - apart + 0.5 * m_rails), std::abs(off - apart - 0.5 * m_rails)}) < 0.45)
-							continue;
-						auto const darker{0.5 * (grey_at(photo, at(on + moved, off + beside - 0.28)) + grey_at(photo, at(on + moved, off + beside + 0.28))) - grey_at(photo, at(on + moved, off + beside))};
-						if (std::isnan(darker))
-							continue;
-						sum += std::clamp(darker, -15.0, 25.0);
-						++count;
-					}
-				if (count < 40 || sum / count < std::max(std::max(Crossover.plain, kPalestCrossover) * kCrossoverSeen * m_fainter, best.has_value() ? best->strength : 0.0))
-					continue;
-				best = Crossover;
-				best->strength = sum / count;
-				best->shape = static_cast<int>(s);
-				best->axis.clear();
-				for (auto const on : stepped(-half, half, 1.5))
-					if (off_main(on) > 1.0 && off_main(on) < apart - 1.0)
-						best->axis.push_back(at(on + moved, off_main(on)));
-			}
+				judge.look({shape, apart, half}, static_cast<int>(s), moved, beside);
 	}
-	return best;
+	return judge.best;
 }
 
 namespace
@@ -904,6 +968,127 @@ glm::dvec3 level_line(track const &Track, double const Start, int const Directio
 	return line;
 }
 
+// the photo along the track of a turnout, from its place on
+struct turnout_photo
+{
+	photo_snap::raster const &photo;
+	turnout const &told;
+	glm::dvec2 origin{0.0};
+	glm::dvec2 onward{0.0, 1.0};
+	glm::dvec3 level{0.0}; // the axis of the track, evened out
+
+	// turned by so much about the middle of the turnout
+	sheet turned(double const Turned) const
+	{
+		sheet seen;
+		for (int r = 0; r < sheet::rows; ++r)
+		{
+			std::array<double, sheet::columns> sums{};
+			for (auto const more : {-0.4, -0.1, 0.2, 0.5})
+			{
+				auto const on{told.direction * (sheet::from + r * sheet::row + more)};
+				auto const foot{origin + onward * on + left_of(onward) * (level.x + level.y * on + level.z * on * on + Turned * (on - told.direction * kBladesMiddle))};
+				auto const way{glm::normalize(onward + left_of(onward) * (level.y + 2.0 * level.z * on + Turned)) * static_cast<double>(told.direction)};
+				for (int c = 0; c < sheet::columns; ++c)
+					sums[c] += grey_at(photo, foot + left_of(way) * (told.side * (sheet::side + c * sheet::column)));
+			}
+			for (int c = 0; c < sheet::columns; ++c)
+				seen.line(r)[c] = std::isnan(sums[c]) ? 0.0 : 0.25 * sums[c];
+		}
+		flatten(seen);
+		return seen;
+	}
+};
+
+// the points of the branch beside the track: a turnout of another radius begins up to some fifteen metres off, and still leads there
+std::vector<glm::dvec2> leads_of(turnout const &Turnout, track const &Main, track const &Branch)
+{
+	std::vector<glm::dvec2> leads;
+	for (auto const &point : Branch.axis)
+	{
+		if (point.led || glm::distance(point.position, Turnout.tip) > kBladesLead)
+			continue;
+		auto const place{place_by(Main, point.position, Turnout.start, kBladesLead)};
+		if (glm::dvec2 const one{Turnout.direction * (place.x - Turnout.start), Turnout.side * Turnout.direction * place.y}; one.y > 0.3 && one.y < 4.5)
+			leads.push_back(one);
+	}
+	return leads;
+}
+
+// the turnout, of the likely shapes and the places about the one told, which the photo is most like
+struct blades_search
+{
+	turnout const &told;
+	std::vector<trace_station::turnout_shape> const &shapes;
+	std::vector<std::pair<double, double>> const &taken; // from and to along the track, by other turnouts
+	std::vector<glm::dvec2> leads;
+	double rails{1.5};
+	int shape{-1};
+	double moved{0.0};
+	double best{0.0}; // how alike it is
+	double now{0.0};  // and at most with the shape it was told as
+
+	bool leads_there(trace_station::turnout_shape const &Shape, double const Moved) const
+	{
+		auto squares{0.0};
+		auto count{0};
+		for (auto const &one : leads)
+			if (auto const on{one.x - Moved}; on < Shape.length)
+			{
+				auto const off{(on > 0.0 ? aside_at(Shape, on) : 0.0) - one.y};
+				squares += off * off;
+				++count;
+			}
+		return count < 2 || squares < kBladesOff * kBladesOff * count;
+	}
+	bool is_free(trace_station::turnout_shape const &Shape, double const Moved) const
+	{
+		auto const from{told.start + told.direction * Moved};
+		auto const to{from + told.direction * Shape.length};
+		return std::ranges::none_of(taken, [from, to](std::pair<double, double> const &Other) { return std::min(std::max(from, to), Other.second) - std::max(std::min(from, to), Other.first) > kOnAnother; });
+	}
+	void look_at(sheet const &Seen, int const Shape, double const Moved, double const Beside)
+	{
+		// the long ones are rare in stations: told by more than a hair
+		auto const value{alike(Seen, drawn(shapes[Shape], Moved, Beside, rails)) - (shapes[Shape].length > kLongLength ? kLongLess : 0.0)};
+		if (Shape == told.shape)
+			now = std::max(now, value);
+		if (value > best)
+		{
+			best = value;
+			shape = Shape;
+			moved = Moved;
+		}
+	}
+	void look(sheet const &Seen, std::vector<int> const &Likely, std::vector<double> const &Besides)
+	{
+		for (auto const one : Likely)
+			for (int m = -kBladesMoved; m <= kBladesMoved; ++m)
+			{
+				if (((m < -18 || m > 18) && false == leads_there(shapes[one], 0.5 * m)) || false == is_free(shapes[one], 0.5 * m))
+					continue;
+				for (auto const beside : Besides)
+					look_at(Seen, one, 0.5 * m, beside);
+			}
+	}
+};
+
+// the turnout with another shape, begun elsewhere on its track: the end of its diverging track goes with it
+turnout put_at(turnout Turnout, track const &Main, int const Shape, trace_station::turnout_shape const &Of, double const Start)
+{
+	Turnout.shape = Shape;
+	Turnout.length = Of.length;
+	Turnout.start = Start;
+	Turnout.tip = point_on(Main, Start).first;
+	auto const &diverging{Of.diverging};
+	auto const aside{static_cast<double>(Turnout.direction * Turnout.side)};
+	auto const along{glm::normalize(diverging.back() - diverging[diverging.size() - 2])};
+	auto const [foot, way]{point_on(Main, Start + Turnout.direction * diverging.back().x)};
+	Turnout.end = foot + left_of(way) * (aside * diverging.back().y);
+	Turnout.heading = glm::normalize(way * (Turnout.direction * along.x) + left_of(way) * (aside * along.y));
+	return Turnout;
+}
+
 } // namespace
 
 turnout finder::by_blades(turnout const &Turnout, std::vector<trace_station::turnout_shape> const &Shapes, std::vector<int> const &Likely, std::vector<std::pair<double, double>> const &Taken) const
@@ -913,111 +1098,29 @@ turnout finder::by_blades(turnout const &Turnout, std::vector<trace_station::tur
 	if (photo.values.empty())
 		return Turnout;
 	auto const [origin, onward]{point_on(main, Turnout.start)};
-	auto const level{level_line(main, Turnout.start, Turnout.direction, origin, onward)};
-	// the photo along the track, turned by so much about the middle of the turnout
-	auto const sheet_at = [&, this](double const Turned) {
-		sheet seen;
-		for (int r = 0; r < sheet::rows; ++r)
-		{
-			std::array<double, sheet::columns> sums{};
-			for (auto const more : {-0.4, -0.1, 0.2, 0.5})
-			{
-				auto const on{Turnout.direction * (sheet::from + r * sheet::row + more)};
-				auto const foot{origin + onward * on + left_of(onward) * (level.x + level.y * on + level.z * on * on + Turned * (on - Turnout.direction * kBladesMiddle))};
-				auto const way{glm::normalize(onward + left_of(onward) * (level.y + 2.0 * level.z * on + Turned)) * static_cast<double>(Turnout.direction)};
-				for (int c = 0; c < sheet::columns; ++c)
-					sums[c] += grey_at(photo, foot + left_of(way) * (Turnout.side * (sheet::side + c * sheet::column)));
-			}
-			for (int c = 0; c < sheet::columns; ++c)
-				seen.line(r)[c] = std::isnan(sums[c]) ? 0.0 : 0.25 * sums[c];
-		}
-		flatten(seen);
-		return seen;
-	};
-	auto const seen{sheet_at(0.0)};
-	auto now{0.0};
-	auto best{0.0};
-	auto moved{0.0};
-	auto shape{Turnout.shape};
-	// the points of the branch beside the track: a turnout of another radius begins up to some fifteen metres off, and still leads there
-	std::vector<glm::dvec2> leads;
-	for (auto const &point : m_tracks[Turnout.branch].axis)
-	{
-		if (point.led || glm::distance(point.position, Turnout.tip) > kBladesLead)
-			continue;
-		auto const place{place_by(main, point.position, Turnout.start, kBladesLead)};
-		if (glm::dvec2 const one{Turnout.direction * (place.x - Turnout.start), Turnout.side * Turnout.direction * place.y}; one.y > 0.3 && one.y < 4.5)
-			leads.push_back(one);
-	}
-	auto const leads_there = [&leads, &Shapes](int const Shape, double const Moved) {
-		auto squares{0.0};
-		auto count{0};
-		for (auto const &one : leads)
-			if (auto const on{one.x - Moved}; on < Shapes[Shape].length)
-			{
-				auto const off{(on > 0.0 ? aside_at(Shapes[Shape], on) : 0.0) - one.y};
-				squares += off * off;
-				++count;
-			}
-		return count < 2 || squares < kBladesOff * kBladesOff * count;
-	};
-	auto const is_free = [&Taken, &Turnout, &Shapes](int const Shape, double const Moved) {
-		auto const from{Turnout.start + Turnout.direction * Moved};
-		auto const to{from + Turnout.direction * Shapes[Shape].length};
-		return std::ranges::none_of(Taken, [from, to](std::pair<double, double> const &Other) { return std::min(std::max(from, to), Other.second) - std::max(std::min(from, to), Other.first) > kOnAnother; });
-	};
-	auto const look = [this, &Likely, &leads_there, &is_free, &Shapes, &Turnout, &now, &best, &shape, &moved](sheet const &Seen, std::vector<double> const &Besides) {
-		for (auto const one : Likely)
-			for (int m = -kBladesMoved; m <= kBladesMoved; ++m)
-			{
-				if (((m < -18 || m > 18) && false == leads_there(one, 0.5 * m)) || false == is_free(one, 0.5 * m))
-					continue;
-				for (auto const beside : Besides)
-				{
-					// the long ones are rare in stations: told by more than a hair
-					auto const value{alike(Seen, drawn(Shapes[one], 0.5 * m, beside, m_rails)) - (Shapes[one].length > kLongLength ? kLongLess : 0.0)};
-					if (one == Turnout.shape)
-						now = std::max(now, value);
-					if (value > best)
-					{
-						best = value;
-						shape = one;
-						moved = 0.5 * m;
-					}
-				}
-			}
-	};
-	look(seen, {-0.18, -0.06, 0.06, 0.18});
+	turnout_photo const along{photo, Turnout, origin, onward, level_line(main, Turnout.start, Turnout.direction, origin, onward)};
+	auto const seen{along.turned(0.0)};
+	blades_search search{Turnout, Shapes, Taken, leads_of(Turnout, main, m_tracks[Turnout.branch]), m_rails, Turnout.shape};
+	search.look(seen, Likely, {-0.18, -0.06, 0.06, 0.18});
 	// nothing clear: in a ladder the axis was led from the rails of one turnout to those of the next, off and askew
-	auto const askew{best < kBladesClear};
-	if (askew)
+	if (search.best < kBladesClear)
 		for (auto const turned : {-0.018, -0.012, -0.006, 0.0, 0.006, 0.012, 0.018})
-			look(sheet_at(turned), {-0.6, -0.48, -0.36, -0.24, -0.12, 0.0, 0.12, 0.24, 0.36, 0.48, 0.6});
+			search.look(along.turned(turned), Likely, {-0.6, -0.48, -0.36, -0.24, -0.12, 0.0, 0.12, 0.24, 0.36, 0.48, 0.6});
 	// the rails of the track alone are as alike with any turnout: what tells one is what it's more alike than those
 	auto plain{0.0};
 	for (auto const beside : {-0.18, -0.06, 0.06, 0.18})
 		plain = std::max(plain, alike(seen, drawn({}, 0.0, beside, m_rails)));
 	auto result{Turnout};
 	auto const &branch{m_tracks[Turnout.branch]};
+	auto const best{search.best};
 	result.alike = best;
 	result.doubtful = (Turnout.branch_start ? branch.from : branch.into) < 0 && best + kBladesNone < plain;
 	if (false == Taken.empty() && best < kBladesNearly * Turnout.alike)
 		return result;
 	// a shape which isn't among the likely ones stays where those are no more alike than the track alone
-	if (Taken.empty() && (best < kBladesSeen || (now == 0.0 && best < plain + kBladesMore) || (shape != Turnout.shape && best < now + kBladesTell)))
+	if (Taken.empty() && (best < kBladesSeen || (search.now == 0.0 && best < plain + kBladesMore) || (search.shape != Turnout.shape && best < search.now + kBladesTell)))
 		return result;
-	result.shape = shape;
-	result.length = Shapes[shape].length;
-	result.start = Turnout.start + Turnout.direction * moved;
-	result.tip = point_on(main, result.start).first;
-	// the end of its diverging track goes with it
-	auto const &diverging{Shapes[shape].diverging};
-	auto const aside{static_cast<double>(Turnout.direction * Turnout.side)};
-	auto const along{glm::normalize(diverging.back() - diverging[diverging.size() - 2])};
-	auto const [foot, way]{point_on(main, result.start + Turnout.direction * diverging.back().x)};
-	result.end = foot + left_of(way) * (aside * diverging.back().y);
-	result.heading = glm::normalize(way * (Turnout.direction * along.x) + left_of(way) * (aside * along.y));
-	return result;
+	return put_at(result, main, search.shape, Shapes[search.shape], Turnout.start + Turnout.direction * search.moved);
 }
 
 int finder::part_turnouts(std::vector<turnout> &Turnouts, std::vector<trace_station::turnout_shape> const &Shapes, std::vector<int> const &Likely) const
@@ -1074,31 +1177,53 @@ void flatten(std::array<float, kSlipColumns> &Row)
 	}
 }
 
+// a slip as it's looked for on a track: its middle so far to the left of the axis
+struct slip_look
+{
+	slip_pattern pattern;
+	int side{1};
+	int curves{0};
+	double beside{0.0};
+};
+
+int most_curves(slip_pattern const &Pattern)
+{
+	return Pattern.radius > 0.0 ? 2 : 0;
+}
+
+// a rail of it across a row, so far off its middle
+void draw_rail(std::array<float, kSlipColumns> &Row, double const Beside, double const Off)
+{
+	for (int c = 0; c < kSlipColumns; ++c)
+	{
+		auto const off{(kSlipSide + c * kSlipColumn - Beside - Off) / 0.07};
+		Row[c] = std::max(Row[c], static_cast<float>(std::exp(-0.5 * off * off)));
+	}
+}
+
 // the rails of a slip but those of the track it lies on, which tell nothing: the crossing track and so many slip curves
-slip_rows drawn_slip(int const Curves, int const Side, double const Beside, double const Ratio, double const Radius, double const Rails)
+slip_rows drawn_slip(slip_look const &Look, double const Rails)
 {
 	slip_rows rows(kSlipRows);
-	auto const reach{Radius * std::tan(0.5 * std::atan(1.0 / Ratio))};
+	auto const ratio{Look.pattern.ratio};
+	auto const radius{Look.pattern.radius};
+	auto const reach{radius * std::tan(0.5 * std::atan(1.0 / ratio))};
 	for (int r = 0; r < kSlipRows; ++r)
 	{
 		auto const on{static_cast<double>(r - kSlipRows / 2)};
-		std::vector<double> axes{on / Ratio};
-		if (Curves > 0 && std::abs(on) <= reach)
-			axes.push_back((on + reach) * (on + reach) / (2.0 * Radius));
-		if (Curves > 1 && std::abs(on) <= reach)
-			axes.push_back(-(reach - on) * (reach - on) / (2.0 * Radius));
+		std::vector axes{on / ratio};
+		if (Look.curves > 0 && std::abs(on) <= reach)
+			axes.push_back((on + reach) * (on + reach) / (2.0 * radius));
+		if (Look.curves > 1 && std::abs(on) <= reach)
+			axes.push_back(-(reach - on) * (reach - on) / (2.0 * radius));
 		auto &row{rows[r]};
 		row.fill(0.0F);
 		for (auto const axis : axes)
 			for (auto const rail : {-0.5 * Rails, 0.5 * Rails})
-				for (int c = 0; c < kSlipColumns; ++c)
-				{
-					auto const off{(kSlipSide + c * kSlipColumn - Beside - Side * (axis + rail)) / 0.07};
-					row[c] = std::max(row[c], static_cast<float>(std::exp(-0.5 * off * off)));
-				}
+				draw_rail(row, Look.beside, Look.side * (axis + rail));
 		flatten(row);
 		for (int c = 0; c < kSlipColumns; ++c)
-			if (auto const aside{std::abs(std::abs(kSlipSide + c * kSlipColumn - Beside) - 0.5 * Rails)}; aside < 0.22 || c < 6 || c + 6 >= kSlipColumns)
+			if (auto const aside{std::abs(std::abs(kSlipSide + c * kSlipColumn - Look.beside) - 0.5 * Rails)}; aside < 0.22 || c < 6 || c + 6 >= kSlipColumns)
 				row[c] = 0.0F;
 	}
 	return rows;
@@ -1124,6 +1249,36 @@ double alike(slip_rows const &Seen, std::size_t const First, slip_rows const &Dr
 	return seen * drawn > 0.0 ? std::abs(both) / std::sqrt(seen * drawn) : 0.0;
 }
 
+// how alike all of the drawing is to the rows from First on; nothing where that is less than Least, or where a half of it isn't alike
+std::optional<double> slip_seen(slip_rows const &Seen, std::size_t const First, slip_rows const &Drawn, double const Beside, double const Rails, double const Least)
+{
+	auto const strength{alike(Seen, First, Drawn, 0, kSlipRows, Beside, Rails)};
+	if (strength < Least || alike(Seen, First, Drawn, 0, kSlipRows / 2 - 1, Beside, Rails) < kSlipHalf || alike(Seen, First, Drawn, kSlipRows / 2 + 2, kSlipRows, Beside, Rails) < kSlipHalf)
+		return std::nullopt;
+	return strength;
+}
+
+slip slip_of(slip_look const &Look, glm::dvec2 const &Middle, glm::dvec2 const &Way, double const Strength)
+{
+	slip one;
+	one.middle = Middle;
+	one.way = Way;
+	one.across = glm::normalize(Way + left_of(Way) * (Look.side / Look.pattern.ratio));
+	one.side = Look.side;
+	one.curves = Look.curves;
+	one.strength = Strength;
+	one.pattern = Look.pattern;
+	return one;
+}
+
+// the grey levels across the way at a place, added to a row, counting so much
+void add_across(std::array<float, kSlipColumns> &Row, photo_snap::raster const &Photo, glm::dvec2 const &At, glm::dvec2 const &Way, double const Share)
+{
+	for (int c = 0; c < kSlipColumns; ++c)
+		if (auto const grey{grey_at(Photo, At + left_of(Way) * (kSlipSide + c * kSlipColumn))}; false == std::isnan(grey))
+			Row[c] += static_cast<float>(Share * grey);
+}
+
 } // namespace
 
 std::vector<slip> finder::slips(int const Track, std::vector<slip_pattern> const &Patterns) const
@@ -1142,34 +1297,23 @@ std::vector<slip> finder::slips(int const Track, std::vector<slip_pattern> const
 			photo = m_photo(point_on(track, r + 10.0).first, 16.0);
 		seen[r].fill(0.0F);
 		for (auto const more : {-0.375, -0.125, 0.125, 0.375})
-			for (int c = 0; c < kSlipColumns; ++c)
-				if (auto const grey{grey_at(photo, foot + way * more + left_of(way) * (kSlipSide + c * kSlipColumn))}; false == std::isnan(grey))
-					seen[r][c] += static_cast<float>(0.25 * grey);
+			add_across(seen[r], photo, foot + way * more, way, 0.25);
 		flatten(seen[r]);
 	}
-	auto const look_for = [this, &seen, &Track, &track, &found](slip_pattern const &Pattern, int const side) {
-		for (auto const beside : {-0.12, 0.0, 0.12})
-			for (int curves = 0; curves <= (Pattern.radius > 0.0 ? 2 : 0); ++curves)
+	auto const look = [this, &seen, Track, &track, &found](slip_look const &Look) {
+		auto const drawn{drawn_slip(Look, m_rails)};
+		for (std::size_t first = 0; first + kSlipRows <= seen.size(); ++first)
+			if (auto const strength{slip_seen(seen, first, drawn, Look.beside, m_rails, kSlipSeen)}; strength.has_value())
 			{
-				auto const drawn{drawn_slip(curves, side, beside, Pattern.ratio, Pattern.radius, m_rails)};
-				for (std::size_t first = 0; first + kSlipRows <= seen.size(); ++first)
-				{
-					auto const strength{alike(seen, first, drawn, 0, kSlipRows, beside, m_rails)};
-					if (strength < kSlipSeen || alike(seen, first, drawn, 0, kSlipRows / 2 - 1, beside, m_rails) < kSlipHalf || alike(seen, first, drawn, kSlipRows / 2 + 2, kSlipRows, beside, m_rails) < kSlipHalf)
-						continue;
-					slip one;
-					one.main = Track;
-					auto const [foot, way]{point_on(track, static_cast<double>(first) + kSlipRows / 2)};
-					one.middle = foot;
-					one.way = way;
-					one.across = glm::normalize(way + left_of(way) * (side / Pattern.ratio));
-					one.pattern = Pattern;
-					one.side = side;
-					one.curves = curves;
-					one.strength = strength;
-					found.push_back(one);
-				}
+				auto const [foot, way]{point_on(track, static_cast<double>(first) + kSlipRows / 2)};
+				found.push_back(slip_of(Look, foot, way, *strength));
+				found.back().main = Track;
 			}
+	};
+	auto const look_for = [&look](slip_pattern const &Pattern, int const Side) {
+		for (auto const beside : {-0.12, 0.0, 0.12})
+			for (int curves = 0; curves <= most_curves(Pattern); ++curves)
+				look({Pattern, Side, curves, beside});
 	};
 	for (auto const &pattern : Patterns)
 		for (auto const side : {-1, 1})
@@ -1189,14 +1333,17 @@ std::vector<seed> finder::meeting_places() const
 		for (auto const along : stepped(0.0, m_tracks[i].length(), 2.0))
 		{
 			auto const [at, way]{point_on(m_tracks[i], along)};
-			auto const near_by{std::ranges::any_of(places, [&at](seed const &Other) { return glm::distance(Other.point, at) < kPlaceApart; })};
-			if (near_by)
+			if (std::ranges::any_of(places, [&at](seed const &Other) { return glm::distance(Other.point, at) < kPlaceApart; }))
 				continue;
 			auto const cell{m_cells.find(cell_of(at))};
 			if (cell == m_cells.end())
 				continue;
 			if (std::ranges::any_of(cell->second, [&at, &way, i](sample const &One) { return One.track != i && glm::distance(One.point, at) < kPlaceNear && false == same_way(One.way, way, 1.0) && same_way(One.way, way, kPlaceTurn); }))
-				places.push_back({at, way, 0.0});
+			{
+				auto &place{places.emplace_back()};
+				place.point = at;
+				place.way = way;
+			}
 		}
 	return places;
 }
@@ -1205,26 +1352,21 @@ std::optional<slip> finder::slip_near(seed const &Place, std::vector<slip_patter
 {
 	auto const photo{m_photo(Place.point, kPlaceReach + kSlipRows)};
 	constexpr int count{kSlipRows + 2 * static_cast<int>(kPlaceReach)};
-	std::optional<slip> best;
-	auto const look = [this, &best, &Place](double const Degrees, slip_pattern const &Pattern, int const Side, int const Curves, double const Beside, slip_rows const &Seen, glm::dvec2 const &Way) {
-		auto const drawn{drawn_slip(Curves, Side, Beside, Pattern.ratio, Pattern.radius, m_rails)};
-		for (std::size_t first = 0; first + kSlipRows <= Seen.size(); ++first)
-		{
-			auto const strength{alike(Seen, first, drawn, 0, kSlipRows, Beside, m_rails)};
-			if (strength < kFreeSeen || (best.has_value() && strength <= best->strength) || alike(Seen, first, drawn, 0, kSlipRows / 2 - 1, Beside, m_rails) < kSlipHalf || alike(Seen, first, drawn, kSlipRows / 2 + 2, kSlipRows, Beside, m_rails) < kSlipHalf)
-				continue;
-			slip one;
-			one.middle = Place.point + Way * (static_cast<double>(first) - kPlaceReach) + left_of(Way) * Beside;
-			one.way = Way;
-			one.across = glm::normalize(Way + left_of(Way) * (Side / Pattern.ratio));
-			one.side = Side;
-			one.curves = Curves;
-			one.strength = strength;
-			one.pattern = Pattern;
-			one.turned = Degrees;
-			best = one;
-		}
+	std::vector<slip_look> looks;
+	auto const add_looks = [&looks](slip_pattern const &Pattern, int const Side) {
+		for (int curves = 0; curves <= most_curves(Pattern); ++curves)
+			for (auto const beside : {-0.9, -0.72, -0.54, -0.36, -0.18, 0.0, 0.18, 0.36, 0.54, 0.72, 0.9})
+			{
+				auto &one{looks.emplace_back()};
+				one.pattern = Pattern;
+				one.side = Side;
+				one.curves = curves;
+				one.beside = beside;
+			}
 	};
+	for (auto const &pattern : Patterns)
+		for (auto const side : {-1, 1})
+			add_looks(pattern, side);
 	auto const rows_at = [&Place, &photo](glm::dvec2 const &Way) {
 		slip_rows seen(static_cast<std::size_t>(count));
 		for (int r = 0; r < count; ++r)
@@ -1232,25 +1374,31 @@ std::optional<slip> finder::slip_near(seed const &Place, std::vector<slip_patter
 			seen[r].fill(0.0F);
 			auto const foot{Place.point + Way * static_cast<double>(r - count / 2)};
 			for (auto const more : {-0.25, 0.25})
-				for (int c = 0; c < kSlipColumns; ++c)
-					if (auto const grey{grey_at(photo, foot + Way * more + left_of(Way) * (kSlipSide + c * kSlipColumn))}; false == std::isnan(grey))
-						seen[r][c] += static_cast<float>(0.5 * grey);
+				add_across(seen[r], photo, foot + Way * more, Way, 0.5);
 			flatten(seen[r]);
 		}
 		return seen;
 	};
-	auto const at_angle = [&Place, &rows_at, &Patterns, &look](double const Degrees, std::vector<double> const &Besides) {
-		auto const angle{glm::radians(Degrees)};
-		auto const way{Place.way * std::cos(angle) + left_of(Place.way) * std::sin(angle)};
-		auto const seen{rows_at(way)};
-		for (auto const &pattern : Patterns)
-			for (auto const side : {-1, 1})
-				for (int curves = 0; curves <= (pattern.radius > 0.0 ? 2 : 0); ++curves)
-					for (auto const beside : Besides)
-						look(Degrees, pattern, side, curves, beside, seen, way);
+	std::optional<slip> best;
+	auto const look = [this, &best, &Place](slip_look const &Look, slip_rows const &Seen, glm::dvec2 const &Way, double const Degrees) {
+		auto const drawn{drawn_slip(Look, m_rails)};
+		for (std::size_t first = 0; first + kSlipRows <= Seen.size(); ++first)
+		{
+			auto const strength{slip_seen(Seen, first, drawn, Look.beside, m_rails, kFreeSeen)};
+			if (false == strength.has_value() || (best.has_value() && *strength <= best->strength))
+				continue;
+			best = slip_of(Look, Place.point + Way * (static_cast<double>(first) - kPlaceReach) + left_of(Way) * Look.beside, Way, *strength);
+			best->turned = Degrees;
+		}
 	};
 	for (auto const turn : stepped(-kPlaceTurn, kPlaceTurn, 0.75))
-		at_angle(turn, {-0.9, -0.72, -0.54, -0.36, -0.18, 0.0, 0.18, 0.36, 0.54, 0.72, 0.9});
+	{
+		auto const angle{glm::radians(turn)};
+		auto const way{Place.way * std::cos(angle) + left_of(Place.way) * std::sin(angle)};
+		auto const seen{rows_at(way)};
+		for (auto const &one : looks)
+			look(one, seen, way, turn);
+	}
 	return best;
 }
 
@@ -1265,7 +1413,117 @@ double nearest_to(std::vector<photo_follow::point> const &Axis, glm::dvec2 const
 	return best;
 }
 
+double end_off(track const &Track, glm::dvec2 const &Point)
+{
+	return std::min(glm::distance(Track.axis.front().position, Point), glm::distance(Track.axis.back().position, Point));
+}
+
+// a track going on for long beyond the slip, off the way across, isn't the one crossing there: cut, the rest of it would be lost
+bool passes(track const &Whole, track const &Part, double const Half)
+{
+	auto const kept{Part.axis.size() < 2 ? 0.0 : std::abs(Part.axis.back().along - Part.axis.front().along)};
+	return Whole.length() - kept > 2.0 * Half + kGoesOn;
+}
+
 } // namespace
+
+std::pair<int, int> finder::across_at(slip const &Slip) const
+{
+	std::array nearest{std::pair{-1, kSlipFar}, std::pair{-1, kSlipFar}};
+	for (int i = 0; i < static_cast<int>(m_tracks.size()); ++i)
+	{
+		if (i == Slip.main)
+			continue;
+		for (auto const &point : m_tracks[i].axis)
+		{
+			auto const from{point.position - Slip.middle};
+			auto const on{glm::dot(from, Slip.across)};
+			if (std::abs(on) < Slip.pattern.half || point.led || std::abs(glm::dot(from, left_of(Slip.across))) > 0.7 || false == same_way(point.direction, Slip.across, 3.0))
+				continue;
+			if (auto &best{nearest[on < 0.0 ? 0 : 1]}; std::abs(on) < best.second)
+				best = {i, std::abs(on)};
+		}
+	}
+	return {nearest[0].first, nearest[1].first};
+}
+
+std::optional<track> finder::part_beyond(slip const &Slip, int const Track, double const Way) const
+{
+	if (Track < 0)
+		return std::nullopt;
+	track result;
+	auto const half{Slip.pattern.half};
+	auto const &whole{m_tracks[Track]};
+	auto const forth{glm::dot(point_on(whole, place_near(Track, Slip.middle + Slip.across * (Way * (half + 5.0)))).second, Slip.across) * Way > 0.0};
+	auto const at{place_near(Track, Slip.middle + Slip.across * (Way * half))};
+	std::ranges::copy_if(whole.axis, std::back_inserter(result.axis), [forth, at](photo_follow::point const &Point) { return forth ? Point.along >= at : Point.along <= at; });
+	result.from = forth ? -1 : whole.from;
+	result.into = forth ? whole.into : -1;
+	if (false == forth)
+	{
+		std::ranges::reverse(result.axis);
+		std::swap(result.from, result.into);
+	}
+	std::erase_if(result.axis, [&Slip, Way, half](photo_follow::point const &Point) { return glm::dot(Point.position - Slip.middle, Slip.across) * Way < half; });
+	return result;
+}
+
+int finder::keep(int const Index, std::optional<track> const &Part)
+{
+	if (false == Part.has_value() || Part->axis.size() < 2)
+		return -1;
+	auto kept{*Part};
+	kept.axis = joined(kept.axis);
+	m_tracks[Index] = kept;
+	return Index;
+}
+
+void finder::part_in_two(slip &Slip, int const Whole, std::optional<track> const &Before, std::optional<track> const &After, std::vector<slip> &All)
+{
+	Slip.before = keep(Whole, Before);
+	// nothing of it on one side: the other one is the track itself, not one more
+	if (Slip.before < 0)
+		Slip.after = keep(Whole, After);
+	else if (After->axis.size() > 1)
+	{
+		m_tracks.emplace_back();
+		Slip.after = keep(static_cast<int>(m_tracks.size()) - 1, After);
+	}
+	if (Slip.after < 0)
+		return;
+	// a slip cut before leads to the one of the two which begins at it
+	for (auto &other : All)
+		for (auto *side : {&other.before, &other.after})
+			if (&other != &Slip && *side == Whole && (Slip.before < 0 || end_off(m_tracks[Slip.after], other.middle) < end_off(m_tracks[Slip.before], other.middle)))
+				*side = Slip.after;
+	if (Slip.before < 0)
+		return;
+	// so do the tracks running into it beyond this slip, and the slips lying on it there
+	run_into_part(Slip.before, Slip.after);
+	for (auto &other : All)
+		if (&other != &Slip && other.main == Slip.before && nearest_to(m_tracks[Slip.after].axis, other.middle) < nearest_to(m_tracks[Slip.before].axis, other.middle))
+			other.main = Slip.after;
+}
+
+void finder::cut(slip &Slip, std::vector<slip> &All)
+{
+	auto const [before, after]{across_at(Slip)};
+	if (before < 0 && after < 0)
+		return;
+	// each side its own track: from the slip on, away
+	auto const first{part_beyond(Slip, before, -1.0)};
+	auto const second{part_beyond(Slip, after, 1.0)};
+	if (auto const half{Slip.pattern.half}; before != after && ((first.has_value() && passes(m_tracks[before], *first, half)) || (second.has_value() && passes(m_tracks[after], *second, half))))
+		return;
+	if (before == after)
+		part_in_two(Slip, before, first, second, All);
+	else
+	{
+		Slip.before = keep(before, first);
+		Slip.after = keep(after, second);
+	}
+	cover_all();
+}
 
 std::vector<slip> finder::cut_at(std::vector<slip> Slips)
 {
@@ -1275,108 +1533,8 @@ std::vector<slip> finder::cut_at(std::vector<slip> Slips)
 	for (auto const &one : Slips)
 		if (std::ranges::none_of(once, [&one](slip const &Other) { return glm::distance(Other.middle, one.middle) < 20.0; }))
 			once.push_back(one);
-	auto const end_off = [this](int const Track, glm::dvec2 const &Point) {
-		auto const &axis{m_tracks[Track].axis};
-		return std::min(glm::distance(axis.front().position, Point), glm::distance(axis.back().position, Point));
-	};
 	for (auto &one : once)
-	{
-		auto const half{one.pattern.half};
-		// what of another track lies on the way across, before the slip and beyond it, the nearest of each
-		auto const count{static_cast<int>(m_tracks.size())};
-		std::array<std::pair<int, double>, 2> nearest{std::pair{-1, kSlipFar}, std::pair{-1, kSlipFar}};
-		for (int i = 0; i < count; ++i)
-		{
-			if (i == one.main)
-				continue;
-			for (auto const &point : m_tracks[i].axis)
-			{
-				auto const from{point.position - one.middle};
-				auto const on{glm::dot(from, one.across)};
-				if (std::abs(on) < half || point.led || std::abs(glm::dot(from, left_of(one.across))) > 0.7 || false == same_way(point.direction, one.across, 3.0))
-					continue;
-				auto &best{nearest[on < 0.0 ? 0 : 1]};
-				if (std::abs(on) < best.second)
-					best = {i, std::abs(on)};
-			}
-		}
-		// each side its own track: from the slip on, away
-		auto const part = [this, &one, half](int const Track, double const Way) {
-			track result;
-			auto const &whole{m_tracks[Track]};
-			auto const forth{glm::dot(point_on(whole, place_near(Track, one.middle + one.across * (Way * (half + 5.0)))).second, one.across) * Way > 0.0};
-			for (auto const &point : whole.axis)
-				if (auto const at{place_near(Track, one.middle + one.across * (Way * half))}; forth ? point.along >= at : point.along <= at)
-					result.axis.push_back(point);
-			result.from = forth ? -1 : whole.from;
-			result.into = forth ? whole.into : -1;
-			if (false == forth)
-			{
-				std::ranges::reverse(result.axis);
-				std::swap(result.from, result.into);
-			}
-			std::erase_if(result.axis, [&one, Way, half](photo_follow::point const &Point) { return glm::dot(Point.position - one.middle, one.across) * Way < half; });
-			return result;
-		};
-		auto const before{nearest[0].first};
-		auto const after{nearest[1].first};
-		if (before < 0 && after < 0)
-			continue;
-		std::optional<track> first;
-		std::optional<track> second;
-		if (before >= 0)
-			first = part(before, -1.0);
-		if (after >= 0)
-			second = part(after, 1.0);
-		// a track going on for long beyond the slip, off the way across, isn't the one crossing there: cut, the rest of it would be lost
-		auto const passes = [this, before, after, half](int const Track, std::optional<track> const &Part) {
-			if (before == after || false == Part.has_value())
-				return false;
-			auto const &whole{m_tracks[Track]};
-			auto const kept{Part->axis.size() < 2 ? 0.0 : std::abs(Part->axis.back().along - Part->axis.front().along)};
-			return whole.length() - kept > 2.0 * half + kGoesOn;
-		};
-		if (passes(before, first) || passes(after, second))
-			continue;
-		auto const keep = [this](int const Index, std::optional<track> &Part) {
-			if (false == Part.has_value() || Part->axis.size() < 2)
-				return -1;
-			Part->axis = joined(Part->axis);
-			m_tracks[Index] = *Part;
-			return Index;
-		};
-		if (before >= 0 && before == after)
-		{
-			one.before = keep(before, first);
-			// nothing of it on one side: the other one is the track itself, not one more
-			if (one.before < 0)
-				one.after = keep(after, second);
-			else if (second->axis.size() > 1)
-			{
-				m_tracks.emplace_back();
-				one.after = keep(static_cast<int>(m_tracks.size()) - 1, second);
-			}
-			// a slip cut before leads to the one of the two which begins at it
-			for (auto &other : once)
-				for (auto *side : {&other.before, &other.after})
-					if (&other != &one && *side == before && one.after >= 0 && (one.before < 0 || end_off(one.after, other.middle) < end_off(one.before, other.middle)))
-						*side = one.after;
-			if (one.before >= 0 && one.after >= 0)
-			{
-				// so do the tracks running into it beyond this slip, and the slips lying on it there
-				run_into_part(one.before, one.after);
-				for (auto &other : once)
-					if (&other != &one && other.main == one.before && nearest_to(m_tracks[one.after].axis, other.middle) < nearest_to(m_tracks[one.before].axis, other.middle))
-						other.main = one.after;
-			}
-		}
-		else
-		{
-			one.before = before >= 0 ? keep(before, first) : -1;
-			one.after = after >= 0 ? keep(after, second) : -1;
-		}
-		cover_all();
-	}
+		cut(one, once);
 	// a crossing has its other track on both sides
 	std::erase_if(once, [](slip const &One) { return One.pattern.radius > 0.0 ? One.before < 0 && One.after < 0 : One.before < 0 || One.after < 0; });
 	return once;
@@ -1405,8 +1563,7 @@ int finder::judge_crossovers(std::vector<trace_station::turnout_shape> const &Sh
 		// half way between the two
 		auto const off = [this](int const Track, glm::dvec2 const &Point) { return std::abs(place_by(m_tracks[Track], Point, place_near(Track, Point), 60.0).y); };
 		auto const middle{std::ranges::min_element(track.axis, {}, [&off, &track](photo_follow::point const &Point) { return std::abs(off(track.from, Point.position) - off(track.into, Point.position)); })};
-		auto const apart{off(track.from, middle->position) + off(track.into, middle->position)};
-		if (apart < kApartLeast || apart > kApartMost + 1.0)
+		if (auto const apart{off(track.from, middle->position) + off(track.into, middle->position)}; apart < kApartLeast || apart > kApartMost + 1.0)
 			continue;
 		crossover one;
 		one.from = track.from;
