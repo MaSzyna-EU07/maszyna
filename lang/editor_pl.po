@@ -34687,6 +34687,10 @@ msgid "drive"
 msgstr "napęd"
 
 msgctxt "eu07-package"
+msgid "on the opposite face of the pole"
+msgstr "na przeciwnej ścianie słupa"
+
+msgctxt "eu07-package"
 msgid "the connections to other chains"
 msgstr "połączenia z innymi łańcuchami"
 
