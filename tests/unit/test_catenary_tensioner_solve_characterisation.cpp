@@ -3,6 +3,7 @@
 
 #include "world/catenary_tensioner.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -1873,4 +1874,40 @@ TEST_CASE("catenary tensioner: the mount shifted on the pole moves the anchor an
 	auto const weightsLower{solved("0461", -0.5)};
 	CHECK(weightsLower.height == doctest::Approx(weights.height - 0.5));
 	CHECK(weightsLower.s == doctest::Approx(weights.s - 0.5));
+}
+
+TEST_CASE("catenary tensioner: pulleys in a row take the safety device of two arms where the anchor says so") {
+	std::string text{catalogueText};
+	auto const at{text.find("safety_series ")};
+	REQUIRE(at != std::string::npos);
+	auto const solved = [](std::string const &Catalogue, bool const TwoArms) {
+		catenary::tensioner_catalog catalog;
+		std::vector<std::string> errors;
+		catalog.parse(linesOf(Catalogue), "catalogue", errors);
+		REQUIRE(errors.empty());
+		auto const *device{catalog.device("0421")};
+		REQUIRE(device != nullptr);
+		Input input;
+		input.slack = true;
+		input.two_arms_messenger = TwoArms;
+		input.two_arms_contact = TwoArms;
+		catenary::tensioner_result result;
+		REQUIRE(catenary::solve_tensioner(catalog, *device, input, result));
+		return result;
+	};
+	auto const parts = [](catenary::tensioner_result const &Result, std::string_view const Part) {
+		return std::ranges::count_if(Result.parts, [Part](auto const &Placed) { return Placed.part == Part; });
+	};
+	// a device with one safety device in the data keeps it
+	CHECK(parts(solved(text, true), "4613") == 2);
+	text.insert(at, "safety 4601 4602 1.0 0.05\n");
+	auto const card{solved(text, false)};
+	CHECK(parts(card, "4613") == 2);
+	CHECK(parts(card, "4601") == 0);
+	auto const chosen{solved(text, true)};
+	CHECK(parts(chosen, "4613") == 0);
+	CHECK(parts(chosen, "4601") == 2);
+	CHECK(parts(chosen, "4602") == 2);
+	// without the pull of the wires the pulleys go apart by the two arms, less than by the arms and the bar
+	CHECK(chosen.b == doctest::Approx(card.b - 0.22).epsilon(0.001));
 }

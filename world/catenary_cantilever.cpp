@@ -3152,6 +3152,10 @@ bool solve_on_pole_once( pole_task const &Task, cantilever_point const &Messenge
     std::map<std::string, cantilever_point, std::less<>> const &Points, cantilever_result &Result );
 }
 
+bool cantilever_scheme::strut_follows() const {
+    return steady_mounted || ( mount_strut > height && false == roles.contains( "arms" ) && false == roles.contains( "contact_clamp" ) && false == roles.contains( "contact_clamp_a" ) );
+}
+
 void spread_mounts( cantilever_pole const &Pole, cantilever_result const &First, cantilever_result const &Second,
     cantilever_umbrella &FirstSide, cantilever_umbrella &SecondSide ) {
 
@@ -3390,7 +3394,7 @@ private:
     }
 
     // axis of the screws of the mounting of the strut
-    double strut_bolts() const { return m_scheme.mount_strut + ( m_scheme.steady_mounted ? m_raise : 0.0 ) - m_strut->attach_z(); }
+    double strut_bolts() const { return m_scheme.mount_strut + ( m_scheme.strut_follows() ? m_raise : 0.0 ) - m_strut->attach_z(); }
     // axis of the screws of the mounting of the stay, at most at mount_max of the mast
     void place_stay_bolts() {
         m_staybolts = m_scheme.mount_stay + m_raise - m_stay->attach_z();

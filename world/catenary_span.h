@@ -60,6 +60,8 @@ void catenary_span_assign( TTraction &Traction, std::string const &Symbol, doubl
 void catenary_span_gaps( TTraction const &Traction, double const *Contact, double const *Messenger );
 // masts without Y at the start and the end of the span (the words "noy start|end")
 void catenary_span_no_y( TTraction const &Traction, bool Start, bool End );
+// droppers of the span not drawn, the messenger wire hanging as with them (section break: they hold the wires of the other chain)
+void catenary_span_undropped( TTraction &Traction );
 // gap in the contact wires (section insulator), in the plan from pPoint1; false - without a gap
 bool catenary_span_contact_gap( TTraction const &Traction, double &From, double &To );
 // point of the messenger wire (Messenger) or of the axis of the contact wires at the distance Along in the plan from the first end of the span, of a span
