@@ -115,8 +115,8 @@ void roll_quarter( cantilever_placement &Placement ) {
 // ends and beginnings of entries at which the skipping of a wrong entry stops. The beginnings of lpn, arrester and earthing_arm are not here, as they are
 // also words in other entries (earthing_line, lpn, pole): the skipping would stop in the middle of a wrong entry
 std::set<std::string, std::less<>> const block_ends { "endpart", "endregistration", "endscheme", "endrules", "endpole", "endmount", "endassembly", "endlpn", "endlpn_mount", "enddisconnector_unit", "enddisconnector_mounting", "enddisconnector_drive",
-    "endmast", "endbeam", "endearthing_line", "endearthing_arm", "endarrester" };
-std::set<std::string, std::less<>> const block_starts { "part", "registration", "scheme", "rules", "models", "pole", "mount", "assembly", "mast", "beam", "earthing_line", "lpn_mount", "disconnector_unit", "disconnector_mounting", "disconnector_drive" };
+    "endmast", "endbeam", "endgirder", "endearthing_line", "endearthing_arm", "endarrester" };
+std::set<std::string, std::less<>> const block_starts { "part", "registration", "scheme", "rules", "models", "pole", "mount", "assembly", "mast", "beam", "girder", "earthing_line", "lpn_mount", "disconnector_unit", "disconnector_mounting", "disconnector_drive" };
 
 // description of the arguments of a block of the way of assembly; nullptr for an unknown one
 std::string const *step_signature( std::string const &Op );

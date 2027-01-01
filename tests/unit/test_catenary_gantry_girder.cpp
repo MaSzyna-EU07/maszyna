@@ -110,3 +110,14 @@ TEST_CASE("gantry girder: bad entries are reported and make no beams") {
 		CHECK(catalog.masts().empty());
 	}
 }
+
+TEST_CASE("gantry girder: one with a bad value doesn't take the next one with it") {
+	std::vector<std::string> errors;
+	auto const catalog{parsed("girder B start a finish a bay b middle m cell x ends 0.8 0.8 bays 11 12 endgirder "
+	                          "girder G start a finish a bay b middle m cell 0.8 ends 0.8 0.8 bays 11 12 endgirder",
+	                          errors)};
+	CHECK(errors.size() == 1);
+	CHECK(catalog.beam("B-11") == nullptr);
+	CHECK(catalog.beam("G-11") != nullptr);
+	CHECK(catalog.beam("G-12") != nullptr);
+}
