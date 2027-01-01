@@ -43,6 +43,17 @@ photo_auto::track seen(grid const &Grid, square const &Square, line const &Line,
 	return result;
 }
 
+// the tracks seen in one square, the ones longer than a point; Count: how many squares were searched before
+photo_lay::found seen_in(grid const &Grid, square const &Square, std::vector<std::pair<line, double>> const &Lines, int const Count) {
+	photo_lay::found found;
+	for (auto const &[track, length] : Lines) {
+		if (auto part{seen(Grid, Square, track, length, Count % 2 == 1, 1.7 * (Count % 3))}; part.axis.size() > 1) {
+			found.tracks.push_back(std::move(part));
+		}
+	}
+	return found;
+}
+
 // the squares gone through from the one given till none is left; each second one tells its tracks the other way about
 struct searched {
 	sewing sewn;
@@ -53,13 +64,7 @@ searched search(grid const &Grid, square const &First, std::vector<std::pair<lin
 	std::vector<square> next{First};
 	while (false == next.empty() && result.squares < 200) {
 		for (auto const &one : next) {
-			photo_lay::found found;
-			for (auto const &[track, length] : Lines) {
-				if (auto part{seen(Grid, one, track, length, result.squares % 2 == 1, 1.7 * (result.squares % 3))}; part.axis.size() > 1) {
-					found.tracks.push_back(std::move(part));
-				}
-			}
-			result.sewn.add(one, found);
+			result.sewn.add(one, seen_in(Grid, one, Lines, result.squares));
 			++result.squares;
 		}
 		next = result.sewn.next();

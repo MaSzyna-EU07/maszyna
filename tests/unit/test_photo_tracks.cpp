@@ -132,6 +132,15 @@ photo_follow::photo_source photo_of(std::vector<double> const &Offsets)
 	};
 }
 
+// how far the point is from the line laid nearest to it, m; at most 1000
+double off_lines(layout::network const &Network, glm::dvec2 const &Point)
+{
+	auto off{1000.0};
+	for (auto const &[id, line] : Network.lines())
+		off = std::min(off, glm::distance(line.solved.position(line.solved.nearest(Point)), Point));
+	return off;
+}
+
 } // namespace
 
 TEST_CASE("a plan of two straights and a curve is a line with one vertex")
@@ -309,12 +318,7 @@ TEST_CASE("a turnout laid is joined to its track, however soon that curves back 
 			// and it lies where the track was found
 			auto worst{0.0};
 			for (auto const &point : found.tracks.back().axis)
-			{
-				auto off{1000.0};
-				for (auto const &[id, line] : made.network.lines())
-					off = std::min(off, glm::distance(line.solved.position(line.solved.nearest(point.position)), point.position));
-				worst = std::max(worst, off);
-			}
+				worst = std::max(worst, off_lines(made.network, point.position));
 			CHECK(worst < 1.0);
 		}
 }
@@ -327,7 +331,7 @@ TEST_CASE("a slip which can't be laid is told with its place and why")
 	slip.middle = {40.0, 400.0}; // no track runs there
 	slip.pattern = {9.0, 190.0, 17.0};
 	SUBCASE("the track crossing there found") { slip.before = 1; }
-	SUBCASE("none found") {}
+	SUBCASE("none found") { /* as the slip is made: no track before it, nor after */ }
 	found.slips = {slip};
 	auto const told{photo_lay::lay({}, found).told};
 	CHECK(told.slips == 1);

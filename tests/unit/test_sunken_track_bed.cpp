@@ -135,6 +135,50 @@ bool facing(gfx::vertex_array const &Strip)
 	return true;
 }
 
+// the wheel on the rail of that side has its room there
+void check_wheel_room(gfx::vertex_array const &Strip, float const Side, float const Along)
+{
+	// the rectangle of the structure gauge, 58 mm wide and 38 mm deep
+	for (auto const off : samples(0.001f, 0.058f, 0.008f))
+		CHECK(height(Strip, Side * (half - off), Along) <= -0.038f);
+	// and the ground never comes out of the head of the rail
+	for (auto const off : samples(0.002f, head, 0.01f))
+		CHECK(height(Strip, Side * (half + off), Along) < 0.f);
+}
+
+// the ground is below the rail at a place across and along: all of it, and each of its pieces as seen from the farthest away
+void check_below_rail(gfx::vertex_array const &Strip, std::vector<track_bed::BedPiece> const &Pieces, float const Across, float const Along)
+{
+	CHECK(height(Strip, Across, Along) < 0.f);
+	for (auto const &piece : Pieces)
+		CHECK(height(piece.levels.back().strip, Across, Along) < 0.f);
+}
+
+// the height of the strip with the ground laid over the rails
+float covered_height(gfx::vertex_array const &Strip, track_bed::Sunk const &Laid, float const Across, float const Along)
+{
+	auto found{height(Strip, Across, Along)};
+	for (auto const &cover : Laid.covers)
+		found = std::max(found, height(cover.vertices, Across, Along));
+	return found;
+}
+
+// the strip lies within the ball told for the piece, its triangles facing the right way
+void check_in_piece(gfx::vertex_array const &Strip, track_bed::BedPiece const &Piece)
+{
+	CHECK(facing(Strip));
+	for (auto const &vertex : Strip)
+		CHECK(glm::distance(vertex.position, Piece.middle) <= Piece.radius);
+}
+
+// at the ends of the piece one of its levels is as high as the bed made in one, its strip and its fringe, within Off metres
+void check_ends(track_bed::BedPiece const &Piece, track_bed::BedLevel const &Level, gfx::vertex_array const &Whole, gfx::vertex_array const &Fringe, float const Off)
+{
+	for (auto const across : samples(-1.9f, 1.9f, 0.13f))
+		for (auto const along : {Piece.from, Piece.to})
+			CHECK(std::abs(std::max(height(Level.strip, across, along), height(Level.fringe, across, along)) - std::max(height(Whole, across, along), height(Fringe, across, along))) <= Off);
+}
+
 } // namespace
 
 TEST_CASE("sunken bed: the values read and written back, one for all or each apart")
@@ -202,14 +246,7 @@ TEST_CASE("sunken bed: the wheels have their room beside the rails, however deep
 		track_bed::Sink(strip, sinking(values));
 		for (auto const side : {-1.f, 1.f})
 			for (auto const along : samples(0.2f, 30.f, 1.7f))
-			{
-				// the rectangle of the structure gauge, 58 mm wide and 38 mm deep
-				for (auto const off : samples(0.001f, 0.058f, 0.008f))
-					CHECK(height(strip, side * (half - off), along) <= -0.038f);
-				// and the ground never comes out of the head of the rail
-				for (auto const off : samples(0.002f, head, 0.01f))
-					CHECK(height(strip, side * (half + off), along) < 0.f);
-			}
+				check_wheel_room(strip, side, along);
 	}
 }
 
@@ -398,14 +435,8 @@ TEST_CASE("sunken bed: the edges of the grooves crumble off the rail, never towa
 				wide += 0.001f;
 			least = std::min(least, wide);
 			most = std::max(most, wide);
-			auto over{-1e9f};
 			for (auto const across : samples(half - 0.15f, half + head, 0.01f))
-			{
-				over = height(strip, side * across, along);
-				for (auto const &cover : laid.covers)
-					over = std::max(over, height(cover.vertices, side * across, along));
-				CHECK(over > -0.02f);
-			}
+				CHECK(covered_height(strip, laid, side * across, along) > -0.02f);
 		}
 		CHECK(least >= 0.06f);
 		CHECK(most - least > 0.015f);
@@ -517,8 +548,7 @@ TEST_CASE("sunken bed: the blades of a switch push the ground aside, which lies 
 			auto const face{off};
 			if (in > face + 0.05f)
 				CHECK(near_to(height(still1, half - in, along), surface, 0.01f));
-			auto const face2{off + opened * bend};
-			if (in > face2 + 0.05f || in < face2 - 0.12f)
+			if (auto const face2{off + opened * bend}; in > face2 + 0.05f || in < face2 - 0.12f)
 				CHECK(near_to(height(still2, -off - half + in, along), surface, 0.01f));
 		}
 		// a groove where the blade went, and a ridge before it, under the flanges beside the closed blade and under the rails past them
@@ -715,11 +745,7 @@ TEST_CASE("sunken bed: far from the camera the ground still keeps off the rails"
 		for (auto const along : samples(0.5f, 60.f, 1.9f))
 			for (auto const side : {-1.f, 1.f})
 				for (auto const at : {0.01f, 0.5f * head, head - 0.01f})
-				{
-					CHECK(height(strip, side * (half + at), along) < 0.f);
-					for (auto const &piece : pieces)
-						CHECK(height(piece.levels.back().strip, side * (half + at), along) < 0.f);
-				}
+					check_below_rail(strip, pieces, side * (half + at), along);
 	}
 }
 
@@ -753,19 +779,12 @@ TEST_CASE("sunken bed: cut into pieces, coarse away from the camera, which meet 
 			auto const &bed{piece.levels[level]};
 			CHECK(bed.marks.size() == bed.fringe.size());
 			for (auto const *part : {&bed.strip, &bed.fringe, &bed.cover})
-			{
-				CHECK(facing(*part));
-				for (auto const &vertex : *part)
-					CHECK(glm::distance(vertex.position, piece.middle) <= piece.radius);
-			}
+				check_in_piece(*part, piece);
 			areas[level] += plan_area(bed.strip) + plan_area(bed.fringe);
 			sizes[level] += bed.strip.size();
 			// at its ends as the bed made in one, so any two levels meet; the coarser ones leave out some of the points
 			// across, between which they go straight
-			auto const off{std::array{0.0005f, 0.04f, 0.05f}[level]};
-			for (auto const across : samples(-1.9f, 1.9f, 0.13f))
-				for (auto const along : {piece.from, piece.to})
-					CHECK(std::abs(std::max(height(bed.strip, across, along), height(bed.fringe, across, along)) - std::max(height(fine, across, along), height(whole_bed.fringe, across, along))) <= off);
+			check_ends(piece, bed, fine, whole_bed.fringe, std::array{0.0005f, 0.04f, 0.05f}[level]);
 		}
 	}
 	for (auto const area : areas)

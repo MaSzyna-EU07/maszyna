@@ -109,7 +109,7 @@ class session
 	};
 	// the tracks of the line written with the scenery into the file, as they were written: the project records them, by the checksums of
 	// their text, in the place of the ones it had of the line, and doesn't take the line for changed by hand any more
-	void record_written(layout::line_id const Line, std::vector<written_piece> const &Pieces, std::string const &File);
+	void record_written(layout::line_id const Line, std::vector<written_piece> const &Pieces, std::string_view const File);
 	// the same, each piece with the file it went into: the tracks of a line may go into more files than one. There: the names of all the
 	// tracks the line has in the scenery, from its start; the records of the ones not written now stay, in that order
 	void record_written(layout::line_id const Line, std::vector<written_piece> const &Pieces, std::vector<std::string> const &There = {});

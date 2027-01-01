@@ -200,8 +200,10 @@ void search::beside()
 bool search::along_vehicles()
 {
 	auto ends{m_finder.open_ends()};
-	for (auto round = 0; round < kRoundsAlong && false == ends.empty(); ++round)
+	for (auto round = 0; round < kRoundsAlong; ++round)
 	{
+		if (ends.empty())
+			break;
 		std::vector<std::vector<photo_follow::point>> rows(ends.size());
 		on_threads(ends.size(), [this, &rows, &ends](std::size_t const Index) { rows[Index] = m_finder.vehicles_beyond(ends[Index].first, ends[Index].second); });
 		std::vector<std::pair<int, bool>> further;

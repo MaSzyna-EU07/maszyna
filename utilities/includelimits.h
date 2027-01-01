@@ -40,7 +40,7 @@ class include_limits
 	class random_set
 	{
 	  public:
-		random_set(include_limits &Limits, std::string const &In, std::size_t Line);
+		random_set(include_limits &Limits, std::string_view In, std::size_t Line);
 		~random_set();
 		random_set(random_set const &) = delete;
 		random_set &operator=(random_set const &) = delete;
