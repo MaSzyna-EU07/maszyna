@@ -2137,6 +2137,27 @@ int editor_mode::route_trace_hit() const
 	return hit;
 }
 
+namespace
+{
+
+// the radius the curve of the vertex has with its middle the distance given from the vertex
+void dragRadius(alignment::vertex &Vertex, int const Index, double const Distance, std::vector<alignment::curve_report> const &Curves)
+{
+	for (auto const &curve : Curves)
+	{
+		if (curve.vertex != Index || Vertex.reverse_turn)
+			continue;
+		if (auto const secant{1.0 / std::cos(curve.deflection * 0.5) - 1.0}; secant > 1e-6)
+		{
+			Vertex.radius = std::max(10.0, std::round(Distance / secant));
+			// the speed a trace laid the curve slower for was of the radius it fitted
+			Vertex.speed = 0.0;
+		}
+	}
+}
+
+} // namespace
+
 void editor_mode::render_route_gizmo()
 {
 	auto &route{m_route};
@@ -2164,21 +2185,7 @@ void editor_mode::render_route_gizmo()
 	m_route_dragging = true;
 	if (grip)
 	{
-		auto &vertex{route.design.vertices[route.grip]};
-		auto const corner{route_vertex_position(route.grip)};
-		auto const distance{plan_distance(moved, corner)};
-		for (auto const &curve : route.result.curves)
-		{
-			if (curve.vertex != route.grip || vertex.reverse_turn)
-				continue;
-			auto const secant{1.0 / std::cos(curve.deflection * 0.5) - 1.0};
-			if (secant > 1e-6)
-			{
-				vertex.radius = std::max(10.0, std::round(distance / secant));
-				// the speed a trace laid the curve slower for was of the radius it fitted
-				vertex.speed = 0.0;
-			}
-		}
+		dragRadius(route.design.vertices[route.grip], route.grip, plan_distance(moved, route_vertex_position(route.grip)), route.result.curves);
 		route.turn.follow(route.design, route.grip);
 		route_update();
 		route_back_to_laid();

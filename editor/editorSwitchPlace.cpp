@@ -66,8 +66,7 @@ std::optional<place> lengthened(request const &Request)
 	place result{outcome::lengthened, Request.armed, Request.direction > 0 ? from : from + length};
 	result.before = std::max(0.0, -from);
 	result.after = std::max(0.0, from + length - Request.length);
-	auto const room{(result.before <= 0.0 || Request.free_start) && (result.after <= 0.0 || Request.free_end)};
-	if (false == room || result.before + result.after < 0.01 || false == Request.takes(Request.armed, result.along))
+	if (auto const room{(result.before <= 0.0 || Request.free_start) && (result.after <= 0.0 || Request.free_end)}; false == room || result.before + result.after < 0.01 || false == Request.takes(Request.armed, result.along))
 		return std::nullopt;
 	return result;
 }

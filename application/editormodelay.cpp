@@ -895,8 +895,7 @@ bool editor_mode::extend_along_branch(std::vector<segment_data> &result) const
 		auto const centre{plan_of(tool.point) + glm::dvec2{-direction.y, direction.x} * (side * branch)};
 		auto angle{geometry::signed_angle(plan_of(tool.point) - centre, plan_of(tool.mouse) - centre) * side};
 		// the cursor past the half circle: the curve goes on round to it, short of a loop
-		constexpr double kFull{2.0 * std::numbers::pi};
-		if (angle < glm::radians(geometry::kWidestArc) - kFull)
+		if (constexpr double kFull{2.0 * std::numbers::pi}; angle < glm::radians(geometry::kWidestArc) - kFull)
 			angle += kFull;
 		if (angle * branch < 0.5)
 			return true;
@@ -3256,8 +3255,9 @@ void editor_mode::lay_switch_mode()
 {
 	if (lay_traced())
 		return;
+	using enum lay_mode;
 	++m_lay.tabs;
-	lay_choose_mode(m_lay.mode == lay_mode::straights ? lay_mode::curve : lay_mode::straights);
+	lay_choose_mode(m_lay.mode == straights ? curve : straights);
 }
 
 void editor_mode::lay_choose_mode(lay_mode const Mode)

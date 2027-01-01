@@ -1388,15 +1388,15 @@ alignment::design between(glm::dvec2 const &From, double const Leaving, glm::dve
 
 // the sharpest radius of the line and the most its heading changes by from one metre to the next: a line without kinks
 void check_smooth(alignment::result const &Line, double const Least) {
-	for (double at = 1.0; at < Line.length - 1.0; at += 1.0)
+	for (int at = 1; at < Line.length - 1.0; ++at)
 		CHECK(std::abs(curvature_of(Line, at)) < 1.0 / Least + 1e-6);
 }
 
 // whether the cant keeps over the line between the chainages, of its one curve
 double least_cant(alignment::result const &Line, double const From, double const To) {
 	auto least{1e9};
-	for (auto at{From}; at <= To; at += 1.0)
-		least = std::min(least, std::abs(alignment::evaluate(Line, at).cant));
+	for (int i = 0; From + i <= To; ++i)
+		least = std::min(least, std::abs(alignment::evaluate(Line, From + i).cant));
 	return least;
 }
 

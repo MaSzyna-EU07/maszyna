@@ -778,7 +778,8 @@ bool settle(request &Request, result &Result, std::vector<editor_track::switch_t
 	// the curves between the switches as sharp as it takes, down to the sharpest one trains get through
 	constexpr double kSharpest{150.0};
 	auto const radius{Request.radius > 0.0 ? Request.radius : std::min(Request.first.radius, Request.second.radius)};
-	for (auto trial{radius * 0.9}; trial >= kSharpest; trial *= 0.9)
+	auto trial{radius * 0.9};
+	while (trial >= kSharpest)
 	{
 		auto sharper{Request};
 		sharper.radius = std::floor(trial);
@@ -788,6 +789,7 @@ bool settle(request &Request, result &Result, std::vector<editor_track::switch_t
 			tell(Result, format(STR_C("Laid with a curve of R %.0f m between the switches, a larger one doesn't fit"), Request.radius));
 			return true;
 		}
+		trial *= 0.9;
 	}
 	for (auto const &other : Others)
 	{

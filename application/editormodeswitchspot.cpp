@@ -241,7 +241,7 @@ void editor_mode::lay_dragged_switch(switch_place::place const &Spot, int const 
 // the track lengthened and the switch laid on it, one step of the history
 void editor_mode::insert_switch_lengthened(switch_place::place const &Spot, int const Forward, int const Side)
 {
-	auto &line{m_switch.line};
+	auto const &line{m_switch.line};
 	auto const heading{line.direction * static_cast<double>(Forward)};
 	auto const start{line.start + glm::dvec3{line.direction.x, line.grade, line.direction.y} * Spot.along};
 	if (false == lengthen_straight(Spot.before, Spot.after))

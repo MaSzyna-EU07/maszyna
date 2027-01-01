@@ -32,7 +32,7 @@ namespace
 {
 
 double const kGravity{9.81};
-double const kPi{std::numbers::pi};
+constexpr double kPi{std::numbers::pi};
 
 using geometry::cross;
 using geometry::plan_of;
@@ -1438,8 +1438,7 @@ class LineLayer
 			return false;
 		auto const &one{fits[K]};
 		auto const &next{fits[K + 1]};
-		auto const plain = [](FittedCurve const &Fit) { return false == Fit.compound && false == Fit.spirals && Fit.deflection > 1e-7; };
-		if (false == plain(one) || false == plain(next) || one.transition_out > 0.0 || next.transition_in > 0.0 || std::abs(one.radius - next.radius) > 1e-3 * one.radius || std::abs(one.cant - next.cant) >= 1.0)
+		if (auto const plain = [](FittedCurve const &Fit) { return false == Fit.compound && false == Fit.spirals && Fit.deflection > 1e-7; }; false == plain(one) || false == plain(next) || one.transition_out > 0.0 || next.transition_in > 0.0 || std::abs(one.radius - next.radius) > 1e-3 * one.radius || std::abs(one.cant - next.cant) >= 1.0)
 			return false;
 		auto const turn{turnAt(K)};
 		auto const after{turnAt(K + 1)};
@@ -1491,8 +1490,7 @@ class LineLayer
 		report.recommended = recommend(report.speed, fit.radius, plan.norms);
 		report.spirals = fit.spirals;
 		auto const goingin{K > 0 && goesOn(K - 1)};
-		auto const goingout{goesOn(K)};
-		if (goingin || goingout)
+		if (auto const goingout{goesOn(K)}; goingin || goingout)
 		{
 			report.radii = {fit.radius};
 			report.cants = {fit.cant};
@@ -4471,8 +4469,7 @@ std::optional<ShortestArc> shortestArc(HalvedTurn const &Turn, double const Angl
 	auto const reach{std::tan(std::abs(Angle) * 0.25)}; // of an arc of 1 m along each of the straights
 	std::optional<ShortestArc> best;
 	auto const consider = [&Turn, &best, reach](double const Along, double const Tangent) {
-		auto const laid{Turn.beyond(Along)};
-		if (false == (Tangent > 1e-3) || Along < Tangent - 1e-6 || false == laid.has_value() || laid->after < Tangent - 1e-6)
+		if (auto const laid{Turn.beyond(Along)}; false == (Tangent > 1e-3) || Along < Tangent - 1e-6 || false == laid.has_value() || laid->after < Tangent - 1e-6)
 			return;
 		if (false == best.has_value() || Tangent / reach > best->radius)
 			best = ShortestArc{Along, Tangent / reach};
@@ -4574,12 +4571,14 @@ bool splitReverse(design &Design)
 	for (int i = 0; i <= kSteps; ++i)
 		for (int j = 0; j <= kSteps; ++j)
 			consider(step(i), step(j));
-	for (auto share{0.1}; share > 1e-4; share *= 0.7)
+	auto share{0.1};
+	while (share > 1e-4)
 	{
 		auto const from{best};
 		for (auto const one : {-share, 0.0, share})
 			for (auto const other : {-share, 0.0, share})
 				consider(from.x * (1.0 + one), from.y * (1.0 + other));
+		share *= 0.7;
 	}
 	Design.vertices.front().offset = best.x;
 	Design.vertices.back().offset = best.y;
@@ -4646,8 +4645,7 @@ bool straights_miss(design const &Design)
 {
 	if (Design.vertices.size() != 1 || glm::length(Design.start_direction) < 1e-9 || glm::length(Design.end_direction) < 1e-9)
 		return false;
-	glm::dvec2 meeting;
-	if (tangent_intersection(Design, meeting))
+	if (glm::dvec2 meeting; tangent_intersection(Design, meeting))
 	{
 		// about a half circle: the straights meet, but so far off that no vertex could be got hold of there
 		constexpr double kHalf{5.0 * std::numbers::pi / 180.0};
@@ -4726,13 +4724,13 @@ bool split_turn(design &Design, bool const Norms, double const At)
 		return false;
 	HalvedTurn turn{plan_of(Design.start), glm::normalize(Design.start_direction), plan_of(Design.end), glm::normalize(Design.end_direction)};
 	auto const angle{geometry::signed_angle(turn.in, turn.out)};
+	// less than this is a curve of one vertex or a reverse curve, more a loop nobody asked for
+	constexpr double kLeast{100.0 * std::numbers::pi / 180.0};
+	constexpr double kMost{260.0 * std::numbers::pi / 180.0};
 	std::array ways{angle, angle > 0.0 ? angle - 2.0 * kPi : angle + 2.0 * kPi};
 	std::optional<ShortestArc> found;
 	for (auto const way : ways)
 	{
-		// less than this is a curve of one vertex or a reverse curve, more a loop nobody asked for
-		constexpr double kLeast{100.0 * std::numbers::pi / 180.0};
-		constexpr double kMost{260.0 * std::numbers::pi / 180.0};
 		if (found.has_value() || std::abs(way) < kLeast || std::abs(way) > kMost)
 			continue;
 		turn.middle = turned(turn.in, way * 0.5);
@@ -6394,9 +6392,13 @@ std::optional<trace_stretch> wideBetween(design const &Base, std::vector<glm::dv
 	constexpr int kSteps{30};
 	for (int i = 0; i <= kSteps; ++i)
 		consider(2.0 * reach * i / kSteps);
-	for (auto step{reach / kSteps}; step > 0.02; step *= 0.5)
+	auto step{reach / kSteps};
+	while (step > 0.02)
+	{
 		for (auto const way : {-1.0, 1.0})
 			consider(std::max(0.0, bestalong + way * step));
+		step *= 0.5;
+	}
 	return best;
 }
 

@@ -43,7 +43,7 @@ TEST_CASE("wide turn: dragging either vertex slides the turn as a whole")
 	auto design{back(600.0)};
 	alignment::wide_turn turn;
 	turn.settle(design);
-	auto const from{design};
+	auto const &from{design};
 	auto const by{50.0};
 	for (auto const atend : {false, true})
 	{
