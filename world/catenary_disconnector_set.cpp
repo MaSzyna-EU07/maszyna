@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
 #include <numeric>
 #include <utility>
 
@@ -26,6 +27,14 @@ double constexpr kAngleThickness { 0.006 };
 double
 flange( double const Channel ) {
     return 0.025 + 0.25 * Channel;
+}
+
+// the drive Name; without it (or with an unknown one) the first of the kind; nullptr - none
+catenary::disconnector_drive const *
+drive_named( std::vector<catenary::disconnector_drive> const &Drives, std::string_view const Name, bool const Motor ) {
+    auto found { std::ranges::find( Drives, Name, &catenary::disconnector_drive::name ) };
+    if( found == Drives.end() ) { found = std::ranges::find( Drives, Motor, &catenary::disconnector_drive::motor ); }
+    return found != Drives.end() ? std::to_address( found ) : nullptr;
 }
 
 struct set_builder {
@@ -100,7 +109,7 @@ assemble_disconnector( cantilever_catalog const &Catalog, disconnector_site cons
     auto const *bracket { Catalog.disconnector_mounting( "bracket" ) };
     auto const *guide { Catalog.disconnector_mounting( "guide" ) };
     auto const *screws { Catalog.disconnector_mounting( "screws" ) };
-    auto const *drive { Catalog.disconnector_drive( Site.drive, Site.motor ) };
+    auto const *drive { drive_named( Catalog.disconnector_drives(), Site.drive, Site.motor ) };
     if( Site.pole.disconnector.empty() || bracket == nullptr || screws == nullptr || drive == nullptr ) { return std::nullopt; }
     auto const *support { Catalog.disconnector_mounting( drive->motor ? "motor" : "hand" ) };
     if( support == nullptr ) { return std::nullopt; }

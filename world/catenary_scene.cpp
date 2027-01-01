@@ -2676,7 +2676,7 @@ job_pole_skin( cantilever_job const &Job, std::string const &Pole ) {
     auto const *poletype { Job.catalog.pole( Pole ) };
     // zwis z własną teksturą w katalogu (stare bramki): tekstura bramki do niego nie pasuje, najwyżej inny stopień zużycia tej samej
     if( poletype != nullptr && false == poletype->drop.empty() && false == poletype->skin.empty() ) {
-        return data.pole_skin.starts_with( poletype->skin.substr( 0, poletype->skin.rfind( '_' ) + 1 ) ) ? data.pole_skin : poletype->skin;
+        return data.pole_skin.starts_with( std::string_view( poletype->skin ).substr( 0, poletype->skin.rfind( '_' ) + 1 ) ) ? data.pole_skin : poletype->skin;
     }
     if( false == data.pole_skin.empty() ) { return data.pole_skin; }
     if( poletype != nullptr && false == poletype->drop.empty() ) {
@@ -3937,7 +3937,7 @@ check_gantry_masts( catenary::gantry const &Data, gantry_design const &Design, s
 // dźwigar: każdy koniec na mocowaniu swojego słupa (przesunięcie wzdłuż toru i prześwit), więc przy słupach różnej
 // szerokości albo prześwitu leży lekko skośnie; Ends - jego końce, zwraca też jego kierunek w planie
 std::pair<catenary::cantilever_placement, double>
-gantry_beam_placement( std::string const &Model, double const Turn, std::array<glm::dvec3, 2> const &Ends ) {
+gantry_beam_placement( std::string_view const Model, double const Turn, std::array<glm::dvec3, 2> const &Ends ) {
     auto const beamx { Ends[ 1 ].x - Ends[ 0 ].x };
     auto const beamz { Ends[ 1 ].z - Ends[ 0 ].z };
     auto const pitch { std::atan2( Ends[ 1 ].y - Ends[ 0 ].y, std::sqrt( beamx * beamx + beamz * beamz ) ) };
@@ -3986,6 +3986,8 @@ std::size_t
 put_gantry_girder( scene_gantry &Gantry, gantry_design const &Design, std::array<glm::dvec3, 2> const &Ends ) {
     auto const *start { Design.first };
     auto const *finish { Design.second };
+    // such a beam goes between two masts
+    if( start == nullptr || finish == nullptr ) { return 0; }
     if( Gantry.data.reversed ) { std::swap( start, finish ); }
     auto const along { glm::normalize( Ends[ 1 ] - Ends[ 0 ] ) };
     auto const origin { Ends[ 0 ] - along * start->offset };
@@ -4026,8 +4028,8 @@ assemble_gantry( scene_gantry &Gantry ) {
     if( data.reversed && false == design.single ) { std::swap( ends[ 0 ], ends[ 1 ] ); }
     if( design.beam->girder.has_value() ) { return count + put_gantry_girder( Gantry, design, ends ); }
     auto const [ placement, heading ] { gantry_beam_placement( design.beam->model, design.beam->turn, ends ) };
-    auto const gap { design.beam->gap == 0.0 ? glm::dvec3 { 0.0 } : glm::normalize( ends[ 1 ] - ends[ 0 ] ) * design.beam->gap };
-    if( put_gantry_part( Gantry, placement, heading, ends[ 0 ] + gap ) ) { ++count; }
+    if( auto const gap { design.beam->gap == 0.0 ? glm::dvec3 { 0.0 } : glm::normalize( ends[ 1 ] - ends[ 0 ] ) * design.beam->gap };
+        put_gantry_part( Gantry, placement, heading, ends[ 0 ] + gap ) ) { ++count; }
     return count;
 }
 
@@ -8591,6 +8593,23 @@ disconnector_on_gantry( catenary::cantilever_catalog const &Catalog, scene_gantr
 
 double disconnector_shown( scene_disconnector const &Item );
 
+// the supports and the drive from models on the mast Pole; on them the set stands as on the cards 23-0541/0542: across the track on a side of the
+// mast, along the track behind it. Offset: the middle of the disconnector from the axis of the mast, changed only where there are supports
+void
+disconnector_on_supports( scene_disconnector const &Item, catenary::cantilever_pole const &Pole, bool const Parallel, std::string const &Skin, disconnector_frame &Frame, glm::dvec3 &Offset ) {
+    auto const &data { Item.data };
+    Frame.set = catenary::assemble_disconnector( *cantilevers(), {
+        .pole = Pole, .parallel = Parallel, .motor = data.card.size() == 4 && data.card[ 2 ] == '7', .height = Frame.top,
+        .drive_height = kDriveHeight, .drive = data.drive, .shown = disconnector_shown( Item ) } );
+    if( false == Frame.set.has_value() ) { return; }
+    auto const usual { Parallel ? -Frame.toward : glm::cross( glm::dvec3 { 0.0, 1.0, 0.0 }, Frame.toward ) };
+    Frame.out = data.other_side ? -usual : usual;
+    auto const skin { fitting_skin( Skin ) };
+    auto const mark { skin.rfind( '_' ) };
+    Frame.wear = mark != std::string::npos && mark > skin.rfind( '/' ) ? skin.substr( mark ) : "_new";
+    Offset = Frame.out * Frame.set->seat;
+}
+
 bool
 disconnector_frame_of( scene_disconnector const &Item, disconnector_frame &Frame ) {
     auto const &data { Item.data };
@@ -8617,20 +8636,7 @@ disconnector_frame_of( scene_disconnector const &Item, disconnector_frame &Frame
     // praktycznie nie ma); środek o pół noża i ZAŁOŻENIE 0,3 m odstępu od osi słupa
     auto offset { -Frame.toward * kDisconnectorReach };
     if( parallel ) { offset = Frame.axis * ( data.other_side ? -kDisconnectorReach : kDisconnectorReach ); }
-    // on supports the set stands as on the cards 23-0541/0542: across the track on a side of the mast, along the track behind it
-    if( pole != nullptr && pole->drop.empty() && false == data.card.empty() ) {
-        Frame.set = catenary::assemble_disconnector( *catalog, {
-            .pole = *pole, .parallel = parallel, .motor = data.card.size() == 4 && data.card[ 2 ] == '7', .height = Frame.top,
-            .drive_height = kDriveHeight, .drive = data.drive, .shown = disconnector_shown( Item ) } );
-    }
-    if( Frame.set.has_value() ) {
-        auto const usual { parallel ? -Frame.toward : glm::cross( glm::dvec3 { 0.0, 1.0, 0.0 }, Frame.toward ) };
-        Frame.out = data.other_side ? -usual : usual;
-        auto const skin { fitting_skin( suspension.skin ) };
-        auto const mark { skin.rfind( '_' ) };
-        Frame.wear = mark != std::string::npos && mark > skin.rfind( '/' ) ? skin.substr( mark ) : "_new";
-        offset = Frame.out * Frame.set->seat;
-    }
+    if( pole != nullptr && pole->drop.empty() && false == data.card.empty() ) { disconnector_on_supports( Item, *pole, parallel, suspension.skin, Frame, offset ); }
     auto const center { Frame.pole + offset + glm::dvec3 { 0.0, Frame.top, 0.0 } };
     Frame.terminals[ 0 ] = center - Frame.axis * 0.45;
     Frame.terminals[ 1 ] = center + Frame.axis * 0.45;

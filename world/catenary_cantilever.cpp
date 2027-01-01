@@ -1145,12 +1145,6 @@ catenary::disconnector_mounting const *cantilever_catalog::disconnector_mounting
     return ( found != m_disconnector_mountings.end() ? std::to_address( found ) : nullptr );
 }
 
-catenary::disconnector_drive const *cantilever_catalog::disconnector_drive( std::string_view const Name, bool const Motor ) const {
-    auto found { std::ranges::find( m_disconnector_drives, Name, &catenary::disconnector_drive::name ) };
-    if( found == m_disconnector_drives.end() ) { found = std::ranges::find( m_disconnector_drives, Motor, &catenary::disconnector_drive::motor ); }
-    return ( found != m_disconnector_drives.end() ? std::to_address( found ) : nullptr );
-}
-
 catenary::lpn_mount const *cantilever_catalog::lpn_gantry_mount() const {
     auto const found { std::ranges::find_if( m_lpn_mounts, []( catenary::lpn_mount const &Mount ) { return Mount.gantry; } ) };
     return ( found != m_lpn_mounts.end() ? std::to_address( found ) : nullptr );

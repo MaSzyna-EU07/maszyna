@@ -538,8 +538,6 @@ public:
     // support of a disconnector ("bracket", "guide", "hand", "motor", "screws"); nullptr - none
     catenary::disconnector_mounting const *disconnector_mounting( std::string_view Name ) const;
     std::vector<catenary::disconnector_drive> const &disconnector_drives() const { return m_disconnector_drives; }
-    // drive Name; without it (or with an unknown one) the first of the kind; nullptr - none
-    catenary::disconnector_drive const *disconnector_drive( std::string_view Name, bool Motor ) const;
     cantilever_assembly const *assembly( std::string const &Name ) const;
     // card of the same ten as Card whose range A covers the given distance; nullptr if there is none
     cantilever_scheme const *scheme_for_reach( int Card, int Execution, double Reach ) const;

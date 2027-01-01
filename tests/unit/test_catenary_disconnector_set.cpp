@@ -1,13 +1,13 @@
 #include "stdafx.h"
 #include "doctest.h"
 
+#include "catenary_catalog_text.h"
 #include "world/catenary_cantilever.h"
 #include "world/catenary_disconnector_set.h"
 
 #include <algorithm>
 #include <cmath>
 #include <iterator>
-#include <sstream>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -17,17 +17,7 @@
 
 namespace {
 
-catenary::cantilever_catalog parsed(std::string_view const text, std::vector<std::string> &errors) {
-	std::istringstream stream{std::string{text}};
-	std::vector<std::string> tokens;
-	std::string token;
-	while (stream >> token) {
-		tokens.push_back(token);
-	}
-	catenary::cantilever_catalog catalog;
-	catalog.parse(tokens, "test.txt", errors);
-	return catalog;
-}
+using test::parsed;
 
 std::string_view constexpr kCatalog{
     "pole Phooks top 8 length 8 depth 0.2 0.4 width 0.12 disconnector hooks endpole "

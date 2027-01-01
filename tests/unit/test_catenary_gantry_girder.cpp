@@ -1,10 +1,10 @@
 #include "stdafx.h"
 #include "doctest.h"
 
+#include "catenary_catalog_text.h"
 #include "world/catenary_cantilever.h"
 
 #include <algorithm>
-#include <sstream>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -14,17 +14,7 @@
 
 namespace {
 
-catenary::cantilever_catalog parsed(std::string_view const text, std::vector<std::string> &errors) {
-	std::istringstream stream{std::string{text}};
-	std::vector<std::string> tokens;
-	std::string token;
-	while (stream >> token) {
-		tokens.push_back(token);
-	}
-	catenary::cantilever_catalog catalog;
-	catalog.parse(tokens, "test.txt", errors);
-	return catalog;
-}
+using test::parsed;
 
 std::string_view constexpr kCatalog{
     "mast new model m/new mount 7 8 offset 0.12 through endmast "

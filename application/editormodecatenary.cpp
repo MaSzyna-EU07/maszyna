@@ -17928,9 +17928,8 @@ void catenary_editor::render_gantry_texture()
 	auto const *catalog{catenary_scene_catalog()};
 	auto const *mast{catalog != nullptr ? mast_at(*catalog, tool.masts, tool.mast_first) : nullptr};
 	auto const skins{gantry_skins(mast)};
-	auto const own{mast != nullptr && false == mast->skins.empty()};
 	// a texture of the other kind of masts chosen before doesn't fit these
-	if (tool.gantry_skin[0] == '\0' || own != mast_skin(catalog, tool.gantry_skin))
+	if (auto const own{mast != nullptr && false == mast->skins.empty()}; tool.gantry_skin[0] == '\0' || own != mast_skin(catalog, tool.gantry_skin))
 		*std::format_to_n(tool.gantry_skin, sizeof(tool.gantry_skin) - 1, "{}", skins.front()).out = '\0';
 	ImGui::PushItemWidth(200.0f * Global.ui_scale);
 	if (ImGui::BeginCombo(STR_C("Texture"), tool.gantry_skin))
@@ -20609,6 +20608,23 @@ bool catenary_editor::catenary_gantry_direction(glm::dvec3 const &first, glm::dv
 	return true;
 }
 
+namespace
+{
+// other masts of a gantry: the beam of their kind nearest to the one it has, when that one doesn't go on them. false - there is none
+bool gantry_beam_for_masts(catenary::cantilever_catalog const &Catalog, catenary::gantry const &Before, catenary::gantry &Changed, catenary::gantry_beam const *&Beam)
+{
+	if ((Changed.beam == Before.beam && Changed.masts == Before.masts) || gantry_beam_fits(Changed, Catalog, *Beam))
+		return true;
+	auto const single{Changed.masts[1].empty()};
+	std::string nearest;
+	if (nearest_beam_reach(Catalog, {Catalog.mast(Changed.masts[0]), single ? nullptr : Catalog.mast(Changed.masts[1])}, single, Beam->span, nearest) <= 0.0)
+		return false;
+	Changed.beam = nearest;
+	Beam = Catalog.beam(nearest);
+	return Beam != nullptr;
+}
+} // namespace
+
 void catenary_editor::catenary_gantry_reshape(std::string_view const Beam, double const Turn, bool const Square, std::string_view const Mast)
 {
 	auto &tool{m_catenary};
@@ -20630,17 +20646,10 @@ void catenary_editor::catenary_gantry_reshape(std::string_view const Beam, doubl
 	auto const *b{single ? nullptr : catalog->mast(changed.masts[1])};
 	if (beam == nullptr || a == nullptr || (b == nullptr && false == single))
 		return;
-	if ((changed.beam != gantry->beam || changed.masts != gantry->masts) && false == gantry_beam_fits(changed, *catalog, *beam))
+	if (false == gantry_beam_for_masts(*catalog, *gantry, changed, beam))
 	{
-		// other masts: the beam of their kind nearest to this one
-		std::string nearest;
-		if (nearest_beam_reach(*catalog, {a, b}, single, beam->span, nearest) <= 0.0)
-		{
-			tool.status = STR("No beam of the catalogue fits both of these masts");
-			return;
-		}
-		changed.beam = nearest;
-		beam = catalog->beam(nearest);
+		tool.status = STR("No beam of the catalogue fits both of these masts");
+		return;
 	}
 	glm::dvec3 const first{gantry->points[0][0], gantry->points[0][1], gantry->points[0][2]};
 	glm::dvec3 const second{gantry->points[1][0], gantry->points[1][1], gantry->points[1][2]};
