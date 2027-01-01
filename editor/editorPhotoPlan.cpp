@@ -569,8 +569,7 @@ joined join(points const &Axis, straight const &Before, straight const &After, s
 	// still off: each part on its own
 	auto const middle{result.between.front()};
 	auto const first{join(Axis, Before, middle, Settings, Cuts / 2)};
-	auto const second{join(Axis, middle, After, Settings, Cuts / 2)};
-	if (first.whole && second.whole && std::max(first.worst, second.worst) < result.worst)
+	if (auto const second{join(Axis, middle, After, Settings, Cuts / 2)}; first.whole && second.whole && std::max(first.worst, second.worst) < result.worst)
 	{
 		result.between = first.between;
 		result.between.push_back(middle);

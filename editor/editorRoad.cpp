@@ -708,15 +708,10 @@ bool pointsMeet(std::vector<glm::dvec3> const &Points, std::vector<glm::dvec3> c
 // true if the road can be joined at either of its ends to the points of an end of another one, with a roadway of at least one of them
 bool roadwaysMeet(std::vector<glm::dvec3> const &Points, road_node const &Road)
 {
-	for (auto const atend : {false, true})
-	{
-		auto const roadpoints{end_points(Road.definition(), atend)};
-		if (Points.size() == 1 && roadpoints.size() == 1)
-			continue;
-		if (pointsMeet(Points, roadpoints))
-			return true;
-	}
-	return false;
+	return std::ranges::any_of(std::array{false, true}, [&Points, &Road](bool const Atend) {
+		auto const roadpoints{end_points(Road.definition(), Atend)};
+		return (Points.size() != 1 || roadpoints.size() != 1) && pointsMeet(Points, roadpoints);
+	});
 }
 
 } // namespace

@@ -835,9 +835,10 @@ std::vector<std::pair<std::string, std::string>> settings_of(std::string_view co
 
 block_kind block_of(std::string_view const Word)
 {
+	using enum block_kind;
 	if (Word == "sbl4")
-		return block_kind::four;
-	return Word == "sbl" || Word == "sbl3" ? block_kind::three : block_kind::semi;
+		return four;
+	return Word == "sbl" || Word == "sbl3" ? three : semi;
 }
 
 char const *block_word(block_kind const Kind)
