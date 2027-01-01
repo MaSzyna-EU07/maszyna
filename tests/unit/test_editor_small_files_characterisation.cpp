@@ -168,6 +168,7 @@ terrain_buried_ask 0
 track_tools_all 1
 turn_step 7.5
 terrain_while_laying 0
+catenary_follow 0
 catenary_view all
 nmt_shallower 0.3
 terrain_brush_2 14.5;3
@@ -273,6 +274,7 @@ catenary_view all
 nmt_shallower 0.3
 terrain_brush_2 14.5;3
 terrain_while_laying 0
+catenary_follow 0
 nmt_band 35
 nmt_around 2
 nmt_shape 0
