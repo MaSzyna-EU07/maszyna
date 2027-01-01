@@ -26939,10 +26939,10 @@ msgid "Lead \"to\" from the pole (m)"
 msgstr "Przyłącze „do” od słupa (m)"
 
 msgid "On the other side of the pole"
-msgstr "Na drugim boku słupa"
+msgstr "Po drugiej stronie słupa"
 
-msgid "A disconnector along the track stands on a side of its pole: this puts it on the other side. One across the track stands behind the pole"
-msgstr "Odłącznik równoległy do toru stoi na boku słupa: to przekłada go na drugi bok. Poprzeczny stoi z tyłu słupa"
+msgid "An assembly on supports (161x, 160x) stands as on the cards 23-0541 and 23-0542: across the track on a side of the pole, along the track behind it. This puts it on the opposite face. On other poles only one along the track moves"
+msgstr "Zespół na konstrukcjach (161x, 160x) stoi jak na kartach 23-0541 i 23-0542: w poprzek toru z boku słupa, wzdłuż toru z tyłu. To przekłada go na przeciwną stronę. Na innych słupach działa tylko dla ustawionego wzdłuż toru"
 
 msgid "\"from\" and \"to\" are the same point: this disconnector bridges nothing"
 msgstr "„od” i „do” to ten sam punkt: ten odłącznik niczego nie łączy"
@@ -34820,6 +34820,18 @@ msgid "where only one of its two pairs of wires goes on to an end of it"
 msgstr "miejsca, od których do jego końca idzie tylko jedna z dwóch par drutów"
 
 msgctxt "eu07-package"
+msgid "the box of its drive"
+msgstr "skrzynka jego napędu"
+
+msgctxt "eu07-package"
+msgid "drive"
+msgstr "napęd"
+
+msgctxt "eu07-package"
+msgid "on the opposite face of the pole"
+msgstr "na przeciwnej ścianie słupa"
+
+msgctxt "eu07-package"
 msgid "the connections to other chains"
 msgstr "połączenia z innymi łańcuchami"
 
@@ -39343,3 +39355,9 @@ msgstr "Jedna szyna schowana"
 
 msgid "Paved, with grooves"
 msgstr "Bruk z rowkami"
+
+msgid "No beam of the catalogue fits both of these masts"
+msgstr "Żaden dźwigar z katalogu nie pasuje do obu tych słupów"
+
+msgid "The box of the drive with its lever. The usual one is 7460 for the hand drive and 7470 for the motor drive"
+msgstr "Skrzynka napędu z wajchą. Zwykła to 7460 przy napędzie ręcznym i 7470 przy silnikowym"

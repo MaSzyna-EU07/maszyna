@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "world/catenary_suspension.h"
 #include "world/catenary_cantilever.h"
+#include "world/catenary_disconnector_set.h"
 #include "world/catenary_span.h"
 #include "world/catenary_numbers.h"
 #include "world/catenary_layout.h"
@@ -2672,8 +2673,12 @@ std::string
 job_pole_skin( cantilever_job const &Job, std::string const &Pole ) {
     auto const &Suspension { Job.suspension };
     auto const &data { Suspension.data };
-    if( false == data.pole_skin.empty() ) { return data.pole_skin; }
     auto const *poletype { Job.catalog.pole( Pole ) };
+    // zwis z własną teksturą w katalogu (stare bramki): tekstura bramki do niego nie pasuje, tylko te z jego zestawu (jak na liście w edytorze)
+    if( poletype != nullptr && false == poletype->drop.empty() && false == poletype->skin.empty() ) {
+        return catenary::skin_set( data.pole_skin ) == catenary::skin_set( poletype->skin ) ? data.pole_skin : poletype->skin;
+    }
+    if( false == data.pole_skin.empty() ) { return data.pole_skin; }
     if( poletype != nullptr && false == poletype->drop.empty() ) {
         // zwis: tekstura bramki, na której wisi
         if( false == data.skin.empty() && false == fitting_named( data.skin ) ) { return data.skin; }
@@ -3930,17 +3935,17 @@ check_gantry_masts( catenary::gantry const &Data, gantry_design const &Design, s
 // dźwigar: każdy koniec na mocowaniu swojego słupa (przesunięcie wzdłuż toru i prześwit), więc przy słupach różnej
 // szerokości albo prześwitu leży lekko skośnie; Ends - jego końce, zwraca też jego kierunek w planie
 std::pair<catenary::cantilever_placement, double>
-gantry_beam_placement( gantry_design const &Design, std::array<glm::dvec3, 2> const &Ends ) {
+gantry_beam_placement( std::string_view const Model, double const Turn, std::array<glm::dvec3, 2> const &Ends ) {
     auto const beamx { Ends[ 1 ].x - Ends[ 0 ].x };
     auto const beamz { Ends[ 1 ].z - Ends[ 0 ].z };
     auto const pitch { std::atan2( Ends[ 1 ].y - Ends[ 0 ].y, std::sqrt( beamx * beamx + beamz * beamz ) ) };
     catenary::cantilever_placement placement;
-    placement.model = Design.beam->model;
+    placement.model = Model;
     auto const c { std::cos( pitch ) };
     auto const s { std::sin( pitch ) };
     std::array<double, 9> const turned { 0.0, -1.0, 0.0, c, 0.0, -s, s, 0.0, c };
     // obrót modelu dźwigara wokół jego pionu (beam "turn"): turned * Rz(turn)
-    auto const angle { Design.beam->turn * std::numbers::pi / 180.0 };
+    auto const angle { Turn * std::numbers::pi / 180.0 };
     auto const tc { std::cos( angle ) };
     auto const ts { std::sin( angle ) };
     std::array<double, 9> const spin { tc, -ts, 0.0, ts, tc, 0.0, 0.0, 0.0, 1.0 };
@@ -3956,7 +3961,10 @@ gantry_beam_placement( gantry_design const &Design, std::array<glm::dvec3, 2> co
 bool
 put_gantry_part( scene_gantry &Gantry, catenary::cantilever_placement const &Placement, double const Heading, glm::dvec3 const &Origin ) {
     auto const &data { Gantry.data };
-    auto const skin { data.skin.empty() ? std::string( "none" ) : data.skin };
+    auto const *catalog { cantilevers() };
+    auto const *mast { catalog != nullptr ? catalog->mast( data.masts[ 0 ] ) : nullptr };
+    auto skin { mast != nullptr ? mast->skin_for( data.skin ) : data.skin };
+    if( skin.empty() ) { skin = "none"; }
     auto const part { catenary::cantilever_to_scene( Placement, Heading ) };
     auto const entry {
         "node " + text_number( support_range( data.range_max, Placement.model ), 1 ) + " " + text_number( data.range_min, 1 ) + " none model 0 0 0 0 " + Placement.model + ".t3d " + skin
@@ -3969,6 +3977,24 @@ put_gantry_part( scene_gantry &Gantry, catenary::cantilever_placement const &Pla
     part_rail_near( model, Gantry.file, position );
     Gantry.parts.push_back( model );
     return true;
+}
+
+// stawia dźwigar składany z części; zero części leży względem osi słupa, a Ends to ściany słupów. zwraca liczbę wstawionych modeli
+std::size_t
+put_gantry_girder( scene_gantry &Gantry, gantry_design const &Design, std::array<glm::dvec3, 2> const &Ends ) {
+    auto const *start { Design.first };
+    auto const *finish { Design.second };
+    // such a beam goes between two masts
+    if( start == nullptr || finish == nullptr ) { return 0; }
+    if( Gantry.data.reversed ) { std::swap( start, finish ); }
+    auto const along { glm::normalize( Ends[ 1 ] - Ends[ 0 ] ) };
+    auto const origin { Ends[ 0 ] - along * start->offset };
+    std::size_t count { 0 };
+    for( auto const &piece : catenary::gantry_pieces( *Design.beam->girder, start->socket, finish->socket ) ) {
+        auto const [ placement, heading ] { gantry_beam_placement( piece.model, piece.reversed ? 180.0 : 0.0, Ends ) };
+        if( put_gantry_part( Gantry, placement, heading, origin + along * piece.position ) ) { ++count; }
+    }
+    return count;
 }
 
 // wstawia słupy i dźwigar bramki (albo usuwa, gdy bramka usunięta). zwraca liczbę wstawionych modeli
@@ -3991,15 +4017,17 @@ assemble_gantry( scene_gantry &Gantry ) {
     if( false == shared( 0 ) && put_gantry_part( Gantry, gantry_mast_placement( design, design.first->model, 0.0, 0.0 ), design.heading, a ) ) { ++count; }
     if( design.second != nullptr && false == shared( 1 )
         && put_gantry_part( Gantry, gantry_mast_placement( design, design.second->model, design.distance, data.points[ 1 ][ 1 ] - a.y ), design.heading, a ) ) { ++count; }
-    if( design.beam->model.empty() ) { return count; }   // dźwigar półbramki jest w modelu słupa
+    if( design.beam->model.empty() && false == design.beam->girder.has_value() ) { return count; }   // dźwigar półbramki jest w modelu słupa
     std::array<double, 3> from;
     std::array<double, 3> to;
     gantry_beam_ends( data, *design.first, design.second, design.beam->span, from.data(), to.data() );
     std::array<glm::dvec3, 2> ends { { { from[ 0 ], from[ 1 ], from[ 2 ] }, { to[ 0 ], to[ 1 ], to[ 2 ] } } };
     // dźwigar obrócony o 180 stopni: model od drugiego końca do pierwszego, ta sama linia między mocowaniami
     if( data.reversed && false == design.single ) { std::swap( ends[ 0 ], ends[ 1 ] ); }
-    auto const [ placement, heading ] { gantry_beam_placement( design, ends ) };
-    if( put_gantry_part( Gantry, placement, heading, ends[ 0 ] ) ) { ++count; }
+    if( design.beam->girder.has_value() ) { return count + put_gantry_girder( Gantry, design, ends ); }
+    auto const [ placement, heading ] { gantry_beam_placement( design.beam->model, design.beam->turn, ends ) };
+    if( auto const gap { design.beam->gap == 0.0 ? glm::dvec3 { 0.0 } : glm::normalize( ends[ 1 ] - ends[ 0 ] ) * design.beam->gap };
+        put_gantry_part( Gantry, placement, heading, ends[ 0 ] + gap ) ) { ++count; }
     return count;
 }
 
@@ -8526,6 +8554,10 @@ struct disconnector_frame {
     double top { 0.0 };             // zaciski nad główką szyny
     double route { -1.0 };          // wysokość linki po dźwigarze (scenerii); ujemna - słup, nie bramka
     scene_gantry const *gantry { nullptr };
+    // supports and drive from models (catenary_disconnector_set), the direction away from the mast they stand on, their texture by the wear
+    std::optional<catenary::disconnector_set> set;
+    glm::dvec3 out { 0.0 };
+    std::string wear;
     // spód dźwigara bramki od końca do końca (gantry_beam_ends): linka idzie wzdłuż niego, wsporniki na jego pasie górnym
     std::array<glm::dvec3, 2> beam { glm::dvec3 { 0.0 }, glm::dvec3 { 0.0 } };
 };
@@ -8576,6 +8608,25 @@ disconnector_on_gantry( catenary::cantilever_catalog const &Catalog, scene_gantr
     Height = mast != nullptr && mast->height > 0.0 ? mast->height : Frame.route - Frame.pole.y;
 }
 
+double disconnector_shown( scene_disconnector const &Item );
+
+// the supports and the drive from models on the mast Pole; on them the set stands as on the cards 23-0541/0542: across the track on a side of the
+// mast, along the track behind it. Offset: the middle of the disconnector from the axis of the mast, changed only where there are supports
+void
+disconnector_on_supports( scene_disconnector const &Item, catenary::cantilever_pole const &Pole, bool const Parallel, std::string const &Skin, disconnector_frame &Frame, glm::dvec3 &Offset ) {
+    auto const &data { Item.data };
+    Frame.set = catenary::assemble_disconnector( *cantilevers(), {
+        .pole = Pole, .parallel = Parallel, .motor = data.card.size() == 4 && data.card[ 2 ] == '7', .height = Frame.top,
+        .drive_height = kDriveHeight, .drive = data.drive, .shown = disconnector_shown( Item ) } );
+    if( false == Frame.set.has_value() ) { return; }
+    auto const usual { Parallel ? -Frame.toward : glm::cross( glm::dvec3 { 0.0, 1.0, 0.0 }, Frame.toward ) };
+    Frame.out = data.other_side ? -usual : usual;
+    auto const skin { fitting_skin( Skin ) };
+    auto const mark { skin.rfind( '_' ) };
+    Frame.wear = mark != std::string::npos && mark > skin.rfind( '/' ) ? skin.substr( mark ) : "_new";
+    Offset = Frame.out * Frame.set->seat;
+}
+
 bool
 disconnector_frame_of( scene_disconnector const &Item, disconnector_frame &Frame ) {
     auto const &data { Item.data };
@@ -8602,6 +8653,7 @@ disconnector_frame_of( scene_disconnector const &Item, disconnector_frame &Frame
     // praktycznie nie ma); środek o pół noża i ZAŁOŻENIE 0,3 m odstępu od osi słupa
     auto offset { -Frame.toward * kDisconnectorReach };
     if( parallel ) { offset = Frame.axis * ( data.other_side ? -kDisconnectorReach : kDisconnectorReach ); }
+    if( pole != nullptr && pole->drop.empty() && false == data.card.empty() ) { disconnector_on_supports( Item, *pole, parallel, suspension.skin, Frame, offset ); }
     auto const center { Frame.pole + offset + glm::dvec3 { 0.0, Frame.top, 0.0 } };
     Frame.terminals[ 0 ] = center - Frame.axis * 0.45;
     Frame.terminals[ 1 ] = center + Frame.axis * 0.45;
@@ -8717,6 +8769,24 @@ disconnector_drive( disconnector_frame const &Frame, glm::dvec3 const &Foot, dou
     add_box( Solid, handle, Frame.toward, 0.06, 0.04 );                                     // rękojeść
 }
 
+// the supports and the drive of the set, clickable as the disconnector itself; the middle of the place where the rod goes in
+glm::dvec3
+disconnector_set_parts( disconnector_frame const &Frame, disconnector_host const &Host ) {
+    glm::dvec3 const up { 0.0, 1.0, 0.0 };
+    auto const along { glm::cross( up, Frame.out ) };
+    auto const place = [ &Frame, &up, &along ]( std::array<double, 3> const &At ) { return Frame.pole + Frame.out * At[ 0 ] + along * At[ 1 ] + up * At[ 2 ]; };
+    if( Host.chain != nullptr ) {
+        auto const before { Host.chain->span_parts[ Host.span ].size() };
+        for( auto const &piece : Frame.set->pieces ) {
+            auto const angle { piece.angle * std::numbers::pi / 180.0 };
+            auto const ahead { piece.lever ? along * std::cos( angle ) + up * std::sin( angle ) : Frame.out };
+            span_part( *Host.chain, Host.span, piece.part, place( piece.at ), -ahead, {}, ( piece.skin.empty() ? std::string( "siec_trakcyjna/siec" ) : piece.skin ) + Frame.wear );
+        }
+        disconnector_clickable( Host, before );
+    }
+    return place( Frame.set->rod );
+}
+
 // zespół na słupie: belka, izolatory, nóż (wg stanu), drążek, napęd; nóż z modeli (disconnector_unit) zamiast zaślepki, gdy jest w danych
 void
 disconnector_assembly( scene_disconnector const &Item, disconnector_frame &Frame, std::vector<catenary::solid_vertex> &Solid,
@@ -8732,9 +8802,9 @@ disconnector_assembly( scene_disconnector const &Item, disconnector_frame &Frame
         // drążek 6116-1 od dołu izolatora napędowego pionowo do napędu (skrzynka stoi, koniec drążka i wajcha idą za stanem)
         std::array<glm::dvec3, 3> wires;
         auto const rod { disconnector_unit_parts( Item, Frame, *unit, Host, wires ) };
-        glm::dvec3 const foot { rod.x, Frame.pole.y + kDriveHeight, rod.z };
+        auto const foot { Frame.set.has_value() ? disconnector_set_parts( Frame, Host ) : glm::dvec3 { rod.x, Frame.pole.y + kDriveHeight, rod.z } };
         add_tube( Solid, { rod, foot }, 0.02 );
-        disconnector_drive( Frame, foot, disconnector_shown( Item ), motor, Solid );
+        if( false == Frame.set.has_value() ) { disconnector_drive( Frame, foot, disconnector_shown( Item ), motor, Solid ); }
         if( unit->wires ) {
             // linki od sieci w zaciski podstawy ("od" - wire_in, "do" - wire_out, strona kołyski); z zacisku uszyniającego przewód łukiem
             // do słupa i po nim w dół do uszynienia (ZAŁOŻENIE: do 0,3 m nad główką szyny, jak kabel zasilacza)

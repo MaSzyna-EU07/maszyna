@@ -3225,7 +3225,7 @@ Catalogue CatalogueOf(cantilever_catalog const &Source)
 		result.poles.try_emplace(name, pole.top, pole.length > 0.0 ? pole.length : 1.0, pole.depth_top, pole.depth_base);
 	for (auto const &[name, beam] : Source.beams())
 	{
-		if (beam.span <= 0.0)
+		if (beam.span <= 0.0 || beam.named)
 			continue;
 		if (beam.single && name.starts_with("30"))
 			result.singles.try_emplace(name, beam.span);

@@ -1391,6 +1391,16 @@ existing data.
   `messenger_clamp_low` (120x of the CMK line) holds the lower messenger wire on a clamp of its own, with no Y there. Notices: scenery authors
   of the new catenary; what is there already stays as it was. Older builds report the new entries as unexpected tokens. Needs, for the
   parts of it which are data: `traction_overlaps.txt`, `traction_tensioners.txt`, `traction_cantilevers.txt`, `traction_catalog.txt`.
+- **Old gantries and disconnectors of the catenary put together from parts** (this branch, `siec-stare-bramki-i-odlaczniki`). The gantries
+  from before 1968 (ESN-834 to ESN-842) get a beam of repeated bays for each span from a few models, and keep to the textures of their own.
+  A disconnector on a mast which has the supports for it in the data stands on the bracket 4750, with its rod, its box and a lever which
+  goes with the state; `drive <box>` in its entry picks the box. There it stands as on the cards 23-0541/0542, across the track on a side of the mast
+  and along the track behind it, so one in an existing scenery moves once the data has the supports. Cantilevers spread on the bracket 4890 take
+  the mountings -16 where the data has them. In the editor every list of the catenary opens at the item chosen, and only the textures which fit the
+  model are offered. Notices: everyone, in sceneries with disconnectors of the new catenary, once the data is there; scenery authors. Without
+  the data nothing changes. Older builds don't read `drive`. Needs: the entries `girder`, `socket`, `skins`, `named`, `gap`,
+  `disconnector_mounting`, `disconnector_drive` and `disconnector` in `traction_supports.txt`, `traction_catalog.txt`, and their models and
+  textures; they go in after this build, as an older one refuses a pole with an unknown word.
 - **Section breaks of the catenary, and the older tension overlaps of Kolprojekt** (this branch, `siec-przerwy-sekcyjne`). The section breaks
   of the cards 0071, 0073 and 0075 are placed with one click, like the tension overlaps: two poles, one messenger wire with an insulator past the
   first of them, the contact wires of the two sections side by side between them. Each is lifted at one of the poles, has an insulator there and goes

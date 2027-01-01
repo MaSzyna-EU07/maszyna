@@ -118,12 +118,16 @@ std::string const parts{
     "pole Punknown top 8.5 length 8 depth 0.3 0.6 strut M1 stay Mnone steady Mnone endpole "
     "pole Pnoconsole top 8.5 length 8 depth 0.3 0.6 strut M1 stay M2 steady M3 endpole "
     "pole Pbadconsole top 8.5 length 8 depth 0.3 0.6 strut M1 stay M2 steady M3 console M1 endpole "
+    "pole Pscrews top 8.5 length 8 depth 0.3 0.6 strut S1 stay S2 steady S3 console K steady_console K2 endpole "
     "mount M1 back M1b hinge H -0.05 -0.02 axis -0.1 0.03 twin M1t endmount "
     "mount M2 back M2b rod R eye -0.12 0.04 twin M2t endmount "
     "mount M3 eye -0.1 0.01 endmount "
     "mount M1-06 hinge H -0.05 -0.02 axis -0.1 0.03 endmount "
     "mount M2-06 rod R eye -0.12 0.04 endmount "
     "mount M3-06 eye -0.1 0.01 endmount "
+    "mount S1-06 axis -0.1 0.03 endmount mount S1-16 axis -0.1 0.03 endmount "
+    "mount S2-06 eye -0.12 0.04 endmount "
+    "mount S3-06 eye -0.1 0.01 endmount mount S3-16 eye -0.1 0.01 endmount "
     "mount K console -0.4 0.4 -0.15 back Kb endmount "
     "mount K2 console -0.3 0.3 -0.1 endmount "
     "mast MS model bramki\\ms length 0.6 height 9 mount 8.2 9.4 offset 0.25 strut M1 stay M2 endmast "};
@@ -1540,6 +1544,39 @@ solved=true strut_angle=0 strut_overhang=0 stay_hole=-1 stay_gap=0 steady_overha
   value steady_mount.y 2.796375
   value steady_mount.z 0.05
   value tube.raise 0
+== spread cantilevers, mountings with the screws of the console
+solved=true strut_angle=0.38042 strut_overhang=0 stay_hole=-1 stay_gap=0 steady_overhang=0 cord_length=0
+  part strut tube model= at=[0 2.750688 0.3] rotation=[1 0 0 0 0.928509 0.371311 0 -0.371311 0.928509] scale=[1 1 1]
+  part pole Pscrews model= at=[0.4 3.2 -5.6] rotation=[1 0 0 0 1 0 0 0 1] scale=[1 1 1]
+  part stay_console K model= at=[0.4 3.0275 1.7] rotation=[1 0 0 0 1 0 0 0 1] scale=[1 1 1]
+  part stay_console_back Kb model= at=[0.4 3.3725 1.7] rotation=[1 0 0 0 1 0 0 0 1] scale=[1 1 1]
+  part stay_mount S2-06 model= at=[0 2.8775 1.7] rotation=[1 0 0 0 1 0 0 0 1] scale=[1 1 1]
+  part strut_console K model= at=[0.4 3.000688 0.27] rotation=[1 0 0 0 1 0 0 0 1] scale=[1 1 1]
+  part strut_console_back Kb model= at=[0.4 3.399313 0.27] rotation=[1 0 0 0 1 0 0 0 1] scale=[1 1 1]
+  part strut_mount S1-16 model= at=[0 2.850688 0.27] rotation=[1 0 0 0 1 0 0 0 1] scale=[1 1 1]
+  part steady_console K model= at=[0.4 2.996375 0.04] rotation=[1 0 0 0 1 0 0 0 1] scale=[1 1 1]
+  part steady_console_back Kb model= at=[0.4 3.403625 0.04] rotation=[1 0 0 0 1 0 0 0 1] scale=[1 1 1]
+  part steady_mount S3-16 model= at=[0 2.846375 0.04] rotation=[1 0 0 0 1 0 0 0 1] scale=[1 1 1]
+  value mount.stay 7.3
+  value mount.steady 5.64
+  value mount.strut 5.87
+  value stay_mount.y 2.7575
+  value stay_mount.z 1.74
+  value steady_mount.y 2.746375
+  value steady_mount.z 0.05
+  value strut_mount.y 2.750688
+  value strut_mount.z 0.3
+  value tube.raise 0
+== a steady arm alone, spread, mountings with the screws of the console
+solved=true strut_angle=0 strut_overhang=0 stay_hole=-1 stay_gap=0 steady_overhang=0 cord_length=0
+  part steady steadytube model= at=[0 2.796375 0.05] rotation=[1 0 0 0 1 0 0 0 1] scale=[1 1 1]
+  part pole Pscrews model= at=[0.4 3.2 -5.6] rotation=[1 0 0 0 1 0 0 0 1] scale=[1 1 1]
+  part steady_console K2 model= at=[0.4 2.996375 0.04] rotation=[1 0 0 0 1 0 0 0 1] scale=[1 1 1]
+  part steady_mount S3-06 model= at=[0 2.896375 0.04] rotation=[1 0 0 0 1 0 0 0 1] scale=[1 1 1]
+  value mount.steady 5.64
+  value steady_mount.y 2.796375
+  value steady_mount.z 0.05
+  value tube.raise 0
 == raises of the tube on a pole
 solved=true strut_angle=0 strut_overhang=0 stay_hole=-1 stay_gap=0 steady_overhang=0 cord_length=0
   part pole P model=slupy/p at=[0 3.2 -5.6] rotation=[1 0 0 0 1 0 0 0 1] scale=[1 1 1]
@@ -1896,6 +1933,8 @@ std::vector<PoleCase> poleCases() {
 	    {"spread cantilevers on a console which is none", "Pbadconsole", "strut tube", basic, {}, spread},
 	    {"a steady arm alone", "P", "steady steadytube", lone, three},
 	    {"a steady arm alone, spread", "P", "steady steadytube", lone, three, spread},
+	    {"spread cantilevers, mountings with the screws of the console", "Pscrews", "strut tube", basic + " export steady_mount", three, spread},
+	    {"a steady arm alone, spread, mountings with the screws of the console", "Pscrews", "steady steadytube", lone, three, spread},
 	    {"raises of the tube on a pole", "P", "strut tube", "shift a registration 0 0 line l wire toward a level l st a 0 window l st - 0.35 export a export strut_mount",
 	     "registration R1 tube_steps 0.2 0 0.1 tube_prefer 0.1"},
 	};

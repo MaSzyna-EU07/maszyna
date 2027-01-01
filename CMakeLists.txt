@@ -232,6 +232,7 @@ set(SOURCES
 "world/catenary_arcing.cpp"
 "world/catenary_dust.cpp"
 "world/catenary_cantilever.cpp"
+"world/catenary_disconnector_set.cpp"
 "world/catenary_layout.cpp"
 "world/catenary_numbers.cpp"
 "world/catenary_overlap.cpp"
