@@ -40,7 +40,8 @@ class windscreen_water : public gfx::windscreen_water
 	windscreen_water() = default;
 	~windscreen_water() override;
 
-	// called once, before the pass sets are made: the storage made (the pass sets hold it from then on). false: no storage
+	// called once, before the pass sets are made: a small stand-in of the storage made, which they hold until a cab has a glass to
+	// simulate (makeStorage()). false: no storage
 	bool init(compute_resources const &Resources, host Host);
 	// everything goes (the device is idle)
 	void destroy();
@@ -90,6 +91,10 @@ class windscreen_water : public gfx::windscreen_water
 	};
 	// the block of the step in the ring of the frame; empty when the ring is full
 	ring_slice block(gl::water_ubs const &Block);
+	// the storage made as large as the glasses need, what it held kept: a cab without them takes no memory for it, and the layer of
+	// the snow is there from the first glass of the snow. outside a rendering, before the pass sets of the frame are bound. false:
+	// no memory
+	bool makeStorage(command_stream *Commands, bool Layer);
 	// the frames before are done with the storage before the commands of this one write it
 	void begin(command_stream *Commands);
 
@@ -110,7 +115,7 @@ class windscreen_water : public gfx::windscreen_water
 	bool m_raincelltried{false};
 	bool m_raincellsfull{false}; // the cells of the rain have their storage (else a stand-in: the glasses with rain stay dry)
 	bool m_raincellsvalid{false}; // the cells worked out in this frame
-	bool m_full{false}; // the storage is as large as the simulation needs (else a stand-in, the glasses make their water up)
+	bool m_full{false}; // the storage is as large as the simulation needs (else the stand-in, the glasses make their water up)
 	bool m_cleared{false};
 	bool m_snowkernels{true}; // the passes of the snow made (they are optional: without them the glasses of the snow stay clear)
 };

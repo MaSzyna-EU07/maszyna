@@ -503,16 +503,24 @@ void lamp_shadows::update_lamps(std::vector<gfx::local_lights::light> const &Lig
 	// lamps it would take the first of them for itself, and with it the few drawings of their scenery a frame allows
 	m_flashlightslot = m_flashlightslot || (Global.flashlight && (lamps > 0));
 	auto const count{((lamps > 0) && m_flashlightslot) ? lamps + 1 : lamps};
+	auto const reach{static_cast<double>(Global.gfx_lights_shadows_lamps_range)};
 	if (auto const size{count > 0 ? Global.gfx_lights_shadows_lamps_size : 0}; (static_cast<std::size_t>(count) != m_lamps.slots.size()) || (size != m_lamps.size))
 	{
-		allocate_lamps(count, size);
+		// the maps are made once a lamp is there to cast shadows: by day they'd only take memory
+		if ((count > 0) && (std::ranges::any_of(Lights, [](auto const &Light) { return is_flashlight(Light) && Light.cast_shadows; }) || (false == pickLamps(Lights, Camera, reach, static_cast<std::size_t>(lamps)).empty())))
+		{
+			allocate_lamps(count, size);
+		}
+		else if (false == m_lamps.slots.empty())
+		{
+			release_lamps();
+		}
 	}
 	if (m_lamps.slots.empty())
 	{
 		return;
 	}
 	m_lamps.sceneryleft = setup(level).sceneryperframe;
-	auto const reach{static_cast<double>(Global.gfx_lights_shadows_lamps_range)};
 	// the slots of the lamps: all of them but the last, when that is the flashlight's
 	auto const lampslots{m_lamps.slots.size() - (m_flashlightslot ? 1 : 0)};
 	LampPlacement const placement{m_lamps.slots, m_lamps.wanted, lampslots, Framestamp};
@@ -725,7 +733,15 @@ void headlight_shadows::update_headlights(std::vector<light_array::light_record 
 	auto const count{level > 0 ? std::clamp(Global.gfx_lights_shadows_headlights, 0, static_cast<int>(gl::MAX_HEADLIGHT_SHADOWS)) : 0};
 	if (auto const size{count > 0 ? setup(level).headlightsize : 0}; (static_cast<std::size_t>(count) != m_headlights.slots.size()) || (size != m_headlights.size))
 	{
-		allocate_headlights(count, size);
+		// made once there are headlights to cast shadows, as the maps of the lamps
+		if ((count > 0) && (false == Lights.empty()))
+		{
+			allocate_headlights(count, size);
+		}
+		else if (false == m_headlights.slots.empty())
+		{
+			release_headlights();
+		}
 	}
 	if (m_headlights.slots.empty())
 	{

@@ -73,6 +73,36 @@ VkPrimitiveTopology topology_of(unsigned int const Type)
 	}
 }
 
+std::shared_ptr<buffer> default_userdata::get(resources const &Resources, std::size_t const Count)
+{
+	std::scoped_lock lock(m_mutex);
+	if (m_buffer && (m_count >= Count))
+	{
+		return m_buffer;
+	}
+	// the banks made before keep the smaller one they were given; twice as long each time, so few are made
+	constexpr std::size_t smallest{65536};
+	auto const count{std::max({Count, 2 * m_count, smallest})};
+	std::vector<gfx::vertex_userdata> const userdata(count, no_userdata);
+	auto const bytes{static_cast<VkDeviceSize>(count * sizeof(gfx::vertex_userdata))};
+	auto made{std::make_shared<buffer>()};
+	if ((false == made->create(*Resources.memory, bytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, memory_kind::device, "default user data")) ||
+	    (false == Resources.uploads->upload_buffer(made, userdata.data(), bytes)))
+	{
+		return nullptr;
+	}
+	m_buffer = std::move(made);
+	m_count = count;
+	return m_buffer;
+}
+
+void default_userdata::reset()
+{
+	std::scoped_lock lock(m_mutex);
+	m_buffer.reset();
+	m_count = 0;
+}
+
 vulkan14_geometrybank::~vulkan14_geometrybank()
 {
 	vulkan14_geometrybank::release_();
@@ -100,6 +130,12 @@ void vulkan14_geometrybank::replace_(gfx::geometry_handle const &Geometry)
 		return;
 	}
 	auto const &chunk{gfx::geometry_bank::chunk(Geometry)};
+	if ((false == m_ownuserdata) && (false == chunk.userdata.empty()))
+	{
+		// the first user data of the bank: it gets a buffer for it
+		m_layoutdirty = true;
+		return;
+	}
 	auto &place{m_places[index]};
 	auto const loop{chunk.type == GL_LINE_LOOP};
 	auto const vertexcount{static_cast<std::uint32_t>(chunk.vertices.size()) + ((loop && chunk.indices.empty() && (false == chunk.vertices.empty())) ? 1u : 0u)};
@@ -130,36 +166,46 @@ void vulkan14_geometrybank::release_()
 	m_chunksdirty = false;
 }
 
-void vulkan14_geometrybank::gpu_userdata(geometry_chunk const &Chunk, std::size_t const Count, std::vector<gfx::vertex_userdata> &Userdata)
+void vulkan14_geometrybank::gpu_userdata(geometry_chunk const &Chunk, std::size_t const Count, bool const Closed, std::vector<gfx::vertex_userdata> &Userdata)
 {
 	auto const target{Userdata.size() + Count};
 	Userdata.insert(Userdata.end(), Chunk.userdata.begin(), Chunk.userdata.begin() + std::min(Count, Chunk.userdata.size()));
 	Userdata.resize(target, no_userdata);
+	if (Closed)
+	{
+		Userdata.push_back(Chunk.userdata.empty() ? no_userdata : Chunk.userdata.front());
+	}
 }
 
 void vulkan14_geometrybank::gpu_vertices(geometry_chunk const &Chunk, std::vector<gfx::basic_vertex> &Vertices, std::vector<gfx::vertex_userdata> &Userdata) const
 {
 	Vertices.insert(Vertices.end(), Chunk.vertices.begin(), Chunk.vertices.end());
-	gpu_userdata(Chunk, Chunk.vertices.size(), Userdata);
-	if ((Chunk.type == GL_LINE_LOOP) && Chunk.indices.empty() && (false == Chunk.vertices.empty()))
+	// back to the first vertex
+	auto const closed{(Chunk.type == GL_LINE_LOOP) && Chunk.indices.empty() && (false == Chunk.vertices.empty())};
+	if (closed)
 	{
-		// back to the first vertex
 		Vertices.push_back(Chunk.vertices.front());
-		Userdata.push_back(Chunk.userdata.empty() ? no_userdata : Chunk.userdata.front());
+	}
+	if (m_ownuserdata)
+	{
+		gpu_userdata(Chunk, Chunk.vertices.size(), closed, Userdata);
 	}
 }
 
-void vulkan14_geometrybank::gpu_compact(geometry_chunk const &Chunk, gfx::position_array &Positions, gfx::compact_array &Attributes, std::vector<gfx::vertex_userdata> &Userdata)
+void vulkan14_geometrybank::gpu_compact(geometry_chunk const &Chunk, gfx::position_array &Positions, gfx::compact_array &Attributes, std::vector<gfx::vertex_userdata> &Userdata) const
 {
 	Positions.insert(Positions.end(), Chunk.positions.begin(), Chunk.positions.end());
 	Attributes.insert(Attributes.end(), Chunk.attributes.begin(), Chunk.attributes.end());
-	gpu_userdata(Chunk, Chunk.positions.size(), Userdata);
-	if ((Chunk.type == GL_LINE_LOOP) && Chunk.indices.empty() && (false == Chunk.positions.empty()))
+	// back to the first vertex
+	auto const closed{(Chunk.type == GL_LINE_LOOP) && Chunk.indices.empty() && (false == Chunk.positions.empty())};
+	if (closed)
 	{
-		// back to the first vertex
 		Positions.push_back(Chunk.positions.front());
 		Attributes.push_back(Chunk.attributes.front());
-		Userdata.push_back(Chunk.userdata.empty() ? no_userdata : Chunk.userdata.front());
+	}
+	if (m_ownuserdata)
+	{
+		gpu_userdata(Chunk, Chunk.positions.size(), closed, Userdata);
 	}
 }
 
@@ -174,7 +220,10 @@ void vulkan14_geometrybank::reserve_build(std::vector<gfx::basic_vertex> &Vertic
 		vertices += (m_compact ? chunk.positions.size() : chunk.vertices.size());
 		indices += chunk.indices.size();
 	}
-	Userdata.reserve(vertices);
+	if (m_ownuserdata)
+	{
+		Userdata.reserve(vertices);
+	}
 	if (indices > chunks().size())
 	{
 		Indices.reserve(indices);
@@ -209,6 +258,7 @@ bool vulkan14_geometrybank::build()
 			make_plain(chunk);
 		}
 	}
+	m_ownuserdata = std::ranges::any_of(chunks(), [](geometry_chunk const &Chunk) { return false == Chunk.userdata.empty(); });
 	std::vector<gfx::basic_vertex> vertices;
 	gfx::position_array positions;
 	gfx::compact_array attributes;
@@ -216,11 +266,12 @@ bool vulkan14_geometrybank::build()
 	std::vector<gfx::basic_index> indices;
 	reserve_build(vertices, positions, attributes, userdata, indices);
 	m_places.resize(chunks().size());
+	auto const vertexcount = [this, &vertices, &positions]() { return static_cast<std::uint32_t>(m_compact ? positions.size() : vertices.size()); };
 	for (std::size_t i = 0; i < chunks().size(); ++i)
 	{
 		auto const &chunk{chunks()[i]};
 		auto &place{m_places[i]};
-		place.vertexfirst = static_cast<std::uint32_t>(userdata.size());
+		place.vertexfirst = vertexcount();
 		place.indexfirst = static_cast<std::uint32_t>(indices.size());
 		if (m_compact)
 		{
@@ -230,7 +281,7 @@ bool vulkan14_geometrybank::build()
 		{
 			gpu_vertices(chunk, vertices, userdata);
 		}
-		place.vertexcount = static_cast<std::uint32_t>(userdata.size()) - place.vertexfirst;
+		place.vertexcount = vertexcount() - place.vertexfirst;
 		indices.insert(indices.end(), chunk.indices.begin(), chunk.indices.end());
 		if ((chunk.type == GL_LINE_LOOP) && (false == chunk.indices.empty()))
 		{
@@ -242,7 +293,7 @@ bool vulkan14_geometrybank::build()
 	}
 	m_layoutdirty = false;
 	m_chunksdirty = false;
-	if (userdata.empty())
+	if (vertexcount() == 0)
 	{
 		return false;
 	}
@@ -252,11 +303,11 @@ bool vulkan14_geometrybank::build()
 	{
 		if (false == m_failed)
 		{
-			log_error(std::format("no memory for the geometry of a bank of {} vertices, trying again every second", userdata.size()));
+			log_error(std::format("no memory for the geometry of a bank of {} vertices, trying again every second", vertexcount()));
 		}
 		release_();
 		// room for it made by letting go of textures (RelieveMemory())
-		m_resources.pending->missingBytes += userdata.size() * (sizeof(gfx::basic_vertex) + sizeof(gfx::vertex_userdata)) + indices.size() * sizeof(gfx::basic_index);
+		m_resources.pending->missingBytes += vertexcount() * sizeof(gfx::basic_vertex) + userdata.size() * sizeof(gfx::vertex_userdata) + indices.size() * sizeof(gfx::basic_index);
 		// tried again when it's drawn after a while
 		m_layoutdirty = true;
 		m_failed = true;
@@ -291,8 +342,16 @@ bool vulkan14_geometrybank::make_buffers(void const *Vertices, VkDeviceSize cons
 	{
 		vertexusage |= VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
 	}
-	auto ok{make(m_vertices, Vertices, VertexBytes, vertexusage, Attributes != nullptr ? "geometry positions" : "geometry vertices") &&
-	        make(m_userdata, Userdata.data(), Userdata.size() * sizeof(gfx::vertex_userdata), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, "geometry user data")};
+	auto ok{make(m_vertices, Vertices, VertexBytes, vertexusage, Attributes != nullptr ? "geometry positions" : "geometry vertices")};
+	if (ok && Userdata.empty())
+	{
+		m_userdata = m_resources.defaultuserdata->get(m_resources, VertexBytes / (Attributes != nullptr ? sizeof(glm::vec3) : sizeof(gfx::basic_vertex)));
+		ok = (m_userdata != nullptr);
+	}
+	else if (ok)
+	{
+		ok = make(m_userdata, Userdata.data(), Userdata.size() * sizeof(gfx::vertex_userdata), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, "geometry user data");
+	}
 	if (ok && (Attributes != nullptr))
 	{
 		ok = make(m_attributes, Attributes->data(), Attributes->size() * sizeof(gfx::compact_attributes), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, "geometry attributes");
@@ -345,6 +404,9 @@ void vulkan14_geometrybank::update()
 	if (false == vertices.empty())
 	{
 		uploads.upload_buffer(m_vertices, vertices.data(), vertices.size() * sizeof(gfx::basic_vertex), vertexparts);
+	}
+	if (false == userdata.empty())
+	{
 		uploads.upload_buffer(m_userdata, userdata.data(), userdata.size() * sizeof(gfx::vertex_userdata), userdataparts);
 	}
 	if (false == indices.empty())

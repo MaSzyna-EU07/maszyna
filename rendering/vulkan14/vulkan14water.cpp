@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <cstring>
 #include <format>
+#include <utility>
 
 namespace vk14
 {
@@ -66,19 +67,53 @@ bool windscreen_water::init(compute_resources const &Resources, host Host)
 			return false;
 		}
 	}
+	// the pass sets need a buffer to hold: a small one, which no glass reads (none gets a slot)
+	m_full = false;
 	m_storage = std::make_shared<buffer>();
-	m_full = m_storage->create(Resources.memory, static_cast<VkDeviceSize>(gl::WATER_STORAGE_SIZE), storage_usage, memory_kind::device, "windscreen water");
-	if (false == m_full)
+	if (false == m_storage->create(Resources.memory, 65536, storage_usage, memory_kind::device, "windscreen water"))
 	{
-		// the pass sets need a buffer to hold: a small one, which no glass reads (none gets a slot)
-		ErrorLog(std::format("windscreen water: no storage of {} MiB, the windscreens make their water up", gl::WATER_STORAGE_SIZE / (1024 * 1024)));
-		m_storage = std::make_shared<buffer>();
-		if (false == m_storage->create(Resources.memory, 65536, storage_usage, memory_kind::device, "windscreen water"))
-		{
-			m_storage.reset();
-			return false;
-		}
+		m_storage.reset();
+		return false;
 	}
+	return true;
+}
+
+bool windscreen_water::makeStorage(command_stream *const Commands, bool const Layer)
+{
+	auto const size{static_cast<VkDeviceSize>(Layer ? gl::WATER_STORAGE_SIZE : gl::WATER_LAYER_OFFSET)};
+	if (m_full && (m_storage->size() >= size))
+	{
+		return true;
+	}
+	auto made{std::make_shared<buffer>()};
+	if (false == made->create(*m_memory, size, storage_usage, memory_kind::device, "windscreen water"))
+	{
+		ErrorLog(std::format("windscreen water: no storage of {} MiB, {}", size / (1024 * 1024), Layer ? "the glasses of the snow go without its layer" : "the windscreens make their water up"));
+		return false;
+	}
+	auto const before{std::exchange(m_storage, std::move(made))};
+	auto const kept{std::exchange(m_full, true)};
+	m_cleared = false;
+	begin(Commands);
+	if (kept)
+	{
+		// the glasses set up already: after the fill above and after what the kernels wrote into the old storage
+		memory_barrier(Commands, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_COPY_BIT,
+		               VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT);
+		VkBufferCopy2 region{};
+		region.sType = VK_STRUCTURE_TYPE_BUFFER_COPY_2;
+		region.size = before->size();
+		VkCopyBufferInfo2 copy{};
+		copy.sType = VK_STRUCTURE_TYPE_COPY_BUFFER_INFO_2;
+		copy.srcBuffer = before->handle();
+		copy.dstBuffer = m_storage->handle();
+		copy.regionCount = 1;
+		copy.pRegions = &region;
+		Commands->copy_buffer2(&copy);
+		memory_barrier(Commands, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+		               VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT);
+	}
+	m_deletions->push(m_uploads->current_value(), [before]() { /* destroyed with the capture once the frames in flight are done */ });
 	return true;
 }
 
@@ -98,6 +133,7 @@ void windscreen_water::destroy()
 	m_raincellsvalid = false;
 	m_raincells.reset();
 	m_storage.reset();
+	m_full = false;
 	m_device = VK_NULL_HANDLE;
 	m_cleared = false;
 	m_snowkernels = true;
@@ -106,7 +142,7 @@ void windscreen_water::destroy()
 
 bool windscreen_water::gpu_init()
 {
-	if ((m_device == VK_NULL_HANDLE) || (false == m_full) || (false == bool(m_host.commands)) || (false == bool(m_host.texture)))
+	if ((m_device == VK_NULL_HANDLE) || (false == bool(m_host.commands)) || (false == bool(m_host.texture)))
 	{
 		return false;
 	}
@@ -171,9 +207,14 @@ void windscreen_water::begin(command_stream *const Commands)
 void windscreen_water::gpu_setup(std::size_t const Slot, std::vector<glm::vec4> const &Axes)
 {
 	auto const commands{m_host.commands()};
-	if ((commands == nullptr) || (false == m_full))
+	if ((commands == nullptr) || (false == makeStorage(commands, false)))
 	{
 		return;
+	}
+	auto info{layer_info(Slot, Axes)};
+	if (std::ranges::any_of(info, [](std::uint32_t const Word) { return Word != 0; }) && (false == makeStorage(commands, true)))
+	{
+		info.fill(0);
 	}
 	begin(commands);
 	// the drops, the grid, the paths, the header and the counts of the slot cleared with the commands of the frame
@@ -186,7 +227,6 @@ void windscreen_water::gpu_setup(std::size_t const Slot, std::vector<glm::vec4> 
 		}
 	}
 	// where the layer of its snow lies, a word at a time
-	auto const info{layer_info(Slot, Axes)};
 	for (std::size_t word = 0; word < info.size(); ++word)
 	{
 		commands->fill_buffer(m_storage->handle(), static_cast<VkDeviceSize>(gl::WATER_LAYER_INFO_OFFSET + gl::WATER_LAYER_INFO_SIZE * Slot + 4 * word), 4, info[word]);
@@ -308,7 +348,7 @@ bool windscreen_water::gpu_bake(std::size_t const Slot, texture_handle const Mas
 bool windscreen_water::gpu_snow_layer(std::size_t const Slot, texture_handle const Atlas, texture_handle const Normal, gl::water_ubs const &Block)
 {
 	auto const commands{m_host.commands()};
-	if ((commands == nullptr) || (false == m_full) || (false == m_snowkernels) || (Slot >= gl::WATER_SLOTS))
+	if ((commands == nullptr) || (false == m_full) || (m_storage->size() < gl::WATER_STORAGE_SIZE) || (false == m_snowkernels) || (Slot >= gl::WATER_SLOTS))
 	{
 		return false;
 	}

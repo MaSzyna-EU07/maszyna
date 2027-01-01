@@ -233,7 +233,11 @@ void gpu_particles::simulate_smoke(particle_manager &Particles, glm::dvec3 const
 		record.settling = glm::vec4{state.settling, state.drag, state.settles ? 1.f : 0.f, state.fadein};
 		// w of the colour: what the light of the particles is multiplied by (smoke_source::gpu_state::brightness)
 		record.color = glm::vec4{glm::clamp(state.color, glm::vec3{0.f}, glm::vec3{1.f}), state.brightness};
-		record.oldcolor = glm::vec4{glm::clamp(state.color * oldlight * state.brightness, glm::vec3{0.f}, glm::vec3{1.f}), 0.f};
+		if (false == Global.gfx_smoke_lighting)
+		{
+			// only then it's read; it changes with the light of the day, and the record would have to be sent again with it
+			record.oldcolor = glm::vec4{glm::clamp(state.color * oldlight * state.brightness, glm::vec3{0.f}, glm::vec3{1.f}), 0.f};
+		}
 		record.span = glm::vec4{span, state.across ? 1.f : 0.f};
 		// the particles rise and the wind blows in the local axes of the body at the emitter, as on the cpu (smoke_source::update())
 		auto const toworld{local_axes(state.location)};
