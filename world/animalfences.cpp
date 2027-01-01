@@ -11,7 +11,6 @@ http://mozilla.org/MPL/2.0/.
 #include "world/animalfences.h"
 
 #include <algorithm>
-#include <cstdint>
 #include <vector>
 
 #include <glm/gtc/type_ptr.hpp>
@@ -32,7 +31,7 @@ namespace {
 constexpr float search{250.f};
 
 // the corners of a box, a bit for each axis, as the triangles of its sides
-constexpr std::array<std::array<std::uint8_t, 3>, 12> sides{{{0, 1, 3}, {0, 3, 2}, {4, 5, 7}, {4, 7, 6}, {0, 1, 5}, {0, 5, 4}, {2, 3, 7}, {2, 7, 6}, {0, 2, 6}, {0, 6, 4}, {1, 3, 7}, {1, 7, 5}}};
+constexpr std::array<std::array<int, 3>, 12> sides{{{0, 1, 3}, {0, 3, 2}, {4, 5, 7}, {4, 7, 6}, {0, 1, 5}, {0, 5, 4}, {2, 3, 7}, {2, 7, 6}, {0, 2, 6}, {0, 6, 4}, {1, 3, 7}, {1, 7, 5}}};
 
 // the way, and the instance looked through
 struct Look {
@@ -74,7 +73,7 @@ bool submodel_in_the_way(TSubModel const &Submodel, Look const &Fence) {
 	if (Submodel.m_nodebounds != nullptr) {
 		// a submodel of a streamed model, whose vertices may not be there: the box it's in
 		auto const &bounds{*Submodel.m_nodebounds};
-		auto const corner{[&bounds](std::uint8_t const Index) { return glm::vec3{bounds[Index & 1].x, bounds[(Index >> 1) & 1].y, bounds[(Index >> 2) & 1].z}; }};
+		auto const corner{[&bounds](int const Index) { return glm::vec3{bounds[Index & 1].x, bounds[(Index >> 1) & 1].y, bounds[(Index >> 2) & 1].z}; }};
 		return std::ranges::any_of(sides, [&blocks, &corner](auto const &Side) { return blocks(corner(Side[0]), corner(Side[1]), corner(Side[2])); });
 	}
 	auto const &vertices{GfxRenderer->Vertices(Submodel.m_geometry.handle)};
@@ -91,7 +90,7 @@ bool submodel_in_the_way(TSubModel const &Submodel, Look const &Fence) {
 
 bool model_in_the_way(TAnimModel &Instance, std::span<glm::dvec2 const> const Way) {
 	Look const fence{Way, Instance.location(), Instance.rotation_scale()};
-	std::vector<TSubModel *> left{Instance.Model()->GetSMRoot()};
+	std::vector left{Instance.Model()->GetSMRoot()};
 	while (false == left.empty()) {
 		auto *submodel{left.back()};
 		left.pop_back();

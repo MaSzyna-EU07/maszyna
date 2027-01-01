@@ -882,10 +882,10 @@ std::optional<double> side_to_run(path_place const &Place, std::span<path_place 
 		std::string reason;
 		if (run_way(Place.position, heading, ground, reason))
 		{
-			auto const fenced{[side, length](path_place const &There) {
-				return false == animal_fences::Find(std::array{There.position, There.position + left_of(There.forward) * (side * length)}).empty();
-			}};
-			if (std::ranges::none_of(Farther, fenced))
+			if (auto const fenced{[side, length](path_place const &There) {
+				    return false == animal_fences::Find(std::array{There.position, There.position + left_of(There.forward) * (side * length)}).empty();
+			    }};
+			    std::ranges::none_of(Farther, fenced))
 			{
 				return side;
 			}
@@ -894,6 +894,18 @@ std::optional<double> side_to_run(path_place const &Place, std::span<path_place 
 		Reasons += (Reasons.empty() ? "" : "; ") + reason;
 	}
 	return std::nullopt;
+}
+
+// whether a fence stands in the way of a veer going through the Places
+bool fence_in_veer(std::span<glm::dvec3 const> const Places)
+{
+	std::vector<glm::dvec3> path;
+	for (std::size_t i = 0; i < Places.size(); i += Veersample)
+	{
+		path.emplace_back(Places[i]);
+	}
+	path.emplace_back(Places.back());
+	return false == animal_fences::Find(path).empty();
 }
 
 } // namespace
@@ -1659,17 +1671,6 @@ bool simulation::deer_herd::plan_veer(TTrack const &Track, boar &Animal, double 
 			place.y = std::max(place.y, *onbed);
 		}
 	}
-	// no fence in the way
-	std::vector<glm::dvec3> path;
-	for (std::size_t i = 0; i < count; i += Veersample)
-	{
-		path.emplace_back(Animal.veer.places[i]);
-	}
-	path.emplace_back(Animal.veer.places.back());
-	if (false == animal_fences::Find(path).empty())
-	{
-		return false;
-	}
 	Animal.stopping = false;
-	return true;
+	return false == fence_in_veer(Animal.veer.places);
 }
