@@ -823,7 +823,18 @@ struct catenary_editor
 		std::array<glm::dvec3, 2> clamped{}; // a section break: where the wires of each network are clamped to those of the other
 	};
 	bool catenary_overlap_compose(catenary::overlap_card const &card, std::size_t const Pole, int const Net, std::string const &Type, overlap_pole_plan &place);
-	std::string catenary_overlap_console(catenary::overlap_pole const &Pole, glm::dvec3 const &Foot, glm::dvec2 const &Forward, bool const First, overlap_pole_plan &Place);
+	// what a cantilever of an overlap is to hold
+	struct overlap_wires
+	{
+		double stagger;
+		double height; // from the contact wires to the messenger
+		bool toward;
+		int contacts;
+		int messengers;
+	};
+	void catenary_overlap_execution(std::optional<catenary_spot> &Chosen, catenary_spot const &Spot, overlap_wires const &Wires);
+	static std::string catenary_overlap_console(glm::dvec3 const &Foot, glm::dvec2 const &Forward, bool First, overlap_pole_plan &Place);
+	glm::dvec2 catenary_overlap_way(catenary_spot const &First) const;
 	std::optional<std::string> catenary_overlap_plan(overlap_plan &Plan, catenary_spot const &First, glm::dvec2 const &Forward);
 	std::optional<std::string> catenary_overlap_plan_pole(overlap_plan &Plan, std::size_t const Pole, catenary_spot const &From, glm::dvec2 &Forward);
 	std::optional<std::string> catenary_overlap_join(overlap_plan &Plan, glm::dvec2 const &Forward);
@@ -862,7 +873,7 @@ struct catenary_editor
 	};
 	bool catenary_insert_at(catenary_spot const &Spot, chain_insert &Insert) const;
 	// the new pole (Insert: put into a span, otherwise the chain goes on to it) would come inside a section break
-	bool catenary_place_in_break(chain_insert const *Insert, std::string const &File) const;
+	bool catenary_place_in_break(chain_insert const *Insert, std::string_view File) const;
 	void catenary_place_inserted(chain_insert const &Insert, std::string const &Name);
 	// the low voltage line a pole put with its wires at Wire would have a span of the catenary cross: the spans it splits
 	// the one of Insert into, or the one from the last pole of the chain going on (in File); nullptr when none
@@ -1054,6 +1065,8 @@ struct catenary_editor
 	bool catenary_catalog_execution_adjust(catenary::catalog_group const &group, int const contacts);
 	bool render_catalog_execution(catenary::catalog_group const &group);
 	bool catalog_network_follows(catenary::catalog_group const &group);
+	void render_catalog_fit(catenary::catalog_group const &group, catenary::cantilever_catalog const &catalog) const;
+	bool catalog_network(catenary::catalog_group const &group, catenary::cantilever_catalog const &catalog, bool Changed);
 	void render_catenary_chain_ui();
 	// the pieces of render_catenary_chain_ui
 	bool render_chain_head(catenary::chain const &chain);
@@ -1103,6 +1116,8 @@ struct catenary_editor
 	std::size_t catenary_anchor_of(catenary::chain const &Chain, std::string_view File, bool Start, bool Contact = false) const;
 	// anchors the start or the end of the chain: on a new pole past the last one, or (On >= 0) on that existing pole
 	void catenary_hang_toggle();
+	// selects the suspension of that name in the file
+	void catenary_select_called(std::string_view Name, std::string_view File);
 	void catenary_suggest_page(int Page);
 	void render_catenary_page_hint();
 	void catenary_number_supports(bool Clear);
@@ -1120,6 +1135,16 @@ struct catenary_editor
 	void catenary_anchor_pick_loose(int Pole, bool Start);
 	void render_anchor_create_loose(bool Start);
 	bool catenary_anchor_create(std::size_t Chain, bool Start, int On, bool Contact = false, int Gantry = -1, int With = -1, bool OnLast = false);
+	// what a new anchor goes onto: another anchor, a gantry or a pole; a new pole when none of them is given
+	struct anchor_place
+	{
+		catenary::anchor const *host; // the anchor whose own pole it shares
+		int on; // the number of the pole
+		int gantry;
+		int with; // the number of host
+		bool on_last; // the pole is the last one of the chain itself
+	};
+	bool catenary_anchor_stand(catenary::anchor &Data, anchor_place const &Place, std::size_t Last, std::optional<glm::dvec2> const &Way, std::string const &File);
 	// the messenger onto the last pole of the chain (079x, the contact wires only), the contact wires onto a pole past it (one undo step)
 	void catenary_anchor_early(std::size_t Chain, bool Start);
 	bool catenary_anchor_pole(catenary::anchor &Data, catenary::suspension const &Last, std::optional<glm::dvec2> const &Way, int On, std::string_view File, std::size_t Refused);
