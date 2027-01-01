@@ -48,11 +48,13 @@ bool onWire(catenary::vec3 const &point, std::vector<catenary::span_element> con
 
 } // namespace
 
-TEST_CASE("catenary droppers to an anchoring: three in a span of the card, none in a short one") {
+TEST_CASE("catenary droppers to an anchoring: three in a span of the card, one in a usual one, none in a short one") {
 	// 59 m from the mast K1 to that of the anchoring, about 2 m of it the tensioning device
 	CHECK(catenary::anchor_dropper_places(57.0, false) == std::vector{12.25, 24.5, 36.75});
 	CHECK(catenary::anchor_dropper_places(57.0, true) == std::vector{44.75, 32.5, 20.25});
-	CHECK(catenary::anchor_dropper_places(23.0, false).empty());
+	CHECK(catenary::anchor_dropper_places(21.0, false) == std::vector{12.25});
+	CHECK(catenary::anchor_dropper_places(21.0, true) == std::vector{8.75});
+	CHECK(catenary::anchor_dropper_places(17.9, false).empty());
 	CHECK(catenary::anchor_dropper_places(5.0, true).empty());
 }
 
