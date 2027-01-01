@@ -12521,20 +12521,20 @@ bool catenary_editor::render_chain_span_clamps(catenary::chain const &chain, std
 	if (broken)
 		ImGui::TextWrapped("%s", break_refusal().c_str());
 	auto const file{catenary_chain_file(index)};
-	for (auto const &name : {chain.suspensions[Span], chain.suspensions[Span + 1]})
-	{
-		auto const *clamp{suspension_called(name, file)};
-		if (clamp == nullptr || false == clamp->clamp_only)
-			continue;
-		if (ImGui::Button(format(STR_C("Edit the clamp %s"), name.c_str()).c_str()))
-		{
-			catenary_select_called(name, file);
-			catenary_suggest_page(0);
+	// the clamps at either end of the span; a pressed button may change the chain, so their names are copies
+	std::array const names{chain.suspensions[Span], chain.suspensions[Span + 1]};
+	return std::ranges::none_of(names, [this, &file](std::string const &Name) {
+		if (auto const *clamp{suspension_called(Name, file)}; clamp == nullptr || false == clamp->clamp_only)
 			return false;
+		if (ImGui::Button(format(STR_C("Edit the clamp %s"), Name.c_str()).c_str()))
+		{
+			catenary_select_called(Name, file);
+			catenary_suggest_page(0);
+			return true;
 		}
 		item_tooltip("Selects this clamp: its place and the wires it holds are on the page of the poles");
-	}
-	return true;
+		return false;
+	});
 }
 
 void catenary_editor::catenary_select_called(std::string_view const Name, std::string_view const File)
