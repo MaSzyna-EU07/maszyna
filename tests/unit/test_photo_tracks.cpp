@@ -430,6 +430,48 @@ TEST_CASE("the tracks and the slips beyond a slip go with the part of the crossi
 	CHECK(slips[1].main == slips[0].after);
 }
 
+TEST_CASE("the straight track goes on through a turnout which begins before the first point of the one turning off")
+{
+	// a turnout 190 1:9 from y = 0 on: the track turning off at it is told from 0.4 m on, the straight one from beyond the frog
+	auto const turned_off = [](double const Along) {
+		constexpr double kRadius{190.0};
+		constexpr double kCurve{21.0};
+		return Along < kCurve ? Along * Along / (2.0 * kRadius) : kCurve * (Along - 0.5 * kCurve) / kRadius;
+	};
+	std::vector<glm::dvec2> turning;
+	for (auto i = 0; i < 50; ++i)
+		turning.emplace_back(turned_off(0.4 + 3.0 * i), 0.4 + 3.0 * i);
+	std::vector<glm::dvec2> straight;
+	for (auto i = 0; i < 60; ++i)
+		straight.emplace_back(0.0, 15.0 + 3.0 * i);
+	bool backwards{false};
+	SUBCASE("told from the turnout on") {}
+	SUBCASE("told towards it") { backwards = true; }
+	photo_auto::track main;
+	photo_auto::track branch;
+	if (backwards)
+		std::ranges::reverse(turning);
+	main.axis = axis_through(turning);
+	branch.axis = axis_through(straight);
+	branch.from = 0;
+	photo_auto::finder finder{[](glm::dvec2 const &, double) { return photo_snap::raster{}; }, 1.5};
+	finder.add(main);
+	finder.add(branch);
+	auto const shapes{photo_lay::shapes()};
+	auto const told{finder.turnouts(shapes, 1)};
+	REQUIRE(told.size() == 1);
+	// it does begin before the first point
+	REQUIRE((backwards ? main.length() - told.front().start : told.front().start) < 0.0);
+	REQUIRE(finder.straighten(shapes, 1) == 1);
+	auto const &through{finder.tracks()[0]};
+	auto const &aside{finder.tracks()[1]};
+	CHECK(through.axis.front().position.y == doctest::Approx(0.4));
+	CHECK(through.axis.back().position.y == doctest::Approx(192.0));
+	CHECK(std::ranges::all_of(through.axis, [](photo_follow::point const &Point) { return std::abs(Point.position.x) < 0.01; }));
+	CHECK(aside.from == 0);
+	CHECK(aside.axis.back().position.x > 10.0);
+}
+
 TEST_CASE("a curve going on beyond the line has the same cant at its start and at its end")
 {
 	layout::vertex curve;
