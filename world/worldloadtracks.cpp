@@ -655,15 +655,16 @@ bool ReadIsolated(Fields &Values, std::string &Name, std::vector<std::string> &T
 	return false == Values.Failed();
 }
 
-bool ReadCatenary(Fields &Values, std::uint32_t const Form, std::vector<std::string> &Tokens) {
+bool ReadCatenary(Fields &Values, std::uint32_t const Form, std::uint32_t const Version, std::vector<std::string> &Tokens) {
 	auto const &type{world_source_catenary::CatenaryType()};
-	if (Form >= type.forms.size())
+	if (Version < type.oldest || Version > type.version || Form >= type.forms.size())
 		return false;
 	world_source_record::Record record;
 	record.type = type.tag;
 	record.form = Form;
 	for (auto const &field : type.forms[Form].fields)
-		record.values.push_back(readValue(Values, field));
+		// a field of a later layout isn't in the bytes
+		record.values.push_back(field.since > Version ? world_source_record::AbsentValue() : readValue(Values, field));
 	if (Values.Failed())
 		return false;
 	auto words{type.Words(record)};

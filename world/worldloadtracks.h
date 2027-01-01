@@ -57,7 +57,7 @@ bool ReadTrackPoint(Fields &Values, TrackPointDefinition &Output, std::vector<st
 bool ReadIsolated(Fields &Values, std::string &Name, std::vector<std::string> &Tracks);
 // an entry of the catenary of the form (its kind): its words as catenary_scene_node() takes them from the text, from node to its end word,
 // the ranges written as it writes them
-bool ReadCatenary(Fields &Values, std::uint32_t Form, std::vector<std::string> &Tokens);
+bool ReadCatenary(Fields &Values, std::uint32_t Form, std::uint32_t Version, std::vector<std::string> &Tokens);
 // a road: its axis and its entries, as node_entries::Read() reads them after the axis
 bool ReadRoad(Fields &Values, track_reading::Path &Axis, std::vector<node_entries::Entry> &Entries);
 // a junction: its centre as written and its entries, as node_entries::Read() reads them after the centre

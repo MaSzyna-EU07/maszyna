@@ -41,6 +41,16 @@ std::string valuesOf(Record const &record) {
 	return std::string{reader.Text()};
 }
 
+// the layout the record is written in
+std::uint32_t layoutOf(Record const &record) {
+	world_source_binary::FieldWriter fields;
+	world_source_record::Write(fields, record);
+	auto const &bytes{fields.Bytes()};
+	world_source_binary::FieldReader reader{bytes};
+	static_cast<void>(reader.U32());
+	return reader.U32();
+}
+
 // the parser of the statement of the record, past the head of its node as deserialize_node() reads it
 struct text_read {
 	explicit text_read(Record const &record) : parser{world_source_record::Statement(record), cParser::buffer_TEXT} {
@@ -267,6 +277,8 @@ TEST_CASE("an isolated circuit read from its record is the circuit the game read
 TEST_CASE("an entry of the catenary read from its record gives the words the reader of the catenary takes of its statement") {
 	for (std::string const entry :
 	     {"node -1 0 l_c1 chain power pwr voltage 3000 current 500 resistivity 0.01 material cu thickness 100 state 0 type C120-2C hangers 5.6 10 2 0.06 anchor_start l_k1 anchor_end l_k2 suspensions l_s1 l_s2 endchain",
+	      "node -1 0 l_c2 chain power pwr voltage 3000 current 500 resistivity 0.01 material cu thickness 100 state 0 type C120-2C hangers 5.6 10 2 0.06 anchor_start l_k1 free l_s1 messenger suspensions l_s1 l_s2 endchain",
+	      "node -1 0 l_c3 chain power pwr voltage 3000 current 500 resistivity 0.01 material cu thickness 100 state 0 type C120-2C hangers 5.6 10 2 0.06 section_break end l_s1 l_c1 suspensions l_s1 l_s2 l_s3 endchain",
 	      "node 1000 0 line_g1 gantry beam E100 level high side 1 skin siec_trakcyjna/bramki_new1 mast 3113 -4.900 0.000 60.000 mast 3113 4.900 0.000 60.000 endgantry",
 	      "node 1000 0 Line_S4 suspension scheme 1121 1 at 0.000 5.600 180.000 rope 0.000 7.300 180.000 pole 1611-11 3.000 0.000 180.000 endsuspension",
 	      "node 1000 0 l_k2 anchor device 0461 network C120-2C pole 1611-11 0.000 0.000 200.000 toward 0.000 5.600 120.000 distance 100.0 endanchor",
@@ -276,7 +288,7 @@ TEST_CASE("an entry of the catenary read from its record gives the words the rea
 		auto const bytes{valuesOf(record)};
 		world_load::Fields fields{bytes};
 		std::vector<std::string> read;
-		REQUIRE(world_load::ReadCatenary(fields, record.form, read));
+		REQUIRE(world_load::ReadCatenary(fields, record.form, layoutOf(record), read));
 		CHECK_FALSE(fields.Failed());
 		// the words as catenary_scene_node() takes them of the statement of the record: the head as the loader read it, the rest with
 		// their case, the end word in lower case
