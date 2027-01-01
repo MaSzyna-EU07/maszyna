@@ -398,6 +398,8 @@ class node_layers
 	// lines of the track geometry, written as the generator made them): given the track and the offset of the place of the file it goes
 	// to, none for its own export
 	std::function<std::optional<std::string>(TTrack const &Track, glm::dvec3 const &Offset)> path_writer;
+	// told of a track saved with its own export, the text it's written with
+	std::function<void(TTrack const &Track, glm::dvec3 const &Offset, std::string const &Text)> path_written;
 	// called by a save with its texts ready and nothing of the store written yet, with the layers the nodes written anew go into: the
 	// model of the tracks is given to the store there (LayerStore::SetModel()), so that it is written with them or not at all. returns the
 	// reason why nothing can be saved, empty if it can

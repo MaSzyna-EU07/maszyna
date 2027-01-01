@@ -109,6 +109,23 @@ session::applied session::execute(layout::command const &Command, std::set<layou
 	return result;
 }
 
+session::applied session::adopt(std::string Name, layout::network const &Network)
+{
+	applied result;
+	auto const before{m_model.state()};
+	result.outcome.done = m_model.adopt(std::move(Name), Network);
+	if (false == result.outcome.done)
+		return result;
+	differences(before, m_model.state(), result.changed, result.removed);
+	result.token = ++m_last_token;
+	auto &kept{m_done.emplace_back()};
+	kept.token = result.token;
+	kept.hand_before = m_project.hand_changed;
+	kept.hand_after = m_project.hand_changed;
+	m_undone.clear();
+	return result;
+}
+
 bool session::undo(std::uint64_t const Token, effect *Effect)
 {
 	if (m_done.empty() || m_done.back().token != Token)
@@ -191,7 +208,7 @@ track_names tracks_made(layout::generated_turnout const &Turnout)
 
 } // namespace
 
-void session::record_written(layout::line_id const Line, std::vector<written_piece> const &Pieces, std::string const &File)
+void session::record_written(layout::line_id const Line, std::vector<written_piece> const &Pieces, std::string_view const File)
 {
 	auto pieces{Pieces};
 	for (auto &piece : pieces)
@@ -200,7 +217,7 @@ void session::record_written(layout::line_id const Line, std::vector<written_pie
 	record_written(Line, pieces);
 }
 
-void session::record_written(layout::line_id const Line, std::vector<written_piece> const &Pieces)
+void session::record_written(layout::line_id const Line, std::vector<written_piece> const &Pieces, std::vector<std::string> const &There)
 {
 	// the scenery writes only the tracks changed since it was saved: the records of the other tracks the line still has stay as they
 	// were, or after a track moved and moved back the line would keep a record of that one track alone, and own only it when opened
@@ -209,10 +226,11 @@ void session::record_written(layout::line_id const Line, std::vector<written_pie
 	auto const written_now = [&Pieces](std::string const &Name) { return std::ranges::any_of(Pieces, [&Name](written_piece const &Piece) { return Piece.name == Name; }); };
 	std::vector<generated_node> kept;
 	for (auto const &node : m_project.generated)
-		if (node.line == Line && current.contains({node.kind, node.name}) && false == written_now(node.name))
+		// the pieces its tracks were cut into too, which the generator doesn't make
+		if (node.line == Line && (current.contains({node.kind, node.name}) || std::ranges::find(There, node.name) != There.end()) && false == written_now(node.name))
 			kept.push_back(node);
 	// the other records of the line, of whatever kind and file, give way to the ones written now
-	std::erase_if(m_project.generated, [&](generated_node const &Node) { return Node.line == Line; });
+	std::erase_if(m_project.generated, [Line](generated_node const &Node) { return Node.line == Line; });
 	for (auto const &piece : Pieces)
 	{
 		generated_node node;
@@ -224,6 +242,9 @@ void session::record_written(layout::line_id const Line, std::vector<written_pie
 		m_project.generated.push_back(std::move(node));
 	}
 	m_project.generated.insert(m_project.generated.end(), kept.begin(), kept.end());
+	// along the line, as it takes them when it's opened again
+	auto const of_line{std::ranges::stable_partition(m_project.generated, [Line](generated_node const &Node) { return Node.line != Line; })};
+	std::ranges::stable_sort(of_line, {}, [&There](generated_node const &Node) { return std::ranges::find(There, Node.name) - There.begin(); });
 	// written again by the editor: the author decided
 	m_project.hand_changed.erase(Line);
 }
@@ -242,7 +263,7 @@ std::string session::bytes(std::string &Error)
 	}
 	auto const &now{m_model.state()};
 	// the tracks of the lines gone went from the scenery with them
-	std::erase_if(m_project.generated, [&](generated_node const &Node) { return now.find(Node.line) == nullptr; });
+	std::erase_if(m_project.generated, [&now](generated_node const &Node) { return now.find(Node.line) == nullptr; });
 	for (auto line{m_project.hand_changed.begin()}; line != m_project.hand_changed.end();)
 		line = now.find(*line) == nullptr ? m_project.hand_changed.erase(line) : std::next(line);
 	m_project.network = now;

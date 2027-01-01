@@ -143,7 +143,7 @@ std::string dumpTypes() {
 	}
 	catenary::type_registry registry;
 	std::vector<std::string> errors;
-	registry.on_error = [&errors](std::string const &message) { errors.push_back(message); };
+	registry.report_to([&errors](std::string const &message) { errors.push_back(message); });
 	registry.directory(folder.directory());
 	std::string text;
 	auto const dump = [&](std::string const &symbol) {

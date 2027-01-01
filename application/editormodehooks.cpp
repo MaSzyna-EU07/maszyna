@@ -61,7 +61,11 @@ void editor_mode::draw_catenary_overlay() const
 	if (m_catenary_editor)
 		m_catenary_editor->draw_catenary_overlay();
 }
-void editor_mode::render_catenary_ui() { catenary_tool().render_catenary_ui(); }
+void editor_mode::render_catenary_ui()
+{
+	render_catenary_follow();
+	catenary_tool().render_catenary_ui();
+}
 void editor_mode::catenary_saved()
 {
 	if (m_catenary_editor)

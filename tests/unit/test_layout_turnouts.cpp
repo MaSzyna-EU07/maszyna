@@ -8,11 +8,15 @@
 #include "stdafx.h"
 #include "doctest.h"
 #include "layout_fixture.h"
+#include "layout_random_edits.h"
 
 #include <algorithm>
+#include <array>
 #include <map>
-#include <random>
+#include <numbers>
+#include <optional>
 #include <set>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -22,7 +26,7 @@ using layout::line_id;
 using layout::node_id;
 using layout::turnout_id;
 
-double constexpr kPi{3.14159265358979323846};
+double constexpr kPi{std::numbers::pi};
 
 // a straight line along x, 1 km long, at 80 km/h
 layout::create_line straight_line(glm::dvec3 const &Start = {0.0, 100.0, 0.0}, double const Length = 1000.0) {
@@ -45,7 +49,8 @@ layout::create_line one_curve(double const Radius, double const Cant, norms::tra
 	curve.point = corner;
 	curve.radius = Radius;
 	curve.cant = Cant;
-	curve.transition_in = curve.transition_out = 70.0;
+	curve.transition_in = 70.0;
+	curve.transition_out = 70.0;
 	result.vertices = {curve};
 	result.category = line_class();
 	result.category.track = Track;
@@ -80,7 +85,7 @@ layout::turnout const &turnout_of(layout::model const &Model, layout::outcome co
 }
 
 bool says(std::vector<std::string> const &Reasons, std::string const &What) {
-	return std::ranges::any_of(Reasons, [&](std::string const &Reason) { return Reason.find(What) != std::string::npos; });
+	return std::ranges::any_of(Reasons, [&What](std::string_view const Reason) { return Reason.find(What) != std::string_view::npos; });
 }
 
 } // namespace
@@ -190,7 +195,7 @@ TEST_CASE("layout turnouts: bent into a curve by table 11.8, the angle of the fr
 		double velocity;
 	};
 	// Rz 60E1-500-1:12 in R 1200 m with 60 mm: outward 857.8 m, 60 km/h; inward 352.7 m, 60 by table 11.2
-	row const rows[]{{"Rz 60E1-500-1:12", 1200.0, 60.0, -1, -1200.0, 857.76, 60.0, -60.0}, {"Rz 60E1-500-1:12", 1200.0, 60.0, 1, 1200.0, 352.69, 60.0, -60.0}};
+	std::array const rows{row{"Rz 60E1-500-1:12", 1200.0, 60.0, -1, -1200.0, 857.76, 60.0, -60.0}, row{"Rz 60E1-500-1:12", 1200.0, 60.0, 1, 1200.0, 352.69, 60.0, -60.0}};
 	for (auto const &each : rows) {
 		CAPTURE(each.hand);
 		layout::model model;
@@ -531,7 +536,8 @@ TEST_CASE("layout commands: an old track breaking the norms is edited with no BL
 	layout::model laid{lenient};
 	auto line{one_curve(170.0, 60.0)};
 	line.category.vmax = 40.0;
-	line.vertices.front().transition_in = line.vertices.front().transition_out = 40.0;
+	line.vertices.front().transition_in = 40.0;
+	line.vertices.front().transition_out = 40.0;
 	auto const made{laid.execute(line)};
 	CAPTURE(reasons_of(made));
 	REQUIRE(made.done);
@@ -568,178 +574,144 @@ namespace {
 
 std::vector<std::string> const kTypes{"Rz 60E1-190-1:9", "Rz 60E1-300-1:9", "Rz 60E1-500-1:12", "Rz 60E1-760-1:14", "Rz 60E1-1200-1:18,5", "Rz 49E1-500-1:14"};
 
+// the lines judged at 120 km/h, which they weren't laid for: an old track breaking the norms in its curves
+layout::model judged_faster(layout::network const &Laid) {
+	auto old{Laid};
+	layout::transaction faster{old};
+	auto fast{line_class()};
+	fast.vmax = 120.0;
+	for (auto const &[id, line] : Laid.lines()) {
+		faster.change(id).category = fast;
+	}
+	layout::settle(faster);
+	REQUIRE_FALSE(layout::check_all(old).blocks.empty());
+	return layout::model{old};
+}
+
+// the invariants, and no BLOCK at all where the norms refuse any
+void check_by_policy(layout::network const &State, layout::edit_policy const Policy) {
+	if (Policy == layout::edit_policy::refuse_block) {
+		check_invariants(State);
+	}
+	else {
+		check_structure(State);
+		CHECK(layout::check_all(State).reasons.empty());
+	}
+}
+
+// no BLOCK finding added: each one there now was there before, of the parameter, on the same stretch, no worse
+void check_no_block_added(std::vector<layout::notice> const &Before, layout::network const &State) {
+	auto const now{layout::check_all(State)};
+	for (auto const &block : now.blocks) {
+		CAPTURE(block.text);
+		CHECK(std::ranges::any_of(Before, [&block](layout::notice const &Old) { return layout::same_finding(Old, block); }));
+	}
+}
+
+// a vertex of the line moved or its radius changed, the line split if it has none
+layout::command edited_line(random_run &Run, layout::line const &Line) {
+	if (Line.shape.vertices.empty()) {
+		return Run.split_of(Line);
+	}
+	auto const &vertex{Run.one_of(Line.shape.vertices)};
+	if (Run.chance(0.5)) {
+		return layout::move_vertex{Line.id, vertex.id, vertex.point + glm::dvec2{Run.uniform(-8.0, 8.0), Run.uniform(-8.0, 8.0)}};
+	}
+	layout::set_vertex set{Line.id, vertex.id};
+	set.radius = vertex.radius * Run.uniform(0.85, 1.2);
+	return set;
+}
+
+// a vertex put into a straight line, or taken out of a line with vertices; none, if the line is too short for one
+std::optional<layout::command> vertex_in_or_out(random_run &Run, layout::line const &Line) {
+	if (false == Line.shape.vertices.empty()) {
+		return layout::remove_vertex{Line.id, Run.one_of(Line.shape.vertices).id};
+	}
+	if (Line.solved.length <= 300.0) {
+		return std::nullopt;
+	}
+	auto const s{Run.uniform(100.0, Line.solved.length - 100.0)};
+	auto const across{layout::left_of(Line.solved.tangent(s)) * Run.uniform(-15.0, 15.0)};
+	return layout::insert_vertex{Line.id, layout::vertex_id::none, curve(Line.solved.position(s) + across, 2000.0)};
+}
+
+// the edit of a turnout there is, of the roll
+layout::command edited_turnout(random_run &Run, std::vector<turnout_id> const &Turnouts, double const Roll) {
+	if (Roll < 0.52) {
+		return layout::move_turnout{Run.one_of(Turnouts), Run.uniform(-40.0, 40.0)};
+	}
+	if (Roll < 0.58) {
+		return layout::change_turnout{Run.one_of(Turnouts), Run.one_of(kTypes)};
+	}
+	return layout::remove_turnout{Run.one_of(Turnouts)};
+}
+
+// the edit of the roll; none, if there's nothing to make it with
+std::optional<layout::command> drawn_edit(random_run &Run, network_parts const &Parts, double const Roll) {
+	auto const &state{Run.model.state()};
+	if (Roll < 0.36 && false == Parts.plain.empty()) {
+		auto const &line{*state.find(Run.one_of(Parts.plain))};
+		return layout::insert_turnout{line.id, Run.uniform(0.0, line.solved.length), Run.one_of(kTypes), Run.either(), Run.either()};
+	}
+	if (Roll < 0.64 && false == Parts.turnouts.empty()) {
+		return edited_turnout(Run, Parts.turnouts, Roll);
+	}
+	if (Roll < 0.72 && false == Parts.lines.empty()) {
+		// mostly a vertex of a line of its own, else a track of a turnout, which is refused
+		return edited_line(Run, *state.find(Run.one_of(Parts.lines)));
+	}
+	if (Roll < 0.78 && false == Parts.plain.empty()) {
+		return Run.split_of(*state.find(Run.one_of(Parts.plain)));
+	}
+	if (Roll < 0.86 && Parts.free.size() >= 2) {
+		return Run.join_of(Parts.free);
+	}
+	if (Parts.plain.empty()) {
+		return std::nullopt;
+	}
+	auto const &line{*state.find(Run.one_of(Parts.plain))};
+	if (Roll < 0.92) {
+		return vertex_in_or_out(Run, line);
+	}
+	return layout::delete_line{line.id};
+}
+
 // random edits with turnouts: laid, moved, changed and taken out, with the edits of the lines (vertices moved and set, put in and taken
 // out, splits, joins, deletions), undoing and redoing; after each the invariants, a refusal changing nothing, an undo giving the state
 // before. Policy: of the norms; with no_new_block the network starts from one breaking them and no BLOCK finding is added
 void random_turnout_edits(unsigned const Seed, int const Count, layout::edit_policy const Policy = layout::edit_policy::refuse_block) {
-	std::mt19937 random{Seed}; // NOSONAR: seeded for repeatable tests, nothing secret is drawn
-	auto const uniform = [&](double const Low, double const High) { return std::uniform_real_distribution<double>{Low, High}(random); };
-	auto const pick = [&](std::size_t const Size) { return std::uniform_int_distribution<std::size_t>{0, Size - 1}(random); };
-	layout::model model;
-	std::vector<layout::network> history;
+	random_run run{Seed};
+	auto &model{run.model};
 	REQUIRE(model.execute(three_curves()).done);
 	REQUIRE(model.execute(straight_line({0.0, 100.0, -300.0}, 1200.0)).done);
 	if (Policy == layout::edit_policy::no_new_block) {
-		// the lines judged at 120 km/h, which they weren't laid for: an old track breaking the norms in its curves
-		auto old{model.state()};
-		layout::transaction faster{old};
-		auto fast{line_class()};
-		fast.vmax = 120.0;
-		for (auto const &[id, line] : model.state().lines()) {
-			faster.change(id).category = fast;
-		}
-		layout::settle(faster);
-		REQUIRE_FALSE(layout::check_all(old).blocks.empty());
-		model = layout::model{old};
+		model = judged_faster(model.state());
 	}
-	// the invariants, and no BLOCK at all where the norms refuse any
-	auto const checked = [&](layout::network const &State) {
-		if (Policy == layout::edit_policy::refuse_block) {
-			check_invariants(State);
-		}
-		else {
-			check_structure(State);
-			CHECK(layout::check_all(State).reasons.empty());
-		}
-	};
-	history.push_back(model.state());
+	auto const checked = [Policy](layout::network const &State) { check_by_policy(State, Policy); };
+	run.keep();
 	checked(model.state());
-	std::vector<layout::network> redone;
-	std::map<std::string, std::pair<int, int>> tally;
 	for (int step = 0; step < Count; ++step) {
 		CAPTURE(step);
-		auto const &state{model.state()};
-		std::vector<line_id> lines;
-		std::vector<line_id> plain;
-		for (auto const &[id, line] : state.lines()) {
-			lines.push_back(id);
-			if (line.turnout == turnout_id::none) {
-				plain.push_back(id);
-			}
-		}
-		std::vector<turnout_id> turnouts;
-		for (auto const &[id, turnout] : state.turnouts()) {
-			turnouts.push_back(id);
-		}
-		std::vector<node_id> free;
-		for (auto const &[id, node] : state.nodes()) {
-			if (node.ends.size() == 1) {
-				free.push_back(id);
-			}
-		}
-		auto const roll{uniform(0.0, 1.0)};
-		if (roll < 0.08 && history.size() > 1) {
-			REQUIRE(model.undo());
-			redone.push_back(history.back());
-			history.pop_back();
-			CHECK(model.state().same(history.back()));
-			checked(model.state());
-			++tally["undo"].first;
+		network_parts const parts{model.state()};
+		auto const roll{run.uniform(0.0, 1.0)};
+		if (run.undone_or_redone(roll, 0.08, 0.11, checked)) {
 			continue;
 		}
-		if (roll < 0.11 && false == redone.empty()) {
-			REQUIRE(model.redo());
-			history.push_back(redone.back());
-			redone.pop_back();
-			CHECK(model.state().same(history.back()));
-			checked(model.state());
-			++tally["redo"].first;
+		auto const command{drawn_edit(run, parts, roll)};
+		if (false == command.has_value()) {
 			continue;
 		}
-		layout::command command;
-		if (roll < 0.36 && false == plain.empty()) {
-			auto const &line{*state.find(plain[pick(plain.size())])};
-			command = layout::insert_turnout{line.id, uniform(0.0, line.solved.length), kTypes[pick(kTypes.size())], uniform(0.0, 1.0) < 0.5 ? 1 : -1, uniform(0.0, 1.0) < 0.5 ? 1 : -1};
-		}
-		else if (roll < 0.52 && false == turnouts.empty()) {
-			command = layout::move_turnout{turnouts[pick(turnouts.size())], uniform(-40.0, 40.0)};
-		}
-		else if (roll < 0.58 && false == turnouts.empty()) {
-			command = layout::change_turnout{turnouts[pick(turnouts.size())], kTypes[pick(kTypes.size())]};
-		}
-		else if (roll < 0.64 && false == turnouts.empty()) {
-			command = layout::remove_turnout{turnouts[pick(turnouts.size())]};
-		}
-		else if (roll < 0.72 && false == lines.empty()) {
-			// mostly a vertex of a line of its own, else a track of a turnout, which is refused
-			auto const &line{*state.find(lines[pick(lines.size())])};
-			if (line.shape.vertices.empty()) {
-				command = layout::split_line{line.id, uniform(0.0, line.solved.length)};
-			}
-			else {
-				auto const &vertex{line.shape.vertices[pick(line.shape.vertices.size())]};
-				if (uniform(0.0, 1.0) < 0.5) {
-					command = layout::move_vertex{line.id, vertex.id, vertex.point + glm::dvec2{uniform(-8.0, 8.0), uniform(-8.0, 8.0)}};
-				}
-				else {
-					layout::set_vertex set{line.id, vertex.id};
-					set.radius = vertex.radius * uniform(0.85, 1.2);
-					command = set;
-				}
-			}
-		}
-		else if (roll < 0.78 && false == plain.empty()) {
-			auto const &line{*state.find(plain[pick(plain.size())])};
-			command = layout::split_line{line.id, uniform(0.0, line.solved.length)};
-		}
-		else if (roll < 0.86 && free.size() >= 2) {
-			auto const a{pick(free.size())};
-			auto b{pick(free.size() - 1)};
-			b += b >= a ? 1 : 0;
-			command = layout::join_ends{free[a], free[b]};
-		}
-		else if (roll < 0.92 && false == plain.empty()) {
-			// a vertex put into a straight line and taken out again
-			auto const &line{*state.find(plain[pick(plain.size())])};
-			if (line.shape.vertices.empty() && line.solved.length > 300.0) {
-				auto const s{uniform(100.0, line.solved.length - 100.0)};
-				auto const across{layout::left_of(line.solved.tangent(s)) * uniform(-15.0, 15.0)};
-				command = layout::insert_vertex{line.id, layout::vertex_id::none, curve(line.solved.position(s) + across, 2000.0)};
-			}
-			else if (false == line.shape.vertices.empty()) {
-				command = layout::remove_vertex{line.id, line.shape.vertices[pick(line.shape.vertices.size())].id};
-			}
-			else {
-				continue;
-			}
-		}
-		else if (false == plain.empty()) {
-			auto const &line{*state.find(plain[pick(plain.size())])};
-			command = layout::delete_line{line.id};
-		}
-		else {
-			continue;
-		}
-		std::string const kind{layout::command_name(command)};
-		auto const before{model.state()};
-		auto const blocks_before{layout::check_all(before).blocks};
-		auto const result{model.execute(command, Policy)};
-		if (result.done) {
-			++tally[kind].first;
-			history.push_back(model.state());
-			redone.clear();
-		}
-		else {
-			++tally[kind].second;
-			CHECK_FALSE(result.reasons.empty());
-			CHECK(model.state().same(before));
-		}
+		auto const blocks_before{layout::check_all(model.state()).blocks};
+		run.execute(*command, Policy);
 		checked(model.state());
 		if (Policy == layout::edit_policy::no_new_block) {
-			// no BLOCK finding added: each one there now was there before, of the parameter, on the same stretch, no worse
-			auto const now{layout::check_all(model.state())};
-			for (auto const &block : now.blocks) {
-				CAPTURE(block.text);
-				CHECK(std::ranges::any_of(blocks_before, [&](layout::notice const &Old) { return layout::same_finding(Old, block); }));
-			}
+			check_no_block_added(blocks_before, model.state());
 		}
 	}
-	std::string summary;
-	for (auto const &[kind, counts] : tally) {
-		summary += kind + " " + std::to_string(counts.first) + "/" + std::to_string(counts.first + counts.second) + ", ";
-	}
+	auto const summary{run.summary()};
 	CAPTURE(summary);
 	MESSAGE("seed " << Seed << ": " << summary << model.state().turnouts().size() << " turnouts at the end");
+	auto &tally{run.tally};
 	CHECK(tally["insert turnout"].first >= 3);
 	CHECK(tally["remove turnout"].first >= 1);
 	CHECK(tally["insert turnout"].second >= 1);
@@ -767,8 +739,8 @@ TEST_CASE("layout turnouts P: 250 random edits with turnouts, seed 977: the legs
 	random_turnout_edits(977u, 250);
 }
 
-TEST_CASE("layout turnouts P: 250 random edits of an old track breaking the norms, seed 4242: no BLOCK added, a refusal changes nothing") {
-	random_turnout_edits(4242u, 250, layout::edit_policy::no_new_block);
+TEST_CASE("layout turnouts P: 250 random edits of an old track breaking the norms, seed 10: no BLOCK added, a refusal changes nothing") {
+	random_turnout_edits(10u, 250, layout::edit_policy::no_new_block);
 }
 
 TEST_CASE("layout turnouts: over a break of the grade line the diverging track goes at the heights of the main one") {

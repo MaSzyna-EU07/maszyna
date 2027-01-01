@@ -10,6 +10,8 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "PoKeys55.h"
 #include <setupapi.h>
+#include <algorithm>
+#include <vector>
 #include "utilities/utilities.h"
 
 //---------------------------------------------------------------------------
@@ -59,9 +61,7 @@ bool TPoKeys55::Connect()
     GUID InterfaceClassGuid = {0x4d1e55b2, 0xf16f, 0x11cf, 0x88, 0xcb, 0x00,
                                0x11,       0x11,   0x00,   0x00, 0x30}; // the same for all HID devices
     HDEVINFO DeviceInfoTable;
-    PSP_DEVICE_INTERFACE_DATA InterfaceDataStructure = new SP_DEVICE_INTERFACE_DATA;
-    PSP_DEVICE_INTERFACE_DETAIL_DATA DetailedInterfaceDataStructure =
-        new SP_DEVICE_INTERFACE_DETAIL_DATA;
+    SP_DEVICE_INTERFACE_DATA InterfaceDataStructure{};
     SP_DEVINFO_DATA DevInfoData;
     DWORD InterfaceIndex = 0;
     // DWORD StatusLastError=0;
@@ -80,9 +80,9 @@ bool TPoKeys55::Connect()
     // device.
     while (true)
     {
-        InterfaceDataStructure->cbSize = sizeof(SP_DEVICE_INTERFACE_DATA);
+        InterfaceDataStructure.cbSize = sizeof(SP_DEVICE_INTERFACE_DATA);
         if (SetupDiEnumDeviceInterfaces(DeviceInfoTable, nullptr, &InterfaceClassGuid, InterfaceIndex,
-                                        InterfaceDataStructure))
+                                        &InterfaceDataStructure))
         {
             ErrorStatus = GetLastError();
             if (ERROR_NO_MORE_ITEMS == ErrorStatus) // Did we reach the end of the list of matching
@@ -140,21 +140,15 @@ bool TPoKeys55::Connect()
             // time to get the size of the required structure/buffer to hold the detailed interface
             // data,then a second time to actually
             // get the structure (after we have allocated enough memory for the structure.)
-            DetailedInterfaceDataStructure->cbSize = sizeof(SP_DEVICE_INTERFACE_DETAIL_DATA);
             // First call populates "StructureSize" with the correct value
-            SetupDiGetDeviceInterfaceDetail(DeviceInfoTable, InterfaceDataStructure, nullptr, 0,
+            SetupDiGetDeviceInterfaceDetail(DeviceInfoTable, &InterfaceDataStructure, nullptr, 0,
                                             &StructureSize, nullptr);
-            DetailedInterfaceDataStructure =
-                (PSP_DEVICE_INTERFACE_DETAIL_DATA)malloc(StructureSize); // Allocate enough memory
-            if (DetailedInterfaceDataStructure == nullptr) // if null,error,couldn't allocate enough memory
-            { // Can't really recover from this situation,just exit instead.
-                SetupDiDestroyDeviceInfoList(
-                    DeviceInfoTable); // Clean up the old structure we no longer need.
-                return false;
-            }
+            // no less than the structure itself, also when the call above gave no size
+            std::vector<BYTE> DetailBuffer( std::max<std::size_t>( StructureSize, sizeof(SP_DEVICE_INTERFACE_DETAIL_DATA) ) );
+            auto *DetailedInterfaceDataStructure = reinterpret_cast<PSP_DEVICE_INTERFACE_DETAIL_DATA>(DetailBuffer.data());
             DetailedInterfaceDataStructure->cbSize = sizeof(SP_DEVICE_INTERFACE_DETAIL_DATA);
             // Now call SetupDiGetDeviceInterfaceDetail() a second time to receive the goods.
-            SetupDiGetDeviceInterfaceDetail(DeviceInfoTable, InterfaceDataStructure,
+            SetupDiGetDeviceInterfaceDetail(DeviceInfoTable, &InterfaceDataStructure,
                                             DetailedInterfaceDataStructure, StructureSize, nullptr, nullptr);
             // We now have the proper device path,and we can finally open read and write handles to
             // the device.

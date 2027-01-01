@@ -56,6 +56,7 @@ class terrain_materials
 		bool specgloss{false};
 		bool orm{false}; // occlusion, roughness and metalness of a physically based material (shader: pbr), in place of specgloss
 		float reflection{0.f};
+		bool bareField{false}; // the soil of a ploughed or a harrowed field, with puddles in a downpour
 		bool copied{false};
 		int attempts{0};
 	};

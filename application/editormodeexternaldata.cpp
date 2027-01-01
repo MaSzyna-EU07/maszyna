@@ -63,7 +63,8 @@ std::string wait_text(double const Seconds)
 
 bool in_trouble(condition const Condition)
 {
-	return Condition == condition::held || Condition == condition::retrying || Condition == condition::outside;
+	using enum condition;
+	return Condition == held || Condition == retrying || Condition == outside;
 }
 
 // what's wrong with a download; empty: nothing the user has to know of
@@ -189,8 +190,7 @@ void editor_mode::render_external_state()
 {
 	auto const photos{photos_download()};
 	auto const terrain{terrainModel->Download()};
-	auto const done{downloaded(photos.progress, terrain.progress)};
-	if (done.has_value() && *done >= 1.0f)
+	if (auto const done{downloaded(photos.progress, terrain.progress)}; done.has_value() && *done >= 1.0f)
 		ImGui::TextColored(ui_style::Ink(colour_good), "%s", STR_C("Downloaded"));
 	else if (done.has_value())
 		ImGui::ProgressBar(*done, ImVec2(-FLT_MIN, 0.0f), format(STR_C("Downloading %.0f%%"), std::floor(100.0f * *done)).c_str());
@@ -393,8 +393,8 @@ void editor_mode::render_area_map()
 		// the cross: the point 0,0,0 of the scenery
 		m_area_map.pick(m_orthophoto.to_puwg({0.0, 0.0}));
 		auto const available{ImGui::GetContentRegionAvail()};
-		auto const controls{ImGui::GetTextLineHeightWithSpacing() * 4.0f + tall_button_height() + ImGui::GetStyle().ItemSpacing.y * 2.0f};
-		if (m_area_map.render({available.x, std::max(150.0f, available.y - controls)}))
+		if (auto const controls{ImGui::GetTextLineHeightWithSpacing() * 4.0f + tall_button_height() + ImGui::GetStyle().ItemSpacing.y * 2.0f};
+		    m_area_map.render({available.x, std::max(150.0f, available.y - controls)}))
 			drawing.points.push_back(m_orthophoto.to_world(m_area_map.clicked()));
 		if (auto const &change{m_area_map.changed()}; change.has_value() && change->index < drawing.points.size())
 		{
@@ -430,8 +430,7 @@ void editor_mode::render_external_photos()
 	beside_switch(wanted.photos);
 	auto config{m_orthophoto.settings()};
 	auto fine{config.hires ? 1 : 0};
-	std::array const kinds{STR_C("Ordinary"), STR_C("Detailed (4K)")};
-	if (ImGui::Combo("##photokind", &fine, kinds.data(), static_cast<int>(kinds.size())))
+	if (std::array const kinds{STR_C("Ordinary"), STR_C("Detailed (4K)")}; ImGui::Combo("##photokind", &fine, kinds.data(), static_cast<int>(kinds.size())))
 	{
 		config.hires = fine != 0;
 		m_orthophoto.settings(config);

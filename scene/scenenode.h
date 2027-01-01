@@ -12,14 +12,12 @@ http://mozilla.org/MPL/2.0/.
 #include <cstdint>
 #include <functional>
 #include <limits>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
 #include "utilities/Classes.h"
-#include "utilities/functionref.h"
 #include "model/material.h"
 #include "model/vertex.h"
 #include "rendering/geometrybank.h"
@@ -118,8 +116,6 @@ public:
         // the shapes of template instances among its vertices, as the loader placed them, in the order of their vertices
         // (world.terrain.prefabs, while the tape is recorded). not kept by serialize()
         std::vector<scene::prefab_blocks::Piece> pieces;
-        // the planes of the clumps of grass (ClassicGrassClumps), drawn only beyond the reach of the blades. not kept by serialize()
-        bool clumpPlanes { false };
     // methods:
         // sends content of the struct to provided stream
         void
@@ -201,19 +197,12 @@ public:
     // geometry made in more than one detail)
     void
         range( double const Min, double const Max );
-    // the triangles keyOf gives a key for, moved out of the shape into shapes of their own, one a key, of the same look and range;
-    // the shape keeps the rest. nothing moves out of a shape made already, nor of one whose vertices carry data of their own
-    std::vector<shape_node>
-        SplitOff( function_ref<std::optional<std::int64_t>( world_vertex const *triangle )> keyOf );
     // notes the terrain file the shape comes from
     void
         source_file( std::uint16_t const Reference ) { m_data.terrainfile = Reference; }
     // notes whether the shape comes from a terrain file the height layer is made of
     void
         terrain( bool const Terrain ) { m_data.terrain = Terrain; }
-    // notes that the shape holds the planes of clumps of grass (ClassicGrassClumps)
-    void
-        ClumpPlanes() { m_data.clumpPlanes = true; }
     // the shape as the cache of the shapes keeps it when that holds the shapes of a section whole (world.terrain): its name and its
     // data without the vertices, the geometry made of its mesh in the block (CreateGeometry())
     shape_node &

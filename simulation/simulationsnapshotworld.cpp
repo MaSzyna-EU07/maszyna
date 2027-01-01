@@ -37,10 +37,13 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/DynObj.h"
 #include "vehicle/dynamic/flankzones.h"
 #include "vehicle/Train.h"
+#include "world/catenary_scene.h"
 #include "world/EvLaunch.h"
 #include "world/Event.h"
 #include "world/MemCell.h"
+#include "world/Road.h"
 #include "world/RoadOrder.h"
+#include "world/RoadPoint.h"
 #include "simulation/signals.h"
 #include "world/Track.h"
 #include "world/Traction.h"
@@ -575,11 +578,15 @@ void capture_passages(document &Document)
 {
 	for (auto const *track : Paths.sequence())
 	{
-		if (track == nullptr || (track->snow_passages() == track_snow{} && track->wheel_passages() == track_wheels{} && track->drawn_snow().Stretches().empty()))
+		if (track == nullptr || (track->snow_passages() == track_snow{} && track->wheel_passages() == track_wheels{} && track->drawn_snow().Stretches().empty() && track->uncovered().Stretches().empty() && track->swept_ground().Stretches().empty()))
 			continue;
 		auto &entry{Document.add("trackweather", track_reference(track))};
 		set_passages(entry, track->snow_passages(), track->wheel_passages());
 		set_drawn_snow(entry, track->drawn_snow());
+		// the ground of a sunk track the wheels took off its rails
+		set_drawn_snow(entry, track->uncovered(), "uncovered");
+		// and that the blades of a sunk switch pushed aside
+		set_drawn_snow(entry, track->swept_ground(), "sweptground");
 	}
 }
 
@@ -592,6 +599,10 @@ bool apply_passages(record const &Entry)
 		track->snow_passages(*snow);
 	if (auto const drawn{read_drawn_snow(Entry)}; drawn.has_value())
 		track->drawn_snow(*drawn);
+	if (auto const uncovered{read_drawn_snow(Entry, "uncovered")}; uncovered.has_value())
+		track->uncovered(*uncovered);
+	if (auto const swept{read_drawn_snow(Entry, "sweptground")}; swept.has_value())
+		track->swept_ground(*swept);
 	if (auto const wheels{read_track_wheels(Entry)}; wheels.has_value())
 		track->wheel_passages(*wheels);
 	return true;
@@ -629,6 +640,46 @@ bool apply_power(document const &Document, record const &Entry)
 	}
 	source->state(state);
 	return true;
+}
+
+// the disconnectors of the catenary by their names, as the events switch them: all the ones of a name together, whatever their files.
+// those of one name in different states weren't switched since the start, and stay as the scenery has them
+void capture_disconnectors(document &Document)
+{
+	std::map<std::string, std::optional<int>, std::less<>> states;
+	for (std::size_t index{0}; index < catenary_disconnector_size(); ++index)
+	{
+		auto const *disconnector{catenary_disconnector_get(index)};
+		if (disconnector == nullptr || disconnector->name.empty())
+			continue;
+		if (auto const [known, added]{states.try_emplace(ToLower(disconnector->name), disconnector->state)}; false == added && known->second != disconnector->state)
+			known->second.reset();
+	}
+	for (auto const &[name, state] : states)
+	{
+		if (state.has_value())
+			Document.add("disconnector", name).set("state", *state);
+	}
+}
+
+bool apply_disconnector(record const &Entry)
+{
+	auto found{false};
+	auto differs{false};
+	auto state{0};
+	auto const given{Entry.get("state", state, 0, 2)};
+	for (std::size_t index{0}; index < catenary_disconnector_size(); ++index)
+	{
+		auto const *disconnector{catenary_disconnector_get(index)};
+		if (disconnector == nullptr || ToLower(disconnector->name) != Entry.name)
+			continue;
+		found = true;
+		differs = differs || disconnector->state != state;
+	}
+	// one which is as saved already isn't switched, for its blade would move
+	if (found && given && differs)
+		catenary_disconnector_switch(Entry.name, state);
+	return found && given;
 }
 
 // the engine the simulation draws its random numbers from, as the numbers of its state, eight to a line
@@ -771,6 +822,22 @@ void capture_tracks(document &Document)
 	}
 }
 
+void capture_buckles(document &Document)
+{
+	for (auto const *track : Paths.sequence())
+	{
+		if (track != nullptr && track->buckle_changed())
+			set_buckle(Document.add("trackbuckle", track_reference(track)), track->buckle());
+	}
+}
+
+bool apply_buckle(record const &Entry)
+{
+	auto *track{find_track(Entry.name)};
+	auto const shape{read_buckle(Entry)};
+	return track != nullptr && shape.has_value() && track->restore_buckle(*shape);
+}
+
 // the buffer stops a vehicle met (physics.bufferstops): an entry for the track, with a key for each end whose stop was
 // met. the stops no vehicle met come back as the scenery builds them, as do those of a snapshot taken before they were
 // kept
@@ -846,12 +913,67 @@ bool apply_crossing(record const &Entry)
 	return true;
 }
 
+// the junctions of roads: what each keeps from one look at the traffic to the next. who it let in and who it told to wait, how long they
+// have stood and whether the lights hold them can't be told from where the vehicles are. by the name and the centre, as the names repeat
+void capture_junctions(document &Document)
+{
+	for (auto const *junction : Junctions.sequence())
+	{
+		if (junction == nullptr || junction->m_editorremoved || junction->gates().empty())
+			continue;
+		auto const &gates{junction->gates()};
+		auto const &centre{junction->definition().centre};
+		auto &entry{Document.add("junction", junction->name())};
+		entry.set_numbers("place", std::array{centre.x, centre.y, centre.z}).set("look", junction->next_look()).set("lanes", gates.size());
+		for (std::size_t lane{0}; lane < gates.size(); ++lane)
+		{
+			set_junction_lane(entry, lane, junction->lane_memory(lane));
+			if (gates[lane].first != nullptr)
+				entry.set(std::format("lane{}first", lane + 1), vehicle_reference(gates[lane].first));
+		}
+	}
+}
+
+junction_node *find_junction(record const &Entry)
+{
+	constexpr double reach{0.1}; // m
+	auto const place{Entry.numbers("place")};
+	if (place.size() != 3)
+		return nullptr;
+	glm::dvec3 const centre{place[0], place[1], place[2]};
+	auto const &junctions{Junctions.sequence()};
+	auto const found{std::ranges::find_if(junctions, [&Entry, &centre](junction_node const *Junction) {
+		return Junction != nullptr && false == Junction->m_editorremoved && Junction->name() == Entry.name && glm::distance(Junction->definition().centre, centre) < reach;
+	})};
+	return found != junctions.end() ? *found : nullptr;
+}
+
+// after the vehicles, the first ones of the lanes among them
+bool apply_junction(record const &Entry)
+{
+	constexpr double longest_look{1.0}; // s, past the time from one look to the next
+	auto *junction{find_junction(Entry)};
+	if (junction == nullptr)
+		return false;
+	// with other lanes than it had the junction starts anew
+	if (Entry.value("lanes", std::size_t{0}) != junction->gates().size())
+		return false;
+	if (auto left{0.0}; Entry.get("look", left, -longest_look, longest_look))
+		junction->restore_next_look(left);
+	for (std::size_t lane{0}; lane < junction->gates().size(); ++lane)
+	{
+		if (junction_signals::LaneMemory memory; read_junction_lane(Entry, lane, memory))
+			junction->restore_lane(lane, find_vehicle(Entry.text(std::format("lane{}first", lane + 1))), memory);
+	}
+	return true;
+}
+
 // what the drivers of the cars found at the level crossings in the last second, and go by until they look again. each by the
 // point of the crossing and not by its tracks: a track named has to be there for the snapshot to be loaded, and this is little
 void capture_crossing_looks(document &Document)
 {
 	auto index{0};
-	for (auto const &finding : Vehicles.CrossingFindings())
+	for (auto const &finding : Vehicles.contacts().CrossingFindings())
 	{
 		Document.add("crossinglook", std::to_string(++index))
 		    .set("x", finding.point.x)
@@ -864,11 +986,134 @@ void capture_crossing_looks(document &Document)
 
 bool apply_crossing_look(record const &Entry)
 {
-	vehicle_table::CrossingFinding finding;
+	vehicle_contacts::CrossingFinding finding;
 	if (false == (Entry.get("x", finding.point.x) && Entry.get("y", finding.point.y) && Entry.get("z", finding.point.z) && Entry.get("at", finding.checkedAt, 0.0, Timer::GetTime())))
 		return false;
 	finding.closed = (Entry.value("closed", 0, 0, 1) == 1);
-	return Vehicles.RestoreCrossingFinding(finding);
+	return Vehicles.contacts().RestoreCrossingFinding(finding);
+}
+
+// the level crossings of the roads: whether each is closed, for how long yet, and the trains it saw the last time. without it one
+// closed would be open for a moment, until it sees that a train is getting closer, and at once after the train is gone
+void capture_level_crossings(document &Document)
+{
+	for (auto const *point : Roadpoints.sequence())
+	{
+		if (point == nullptr || point->m_editorremoved || point->definition().kind != roadpoint_node::kind_type::crossing)
+			continue;
+		auto const now{point->remembered()};
+		level_crossing crossing{.closed = now.closed, .hold = now.hold, .look = now.look, .seen = {}};
+		// in the order of the table, not of where the vehicles are in the memory of the computer
+		for (auto const *vehicle : Vehicles.sequence())
+		{
+			if (auto const seen{now.seen.find(vehicle)}; seen != now.seen.end())
+				crossing.seen.emplace_back(vehicle_reference(vehicle), seen->second);
+		}
+		auto const &place{point->definition().position};
+		auto &entry{Document.add("levelcrossing", point->name())};
+		entry.set_numbers("place", std::array{place.x, place.y, place.z});
+		set_level_crossing(entry, crossing);
+	}
+}
+
+roadpoint_node *find_level_crossing(record const &Entry)
+{
+	constexpr double reach{0.1}; // m
+	auto const place{Entry.numbers("place")};
+	if (place.size() != 3)
+		return nullptr;
+	glm::dvec3 const position{place[0], place[1], place[2]};
+	auto const &points{Roadpoints.sequence()};
+	auto const found{std::ranges::find_if(points, [&Entry, &position](roadpoint_node const *Point) {
+		return Point != nullptr && false == Point->m_editorremoved && Point->definition().kind == roadpoint_node::kind_type::crossing && Point->name() == Entry.name &&
+		       glm::distance(Point->definition().position, position) < reach;
+	})};
+	return found != points.end() ? *found : nullptr;
+}
+
+// after the vehicles, and before the memory cells: the crossing writes to its cell whether it's closed, and the cell can be one more
+// crossings share, or one an event of the scenery wrote to since
+bool apply_level_crossing(record const &Entry)
+{
+	auto *point{find_level_crossing(Entry)};
+	auto const crossing{read_level_crossing(Entry)};
+	if (point == nullptr || false == crossing.has_value())
+		return false;
+	roadpoint_node::crossing_memory memory{.closed = crossing->closed, .hold = crossing->hold, .look = crossing->look, .seen = {}};
+	for (auto const &[reference, distance] : crossing->seen)
+	{
+		if (auto const *vehicle{find_vehicle(reference)}; vehicle != nullptr)
+			memory.seen.try_emplace(vehicle, distance);
+	}
+	point->restore(memory);
+	return true;
+}
+
+// the vehicle, nullptr if it's gone from the simulation: it's looked for in the table and never asked for anything
+TDynamicObject const *still_there(TDynamicObject const *Vehicle)
+{
+	return Vehicle != nullptr && std::ranges::find(Vehicles.sequence(), Vehicle) != Vehicles.sequence().end() ? Vehicle : nullptr;
+}
+
+// the stops in the bays for the buses: the bus each deals with, how long it has stood and waited for a gap, and whether its doors were
+// opened. by the name of the piece of road and the place the buses stop at, as a piece can have many of them
+void capture_bus_stops(document &Document)
+{
+	for (auto const *road : Roads.sequence())
+	{
+		if (road == nullptr || road->m_editorremoved)
+			continue;
+		for (auto const &stop : road->busstops())
+		{
+			auto const now{stop.remembered()};
+			auto const *bus{still_there(now.bus)};
+			auto const *opened{still_there(now.opened)};
+			// one with no bus is as the scenery makes it
+			if (bus == nullptr && opened == nullptr)
+				continue;
+			auto const &place{stop.stopping_place()};
+			auto &entry{Document.add("busstop", road->name())};
+			entry.set_numbers("place", std::array{place.x, place.y, place.z});
+			if (bus != nullptr)
+				entry.set("bus", vehicle_reference(bus));
+			if (opened != nullptr)
+				entry.set("opened", vehicle_reference(opened));
+			set_bus_stop(entry, now.service);
+		}
+	}
+}
+
+road_busstop::stop *find_bus_stop(record const &Entry)
+{
+	constexpr double reach{0.1}; // m
+	auto const numbers{Entry.numbers("place")};
+	if (numbers.size() != 3)
+		return nullptr;
+	glm::dvec3 const place{numbers[0], numbers[1], numbers[2]};
+	for (auto *road : Roads.sequence())
+	{
+		if (road == nullptr || road->m_editorremoved || road->name() != Entry.name)
+			continue;
+		for (auto &stop : road->busstops())
+		{
+			if (glm::distance(stop.stopping_place(), place) < reach)
+				return &stop;
+		}
+	}
+	return nullptr;
+}
+
+// after the vehicles, the bus among them
+bool apply_bus_stop(record const &Entry)
+{
+	auto *stop{find_bus_stop(Entry)};
+	auto const service{read_bus_stop(Entry)};
+	auto const *bus{find_vehicle(Entry.text("bus"))};
+	// a bus which isn't in the scenery any more leaves the stop as it is
+	if (stop == nullptr || false == service.has_value() || (bus == nullptr && Entry.has("bus")))
+		return false;
+	stop->restore({.bus = bus, .service = *service, .opened = find_vehicle(Entry.text("opened"))});
+	return true;
 }
 
 // the tracks made on the run, each by the track of the scenery it was made at and the end of it. they come back in
@@ -939,7 +1184,7 @@ bool apply_track(record const &Entry)
 void capture_events(document &Document)
 {
 	auto const now{Timer::GetTime()};
-	for (auto const *queued{Events.begin()}; queued != nullptr; queued = queued->m_next)
+	for (auto const *queued : Events.queued())
 	{
 		auto &entry{Document.add("event", queued->m_name)};
 		if (auto const sibling{event_sibling(queued)}; sibling != 0)
@@ -1168,13 +1413,19 @@ bool apply_lights(record const &Entry, model_finder &Models)
 	return true;
 }
 
+// a turntable or a traverser. one without a model never moves
+bool is_turntable(TTrack const *Track)
+{
+	return Track != nullptr && Track->eType == tt_Table && Track->SwitchExtension != nullptr && Track->SwitchExtension->pModel != nullptr;
+}
+
 // the models of the turntables, which their tracks go by
 std::unordered_set<TAnimModel const *> turntable_models()
 {
 	std::unordered_set<TAnimModel const *> models;
 	for (auto const *track : Paths.sequence())
 	{
-		if (track != nullptr && track->eType == tt_Table && track->SwitchExtension != nullptr && track->SwitchExtension->pModel != nullptr)
+		if (is_turntable(track))
 			models.emplace(track->SwitchExtension->pModel);
 	}
 	return models;
@@ -1208,7 +1459,7 @@ void keep_parts(TAnimModel const &Model, model_state &Kept)
 }
 
 // the models whose parts the events of the scenery animate or whose skins they change (barriers, semaphores), as they are now. a part
-// at rest is as the scenery makes it. a turntable isn't among them: its track is connected by its angle, and isn't kept
+// at rest is as the scenery makes it. those of a turntable are kept with its track (capture_turntables())
 void capture_models(document &Document)
 {
 	auto const turntables{turntable_models()};
@@ -1225,19 +1476,55 @@ void capture_models(document &Document)
 	}
 }
 
+// the turntables and the traversers: where they stand or how they move, whether they're locked
+void capture_turntables(document &Document)
+{
+	for (auto const *track : Paths.sequence())
+	{
+		if (false == is_turntable(track))
+			continue;
+		auto const &extension{*track->SwitchExtension};
+		model_state model;
+		keep_parts(*extension.pModel, model);
+		set_turntable_state(Document.add("turntable", track_reference(track)),
+		                    {track->GetSwitchState() == 0, track->velocity_limit(), extension.fOffset, extension.vTrans, std::move(model.parts)});
+	}
+}
+
+void put_parts(record const &Entry, TAnimModel &Model, std::vector<model_part> const &Parts)
+{
+	for (auto const &part : Parts)
+	{
+		if (auto const target{Model.GetContainer(part.name)}; target != nullptr)
+			target->Motion(part.motion);
+		else
+			Entry.refuse(part.name, "the model has no such part");
+	}
+}
+
+// before the vehicles, which are put on the tracks where these lie. the tracks at its ends are joined anew; one which stands as the scenery made it is left alone
+bool apply_turntable(record const &Entry)
+{
+	auto *track{find_track(Entry.name)};
+	if (false == is_turntable(track))
+		return false;
+	auto const state{read_turntable_state(Entry)};
+	if (false == state.has_value())
+		return false;
+	put_parts(Entry, *track->SwitchExtension->pModel, state->parts);
+	if (auto const &extension{*track->SwitchExtension}; state->locked != (track->GetSwitchState() == 0) || state->angle != extension.fOffset || state->shift != extension.vTrans)
+		track->restore_turntable(state->locked, state->angle, state->shift);
+	track->velocity_limit(state->velocity);
+	return true;
+}
+
 bool apply_model(record const &Entry, model_finder &Models)
 {
 	auto *model{Models.find(Entry)};
 	if (model == nullptr)
 		return false;
 	auto const state{read_model_state(Entry)};
-	for (auto const &part : state.parts)
-	{
-		if (auto const target{model->GetContainer(part.name)}; target != nullptr)
-			target->Motion(part.motion);
-		else
-			Entry.refuse(part.name, "the model has no such part");
-	}
+	put_parts(Entry, *model, state.parts);
 	for (std::size_t skin{0}; skin < state.skins.size(); ++skin)
 	{
 		auto const &name{state.skins[skin]};
@@ -1302,7 +1589,7 @@ bool apply_visibility(document const &Document, record const &Entry, model_finde
 std::unordered_map<TDynamicObject const *, std::vector<flank_contact>> flank_contacts()
 {
 	std::unordered_map<TDynamicObject const *, std::vector<flank_contact>> result;
-	auto const *state{std::as_const(Vehicles).flank_state()};
+	auto const *state{std::as_const(Vehicles).contacts().flank_state()};
 	if (state == nullptr)
 		return result;
 	for (auto const &[pair, contact] : state->contacts())
@@ -1322,6 +1609,8 @@ void capture_vehicles(document &Document)
 			continue;
 		auto &entry{Document.add("vehicle", vehicle_reference(vehicle))};
 		vehicle->snapshot_save(entry);
+		if (vehicle->MyTrack != nullptr && Roadpoints.pools(*vehicle))
+			entry.set("traffic", true);
 		if (auto const found{contacts.find(vehicle)}; found != contacts.end())
 			set_flank_contacts(entry, found->second);
 	}
@@ -1499,6 +1788,18 @@ bool waits_off_the_road(TDynamicObject const &Vehicle)
 	return false == Vehicle.bEnabled && Vehicle.MyTrack == nullptr;
 }
 
+// whether the vehicle of the entry isn't put back: a car of the road traffic which waits off the road now (Vehicle), or which the scenery
+// hasn't (nullptr), as its point has fewer cars or couldn't make this one
+bool stays_off_the_road(record const &Entry, TDynamicObject const *Vehicle)
+{
+	if (Vehicle != nullptr)
+		return waits_off_the_road(*Vehicle);
+	return of_road_traffic(Entry, [](std::string const &Name) {
+		auto const *point{Roadpoints.find(Name)};
+		return point != nullptr && point->definition().kind == roadpoint_node::kind_type::spawn;
+	});
+}
+
 // the vehicles of the snapshot's entries
 struct vehicle_entries {
 	std::vector<std::pair<TDynamicObject *, record const *>> known; // to put where the snapshot has them
@@ -1516,6 +1817,11 @@ vehicle_entries read_vehicles(std::vector<record const *> const &Entries, apply_
 		if (vehicle == nullptr || vehicle->physics == nullptr)
 		{
 			++Summary.skipped;
+			if (vehicle == nullptr && stays_off_the_road(*entry, vehicle))
+			{
+				++traffic;
+				continue;
+			}
 			Summary.notes.emplace_back(std::format("vehicle {} of the snapshot isn't in the scenery", entry->name));
 			continue;
 		}
@@ -1605,7 +1911,7 @@ void restore_contact(flank_zones::contact &contact, flank_contact const &kept, b
 // puts the contacts Saved back in the table of the contacts; returns how many of them were of vehicles which aren't where the snapshot has them
 int restore_flank_contacts(saved_contacts const &Saved, vehicle_set const &Left)
 {
-	auto &contacts{Vehicles.flank_state().contacts()};
+	auto &contacts{Vehicles.contacts().flank_state().contacts()};
 	std::unordered_map<TDynamicObject const *, std::size_t> places;
 	for (std::size_t place = 0; place < Vehicles.sequence().size(); ++place)
 		places.emplace(Vehicles.sequence()[place], place);
@@ -1620,7 +1926,7 @@ int restore_flank_contacts(saved_contacts const &Saved, vehicle_set const &Left)
 				++dropped;
 				continue;
 			}
-			// the pair in the order of the table, as update_flank_contacts() keys it
+			// the pair in the order of the table, as vehicle_contacts keys it
 			auto const inorder{places[vehicle] < places[other]};
 			auto *first{inorder ? vehicle : other};
 			auto *second{inorder ? other : vehicle};
@@ -1641,9 +1947,9 @@ void apply_flank_contacts(document const &Document, vehicle_set const &Left, app
 			saved.emplace_back(find_vehicle(entry->name), std::move(contacts));
 	}
 	// a contact of the scenery as it's loaded can't be going on, but a snapshot put over a running one gives way to these
-	if (saved.empty() && std::as_const(Vehicles).flank_state() == nullptr)
+	if (saved.empty() && std::as_const(Vehicles).contacts().flank_state() == nullptr)
 		return;
-	auto &contacts{Vehicles.flank_state().contacts()};
+	auto &contacts{Vehicles.contacts().flank_state().contacts()};
 	contacts.clear();
 	auto const dropped{restore_flank_contacts(saved, Left)};
 	if (false == contacts.empty())
@@ -1845,12 +2151,37 @@ TController *spare_driver(TDynamicObject *Vehicle, std::unordered_set<TDynamicOb
 	return found;
 }
 
-// the drivers of the snapshot, in the vehicles it has them in. the vehicles Left keep the drivers the scenery gave them
-// the drivers of the snapshot, one by one, in the vehicles Taken; returns the number of those which had no vehicle or no driver to become
+// a driver for the vehicle, which the scenery has nobody in and the snapshot does, for the state of the Entry to be put in. none if the
+// entry is too damaged to make one from. returns: whether the driver was made anew
+bool give_driver(TDynamicObject &Vehicle, record const &Entry, std::unordered_set<TDynamicObject const *> const &Taken, TDynamicObject const *Player)
+{
+	if (auto *spare{spare_driver(&Vehicle, Taken)}; spare != nullptr)
+	{
+		spare->MoveTo(&Vehicle);
+		return false;
+	}
+	// no driver of the scenery is in the train: one who went over to another vehicle of theirs before the two were parted, or whom an event put
+	// there (vehicle/crewchange.cpp). made as for a vehicle of a trainset, with no order of its own; the driver the scenery has elsewhere
+	// is let go of with the rest the snapshot doesn't have (delete_forgotten_drivers())
+	if (Vehicle.bEnabled && makes_ai_driver(Entry))
+	{
+		Vehicle.create_controller("1", true);
+		return true;
+	}
+	// the player may be in a cab the scenery has nobody in, with the AI driving from another one. made only as they get in, their
+	// driver would take the train over from it
+	if (&Vehicle == Player)
+		Vehicle.create_controller("p", true);
+	return false;
+}
+
+// the drivers of the snapshot, one by one, in the vehicles Taken, which it has them in. the vehicles Left keep the drivers the scenery gave
+// them. returns: the number of those which had no vehicle or no driver to become
 int load_driver_entries(std::vector<record const *> const &Entries, vehicle_set const &Left, apply_summary &Summary, std::unordered_set<TDynamicObject const *> const &Taken,
                         TDynamicObject const *Player)
 {
 	auto missing{0};
+	auto made{0};
 	for (auto const *entry : Entries)
 	{
 		auto *vehicle{find_vehicle(entry->name)};
@@ -1865,15 +2196,8 @@ int load_driver_entries(std::vector<record const *> const &Entries, vehicle_set 
 			++missing;
 			continue;
 		}
-		if (vehicle->Mechanik == nullptr)
-		{
-			if (auto *spare{spare_driver(vehicle, Taken)}; spare != nullptr)
-				spare->MoveTo(vehicle);
-			// the player may be in a cab the scenery has nobody in, with the AI driving from another one. made only as they get in, their
-			// driver would take the train over from it
-			else if (vehicle == Player)
-				vehicle->create_controller("p", true);
-		}
+		if (vehicle->Mechanik == nullptr && give_driver(*vehicle, *entry, Taken, Player))
+			++made;
 		if (vehicle->Mechanik == nullptr)
 		{
 			++Summary.skipped;
@@ -1883,6 +2207,8 @@ int load_driver_entries(std::vector<record const *> const &Entries, vehicle_set 
 		vehicle->Mechanik->snapshot_load(*entry, [&Left](TDynamicObject const *Vehicle) { return Left.contains(Vehicle); });
 		++Summary.entries;
 	}
+	if (made != 0)
+		Summary.remarks.emplace_back(std::format("{} drivers of the snapshot are in vehicles the scenery has nobody in, they're made anew", made));
 	return missing;
 }
 
@@ -1918,7 +2244,7 @@ void apply_drivers(document const &Document, vehicle_set const &Left, apply_summ
 	auto const players{Document.of("player")};
 	auto const *player{players.empty() ? nullptr : find_vehicle(players.front()->name)};
 	if (auto const missing{load_driver_entries(entries, Left, Summary, taken, player)}; missing != 0)
-		Summary.notes.emplace_back(std::format("{} drivers of the snapshot have no driver in the scenery to become", missing));
+		Summary.notes.emplace_back(std::format("{} drivers of the snapshot aren't put back: their vehicle isn't in the scenery, or it has nobody in it and the entry doesn't make a driver", missing));
 	auto const deleted{delete_forgotten_drivers(Document, Left, taken)};
 	// the other vehicles of their consists had them in charge: those the snapshot has get their owners anew
 	// (apply_owners()), but no vehicle is left pointing at a driver who's no more
@@ -2168,8 +2494,8 @@ private:
 			auto const told{m_scenery.vehicles || false == reference_index(entry->name).has_value()};
 			auto const *vehicle{told ? find_in(Vehicles, entry->name) : nullptr};
 			known.emplace(vehicle);
-			// one gone from the simulation isn't needed
-			if (entry->value("removed", false))
+			// one gone from the simulation isn't needed, nor is a car of the road traffic, which isn't put back where it was
+			if (entry->value("removed", false) || stays_off_the_road(*entry, vehicle))
 				continue;
 			if (vehicle == nullptr)
 				m_reasons.emplace_back(std::format("the vehicle {} isn't in the scenery", entry->name));
@@ -2234,8 +2560,8 @@ bool match_scenery(document const &Document, bool const Same, apply_summary &Sum
 }
 
 // whether each vehicle of the snapshot is of the type it was, the reasons in the summary: the state of one type means nothing to
-// another, and an included file of the scenery may have put another vehicle under the same name. a snapshot taken before the
-// types were kept has none to compare
+// another, and an included file of the scenery may have put another vehicle under the same name. a spawn point of the road traffic
+// draws anew as the scenery loads which of its cars is of which type; they aren't put back, so their types don't matter
 bool same_vehicle_types(document const &Document, apply_summary &Summary)
 {
 	record now;
@@ -2246,7 +2572,7 @@ bool same_vehicle_types(document const &Document, apply_summary &Summary)
 	{
 		// one without a name is named by its place among the vehicles, which leads to it only while they're the same ones
 		auto const *vehicle{told || false == reference_index(entry->name).has_value() ? find_in(Vehicles, entry->name) : nullptr};
-		if (vehicle == nullptr || false == entry->has("type") || entry->text("type") == vehicle->snapshot_type())
+		if (vehicle == nullptr || false == of_another_type(*entry, vehicle->snapshot_type(), waits_off_the_road(*vehicle)))
 			continue;
 		Summary.notes.emplace_back(std::format("the vehicle {} was a {}, it's a {} now", entry->name, entry->text("type"), vehicle->snapshot_type()));
 		same = false;
@@ -2540,12 +2866,18 @@ document capture()
 	gather("memcells", result, capture_memcells);
 	gather("signals", result, capture_signals);
 	gather("tracks", result, capture_tracks);
+	gather("buckles", result, capture_buckles);
+	gather("turntables", result, capture_turntables);
 	gather("passages", result, capture_passages);
 	gather("buffer stops", result, capture_buffer_stops);
 	gather("crossings", result, capture_crossings);
+	gather("junctions", result, capture_junctions);
 	gather("level crossings", result, capture_crossing_looks);
+	gather("level crossings of roads", result, capture_level_crossings);
+	gather("bus stops", result, capture_bus_stops);
 	gather("made tracks", result, capture_made_tracks);
 	gather("power", result, capture_power);
+	gather("disconnectors", result, capture_disconnectors);
 	gather("events", result, capture_events);
 	gather("launchers", result, capture_launchers);
 	gather("lights", result, capture_lights);
@@ -2608,23 +2940,30 @@ apply_summary apply(document const &Document, bool const Force)
 	apply_each(Document, "weatherstate", summary, apply_weather_state);
 	// the switches first: a vehicle is put on the path a switch is set to
 	apply_each(Document, "switch", summary, apply_switch);
+	// before the speed limits of the tracks: a turntable locked lets the vehicles onto the tracks it joins
+	apply_each(Document, "turntable", summary, apply_turntable);
 	apply_each(Document, "track", summary, apply_track);
+	apply_each(Document, "trackbuckle", summary, apply_buckle);
 	apply_each(Document, "trackweather", summary, apply_passages);
 	apply_each(Document, "bufferstop", summary, apply_buffer_stop);
 	apply_each(Document, "crossing", summary, apply_crossing);
 	apply_each(Document, "madetrack", summary, apply_made_track);
 	apply_each(Document, "powersource", summary, [&Document](record const &Entry) { return apply_power(Document, Entry); });
+	apply_each(Document, "disconnector", summary, apply_disconnector);
 	auto const left{apply_vehicles(Document, summary)};
 	apply_flank_contacts(Document, left, summary);
 	// the sections the vehicles were counted in and out of as they were put on their tracks
 	auto const moved{apply_isolated(Document, left_axles(Document, left), summary)};
 	apply_drivers(Document, left, summary);
 	apply_owners(Document, left);
+	apply_each(Document, "junction", summary, apply_junction);
+	apply_each(Document, "busstop", summary, apply_bus_stop);
 	// the snow the vehicles threw up where they were before is gone, the sources of its particles go where they are now
 	simulation::particles().snow_wake_moved();
 	// the cells after the vehicles, whose sections write to their cells as they're taken and freed
-	// the signals first: they write to their cells what follows from what is asked of them, and the cells are as saved after that
+	// the signals and the level crossings first: they write their state to their cells, and the cells are as saved after that
 	apply_each(Document, "signal", summary, apply_signal);
+	apply_each(Document, "levelcrossing", summary, apply_level_crossing);
 	apply_each(Document, "memcell", summary, apply_memcell);
 	apply_isolated_cells(moved);
 	auto const launchers{Events.launchers()};
@@ -2650,9 +2989,20 @@ apply_summary apply(document const &Document, bool const Force)
 	ai_driven().clear();
 	if (auto const players{Document.of("player")}; false == players.empty())
 	{
-		awaited_player() = *players.front();
-		if (driven_by_ai(Document, players.front()->name))
-			ai_driven() = players.front()->name;
+		auto const &player{*players.front()};
+		auto const vehicles{Document.of("vehicle")};
+		if (auto const entry{std::ranges::find(vehicles, player.name, &record::name)}; entry != vehicles.end() && stays_off_the_road(**entry, find_vehicle(player.name)))
+		{
+			// a car of the road traffic which isn't brought back: the cab isn't kept for the car which gets its name next, nor waited for
+			Global.local_start_vehicle = "ghostview";
+			summary.remarks.emplace_back(std::format("the player was in {}, a car of the road traffic which isn't put back, and starts outside", player.name));
+		}
+		else
+		{
+			awaited_player() = player;
+			if (driven_by_ai(Document, player.name))
+				ai_driven() = player.name;
+		}
 	}
 	// last, whatever was drawn at random on the way here doesn't count
 	apply_each(Document, "random", summary, apply_random);
@@ -2846,12 +3196,13 @@ document const *accepted_pending()
 	return schedule.pending.has_value() && accepted(*schedule.pending, schedule.requests.force) ? &*schedule.pending : nullptr;
 }
 
-void cab_made(TTrain &Cab)
+void cab_made(TTrain &Cab, int const Dimmer)
 {
 	auto &player{awaited_player()};
 	if (false == player.has_value() || Cab.name() != player->name)
 		return;
 	Cab.CabState(read_cab(*player, Cab.CabState()));
+	Cab.Dimmer(Dimmer);
 	player.reset();
 	for (auto const &refusal : take_refusals())
 		ErrorLog(std::format("snapshot: {}", refusal));

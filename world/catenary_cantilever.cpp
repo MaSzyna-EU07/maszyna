@@ -114,9 +114,9 @@ void roll_quarter( cantilever_placement &Placement ) {
 
 // ends and beginnings of entries at which the skipping of a wrong entry stops. The beginnings of lpn, arrester and earthing_arm are not here, as they are
 // also words in other entries (earthing_line, lpn, pole): the skipping would stop in the middle of a wrong entry
-std::set<std::string, std::less<>> const block_ends { "endpart", "endregistration", "endscheme", "endrules", "endpole", "endmount", "endassembly", "endlpn", "endlpn_mount", "enddisconnector_unit",
-    "endmast", "endbeam", "endearthing_line", "endearthing_arm", "endarrester" };
-std::set<std::string, std::less<>> const block_starts { "part", "registration", "scheme", "rules", "models", "pole", "mount", "assembly", "mast", "beam", "earthing_line", "lpn_mount", "disconnector_unit" };
+std::set<std::string, std::less<>> const block_ends { "endpart", "endregistration", "endscheme", "endrules", "endpole", "endmount", "endassembly", "endlpn", "endlpn_mount", "enddisconnector_unit", "enddisconnector_mounting", "enddisconnector_drive",
+    "endmast", "endbeam", "endgirder", "endearthing_line", "endearthing_arm", "endarrester" };
+std::set<std::string, std::less<>> const block_starts { "part", "registration", "scheme", "rules", "models", "pole", "mount", "assembly", "mast", "beam", "girder", "earthing_line", "lpn_mount", "disconnector_unit", "disconnector_mounting", "disconnector_drive" };
 
 // description of the arguments of a block of the way of assembly; nullptr for an unknown one
 std::string const *step_signature( std::string const &Op );
@@ -521,6 +521,68 @@ bool parse_disconnector_unit( block_reader &Reader, std::vector<catenary::discon
     return true;
 }
 
+void mounting_screw( block_reader &Reader, std::vector<std::pair<double, std::string>> &Screws, bool &Good ) {
+    std::pair<double, std::string> screw;
+    Reader.number( screw.first, Good );
+    Reader.text( screw.second, Good );
+    if( Good ) { Screws.push_back( screw ); }
+}
+
+constexpr auto kDisconnectorMountingKeys { std::to_array<item_key<catenary::disconnector_mounting>>( {
+    { "front", []( block_reader &Reader, catenary::disconnector_mounting &Mounting, bool &Good ) { Reader.text( Mounting.front, Good ); } },
+    { "back", []( block_reader &Reader, catenary::disconnector_mounting &Mounting, bool &Good ) { Reader.text( Mounting.back, Good ); } },
+    { "skin", []( block_reader &Reader, catenary::disconnector_mounting &Mounting, bool &Good ) { Reader.text( Mounting.skin, Good ); } },
+    { "row", []( block_reader &Reader, catenary::disconnector_mounting &Mounting, bool &Good ) { Reader.number( Mounting.rows.emplace_back( 0.0 ), Good ); } },
+    { "seat", []( block_reader &Reader, catenary::disconnector_mounting &Mounting, bool &Good ) { for( auto &value : Mounting.seat ) { Reader.number( value, Good ); } } },
+    { "shift", []( block_reader &Reader, catenary::disconnector_mounting &Mounting, bool &Good ) { Reader.number( Mounting.shift, Good ); } },
+    { "hooks", []( block_reader &Reader, catenary::disconnector_mounting &Mounting, bool &Good ) { mounting_screw( Reader, Mounting.hooks, Good ); } },
+    { "rod", []( block_reader &Reader, catenary::disconnector_mounting &Mounting, bool &Good ) { mounting_screw( Reader, Mounting.rods, Good ); } },
+    { "clamp", []( block_reader &Reader, catenary::disconnector_mounting &Mounting, bool &Good ) { Reader.text( Mounting.clamp, Good ); } },
+    { "nut", []( block_reader &Reader, catenary::disconnector_mounting &Mounting, bool &Good ) { Reader.text( Mounting.nut, Good ); } },
+} ) };
+
+bool parse_disconnector_mounting( block_reader &Reader, std::vector<catenary::disconnector_mounting> &Mountings ) {
+    catenary::disconnector_mounting mounting;
+    if( false == Reader.name( "disconnector_mounting", mounting.name ) ) { return false; }
+    Reader.entry = "disconnector_mounting \"" + mounting.name + "\"";
+    auto good { true };
+    auto const closed { read_block( Reader, "enddisconnector_mounting", kDisconnectorMountingKeys, mounting, good ) };
+    if( good && closed && mounting.name != "screws" && ( mounting.front.empty() || mounting.rows.empty() ) ) {
+        Reader.report( Reader.entry, R"(needs "front" and "row")" );
+        good = false;
+    }
+    if( false == Reader.accepted( good, closed, "enddisconnector_mounting", bad_value::never ) ) { return true; }
+    std::ranges::sort( mounting.rods );
+    Mountings.push_back( mounting );
+    return true;
+}
+
+constexpr auto kDisconnectorDriveKeys { std::to_array<item_key<catenary::disconnector_drive>>( {
+    { "body", []( block_reader &Reader, catenary::disconnector_drive &Drive, bool &Good ) { Reader.text( Drive.body, Good ); } },
+    { "lever", []( block_reader &Reader, catenary::disconnector_drive &Drive, bool &Good ) { Reader.text( Drive.lever, Good ); } },
+    { "skin", []( block_reader &Reader, catenary::disconnector_drive &Drive, bool &Good ) { Reader.text( Drive.skin, Good ); } },
+    { "pivot", []( block_reader &Reader, catenary::disconnector_drive &Drive, bool &Good ) { for( auto &value : Drive.pivot ) { Reader.number( value, Good ); } } },
+    { "angles", []( block_reader &Reader, catenary::disconnector_drive &Drive, bool &Good ) { for( auto &value : Drive.angles ) { Reader.number( value, Good ); } } },
+    { "rod", []( block_reader &Reader, catenary::disconnector_drive &Drive, bool &Good ) { for( auto &value : Drive.rod ) { Reader.number( value, Good ); } } },
+    { "foot", []( block_reader &Reader, catenary::disconnector_drive &Drive, bool &Good ) { Reader.number( Drive.feet.emplace_back( 0.0 ), Good ); } },
+    { "motor", []( block_reader &, catenary::disconnector_drive &Drive, bool & ) { Drive.motor = true; } },
+} ) };
+
+bool parse_disconnector_drive( block_reader &Reader, std::vector<catenary::disconnector_drive> &Drives ) {
+    catenary::disconnector_drive drive;
+    if( false == Reader.name( "disconnector_drive", drive.name ) ) { return false; }
+    Reader.entry = "disconnector_drive \"" + drive.name + "\"";
+    auto good { true };
+    auto const closed { read_block( Reader, "enddisconnector_drive", kDisconnectorDriveKeys, drive, good ) };
+    if( good && closed && drive.body.empty() ) {
+        Reader.report( Reader.entry, R"(needs "body")" );
+        good = false;
+    }
+    if( false == Reader.accepted( good, closed, "enddisconnector_drive", bad_value::never ) ) { return true; }
+    Drives.push_back( drive );
+    return true;
+}
+
 void lpn_mount_path( block_reader &Reader, catenary::lpn_mount &Mount, bool &Good ) {
     if( Reader.index < Reader.count ) { Mount.model = Reader.tokens[ Reader.index++ ]; std::ranges::replace( Mount.model, '\\', '/' ); } else { Good = false; }
 }
@@ -645,6 +707,9 @@ constexpr auto kPoleKeys { std::to_array<item_key<cantilever_pole>>( {
     { "earthing_arm", []( block_reader &Reader, cantilever_pole &Pole, bool &Good ) { Reader.text( Pole.earthing_arm, Good ); } },
     { "arrester", []( block_reader &Reader, cantilever_pole &Pole, bool &Good ) { Reader.text( Pole.arrester, Good ); } },
     { "feeder", []( block_reader &, cantilever_pole &Pole, bool & ) { Pole.feeder = true; } },
+    { "disconnector", []( block_reader &Reader, cantilever_pole &Pole, bool &Good ) {
+        Reader.text( Pole.disconnector, Good );
+        if( Pole.disconnector != "hooks" && Pole.disconnector != "rods" ) { Good = false; } } },
     { "arrester_earth", []( block_reader &, cantilever_pole &Pole, bool & ) { Pole.arrester_earth = true; } },
     { "guy", pole_guy },
 } ) };
@@ -683,6 +748,19 @@ bool parse_mount( block_reader &Reader, std::map<std::string, cantilever_mount, 
     return true;
 }
 
+// "skins <path with *> <words after commas>": the path with each of the words in place of the star
+void mast_skins( block_reader &Reader, gantry_mast &Mast, bool &Good ) {
+    std::string path;
+    std::string words;
+    Reader.text( path, Good );
+    Reader.text( words, Good );
+    auto const star { path.find( '*' ) };
+    if( false == Good || star == std::string::npos ) { Good = false; return; }
+    std::istringstream list { words };
+    std::string word;
+    while( std::getline( list, word, ',' ) ) { Mast.skins.push_back( path.substr( 0, star ) + word + path.substr( star + 1 ) ); }
+}
+
 constexpr auto kMastKeys { std::to_array<item_key<gantry_mast>>( {
     { "model", []( block_reader &Reader, gantry_mast &Mast, bool &Good ) { Reader.text( Mast.model, Good ); std::ranges::replace(Mast.model, '\\', '/' ); } },
     { "width", []( block_reader &Reader, gantry_mast &Mast, bool &Good ) { Reader.number( Mast.width, Good ); } },
@@ -704,6 +782,8 @@ constexpr auto kMastKeys { std::to_array<item_key<gantry_mast>>( {
     { "sides", []( block_reader &Reader, gantry_mast &Mast, bool &Good ) { double sides { 1.0 }; Reader.number( sides, Good ); Mast.sides = ( sides > 1.5 ? 2 : 1 ); } },
     { "turn", []( block_reader &Reader, gantry_mast &Mast, bool &Good ) { Reader.number( Mast.turn, Good ); } },
     { "drop", []( block_reader &Reader, gantry_mast &Mast, bool &Good ) { Reader.text( Mast.drop, Good ); } },
+    { "socket", []( block_reader &Reader, gantry_mast &Mast, bool &Good ) { Reader.text( Mast.socket, Good ); } },
+    { "skins", mast_skins },
 } ) };
 
 // half-portal: the beam in the model of the mast - in the catalogue a single element without a model, under the name of the mast
@@ -761,6 +841,8 @@ constexpr auto kBeamKeys { std::to_array<item_key<gantry_beam>>( {
     { "drop", []( block_reader &Reader, gantry_beam &Beam, bool &Good ) { Reader.text( Beam.drop, Good ); } },
     { "single", []( block_reader &, gantry_beam &Beam, bool & ) { Beam.single = true; } },
     { "turn", []( block_reader &Reader, gantry_beam &Beam, bool &Good ) { Reader.number( Beam.turn, Good ); } },
+    { "named", []( block_reader &, gantry_beam &Beam, bool & ) { Beam.named = true; } },
+    { "gap", []( block_reader &Reader, gantry_beam &Beam, bool &Good ) { Reader.number( Beam.gap, Good ); } },
 } ) };
 
 // structures of portals: beam <name> model … endbeam
@@ -772,6 +854,66 @@ bool parse_beam( block_reader &Reader, std::map<std::string, gantry_beam, std::l
     if( auto const closed { read_block( Reader, "endbeam", kBeamKeys, beam, good ) }; false == Reader.accepted( good, closed, "endbeam", bad_value::always ) ) { return true; }
     if( beam.model.empty() || beam.span <= 0.0 ) { Reader.report( Reader.entry, R"(needs "model" and "span")" ); return true; }
     if( false == Beams.try_emplace( beam.name, beam ).second ) { Reader.report( Reader.entry, "defined more than once, the first definition stays" ); }
+    return true;
+}
+
+// a girder while it is read: the parts and the numbers of bays it is made in
+struct girder_entry {
+    std::string name;
+    std::string drop;
+    gantry_girder parts;
+    double least { 0.0 };
+    double most { 0.0 };
+};
+
+template <std::string gantry_girder::*Part>
+void girder_part( block_reader &Reader, girder_entry &Girder, bool &Good ) {
+    auto &model { Girder.parts.*Part };
+    Reader.text( model, Good );
+    std::ranges::replace( model, '\\', '/' );
+}
+
+constexpr auto kGirderKeys { std::to_array<item_key<girder_entry>>( {
+    { "start", girder_part<&gantry_girder::start> },
+    { "finish", girder_part<&gantry_girder::finish> },
+    { "bay", girder_part<&gantry_girder::bay> },
+    { "middle", girder_part<&gantry_girder::middle> },
+    { "pin", girder_part<&gantry_girder::pin> },
+    { "brace", []( block_reader &Reader, girder_entry &Girder, bool &Good ) {
+        girder_part<&gantry_girder::brace>( Reader, Girder, Good );
+        double step { 0.0 };
+        Reader.number( step, Good );
+        Girder.parts.step = std::max( 1, static_cast<int>( step ) ); } },
+    { "cell", []( block_reader &Reader, girder_entry &Girder, bool &Good ) { Reader.number( Girder.parts.cell, Good ); } },
+    { "ends", []( block_reader &Reader, girder_entry &Girder, bool &Good ) { Reader.number( Girder.parts.head, Good ); Reader.number( Girder.parts.tail, Good ); } },
+    { "bays", []( block_reader &Reader, girder_entry &Girder, bool &Good ) { Reader.number( Girder.least, Good ); Reader.number( Girder.most, Good ); } },
+    { "drop", []( block_reader &Reader, girder_entry &Girder, bool &Good ) { Reader.text( Girder.drop, Good ); } },
+} ) };
+
+// structures of portals: girder <name> start … endgirder; a beam "<name>-<bays>" for each number of bays
+bool parse_girder( block_reader &Reader, std::map<std::string, gantry_beam, std::less<>> &Beams ) {
+    girder_entry girder;
+    if( false == Reader.name( "girder", girder.name ) ) { return false; }
+    Reader.entry = "girder \"" + girder.name + "\"";
+    auto good { true };
+    if( auto const closed { read_block( Reader, "endgirder", kGirderKeys, girder, good ) }; false == Reader.accepted( good, closed, "endgirder", bad_value::always ) ) { return true; }
+    auto const &parts { girder.parts };
+    auto const least { static_cast<int>( girder.least ) };
+    auto const most { std::min( static_cast<int>( girder.most ), 200 ) };
+    if( parts.start.empty() || parts.finish.empty() || parts.bay.empty() || parts.middle.empty() || parts.cell <= 0.0 || least < 1 || most < least ) {
+        Reader.report( Reader.entry, R"(needs "start", "finish", "bay", "middle", "cell" and "bays")" );
+        return true;
+    }
+    for( auto bays { least }; bays <= most; ++bays ) {
+        gantry_beam beam;
+        beam.name = std::format( "{}-{}", girder.name, bays );
+        beam.drop = girder.drop;
+        beam.named = true;
+        beam.span = parts.head + parts.tail + parts.cell * bays;
+        beam.girder = parts;
+        beam.girder->bays = bays;
+        if( false == Beams.try_emplace( beam.name, beam ).second ) { Reader.report( Reader.entry, "beam \"" + beam.name + "\" defined more than once, the first definition stays" ); }
+    }
     return true;
 }
 
@@ -903,15 +1045,18 @@ void cantilever_catalog::parse( std::vector<std::string> const &Tokens, std::str
         else if( token == "earthing_line" ) { more = parse_earthing_line( reader, *this, m_earthing_lines ); }
         else if( token == "lpn" ) { more = parse_lpn( reader, m_lpn_models ); }
         else if( token == "disconnector_unit" ) { more = parse_disconnector_unit( reader, m_disconnector_units ); }
+        else if( token == "disconnector_mounting" ) { more = parse_disconnector_mounting( reader, m_disconnector_mountings ); }
+        else if( token == "disconnector_drive" ) { more = parse_disconnector_drive( reader, m_disconnector_drives ); }
         else if( token == "lpn_mount" ) { more = parse_lpn_mount( reader, m_lpn_mounts ); }
         else if( token == "earthing_arm" || token == "arrester" ) { more = parse_earthing_arm( reader, token, m_arresters, m_earthing_arms ); }
         else if( token == "pole" ) { more = parse_pole( reader, m_poles ); }
         else if( token == "mount" ) { more = parse_mount( reader, m_mounts ); }
         else if( token == "mast" ) { more = parse_mast( reader, m_masts, m_beams, m_poles ); }
         else if( token == "beam" ) { more = parse_beam( reader, m_beams ); }
+        else if( token == "girder" ) { more = parse_girder( reader, m_beams ); }
         else if( token == "assembly" ) { more = parse_assembly( reader, m_assemblies ); }
         else if( token == "models" ) { more = parse_models( reader, m_models ); }
-        else if( token == "rules" ) { parse_rules( reader, rules ); }
+        else if( token == "rules" ) { parse_rules( reader, m_rules ); }
         else { reader.report( "", "unexpected token \"" + token + "\"" ); }
         if( false == more ) { break; }
     }
@@ -995,6 +1140,11 @@ catenary::disconnector_unit const *cantilever_catalog::disconnector_unit( std::s
     return ( found != m_disconnector_units.end() ? std::to_address( found ) : nullptr );
 }
 
+catenary::disconnector_mounting const *cantilever_catalog::disconnector_mounting( std::string_view const Name ) const {
+    auto const found { std::ranges::find( m_disconnector_mountings, Name, &catenary::disconnector_mounting::name ) };
+    return ( found != m_disconnector_mountings.end() ? std::to_address( found ) : nullptr );
+}
+
 catenary::lpn_mount const *cantilever_catalog::lpn_gantry_mount() const {
     auto const found { std::ranges::find_if( m_lpn_mounts, []( catenary::lpn_mount const &Mount ) { return Mount.gantry; } ) };
     return ( found != m_lpn_mounts.end() ? std::to_address( found ) : nullptr );
@@ -1018,6 +1168,19 @@ cantilever_pole lifted_pole( cantilever_pole const &Pole, double const Lift ) {
     if( lifted.mount_max != 0.0 ) { lifted.mount_max += Lift; }
     if( lifted.has_mount_min ) { lifted.mount_min += Lift; }
     return lifted;
+}
+
+std::string_view skin_set( std::string_view Skin ) {
+    using namespace std::string_view_literals;
+    Skin.remove_prefix( Skin.find_last_of( "/\\" ) + 1 );
+    auto const digits { "0123456789"sv };
+    for( auto at { Skin.find( '_' ) }; at != std::string_view::npos; at = Skin.find( '_', at + 1 ) ) {
+        auto word { Skin.substr( at + 1, Skin.find( '_', at + 1 ) - at - 1 ) };
+        word = word.substr( 0, word.find_last_not_of( digits ) + 1 );
+        if( std::ranges::any_of( std::array { "new"sv, "used"sv, "old"sv, "extreme"sv }, [ word ]( std::string_view const Wear ) { return Wear == word; } ) ) { return Skin.substr( 0, at ); }
+    }
+    auto const last { Skin.rfind( '_' ) };
+    return last != std::string_view::npos && last + 1 < Skin.size() && Skin.find_first_not_of( digits, last + 1 ) == std::string_view::npos ? Skin.substr( 0, last ) : Skin;
 }
 
 double cantilever_pole::depth( double const Height ) const {
@@ -1438,7 +1601,7 @@ private:
 
     // rule given by its name (rules.<rule>)
     double rule_value( std::string const &Name ) {
-        auto const &rules { m_catalog.rules };
+        auto const &rules { m_catalog.rules() };
         // distance of the clamp of the stay forced in the entry (a correction seen in the field): the least, the recommended and the greatest one at once
         if( Name.compare( 0, 8, "stay_gap" ) == 0 ) {
             auto const forced { m_input.overrides.find( "#stay_gap" ) };
@@ -2979,16 +3142,12 @@ cantilever_scene_part cantilever_to_scene( cantilever_placement const &Placement
 
 namespace {
 // a cantilever to be solved on its pole
-struct pole_task {
-    cantilever_catalog const &catalog;
-    cantilever_scheme const &scheme;
-    cantilever_pole const &pole;
-    double distance;
-    double railhead;
-    cantilever_umbrella const &umbrella;
-};
 bool solve_on_pole_once( pole_task const &Task, cantilever_point const &Messenger, std::map<std::string, std::string, std::less<>> const &Overrides,
     std::map<std::string, cantilever_point, std::less<>> const &Points, cantilever_result &Result );
+}
+
+bool cantilever_scheme::strut_follows() const {
+    return steady_mounted || ( mount_strut > height && false == roles.contains( "arms" ) && false == roles.contains( "contact_clamp" ) && false == roles.contains( "contact_clamp_a" ) );
 }
 
 void spread_mounts( cantilever_pole const &Pole, cantilever_result const &First, cantilever_result const &Second,
@@ -3027,7 +3186,7 @@ void umbrella_mounts( cantilever_catalog const &Catalog, cantilever_pole const &
         double b;
         if( false == height( First, A, a ) || false == height( Second, B, b ) ) { return; }
         auto const gap { std::abs( a - b ) };
-        if( gap > Catalog.rules.umbrella_spread + 1e-9 ) { return; }
+        if( gap > Catalog.rules().umbrella_spread + 1e-9 ) { return; }
         candidates.emplace_back( gap, A, B, Nutside );
     };
     for( auto const *role : { "stay", "strut", "steady" } ) { consider( role, role, 1 ); }
@@ -3050,20 +3209,19 @@ void umbrella_mounts( cantilever_catalog const &Catalog, cantilever_pole const &
     }
 }
 
-bool solve_cantilever_on_pole( cantilever_catalog const &Catalog, cantilever_scheme const &Scheme, cantilever_pole const &Pole,
-    double const Distance, double const RailHead, cantilever_point const &Messenger, std::map<std::string, std::string, std::less<>> const &Overrides,
-    cantilever_umbrella const &Umbrella, cantilever_result &Result ) {
+bool solve_cantilever_on_pole( pole_task const &Task, cantilever_point const &Messenger, std::map<std::string, std::string, std::less<>> const &Overrides,
+    cantilever_result &Result ) {
 
-    auto const *registration { Catalog.registration( Scheme.registration ) };
-    return solve_with_raises( Scheme, Result, [ &Catalog, &Scheme, &Pole, Distance, RailHead, &Messenger, &Overrides, &Umbrella, registration ]( double const Raise, cantilever_result &Attempt ) {
+    auto const *registration { Task.catalog.registration( Task.scheme.registration ) };
+    return solve_with_raises( Task.scheme, Result, [ &Task, &Messenger, &Overrides, registration ]( double const Raise, cantilever_result &Attempt ) {
         // scheme without the adjustment, with the lower attachment of the strut lifted along with the registration tube
-        auto scheme { Scheme };
+        auto scheme { Task.scheme };
         scheme.tube_steps.clear();
         scheme.tube_prefer = 0.0;
-        scheme.mount_strut += Raise - Scheme.tube_prefer;
+        scheme.mount_strut += Raise - Task.scheme.tube_prefer;
         std::map<std::string, cantilever_point, std::less<>> points;
         if( registration != nullptr && Raise != 0.0 ) { points[ "registration" ] = { registration->clamp, registration->tube + Raise }; }
-        return solve_on_pole_once( { Catalog, scheme, Pole, Distance, RailHead, Umbrella }, Messenger, Overrides, points, Attempt ); } );
+        return solve_on_pole_once( { Task.catalog, scheme, Task.pole, Task.distance, Task.railhead, Task.umbrella }, Messenger, Overrides, points, Attempt ); } );
 }
 
 namespace {
@@ -3136,17 +3294,21 @@ private:
         if( mount == nullptr ) { fail( std::string( Use ) + " mount \"" + Name + "\" isn't in the catalogue" ); }
         return mount;
     }
-    // spread cantilevers: the mountings -06 of the same card (4610-06, 4620-06, 4630-06) on the bracket of the mast (4890); spread
-    // registration tubes (0167, without a strut and a stay) on the beam 4690 (steady_console, card 33-0519), when the mast has it
+    // spread registration tubes (0167, without a strut and a stay) go on the beam 4690 (steady_console, card 33-0519), when the mast has it
+    bool on_steady_console() const { return m_steadyonly && false == m_pole.steady_console.empty(); }
+    // spread cantilevers: the mountings of the same card for the bracket of the mast (4610, 4620, 4630) - on the beam 4690 the ones -06, on
+    // the bracket 4890 the ones -16 with the screws of that bracket, or -06 where the catalogue hasn't them
     std::string on_console( std::string const &Name ) const {
         if( false == m_umbrella.spread || Name.empty() ) { return Name; }
-        return Name.substr( 0, Name.find( '-' ) ) + "-06";
+        auto const card { Name.substr( 0, Name.find( '-' ) ) };
+        if( auto own { card + "-16" }; false == on_steady_console() && m_catalog.mount( own ) != nullptr ) { return own; }
+        return card + "-06";
     }
     bool find_consoles() {
         for( auto const *role : { "stay", "strut", "steady" } ) {
             if( ( std::string( role ) != "steady" && m_steadyonly ) || ( std::string( role ) == "steady" && false == m_scheme.steady_mounted ) ) { continue; }
             // the registration tube alone (0167) on the beam 4690; the tube of a cantilever with three attachments on the same bracket 4890 as the rest
-            auto const &name { m_steadyonly && false == m_pole.steady_console.empty() ? m_pole.steady_console : m_pole.console };
+            auto const &name { on_steady_console() ? m_pole.steady_console : m_pole.console };
             auto const *found { name.empty() ? nullptr : m_catalog.mount( name ) };
             if( found == nullptr || false == found->console ) {
                 return fail( name.empty() ? R"(the pole has no console for spread cantilevers ("console" / "steady_console" in its entry))" : "console \"" + name + "\" isn't in the catalogue as a console" );
@@ -3226,7 +3388,7 @@ private:
     }
 
     // axis of the screws of the mounting of the strut
-    double strut_bolts() const { return m_scheme.mount_strut + ( m_scheme.steady_mounted ? m_raise : 0.0 ) - m_strut->attach_z(); }
+    double strut_bolts() const { return m_scheme.mount_strut + ( m_scheme.strut_follows() ? m_raise : 0.0 ) - m_strut->attach_z(); }
     // axis of the screws of the mounting of the stay, at most at mount_max of the mast
     void place_stay_bolts() {
         m_staybolts = m_scheme.mount_stay + m_raise - m_stay->attach_z();
@@ -3249,7 +3411,7 @@ private:
             // on a curve the wire is moved towards the mast (the pull-off is on the outside of the curve), so a = the face of the mast from the wire + 0.30
             // (ASSUMPTION, a typical stagger; the error of b up to about 1 cm)
             auto const face { m_distance - 0.5 * m_pole.depth( 0.0 - m_railhead ) };
-            steadyeye = -m_catalog.rules.pulloff_drop_at( face + 0.30 );
+            steadyeye = -m_catalog.rules().pulloff_drop_at( face + 0.30 );
             m_heights[ "pulloff_drop" ] = -steadyeye;   // to the result along with the heights of the mountings (Result is cleared during the assembly)
         }
         m_input.steady_mount = fix( "steady", *m_steady, steadyeye - m_steady->attach_z() );
@@ -3388,6 +3550,43 @@ bool solve_on_pole_once( pole_task const &Task, cantilever_point const &Messenge
     return assembly.run( Messenger, Overrides, Points );
 }
 } // namespace
+
+std::string const &gantry_mast::skin_for( std::string const &Wanted ) const {
+    return skins.empty() || std::ranges::find( skins, Wanted ) != skins.end() ? Wanted : skins.front();
+}
+
+bool gantry_takes( gantry_mast const &Mast, gantry_beam const &Beam ) {
+    if( Beam.semi ) { return true; }
+    return Mast.beams.empty() ? false == Beam.named : Mast.fits_beam( Beam.name );
+}
+
+namespace {
+// name of the model with the socket of the mast in place of the star
+std::string socket_model( std::string Model, std::string_view const Socket ) {
+    if( auto const star { Model.find( '*' ) }; star != std::string::npos ) { Model.replace( star, 1, Socket ); }
+    return Model;
+}
+} // namespace
+
+std::vector<gantry_piece> gantry_pieces( gantry_girder const &Girder, std::string_view const First, std::string_view const Second ) {
+    auto const length { Girder.head + Girder.tail + Girder.cell * Girder.bays };
+    auto const left { ( Girder.bays - 1 ) / 2 };
+    auto const right { Girder.bays - 1 - left };
+    std::vector<gantry_piece> pieces;
+    pieces.emplace_back( socket_model( Girder.start, First ), 0.0, false );
+    pieces.emplace_back( socket_model( Girder.finish, Second ), length, true );
+    if( false == Girder.pin.empty() ) {
+        pieces.emplace_back( socket_model( Girder.pin, First ), 0.0, false );
+        pieces.emplace_back( socket_model( Girder.pin, Second ), length, true );
+    }
+    for( int i = 0; i < left; ++i ) { pieces.emplace_back( Girder.bay, Girder.head + Girder.cell * i, false ); }
+    pieces.emplace_back( Girder.middle, Girder.head + Girder.cell * left, false );
+    for( int i = 0; i < right; ++i ) { pieces.emplace_back( Girder.bay, length - Girder.tail - Girder.cell * i, true ); }
+    if( false == Girder.brace.empty() ) {
+        for( int i = 0; i <= Girder.bays; i += Girder.step ) { pieces.emplace_back( Girder.brace, Girder.head + Girder.cell * i, false ); }
+    }
+    return pieces;
+}
 
 bool gantry_mast::fits_beam( std::string_view const Beam ) const {
     if( beams.empty() ) { return true; }

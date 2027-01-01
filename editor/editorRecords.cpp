@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstdlib>
 #include <format>
 #include <sstream>
+#include <utility>
 
 namespace editor_records
 {
@@ -50,6 +51,13 @@ using geometry::plan_of;
 char const *shape_name(alignment::transition_shape const Shape)
 {
 	return Shape == alignment::transition_shape::clothoid ? "clothoid" : "parabola";
+}
+
+// the point as the lines have it, in the space of the file
+std::string local_text(scene::layer_context const &Context, glm::dvec3 const &Point)
+{
+	auto const point{Context.to_local(Point)};
+	return format("%.4f %.4f %.4f", point.x, point.y, point.z);
 }
 
 glm::dvec2 local_direction(scene::layer_context const &Context, glm::dvec3 const &Point, glm::dvec2 const &Direction)
@@ -123,36 +131,44 @@ std::optional<alignment::vertex> read_vertex(std::istringstream &Line, scene::la
 	return vertex;
 }
 
-void read_part(alignment_store::record &Entry, std::string const &Keyword, std::istringstream &Line, scene::layer_context const &Context)
+void read_source(alignment_store::record &Entry, std::istringstream &Line)
 {
 	auto &design{Entry.design};
 	std::string word;
-	if (Keyword == "source")
+	std::string shape;
+	Line >> Entry.source >> word >> Entry.origin >> word >> shape >> word >> design.speed;
+	design.shape = shape == "clothoid" ? alignment::transition_shape::clothoid : alignment::transition_shape::cubic_parabola;
+	if (Line >> word && word == "fit")
+		Line >> Entry.fit;
+}
+
+void read_ends(alignment::design &Design, std::istringstream &Line, scene::layer_context const &Context)
+{
+	glm::dvec2 startdirection;
+	glm::dvec2 enddirection;
+	Line >> startdirection.x >> startdirection.y >> enddirection.x >> enddirection.y >> Design.start_grade >> Design.end_grade >> Design.start_radius >> Design.end_radius;
+	Design.start_direction = world_direction(Context, Context.to_local(Design.start), startdirection);
+	Design.end_direction = world_direction(Context, Context.to_local(Design.end), enddirection);
+	for (std::string key; Line >> key;)
 	{
-		std::string shape;
-		Line >> Entry.source >> word >> Entry.origin >> word >> shape >> word >> design.speed;
-		design.shape = shape == "clothoid" ? alignment::transition_shape::clothoid : alignment::transition_shape::cubic_parabola;
-		if (Line >> word && word == "fit")
-			Line >> Entry.fit;
-	}
-	else if (Keyword == "ends")
-	{
-		glm::dvec2 startdirection;
-		glm::dvec2 enddirection;
-		Line >> startdirection.x >> startdirection.y >> enddirection.x >> enddirection.y >> design.start_grade >> design.end_grade >> design.start_radius >> design.end_radius;
-		design.start_direction = world_direction(Context, Context.to_local(design.start), startdirection);
-		design.end_direction = world_direction(Context, Context.to_local(design.end), enddirection);
-		for (std::string key; Line >> key;)
+		if (key == "turns")
+			Line >> Design.start_turn >> Design.end_turn;
+		// whether the curves of the adjoining tracks go on from the ends: at the start, at the end
+		if (glm::ivec2 curved{0}; key == "curved" && Line >> curved.x >> curved.y >> Design.start_cant >> Design.end_cant)
 		{
-			if (key == "turns")
-				Line >> design.start_turn >> design.end_turn;
-			if (int start{0}, end{0}; key == "curved" && Line >> start >> end >> design.start_cant >> design.end_cant)
-			{
-				design.start_curved = (start != 0);
-				design.end_curved = (end != 0);
-			}
+			Design.start_curved = (curved.x != 0);
+			Design.end_curved = (curved.y != 0);
 		}
 	}
+}
+
+void read_part(alignment_store::record &Entry, std::string_view const Keyword, std::istringstream &Line, scene::layer_context const &Context)
+{
+	auto &design{Entry.design};
+	if (Keyword == "source")
+		read_source(Entry, Line);
+	else if (Keyword == "ends")
+		read_ends(design, Line, Context);
 	else if (Keyword == "norms")
 	{
 		auto &norms{design.norms};
@@ -190,6 +206,41 @@ void read_part(alignment_store::record &Entry, std::string const &Keyword, std::
 	}
 }
 
+std::string ends_text(alignment::design const &Design, scene::layer_context const &Context)
+{
+	auto const start{local_direction(Context, Design.start, Design.start_direction)};
+	auto const end{local_direction(Context, Design.end, Design.end_direction)};
+	auto result{format("ends %.9f %.9f %.9f %.9f %.6f %.6f %.3f %.3f", start.x, start.y, end.x, end.y, Design.start_grade, Design.end_grade, Design.start_radius, Design.end_radius)};
+	// the sides the adjoining tracks turn to, and the curves going on from them with their cants, written since there are such
+	if (Design.start_turn != 0 || Design.end_turn != 0)
+		result += format(" turns %d %d", Design.start_turn, Design.end_turn);
+	if (Design.start_curved || Design.end_curved)
+		result += format(" curved %d %d %.1f %.1f", Design.start_curved ? 1 : 0, Design.end_curved ? 1 : 0, Design.start_cant, Design.end_cant);
+	return result;
+}
+
+std::string vertex_text(alignment::vertex const &Vertex, scene::layer_context const &Context)
+{
+	auto const position{Context.to_local({Vertex.position.x, 0.0, Vertex.position.y})};
+	auto result{format("vertex %.4f %.4f %.4f %.3f %.3f %.3f %.1f %d %d %.9f %zu", position.x, position.z, Vertex.offset, Vertex.radius, Vertex.transition_in, Vertex.transition_out, Vertex.cant, Vertex.reverse_turn ? 1 : 0,
+	                   Vertex.compound ? 1 : 0, Vertex.share, Vertex.arcs.size())};
+	for (auto const &arc : Vertex.arcs)
+		result += format(" %.3f %.3f %.9f", arc.radius, arc.transition, arc.share);
+	if (Vertex.spirals)
+		result += " spirals 1";
+	if (Vertex.first_cant >= 0.0 || std::ranges::any_of(Vertex.arcs, [](alignment::compound_arc const &Arc) { return Arc.cant >= 0.0; }))
+	{
+		result += format(" cants %.1f", Vertex.first_cant);
+		for (auto const &arc : Vertex.arcs)
+			result += format(" %.1f", arc.cant);
+	}
+	if (Vertex.own_ramps())
+		result += format(" ramps %.3f %.3f %.3f %.3f", Vertex.ramp_in_offset, Vertex.ramp_in_length, Vertex.ramp_out_offset, Vertex.ramp_out_length);
+	if (Vertex.speed > 0.0)
+		result += format(" speed %.1f", Vertex.speed);
+	return result;
+}
+
 // //$r -----------------------------------------------------------------------------------------------------------------------------
 // format of the lines, coordinates in the space of the file:
 //   <switch|slip|crossing|double|connection> <name> <type> <rail> <R> <n of 1:n> <hand L|R|-> <a> <b> <R of the main track, + right, - left, 0 straight>
@@ -201,7 +252,7 @@ std::string switch_word(std::string const &Text)
 	if (Text.empty())
 		return "-";
 	auto result{Text};
-	std::replace(result.begin(), result.end(), ' ', '_');
+	std::ranges::replace(result, ' ', '_');
 	return result;
 }
 
@@ -260,55 +311,24 @@ std::vector<alignment_store::record> read_alignments(std::vector<std::string> co
 
 std::vector<std::string> alignment_lines(std::vector<alignment_store::record> const &Records, scene::layer_context const &Context)
 {
-	auto const local = [&](glm::dvec3 const &Point) {
-		auto const point{Context.to_local(Point)};
-		return format("%.4f %.4f %.4f", point.x, point.y, point.z);
-	};
 	std::vector<std::string> lines;
 	for (auto const &entry : Records)
 	{
 		if (lines.empty())
 			lines.emplace_back("# horizontal alignments designed in the track editor, the simulation skips these lines");
 		auto const &design{entry.design};
-		lines.push_back("alignment " + local(design.start) + ' ' + local(design.end));
+		lines.push_back("alignment " + local_text(Context, design.start) + ' ' + local_text(Context, design.end));
 		lines.push_back(format("source %s origin %.4f shape %s speed %.1f", entry.source.c_str(), entry.origin, shape_name(design.shape), design.speed) + (entry.fit > 0.0 ? format(" fit %.3f", entry.fit) : std::string{}));
-		auto const startdirection{local_direction(Context, design.start, design.start_direction)};
-		auto const enddirection{local_direction(Context, design.end, design.end_direction)};
-		auto ends{format("ends %.9f %.9f %.9f %.9f %.6f %.6f %.3f %.3f", startdirection.x, startdirection.y, enddirection.x, enddirection.y, design.start_grade, design.end_grade, design.start_radius, design.end_radius)};
-		// the sides the adjoining tracks turn to, and the curves going on from them with their cants, written since there are such
-		if (design.start_turn != 0 || design.end_turn != 0)
-			ends += format(" turns %d %d", design.start_turn, design.end_turn);
-		if (design.start_curved || design.end_curved)
-			ends += format(" curved %d %d %.1f %.1f", design.start_curved ? 1 : 0, design.end_curved ? 1 : 0, design.start_cant, design.end_cant);
-		lines.push_back(ends);
+		lines.push_back(ends_text(design, Context));
 		auto const &norms{design.norms};
 		lines.push_back(format("norms %.1f %.3f %.1f %.1f %.2f %.3f %.2f %.2f %.3f", norms.gauge, norms.unbalanced, norms.cant_max, norms.cant_rate, norms.ramp_factor, norms.jerk, norms.tangent_min_time, norms.arc_min, norms.arc_min_factor));
 		lines.push_back(format("pieces %d %.3f", design.transition_pieces, design.arc_piece_angle));
 		if (false == entry.whole())
 			lines.push_back(format("kept %.4f %.4f", entry.from, entry.kept_to()));
 		for (auto const &vertex : design.vertices)
-		{
-			auto const position{Context.to_local({vertex.position.x, 0.0, vertex.position.y})};
-			auto text{format("vertex %.4f %.4f %.4f %.3f %.3f %.3f %.1f %d %d %.9f %zu", position.x, position.z, vertex.offset, vertex.radius, vertex.transition_in, vertex.transition_out, vertex.cant, vertex.reverse_turn ? 1 : 0, vertex.compound ? 1 : 0,
-			                  vertex.share, vertex.arcs.size())};
-			for (auto const &arc : vertex.arcs)
-				text += format(" %.3f %.3f %.9f", arc.radius, arc.transition, arc.share);
-			if (vertex.spirals)
-				text += " spirals 1";
-			if (vertex.first_cant >= 0.0 || std::any_of(vertex.arcs.begin(), vertex.arcs.end(), [](alignment::compound_arc const &Arc) { return Arc.cant >= 0.0; }))
-			{
-				text += format(" cants %.1f", vertex.first_cant);
-				for (auto const &arc : vertex.arcs)
-					text += format(" %.1f", arc.cant);
-			}
-			if (vertex.own_ramps())
-				text += format(" ramps %.3f %.3f %.3f %.3f", vertex.ramp_in_offset, vertex.ramp_in_length, vertex.ramp_out_offset, vertex.ramp_out_length);
-			if (vertex.speed > 0.0)
-				text += format(" speed %.1f", vertex.speed);
-			lines.push_back(text);
-		}
+			lines.push_back(vertex_text(vertex, Context));
 		for (auto const &click : entry.clicks)
-			lines.push_back("click " + local(click));
+			lines.push_back("click " + local_text(Context, click));
 		for (auto const &e : entry.result.elements)
 		{
 			auto const station{alignment::evaluate(entry.result, e.chainage)};
@@ -368,6 +388,42 @@ namespace editor_records
 
 // //$r -------------------------------------------------------------------------------------------------------------------------------
 
+namespace
+{
+
+// what the line of a switch ends with, written where there is such
+void read_switch_rest(switch_store::record &Entry, std::istringstream &Line, scene::layer_context const &Context)
+{
+	for (std::string keyword; Line >> keyword;)
+	{
+		if (keyword == "middle")
+			Line >> Entry.middle;
+		else if (keyword == "lift")
+		{
+			glm::dvec3 from{0.0};
+			glm::dvec3 to{0.0};
+			Line >> Entry.lift >> from.x >> from.y >> from.z >> to.x >> to.y >> to.z >> keyword >> Entry.ramp;
+			Entry.lift_end = Entry.lift;
+			Entry.lift_from = Context.to_world(from);
+			Entry.lift_to = Context.to_world(to);
+		}
+		else if (keyword == "liftend")
+			Line >> Entry.lift_end;
+	}
+}
+
+// the chainage of the switch, metres; none for a text which isn't one number of kilometres
+std::optional<double> read_km(std::string const &Text)
+{
+	char *end{nullptr};
+	auto const value{std::strtod(Text.c_str(), &end)};
+	if (end == Text.c_str() || *end != '\0' || false == std::isfinite(value))
+		return std::nullopt;
+	return value * 1000.0;
+}
+
+} // namespace
+
 std::vector<switch_store::record> read_switches(std::vector<std::string> const &Lines, scene::layer_context const &Context, scene::layer_handle const Layer)
 {
 	std::vector<switch_store::record> result;
@@ -402,32 +458,13 @@ std::vector<switch_store::record> read_switches(std::vector<std::string> const &
 		line >> start.x >> start.y >> start.z >> keyword >> direction.x >> direction.y >> keyword >> km >> keyword >> entry.number >> keyword >> entry.source;
 		if (line.fail())
 			continue;
-		while (line >> keyword)
-		{
-			if (keyword == "middle")
-				line >> entry.middle;
-			else if (keyword == "lift")
-			{
-				glm::dvec3 from{0.0}, to{0.0};
-				line >> entry.lift >> from.x >> from.y >> from.z >> to.x >> to.y >> to.z >> keyword >> entry.ramp;
-				entry.lift_end = entry.lift;
-				entry.lift_from = Context.to_world(from);
-				entry.lift_to = Context.to_world(to);
-			}
-			else if (keyword == "liftend")
-				line >> entry.lift_end;
-		}
+		read_switch_rest(entry, line, Context);
 		entry.start = Context.to_world(start);
 		ahead = Context.to_world(start + glm::dvec3{direction.x, 0.0, direction.y});
 		entry.direction = plan_of(ahead - entry.start);
 		entry.direction = glm::length(entry.direction) > 1e-12 ? glm::normalize(entry.direction) : glm::dvec2{0.0, 1.0};
 		if (km != "-")
-		{
-			char *end{nullptr};
-			auto const value{std::strtod(km.c_str(), &end)};
-			if (end != km.c_str() && *end == '\0' && std::isfinite(value))
-				entry.km = value * 1000.0;
-		}
+			entry.km = read_km(km);
 		result.push_back(std::move(entry));
 	}
 	return result;
@@ -470,45 +507,59 @@ std::vector<std::string> switch_lines(std::vector<switch_store::record> const &R
 
 // //$k -------------------------------------------------------------------------------------------------------------------------------
 
+namespace
+{
+
+std::optional<kilometrage::via> read_via(std::istringstream &Line, scene::layer_context const &Context, scene::layer_handle const Layer)
+{
+	kilometrage::via result;
+	result.layer = Layer;
+	glm::dvec3 at{0.0};
+	Line >> result.line >> at.x >> at.y >> at.z;
+	if (Line.fail() || result.line.empty())
+		return std::nullopt;
+	result.point = Context.to_world(at);
+	return result;
+}
+
+std::optional<kilometrage::mark> read_mark(std::istringstream &Line, scene::layer_context const &Context, scene::layer_handle const Layer)
+{
+	kilometrage::mark result;
+	result.layer = Layer;
+	std::string keyword;
+	glm::dvec3 point{0.0};
+	glm::dvec2 way{0.0, 1.0};
+	Line >> result.line >> point.x >> point.y >> point.z >> keyword >> way.x >> way.y >> keyword >> result.km;
+	if (Line.fail() || result.line.empty() || false == std::isfinite(result.km))
+		return std::nullopt;
+	while (Line >> keyword)
+		if (double beyond{0.0}; keyword == "beyond" && Line >> beyond)
+			result.beyond = beyond;
+	result.point = Context.to_world(point);
+	result.way = plan_of(Context.to_world(point + glm::dvec3{way.x, 0.0, way.y}) - result.point);
+	result.way = glm::length(result.way) > 1e-12 ? glm::normalize(result.way) : glm::dvec2{0.0, 1.0};
+	return result;
+}
+
+} // namespace
+
 void read_kilometrage(std::vector<std::string> const &Lines, scene::layer_context const &Context, scene::layer_handle const Layer, std::vector<kilometrage::mark> &Marks, std::vector<kilometrage::via> &Vias)
 {
 	for (auto const &text : Lines)
 	{
 		std::istringstream line{text};
 		std::string keyword;
-		kilometrage::mark entry;
-		entry.layer = Layer;
-		glm::dvec3 point{0.0};
-		glm::dvec2 way{0.0, 1.0};
 		line >> keyword;
 		if (keyword == "via")
 		{
-			kilometrage::via via;
-			via.layer = Layer;
-			glm::dvec3 at{0.0};
-			line >> via.line >> at.x >> at.y >> at.z;
-			if (line.fail() || via.line.empty())
-				continue;
-			via.point = Context.to_world(at);
-			Vias.push_back(std::move(via));
-			continue;
+			if (auto const via{read_via(line, Context, Layer)}; via.has_value())
+				Vias.push_back(*via);
 		}
-		if (keyword != "mark")
-			continue;
-		line >> entry.line >> point.x >> point.y >> point.z >> keyword >> way.x >> way.y >> keyword >> entry.km;
-		if (line.fail() || entry.line.empty() || false == std::isfinite(entry.km))
-			continue;
-		while (line >> keyword)
-			if (keyword == "beyond")
-			{
-				double beyond{0.0};
-				if (line >> beyond)
-					entry.beyond = beyond;
-			}
-		entry.point = Context.to_world(point);
-		entry.way = plan_of(Context.to_world(point + glm::dvec3{way.x, 0.0, way.y}) - entry.point);
-		entry.way = glm::length(entry.way) > 1e-12 ? glm::normalize(entry.way) : glm::dvec2{0.0, 1.0};
-		Marks.push_back(std::move(entry));
+		else if (keyword == "mark")
+		{
+			if (auto const mark{read_mark(line, Context, Layer)}; mark.has_value())
+				Marks.push_back(*mark);
+		}
 	}
 }
 
@@ -620,16 +671,12 @@ std::vector<grade_profile> read_profiles(std::vector<std::string> const &Lines, 
 
 std::vector<std::string> profile_lines(std::vector<grade_profile> const &Profiles, scene::layer_context const &Context)
 {
-	auto const local = [&](glm::dvec3 const &Point) {
-		auto const point{Context.to_local(Point)};
-		return format("%.4f %.4f %.4f", point.x, point.y, point.z);
-	};
 	std::vector<std::string> lines;
 	for (auto const &entry : Profiles)
 	{
 		if (lines.empty())
 			lines.emplace_back("# vertical profiles (grade lines) designed in the track editor, the simulation skips these lines");
-		lines.push_back(format("profile %.4f ", entry.length) + local(entry.start) + ' ' + local(entry.end) + ' ' + local(entry.middle));
+		lines.push_back(format("profile %.4f ", entry.length) + local_text(Context, entry.start) + ' ' + local_text(Context, entry.end) + ' ' + local_text(Context, entry.middle));
 		lines.push_back(format("speed %.1f origin %.4f join %d %d", entry.line.speed, entry.origin, entry.line.join_start ? 1 : 0, entry.line.join_end ? 1 : 0));
 		auto const &norms{entry.line.norms};
 		lines.push_back(format("norms %.4f %.4f %.4f %.1f %.4f %.2f %.4f", norms.grade_max, norms.grade_switch_max, norms.radius_factor, norms.radius_min, norms.curve_threshold, norms.element_min, norms.fixed_tolerance));
@@ -651,12 +698,15 @@ std::vector<fitted_track> read_fitted(std::vector<std::string> const &Lines)
 	for (auto const &text : Lines)
 	{
 		std::istringstream line{text};
-		std::string keyword, name, shape, kind;
+		std::string keyword;
+		std::string name;
+		std::string shape;
+		std::string kind;
 		line >> keyword >> name >> shape;
 		if (keyword == "fitted" && false == line.fail())
 		{
 			line >> kind;
-			result.push_back({name, std::strtoull(shape.c_str(), nullptr, 16), kind == "hand"});
+			result.emplace_back(name, std::strtoull(shape.c_str(), nullptr, 16), kind == "hand");
 		}
 	}
 	return result;
@@ -683,11 +733,13 @@ std::vector<grade_line> read_grade_lines(std::vector<std::string> const &Lines)
 	for (auto const &text : Lines)
 	{
 		std::istringstream line{text};
-		std::string keyword, name, hand;
+		std::string keyword;
+		std::string name;
+		std::string hand;
 		int number{0};
 		line >> keyword >> name >> number;
 		if (keyword == "gradeline" && false == line.fail())
-			result.push_back({name, number, (line >> hand) && hand == "hand"});
+			result.emplace_back(name, number, (line >> hand) && hand == "hand");
 	}
 	return result;
 }
@@ -738,13 +790,9 @@ std::optional<binding> read_binding(std::string const &Line, scene::layer_contex
 
 std::string binding_line(binding const &Binding, scene::layer_context const &Context)
 {
-	auto const local = [&](glm::dvec3 const &Point) {
-		auto const point{Context.to_local(Point)};
-		return format("%.4f %.4f %.4f", point.x, point.y, point.z);
-	};
-	auto text{Binding.kind + ' ' + std::to_string(Binding.category) + ' ' + local(Binding.location) + ' ' + Binding.key + ' ' + (Binding.turns ? "1 " : "0 ") + std::to_string(Binding.anchors.size())};
+	auto text{std::format("{} {} {} {} {} {}", Binding.kind, Binding.category, local_text(Context, Binding.location), Binding.key, Binding.turns ? 1 : 0, Binding.anchors.size())};
 	for (auto const &anchor : Binding.anchors)
-		text += ' ' + std::to_string(anchor.path) + ' ' + local(anchor.start) + ' ' + local(anchor.end);
+		text += std::format(" {} {} {}", anchor.path, local_text(Context, anchor.start), local_text(Context, anchor.end));
 	return text;
 }
 
@@ -758,6 +806,109 @@ std::string binding_heading()
 //   station <code> line <number> km <km> from <left|right> anchor <switch> [braking <m>] [blocks <signal>=<semi|sbl|sbl4>,...]
 //     [ways <signal>=<1|2>,...] [joints <+|-><x>/<y>/<z>,...] name <the rest of the line, windows-1250>
 // - for an empty word, the joints in the world
+
+namespace
+{
+
+// the items of the word, the commas between them left out
+std::vector<std::string> items_of(std::string_view const Word)
+{
+	std::vector<std::string> result;
+	for (std::size_t from = 0; from < Word.size();)
+	{
+		auto const comma{std::min(Word.find(',', from), Word.size())};
+		result.emplace_back(Word.substr(from, comma - from));
+		from = comma + 1;
+	}
+	return result;
+}
+
+// the settings of the signals the word lists, each <signal>=<value>; an item which isn't one is passed over
+std::vector<std::pair<std::string, std::string>> settings_of(std::string_view const Word)
+{
+	std::vector<std::pair<std::string, std::string>> result;
+	for (auto const &item : items_of(Word))
+		if (auto const equals{item.find('=')}; equals != std::string::npos && equals > 0)
+			result.emplace_back(item.substr(0, equals), item.substr(equals + 1));
+	return result;
+}
+
+block_kind block_of(std::string_view const Word)
+{
+	using enum block_kind;
+	if (Word == "sbl4")
+		return four;
+	return Word == "sbl" || Word == "sbl3" ? three : semi;
+}
+
+char const *block_word(block_kind const Kind)
+{
+	if (Kind == block_kind::four)
+		return "sbl4";
+	return Kind == block_kind::three ? "sbl" : "semi";
+}
+
+// the joints the word lists: +x/y/z for one put by hand, -x/y/z for a planned one taken away
+void read_joints(station &Entry, std::string_view const Word)
+{
+	for (auto const &item : items_of(Word))
+	{
+		if (item.size() < 2 || (item.front() != '+' && item.front() != '-'))
+			continue;
+		if (glm::dvec3 point{0.0}; std::sscanf(item.c_str() + 1, "%lf/%lf/%lf", &point.x, &point.y, &point.z) == 3)
+			(item.front() == '+' ? Entry.joints_added : Entry.joints_removed).push_back(point);
+	}
+}
+
+// the name is the rest of the line
+std::string read_name(std::istringstream &Line)
+{
+	std::string result;
+	std::getline(Line, result);
+	result.erase(0, result.find_first_not_of(' '));
+	// windows-1250 like the rest of the scenery file; earlier builds wrote it in utf-8, which stays as it is
+	if (std::u32string decoded; false == utf8_to_utf32(result, decoded))
+		return win1250_to_utf8(result);
+	return result;
+}
+
+// a signal the line of the station can name
+bool nameable(std::string_view const Signal)
+{
+	return false == Signal.empty() && Signal.find_first_of(" ,=\t") == std::string_view::npos;
+}
+
+std::string blocks_text(station const &Entry)
+{
+	std::string result;
+	for (auto const &[signal, kind] : Entry.blocks)
+		if (nameable(signal))
+			result += std::format("{}{}={}", result.empty() ? " blocks " : ",", signal, block_word(kind));
+	return result;
+}
+
+std::string ways_text(station const &Entry)
+{
+	std::string result;
+	for (auto const &[signal, both] : Entry.ways)
+		if (nameable(signal))
+			result += std::format("{}{}={}", result.empty() ? " ways " : ",", signal, both ? 2 : 1);
+	return result;
+}
+
+std::string joints_text(station const &Entry)
+{
+	std::string result;
+	auto const add = [&result](char const Sign, std::vector<glm::dvec3> const &Points) {
+		for (auto const &point : Points)
+			result += (result.empty() ? " joints " : ",") + format("%c%.3f/%.3f/%.3f", Sign, point.x, point.y, point.z);
+	};
+	add('+', Entry.joints_added);
+	add('-', Entry.joints_removed);
+	return result;
+}
+
+} // namespace
 
 std::optional<station> read_station(std::string const &Line)
 {
@@ -778,46 +929,22 @@ std::optional<station> read_station(std::string const &Line)
 		else if (word == "braking")
 			words >> entry.braking;
 		else if (word == "blocks" && words >> word)
-			for (std::size_t from = 0; from < word.size();)
-			{
-				auto const comma{std::min(word.find(',', from), word.size())};
-				auto const item{word.substr(from, comma - from)};
-				if (auto const equals{item.find('=')}; equals != std::string::npos && equals > 0)
-				{
-					auto const kind{item.substr(equals + 1)};
-					entry.blocks[item.substr(0, equals)] = kind == "sbl4" ? block_kind::four : kind == "sbl" || kind == "sbl3" ? block_kind::three : block_kind::semi;
-				}
-				from = comma + 1;
-			}
+		{
+			for (auto const &[signal, kind] : settings_of(word))
+				entry.blocks[signal] = block_of(kind);
+		}
 		else if (word == "ways" && words >> word)
-			for (std::size_t from = 0; from < word.size();)
-			{
-				auto const comma{std::min(word.find(',', from), word.size())};
-				auto const item{word.substr(from, comma - from)};
-				if (auto const equals{item.find('=')}; equals != std::string::npos && equals > 0)
-					entry.ways[item.substr(0, equals)] = item.substr(equals + 1) == "2";
-				from = comma + 1;
-			}
+		{
+			for (auto const &[signal, ways] : settings_of(word))
+				entry.ways[signal] = ways == "2";
+		}
 		else if (word == "joints" && words >> word)
-			// +x/y/z for one put by hand, -x/y/z for a planned one taken away
-			for (std::size_t from = 0; from < word.size();)
-			{
-				auto const comma{std::min(word.find(',', from), word.size())};
-				auto const item{word.substr(from, comma - from)};
-				glm::dvec3 point{0.0};
-				if (item.size() > 1 && (item.front() == '+' || item.front() == '-') && std::sscanf(item.c_str() + 1, "%lf/%lf/%lf", &point.x, &point.y, &point.z) == 3)
-					(item.front() == '+' ? entry.joints_added : entry.joints_removed).push_back(point);
-				from = comma + 1;
-			}
+			read_joints(entry, word);
 		else if (word == "anchor")
 			words >> entry.anchor;
 		else if (word == "name")
 		{
-			std::getline(words, entry.name);
-			entry.name.erase(0, entry.name.find_first_not_of(' '));
-			// windows-1250 like the rest of the scenery file; earlier builds wrote it in utf-8, which stays as it is
-			if (std::u32string decoded; false == utf8_to_utf32(entry.name, decoded))
-				entry.name = win1250_to_utf8(entry.name);
+			entry.name = read_name(words);
 			break;
 		}
 	}
@@ -837,20 +964,8 @@ std::vector<std::string> station_lines(std::vector<station> const &Stations)
 		if (lines.empty())
 			lines.emplace_back("# stations described in the track editor, the simulation skips these lines");
 		auto const braking{entry.braking > 0 ? format(" braking %d", entry.braking) : std::string{}};
-		std::string blocks;
-		for (auto const &[signal, kind] : entry.blocks)
-			if (false == signal.empty() && signal.find_first_of(" ,=\t") == std::string::npos)
-				blocks += (blocks.empty() ? " blocks " : ",") + signal + (kind == block_kind::four ? "=sbl4" : kind == block_kind::three ? "=sbl" : "=semi");
-		std::string ways;
-		for (auto const &[signal, both] : entry.ways)
-			if (false == signal.empty() && signal.find_first_of(" ,=\t") == std::string::npos)
-				ways += (ways.empty() ? " ways " : ",") + signal + (both ? "=2" : "=1");
-		std::string joints;
-		for (auto const *list : {&entry.joints_added, &entry.joints_removed})
-			for (auto const &point : *list)
-				joints += (joints.empty() ? " joints " : ",") + format("%c%.3f/%.3f/%.3f", list == &entry.joints_added ? '+' : '-', point.x, point.y, point.z);
 		lines.push_back(format("station %s line %s km %s from %s anchor %s%s%s%s%s name %s", station_word(entry.code).c_str(), station_word(entry.line).c_str(), station_word(entry.km).c_str(), entry.reversed ? "right" : "left", entry.anchor.c_str(),
-		                       braking.c_str(), blocks.c_str(), ways.c_str(), joints.c_str(), utf8_to_win1250(entry.name).c_str()));
+		                       braking.c_str(), blocks_text(entry).c_str(), ways_text(entry).c_str(), joints_text(entry).c_str(), utf8_to_win1250(entry.name).c_str()));
 	}
 	return lines;
 }
@@ -863,8 +978,7 @@ std::optional<camera> read_camera(std::vector<std::string> const &Lines)
 	if (Lines.empty())
 		return std::nullopt;
 	std::istringstream values(Lines.front());
-	camera result;
-	if (values >> result.position.x >> result.position.y >> result.position.z >> result.angle.x >> result.angle.y)
+	if (camera result; values >> result.position.x >> result.position.y >> result.position.z >> result.angle.x >> result.angle.y)
 		return result;
 	return std::nullopt;
 }
@@ -930,11 +1044,7 @@ std::vector<std::string> area_lines(std::vector<glm::dvec2> const &Polygon)
 		return lines;
 	lines.emplace_back("# the area the editor downloads the orthophoto and the terrain model in, PUWG 1992 easting northing");
 	for (auto const &point : Polygon)
-	{
-		char text[64];
-		std::snprintf(text, sizeof(text), "point %.2f %.2f", point.x, point.y);
-		lines.emplace_back(text);
-	}
+		lines.push_back(format("point %.2f %.2f", point.x, point.y));
 	return lines;
 }
 

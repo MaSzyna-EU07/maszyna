@@ -402,9 +402,17 @@ vertex_s plant_vertex(plant_s plant, int index)
 	return card_vertex(plant, card, corner);
 }
 
+#include "grass_natural.glsl"
+
 void main()
 {
 	read_kinds();
+	// gfx.grass.natural: the draws of the sward; those of the crops have no layer
+	if (grass_layer() > 0)
+	{
+		natural_plant();
+		return;
+	}
 	int blade = INSTANCE_ID;
 	// the numbers of the blade, drawn in the same order whatever becomes of them
 	uint state = hash(uint(blade) * 0x9E3779B9U ^ hash(uint(int(grass_part.z)) * 0x85EBCA6BU ^ hash(uint(int(grass_part.w)) + 0x27D4EB2FU)));

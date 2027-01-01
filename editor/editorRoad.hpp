@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 #include <glm/glm.hpp>
 
+#include "utilities/functionref.h"
 #include "editor/editorLevelCrossing.hpp"
 #include "world/Road.h"
 #include "world/RoadPoint.h"
@@ -167,7 +168,7 @@ class editor_road
 	// the point where pieces meet or end which is nearest to specified one, within specified distance from it. returns: false if there's none
 	static bool nearest_joint(glm::dvec3 const &Point, double const Radius, glm::dvec3 &Joint);
 	// Visit called for the ends of every piece, a point where several meet as many times (no search for the repeated ones)
-	static void each_joint(std::function<void(glm::dvec3 const &)> const &Visit);
+	static void each_joint(function_ref<void(glm::dvec3 const &)> Visit);
 	// ends of the pieces which meet at specified point
 	static std::vector<piece_end> ends_at(glm::dvec3 const &Point);
 	// junctions with an arm at specified point, each with the number of that arm

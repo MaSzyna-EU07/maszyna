@@ -1304,6 +1304,14 @@ std::pair<double, double> editor_mode::profile_ballast(TTrack const &Track)
 	// the ballast is laid from the foot of the rails down, the rail top being the grade line
 	auto const depth{std::max(0.0, static_cast<double>(Track.fTexHeight1 - Track.fTexHeightOffset)) + Track.rail_height()};
 	auto const foot{0.5 * std::abs(Track.fTrackWidth) + std::abs(Track.fTexWidth) + std::abs(Track.fTexSlope)};
+	// beside a sunk track the ground lies just under its surface, clear of the tops of the rails, rather than at the foot of its ballast
+	if (Track.is_sunken())
+	{
+		auto const sunken{std::min(1.f, std::max(Track.m_sunken.left, Track.m_sunken.right))};
+		// by the blades of a switch the bed is as deep as without its sinking
+		auto const least{Track.eType == tt_Switch ? Track.sunken_room() + 0.01 : 0.06};
+		return {std::min(depth, std::max(least, Track.sunken_room() * (1.0 - sunken) + 0.05)), std::max(0.5, foot)};
+	}
 	return {depth, std::max(0.5, foot)};
 }
 
@@ -1973,8 +1981,9 @@ void editor_mode::profile_apply(bool const Terrain, std::vector<profile::departu
 	state.error.clear();
 	if (state.route.spans.empty() || state.line.points.size() < 2)
 		return;
-	// a line of the model: its grade line set by its command, the model the judge of it: refused with the reasons, or one step
-	if (model_profile_apply())
+	// a line of the model: its grade line set by its command, the model the judge of it: refused with the reasons, or one step. One going
+	// onto the terrain with the tracks around it moves the nodes too: the model takes the heights of them all after that
+	if (false == state.fitting && model_profile_apply())
 		return;
 	auto const edits{m_track_edits};
 	if (state.changed && false == state.fitting ? errors_in_change(state.issues, state.line, state.line_read, state.samples) : has_errors(state.issues))
@@ -2365,8 +2374,8 @@ void editor_mode::render_profile_empty()
 	auto const top{ImGui::GetCursorScreenPos().y + std::max(0.0f, available.y * 0.5f - mouse - line * 2.0f)};
 	auto const left{ImGui::GetCursorScreenPos().x + std::max(0.0f, (available.x - wrap) * 0.5f)};
 	gesture_mouse(*draw, ImVec2(left, top), mouse, "LMB");
-	auto *font{ui_layer::font_bold != nullptr ? ui_layer::font_bold : ImGui::GetFont()};
-	auto const big{ui_layer::font_bold != nullptr ? ui_layer::font_bold->FontSize * ui_layer::font_bold->Scale * ImGui::GetIO().FontGlobalScale : ImGui::GetFontSize() * 1.2f};
+	auto *font{ui_look::font_bold != nullptr ? ui_look::font_bold : ImGui::GetFont()};
+	auto const big{ui_look::font_bold != nullptr ? ui_look::font_bold->FontSize * ui_look::font_bold->Scale * ImGui::GetIO().FontGlobalScale : ImGui::GetFontSize() * 1.2f};
 	auto const textleft{left + mouse * 0.68f + line};
 	draw->AddText(font, big, ImVec2(textleft, top + line * 0.2f), ImGui::GetColorU32(ImGuiCol_Text), headline.c_str());
 	draw->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(textleft, top + big + line * 0.6f), ImGui::GetColorU32(ImGuiCol_TextDisabled), detail.c_str(), nullptr, wrap - (textleft - left));

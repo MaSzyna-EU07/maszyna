@@ -1118,6 +1118,19 @@ void roadpoint_node::close(bool const Closed)
 	}
 }
 
+roadpoint_node::crossing_memory roadpoint_node::remembered() const
+{
+	return {.closed = m_closed, .hold = m_hold, .look = m_scan, .seen = m_seen};
+}
+
+void roadpoint_node::restore(crossing_memory const &Memory)
+{
+	m_hold = Memory.hold;
+	m_scan = Memory.look;
+	m_seen = Memory.seen;
+	close(Memory.closed);
+}
+
 // puts a waiting vehicle on the road when its time comes
 void roadpoint_node::update_spawn(double const Deltatime)
 {

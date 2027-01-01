@@ -15,8 +15,10 @@
 #include "editor/project/projectSession.hpp"
 
 #include <cmath>
+#include <functional>
 #include <set>
 #include <sstream>
+#include <string>
 
 namespace {
 
@@ -30,6 +32,25 @@ layout::create_line straight_along_z(double const X, double const From, double c
 	result.end = {X, 10.0, To};
 	result.category = line_class();
 	return result;
+}
+
+// the chainage of the middle of the arc of the vertex, below 0 if it has none
+double middle_of_arc(layout::line const &Line, layout::vertex_id const Vertex) {
+	double result{-1.0};
+	for (auto const &e : Line.solved.elements) {
+		if (e.role == layout::element_role::arc && e.vertex == layout::number(Vertex)) {
+			result = e.chainage + 0.5 * e.length;
+		}
+	}
+	return result;
+}
+
+// the axis of the number of a path in its entry, counted from the first one: of its start or of its end; 99 for the others
+std::size_t axis_of(std::size_t const Offset) {
+	if (Offset < 3) {
+		return Offset;
+	}
+	return Offset >= 10 && Offset < 13 ? Offset - 10 : 99;
 }
 
 line_id last_line(layout::model const &Model) {
@@ -127,10 +148,10 @@ TEST_CASE("layout editing: a line laid on from the free end of another one share
 	auto again{straight_along_z(5.0, 400.0, 900.0)};
 	again.start_node = end;
 	CHECK_FALSE(model.execute(again).done);
-	auto const &farthest{*std::prev(model.state().nodes().end())};
+	auto const farthest{std::prev(model.state().nodes().end())->first};
 	auto kinked{straight_along_z(0.0, 700.0, 900.0)};
 	kinked.end = {50.0, 10.0, 900.0};
-	kinked.start_node = farthest.first;
+	kinked.start_node = farthest;
 	auto const before{model.state()};
 	CHECK_FALSE(model.execute(kinked).done);
 	CHECK(model.state().same(before));
@@ -177,12 +198,7 @@ TEST_CASE("layout editing: the line alongside a straight and alongside the curve
 			CHECK(std::abs(made.radius - vertex.radius) == doctest::Approx(4.0 + widening).epsilon(1e-6));
 			CHECK(made.cant == vertex.cant);
 			// the arcs concentric: the middle of the arc alongside as far from the line's as the spacing in the curve, within 2 mm
-			double middle{-1.0};
-			for (auto const &e : source.solved.elements) {
-				if (e.role == layout::element_role::arc && e.vertex == layout::number(vertex.id)) {
-					middle = e.chainage + 0.5 * e.length;
-				}
-			}
+			auto const middle{middle_of_arc(source, vertex.id)};
 			REQUIRE(middle >= 0.0);
 			double distance{0.0};
 			layout::chainage_of(alongside.solved, source.solved.position(middle), &distance);
@@ -206,7 +222,8 @@ TEST_CASE("layout editing: alongside a curve under 250 m the spacing is widened 
 	layout::vertex corner;
 	corner.point = {0.0, 400.0};
 	corner.radius = 200.0;
-	corner.transition_in = corner.transition_out = 30.0;
+	corner.transition_in = 30.0;
+	corner.transition_out = 30.0;
 	sharp.vertices = {corner};
 	layout::model model;
 	auto const laid{model.execute(sharp)};
@@ -242,7 +259,8 @@ TEST_CASE("layout editing: alongside a curve under 250 m the spacing is widened 
 	}
 	// with no transitions to take it, the spacing isn't widened, and told why
 	auto plain{sharp};
-	plain.vertices.front().transition_in = plain.vertices.front().transition_out = 0.0;
+	plain.vertices.front().transition_in = 0.0;
+	plain.vertices.front().transition_out = 0.0;
 	plain.start.x += 1000.0;
 	plain.end.x += 1000.0;
 	plain.vertices.front().point.x += 1000.0;
@@ -281,14 +299,14 @@ TEST_CASE("project session: the switch track of a turnout made by the session, t
 	auto const pieces{session.generate(line).pieces};
 	REQUIRE_FALSE(pieces.empty());
 	std::vector<project::session::written_piece> written;
-	for (std::size_t i = 0; i < pieces.size(); ++i) {
-		written.push_back({pieces[i].name, pieces[i].text, "mapa.scn"});
+	for (auto const &piece : pieces) {
+		written.emplace_back(piece.name, piece.text, "mapa.scn");
 	}
 	// as a track of it written into another file of the map
-	written.push_back({pieces.front().name + "_b", pieces.front().text, "mapa_tory.scm"});
+	written.emplace_back(pieces.front().name + "_b", pieces.front().text, "mapa_tory.scm");
 	session.record_written(line, written);
 	session.record_written(turnout.main, {{made.name, made.text, "mapa_tory.scm", "switch"}});
-	std::set<std::string> files;
+	std::set<std::string, std::less<>> files;
 	std::size_t switches{0};
 	for (auto const &node : session.project().generated) {
 		if (node.line == line) {
@@ -299,7 +317,7 @@ TEST_CASE("project session: the switch track of a turnout made by the session, t
 			CHECK(node.line == turnout.main);
 		}
 	}
-	CHECK(files == std::set<std::string>{"mapa.scn", "mapa_tory.scm"});
+	CHECK(files == std::set<std::string, std::less<>>{"mapa.scn", "mapa_tory.scm"});
 	CHECK(switches == 1);
 	// written again: the records of the line give way to the new ones, whatever file they were in
 	session.record_written(line, {{pieces.front().name, pieces.front().text, "mapa.scn"}});
@@ -334,9 +352,7 @@ TEST_CASE("project generated: the entry of a track of the generator moved for a 
 	// node -1 0 name track normal length, 13 words of the surface, then the path: the start and its roll, two control vectors, the end
 	std::size_t const path{7 + 13};
 	for (std::size_t i = 0; i < before.size(); ++i) {
-		auto const offset{i >= path ? i - path : 99};
-		auto const axis{offset < 3 ? offset : offset >= 10 && offset < 13 ? offset - 10 : 99};
-		if (axis < 3) {
+		if (auto const axis{i >= path ? axis_of(i - path) : 99}; axis < 3) {
 			CHECK(std::stod(after[i]) == std::stod(before[i]) - shift[static_cast<glm::length_t>(axis)]);
 		}
 		else {
@@ -367,11 +383,11 @@ TEST_CASE("project session: a save writing one part of a double switch, a slip o
 		std::vector<project::session::written_piece> parts;
 		for (auto const &part : session.generate(turnout.id).parts) {
 			if (part.is_switch) {
-				parts.push_back({part.name, part.text, "mapa.scn", "switch"});
+				parts.emplace_back(part.name, part.text, "mapa.scn", "switch");
 				continue;
 			}
 			for (auto const &piece : part.pieces[0]) {
-				parts.push_back({piece.name, piece.text, "mapa.scn", "track"});
+				parts.emplace_back(piece.name, piece.text, "mapa.scn", "track");
 			}
 		}
 		REQUIRE(parts.size() > 1);

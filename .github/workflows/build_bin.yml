@@ -43,7 +43,8 @@ jobs:
   # workflows), except a pull request into master (staging into master): that is the check before a release, of the
   # merge, with both variants. A pull request from a fork has no push run here and builds as before. A push that changes only
   # documentation or the data of the scenario tests (which the binaries don't contain) builds nothing either: the
-  # download of the branch stays at its last build, of the same binaries. Pushes to staging and master and manual runs
+  # download of the branch stays at its last build, of the same binaries, and the check of the push takes the result of
+  # that build (the job `built-before`), which may still be going or have failed. Pushes to staging and master and manual runs
   # always build. A merge group of the queue is compared with staging, as a new branch is, so the comparison covers the
   # pull requests queued ahead of it too (`merge_group.base_sha` can be the group ahead). The checks are job-level
   # conditions, not `paths-ignore` or `branches-ignore` on the trigger: a skipped job counts as passed, a workflow that
@@ -61,8 +62,11 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+      # for the run which built the commit before a push without code
+      actions: read
     outputs:
       build: ${{ steps.decide.outputs.build }}
+      built-by: ${{ steps.decide.outputs.built-by }}
       variants: ${{ steps.decide.outputs.variants }}
       noavx2: ${{ steps.decide.outputs.noavx2 }}
       macos: ${{ steps.decide.outputs.macos }}
@@ -75,6 +79,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           REPO: ${{ github.repository }}
           REF: ${{ github.ref }}
+          BRANCH: ${{ github.ref_name }}
           SHA: ${{ github.sha }}
           BEFORE: ${{ github.event.before }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -112,6 +117,8 @@ jobs:
             echo "sign=false" >> "$GITHUB_OUTPUT"
           fi
           build() { echo "$1"; echo "build=true" >> "$GITHUB_OUTPUT"; exit 0; }
+          # the commit an earlier push to this branch left, when the push is compared with one
+          from=""
           case "$EVENT_NAME" in
             pull_request)
               [ "$BASE_REF" != master ] || build "A pull request into master, building the merge."
@@ -136,9 +143,11 @@ jobs:
               fi
               files=""
               for base in $bases; do
-                # the compare lists at most 300 files: more than that, or no list, builds
-                if out="$(gh api "repos/$REPO/compare/$base...$SHA" --jq 'if (.files | length) < 300 then (.files[] | .filename, (.previous_filename // empty)) else error("too many files") end')"; then
-                  files="$out"
+                # the compare lists at most 300 files: more than that, or no list, builds. the first line is the commit the
+                # files are changed from: the one before the push, or an older one after a forced push
+                if out="$(gh api "repos/$REPO/compare/$base...$SHA" --jq 'if (.files | length) < 300 then .merge_base_commit.sha, (.files[] | .filename, (.previous_filename // empty)) else error("too many files") end')"; then
+                  files="$(printf '%s\n' "$out" | tail -n +2)"
+                  [ "$base" != "$BEFORE" ] || from="$(printf '%s\n' "$out" | head -n 1)"
                   break
                 fi
               done ;;
@@ -150,8 +159,51 @@ jobs:
           if printf '%s\n' "$files" | grep -Evq '(\.md$|^docs/|^LICENSE|^tests/scenarios/)'; then
             build "Code changed, building."
           fi
+          if [ -n "$from" ]; then
+            run="$(gh api -X GET "repos/$REPO/actions/workflows/build_bin.yml/runs" -f head_sha="$from" -f branch="$BRANCH" -f event=push --jq '.workflow_runs[0].id // empty')" || run=""
+            [ -n "$run" ] || build "No build of $from is found, building."
+            echo "The result is that of the build of $from."
+            echo "built-by=$run" >> "$GITHUB_OUTPUT"
+          fi
           echo "Only documentation or scenario test data changed, the binaries are not built."
           echo "build=false" >> "$GITHUB_OUTPUT"
+
+  # ============================================================
+  # The build a push without code goes by
+  # ============================================================
+
+  # Waits for the `Build binaries` check of the run which built the commit before the push, and ends as it did. That run may
+  # have been a push without code itself, which waited for the one before it. After a build which failed is run again and
+  # passes, this job has to be run again as well.
+  built-before:
+    name: Build of the last commit with code
+    needs: changes
+    if: needs.changes.outputs.built-by != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    permissions:
+      actions: read
+    steps:
+      - name: Wait for its result
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: repos/${{ github.repository }}/actions/runs/${{ needs.changes.outputs.built-by }}
+        run: |
+          echo "Waiting for $GITHUB_SERVER_URL/${RUN#repos/}"
+          while true; do
+            # the state of the run first: its last job is there once it is completed. an answer which doesn't come is asked for again
+            if state="$(gh api "$RUN" --jq .status)" \
+              && result="$(gh api "$RUN/jobs?per_page=100" --jq '.jobs[] | select(.name == "Build binaries") | .conclusion // empty')"; then
+              if [ "$result" = success ]; then
+                echo "It passed."
+                exit 0
+              elif [ -n "$result" ] || [ "$state" = completed ]; then
+                echo "::error::The build of the last commit with code didn't pass (${result:-no result}). Once it does, run this job again."
+                exit 1
+              fi
+            fi
+            sleep 60
+          done
 
   # ============================================================
   # Windows / MSVC
@@ -170,7 +222,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.build == 'true'
     runs-on: windows-2022
-    # actions: read for the compiler cache of staging, which a push of another branch takes from staging's artifacts
+    # actions: read for the compiler cache of staging, taken from staging's artifacts when the Actions cache has none
     permissions:
       contents: read
       actions: read
@@ -1009,7 +1061,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.build == 'true'
     runs-on: ubuntu-24.04
-    # actions: read for the compiler cache of staging, which a push of another branch takes from staging's artifacts
+    # actions: read for the compiler cache of staging, taken from staging's artifacts when the Actions cache has none
     permissions:
       contents: read
       actions: read
@@ -1136,10 +1188,12 @@ jobs:
       # stack is read with addr2line on the shipped file), and the precompiled headers. With 500M the cache was full
       # half-way through a build and evicted what it had just stored (620 cleanups, 13.7% hits on staging on 2026-12-21:
       # no more than the files of the libraries built without the precompiled header).
+      # One build takes 1.5 GB (2026-12-31). The limit has room for two and more: a commit which changes stdafx.h stores all of
+      # them anew before the old ones go (.github/actions/ccache-save).
       - name: Configure
         env:
           CCACHE_DIR: ${{ runner.temp }}/ccache
-          CCACHE_MAXSIZE: 3G
+          CCACHE_MAXSIZE: 5G
           # the game and eu07_core use a precompiled header (stdafx.h): ccache caches such compilations only with
           # this sloppiness, else it compiles every file in full
           CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
@@ -1161,7 +1215,7 @@ jobs:
       - name: Build
         env:
           CCACHE_DIR: ${{ runner.temp }}/ccache
-          CCACHE_MAXSIZE: 3G
+          CCACHE_MAXSIZE: 5G
           CCACHE_BASEDIR: ${{ github.workspace }}
           # the game and eu07_core use a precompiled header (stdafx.h): ccache caches such compilations only with
           # this sloppiness, else it compiles every file in full
@@ -1419,14 +1473,15 @@ jobs:
   # ============================================================
 
   # The one check the ruleset of staging requires, on pull requests and in the merge queue. It always runs, so it is
-  # reported under this name whatever the jobs above did: skipped builds (nothing to build) pass, a failed or cancelled
+  # reported under this name whatever the jobs above did: skipped builds (nothing to build) pass, unless the build they
+  # rely on (`built-before`) didn't, a failed or cancelled
   # build, its unit tests or the walk of the crash self-test fail it. A job that merely `needs` the builds would be
   # skipped when one fails, and a skipped check counts as passed. macOS is left out, as in the publish job. The pull
   # request run of a branch of this repository builds nothing (its push run builds the commit), so it reports under
   # another name, and only the push run gives the required check.
   result:
     name: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'master' && 'Build binaries (built by the push run)' || 'Build binaries' }}
-    needs: [changes, windows, symbols, linux]
+    needs: [changes, built-before, windows, symbols, linux]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5

@@ -348,6 +348,7 @@ editor_track::state editor_track::capture(TTrack const &Track)
 	result.sleeper_skin = Track.m_sleeper_skin_name;
 	result.sleeper_offset = Track.m_sleeper_offset;
 	result.sleeper_ballast = Track.m_sleeper_ballast_z;
+	result.sunken = Track.m_sunken;
 	result.timber_model = Track.m_timber_model_name;
 	result.timber_skin = Track.m_timber_skin_name;
 	result.blend = Track.m_blend;
@@ -459,6 +460,7 @@ void editor_track::apply(TTrack &Track, state const &State)
 	Track.m_sleeper_skin_name = State.sleeper_skin;
 	Track.m_sleeper_offset = State.sleeper_offset;
 	Track.m_sleeper_ballast_z = State.sleeper_ballast;
+	Track.sunken(State.sunken);
 	Track.m_timber_model_name = State.timber_model;
 	Track.m_timber_skin_name = State.timber_skin;
 	Track.m_blend = State.blend;
@@ -1615,7 +1617,17 @@ bool walkChain(TTrack *From, TTrack const *To, bool const Throughend, bool const
 
 } // namespace
 
-bool editor_track::find_chain(TTrack *From, TTrack const *To, chain &Chain, std::string &Error, bool const Switches)
+namespace
+{
+
+bool holds(editor_track::chain const &Way, TTrack const *Track)
+{
+	return Track != nullptr && std::ranges::find(Way.tracks, Track) != Way.tracks.end();
+}
+
+} // namespace
+
+bool editor_track::find_chain(TTrack *From, TTrack const *To, chain &Chain, std::string &Error, bool const Switches, TTrack const *Through)
 {
 	Chain = {};
 	if (From == nullptr || To == nullptr)
@@ -1631,9 +1643,20 @@ bool editor_track::find_chain(TTrack *From, TTrack const *To, chain &Chain, std:
 
 	Chain.tracks = {From};
 	Chain.forward = {true};
-	if (From != To && false == walkChain(From, To, true, Switches, Chain) && false == walkChain(From, To, false, Switches, Chain))
+	if (From != To)
 	{
-		Chain = {};
+		// on past its end first, then the other way; on a closed line both lead there, the one through the track asked for is taken
+		auto found{walkChain(From, To, true, Switches, Chain)};
+		if (chain back; (false == found || (Through != nullptr && false == holds(Chain, Through))) && walkChain(From, To, false, Switches, back) && (false == found || holds(back, Through)))
+		{
+			Chain = std::move(back);
+			found = true;
+		}
+		if (false == found)
+			Chain = {};
+	}
+	if (Chain.tracks.empty())
+	{
 		Error = Switches ? "The selected paths aren't connected along the main tracks of the switches" : "The selected paths aren't connected by a chain of regular paths (switches end the chain)";
 		return false;
 	}
@@ -1854,7 +1877,7 @@ struct StraightLine
 	// the path of the track which goes on along the line from the joint, -1 for none
 	int pathFrom(TTrack const *Other, glm::dvec3 const &Joint) const;
 	// adds the paths going on along the line from the first one, out of its end or out of its start
-	void extend(StraightMembers &Members, TTrack *First, int const Firstpath, bool const Forward) const;
+	void extend(StraightMembers &Members, TTrack const *First, int const Firstpath, bool const Forward) const;
 	// the paths and the ends of the straight, its length and grade
 	void measure(StraightMembers const &Members, editor_track::straight &Result) const;
 };
@@ -1881,7 +1904,7 @@ int StraightLine::pathFrom(TTrack const *Other, glm::dvec3 const &Joint) const
 	return -1;
 }
 
-void StraightLine::extend(StraightMembers &Members, TTrack *First, int const Firstpath, bool const Forward) const
+void StraightLine::extend(StraightMembers &Members, TTrack const *First, int const Firstpath, bool const Forward) const
 {
 	TTrack const *current{First};
 	int path{Firstpath};
@@ -3765,6 +3788,7 @@ std::optional<editor_track::switch_template> editor_track::template_of(switch_de
 		entry.second = {shape.paths[2], shape.paths[3]};
 		entry.link = shape.paths[4];
 		entry.stagger = shape.stagger;
+		entry.branched = shape.branched;
 	}
 	auto const decimals = [](double const Value) { return format("%.3f", Value); };
 	entry.label = Design.name + "  a " + decimals(entry.a) + " b " + decimals(entry.b) + (Design.note.empty() ? std::string{} : " " + Design.note);
@@ -3878,6 +3902,8 @@ void write_ending(std::ostream &Text, TTrack const &Style, bool const Switch)
 			if (lengths[end] != track_blend::default_length)
 				Text << (kind == track_blend::kind::rails ? "blendrails " : "blendballast ") << end + 1 << ' ' << lengths[end] << ' ';
 	}
+	if (Style.m_sunken.any())
+		Text << "sunken " << track_bed::WriteSunken(Style.m_sunken) << ' ';
 	Text << "endtrack\n";
 }
 
@@ -4027,7 +4053,7 @@ void editor_track::move_straights(std::vector<straight> const &Lines, std::vecto
 	for (auto const &line : Lines)
 		for (auto *track : line.tracks)
 			add_unique(members, track);
-	auto const member = [&](TTrack const *Track) { return std::ranges::find(members, Track) != members.end(); };
+	auto const member = [&members](TTrack const *Track) { return std::ranges::find(members, Track) != members.end(); };
 	for (std::size_t i = 0; i < Lines.size() && i < Ends.size(); ++i)
 		move_straight(Lines[i], Ends[i].first, Ends[i].second, member);
 }

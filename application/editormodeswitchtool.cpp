@@ -310,6 +310,7 @@ void editor_mode::render_switch_ui()
 		ImGui::PushTextWrapPos(0.0f);
 		ImGui::TextColored(ui_style::Ink(tool.status == tool.refusal ? editor_flow::kRefused : kDragWarning), "%s", tool.status.c_str());
 		ImGui::PopTextWrapPos();
+		render_switch_way_out();
 	}
 	render_stray_drives();
 
@@ -346,8 +347,9 @@ int editor_mode::switch_drag_side(std::string &Refusal) const
 		curved_switch_pose(forward, side);
 		if (tool.connection >= 0 || tool.armed < 0 || tool.armed >= static_cast<int>(tool.templates.size()) || tool.templates[tool.armed].double_slip)
 			return side;
-		if (auto const preview{switch_preview()}; preview.size() >= 2)
-			if (auto const report{curved_switch_report(preview, tool.frame, curved_switch_start(forward), forward, &tool.frame_tracks)}; false == report.refusals.empty())
+		// what the switch breaks only where it finds no place
+		if (auto const preview{switch_preview()}; preview.size() >= 2 && false == dragged_spot().found())
+			if (auto const report{curved_switch_report(tool.templates[tool.armed], preview, tool.frame, curved_switch_start(forward), forward, &tool.frame_tracks)}; false == report.refusals.empty())
 				Refusal = report.refusals.front();
 		return side;
 	}
@@ -428,9 +430,15 @@ std::size_t editor_mode::set_switch_timbers(std::string const &Model)
 		if (taken.insert(Track).second && Track->m_timber_model_name != Model)
 			tracks.push_back(Track);
 	};
+	// the piece between the two switches of a double one lies on their timbers
+	auto const joins_switches = [](TTrack const &Track) {
+		auto constexpr longest{2.0};
+		auto const switched = [](TTrack const *Joined) { return Joined != nullptr && Joined->eType == tt_Switch; };
+		return Track.eType == tt_Normal && Track.Length() < longest && switched(Track.CurrentPrev()) && switched(Track.CurrentNext());
+	};
 	for (auto *track : simulation::Paths.sequence())
 	{
-		if (track == nullptr || track->m_editorremoved || (track->iCategoryFlag & 15) != 1 || (track->eType != tt_Switch && track->m_crossings.empty()))
+		if (track == nullptr || track->m_editorremoved || (track->iCategoryFlag & 15) != 1 || (track->eType != tt_Switch && track->m_crossings.empty() && false == joins_switches(*track)))
 			continue;
 		take(track);
 		// the curves inside a slip cross no rails, but their ballast lies over its timbers too

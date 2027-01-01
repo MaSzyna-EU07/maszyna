@@ -536,16 +536,18 @@ bool device::create(instance const &Instance, std::string &Reason, std::vector<s
 
 	VkDeviceCreateInfo create{};
 	create.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
+	// the chain: the fault report, the present ids, the features always asked for
 	create.pNext = enabled.head();
+	fault.pNext = enabled.head();
 	if (m_low_latency)
 	{
 		presentid.presentId = VK_TRUE;
-		presentid.pNext = const_cast<void *>(create.pNext);
+		presentid.pNext = enabled.head();
 		create.pNext = &presentid;
+		fault.pNext = &presentid;
 	}
 	if (m_device_fault)
 	{
-		fault.pNext = const_cast<void *>(create.pNext);
 		create.pNext = &fault;
 	}
 	create.queueCreateInfoCount = static_cast<std::uint32_t>(queues.size());

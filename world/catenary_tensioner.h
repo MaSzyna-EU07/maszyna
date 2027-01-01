@@ -384,6 +384,10 @@ struct tensioner_input {
     bool beam { false };
     double beam_reach { 0.0 };
     bool safety_up { false };               // arms of the safety device 4600 upwards (a stay on the side of the wires, two anchorings on a mast)
+    // pulleys in series: the safety device of two arms (entry "safety" of the device) in place of the one with a bar; a device of all the wires
+    // takes it when both are set
+    bool two_arms_messenger { false };
+    bool two_arms_contact { false };
     bool old_guide { false };               // old guide of the rings 5060 and the rods 5050 (card 23-0454) in place of the tube 5070
     // points at which the chains to the messenger wire and to the contact wires aim (the last suspension, axes of the device);
     // without them the chains are horizontal along +X
@@ -399,7 +403,7 @@ struct tensioner_input {
     bool slack { false };
     // messenger wire alone (Jan, 2026-12-06): there are no contact wires, the lever tilted by 45 degrees towards the messenger wire (its hole nearer to the wires)
     bool messenger_only { false };
-    double gravity { 0.981 };           // daN/kg
+    double weight_of_kilogram { 0.981 }; // daN/kg
     // support: name of the mast (choice of the holders) and its thickness from the face to the back (along the wires; mast 161x - the width along the track,
     // the screws of the holders go through it) at the height over the rail head; empty = without holders
     std::string pole;
@@ -473,11 +477,16 @@ struct tensioner_vertex {
     std::array<double, 3> normal;
 };
 
+// what the ends of a rope have
+struct rope_ends {
+    std::string eye;                    // an eye (zero where it meets the rope, the point "eye" in +Z at the attachment) at both ends; empty = none
+    double eye_length { 0.0 };
+    std::string spacer;                 // sliding spacer (6411) on the pin of the eye at the rod of the weights (the end of the rope), its axis along the pin; empty = none
+    double spacer_length { 0.0 };
+};
+
 // the rope as a single procedural solid: a tube of the radius Radius with Sides walls along the whole path Result.rope (the arcs on the
-// pulleys every 5°), without joints. Eye (when not empty): an eye of the length EyeLength (zero where it meets the rope, the point "eye" in +Z at the
-// attachment) at both ends, added to Result.parts; the tube is shorter by the eyes
-// Spacer: sliding spacer (6411) on the pin of the eye at the rod of the weights (the end of the rope), its axis along the pin; empty = none
-void tensioner_rope_solid( tensioner_result &Result, double Radius, int Sides, std::string const &Eye, double EyeLength, std::vector<tensioner_vertex> &Triangles,
-    std::string const &Spacer = {}, double SpacerLength = 0.0 );
+// pulleys every 5°), without joints. The eyes of Ends are added to Result.parts; the tube is shorter by them
+void tensioner_rope_solid( tensioner_result &Result, double Radius, int Sides, rope_ends const &Ends, std::vector<tensioner_vertex> &Triangles );
 
 } // namespace catenary

@@ -12,13 +12,15 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <numbers>
 #include <random>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace {
 
-double constexpr pi{3.14159265358979323846};
+double constexpr pi{std::numbers::pi};
 
 glm::dvec2 heading(double const Degrees) { return {std::cos(Degrees * pi / 180.0), std::sin(Degrees * pi / 180.0)}; }
 
@@ -29,12 +31,12 @@ struct catalogue_shapes {
 	std::vector<std::string> names;
 	std::vector<trace_station::turnout_shape> shapes;
 	int index(std::string const &Name) const {
-		auto const found{std::find(names.begin(), names.end(), Name)};
+		auto const found{std::ranges::find(names, Name)};
 		return found != names.end() ? static_cast<int>(found - names.begin()) : -1;
 	}
 };
 
-catalogue_shapes plain_turnouts(std::string const &Rail) {
+catalogue_shapes plain_turnouts(std::string_view const Rail) {
 	catalogue_shapes result;
 	for (auto const &design : switch_design::catalogue_entries()) {
 		if (design.type != "Rz" || design.rail != Rail || design.movable)
@@ -366,8 +368,8 @@ TEST_CASE("trace_station: the turnout a line ends with told by the few clicks of
 			auto const x{main.direction * static_cast<double>(direction)};
 			auto const y{left(x) * static_cast<double>(side)};
 			auto const start{120.0};
-			std::vector<glm::dvec2> points{main.point(start) - x * 0.5};
-			std::vector<double> sigmas{0.1};
+			std::vector points{main.point(start) - x * 0.5};
+			std::vector sigmas{0.1};
 			auto first{0.0};
 			while (station_offset(shape, 4.75, first) < 1.5)
 				first += 0.5;

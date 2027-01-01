@@ -104,7 +104,7 @@ void button_tooltip(tool_button const &Button)
 	else
 		ImGui::SetTooltip("%s", title.c_str());
 	if (Button.description != nullptr)
-		ui::rest_description(Button.description, title, ui_layer::font_bold);
+		ui::rest_description(Button.description, title, ui_look::font_bold);
 }
 
 // a hook of an arrow: back to the left for undo, on to the right for redo, R its size from the centre
@@ -244,7 +244,7 @@ bool capsule_button(tool_button const &Button, int const Id, ImU32 const Accent)
 	if (hovered)
 		ImGui::SetTooltip("%s", title.c_str());
 	if (auto const *const description{Button.description != nullptr ? Button.description : Button.tooltip}; description != nullptr)
-		ui::rest_description(description, title, ui_layer::font_bold);
+		ui::rest_description(description, title, ui_look::font_bold);
 	return clicked;
 }
 
@@ -346,6 +346,7 @@ void editor_mode::trackTools(std::vector<tool_button> &Buttons)
 	// the tools of laying track first, then the signals, the km and the posts a plain line needs; the others behind More, shown while one of them is in use
 	add(track_tab::path, false);
 	add(track_tab::lay, false);
+	add(track_tab::trace, false);
 	add(track_tab::straights, false);
 	add(track_tab::turnout, false);
 	add(track_tab::parallel, false);
@@ -817,7 +818,7 @@ void editor_mode::render_mode_plate()
 		if (entry.which == current)
 			chosen = &entry;
 	// the plate in the colour of the mode: its icon, its name in the bold font, its key under it
-	auto *font{ui_layer::font_bold != nullptr ? ui_layer::font_bold : ImGui::GetFont()};
+	auto *font{ui_look::font_bold != nullptr ? ui_look::font_bold : ImGui::GetFont()};
 	auto const fontsize{font->FontSize * font->Scale * ImGui::GetIO().FontGlobalScale};
 	auto const name{font->CalcTextSizeA(fontsize, FLT_MAX, 0.0f, chosen->label)};
 	auto const iconside{editor_icons::size()};
@@ -838,7 +839,7 @@ void editor_mode::render_mode_plate()
 	auto const keysize{ImGui::GetFontSize() * 0.85f};
 	auto const top{middle - (fontsize + keysize) * 0.5f};
 	list->AddText(font, fontsize, ImVec2(textx, top), white, chosen->label);
-	if (ui_layer::font_bold == nullptr)
+	if (ui_look::font_bold == nullptr)
 		list->AddText(font, fontsize, ImVec2(textx + 1.0f, top), white, chosen->label);
 	list->AddText(ImGui::GetFont(), keysize, ImVec2(textx, top + fontsize), IM_COL32(255, 255, 255, 200), chosen->key);
 	// a chevron: the list of the modes opens from it
@@ -848,7 +849,7 @@ void editor_mode::render_mode_plate()
 	if (hovered)
 		ImGui::SetTooltip("%s", STR_C("Work modes"));
 	ui::rest_description(std::format("{}\n\n{}", chosen->description, STR_C("A click opens the list of the work modes; F2 to F6 switch to them at once.")), std::format("{}  [{}]", chosen->label, chosen->key),
-	                     ui_layer::font_bold);
+	                     ui_look::font_bold);
 	if (false == ImGui::BeginPopup("##modes"))
 		return;
 	ImGui::TextDisabled("%s", STR_C("Work modes"));
@@ -859,7 +860,7 @@ void editor_mode::render_mode_plate()
 		auto const rowwidth{std::max(240.0f * s, ImGui::GetContentRegionAvail().x)};
 		ImGui::PushID(static_cast<int>(entry.which));
 		auto const picked{ImGui::Selectable("##mode", entry.which == current, 0, ImVec2(rowwidth, rowheight))};
-		ui::rest_description(entry.description, std::format("{}  [{}]", entry.label, entry.key), ui_layer::font_bold);
+		ui::rest_description(entry.description, std::format("{}  [{}]", entry.label, entry.key), ui_look::font_bold);
 		ImGui::PopID();
 		auto *popup{ImGui::GetWindowDrawList()};
 		auto const square{26.0f * s};
@@ -918,10 +919,10 @@ void editor_mode::render_history_button(bool const Redo, float const Side)
 		ImGui::SetTooltip("%s", (Redo ? format(STR_C("Redo (Ctrl+Y): %zu steps"), steps) : format(STR_C("Undo (Ctrl+Z): %zu steps"), steps)).c_str());
 	// the same descriptions as those of the edit menu
 	if (Redo)
-		ui::rest_description(STR_C("Makes the change taken back with Ctrl+Z again, one by one, in the order they were taken back."), STR_C("Redo  [Ctrl+Y]"), ui_layer::font_bold);
+		ui::rest_description(STR_C("Makes the change taken back with Ctrl+Z again, one by one, in the order they were taken back."), STR_C("Redo  [Ctrl+Y]"), ui_look::font_bold);
 	else
 		ui::rest_description(STR_C("Takes back the last change made in the editor, such as a move, an object added or deleted, or a change of the tracks or the terrain. Pressed again, it goes further back. Ctrl+Y makes a change taken back again."),
-		                     STR_C("Undo  [Ctrl+Z]"), ui_layer::font_bold);
+		                     STR_C("Undo  [Ctrl+Z]"), ui_look::font_bold);
 	if (false == clicked || false == enabled)
 		return;
 	if (Redo)

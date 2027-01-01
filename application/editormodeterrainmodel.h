@@ -205,7 +205,7 @@ class TerrainModelTool final : public editor_tool
 		// the model from the sheets downloaded by hand (.asc) in a folder, where they lie; kept per scenery
 		std::string sheetscenery; // the scenery the settings below were read for
 		bool sheets{false};
-		char sheetfolder[512]{};
+		std::array<char, 512> sheetfolder{};
 		float correction{0.0f}; // m added to the heights of the sheets
 		bool grow{true}; // while a track is laid, the terrain is made around the cursor where there's none
 		// the answer Without terrain for the scenery open: nothing of the model is made around the camera by itself, whatever the

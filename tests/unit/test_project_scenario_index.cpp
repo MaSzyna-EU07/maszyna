@@ -38,9 +38,9 @@ TEST_CASE("scenario index: the scenarios using the map, what the map defines and
 	CHECK(index.problems.empty());
 	CHECK(index.map == "mapa/mapa.scm");
 	// the template of the signal gives the names of its parameters; a comment defines nothing
-	CHECK(index.tracks == std::set<std::string>{"tor_1", "tor_2", "tor_3", "zwr_1"});
-	CHECK(index.events == std::set<std::string>{"sem_a_s1", "sem_a_sr2", "tor_1_zajety", "zwr_1_plus"});
-	CHECK(index.memcells == std::set<std::string>{"sem_a_mem", "stacja_mem"});
+	CHECK(index.tracks == std::set<std::string, std::less<>>{"tor_1", "tor_2", "tor_3", "zwr_1"});
+	CHECK(index.events == std::set<std::string, std::less<>>{"sem_a_s1", "sem_a_sr2", "tor_1_zajety", "zwr_1_plus"});
+	CHECK(index.memcells == std::set<std::string, std::less<>>{"sem_a_mem", "stacja_mem"});
 	// the scenario of another map isn't among them, the one including the map through a file of its own is
 	REQUIRE(index.scenarios.size() == 2);
 	CHECK(index.scenarios[0].scenario == "poranek.scn");

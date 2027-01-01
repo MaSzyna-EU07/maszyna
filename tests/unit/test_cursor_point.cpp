@@ -53,15 +53,19 @@ TEST_CASE("cursor point: the depth gives the point back, the bias of the depth p
 	REQUIRE(point.has_value());
 	CHECK(point->z - block.camera.z == doctest::Approx(-20.0).epsilon(0.001));
 	CHECK(std::abs(point->x - block.camera.x) < 0.05);
-	// a slope, drawn a slope and a unit farther than it lies
+	// a slope, drawn as far behind where it lies as the colour pass of a renderer (not at all), the depth pass of opengl and that of
+	// vulkan draw it
 	auto const slope{1e-5f};
-	for (int y = 0; y < 3; ++y) {
-		for (int x = 0; x < 3; ++x) {
-			depths.depths[static_cast<std::size_t>(y * 3 + x)] = 0.1f / 20.f + static_cast<float>(y - 1) * slope - slope;
+	for (auto const &bias : {gfx::DepthBias{}, gfx::DepthBias{-1.f, -1.f}, gfx::prepassBias}) {
+		CAPTURE(bias.slope);
+		for (int y = 0; y < 3; ++y) {
+			for (int x = 0; x < 3; ++x) {
+				depths.depths[static_cast<std::size_t>(y * 3 + x)] = 0.1f / 20.f + static_cast<float>(y - 1) * slope + bias.slope * slope;
+			}
 		}
+		block.bias = bias;
+		auto const unbiased{block.Point(depths)};
+		REQUIRE(unbiased.has_value());
+		CHECK(unbiased->z - block.camera.z == doctest::Approx(-20.0).epsilon(0.0005));
 	}
-	block.biased = true;
-	auto const unbiased{block.Point(depths)};
-	REQUIRE(unbiased.has_value());
-	CHECK(unbiased->z - block.camera.z == doctest::Approx(-20.0).epsilon(0.001));
 }

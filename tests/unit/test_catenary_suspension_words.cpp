@@ -15,7 +15,7 @@ namespace {
 
 using words = std::vector<std::string>;
 
-void check_point(double const *Point, std::array<double, 3> const &Expected) {
+void check_point(std::array<double, 3> const &Point, std::array<double, 3> const &Expected) {
 	for (std::size_t index{0}; index < Expected.size(); ++index) {
 		CAPTURE(index);
 		CHECK(Point[index] == doctest::Approx(Expected[index]));
@@ -167,9 +167,9 @@ TEST_CASE("catenary entries: a file moved by the origin of the scenery") {
 	check_point(entry.attach, offset);
 	check_point(entry.rope, offset);
 	check_point(entry.pole, {100.0, 2.0, -57.0});
-	check_point(entry.spread.data(), offset);
+	check_point(entry.spread, offset);
 	check_point(file.anchors.front().pole, offset);
-	check_point(file.anchors.front().toward.data(), offset);
+	check_point(file.anchors.front().toward, offset);
 	check_point(file.gantries.front().points[0], offset);
 	check_point(file.gantries.front().points[1], offset);
 	check_point(file.substations.front().at, offset);

@@ -139,12 +139,13 @@ private:
     void work( std::stop_token const Stop ) {
         while( true ) {
             job next;
-            {
-                std::unique_lock lock { m_lock };
-                if( false == m_wake.wait( lock, Stop, [ this ] { return false == m_jobs.empty(); } ) ) { return; }
+            if( std::unique_lock lock { m_lock }; m_wake.wait( lock, Stop, [ this ] { return false == m_jobs.empty(); } ) ) {
                 next = std::move( m_jobs.front() );
                 m_jobs.pop_front();
                 ++m_working;
+            }
+            else {
+                return;
             }
             auto region { world_load::ReadRegionFile( next.package, next.file ) };
             {
@@ -299,11 +300,11 @@ void drop_tile( chunk_state &Chunks, std::size_t const Tile ) {
 void delete_retired( chunk_state &Chunks ) {
 
     std::erase_if( Chunks.retired, []( std::pair<TAnimModel *, int> &Item ) {
-        if( --Item.second <= 0 ) {
-            delete Item.first;
-            return true;
+        if( --Item.second > 0 ) {
+            return false;
         }
-        return false; } );
+        std::unique_ptr<TAnimModel> const owned { Item.first };
+        return true; } );
 }
 
 // deletes the instances, which the renderer lets go of first
@@ -456,6 +457,8 @@ bool make_tile_part( surroundings_stream &Stream, stream_tile &Tile, std::option
 // makes the tiles read, in turn, till the time runs out (none: all of them)
 void make_tiles( surroundings_stream &Stream, std::optional<std::chrono::steady_clock::time_point> const &Until ) {
 
+    // world.planet: the statements go onto the body where the load put the rest of the scenery
+    world_geometry::scenery_placement_scope const placed;
     while( false == Stream.making.empty() ) {
         auto &tile { Stream.tiles[ Stream.making.front() ] };
         auto const done { make_tile_part( Stream, tile, Until ) };
@@ -824,7 +827,7 @@ void clear_chunks() {
         delete_instances( instances );
     }
     for( auto const &[ instance, frames ] : chunks.retired ) {
-        delete instance;
+        std::unique_ptr<TAnimModel> const owned { instance };
     }
     chunks.made.clear();
     chunks.retired.clear();

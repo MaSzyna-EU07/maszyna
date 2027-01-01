@@ -2846,6 +2846,10 @@ void TModel3d::finish_binary(bool const dynamic, bool const hastangents)
 		{
 			gfx::calculate_tangents(Root[i].Vertices, Root[i].Indices, type);
 		}
+		else
+		{
+			gfx::repair_tangents(Root[i].Vertices);
+		}
 		if ((Global.gfx_models_simplify > 0.f) && (type == GL_TRIANGLES))
 		{
 			gfx::OrderTriangles(Root[i].Indices, Root[i].Vertices.size());

@@ -52,7 +52,7 @@ std::vector<laid_path> laid(alignment::result const &Line, alignment::design con
 	double chainage{0.0};
 	for (auto const &path : alignment::pieces(Line, Design, alignment::minimum_pieces(Line, Design))) {
 		auto const length{geometry::bezier{path}.plan_length()};
-		result.push_back({path, chainage, chainage + length});
+		result.emplace_back(path, chainage, chainage + length);
 		chainage += length;
 	}
 	return result;
@@ -76,9 +76,7 @@ TEST_CASE("cant: the paths of a curve roll by the cant designed on the gauge, mm
 				CAPTURE(chainage);
 				auto const station{alignment::evaluate(line, chainage)};
 				CHECK(cant_of(roll, gauge) == doctest::Approx(station.turn * station.cant).epsilon(1e-3).scale(1.0));
-				if (std::abs(roll) > std::abs(steepest)) {
-					steepest = roll;
-				}
+				steepest = std::abs(roll) > std::abs(steepest) ? roll : steepest;
 			}
 		}
 		// the arc rolls by the cant of the curve: 80 mm on the gauge, the sign of its turn

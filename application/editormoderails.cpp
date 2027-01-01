@@ -532,7 +532,7 @@ void RailMapTool::layTracks()
 	WriteLog("Editor: " + status);
 }
 
-void RailMapTool::drawPlan(LinePen const &Line, LinePlan const &Plan) const
+void RailMapTool::drawPlan(LinePen const Line, LinePlan const &Plan) const
 {
 	auto const &line{mapLines[Plan.line]};
 	if (false == Plan.design.shape.valid)
@@ -567,7 +567,7 @@ void RailMapTool::draw_overlay() const
 		EditorTerrain.height_at(Place.x, Place.y, ground);
 		return projection.project(glm::dvec3{Place.x, ground + Above, Place.y}, Screen);
 	};
-	LinePen const pen{[drawlist, &seen](std::vector<glm::dvec2> const &Points, unsigned int const Colour, float const Thickness) {
+	auto const pen{[drawlist, &seen](std::vector<glm::dvec2> const &Points, unsigned int const Colour, float const Thickness) {
 		ImVec2 before;
 		auto drawn{false};
 		for (auto const &point : Points)

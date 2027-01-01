@@ -18,6 +18,7 @@
 #include <iterator>
 #include <set>
 #include <string>
+#include <string_view>
 #include <thread>
 
 namespace {
@@ -49,7 +50,7 @@ void write_tracks(project::session &Session, test::scratch_folder const &Folder,
 		std::vector<project::session::written_piece> written;
 		for (auto const &piece : made.pieces) {
 			text += piece.text;
-			written.push_back({piece.name, piece.text});
+			written.emplace_back(piece.name, piece.text);
 		}
 		Session.record_written(line, written, Map);
 	}
@@ -193,6 +194,42 @@ TEST_CASE("project session: a save writing one track of a line keeps the records
 	CHECK(of_line() == all);
 }
 
+TEST_CASE("project session: the pieces another tool cut a track of a line into keep their records at a later save, along the line") {
+	test::scratch_folder folder{"project_session_pieces"};
+	folder.write("mapa.scn", "// a new scenery\n");
+	project::session session;
+	REQUIRE(session.open(folder.root(), "mapa.scn").done);
+	REQUIRE(session.execute(three_curves()).outcome.done);
+	// the first track cut in two, the piece after it: all of them written
+	std::vector<project::session::written_piece> pieces;
+	std::vector<std::string> there;
+	for (auto const &piece : session.generate(line_id{1}).pieces) {
+		pieces.emplace_back(piece.name, piece.text, "mapa.scn");
+		there.push_back(piece.name);
+		if (pieces.size() == 1) {
+			pieces.emplace_back(piece.name + "_1", piece.text, "mapa.scn");
+			there.push_back(piece.name + "_1");
+		}
+	}
+	REQUIRE(pieces.size() > 3);
+	auto const recorded = [&session]() {
+		std::vector<std::string> names;
+		for (auto const &node : session.project().generated)
+			if (node.line == line_id{1})
+				names.push_back(node.name);
+		return names;
+	};
+	session.record_written(line_id{1}, pieces, there);
+	CHECK(recorded() == there);
+	// one track further on changed and written alone, the line not marked as changed by hand yet
+	session.record_written(line_id{1}, {pieces[3]}, there);
+	CHECK(recorded() == there);
+	// a piece gone from the scenery has no record any more
+	there.erase(there.begin() + 1);
+	session.record_written(line_id{1}, {pieces[3]}, there);
+	CHECK(recorded() == there);
+}
+
 TEST_CASE("project session: the tracks written recorded, one changed in the file marks its line, written over only when the author decides") {
 	test::scratch_folder folder{"project_session_hand"};
 	folder.write("mapa.scn", "// a new scenery\n");
@@ -291,15 +328,15 @@ TEST_CASE("scenario index cache: written and read back, the users of a track, bu
 	index.memcells = {"m1"};
 	project::scenario_use use;
 	use.scenario = "jazda.scn";
-	use.references.push_back({project::reference_kind::track, "tor 1", project::reference_use::trainset, "pociag", "jazda.scn", 4});
-	use.references.push_back({project::reference_kind::track, "a", project::reference_use::event_target, "e_vel", "jazda.scn", 9});
-	use.references.push_back({project::reference_kind::event, "e1", project::reference_use::launcher, "start", "jazda.scn", 12});
+	use.references.emplace_back(project::reference_kind::track, "tor 1", project::reference_use::trainset, "pociag", "jazda.scn", 4);
+	use.references.emplace_back(project::reference_kind::track, "a", project::reference_use::event_target, "e_vel", "jazda.scn", 9);
+	use.references.emplace_back(project::reference_kind::event, "e1", project::reference_use::launcher, "start", "jazda.scn", 12);
 	index.scenarios.push_back(use);
 	project::scenario_use other;
 	other.scenario = "inna.scn";
-	other.references.push_back({project::reference_kind::track, "a", project::reference_use::named_event, "a:event1", "inna.scn", 2});
+	other.references.emplace_back(project::reference_kind::track, "a", project::reference_use::named_event, "a:event1", "inna.scn", 2);
 	index.scenarios.push_back(other);
-	index.problems.push_back("inna.scn: there's no file x.inc");
+	index.problems.emplace_back("inna.scn: there's no file x.inc");
 	project::index_fingerprint fingerprint;
 	fingerprint.map = "mapa.scn";
 	fingerprint.files = {{"inna.scn", 120, 1000}, {"jazda.scn", 300, 2000}};
@@ -334,13 +371,13 @@ TEST_CASE("scenario index cache: written and read back, the users of a track, bu
 	auto const store{folder.root() / "cache" / "mapa.txt"};
 	std::atomic<int> builds{0};
 	auto current{fingerprint};
-	auto const build = [&](std::filesystem::path const &, std::string const &Map) {
+	auto const build = [&builds, &index](std::filesystem::path const &, std::string_view const Map) {
 		++builds;
 		auto result{index};
 		result.map = Map;
 		return result;
 	};
-	auto const fingerprinter = [&](std::filesystem::path const &, std::string const &) { return current; };
+	auto const fingerprinter = [&current](std::filesystem::path const &, std::string const &) { return current; };
 	auto const wait = [](project::index_cache &Cache) {
 		for (int i = 0; i < 500; ++i) {
 			if (auto ready{Cache.ready()}) {

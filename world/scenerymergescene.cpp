@@ -332,7 +332,10 @@ void useScalar(Template &made, Scalar const &value, bool const name) {
 		if (parameter == nullptr || parameter->number == 0)
 			continue;
 		auto &use{useOf(made, parameter->number)};
-		++(false == name ? use.others : part == 0 ? use.leads : use.names);
+		if (false == name)
+			++use.others;
+		else
+			++(part == 0 ? use.leads : use.names);
 	}
 }
 
@@ -458,6 +461,18 @@ bool givesPlaceAgain(Template &made, Record const &record) {
 	return true;
 }
 
+// whether the parameters an instance is turned by are used for nothing else: another thing one is used for would change as well
+bool turnedAlone(Template const &made) {
+	auto const alone{[&made](std::size_t const number, bool const angle) {
+		if (number == 0 || number > made.uses.size())
+			return false;
+		auto const &use{made.uses[number - 1]};
+		return use.leads == 0 && use.names == 0 && use.others == 0 && (angle ? use.origins : use.angles) == 0;
+	}};
+	return std::ranges::all_of(made.angles, [&alone](std::size_t const angle) { return alone(angle, true); }) &&
+	       std::ranges::all_of(made.places, [&alone](auto const &place) { return alone(place.first, false) && alone(place.second, false); });
+}
+
 } // namespace
 
 void Templates::analyse(Template &made) {
@@ -483,17 +498,7 @@ void Templates::analyse(Template &made) {
 		else if (false == givesPlaceAgain(made, record) && (false == turnsWithScenery(record) || (fixed && PointOf(record, nullptr).has_value())))
 			made.turnable = false;
 	}
-	// a parameter the instance is turned by, used for another thing too, would change that as well
-	auto const alone{[&made](std::size_t const number, bool const angle) {
-		if (number == 0 || number > made.uses.size())
-			return false;
-		auto const &use{made.uses[number - 1]};
-		return use.leads == 0 && use.names == 0 && use.others == 0 && (angle ? use.origins : use.angles) == 0;
-	}};
-	for (auto const angle : made.angles)
-		made.turnable = made.turnable && alone(angle, true);
-	for (auto const &[x, z] : made.places)
-		made.turnable = made.turnable && alone(x, false) && alone(z, false);
+	made.turnable = made.turnable && turnedAlone(made);
 }
 
 // ---- the instances
@@ -600,8 +605,9 @@ std::vector<Path> PathsOf(Record const &record, Location const &location, Parame
 		auto const second{point(7)};
 		// a straight one has no control points: they are put at its thirds, so that its points are even
 		auto const straight{first == glm::dvec3{0.0} && second == glm::dvec3{0.0}};
-		paths.push_back({placeOf(record, location, start), placeOf(record, location, straight ? glm::mix(start, end, 1.0 / 3.0) : start + first),
-		                 placeOf(record, location, straight ? glm::mix(start, end, 2.0 / 3.0) : end + second), placeOf(record, location, end)});
+		Path const path{placeOf(record, location, start), placeOf(record, location, straight ? glm::mix(start, end, 1.0 / 3.0) : start + first),
+		                placeOf(record, location, straight ? glm::mix(start, end, 2.0 / 3.0) : end + second), placeOf(record, location, end)};
+		paths.push_back(path);
 	}
 	return paths;
 }
@@ -662,12 +668,12 @@ void Scene::addItem(std::vector<Piece> pieces, Location &location, std::size_t c
 			return;
 		item.rails = true;
 		for (auto const &made : PathsOf(record, where, parameters))
-			lines.push_back({linePoints(made), index, path++});
+			lines.emplace_back(linePoints(made), index, path++);
 	});
 	item.logic = logic;
 	opaque += opaqueItem ? 1 : 0;
 	if (auto const &last{pieces.back().record}; last.has_value() && (last->type == world_source_catenary::catenary_tag || last->type == world_source_catenary::catenary_skin_tag))
-		item.source = m_source != Item::noSource ? m_source : CatenarySource(layers[layer]);
+		item.source = sourceRead != Item::noSource ? sourceRead : CatenarySource(layers[layer]);
 	SetPieces(item, std::move(pieces));
 	items.push_back(std::move(item));
 }
@@ -677,7 +683,7 @@ namespace {
 // the pieces of a run read one after another into the items of a scene
 class Adding {
 public:
-	Adding(Scene &scene, Location &location, std::string_view const layer, std::function<void(std::vector<Piece>, bool)> add) : m_scene{scene}, m_location{location}, m_layer{layer}, m_add{std::move(add)} {}
+	Adding(Location &location, std::string_view const layer, std::function<void(std::vector<Piece>, bool)> add) : m_location{location}, m_layer{layer}, m_add{std::move(add)} {}
 	void Take(Piece const &piece, bool const split = false) {
 		if (false == piece.record.has_value() && false == piece.instance.has_value()) {
 			text(piece.text, split);
@@ -710,8 +716,7 @@ private:
 			m_ahead += words;
 			return;
 		}
-		auto const pieces{split ? std::vector<Piece>{} : world_source_record::RecordPieces(words, m_layer)};
-		if (pieces.size() > 1 || (pieces.size() == 1 && pieces.front().record.has_value())) {
+		if (auto const pieces{split ? std::vector<Piece>{} : world_source_record::RecordPieces(words, m_layer)}; pieces.size() > 1 || (pieces.size() == 1 && pieces.front().record.has_value())) {
 			for (auto const &piece : pieces)
 				Take(piece, true);
 			return;
@@ -735,7 +740,6 @@ private:
 	}
 	void end(bool const opaque) { m_add(std::exchange(m_pieces, {}), opaque); }
 
-	Scene &m_scene;
 	Location &m_location;
 	std::string_view m_layer;
 	std::function<void(std::vector<Piece>, bool)> m_add;
@@ -755,7 +759,7 @@ std::size_t Scene::CatenarySource(std::string_view const file) {
 	return place;
 }
 
-bool Scene::addFile(Record const &record, Location &location, std::size_t const layer) {
+bool Scene::addFile(Record const &record, Location const &location, std::size_t const layer) {
 	auto const catenary{record.type == world_source_catenary::catenary_file_tag};
 	if (false == catenary && record.type != world_source_scenery::terrain_tag)
 		return false;
@@ -767,17 +771,17 @@ bool Scene::addFile(Record const &record, Location &location, std::size_t const 
 			return false;
 		files.push_back(world_source_record::RecordPieces(world_source::LfLineEnds(bytes), file, world_source_record::TextEnd::file, world_source_record::TextStart::file));
 	}
-	auto const outer{std::exchange(m_source, catenary ? CatenarySource(WordOf(record.values.front().items.front(), nullptr)) : Item::noSource)};
+	auto const outer{std::exchange(sourceRead, catenary ? CatenarySource(WordOf(record.values.front().items.front(), nullptr)) : Item::noSource)};
 	for (auto const &pieces : files) {
 		auto inside{location};
 		Add(pieces, inside, layer, false);
 	}
-	m_source = outer;
+	sourceRead = outer;
 	return true;
 }
 
 void Scene::Add(std::vector<Piece> const &pieces, Location &location, std::size_t const layer, bool const surroundings) {
-	Adding adding{*this, location, layers[layer], [this, &location, layer, surroundings](std::vector<Piece> made, bool const opaqueItem) {
+	Adding adding{location, layers[layer], [this, &location, layer, surroundings](std::vector<Piece> made, bool const opaqueItem) {
 		if (auto const &last{made.back().record}; made.size() <= 2 && last.has_value() && addFile(*last, location, layer))
 			return;
 		addItem(std::move(made), location, layer, surroundings, opaqueItem);
@@ -852,7 +856,7 @@ std::string Scene::readPackage(std::string const &folder) {
 void Scene::readScenario(std::string_view const text, bool const first, bool const last, bool &mapAhead) {
 	using namespace world_source_record;
 	for (auto &piece : RecordPieces(text, name, last ? TextEnd::file : TextEnd::part, first ? TextStart::file : TextStart::part))
-		scenario.push_back({std::move(piece), std::exchange(mapAhead, false)});
+		scenario.emplace_back(std::move(piece), std::exchange(mapAhead, false));
 }
 
 namespace {
@@ -925,8 +929,7 @@ std::string Scene::Read(std::string const &folder, std::string const &scenarioNa
 	}
 	readScenario(std::string_view{text}.substr(from), from == 0, true, mapAhead);
 	mapAtEnd = mapAhead;
-	scenario_index::Index index;
-	if (scenario_index::Read(FileOnDisk(scenario_index::FileName(folder, scenarioName)), index).empty())
+	if (scenario_index::Index index; scenario_index::Read(FileOnDisk(scenario_index::FileName(folder, scenarioName)), index).empty())
 		stored = index.stored;
 	FindEnds();
 	return {};
@@ -938,7 +941,7 @@ namespace {
 class EndCounts {
 public:
 	static constexpr double sameEnd{0.1};
-	void Add(glm::dvec3 const &point, std::size_t const line) { m_cells[key(point, 0, 0)].push_back({point, line}); }
+	void Add(glm::dvec3 const &point, std::size_t const line) { m_cells[key(point, 0, 0)].emplace_back(point, line); }
 	// whether no other line ends there, the twin (the other path of a switch) aside
 	bool Alone(glm::dvec3 const &point, std::size_t const line, std::size_t const twin) const {
 		for (int cell = 0; cell < 9; ++cell) {
@@ -983,12 +986,11 @@ void Scene::FindEnds(std::vector<char> const *dropped) {
 		if (false == there(index))
 			continue;
 		auto const &points{lines[index].points};
-		auto const second{index > 0 && twins(index - 1)};
 		// the start of a switch is one end, that of its first path
-		if (false == second && counts.Alone(points.front(), index, twins(index) ? index + 1 : index))
-			ends.push_back({points.front(), glm::normalize(points.front() - points[1]), index, true});
+		if (auto const second{index > 0 && twins(index - 1)}; false == second && counts.Alone(points.front(), index, twins(index) ? index + 1 : index))
+			ends.emplace_back(points.front(), glm::normalize(points.front() - points[1]), index, true);
 		if (counts.Alone(points.back(), index, index))
-			ends.push_back({points.back(), glm::normalize(points.back() - points[points.size() - 2]), index, false});
+			ends.emplace_back(points.back(), glm::normalize(points.back() - points[points.size() - 2]), index, false);
 	}
 }
 
@@ -1006,13 +1008,11 @@ void turnPlace(std::string &x, std::string &z, double const turn) {
 bool turnParameters(Template const *made, Parameters &parameters, double const turn) {
 	if (made == nullptr || false == made->turnable)
 		return false;
-	auto const number{[&parameters](std::size_t const place) {
-		double value{0.0};
-		return place > 0 && place <= parameters.size() && world_source_record::PlainNumber(parameters[place - 1], value);
-	}};
-	auto const xs{made->places | std::views::keys};
-	auto const zs{made->places | std::views::values};
-	if (false == std::ranges::all_of(made->angles, number) || false == std::ranges::all_of(xs, number) || false == std::ranges::all_of(zs, number))
+	if (auto const number{[&parameters](std::size_t const place) {
+		    double value{0.0};
+		    return place > 0 && place <= parameters.size() && world_source_record::PlainNumber(parameters[place - 1], value);
+	    }};
+	    false == std::ranges::all_of(made->angles, number) || false == std::ranges::all_of(made->places | std::views::keys, number) || false == std::ranges::all_of(made->places | std::views::values, number))
 		return false;
 	for (auto const angle : made->angles)
 		parameters[angle - 1] = world_source_record::Word(degrees(world_source_record::ReadReal(parameters[angle - 1]) + turn));
@@ -1061,8 +1061,7 @@ void changePoints(std::span<Field const> const fields, std::vector<Value> &value
 		}
 	}
 	for (std::size_t index = 0; index < fields.size() && index < values.size(); ++index) {
-		auto const &name{fields[index].name};
-		if (false == placesThing(name) && name != "path 2" && name != "attributes" && name != "pieces" && name != "rope" && name != "spread" && name != "contact end" && name != "messenger start" && name != "messenger end")
+		if (auto const &name{fields[index].name}; false == placesThing(name) && name != "path 2" && name != "attributes" && name != "pieces" && name != "rope" && name != "spread" && name != "contact end" && name != "messenger start" && name != "messenger end")
 			continue;
 		for (auto &group : values[index].groups)
 			changePoints(fields[index].Group(), group, point, way);
@@ -1103,6 +1102,20 @@ void turnEntry(Record &record, double const turn) {
 		guy[direction] = world_source_record::RealValue(degrees(NumberOf(guy[direction].items.front(), nullptr) - turn));
 }
 
+// a statement of its own (not an instance) of an item turned: uneven, one whose scale isn't the same along x and z
+void turnStatement(Record &record, Location const &location, double const turn, bool const uneven) {
+	turnPlacementRecord(record, turn);
+	if (false == turnsWithScenery(record))
+		turnEntry(record, turn);
+	else if (uneven) {
+		// the scale is along the axes of the scenery: the points moved to where they come out of it turned
+		auto const own{static_cast<double>(location.rotation.y)};
+		auto const scale{glm::dvec3{location.Scale()}};
+		auto const change{[own, turn, &scale](glm::dvec3 const &point) { return turned(turned(turned(point, own) * scale, turn) / scale, -own - turn); }};
+		changePoints(record, change, change);
+	}
+}
+
 } // namespace
 
 void Scene::turnItem(Item const &item, double const turn, Scene &result) const {
@@ -1110,66 +1123,62 @@ void Scene::turnItem(Item const &item, double const turn, Scene &result) const {
 	location.origins = {turned(location.Offset(), turn)};
 	location.scales = {location.Scale()};
 	location.rotation.y = static_cast<float>(degrees(static_cast<double>(location.rotation.y) + turn));
-	auto pieces{*item.pieces};
 	auto inside{item.location};
 	auto const uneven{location.Scale().x != location.Scale().z};
-	for (std::size_t index = 0; index < pieces.size(); ++index) {
-		auto &piece{pieces[index]};
+	std::vector<Piece> pieces;
+	pieces.reserve(item.pieces->size());
+	for (auto const &given : *item.pieces) {
+		auto &piece{pieces.emplace_back(given)};
 		if (false == Includes(piece)) {
-			if (false == piece.record.has_value())
-				continue;
-			inside.Take(*piece.record, nullptr);
-			turnPlacementRecord(*piece.record, turn);
-			if (false == turnsWithScenery(*piece.record))
-				turnEntry(*piece.record, turn);
-			else if (uneven) {
-				// the scale is along the axes of the scenery: the points moved to where they come out of it turned
-				auto const own{static_cast<double>(item.location.rotation.y)};
-				auto const scale{glm::dvec3{location.Scale()}};
-				auto const change{[own, turn, &scale](glm::dvec3 const &point) { return turned(turned(turned(point, own) * scale, turn) / scale, -own - turn); }};
-				changePoints(*piece.record, change, change);
+			if (piece.record.has_value()) {
+				inside.Take(*piece.record, nullptr);
+				turnStatement(*piece.record, item.location, turn, uneven);
 			}
 			continue;
 		}
 		auto included{IncludedBy(*templates, piece)};
-		Walk(*templates, {&pieces[index], 1}, inside, nullptr, nullptr, [](Record const &, Location const &, Parameters const *) {});
+		Walk(*templates, {&piece, 1}, inside, nullptr, nullptr, [](Record const &, Location const &, Parameters const *) {
+			// only where the walk ends is asked for
+		});
 		// a template the game can't read either stays as it is
 		if (included.made == nullptr)
 			continue;
-		if (false == uneven && turnParameters(included.made, included.parameters, turn)) {
-			SetParameters(piece, std::move(included.parameters));
-			// the rotation the template leaves holds for the rest of the group
-			if (included.made->leavesRotation && index + 1 < pieces.size()) {
-				std::array const rotation{static_cast<double>(inside.rotation.x), degrees(static_cast<double>(inside.rotation.y) + turn), static_cast<double>(inside.rotation.z)};
-				pieces.insert(pieces.begin() + static_cast<std::ptrdiff_t>(++index), PlacementPiece("rotate", rotation));
-			}
-			continue;
+		if (uneven || false == turnParameters(included.made, included.parameters, turn)) {
+			turnStatements(item, turn, uneven, result);
+			return;
 		}
-		// its statements in place of the instance, one by one, and those of the group it is in
-		Scene statements;
-		statements.name = name;
-		statements.sceneryFolder = sceneryFolder;
-		statements.layers = layers;
-		statements.templates = templates;
-		statements.catenarySources = catenarySources;
-		auto from{item.location};
-		for (auto const &part : *item.pieces) {
-			auto const group{part.record.has_value() && (IsPlacement(*part.record, "group") || IsPlacement(*part.record, "endgroup"))};
-			if (group)
-				continue;
-			auto const alone{Includes(part) ? IncludedBy(*templates, part) : Included{}};
-			auto own{alone.parameters};
-			auto const whole{alone.made == nullptr || (false == uneven && turnParameters(alone.made, own, turn))};
-			statements.Add(whole ? std::vector{part} : Expanded(alone, result.categories), from, item.layer, item.surroundings);
+		SetParameters(piece, std::move(included.parameters));
+		// the rotation the template leaves holds for the rest of the group
+		if (included.made->leavesRotation && &given != &item.pieces->back()) {
+			std::array const rotation{static_cast<double>(inside.rotation.x), degrees(static_cast<double>(inside.rotation.y) + turn), static_cast<double>(inside.rotation.z)};
+			pieces.push_back(PlacementPiece("rotate", rotation));
 		}
-		for (auto const &statement : statements.items)
-			turnItem(statement, turn, result);
-		result.catenarySources = statements.catenarySources;
-		return;
 	}
-	result.m_source = item.source;
+	result.sourceRead = item.source;
 	result.addItem(std::move(pieces), location, item.layer, item.surroundings, item.opaque);
-	result.m_source = Item::noSource;
+	result.sourceRead = Item::noSource;
+}
+
+void Scene::turnStatements(Item const &item, double const turn, bool const uneven, Scene &result) const {
+	// one by one, and those of the group it is in
+	Scene statements;
+	statements.name = name;
+	statements.sceneryFolder = sceneryFolder;
+	statements.layers = layers;
+	statements.templates = templates;
+	statements.catenarySources = catenarySources;
+	auto from{item.location};
+	for (auto const &part : *item.pieces) {
+		if (part.record.has_value() && (IsPlacement(*part.record, "group") || IsPlacement(*part.record, "endgroup")))
+			continue;
+		auto const alone{Includes(part) ? IncludedBy(*templates, part) : Included{}};
+		auto own{alone.parameters};
+		auto const whole{alone.made == nullptr || (false == uneven && turnParameters(alone.made, own, turn))};
+		statements.Add(whole ? std::vector{part} : Expanded(alone, result.categories), from, item.layer, item.surroundings);
+	}
+	for (auto const &statement : statements.items)
+		turnItem(statement, turn, result);
+	result.catenarySources = statements.catenarySources;
 }
 
 void Scene::Place(Placement const &placement, Scene &result) const {

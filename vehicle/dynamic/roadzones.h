@@ -23,7 +23,7 @@ http://mozilla.org/MPL/2.0/.
 class TTrack;
 class path_table;
 
-// what vehicle_table::CrossingClosed() found last at a level crossing, and when. the only part of a crossing which changes after
+// what vehicle_contacts::CrossingClosed() found last at a level crossing, and when. the only part of a crossing which changes after
 // RoadZones made it, so guarded, for the drivers of the cars which might some day be updated at once
 class CrossingLook
 {
@@ -80,7 +80,7 @@ struct LevelCrossing
 	CrossingLook look;
 };
 
-// the crossing zones of the road collisions of vehicle_table::updateRoadContacts() (vehicle/roadcontact.h): the tracks
+// the crossing zones of the road collisions of vehicle_contacts::updateRoad() (vehicle/roadcontact.h): the tracks
 // where a road crosses the rails (a level crossing, with a roadpoint of its own or a road of an older scenery laid across the
 // rails) or another road (a junction, the ways of a crossroads track), found in the plan by world/WayCrossing.h. each zone
 // takes the tracks within a vehicle length of the crossing too, so that a vehicle with its axles on the tracks next to a short

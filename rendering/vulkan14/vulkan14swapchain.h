@@ -73,6 +73,10 @@ class swapchain
 	{
 		isLent = Lent;
 	}
+	bool Lent() const
+	{
+		return isLent;
+	}
 	acquire_result AcquireLent(std::uint32_t const Frame)
 	{
 		return acquireImages(Frame, 0);

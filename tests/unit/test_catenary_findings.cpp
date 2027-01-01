@@ -321,7 +321,7 @@ TEST_CASE("catenary cantilever: the stay mount on a tapered pole follows the anc
 	REQUIRE(scheme != nullptr);
 	REQUIRE(pole != nullptr);
 	catenary::cantilever_result result;
-	REQUIRE(catenary::solve_cantilever_on_pole(catalog, *scheme, *pole, 3.2, -5.6, {0.0, 1.4}, {}, {}, result));
+	REQUIRE(catenary::solve_cantilever_on_pole({catalog, *scheme, *pole, 3.2, -5.6, {}}, {0.0, 1.4}, {}, result));
 	// before, the mount moved once and stayed 6 mm under the anchor of the stay
 	CHECK(std::abs(valueOf(result, "stay_mount.shift")) <= 1e-4);
 	auto const *rod{result.find("stay_rod")};
@@ -403,7 +403,7 @@ TEST_CASE("catenary type: a wrong optional entry is reported and the type is sti
 	folder.write("traction_C.txt", least + "hanger_wire: Bz35\n");
 	catenary::type_registry registry;
 	std::vector<std::string> errors;
-	registry.on_error = [&errors](std::string const &Message) { errors.push_back(Message); };
+	registry.report_to([&errors](std::string const &Message) { errors.push_back(Message); });
 	registry.directory(folder.directory());
 
 	auto const *a{registry.find("A")};

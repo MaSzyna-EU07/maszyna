@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include <glm/glm.hpp>
 
 #include "environment/psychrometry.h"
+#include "environment/fieldpuddles.h"
 #include "environment/liveweather.h"
 #include "environment/railsurface.h"
 #include "environment/snowcover.h"
@@ -276,6 +277,11 @@ class world_weather
 	{
 		return m_water;
 	}
+	// the puddles on the bare soil of the fields
+	field_puddles const &puddles() const
+	{
+		return m_puddles;
+	}
 	// the fog over the water of the scenery and in its valleys, apart from the fog of the weather
 	water_fog const &water_fog_state() const
 	{
@@ -387,6 +393,7 @@ class world_weather
 	weather_conditions m_current;
 	snow_cover m_snow;
 	rail_surface m_rails;
+	field_puddles m_puddles;
 	water_ice m_water;
 	int m_wateryearday{0}; // the day of the year the ice was last moved on at, 0: not yet
 	water_fog m_waterfog;

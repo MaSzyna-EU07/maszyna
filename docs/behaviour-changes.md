@@ -16,6 +16,12 @@ existing data.
   file the log said the export was done, and the previous one could be lost. The export now stops at that file, names it
   in the editor and in `errors.txt`, and leaves it as it was. Notices: scenery authors who export from the editor. Needs:
   nothing.
+- **An include without its `end` is told of in `errors.txt`** (#1594, #1601), with the name of the file and the line,
+  where another include follows it or where it takes the rest of the file. What stands after it, up to the next `end`, is
+  read as its parameters, as before: only the message is new. One closed by the `end` of something else, with no include
+  on the way, still passes in silence. The includes, the random sets (`[ a b ]`) and the blocks of a material read inside
+  one another have a limit, far past what any file of the data has; going past it is told of once. Correct files are read
+  as before. Notices: authors of sceneries and vehicles. Needs: nothing.
 - **More mistakes of a scenery are told in `errors.txt`** (#1349). A terrain file which isn't a `.txtf`, `.btf` or
   `.sbt` one, an unknown colour of the markings or kind of the median of a junction and an unknown anchor of a sweep
   passed in silence. They are read as before: the file is left out, the sweep takes its origin. Notices: scenery
@@ -444,14 +450,20 @@ existing data.
   takes its place in the bay, though: the buses there's no room for behind it wait on the lane until it goes, and the cars from a
   spawn point behind them are taken off the road after 15 s, like any which stand for no reason. On its way out of the bay it stops
   the traffic like any other bus, for as long as it's there. A vehicle nobody drives which is left in a bay takes its place the same
-  way, and for good: a bus it leaves no room for waits on the lane, and the traffic behind it. The time a bus has stood isn't kept
-  in a saved game, it starts anew. Notices: nobody with a scenery without bays. Needs: nothing; the key can be added to the buses in
-  the SVN at any time.
+  way, and for good: a bus it leaves no room for waits on the lane, and the traffic behind it. Notices: nobody with a scenery without
+  bays. Needs: nothing; the key can be added to the buses in the SVN at any time.
+- **A bus in a bay goes on from a saved game as it would have without it** (#1640). How long it had stood, waited for a gap in the
+  traffic or been let out wasn't kept, so after the load it stood its 60 s anew, and the ones waiting for it with it. Games saved
+  before load as they did. Notices: whoever loads a game with buses in the bays. Needs: nothing.
 - **A game saved while a road vehicle of the AI heads for a junction or a level crossing of a road loads again.** The orders the
   roads give the drivers aren't events of the scenery, and the saved game was refused over them ("the event ... isn't in the
   scenery"). They are found by their names where they stood, and a driver whose order is gone looks at the road ahead anew. Games
-  saved before this keep being refused. So is, as before, one saved with cars of a spawn point on the road, over the cars.
+  saved before this keep being refused.
   Notices: whoever saves a game with road traffic. Needs: nothing.
+- **The traffic at a junction of roads goes on from a saved game as it would have without it** (#1616). The junction didn't keep
+  which car it had let in, how long the others waited, who made its stop at the stop sign and who the traffic lights let go on, so
+  a car about to turn could be stopped at its line after the load, and the cars behind it with it. Games saved before load as they
+  did. Notices: whoever loads a game with road traffic. Needs: nothing.
 - **A locomotive pushing wagons it isn't coupled to takes the command of the memory cell past them** (#1375,
   eu07/maszyna#643). With the orders `Loose_shunt` and `Bank` the command was left to the wagons, which are nearer to
   the cell but have nobody to carry it out. A train ahead with a driver keeps it as before, and so does any vehicle
@@ -615,6 +627,13 @@ existing data.
   log got an error with every try of the script. The log also names the error of the script alone now, without a
   `SystemError` about `getCommands` after it, and what is touched on the screen meanwhile waits for the script to work again.
   Notices: authors of screens. Needs: nothing.
+- **A train no longer pulls on by itself after a control desk is gone** (fix/desk-power-left-behind). A desk which sets
+  the master controller in per cent (`uart` with `mainpercentage`, or `mastercontrollersetpercent` of the protocol v2)
+  left its last value behind when it was unplugged or fell silent. In the vehicles which drive by the share of the
+  controller (`EIMCtrlType` 0) it went over the position of the controller, so the power stayed on with the controller
+  at 0. It goes with the desk now, so the power is that of the position the controller was left at. It goes as well when
+  the player leaves the cab and when the AI takes the controls over, which couldn't take the power off either. Notices:
+  players with such a desk. Needs: nothing.
 - **The Knorr independent brake handle has a detent at lap** (#897). On the ET21, EU04, EP01, SM03, SM04, 2Ls150,
   SM40, SM41 and EL204 (`LocBrakeHandle=Knorr`), the normal keyboard and gamepad commands and mouse dragging stop at
   lap from either direction; a held key stays there, and a new press passes it. The fast keyboard commands still go
@@ -837,6 +856,33 @@ existing data.
   without cameras. With the player in a vehicle, seen from outside too, the game goes on in the cab as ever. Older saved games load as
   before, and older versions of the game load the new ones without the camera. Notices: players who save while watching the scenery, or
   after their vehicle was removed. Needs: nothing.
+- **A level crossing of a road closed when the game is saved is closed when it loads** (#1626). It didn't keep that: it opened for
+  the moment it took to see the train again, so the cars standing at it could move up a little, and one closed for the last seconds
+  after a train opened at once, while its memory cell went on telling the scenery it was closed, until the next train. Games saved
+  before load as they did. Notices: whoever loads a game at such a crossing. Needs: nothing.
+- **A saved game keeps the disconnectors of the catenary and the tracks buckled during the game.** A disconnector switched by an event
+  or a click comes back in the state it had, and so does a track an event (`trackbuckle`) or the heat buckled, or straightened. Before,
+  both were as at the start of the scenery: a section of the wire was live or dead against the saved game, and a buckled track straight.
+  With `world.regions yes` a region with such a track also stays loaded, as the track came back straight with it. Saved games made before
+  load as they did. Notices: whoever saves a game on a scenery with either. Needs: nothing.
+- **A saved game keeps the turntables and the traversers.** Where the bridge stands or how it moves, whether it's locked, and the
+  tracks it joins come back. Before, it stood as at the start of the scenery: a vehicle on it was put back where the scenery had it at
+  the start, without its state, or was left on the bridge turned the wrong way, and the controls of the turntable took it for standing at
+  the track chosen last. Saved games made before load as they did. Notices: whoever saves a game at a turntable (`linia61`, sceneries with
+  one placed in the editor). Needs: nothing.
+- **A car a spawn point sends again no longer collides with one far ahead.** A car taken off the road waits for its next turn. As it
+  was put back at the point, the distance to the car ahead was measured once from where it had been taken off. With another car
+  there by then the two collided, tens of metres apart, and both were wrecks. Notices: scenery authors and players with road
+  traffic of spawn points (`zmigrodtd`). Needs: nothing.
+- **A game saved with cars of a spawn point on the road loads every time** (#1638). A point with vehicles of several types draws
+  anew, as the scenery loads, which of its cars is of which type, and the saved game was refused when a car on the road was of
+  another type than its name has now ("the vehicle ... was a ..., it's a ... now"). A scenery with a few such points hardly ever
+  loaded. The cars aren't put back, as before: the points send new ones, so their types don't matter any more, nor does a car the
+  scenery hasn't now, as the point got fewer of them or the files of a vehicle are missing. The game loads for a player who sat in
+  such a car too, but the player starts outside, with the free camera. Saved games made before load as well. Refused
+  still, with a car missing altogether: a game saved before this if the point has another name now or none, and any in a scenery
+  which has rail vehicles without names.
+  Notices: whoever loads a game saved in a scenery with road traffic. Needs: nothing.
 - **A saved game goes on with the AI driving the player's train when the AI drove it** (#1404; [Shift]+[Q]). Before, the player always
   took the train over on loading, and it ran on with nobody at the controls; [Q] takes it over as ever. A game saved with the player
   driving loads with the player driving, and with the player in another cab of the train the AI drives, the AI keeps the train and
@@ -845,6 +891,13 @@ existing data.
   the threshold in force and the current of the automatic start. Before, a locomotive loaded from a snapshot always had the
   low one, so it could trip in the heavy start it had been saved in, and an AI driver went on by other notches. Snapshots
   taken before load as they did. Notices: players who load snapshots. Needs: nothing.
+- **A saved game keeps the energy meter of a vehicle and the lock of its automatic couplers.** The energy drawn and returned started
+  from zero after loading. Two vehicles which had hit each other too fast to couple, or had just been uncoupled, stay locked until they
+  part, as without the saved game; before, they coupled as soon as it loaded if they still touched. Games saved before load as they did.
+  Notices: players who load saved games. Needs: nothing.
+- **A saved game keeps the selector of the pantographs and three switches of the cab**: the fans of the resistors forced on, the
+  mirrors kept folded, the water circuits of a diesel joined. Before, they stood after loading as the scenery starts with
+  them. Games saved before load as they did. Notices: players who load saved games. Needs: nothing.
 - **A saved game keeps the timetable an event gave, the date and the grip of the rails.** (#1380) A train given a timetable of a folder
   (`Timetable:folder/name`) while the scenery ran had none after loading, and now has it with the shift of its hours. The sun and
   the trees are those of the day of the save, also with the clocks changed since, the grip set by an event of the kind `friction`
@@ -856,6 +909,15 @@ existing data.
 - **A snapshot of the simulation keeps which couplers broke.** Before, a vehicle loaded had the damage and yet the driving aid
   (F1) didn't offer the repair which takes it off, and an automatic coupler torn off caught again. Snapshots taken before load
   as they did. Notices: players who load snapshots. Needs: nothing.
+- **A saved game keeps the adapters of the couplers.** An adapter the player put on to couple a locomotive to a unit with
+  automatic couplers was gone after loading: the pair stood its length further apart than its coupler allows, and jerked. One
+  the scenery put on and the player took off came back. Games saved before load as they did.
+  Notices: players who load saved games. Needs: nothing.
+- **A saved game keeps an AI driver who isn't where the scenery puts one.** A driver who went over to the other locomotive or unit of the
+  train before the two were uncoupled, or whom a crew event (`Crew:`) put in a vehicle, was gone after loading: the vehicle braked to a
+  stop with nobody in it. Now the driver goes on with the orders and the timetable of the save, also from games saved before. An entry
+  of such a driver which is damaged is left out, with a line in the log, and the rest loads.
+  Notices: players who load saved games. Needs: nothing.
 - **Welded track buckles in the heat** (#378) when the scenery or an event sets it; no effect otherwise.
 - **A vehicle off the track (`physics.derailment new`) slides less far and no longer falls through the ground**
   (GH#556, #560). The friction on the ground goes from 0.3 to 0.45 on its wheels and from 0.5 to 0.7 on its side: an
@@ -1018,7 +1080,7 @@ existing data.
 - **A snapshot of the simulation keeps what the events changed of the models** (Ctrl+Shift+F9, `--snapshot-at`). After
   `--load-snapshot` the barriers and the arms of the semaphores stand where they were, an animation under way goes on and
   launches the event at its end, and the skins changed and the models, tracks and wires hidden or shown by events stay so. Before,
-  all of these were as at the start of the scenery. The turntables and the animation clips of models still aren't kept.
+  all of these were as at the start of the scenery. The animation clips of models still aren't kept.
   The format of the snapshots is of version 6. Older ones load as before, with a line in the log, and one of a newer version
   is refused: before, it was used for what the game knew of it. Notices: players and testers who load snapshots. Needs: nothing.
 - **A snapshot of the simulation keeps the weather changed since the start**: the described clouds, fog, wind and
@@ -1031,6 +1093,21 @@ existing data.
   lights of the instruments, the desk and the timetable, the volume of the radio, and the broadcast receiver with its
   station. Before, after `--load-snapshot` the cab was dark and its radio at the volume of the settings. The view of the
   camera still isn't kept. Older snapshots load as before. Notices: players who load snapshots. Needs: nothing.
+- **A saved game keeps the dimmer of the headlights** of a vehicle with a switch of its own for it (`moderndimmer_sw:`, the
+  Vectron). Before, it went back to its default position as the cab was made after loading. The games saved before hold the
+  position too, and get it back as well. Notices: players who load saved games. Needs: nothing.
+- **A saved game keeps the measurement of the length of the train** started with the button in the cab (`distancecounter_sw:`):
+  the distance gone so far, and the first press where two are needed. Before, it was off after loading, and the signal that
+  the whole train has passed never came. Older saves load as before. Notices: players who load saved games. Needs: nothing.
+- **A saved game keeps how the cars of the AI drive** (#1600; `physics.roadsimple`, on by default). Which cars go by the light model,
+  what their drivers asked for last and the acceleration weren't kept, so after a load the cars went by the forces of the
+  train model until their drivers decided again, and drove otherwise than in the game which was saved. Trains weren't
+  touched by it. Older saves load as before. Notices: players who load saved games. Needs: nothing.
+- **A saved game keeps the weather around the vehicles, and the water and the ice on their brakes** (#1608; with
+  `physics.weather` or `physics.snow`, both off by default). After a load the brakes were dry, so wet or iced ones braked better than in the game
+  which was saved, and the first frame went without the wind and the snow. The cars of the AI which go by the forces also
+  went that frame with all the force of their engine, instead of that of a driver in traffic. Older saves load as before.
+  Notices: players who load saved games. Needs: nothing.
 - **The launcher of the game has a list of the saved games** ("Saved games", beside the list of the scenarios): the
   snapshots written with [Ctrl]+[Shift]+[F9], the newest first, with the vehicle, the time in the game and the date. One is
   loaded with its scenario, trainsets and seed, or deleted, after a question, its own file only. The list tells of a
@@ -1304,6 +1381,39 @@ existing data.
   own side. The two can be in different files of the catenary. An entry with a name of no such disconnector is logged and gives no current;
   `to cable -` is the cable of a feeder as before. Notices: scenery authors of the new catenary. Older builds take the cable for that of the power source of
   the chain. Needs: nothing.
+- **The wires of the catenary each on its own way** (this branch, `drut-jako-drut`). A suspension can let go of the messenger wire or of
+  the contact wires (`free <suspension> messenger|contact` in a chain, "Holds the messenger wire" / "Holds the contact wires" in the
+  editor): they go past it to the next one, the droppers counted over the whole length. A `suspension` with `clamp_only` holds the wires at
+  its points with no pole and no cantilever, under a bridge or in a tunnel ("Clamp the contact wires here" at a selected span). A catenary with two
+  messenger and two contact wires can be anchored in pairs (`pair <1|2> start|end <suspension>`): from there on the chain has one
+  messenger and one contact wire, the other two are a chain of their own. A card of a tension overlap says it with `pair_anchor`. An anchor with
+  pulleys in series can have the safety device 4600 of two arms (`limiter messenger|contact|both`). A cantilever with
+  `messenger_clamp_low` (120x of the CMK line) holds the lower messenger wire on a clamp of its own, with no Y there. Notices: scenery authors
+  of the new catenary; what is there already stays as it was. Older builds report the new entries as unexpected tokens. Needs, for the
+  parts of it which are data: `traction_overlaps.txt`, `traction_tensioners.txt`, `traction_cantilevers.txt`, `traction_catalog.txt`.
+- **Old gantries and disconnectors of the catenary put together from parts** (this branch, `siec-stare-bramki-i-odlaczniki`). The gantries
+  from before 1968 (ESN-834 to ESN-842) get a beam of repeated bays for each span from a few models, and keep to the textures of their own.
+  A disconnector on a mast which has the supports for it in the data stands on the bracket 4750, with its rod, its box and a lever which
+  goes with the state; `drive <box>` in its entry picks the box. There it stands as on the cards 23-0541/0542, across the track on a side of the mast
+  and along the track behind it, so one in an existing scenery moves once the data has the supports. Cantilevers spread on the bracket 4890 take
+  the mountings -16 where the data has them. In the editor every list of the catenary opens at the item chosen, and only the textures which fit the
+  model are offered. Notices: everyone, in sceneries with disconnectors of the new catenary, once the data is there; scenery authors. Without
+  the data nothing changes. Older builds don't read `drive`. Needs: the entries `girder`, `socket`, `skins`, `named`, `gap`,
+  `disconnector_mounting`, `disconnector_drive` and `disconnector` in `traction_supports.txt`, `traction_catalog.txt`, and their models and
+  textures; they go in after this build, as an older one refuses a pole with an unknown word.
+- **Section breaks of the catenary, and the older tension overlaps of Kolprojekt** (this branch, `siec-przerwy-sekcyjne`). The section breaks
+  of the cards 0071, 0073 and 0075 are placed with one click, like the tension overlaps: two poles, one messenger wire with an insulator past the
+  first of them, the contact wires of the two sections side by side between them. Each is lifted at one of the poles, has an insulator there and goes
+  on as a single wire to a clamp on the wires of the other section; there are no anchorings. The two chains name each other
+  (`section_break start|end <pole> <chain>`), the droppers, the insulators in them and the jumpers come from the cards of the fittings (0431-0433,
+  0435), and the clamped ends follow the wires they are clamped to. A card in `traction_overlaps.txt` is a section break when it has `break <m>`, how
+  far past the poles the clamps are. New cards there: 0061, 0065, 0066, 0068 with SKB70-C, 0077, 0079 and the breaks. The second network of the
+  crossing cantilevers 0181, 0182, 0184 and 0192-0194 goes into their second clamps, not beside them; a scenery which has one gets its wires there.
+  The editor puts the messenger wire of the cantilevers 011x, 013x and 015x over the axis of the track, with the two contact wires on the two sides of
+  it. Notices: scenery authors of the new catenary. Older builds report `section_break` and a card with `break` in the log, and draw the chain without
+  its droppers and insulators there. The editor puts no pole and no clamp among the points of a section break, as the break would be gone.
+  Needs, for the parts of it which are data: `traction_overlaps.txt`, and `traction_catalog.txt` for the right names
+  of 0181-0184 and 0192-0194.
 - **The catenary's Y rope at a low suspension, and a suspension without one** (this branch, `siec-y-niskie-hk`). Where
   the system height at a suspension (the messenger over the contact wires) is under 1 m, the Y rope there takes the
   shortest length of the table of its type (`y_length` of `traction_*.txt`: 7 m for YwsC120-2C, after card 23-0587,
@@ -1331,6 +1441,20 @@ existing data.
   the vehicle made the load coefficient of the distributor divide by 0: the brake never applied. Such a valve now
   weighs nothing and gives the whole of `MaxBP`. Notices: drivers of vehicles with such a `.fiz`, which brake now.
   Needs: nothing; other values give the same coefficient as before.
+- **Tension overlaps from a template as on the cards** (this branch, `siec-przesla-naprezenia`). The template of the Wires page of the
+  catenary tool put the wrong network on the cantilevers of the crossing poles of the four-pole cards, none on the anchor poles, and a
+  single anchor where the card has a split one (0482); on tracks laid the other way round the poles went over to the other side of
+  the line. Now each pole has what its card draws for each network: the family of the cantilever, the system height, the stagger and
+  its side, on a bend from the tables 0027, the messenger anchored a pole before the wires (0060-20, 0062-35). A button takes the
+  overlap just placed to the other side of the track. Another one, by a selected
+  pole, does the same with the pole and all that is on it, the wires staying where they are. Going on with a chain keeps the Wires page open. Notices: scenery authors using the templates; overlaps already in a scenery stay as they are. Needs:
+  `data/traction_overlaps.txt` of this repository, which goes with the build, with the settings of the networks behind the poles (older
+  versions of the game don't read them); with the old file the poles stay as it has them.
+- **The clamps of the catenaries with two messenger wires** (this branch). The clamp 5430 by the hangers stood turned by 90 degrees and inside
+  the clip of the hanger; it now holds both wires, 4 cm beside the clip. Where the lower wire leaves the upper one and goes on as the Y
+  there is the parallel clamp 5500 instead of a box. The mount of the horizontal tube of the cards 100x and 101x follows the height of the
+  messenger wire. Notices: everyone, by the catenaries `2C120-2C` and `2C95-2C`. Needs: `catenary_stack: 0.05` and `y_junction_drop: 0.03`
+  in the six `data/traction_2C*.txt` of the SVN, for the wires to lie in the seats; any version of the game reads them.
 - **`world.planet`: a scenery goes to its place on the planet, the sun of the planet is that of the place** (#981).
   Before, every scenery went onto the fictional planet with its zero at latitude 0, longitude 0, so the sky over the
   camera (`sky.cameraplace`) was that of the equator: days of 12 hours all year, a high sun, local time about 1 h 16 min
@@ -1520,9 +1644,7 @@ existing data.
 - **The blades of the grass are buried by the snow at every distance** (#1561). With `gfx.snow` it stood out
   green of the white ground where the surface of the drifts isn't drawn: everywhere with `gfx.snow surfaces` or without
   `gfx.skyvisibility`, under thin snow, and past the edge of the drifts (some 130 m from the camera, 65 m at the low level of
-  `gfx.skyvisibility`), which showed on the crops and with the grass drawn farther than by default. The same goes for the
-  blades of the older sceneries (`gfx.grass.classic`, `gfx.grass.ground`), but not for the flat tufts of the scenery itself,
-  which stand where the blades end. Notices: players on sceneries with
+  `gfx.skyvisibility`), which showed on the crops and with the grass drawn farther than by default. Notices: players on sceneries with
   grass in the snow, by shorter blades. Needs: nothing.
 - **The guys of the catenary poles stay in the ground** (#1365) when the temperature turns the cantilevers. Notices:
   everyone near a tensioned chain on a hot or a cold day. Needs: nothing.
@@ -1665,6 +1787,25 @@ existing data.
 - **Vulkan: the colour pass draws the walk of the scene its depth pass recorded** (#914), as the OpenGL renderer does:
   `gfx.depthprepass.replay` (`yes` by default) now applies to both renderers; `no` walks the scene twice, as before. Notices:
   nothing but the time of the frame.
+- **Vulkan: a scenery without models no longer comes out white or black** (#1632). Until the first model was drawn the
+  tracks and the terrain could take a light which was never set, at random from one start to the next, with the sky as
+  it should be. Notices: scenery authors who start a new scenery in the editor. Needs: nothing.
+- **Faces of old models no longer go black with a normal map** (#1650). 1775 of the 5025 `.e3d` of the game hold
+  vertices saved without a direction for the normal map (NaN), mostly on faces which show one spot or one line of
+  their texture. With a material that has a normal map (`normalmap`, `parallax`, `pbr` and the like) such a face was
+  black whatever the light. It gets a direction across its normal now, as a model without stored directions already
+  did. Notices: everyone, on some gables, edges and small parts; makers of materials. Needs: nothing; there is no
+  switch, as it's a fix.
+- **Vulkan: roads just over the ground no longer vanish away from the camera** (#1477). With the depth
+  of the scene drawn before its colour (`gfx.ssr`, `gfx.postfx.ao.lighting`, `gfx.contactshadows` or `gfx.depthprepass.scene`),
+  roads, lines and crossings a few centimetres over the terrain were lost under it from some 80 to 130 m on, a crossing laid
+  over the ballast of a track even from close by, and stickers a millimetre off a body drawn with `colored` as well. They are
+  drawn now as they are without that depth. The OpenGL renderer never had this fault. Notices: everyone who plays with the
+  Vulkan renderer and one of these settings. Needs: nothing; there is no switch, as it's a fix.
+- **Water drawn opaque keeps its colour with `gfx.water.realistic yes`** (#1477), in both renderers. With
+  the same depth drawn before the colour it came out as a pale mirror, as it took itself for its bottom. The water materials
+  shipped with the game are blended, and look as before. Notices: authors of water materials with an opaque texture. Needs:
+  nothing.
 - **`gfx.shadow.smallcasters`** (#914, new, 0 by default, off): models smaller than this many texels of a cascade cast
   no sun shadow in it.
 - **Fixed: the steel ropes of the new catenary didn't age with its fittings** (#1050): the ropes of the tensioning devices, the steel cords of
@@ -1684,6 +1825,11 @@ existing data.
 - **`gfx.catenary.far_supports`** (#1050, new, `no` by default): with `yes` the poles, gantries and beams of the new catenary
   whose models have phases of detail (`_LOD<n>`) change them twice as far, and the last one is seen to 2000 m rather than 500 m.
   Read as the scenery loads. Models without phases keep their range.
+- **Fixed: a long span of the new catenary from its last suspension to the anchoring had no droppers.** The long ones have
+  the few their cards draw there (13-0078-30, 13-0078-35, 13-0060-36): every 12.25 m from the suspension, while 18 m of the wires are left, a cord
+  to each contact wire, so a span of 59 m has three. A shorter one, from 18 m on, has one, so also the usual 22 to 24 m, where the cards draw
+  none: that one is added on purpose. The wires hang as they did. Notices: everyone, in sceneries with the new catenary
+  and tension overlaps. Needs: nothing.
 - **`gfx.catenary.pole_numbers`** (#1050, new, `yes` by default): the number plates of the supports with a `number` in their
   entry; no existing scenery has any.
 - **A texture used with other traits (`name:st`) is a texture of its own** (eu07/maszyna#605). Whoever asked for it first
@@ -1693,6 +1839,13 @@ existing data.
   pixel was turned down with `Bad texture: failed to load texture`, and the material went without it. It's read now, its
   grey in all three colours, opaque, as a truecolour file of the same picture. Notices: authors of height maps, roughness
   and masks saved as greyscale; the game data (pctga) has no such file as of December 2026. Needs: nothing.
+- **The one-sided double switches (Rpj) of the catalogue have their second switch on the diverging track of the first, as Id-4 has
+  them.** The second switch started on the main track, 5 m behind the first one, which no such switch does. Now both diverging tracks
+  run together to the second blades, as in fig. 6 of Id-4, with the main dimensions of its tables 8-2 and 8-3 within 2 mm and the frogs
+  within 4 cm: the 49E1 one is a common arc of R 190 m, then one track on along the arc and one straight on before its own. A template
+  of the user can be made so too (`second diverging`); one written before keeps its second switch on the main track. The symmetric
+  double switches (Rps) are no longer offered: Id-4 shows the scheme and has no type of it, these two were made up. Notices: who puts
+  these switches in the editor; the ones already laid stay as they are, and a project with them opens as before. Needs: nothing.
 - **`.ktx` textures and png, jpg and bmp files which hold another format no longer load** (#1143). Of `.ktx` files only
   the ETC2 ones with alpha were ever read; the file is now passed over, so the texture comes from the next of its formats
   (`.png` and the like) or is missing. A file named `.png`, `.jpg` or `.bmp` must hold one of these three: a Photoshop file
@@ -1703,6 +1856,20 @@ existing data.
   or tracks of other measures joined end to end. The ballast of each goes half of the way over a ramp of 30 degrees, so the
   two meet at the joint; a step of 8 cm takes 7 cm on each side. Ballast which met before is as it was. Notices: everyone,
   at such joints, e.g. at the ends of the switches of `td.scn`. Needs: nothing.
+- **Tracks sunk into the ground** (feat/sunken-track), with the new optional word `sunken` of a plain track or a switch
+  (`docs/scenery-nodes.md`): the ground comes up over the sleepers and along the rails, uneven, and the edge of the ballast breaks up
+  into the ground under it. Set in the editor, "Shape of the trackbed", with a list of ready shapes. In the binary form such a track is in a
+  new layout, and the builds before refuse a package with one, so sceneries should use it only once a release reads it. In a text
+  scenery they log an unknown property and draw the ballast as usual. Its sides go on to where they meet the ground beside. The blades
+  of a switch push the ground aside as they move, and one sunk over 0.75 is covered till they and the wheels break it open. With
+  `gfx.ballast.scatter yes` (new, `no` by default) the stones of any other ballast thin out over the ground at its foot. The snow lies
+  level over a sunk track until wheels go over it, then in a trench with ragged edges and a low ridge beside (`gfx.snow drifts`,
+  `physics.snow`); in snow about 30 cm deep the blades moving under it aren't seen, as at any other switch. A saved game keeps what the
+  wheels and the blades uncovered. The ground is drawn in three grades of
+  detail by the distance from the camera. What it costs is mostly its material over the screen it takes: with one with parallax mapping
+  (`ground02`), 20 such tracks abreast filling the lower half of the screen take about 1.4 times the time of the graphics card of plain
+  ones, 12 ms instead of 9 on a GeForce RTX 5060 Laptop at 1920x1080 with 4x MSAA, and without the parallax mapping about 1 ms more.
+  Sceneries without any cost the same as before. Notices: nobody until a scenery uses it. Needs: nothing.
 - **The ballast of the `pbr_parallax` materials can be blended** (feat/ballast-joints) by `blendballast` and `blend` of the
   track, which left it sharp before. Where a track is joined to one other `pbr_parallax` material, all of its textures are
   blended in; to several, or to a ballast of the older shaders, their colours alone, over the relief of the track. The
@@ -1714,6 +1881,11 @@ existing data.
   to the camera first; before, all of them, however many. The smoke of the graphics card, the default, has had its own cap.
   Notices: who plays with `gfx.smoke.gpu no`, by the furthest smoke or whirled up snow missing in a very smoky view, e.g.
   at `gfx.snow.wake max`. Needs: nothing.
+- **The editor puts the drive of a switch on its timbers.** A template of a drive can say where the arms it is screwed to the timbers
+  with are (`bay`, `across` and `seat` in `//$e switch:`, see `docs/scenery-includes.md`): it goes between the first two timbers past
+  the tips of the blades then, its arms on their tops, and moves along when another model of timbers is set. One which doesn't goes by
+  the tips as before. Notices: who puts switches in the editor; drives already in a scenery stay until their switch is changed. Needs:
+  nothing; `bay`, `across` and `seat` in the templates of the drives in the SVN, whose rods lie 57 to 63 cm past their zero.
 - **Vulkan: a glass of the cab the driver crashes on is left out** (fix/vulkan-guard-windscreen-pipelines): the NVIDIA driver
   610.62 took the simulator down as it compiled the glass with the snow (`mat_snow_windscreen`). On Windows the fault is caught
   now and the session goes on without that glass: no snow, water, insects or reflections on it, the view through it stays clear.
@@ -1742,6 +1914,33 @@ existing data.
   leaves it out of new switches, which the releases before this one draw without a frog.
   Notices: everyone, all switches and crossings of tracks look different; where a scenery has a model of its own of a frog,
   the two overlap. Needs: nothing.
+- **A car taken off the road takes its lights and its shadow with it** (#1541). The red trace of its tail lamps at night
+  and its shadow by day stayed where a `despawn` point took it off, until a `spawn` point put it on the road again. The
+  shadows in the light of the lamps and the light of the arcs at the pantographs of vehicles taken off go with them too.
+  Notices: players of sceneries with road traffic. Needs: nothing.
+- **Puddles on the ploughed and the harrowed fields in a downpour** (#1562). A rain of an intensity over 0.55 leaves dark puddles a
+  few metres across in random places of the bare soil, which reflect the sky and soak in over a few hours after it; before,
+  the fields had none. By the texture: `uprawy/zaorane`, `uprawy/zbronowane`, `farm02`, `farm03`, `farm08` and
+  `field_plowed_*`. Notices: players in heavy rain. Needs: nothing; `gfx.puddles no` leaves them out.
+- **A wing rail and a check rail are two pieces, and the check rails are as long as in Id-4.** Where the wing rail of a frog ended beside
+  a check rail of the same rail, as in a scissors crossover, it went on in place of the check rail to its far end, bent up to 1.4 m
+  off its own rail. It now ends as any other, and the check rail starts at least 10 cm past it. A check rail is straight from 0.3 m
+  before the throat to 0.3 m past where the nose is 40 mm wide (PKP PLK Id-4 gives 100-300 mm), 3.2 m long at 1:9 where it was 4.5 m
+  and more. Notices: everyone with `frogs` on. Needs: nothing.
+- **The clips of the timbers no longer stand in the rails of a frog, nor in the stock rails beside the blades.** Where the rails lie too
+  close for a plate with its clips, it was squeezed or stretched with the clips on it; a stock rail had a second bolt in its foot at
+  every timber along the blade. A plain plate as wide goes there now, made of the slide plate of the model (`slide`), and
+  the rails are held on the sides with room for a clip, if the model of the timbers has the new part `clip`: one clip with its bolt, its
+  origin under the middle of the foot of the rail, on its +x side. A model without `clip` has no clips in those places, one without
+  `slide` is drawn as before. Notices: sceneries with timbers that have fastenings. Needs: the part `clip` in the models of the
+  timbers in the SVN, only after the release with this change: a build without it draws the clip in the middle of every timber.
+- **The timbers set on the switches in the editor go under the piece between the two of a double switch too.** The button setting a model
+  of timbers left out the metre of plain track there. Notices: who sets the timbers in the editor. Needs: nothing.
+- **No timbers are missing under the uneven tracks of a scissors crossover.** With `uneven` on the tracks the timber led along one main
+  track took the diverging ones and left out the other main track, whose own timbers had no room and were left out as well: 8 of them
+  at each such place in Tomaszewo. A timber takes every track too close to one it already carries, and one under several uneven
+  tracks lies as close to the feet of all their rails as it can, not on the cant of the one it's led along. Notices: sceneries with
+  sleepers laid by the program and `uneven`. Needs: nothing.
 - **Shared timbers go on past the end of a switch** (#678). A plain track with sleeper models of its own, up to 20 m past a switch or a
   crossing with a model of timbers (`timbermodel`), takes these timbers where its sleepers would meet the ones of the track beside
   it; before, only a track with the model of timbers set on it did, and the sleepers of the others ran into each other. The ballast
@@ -1751,19 +1950,39 @@ existing data.
   spring (it comes in over October and November and goes in the last third of March) four blades in five are brown or, where they dried out
   less, a muddy green, and every fifth is a lush green; before, all of them turned the dry colour of their kind. Dry
   grass has no green of its own. The less a kind follows the seasons, the weaker it is. The ground beyond the blades (`gfx.grass.far`) has the
-  colour of both. The grass of the terrain, the tufts of `gfx.grass.classic` near the camera and the blades on the ground of the
-  older sceneries (`gfx.grass.ground`, which has none while the winter textures are shown) have it. The crops, the young winter
+  colour of both. The grass of the terrain has it. The crops, the young winter
   cereals among them, and the kinds which follow the seasons by less than half don't. Notices: players.
   Needs: nothing; `gfx.grass.winter no` brings the old colours back.
-- **The blades of grass no longer stand in rows** (#1475). Each blade of the grass of the heightmap terrain, and of the grass
-  `gfx.grass.classic` and `gfx.grass.ground` draw in the other sceneries, has another place than before. They stood in
-  straight rows, seen best on lawns from some 20 m on; now they are scattered. The crops of the fields take their places the
-  same way. How many blades are drawn, how far, and their shapes and colours are as they were. With `gfx.grass.light yes`
-  the furrows 25 cm apart stay, as its tufts make them. Notices: everyone, in the look of the grass. Needs: nothing; there is
-  no switch, as it's a fix.
+- **The grass can be drawn as a sward** (`gfx.grass.natural yes`, off by default): thin bowed blades in tufts, taller and lower by the
+  patch and lying one way in patches, flowering stems with loose heads, some blades dead, dark under it. It brings
+  `gfx.grass.light` and `gfx.grass.far` with it; the crops are drawn as before. A kind of grass in `terrain.yaml` may give
+  `stems`, `stem_height` and `dead`; the ones which don't have them worked out, and a release without the setting passes over
+  the keys. Notices: whoever turns it on. Needs: nothing.
+- **The trees of TreeGenX can be lit as leaves are** (`treegenx.leaflight yes`, off by default, with `treegenx.translucency yes`). The
+  colour of their leaves and bark was taken twice, from the texture and from the material of the model, so an oak was nearly black
+  and a maple garish; with the setting it's taken once, and the leaves let the light from behind them through. Notices: whoever
+  turns it on. Needs: nothing, the models stay as they are.
+- **The game no longer puts the new grass into the older sceneries by itself.** `gfx.grass.ground` put blades on every nearly
+  level surface whose material had grass in its name, where the author of the scenery had put none, and `gfx.grass.classic` drew
+  the tufts of the author as blades near the camera. Notices: whoever had them on; the scenery looks as its author made it.
+  Needs: nothing; both keys are read past, with a line in the log. An author who wants the
+  grass paints it in the editor (F4 Terrain, Grass).
+- **PBR materials with a low `param_specular` no longer turn grey against the light** (#1662). Seen at a flat angle against the
+  sun or a bright sky, a surface of a `pbr` material reflected all of the light whatever its `param_specular` was, so dark roofs
+  and roads came out up to twice as bright as they are. Under `param_specular: 0.5` this reflection now fades with the parameter,
+  and with 0 there is none. Metals darker than any real one fade the same way. From 0.5 up nothing changes, nor do the
+  materials of the other shaders. Notices: makers of `pbr` materials; the SVN has none yet. Needs: nothing.
+- **The blades of grass no longer stand in rows** (#1475). Each blade of the grass of the heightmap terrain has another place
+  than before. They stood in straight rows, seen best on lawns from some 20 m on; now they are scattered. The crops of the
+  fields take their places the same way. How many blades are drawn, how far, and their shapes and colours are as they were.
+  With `gfx.grass.light yes` the furrows 25 cm apart stay, as its tufts make them; the sward of `gfx.grass.natural` has places
+  of its own and is as it was. Notices: everyone, in the look of the grass. Needs: nothing; there is no switch, as it's a fix.
 
 ## Editor
 
+- **Grasses of the line side among the presets, and the stems of a kind in its panel.** F4 Terrain, Grass: eight more kinds to add
+  (lush grass, brome, dry fescue, reed grass, broad-leaved grass, a mown path, goldenrod, yellow herbs), and for a chosen grass
+  its flowering stems, their heads and its dead blades, drawn with `gfx.grass.natural`. Notices: scenery authors. Needs: nothing.
 - **Bays for the buses beside a road, with shelters.** In F4 Roads a selected piece has a section "Bus bays": a bay is added on the
   left or on the right of the road, or on both, with its place, length, depth and the lengths of the ways in and out. The edge of
   the surface goes around it with its kerb, sidewalk, shoulder and bank, a safety barrier on that side is broken along the bay, and
@@ -1905,6 +2124,11 @@ existing data.
   without that letter, or was saved by the editor so.
 - **Fixed: catenary chains lost their fittings in the editor** (#1365). A chain joined, cut or moved to another file
   keeps its disconnectors, section insulators and connections. Notices: authors of the new catenary. Needs: nothing.
+- **The catenary goes up and down with the tracks edited.** Poles, gantries, pull-offs and anchorings follow the height of
+  the rails under them once the change of the tracks is over, and Ctrl+Z on the tracks brings them back. What stands over
+  many tracks goes as a whole, by the track which rose the most; where the tracks went apart, the Catenary tab lists it.
+  Moving a track sideways doesn't move the poles. Can be turned off by "The catenary follows the tracks edited" in the
+  Catenary tab and with the terrain of the tracks. Notices: authors of the new catenary. Needs: nothing.
 - **A catenary file typed in another case is the file the scenery has already** (#1467), also with other slashes or
   with `./`: in "Target file" of a chain moved and in "Catenary file" of new poles. `NET.txt` beside `net.txt` counted
   as a second file, and on Windows the save wrote one over the other, so the entries of one of them were lost.
@@ -1974,6 +2198,11 @@ existing data.
 - **Splitting a track (K) keeps its heights** (#1050): the point of the split took the height of the ground and the ballast, a
   break of the grade; that is an entry of the menu of the track now ("Split here, a break of the grade"). Notices: authors
   laying tracks; nothing already in a scenery changes. Needs: nothing.
+- **Fixed: a disconnector stayed on the list and in the file after its pole was removed.** The disconnectors standing on the pole, or joined to
+  the wires at its suspension, go with it, and Ctrl+Z brings all of it back at once. One which only stands there stays while another
+  cantilever of the pole does. Notices: scenery authors of the new catenary. Needs: nothing.
+- **C (continue the chain) keeps the pages of the gantries and semi-gantries open** rather than going over to the poles. Notices: scenery
+  authors of the new catenary. Needs: nothing.
 - **The catenary editor writes entries the current release can't read** (#1050), only where their features are used: in a
   suspension `number`, `sign2`, `foundation_lift`; in an anchor `file`, `shift`, `number`, `foundation_lift`, `safety`; in a
   gantry `reversed`, `number`, the beam `none`. The release logs an error for them. A catenary saved without these features is
@@ -2054,6 +2283,7 @@ All optional; without the key everything is as before. The data files are in the
 | `.mmd` cab `drag: <up\|down\|left\|right>` in `wiper1drive:` .. `wiper4drive:`, commands `wiper1handleset` .. `wiper4handleset` | The handle is dragged with the mouse instead of held: a pneumatic wiper its air doesn't drive follows it to any position between park and the far end, one stroke in `ManualTime` at the most, and stays where the handle is let go. Without `drag:` the handle works as before. | ST43 (`raczka_wycieraczki_1..4`). | feat/wiper-drive-handle-drag |
 | model `<prefix>N_guma` (`animwiperprefix:`), a child of the arm `<prefix>N_p1`, or of the blade `<prefix>N_p3` of a blade kept parallel | The rubber of the blade of each wiper. The masks of the wipers of the glasses of the occupied cab are then worked out from where the rubbers go, seen from the place of the driver, into textures of their own (on a thread of their own, once when the cab is taken and again when the driver moves in it, kept while the cab isn't seen), and the rain, the insects, the snow and the water on the glass read them in place of the texture of the mask. Channels without a rubber, and vehicles without them, read the texture of the mask as before. The materials of the glasses are shared: while the cab is seen, another vehicle drawn with the same glass material (a second unit of the type seen through the window) reads the same mask, laid out for the uvs of this cab. A mask from the rubbers needs each texel of the uvs of a glass material to belong to one glass: two glasses sharing uvs in one model get the places of only one of them. Each rubber wipes only the glass it falls on first thrown straight along the axis of its arm (a glass facing that axis, under 60 degrees from it): the side glasses and the glasses of the other end of a cab with wipers at both ends (the SP32) are not wiped by it, and seen from the eye the blade is only past the glass. When the weather changes the materials of the cab or their shaders (a glass with a windscreen shader only under `rain:`), the glasses are found again from the materials the cab has then, so the masks go into the glasses which have a mask of the wipers in that weather, in its unit. | Optional: a rubber submodel for each wiper in the model of a vehicle, e.g. the ST43. The materials of its glasses keep their `texture_wipermask` entry and its texture: a windscreen shader draws the glass only with it, and only glasses whose material has one get the masks of the rubbers (a small empty texture will do once all its wipers have rubbers). Both ways stay: vehicles whose masks are only in textures read them as before until they are given rubbers. | feat/wiper-rubber-masks |
 | `.fiz` WiperList `ReducerMax=<bar>`, `.mmd` cab `wiper1reducer:` .. `wiper4reducer:` (optionally with `drag:`), commands `wiper1reducerincrease` .. `wiper4reducerincrease`, `wiper1reducerdecrease` .. `wiper4reducerdecrease`, `wiper1reducerset` .. `wiper4reducerset` | Each pneumatic wiper works on the air of a reducer valve of its own, whose knob sets its outlet from 0 to `ReducerMax` (never above the main reservoir); the knobs start fully open. Closed a knob shuts the air off; its whole turn spans the pressures the wiper works at, from the least that moves it (a tenth of the range over `MinPress`) to the full outlet. The speed follows the pressure over `MinPress`: the strokes of the rows at the full outlet, twice as long at half the pressure over `MinPress`, and so on; below a tenth of that range the wiper stands where it is, as with the air gone. A knob turns while held (closed to open in 3 s) or is dragged with `drag:`. The switches of the wipers still switch them. Without `ReducerMax`, or with `ReducerMax` not above `MinPress`, the pressure stays an on/off threshold, as before. Snapshot keys `wiperreducer1` .. `wiperreducer4`. | ST43 (`MinPress=1.5 ReducerMax=5`, `pokretlo_reduktora_1..4`). | feat/wiper-pressure-regulator |
+| `.fiz` WiperList `Control=Groups` with `Groups=<n>,<n>,...` | The wipers go in groups, each with a switch of its own and, with `ReducerMax`, a reducer of its own: `Groups` gives the switch (1 .. 4) of each wiper in their order, so `Groups=1,1,2,2` gives two desks working two wipers each. The switch of a group is moved by `wiperNswitchincrease` / `wiperNswitchdecrease` (cab `wiperN_sw:`) and its reducer is `wiperNreducer:`, N the number of the group. A wiper not listed, or listed with a number outside 1 .. 4 or not a number, goes by the common switch and a reducer open fully, and the log says so (`Bad fiz: WiperList Groups entry ...`). Without `Control=Groups` nothing changes. | SP32 (two desks, four pneumatic wipers). | feat/wiper-groups |
 | `.fiz` WiperList `Angle1` .. `Angle4`, `.mmd` `animwipers: <arm>[\|<arm2>[\|<blade>]] ...` | The sweep of each wiper as given instead of every other one turned the other way; the parts of the wipers by their names in the model instead of `animwiperprefix:`. `animwipers:` needs one entry for each wiper the model animates (their count in `animations:`); with fewer, the next keyword is read as a part name. | SM42 (`wycieraczka01..04`). | feat/pneumatic-wipers |
 | load model: submodels `ciagly_00`, `ciagly_01`, ... and `ciagly_00_daleko`, ..., load name ending in `_<metres>` | A load longer than one wagon (long welded rails), laid along the coupled wagons carrying the same load and bending with the track; each wagon draws the pieces lying over it. The number at the end of the load name is the length of a bundle, without it one bundle covers the row. How the pieces are to be modelled is in `vehicle/continuousload.h`. | A rail model and the wagons carrying it (Rs). | #1034 |
 | `.mmd` sounds `wiperair:` | Looped while the air moves a pneumatic wiper. | Sound files for the vehicles above. | feat/pneumatic-wipers |

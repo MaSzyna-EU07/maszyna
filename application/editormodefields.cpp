@@ -254,7 +254,7 @@ heightmap::grass_def crop_kind(crop_preset const &Preset)
 	kind.head = Preset.head;
 	kind.head_length = Preset.head_length;
 	kind.head_width = Preset.head_width;
-	kind.head_droop = Preset.head_droop;
+	kind.head_droop = Preset.archetype == heightmap::grass_archetype::blade ? -1.f : Preset.head_droop;
 	kind.awns = Preset.awns;
 	kind.translucency = Preset.translucency;
 	kind.sheen = Preset.sheen;

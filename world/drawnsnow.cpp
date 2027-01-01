@@ -37,9 +37,9 @@ bool DrawnSnow::Clear(double const First, double const Last, double const Brough
 		{
 			// cleared before more snow came: what sticks out on either side stays as it was
 			if (other.from < First)
-				stretches.push_back({other.from, std::min(other.to, First), other.brought});
+				stretches.emplace_back(other.from, std::min(other.to, First), other.brought);
 			if (other.to > Last)
-				stretches.push_back({std::max(other.from, Last), other.to, other.brought});
+				stretches.emplace_back(std::max(other.from, Last), other.to, other.brought);
 		}
 	}
 	stretches.push_back(cleared);
@@ -63,7 +63,7 @@ void DrawnSnow::Restore(track_snow const &Passages)
 {
 	m_stretches.clear();
 	if (Passages.before > 0.0)
-		m_stretches.push_back({0.0, WHOLE, Passages.before});
+		m_stretches.emplace_back(0.0, WHOLE, Passages.before);
 	if (Passages.from <= Passages.to)
 		Clear(Passages.from - 1.0, Passages.to + 1.0, Passages.now);
 }

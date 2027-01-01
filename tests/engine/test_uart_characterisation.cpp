@@ -93,6 +93,8 @@ class Uart
 		return poll(Title);
 	}
 
+	double masterController() { return m_cab.physics().EimicAnalog(); }
+
   private:
 	test::UserFile m_file;
 	test::Cab m_cab;
@@ -255,6 +257,44 @@ TEST_CASE("uart: a port which can't be opened or fails while it's used")
 		text += uart.poll("at work");
 	}
 	test::checkKept("uart_failures", text);
+}
+
+TEST_CASE("uart: the power asked for in per cent goes with the port")
+{
+	auto configuration{someConfiguration()};
+	configuration.mainpercentage = true;
+	Uart uart{configuration};
+	uart.poll("opened");
+	uart.receive("master at 40", {0, 0, 0, 0, 0, 0, 40});
+	REQUIRE(uart.masterController() == doctest::Approx(0.4));
+
+	SUBCASE("the port is lost")
+	{
+		test::serial().failing = {"waiting", "open"};
+		uart.poll("lost");
+		uart.poll("still lost");
+	}
+	SUBCASE("the device is turned off in the settings")
+	{
+		UartStatus().enabled = false;
+		uart.poll("turned off");
+	}
+	CHECK(uart.masterController() == 0.0);
+}
+
+TEST_CASE("uart: the power asked for in per cent stays when the port is back at once")
+{
+	auto configuration{someConfiguration()};
+	configuration.mainpercentage = true;
+	Uart uart{configuration};
+	uart.poll("opened");
+	uart.receive("master at 40", {0, 0, 0, 0, 0, 0, 40});
+	test::serial().failing = {"waiting"};
+	uart.poll("lost and opened again");
+	CHECK(uart.masterController() == doctest::Approx(0.4));
+	test::serial().failing.clear();
+	uart.poll("at work");
+	CHECK(uart.masterController() == doctest::Approx(0.4));
 }
 
 TEST_CASE("uart: a port lost while the next preamble is looked for")

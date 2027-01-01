@@ -55,7 +55,8 @@ rather than after the mistake.
 ## The code builds and works with GCC, not only MSVC
 
 The "Linux x64 / GCC" job of `.github/workflows/build_bin.yml` builds with GCC 13 on ubuntu-24.04, and it has to pass. A change
-that compiles with MSVC only fails there, as a failed "Build binaries" check. So every change has to compile with GCC, and behave the
+that compiles with MSVC only fails there, as a failed "Build binaries" check (a push without code builds nothing and takes the
+result of the build before it). So every change has to compile with GCC, and behave the
 same with it, as well as with MSVC.
 
 Where no GCC is at hand, read the new code for what MSVC lets through and GCC doesn't:

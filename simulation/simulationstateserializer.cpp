@@ -355,7 +355,7 @@ private:
 
 // the power lines and their poles are placed by the offset of the block they're in alone: a rotation or a scale of the
 // block isn't applied to them, which the log tells
-void reportUnturned( std::string_view const Kind, std::string const &Name, std::function<std::string()> const &Place, scene::scratch_data const &Scratchpad ) {
+void reportUnturned( std::string_view const Kind, std::string const &Name, function_ref<std::string()> const Place, scene::scratch_data const &Scratchpad ) {
 
     auto const &location { Scratchpad.location };
     // a block scaled by 1 1 1 changes nothing: the top of the stack is the whole scale
@@ -364,7 +364,7 @@ void reportUnturned( std::string_view const Kind, std::string const &Name, std::
 }
 
 // a release before the power lines reads the words of an entry one by one: a pole named as a directive of its starts one
-void reportDirectivePoles( powerline::LineDefinition const &Line, std::string const &Name, std::function<std::string()> const &Place ) {
+void reportDirectivePoles( powerline::LineDefinition const &Line, std::string const &Name, function_ref<std::string()> const Place ) {
 
     auto const found { std::ranges::find_if( Line.points, []( powerline::LinePoint const &Point ) { return powerline::IsSceneryDirective( Point.pole ); } ) };
     if( found == Line.points.end() ) { return; }
@@ -1187,8 +1187,8 @@ openMapStore( std::string const &Scenariofile ) {
 // the templates whose definitions this load made of records alone (version 8), and those nested in a definition, with the templates
 // whose definitions include them
 struct made_templates {
-    std::set<std::string> records;
-    std::map<std::string, std::set<std::string>> nested;
+    std::set<std::string, std::less<>> records;
+    std::map<std::string, std::set<std::string, std::less<>>, std::less<>> nested;
 };
 made_templates &
 record_templates() {
@@ -1451,8 +1451,8 @@ logic_names( deserializer_state const &Loading ) {
         add( NameKind::memoryCell, cell->name(), static_cast<scene::basic_node const *>( cell ), simulation::Memory.find( cell->name() ) == cell );
     }
     for( auto const *instance : simulation::Instances.sequence() ) {
-        auto const lookup { Loading.nodestatements.find( static_cast<scene::basic_node const *>( instance ) ) };
-        if( lookup != Loading.nodestatements.end() && lookup->second < Loading.surroundings.size()
+        if( auto const lookup { Loading.nodestatements.find( static_cast<scene::basic_node const *>( instance ) ) };
+            lookup != Loading.nodestatements.end() && lookup->second < Loading.surroundings.size()
          && Loading.surroundings[ lookup->second ].part == world_source::surroundings_part::instance ) {
             continue;
         }
@@ -1599,21 +1599,23 @@ dropRecordTemplates( std::vector<std::string> &Files, world_source_prefab::Censu
     auto const relative = []( std::string_view const File ) {
         return world_source_prefab::TextUseName( File.starts_with( Global.asCurrentSceneryPath ) ? File.substr( Global.asCurrentSceneryPath.size() ) : File );
     };
-    std::set<std::string> kept;
+    std::set<std::string, std::less<>> kept;
     for( auto const &package : Packages ) {
         if( false == package.taken ) { continue; }
         for( auto const &file : package.files ) {
             kept.insert( relative( file ) );
         }
     }
-    std::set<std::string> leaving;
+    std::set<std::string, std::less<>> leaving;
     std::ranges::copy_if( made.records, std::inserter( leaving, leaving.end() ), [ &Census, &kept ]( std::string const &Name ) {
         return false == Census.textUses.contains( Name ) && false == kept.contains( Name ); } );
     // a nested one stays with any template including it that stays, until none more does
     auto const staysNested { [ &made, &leaving ]( std::string const &Name ) {
         auto const found { made.nested.find( Name ) };
         return found != made.nested.end() && std::ranges::any_of( found->second, [ &leaving ]( std::string const &Outer ) { return false == leaving.contains( Outer ); } ); } };
-    while( std::erase_if( leaving, staysNested ) > 0 ) {}
+    while( std::erase_if( leaving, staysNested ) > 0 ) {
+        // the condition takes them out
+    }
     return std::erase_if( Files, [ &leaving, &relative ]( std::string const &File ) { return leaving.contains( relative( File ) ); } );
 }
 
@@ -1624,8 +1626,8 @@ countStoredTextUses( std::vector<std::string> const &Files, world_source_prefab:
 
     auto const &made { record_templates() };
     for( auto const &file : Files ) {
-        auto const name { file.starts_with( Global.asCurrentSceneryPath ) ? file.substr( Global.asCurrentSceneryPath.size() ) : file };
-        if( true == made.records.contains( world_source_prefab::TextUseName( name ) ) ) { continue; }
+        if( auto const name { file.starts_with( Global.asCurrentSceneryPath ) ? file.substr( Global.asCurrentSceneryPath.size() ) : file };
+            true == made.records.contains( world_source_prefab::TextUseName( name ) ) ) { continue; }
         if( std::string bytes; true == read_scenery_file( file, bytes ) ) {
             world_source_prefab::CountTextUses( bytes, Census );
         }
@@ -1744,8 +1746,8 @@ bool
 scenery_text_file( std::string const &Name ) {
 
     auto const extension { ToLower( std::filesystem::path { Name }.extension().string() ) };
-    constexpr std::array skipped { ".t3d", ".e3d", ".ng3d", ".sbt", ".txtf", ".tch", ".yaml" };
-    if( std::ranges::find( skipped, extension ) != skipped.end() ) {
+    if( constexpr std::array skipped { ".t3d", ".e3d", ".ng3d", ".sbt", ".txtf", ".tch", ".yaml" };
+        std::ranges::find( skipped, extension ) != skipped.end() ) {
         return false;
     }
     std::error_code error;
@@ -1770,7 +1772,7 @@ unreferred_models( deserializer_state &Loading, std::vector<std::string> const &
     std::unordered_map<std::string_view, std::size_t> counts;
     for( auto const &model : Loading.namedmodels ) {
         if( false == referred.contains( model.name ) ) {
-            counts.emplace( model.name, 0 );
+            counts.try_emplace( model.name, 0 );
         }
     }
     std::string bytes;
@@ -1790,8 +1792,8 @@ unreferred_models( deserializer_state &Loading, std::vector<std::string> const &
     }
     std::size_t placed { 0 };
     for( auto const &model : Loading.namedmodels ) {
-        auto const found { counts.find( model.name ) };
-        if( found == counts.end() || found->second != 1 || lua.Name( model.name ) || model.statement >= Loading.surroundings.size() ) {
+        if( auto const found { counts.find( model.name ) };
+            found == counts.end() || found->second != 1 || lua.Name( model.name ) || model.statement >= Loading.surroundings.size() ) {
             continue;
         }
         Loading.surroundings[ model.statement ] = { world_source::surroundings_part::instance, model.tile };
@@ -1914,7 +1916,7 @@ add_new_turntables( std::string const &Scenariofile, name_set &Names ) {
 // the models the scenery refers to by names no instance has: of the events, the signals, the supports of the catenary, the turntables
 // and the scripts (Lua)
 name_set
-missing_models( std::string const &Scenariofile, unreferred_names::ScriptNames const &Lua ) {
+missing_models( std::string const &Scenariofile, unreferred_names::ScriptNames const &Scripts ) {
 
     name_set missing;
     for( auto const *event : simulation::Events.sequence() ) {
@@ -1932,7 +1934,7 @@ missing_models( std::string const &Scenariofile, unreferred_names::ScriptNames c
             others.insert( suspension->support );
         }
     }
-    others.insert( Lua.SkinnedModels().begin(), Lua.SkinnedModels().end() );
+    others.insert( Scripts.SkinnedModels().begin(), Scripts.SkinnedModels().end() );
     std::erase_if( others, []( std::string const &Name ) { return Name.empty() || kept_models::Expected( Name ) || simulation::Instances.find( Name ) != nullptr; } );
     missing.merge( others );
     add_new_turntables( Scenariofile, missing );
@@ -2254,8 +2256,8 @@ namespace {
 void stream_named_models( std::string const &Scenariofile ) {
 
     std::vector<std::string> names;
-    scenario_index::Index index;
-    if( stream_surroundings()
+    if( scenario_index::Index index;
+        stream_surroundings()
      && world_load::Enabled()
      && scenario_index::Read( scenario_index::FileName( Global.asCurrentSceneryPath, Scenariofile ), index ).empty() ) {
         for( auto const &name : index.names ) {
@@ -2519,10 +2521,8 @@ read_ahead( std::string const &Scenariofile ) {
 
 } // namespace
 
-std::shared_ptr<deserializer_state>
-state_serializer::deserialize_begin( std::string const &Scenariofile ) {
-
-    crashreport_add_info("scenario", Scenariofile);
+void
+state_serializer::clearScenery() {
 
     // drop any streamed editor terrain from a previously loaded scenery before the old region (and
     // its sections, which those chunks referenced) is destroyed below
@@ -2537,9 +2537,7 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
     catenary_arcing::clear();
     // the trees of TreeGenX the previous scenery asked for, and the time of the year they were made for
     treegenx::reset();
-    treegenx::Loading( Scenariofile );
 
-    // TODO: move initialization to separate routine so we can reuse it
     SafeDelete( Region );
     Region = new scene::basic_region();
     // the instances made from the tiles of the old scenery were in the old region, which is gone
@@ -2554,6 +2552,15 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
     simulation::State.init_scripting_interface();
     // the weather section of the previous scenery doesn't carry over
     simulation::Environment.weather().reset();
+}
+
+std::shared_ptr<deserializer_state>
+state_serializer::deserialize_begin( std::string const &Scenariofile ) {
+
+    crashreport_add_info("scenario", Scenariofile);
+
+    clearScenery();
+    treegenx::Loading( Scenariofile );
 
     // world.planet: the scenery goes onto the fictional planet as it is read. its binary files hold it on the plane, so they're
     // neither read nor written then. the cache of the shapes holds it on the plane too, and its sections go onto the body whole
@@ -2681,7 +2688,7 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
 
 // binds the functions of the keywords of the statements to the parser and the scratchpad of the state
 void
-state_serializer::bind_statements( deserializer_state &State ) {
+state_serializer::bind_statements( deserializer_state &Loading ) {
 
 	// the deserialization function table
 	// since all methods use the same objects, we can have simple, hard-coded binds or lambdas for the task
@@ -2722,7 +2729,7 @@ state_serializer::bind_statements( deserializer_state &State ) {
 	            { "reversed", &state_serializer::deserialize_reversed } };
 
 	for( auto const &[ keyword, function ] : functionlist ) {
-		State.functionmap.try_emplace( keyword, std::bind_front( function, this, std::ref( State.input ), std::ref( State.scratchpad ) ) );
+		Loading.functionmap.try_emplace( keyword, std::bind_front( function, this, std::ref( Loading.input ), std::ref( Loading.scratchpad ) ) );
 	}
 }
 
@@ -2763,35 +2770,35 @@ world_load::TemplateGroup( bool const Open ) {
 namespace simulation {
 
 bool
-state_serializer::make_packages( deserializer_state &State ) {
+state_serializer::make_packages( deserializer_state &Loading ) {
 
     auto const until { std::chrono::steady_clock::now() + std::chrono::milliseconds { 200 } };
     // the instances made take the model and the skin of the first of theirs, as deserialize_models() does, while this runs
     struct twins_scope {
-        std::unordered_map<std::string, TAnimModel const *> *&twins;
+        model_twin_map *&twins;
         ~twins_scope() { twins = nullptr; }
     } const twinsscope { m_modeltwins };
-    m_modeltwins = &State.modeltwins;
+    m_modeltwins = &Loading.modeltwins;
     // with the streaming, what only shows of the regions of the logic is made as the camera comes near (add_shows())
     auto const streamed { stream_surroundings() };
-    while( false == State.recordpackages.empty() ) {
-        State.recordsloaded = true;
+    while( false == Loading.recordpackages.empty() ) {
+        Loading.recordsloaded = true;
         scene::node_data const node;
-        world_load::Context context { *this, State.scratchpad, node };
-        auto &package { *State.recordpackages.front() };
+        world_load::Context context { *this, Loading.scratchpad, node };
+        auto &package { *Loading.recordpackages.front() };
         if( false == package.Make( context, streamed ? world_load::Part::logic : world_load::Part::all, until - std::chrono::steady_clock::now() ) ) {
             return false;
         }
-        if( streamed && State.scratchpad.initialized ) {
+        if( streamed && Loading.scratchpad.initialized ) {
             add_shows( std::move( package.Regions() ) );
         }
         else if( streamed ) {
             // once FirstInit knows what refers to their models (make_referred_models())
             std::ranges::move( package.Regions(), std::back_inserter( m_leftregions ) );
         }
-        State.recordpackages.erase( State.recordpackages.begin() );
+        Loading.recordpackages.erase( Loading.recordpackages.begin() );
     }
-    State.modeltwins.clear();
+    Loading.modeltwins.clear();
     return true;
 }
 
@@ -4167,7 +4174,7 @@ state_serializer::deserialize_description( cParser &Input, scene::scratch_data &
 void
 state_serializer::deserialize_event( cParser &Input, scene::scratch_data &Scratchpad ) {
 
-    // TODO: refactor event class and its de/serialization. do offset and rotation after deserialization is done
+    // GE#677: refactor event class and its de/serialization. do offset and rotation after deserialization is done
     auto *event = make_event( Input, Scratchpad );
     if( event == nullptr ) {
         // something went wrong at initial stage, move on
@@ -4202,7 +4209,7 @@ state_serializer::add_event( basic_event *event ) {
 }
 
 // the checker of the records of its statement reads the same tokens: readLua() in world/worldsourcechecks.cpp
-void state_serializer::deserialize_lua( cParser &Input, scene::scratch_data &Scratchpad )
+void state_serializer::deserialize_lua( cParser &Input, scene::scratch_data & /*Scratchpad*/ )
 {
        auto const values { scenario_values::ReadLua( Input ) };
        if( m_recording != nullptr ) {
@@ -4522,7 +4529,7 @@ placeTriangleShape( scene::shape_node Shape, scene::scratch_data &Scratchpad, st
     // world.terrain.prefabs: a shape of a template instance is noted for its prefab as it's placed
     Scratchpad.binary.templateShape = Scratchpad.binary.prefabs && ( Root.number != 0 );
     simulation::Region->insert(
-        std::move( Shape ),
+        Shape,
         Scratchpad,
         true );
     Scratchpad.binary.templateShape = false;
@@ -5009,10 +5016,27 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
     }
 }
 
+namespace {
+
+// the sources of smoke the model of the instance has
+void
+insert_smoke( TAnimModel const *Instance ) {
+
+    if( Instance->Model() == nullptr ) { return; }
+    for( auto const &[ sourcename, offset ] : Instance->Model()->smoke_sources() ) {
+        particles().insert(
+            sourcename,
+            Instance,
+            offset );
+    }
+}
+
+} // namespace
+
 // makes model instance defined by a scenery file a part of the simulation, or with world.chunks puts it into a tile of the
 // surroundings and deletes it. returns: whether the instance is a part of the simulation now
 bool
-state_serializer::insert_model( TAnimModel *Instance, glm::dvec3 const &Local, std::function<std::string()> const &Place, scene::source_span const &Span ) {
+state_serializer::insert_model( TAnimModel *Instance, glm::dvec3 const &Local, function_ref<std::string()> const Place, scene::source_span const &Span ) {
 
     if( m_recording != nullptr ) {
         // where the source of the world format puts the statement, see made_surroundings()
@@ -5046,15 +5070,7 @@ state_serializer::insert_model( TAnimModel *Instance, glm::dvec3 const &Local, s
         return false;
     }
 
-    if( Instance->Model() != nullptr ) {
-        for( auto const &[ sourcename, offset ] : Instance->Model()->smoke_sources() ) {
-            particles().insert(
-                sourcename,
-                Instance,
-                offset );
-        }
-    }
-
+    insert_smoke( Instance );
     if( false == insert_named( simulation::Instances, Instance ) ) {
         ErrorLog(std::format(R"(Bad scenario: duplicate 3d model instance name "{}" defined in {})", Instance->name(), Place()));
     }
@@ -5267,7 +5283,7 @@ state_serializer::deserialize_endorigin( cParser &Input, scene::scratch_data &Sc
 }
 
 void
-state_serializer::LoadEndOrigin( scene::scratch_data &Scratchpad, std::function<std::string()> const &Place ) {
+state_serializer::LoadEndOrigin( scene::scratch_data &Scratchpad, function_ref<std::string()> const Place ) {
 
     if( false == Scratchpad.location.offset.empty() ) {
         Scratchpad.location.offset.pop();
@@ -5295,7 +5311,7 @@ state_serializer::deserialize_scale( cParser &Input, scene::scratch_data &Scratc
 }
 
 void
-state_serializer::LoadScale( glm::vec3 Factor, scene::scratch_data &Scratchpad, std::function<std::string()> const &Place ) {
+state_serializer::LoadScale( glm::vec3 Factor, scene::scratch_data &Scratchpad, function_ref<std::string()> const Place ) {
 
     if( Factor.x <= 0.0f || Factor.y <= 0.0f || Factor.z <= 0.0f ) {
         if( false == made_again() ) {
@@ -5316,7 +5332,7 @@ state_serializer::deserialize_endscale( cParser &Input, scene::scratch_data &Scr
 }
 
 void
-state_serializer::LoadEndScale( scene::scratch_data &Scratchpad, std::function<std::string()> const &Place ) {
+state_serializer::LoadEndScale( scene::scratch_data &Scratchpad, function_ref<std::string()> const Place ) {
 
     if( false == Scratchpad.location.scale.empty() ) {
         Scratchpad.location.scale.pop();
@@ -5426,7 +5442,7 @@ state_serializer::open_trainset( cParser &Input, scene::scratch_data &Scratchpad
 }
 
 void
-state_serializer::LoadTrainset( scenario_values::Trainset const &Values, scene::scratch_data &Scratchpad, std::function<std::string()> const &Place, std::function<std::string()> const &Before ) {
+state_serializer::LoadTrainset( scenario_values::Trainset const &Values, scene::scratch_data &Scratchpad, function_ref<std::string()> const Place, function_ref<std::string()> const Before ) {
 
     if( true == Scratchpad.trainset.is_open ) {
         // shouldn't happen but if it does wrap up currently open trainset and report an error
@@ -5679,6 +5695,20 @@ include_terrain_file( std::string File, std::vector<terrain_followup> &Followups
     }
 }
 
+// whether the file can be used decides which terrain includes the scenery skips, so a recorded tape follows it. the file the loader
+// reads is the one with the region extension (.unbounded.sbt with world.binary), so that one is watched, and the classic one too,
+// which stands in while the unbounded one isn't there
+void
+record_binary_terrain( std::string File, cParser const &Input ) {
+
+    replace_slashes( File );
+    erase_extension( File );
+    Input.recordFile( FileOnDisk( Global.asCurrentSceneryPath + File + scene::region_file_extension() ) );
+    if( false == scene::region_bounded() ) {
+        Input.recordFile( FileOnDisk( Global.asCurrentSceneryPath + File + scene::classic_region_file_extension() ) );
+    }
+}
+
 } // namespace
 
 void
@@ -5688,7 +5718,7 @@ state_serializer::deserialize_reversed( cParser &Input, scene::scratch_data &Scr
 }
 
 void
-state_serializer::LoadReversed( scene::scratch_data &Scratchpad, std::function<std::string()> const &Place ) const {
+state_serializer::LoadReversed( scene::scratch_data &Scratchpad, function_ref<std::string()> const Place ) const {
 
     if( false == Scratchpad.trainset.is_open
      || false == Scratchpad.trainset.vehicles.empty() ) {
@@ -5725,7 +5755,7 @@ state_serializer::deserialize_terrain(cParser &Input, scene::scratch_data &Scrat
 }
 
 std::vector<terrain_followup>
-state_serializer::LoadTerrain(std::vector<std::string> const &files, scene::scratch_data &Scratchpad, cParser *Input)
+state_serializer::LoadTerrain(std::vector<std::string> const &files, scene::scratch_data &Scratchpad, cParser const *Input)
 {
 	if (Global.test.skip_assets())
 	{
@@ -5746,19 +5776,9 @@ state_serializer::LoadTerrain(std::vector<std::string> const &files, scene::scra
 		}
 		else if (Global.file_binary_terrain && file.ends_with(".sbt"))
 		{
-			// whether the file can be used decides which terrain includes the scenery skips, so a recorded tape follows it. the
-			// file the loader reads is the one with the region extension (.unbounded.sbt with world.binary), so that one is watched,
-			// and the classic one too, which stands in while the unbounded one isn't there
-			auto stem{file};
-			replace_slashes(stem);
-			erase_extension(stem);
 			if (Input != nullptr)
 			{
-				Input->recordFile(FileOnDisk(Global.asCurrentSceneryPath + stem + scene::region_file_extension()));
-				if (false == scene::region_bounded())
-				{
-					Input->recordFile(FileOnDisk(Global.asCurrentSceneryPath + stem + scene::classic_region_file_extension()));
-				}
+				record_binary_terrain(file, *Input);
 			}
 			include_binary_terrain(file, Scratchpad, Input != nullptr && Input->replaying());
 		}
@@ -5791,7 +5811,7 @@ void
 state_serializer::LoadHeightmapTerrain( std::vector<std::string> const &Words, scene::scratch_data &Scratchpad, cParser *Input )
 {
 	std::string name;
-	if( auto const first { std::ranges::find_if( Words, []( std::string const &Word ) { return false == Word.empty(); } ) }; first != Words.end() ) {
+	if( auto const first { std::ranges::find_if( Words, []( std::string_view const Word ) { return false == Word.empty(); } ) }; first != Words.end() ) {
 		name = *first;
 	}
 	if( name.empty() ) {
@@ -5922,7 +5942,7 @@ state_serializer::deserialize_endtrainset( cParser &Input, scene::scratch_data &
 }
 
 void
-state_serializer::LoadEndTrainset( scene::scratch_data &Scratchpad, std::function<std::string()> const &Place ) {
+state_serializer::LoadEndTrainset( scene::scratch_data &Scratchpad, function_ref<std::string()> const Place ) {
 
     if( true == Scratchpad.trainset.is_open
      && true == Scratchpad.trainset.vehicles.empty()
@@ -6001,7 +6021,7 @@ state_serializer::LoadEndTrainset( scene::scratch_data &Scratchpad, std::functio
 
 // creates path and its wrapper, restoring class data from provided stream
 TTrack *
-state_serializer::LoadTrack( track_reading::Statement const &Statement, scene::node_data const &Nodedata, scene::scratch_data &Scratchpad, std::function<std::string()> const &Place ) {
+state_serializer::LoadTrack( track_reading::Statement const &Statement, scene::node_data const &Nodedata, scene::scratch_data const &Scratchpad, function_ref<std::string()> const Place ) {
 
     auto made { std::make_unique<TTrack>( Nodedata ) };
     made->Load( Statement, scenery_offset( Scratchpad ) );
@@ -6022,7 +6042,7 @@ state_serializer::LoadTrack( track_reading::Statement const &Statement, scene::n
 }
 
 TTraction *
-state_serializer::LoadTraction( traction_reading::Statement const &Statement, scene::node_data const &Nodedata, scene::scratch_data &Scratchpad, std::function<std::string()> const &Place ) {
+state_serializer::LoadTraction( traction_reading::Statement const &Statement, scene::node_data const &Nodedata, scene::scratch_data const &Scratchpad, function_ref<std::string()> const Place ) {
 
     // traction loading is optional
     if( false == Global.bLoadTraction ) { return nullptr; }
@@ -6037,7 +6057,7 @@ state_serializer::LoadTraction( traction_reading::Statement const &Statement, sc
 }
 
 TTractionPowerSource *
-state_serializer::LoadPowerSource( traction_reading::PowerSource const &Source, scene::node_data const &Nodedata, scene::scratch_data &Scratchpad, std::function<std::string()> const &Place ) {
+state_serializer::LoadPowerSource( traction_reading::PowerSource const &Source, scene::node_data const &Nodedata, scene::scratch_data const &Scratchpad, function_ref<std::string()> const Place ) {
 
     // traction loading is optional
     if( false == Global.bLoadTraction ) { return nullptr; }
@@ -6055,7 +6075,7 @@ state_serializer::LoadPowerSource( traction_reading::PowerSource const &Source, 
 }
 
 road_node *
-state_serializer::LoadRoad( track_reading::Path const &Axis, std::vector<node_entries::Entry> const &Entries, scene::node_data const &Nodedata, scene::scratch_data const &Scratchpad, std::function<std::string()> const &Place ) {
+state_serializer::LoadRoad( track_reading::Path const &Axis, std::vector<node_entries::Entry> const &Entries, scene::node_data const &Nodedata, scene::scratch_data const &Scratchpad, function_ref<std::string()> const Place ) {
 
     auto *road { new road_node( Nodedata ) };
     road->import_from( Axis, Entries, scenery_offset( Scratchpad ) );
@@ -6069,12 +6089,11 @@ state_serializer::LoadRoad( track_reading::Path const &Axis, std::vector<node_en
 }
 
 scene::basic_node *
-state_serializer::LoadJunction( glm::dvec3 const &Centre, std::vector<node_entries::Entry> const &Entries, scene::node_data Nodedata, scene::scratch_data const &Scratchpad, std::function<std::string()> const &Place ) {
+state_serializer::LoadJunction( glm::dvec3 const &Centre, std::vector<node_entries::Entry> const &Entries, scene::node_data Nodedata, scene::scratch_data const &Scratchpad, function_ref<std::string()> const Place ) {
 
     auto *junction { new junction_node( Nodedata ) };
     junction->import_from( Centre, Entries, scenery_offset( Scratchpad ) );
-    road_node::state stretch;
-    if( junction->as_road( stretch ) ) {
+    if( road_node::state stretch; junction->as_road( stretch ) ) {
         // a junction of two roads is where a road changes its lanes, which used to take a junction and is done by a road now.
         // it's loaded as the road it would be, and marked as changed so it's written as one when the scenery is saved
         delete junction;
@@ -6097,7 +6116,7 @@ state_serializer::LoadJunction( glm::dvec3 const &Centre, std::vector<node_entri
 }
 
 roadpoint_node *
-state_serializer::LoadRoadPoint( roadpoint_reading::Statement const &Statement, scene::node_data const &Nodedata, scene::scratch_data const &Scratchpad, std::function<std::string()> const &Place ) {
+state_serializer::LoadRoadPoint( roadpoint_reading::Statement const &Statement, scene::node_data const &Nodedata, scene::scratch_data const &Scratchpad, function_ref<std::string()> const Place ) {
 
     auto *point { new roadpoint_node( Nodedata ) };
     point->import_from( Statement, scenery_offset( Scratchpad ) );
@@ -6109,7 +6128,7 @@ state_serializer::LoadRoadPoint( roadpoint_reading::Statement const &Statement, 
 }
 
 powerline_node *
-state_serializer::LoadPowerLine( powerline::LineDefinition Definition, std::string_view const Error, scene::node_data const &Nodedata, scene::scratch_data const &Scratchpad, std::function<std::string()> const &Place, std::string_view const End ) {
+state_serializer::LoadPowerLine( powerline::LineDefinition Definition, std::string_view const Error, scene::node_data const &Nodedata, scene::scratch_data const &Scratchpad, function_ref<std::string()> const Place, std::string_view const End ) {
 
     auto *line { new powerline_node( Nodedata ) };
     if( false == line->ImportFrom( std::move( Definition ), Error, End ) ) {
@@ -6127,7 +6146,7 @@ state_serializer::LoadPowerLine( powerline::LineDefinition Definition, std::stri
 }
 
 powerpole_node *
-state_serializer::LoadPowerPole( powerline::PoleEntry const &Definition, std::string_view const Error, scene::node_data const &Nodedata, scene::scratch_data const &Scratchpad, std::function<std::string()> const &Place, std::string_view const End ) {
+state_serializer::LoadPowerPole( powerline::PoleEntry const &Definition, std::string_view const Error, scene::node_data const &Nodedata, scene::scratch_data const &Scratchpad, function_ref<std::string()> const Place, std::string_view const End ) {
 
     auto *pole { new powerpole_node( Nodedata ) };
     if( false == pole->ImportFrom( Definition, Error, End ) ) {
@@ -6150,7 +6169,7 @@ state_serializer::LoadPowerPole( powerline::PoleEntry const &Definition, std::st
 }
 
 sweep_node *
-state_serializer::LoadSweep( sweep_reading::Statement const &Statement, scene::node_data const &Nodedata, scene::scratch_data &Scratchpad, std::function<std::string()> const &Place ) {
+state_serializer::LoadSweep( sweep_reading::Statement const &Statement, scene::node_data const &Nodedata, scene::scratch_data const &Scratchpad, function_ref<std::string()> const Place ) {
 
     auto *sweep { new sweep_node( Nodedata ) };
     sweep->import_from( Statement, scenery_offset( Scratchpad ) );
@@ -6162,7 +6181,7 @@ state_serializer::LoadSweep( sweep_reading::Statement const &Statement, scene::n
 }
 
 TrackPoint *
-state_serializer::LoadTrackPoint( TrackPointDefinition Definition, std::vector<std::string> const &Problems, scene::node_data const &Nodedata, scene::scratch_data &Scratchpad, std::function<std::string()> const &Place ) {
+state_serializer::LoadTrackPoint( TrackPointDefinition Definition, std::vector<std::string> const &Problems, scene::node_data const &Nodedata, scene::scratch_data const &Scratchpad, function_ref<std::string()> const Place ) {
 
     auto *point { new TrackPoint( Nodedata ) };
     point->ImportFrom( std::move( Definition ), Problems, scenery_offset( Scratchpad ) );
@@ -6174,7 +6193,7 @@ state_serializer::LoadTrackPoint( TrackPointDefinition Definition, std::vector<s
 }
 
 void
-state_serializer::LoadCatenary( std::vector<std::string> const &Tokens, std::string const &File, scene::scratch_data &Scratchpad ) {
+state_serializer::LoadCatenary( std::vector<std::string> const &Tokens, std::string const &File, scene::scratch_data const &Scratchpad ) {
 
     auto const offset { scenery_offset( Scratchpad ) };
     std::array<double, 3> const shift { offset.x, offset.y, offset.z };
@@ -6183,7 +6202,7 @@ state_serializer::LoadCatenary( std::vector<std::string> const &Tokens, std::str
 }
 
 void
-state_serializer::LoadCatenaryFile( std::string const &Filename, scene::scratch_data &Scratchpad ) {
+state_serializer::LoadCatenaryFile( std::string const &Filename, scene::scratch_data const &Scratchpad ) {
 
     // the points of the file are in the origin the directive stands in
     auto const offset { scenery_offset( Scratchpad ) };
@@ -6529,8 +6548,7 @@ state_serializer::deserialize_dynamic( cParser &Input, scene::scratch_data &Scra
         }
         return nullptr;
     }
-    auto const destination { ended ? std::string { "enddynamic" } : Input.getToken<std::string>() };
-    if( destination != "enddynamic" ) {
+    if( auto const destination { ended ? std::string { "enddynamic" } : Input.getToken<std::string>() }; destination != "enddynamic" ) {
         // optional vehicle destination parameter
         vehicle->asDestination = Input.getToken<std::string>();
         skip_until( Input, "enddynamic" );
@@ -6547,15 +6565,15 @@ state_serializer::NodeName( std::string Name ) {
 
 // a vehicle made goes into the scene: its smoke, the vehicles of the simulation, and the lights where it has headlights
 void
-state_serializer::AddVehicle( TDynamicObject &Vehicle, std::function<std::string()> const &Place ) const {
+state_serializer::AddVehicle( TDynamicObject &Vehicle, function_ref<std::string()> const Place ) const {
 
     auto *vehicle { &Vehicle };
     if( vehicle->mdModel != nullptr ) {
-        for( auto const &smokesource : vehicle->mdModel->smoke_sources() ) {
+        for( auto const &[ sourcename, offset ] : vehicle->mdModel->smoke_sources() ) {
             particles().insert(
-                smokesource.first,
+                sourcename,
                 vehicle,
-                smokesource.second );
+                offset );
         }
     }
 
@@ -6572,7 +6590,7 @@ state_serializer::AddVehicle( TDynamicObject &Vehicle, std::function<std::string
 }
 
 TDynamicObject *
-state_serializer::MakeVehicle( scenario_values::Vehicle const &Values, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata, std::function<std::string()> const &Place ) {
+state_serializer::MakeVehicle( scenario_values::Vehicle const &Values, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata, function_ref<std::string()> const Place ) {
 
     own_load_draws const draws { Nodedata.name, 5 };
 
@@ -6803,7 +6821,7 @@ state_serializer::export_nodes_to_stream(std::ostream &scmfile, bool Dirty) cons
 	export_sequence( scmfile, TrackPoints.sequence(), Dirty, present );
 	export_sequence( scmfile, Sweeps.sequence(), Dirty, present );
 	// power lines and their poles
-	export_sequence( scmfile, PowerlineEntries(), Dirty, []( powerline_entry const &Entry ) { return false == Entry.editorRemoved; } );
+	export_sequence( scmfile, PowerlineEntries(), Dirty, []( powerline_entry const &Entry ) { return false == Entry.EditorRemoved(); } );
 	// traction
 	scmfile << "// traction\n";
 	export_sequence( scmfile, Traction.sequence(), Dirty, every );

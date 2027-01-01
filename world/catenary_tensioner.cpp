@@ -1336,8 +1336,8 @@ public:
         for( auto const *weight : m_stack ) { m_mass += weight->mass; m_stackheight += weight->height; }
         m_card.result.weights = static_cast<int>( m_stack.size() );
         m_card.result.stack_height = m_stackheight;
-        m_card.result.tension = 4.0 * m_mass * m_card.input.gravity;
-        m_card.result.nominal_tension = 4.0 * fullmass * m_card.input.gravity;
+        m_card.result.tension = 4.0 * m_mass * m_card.input.weight_of_kilogram;
+        m_card.result.nominal_tension = 4.0 * fullmass * m_card.input.weight_of_kilogram;
         return true;
     }
     void share_tension() {
@@ -1491,7 +1491,10 @@ public:
     // without the tension of the wires: the arms of the safety device are straight (almost - the formula below computes them at an angle, 0 with the full length)
     void hang_straight() {
         auto constexpr kStraight { 0.9999 };
-        if( m_card.series && false == m_card.device.series.arm_fixed.empty() ) {
+        if( two_arms() ) {
+            m_b = m_fixedaxle.x + 2.0 * m_card.device.series.spacing + 2.0 * m_card.device.safety.arm * kStraight;
+        }
+        else if( m_card.series && false == m_card.device.series.arm_fixed.empty() ) {
             m_b = m_fixedaxle.x + m_card.device.series.spacing + m_card.device.series.bar_length + 2.0 * m_card.device.series.arm * kStraight + m_card.device.series.spacing;
         }
         else if( false == m_card.series && false == m_card.device.safety.arm_fixed.empty() ) {
@@ -1549,8 +1552,9 @@ public:
         }
     }
     void place_safety() const {
-        if( m_card.series && false == m_card.device.series.arm_fixed.empty() ) { place_series_safety(); }
-        if( false == m_card.series && false == m_card.device.safety.arm_fixed.empty() ) { place_parallel_safety(); }
+        if( two_arms() ) { place_two_arms( m_fixedsmall ); }
+        else if( m_card.series && false == m_card.device.series.arm_fixed.empty() ) { place_series_safety(); }
+        if( false == m_card.series && false == m_card.device.safety.arm_fixed.empty() ) { place_two_arms( m_fixedaxle ); }
     }
     // half of the distance of the grooves A and B of a sheave
     double groove() const { return m_pulley->grooves >= 2 ? 0.25 * m_pulley->width : 0.0; }
@@ -1605,6 +1609,13 @@ private:
     }
     // arms 4600 down from the axes of the pulleys, turned - up
     double safety_side() const { return m_card.input.safety_up ? 1.0 : -1.0; }
+    // pulleys in series with the safety device of two arms, chosen on the anchoring; a device without it in the data keeps the one with a bar
+    bool two_arms() const {
+        auto const &input { m_card.input };
+        if( false == m_card.series || m_card.device.safety.arm_fixed.empty() ) { return false; }
+        if( false == m_card.only ) { return input.two_arms_messenger && input.two_arms_contact; }
+        return m_card.onlymessenger ? input.two_arms_messenger : input.two_arms_contact;
+    }
     // safety device of pulleys in series: arms from the axes of the small pulleys inclined so that their ends are the length of the bar apart
     void place_series_safety() const {
         if( auto const offset { 0.5 * ( ( m_movingaxle.x - m_fixedsmall.x ) - m_card.device.series.bar_length ) }; std::abs( offset ) < m_card.device.series.arm ) {
@@ -1623,15 +1634,15 @@ private:
         }
         else { m_card.result.warnings.emplace_back( "the pulleys are further apart than the safety arms reach" ); }
     }
-    // safety device: arms from the axes of both pulleys to a common lower screw, a pair on both sides of the pulleys
-    void place_parallel_safety() const {
-        if( auto const half { 0.5 * ( m_movingaxle.x - m_fixedaxle.x ) }; half < m_card.device.safety.arm ) {
+    // safety device: arms from the axes of the fixed pulley given and of the moving one to a common lower screw, a pair on both sides of the pulleys
+    void place_two_arms( vec const &Fixed ) const {
+        if( auto const half { 0.5 * ( m_movingaxle.x - Fixed.x ) }; half < m_card.device.safety.arm ) {
             auto const drop { std::sqrt( m_card.device.safety.arm * m_card.device.safety.arm - half * half ) };
             for( auto const side : { -1.0, 1.0 } ) {
                 vec const offset { 0.0, side * m_card.device.safety.offset, 0.0 };
-                vec const bolt { m_fixedaxle.x + half, offset.y, m_height + safety_side() * drop };
+                vec const bolt { Fixed.x + half, offset.y, m_height + safety_side() * drop };
                 auto const role { std::string( side < 0.0 ? "safety_a" : "safety_b" ) };
-                m_card.result.parts.push_back( placed_along( role + ".fixed", m_card.device.safety.arm_fixed, m_fixedaxle + offset, bolt - ( m_fixedaxle + offset ) ) );
+                m_card.result.parts.push_back( placed_along( role + ".fixed", m_card.device.safety.arm_fixed, Fixed + offset, bolt - ( Fixed + offset ) ) );
                 m_card.result.parts.push_back( placed_along( role + ".moving", m_card.device.safety.arm_moving, m_movingaxle + offset, bolt - ( m_movingaxle + offset ) ) );
             }
         }
@@ -2273,11 +2284,10 @@ private:
 
 } // namespace
 
-void tensioner_rope_solid( tensioner_result &Result, double const Radius, int const Sides, std::string const &Eye, double const EyeLength, std::vector<tensioner_vertex> &Triangles,
-    std::string const &Spacer, double const SpacerLength ) {
+void tensioner_rope_solid( tensioner_result &Result, double const Radius, int const Sides, rope_ends const &Ends, std::vector<tensioner_vertex> &Triangles ) {
     auto points { rope_path( Result ) };
     if( points.size() < 2 || Radius <= 0.0 ) { return; }
-    if( false == Eye.empty() && EyeLength > 1e-6 ) { place_rope_eyes( Eye, EyeLength, Spacer, SpacerLength, points, Result ); }
+    if( false == Ends.eye.empty() && Ends.eye_length > 1e-6 ) { place_rope_eyes( Ends.eye, Ends.eye_length, Ends.spacer, Ends.spacer_length, points, Result ); }
     rope_tube( points, Radius, Sides, Triangles ).build();
 }
 

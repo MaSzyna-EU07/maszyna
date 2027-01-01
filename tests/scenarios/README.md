@@ -420,17 +420,17 @@ snapshot is written to `<file>.tmp` first, which takes the place of the file onl
 
 It is written from outside the classes, not an image of the simulator's memory. What comes back as it was:
 the time, the cells, the switches, the event queue, the places, speeds and couplings of the vehicles, their
-loads, the positions of their controls, the air in their pipes and reservoirs with the latches of their
+loads, the positions of their controls, the measurement of the length of the train in the player's cab, the air in their pipes and reservoirs with the latches of their
 brake valves, the state of their couplers, the orders and timetable positions of their drivers with what
-they see ahead, the wind, the traction power sources, the weather, the snow, the rails and the ice on the
+they see ahead, the wind, the traction power sources, the disconnectors of the catenary, the tracks buckled during the game,
+the turntables and the traversers, the weather, the snow, the rails and the ice on the
 water where they changed since the start (a change of the weather goes on from where it was), the random numbers still to be drawn, the lights of
 the signals, how many axles each isolated section counts, a derailment (what derailed a vehicle, the
 derailment the scenery was told of, and with `physics.derailment new` its motion off the track), a switch
 thrown under a train (the way of the switch each axle ran onto and the ways it remembers of the switches
 behind it, and a vehicle or a coupling running forked on the two ways). In the test mode that is enough for a loaded run to go on bit for bit on the sceneries of the
-snapshot cases below. What isn't kept: sounds, the view of the camera and
-the distance counter of the cab, the water and the ice
-on the brakes (`physics.weather`), the fog over the water, the turntables with their models, the animation clips and channels of
+snapshot cases below. What isn't kept: sounds, the view of the camera, the water and the ice
+on the brakes (`physics.weather`), the fog over the water, the animation clips and channels of
 models (EU07M), Lua and Python state, vehicles which came into being during the run (road traffic made by scripts), the cars
 of the road traffic of the spawn points (a car on the road in the snapshot isn't put back, the log counts them;
 the spawn points send cars anew), the timers of the spawn points; of a derailment in the making, the
@@ -950,7 +950,9 @@ stay on the road, though they stand there longer than the 15 s after which such 
 same seen from the second bus, which has 60 s of its own in the bay. In `berliet_td_bus_bay_short` (fragment `td_bus_bay_short.scn`) the
 bay is the shortest one the buses drive into; a bus used to stand there for good.
 `snapshot_td_bus_bay_ahead` and `snapshot_td_bus_bay_standing` save two buses on their way to that bay, and one in it with the other
-waiting; `snapshot_td_junction_order` saves the car of `golf_td_junction_way` ahead of the junction.
+waiting. `snapshot_td_bus_bay_time` saves the first bus in the middle of its time in the bay, which has to end after the load when it
+would have, and `snapshot_td_bus_bay_gap` the bus of `golf_td_bus_bay_slowed` as it waits for a gap in the traffic slowed down for it.
+`snapshot_td_junction_order` saves the car of `golf_td_junction_way` ahead of the junction.
 `golf_td_bus_bay_slowed` (fragment `td_bus_bay_slowed.scn`): cars with no gap between them pass a bay while the bus waits to come
 back to the lane, so they are slowed down to 20 km/h there. The car under test has to drive on at the speed of the road past the bay,
 with another bay ahead of it; the cars used to keep to 20 km/h.
@@ -1172,10 +1174,12 @@ SM42 with two coaches leaves through a portal in an isolated section. The portal
 locomotive gets there, the coaches still on the track before it: the section has to count out all its axles and its
 event `:free` has to run.
 
-`snapshot_td_switch_thrown` (fragment `td_switch_thrown.scn`) takes its snapshot at 92.5 s, while the second
-coach of eu07_td_switch_thrown_facing_behind_derails runs with its bogies on the two ways of zwr01 and hasn't
-derailed yet (that comes about a second later). Loaded, the coach has to derail running forked as in the run
-which went on, without the throw under it being found again.
+`snapshot_td_switch_thrown` (fragment `td_switch_thrown.scn`) takes its snapshot at 69 s, while the last coach of
+a train as in eu07_td_switch_thrown_standing_facing_derails, setting off with zwr01 thrown under it, runs with its
+bogies on the two ways of the switch and hasn't derailed yet. Loaded, the coach has to derail running forked as in the
+run which went on, without the throw under it being found again. The driver sets off up to a second sooner or later
+by the seed (`--seed`): the coach runs forked for over seven seconds at this speed, so the snapshot falls in between with
+any of them. Under a train running at 48 km/h, as the case had it before, that lasts about a second.
 
 `snapshot_td_bufferstop_friction` (fragment `td_off_track.scn`) takes its snapshot at 5 s, while the train of
 eu07_td_bufferstop_friction_held pushes the sliding stop of autotest_stub along its run-out. Loaded, the stop has to
@@ -1186,6 +1190,16 @@ first touch, with the whole slide.
 on its way down. Loaded, the arm goes on from where it was, and the event at the end of its animation writes to its
 cell as in the run which went on. Another barrier has its arm shifted, another skin and is hidden, as is a track; a track hidden in the scenery is shown.
 
+`snapshot_td_disconnector` (fragment `td_catenary_disconnector.scn`) takes its snapshot under a wire fed only through a disconnector which is
+open in the scenery and closed by an event before: loaded, the locomotive drives on as with the wire alive. `snapshot_td_buckle`
+(fragment `td_buckle_event.scn`) takes it after an event buckled the curve ahead of the train, which derails there in both runs.
+
+`snapshot_td_turntable` (fragment `td_turntable.scn`, a turntable of its own away from the tracks of `td.scn`) takes its snapshot
+once the bridge with a shunter on it was turned by 90 degrees and locked, `snapshot_td_turntable_turning` as it turns, and
+`snapshot_td_traverser` has the bridge shifted to the side instead. Loaded, the shunter goes out onto the track the bridge was moved
+to. In `snapshot_td_turntable_vehicles_swapped` the scenery loaded has another vehicle on the bridge than the snapshot. The turntable
+is off the borders of the cells of the scenery (250 m): an end which turning leaves a hair over one isn't joined to its track.
+
 `snapshot_td_timetable_given` (fragment `td_timetable_given.scn`) has a train which an event gave the timetable
 `td/rozklad`, moved by two minutes. The snapshot is taken before the departure; loaded, the driver has to read the
 same file again, by its folder and not by the name of the train in it, and to leave at the same time.
@@ -1194,6 +1208,13 @@ same file again, by its folder and not by the name of the train in it, and to le
 the case. `snapshot_td_time_offset` saves a game moved two hours ahead, on a day in January, and loads it with neither in the
 settings: the clock, the timetable and a launcher which hasn't fired yet have to stay those of the saved game. `snapshot_td_free_camera` has the free camera in another place in each
 of the two: with no vehicle of the player, the camera has to be where it was in the saved game.
+
+`snapshot_td_coupler_adapter` (fragment `td_coupler_adapter.scn`) loads a train coupled through an adapter over a scenery which
+puts none on.
+
+`snapshot_td_units_parted` (fragment `td_units_parted.scn`) has two locomotives whose driver goes over from the front one to the rear one,
+uncouples the other and drives off, and `snapshot_td_crew_added` (fragment `td_crew.scn`) a driver put in an empty locomotive by an event.
+Loaded, the driver has to be in the vehicle, though the scenery has nobody there nor in anything coupled to it.
 
 `snapshot_td_switch_dead_end` (fragment `td_off_track.scn`) takes its snapshot after a locomotive ran off the end of a switch thrown
 to a way nothing is joined to, while the way the switch is loaded at goes on: the end is the one of the way it was thrown to.
@@ -1208,7 +1229,9 @@ a line of tracks without names with a train on it: `snapshot_td_track_added` and
 `snapshot_td_vehicle_retyped`, another locomotive under the name of the one there was, while `snapshot_td_stub_moved` loads:
 the track moved is one with a buffer stop which no vehicle met. New events which run by themselves at the start (`onstart`, a
 negative delay) don't run in a game loaded so: the queue is the one of the snapshot. `snapshot_linia61_track_added` adds a track before
-the first file of a mission of the game.
+the first file of a mission of the game. `snapshot_td_spawn_kinds` (fragment `td_spawn_kinds.scn`) changes the car of a spawn point
+of the road traffic into a bus, as the point itself may by drawing its cars anew: the snapshot has to load without the car.
+`snapshot_td_spawn_missing` gives the point a vehicle it can't make, so the car of the snapshot isn't in the scenery at all.
 
 Such a case writes no physicslog, has `convertmodels 0` in its settings, and of `checks` takes the log ones
 only, which read the log of the second run. `expect` is the result of both runs, `timeout` by default.
