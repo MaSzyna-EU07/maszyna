@@ -378,6 +378,12 @@ existing data.
   which gives 2.5 m/s² to the side on the mean radius of its way, between 10 and 30 km/h (18 km/h at 10 m, 25 km/h at 20 m),
   and no faster than the limit of the crossroads. Straight on is as before. Notices: road traffic turns more slowly, so it
   meets elsewhere than before, and a car an event waits for may come a little later. Needs: nothing.
+- **Cars no longer turn back over the tracks where a road ends at them.** A road vehicle turns back along a loop the game
+  makes past the end of its road, 40 m long. A road cut at the rails, with its level crossing taken away, ends nearer than
+  that, so the cars drove over the tracks and back where there is no crossing (Tomaszewo, between Orzechowo and
+  Borkowice). The loop now ends short of the rails, as small as it takes, and the cars go slower on it. A road which ends
+  less than about 9 m from the axis of a track still gets a loop of 4 m, which can touch the track. Roads which end away
+  from the rails are as before. Notices: players, on sceneries with such roads. Needs: nothing.
 - **The AI brakes a road vehicle whose engine has stalled** (#1117). The AI worked the brakes only with
   the engine running, so a tractor whose engine had stalled rolled on with the brake off into the vehicle ahead.
   Human drivers and vehicles standing are left as they were; for trains see the next entry. Notices: road traffic with
