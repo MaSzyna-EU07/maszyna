@@ -243,6 +243,7 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/rendering/common/passprojection.cpp"
 	"${CMAKE_SOURCE_DIR}/rendering/common/passcamera.cpp"
 	"${CMAKE_SOURCE_DIR}/rendering/common/suncascades.cpp"
+	"${CMAKE_SOURCE_DIR}/rendering/common/cascadevehicles.cpp"
 	# and the sun, the moon and the colour of the shadows (test_celestial.cpp)
 	"${CMAKE_SOURCE_DIR}/rendering/common/celestial.cpp"
 	# and the point of the scene under the cursor of the editor (test_cursor_point.cpp)
