@@ -34679,6 +34679,14 @@ msgid "where only one of its two pairs of wires goes on to an end of it"
 msgstr "miejsca, od których do jego końca idzie tylko jedna z dwóch par drutów"
 
 msgctxt "eu07-package"
+msgid "the box of its drive"
+msgstr "skrzynka jego napędu"
+
+msgctxt "eu07-package"
+msgid "drive"
+msgstr "napęd"
+
+msgctxt "eu07-package"
 msgid "the connections to other chains"
 msgstr "połączenia z innymi łańcuchami"
 
