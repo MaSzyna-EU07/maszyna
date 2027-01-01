@@ -480,7 +480,9 @@ void editor_ui::lay_islands() const
 	in.tray = m_trayshown && false == m_nodebankpanel.suppressed; // the track mode hides the bank, so the tray takes no room there
 	in.sets = m_setsshown;
 	in.tool_shown = m_tooloptionsopen;
-	in.inspector_shown = m_inspectoropen;
+	auto const tracks{mode() == nodebank_panel::TRACK};
+	in.inspector_shown = m_inspectoropen && (false == tracks || m_inspectoroffered);
+	in.inspector_content = tracks ? m_inspectorheight : 0.0f;
 	m_islandlayout = editor_islands::compute(in);
 }
 
@@ -1317,6 +1319,9 @@ void editor_ui::renderStatusbar() const
 				ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.68f, 0.25f, 1.0f)), "%s", m_layerspanel.status.c_str());
 			else
 				ImGui::TextUnformatted(m_layerspanel.status.c_str());
+			// a long one goes past the edge of the bar
+			if (ImGui::IsItemHovered())
+				ImGui::SetTooltip("%s", m_layerspanel.status.c_str());
 		}
 		if (m_statusextra && m_statusextrashown())
 		{
@@ -1583,7 +1588,7 @@ void editor_ui::renderSelection()
 
 void editor_ui::render_inspector()
 {
-	if (false == m_inspectoropen)
+	if (false == m_inspectoropen || (islands() && mode() == nodebank_panel::TRACK && false == m_inspectoroffered))
 		return;
 	auto const island{place_island(island::inspector)};
 	if (false == island)
@@ -1601,6 +1606,9 @@ void editor_ui::render_inspector()
 			island_heading(STR_C("Inspector"), name.c_str(), &m_inspectoropen);
 		}
 		renderSelection();
+		// in the tracks the island is as high as its content, in the next frame
+		if (island && mode() == nodebank_panel::TRACK)
+			m_inspectorheight = ImGui::GetCursorPosY() + ImGui::GetStyle().WindowPadding.y;
 	}
 	ImGui::End();
 }
@@ -2090,6 +2098,17 @@ void editor_ui::set_refusal(std::string_view const Refusal)
 	m_refusal = Refusal;
 	m_refusaltime = ImGui::GetTime();
 	m_refusalnotice = false;
+}
+
+void editor_ui::drop_error()
+{
+	if (m_layerspanel.status_error)
+	{
+		m_layerspanel.status.clear();
+		m_layerspanel.status_error = false;
+	}
+	if (false == m_refusalnotice)
+		m_refusal.clear();
 }
 
 std::string editor_ui::refusal_shown() const

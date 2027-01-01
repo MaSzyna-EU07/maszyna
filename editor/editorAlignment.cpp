@@ -4797,7 +4797,12 @@ bool split_curve(design &Design, double const Turn, double const Length)
 	if (least->after < after)
 		along += after - least->after;
 	auto const [entry, exit]{std::pair{trial.vertices.front().transition_in, trial.vertices.back().transition_out}};
-	auto const arc{radius * std::abs(Turn) + 0.5 * (entry + exit)};
+	// as long as it's laid: a cubic parabola turns less than a clothoid as long does, and is longer than its abscissa
+	auto const eased = [shape = trial.shape, radius](double const Transition) {
+		auto const length{shape == transition_shape::cubic_parabola ? layout::parabola_length(Transition, radius, Transition) : Transition};
+		return length - radius * transition_point(shape, Transition, radius, 1.0).angle;
+	};
+	auto const arc{radius * std::abs(Turn) + eased(entry) + eased(exit)};
 	if (auto const laid{turn.beyond(along)}; laid.has_value() && Length > 0.0)
 		along += std::max(0.0, 0.5 * (Length - arc - (along - before) - (laid->after - after)));
 	auto const laid{turn.beyond(along)};
@@ -6410,10 +6415,47 @@ bool turns_wide(design const &Base, std::vector<glm::dvec2> const &Points)
 	return Points.size() >= 3 && glm::length(Base.start_direction) > 1e-9 && glm::length(Base.end_direction) > 1e-9 && std::abs(turnAlong(Base, Points, true)) > kWide;
 }
 
+namespace
+{
+
+// the last two points clicked on the straight after a wide curve: the curve between that straight and the one it starts from, ending at the
+// last point. None where the points don't keep to it, or lie closer to the curve going on to the last of them, as far as Open is from it
+std::optional<trace_stretch> wideOntoStraight(design const &Base, std::vector<glm::dvec2> const &Points, std::optional<trace_stretch> const &Open)
+{
+	if (Points.size() < 4)
+		return std::nullopt;
+	auto const &last{Points.back()};
+	auto const chord{last - Points[Points.size() - 2]};
+	if (glm::length(chord) < 1.0)
+		return std::nullopt;
+	auto line{Base};
+	line.end = {last.x, Base.end.y, last.y};
+	line.end_direction = glm::normalize(chord);
+	line.end_reserve = 0.0;
+	if (false == turns_wide(line, Points))
+		return std::nullopt;
+	auto straight{wideBetween(line, Points)};
+	if (false == straight.has_value())
+		return std::nullopt;
+	line.vertices = straight->vertices;
+	if (false == halves_of_turn(line))
+		return std::nullopt;
+	if (Open.has_value() && straight->worst > 0.5 * std::max(Open->worst, glm::distance(Open->ending, last)))
+		return std::nullopt;
+	straight->leaving = line.end_direction;
+	straight->ending = last;
+	return straight;
+}
+
+} // namespace
+
 trace_stretch fit_going_on(design const &Base, std::vector<glm::dvec2> const &Points)
 {
 	if (false == Base.start_curved)
-		return WideTurn{Base, Points}.fitted().value_or(trace_stretch{});
+	{
+		auto const open{WideTurn{Base, Points}.fitted()};
+		return wideOntoStraight(Base, Points, open).value_or(open.value_or(trace_stretch{}));
+	}
 	if (Points.empty() || false == Base.start_curved || Base.start_radius <= 0.0 || glm::length(Base.start_direction) < 1e-9)
 		return {};
 	return GoingOnFitter{Base, Points}.fitted().value_or(trace_stretch{});

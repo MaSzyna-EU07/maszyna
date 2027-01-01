@@ -1542,7 +1542,7 @@ void editor_mode::render_model_plan()
 	render_model_curves();
 	if (model_plan_line() != line)
 		return;
-	// split in two at the chainage, joined from a free end to the nearest free end of another line, deleted
+	// split in two at the chainage, joined from a free end to the nearest free end of another line
 	auto &split{model().plan.split};
 	if (split < 0.0 || split > shape->solved.length)
 		split = std::round(shape->solved.length * 0.5);
@@ -1578,15 +1578,6 @@ void editor_mode::render_model_plan()
 		item_tooltip("A new line laid between the free end and the free end of the other line, its curves as the norms prefer");
 		ImGui::PopID();
 	}
-	ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.55f, 0.18f, 0.15f, 1.0f));
-	if (ImGui::Button(format(STR_C("Delete line %s"), line_name(line).c_str()).c_str()))
-	{
-		ImGui::PopStyleColor();
-		model_delete_line(line);
-		return;
-	}
-	ImGui::PopStyleColor();
-	item_tooltip("The line and its tracks taken away; the scenarios naming its tracks are looked through first. Ctrl+Z brings it back");
 }
 
 bool editor_mode::model_delete(TTrack *Track)

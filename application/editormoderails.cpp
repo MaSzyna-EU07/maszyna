@@ -710,7 +710,12 @@ void RailMapTool::renderPanel()
 	                               "their heights a grade line fitted to the ground. The tracks of stations, the switches and the shaping of the terrain under the tracks aren't made here yet"));
 	if (false == georeference::scenery_origin().has_value())
 	{
-		ImGui::TextWrapped("%s", STR_C("The terrain doesn't know where it lies (PUWG 1992): set its origin first"));
+		ImGui::TextWrapped("%s", STR_C("It isn't known yet where on the map the scenery lies"));
+		if (main_button(STR_C("Show the place on the map..."), ImVec2(-FLT_MIN, tall_button_height())))
+		{
+			placeScenery();
+			shown = false;
+		}
 		return;
 	}
 	if (false == mapRead)

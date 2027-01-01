@@ -2314,19 +2314,13 @@ void layers_panel::render_buttons()
 // the outcome of the most recent operation
 void layers_panel::render_status() const
 {
-	if (status.empty())
+	// an error is told by the cursor and in the status bar
+	if (status.empty() || status_error)
 	{
 		return;
 	}
 	ImGui::PushTextWrapPos(0.0f);
-	if (status_error)
-	{
-		ImGui::TextColored(ui_style::Ink(status_errorcolor), "%s", status.c_str());
-	}
-	else
-	{
-		ImGui::TextUnformatted(status.c_str());
-	}
+	ImGui::TextUnformatted(status.c_str());
 	ImGui::PopTextWrapPos();
 }
 

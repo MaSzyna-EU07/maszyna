@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "application/editormodeparallel.h"
 #include "application/editorprojection.h"
+#include "application/editorflow.h"
 #include "application/editormodeshared.h"
 #include "application/uistyle.h"
 #include "editor/editorFormat.hpp"
@@ -427,10 +428,13 @@ void parallel_tool::parallel_apply()
 	parallel_update();
 	if (target == nullptr || tool.pieces.empty())
 		return;
+	// the other track takes the shape of one track, not of its whole line
 	if (tool.pieces.size() != 1)
 	{
-		tool.error = STR_C("Two selected paths: set the scope to this path, so the other takes its shape at the spacing");
-		return;
+		tool.scope = 0;
+		parallel_update();
+		if (tool.pieces.size() != 1)
+			return;
 	}
 	if (std::string reason; false == editor_track::can_edit_geometry(*target, reason))
 	{
@@ -466,18 +470,20 @@ void parallel_tool::parallel_apply()
 void parallel_tool::render_parallel_controls(bool const Scope)
 {
 	auto &tool{m_parallel};
-	if (Scope)
-		segmented("scope", tool.scope, {{0, STR_C("This path"), "Only beside the selected path"}, {1, STR_C("The line, up to the switches"), "Beside the whole line of the selected path, up to the switches: its curves go along with R minus or plus the spacing"}});
 	side_picker(tool.side, tool.spacing);
-	ImGui::SetNextItemWidth(std::round(ImGui::GetFontSize() * 6.0f));
-	ImGui::InputDouble("##spacing", &tool.spacing, 0.0, 0.0, STR_C("%.2f m"));
-	item_tooltip("Spacing of the axes of the tracks; the usual ones beside it");
-	tool.spacing = std::clamp(tool.spacing, 1.5, 100.0);
-	ImGui::SameLine();
 	ImGui::BeginGroup();
 	value_chips("spacings", tool.spacing, {kSpacings[0], kSpacings[1], kSpacings[2], kSpacings[3], kSpacings[4], kSpacings[5]}, "%.2f");
 	ImGui::EndGroup();
 	item_tooltip("The usual spacings of the axes of the tracks in m, picked with a click");
+	if (false == ImGui::TreeNode(STR_C("More settings")))
+		return;
+	if (Scope)
+		segmented("scope", tool.scope, {{0, STR_C("This path"), "Only beside the selected path"}, {1, STR_C("The line, up to the switches"), "Beside the whole line of the selected path, up to the switches: its curves go along with R minus or plus the spacing"}});
+	ImGui::SetNextItemWidth(std::round(ImGui::GetFontSize() * 6.0f));
+	ImGui::InputDouble("##spacing", &tool.spacing, 0.0, 0.0, STR_C("%.2f m"));
+	item_tooltip("Spacing of the axes of the tracks; the usual ones above");
+	tool.spacing = std::clamp(tool.spacing, 1.5, 100.0);
+	ImGui::TreePop();
 }
 
 void parallel_tool::render_options()
@@ -487,7 +493,7 @@ void parallel_tool::render_options()
 	if (parallel_target() != nullptr)
 		ImGui::TextDisabled("%s", STR_C("Two tracks selected: set the spacing of the other in the Select tool"));
 	else if (parallel_source() == nullptr)
-		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.8f, 0.3f, 1.0f)), "%s", STR_C("Click a track in the view: the new one goes beside it."));
+		editor_flow::step_line(STR_C("Click the track the new one goes beside"));
 	ImGui::PopTextWrapPos();
 	render_parallel_controls();
 	parallel_update();

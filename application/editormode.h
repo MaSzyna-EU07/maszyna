@@ -1680,6 +1680,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		std::vector<crossover_out> crossovers_out;
 		double origin{0.0}; // km of the start, m
 		int designed{0}; // vertices whose parameters came from the alignment kept in the scenery
+		double apart{0.0}; // how far the design read departs from the tracks it's read from, m
+		bool unlike{false}; // no design follows the tracks: they're shown as they lie, the nearest design once it's asked for
 		int departed{-1}; // alignment kept in the scenery near the fragment, which its paths no longer follow
 		double departure{0.0};
 		// the band of the curvature in the panel: the element under the mouse, the point of it, and what's dragged in it
@@ -1776,6 +1778,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void route_curved_ends();
 	alignment::vertex route_vertex_of(editor_track::curve const &Curve) const;
 	bool route_load(TTrack &Track);
+	double route_departure() const;
+	void route_match_tracks();
+	void render_route_unlike();
 	void route_read_stored(TTrack &Track);
 	void route_take_stored(int const Index);
 	void record_switch(TTrack const &Track, editor_track::switch_template const &Shape) const;
@@ -2604,6 +2609,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::string extend_leg(double const Length, double const Radius, TTrack const *Joined, bool const Warned) const;
 	void render_lay_ui();
 	void render_lay_step(lay_state const State) const;
+	void render_lay_shapes();
+	void render_lay_summary(bool const Shapes);
 	void render_lay_settings();
 	void render_lay_radii();
 	void render_lay_quality();
@@ -3154,6 +3161,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool lay_tab() const { return m_track_tab == track_tab::lay || m_track_tab == track_tab::trace; }
 	void lay_take_tool();
 	bool track_plan_tab() const { return m_track_tab == track_tab::straights || m_track_tab == track_tab::route; }
+	// the horizontal profile is worked on from above only: the view turned for its tool, and back as the tool is left
+	void plan_from_above();
+	bool m_plan_above{false}; // the tool turned the view from above on
 	// a tool of the station: they share its schematic
 	bool srk_tab() const { return m_track_tab == track_tab::station || m_track_tab == track_tab::station_signals || m_track_tab == track_tab::line_block; }
 	track_tab plan_tab_for(TTrack const *Track) const;
@@ -3260,7 +3270,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::vector<key_hint> track_key_hints(bool const All) const;
 	// the keys and the actions of the hints in the language of the editor, the keys as they were kept for their pictures
 	static std::vector<key_hint> translated_hints(std::vector<key_hint> Hints);
-	void render_track_guide();
+	char const *track_step() const;
+	void render_track_step();
+	void render_track_actions();
 	std::string track_readout() const;
 	void draw_track_hints() const;
 	// a scenery with no tracks yet: in the middle of the view, how the first one is laid
@@ -3369,6 +3381,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void track_context_press();
 	void track_context_release();
 	void render_track_context();
+	void render_context_plan(TTrack *track);
 	void split_track_at(TTrack &Track, glm::dvec3 const &Point, bool const gradeBreak);
 	void focus_track(TTrack &Track, int const Path, glm::dvec3 const &Point) override;
 	// the camera flies over Duration seconds to the place Distance back from the target along Look, looking along it
@@ -3500,6 +3513,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the same, for a name kept in a buffer
 	bool texture_field(char const *Label, float const Width, char *Buffer, std::size_t const Size, texture_offer const &Offer) override;
 	void render_track_properties(std::vector<TTrack *> const &Tracks);
+	void render_ride_properties(std::vector<TTrack *> const &Tracks);
+	bool render_track_more(std::vector<TTrack *> const &Tracks);
 	void render_track_set_header(std::vector<TTrack *> const &Tracks);
 	void render_track_select_tools(std::vector<TTrack *> const &Tracks);
 	void render_track_style(std::vector<TTrack *> const &Tracks);
@@ -4418,7 +4433,6 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_property_row(std::vector<TTrack *> const &Tracks, std::size_t const i);
 	void render_property_rows(std::vector<TTrack *> const &Tracks, int const Part, bool const More);
 	void render_bed_shapes(std::vector<TTrack *> const &Tracks);
-	void render_more_properties(std::vector<TTrack *> const &Tracks, char const *Id, int const Part);
 	void render_look_properties(std::vector<TTrack *> const &Tracks);
 	struct texture_finds;
 	struct texture_tiles;
@@ -5310,7 +5324,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	speed_tool m_speed{*this, *this, *this, *this};
 	joints_tool m_joints{*this, *this, *this, *this};
 	norms_tool m_norms{*this, *this, *this};
-	vehicle_tool m_vehicle{*this, *this};
+	vehicle_tool m_vehicle{*this, *this, *this};
 	hekto_tool m_hekto{*this, *this, *this, *this, *this, *this};
 	fouling_tool m_fouling{*this, *this, *this, *this, *this};
 	parallel_tool m_parallel{*this, *this, *this, *this};

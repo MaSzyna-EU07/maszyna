@@ -1539,6 +1539,26 @@ TEST_CASE("alignment: points clicked along a curve of a half circle and more are
 		}
 }
 
+TEST_CASE("alignment: a curve going round comes out onto the straight clicked after it") {
+	// up 300 m, round a circle of 150 m, back down beside it: the last point is on the straight, far from where the curve ends
+	alignment::design base;
+	base.speed = 60.0;
+	base.start = {0.0, 0.0, 0.0};
+	base.start_direction = {0.0, 1.0};
+	base.start_reserve = 100.0;
+	std::vector<glm::dvec2> const points{{0.0, 300.0}, {44.0, 406.0}, {150.0, 450.0}, {256.0, 406.0}, {300.0, 300.0}, {300.0, 0.0}};
+	base.end = {300.0, 0.0, 0.0};
+	base.end_direction = {0.0, -1.0};
+	REQUIRE(alignment::turns_wide(base, points));
+	auto const fit{alignment::fit_going_on(base, points)};
+	REQUIRE(fit.valid);
+	CHECK(fit.vertices.size() == 2);
+	CHECK(fit.worst < 3.0);
+	CHECK(glm::distance(fit.ending, points.back()) < 0.01);
+	CHECK(fit.leaving.y == doctest::Approx(-1.0));
+	CHECK(fit.vertices.front().radius == doctest::Approx(150.0).epsilon(0.03));
+}
+
 TEST_CASE("alignment: a track laid on to a point beside its end or behind it goes round") {
 	alignment::lay_request request;
 	request.kind = alignment::lay_kind::arc;

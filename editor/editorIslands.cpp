@@ -97,7 +97,8 @@ void lay_column(layout &Layout, input const &In, frame const &F, glm::vec2 const
 		return;
 	}
 	auto const inspector{Top.y + tool + F.spacing};
-	Layout.inspector = make({Top.x, std::min(inspector, Bottom)}, {Width, Bottom - inspector});
+	auto const rest{Bottom - inspector};
+	Layout.inspector = make({Top.x, std::min(inspector, Bottom)}, {Width, In.inspector_content > 0.0f ? std::min(rest, std::max(In.inspector_content, inspector_least * F.s)) : rest});
 }
 
 // the node bank, and the model sets by its side when they are shown; never up into the capsule, Ceiling is under it

@@ -383,8 +383,8 @@ void add_speeds(std::vector<track_property> &list)
 			return true;
 		};
 	}
-	add_path_speed(list, 0, "speedmain", "Speed to P2 (km/h)", "Speed limit of the main path of the switch, from point 1 to point 2.\nEmpty: no limit of its own");
-	add_path_speed(list, 1, "speeddiverging", "Speed to P4 (km/h)", "Speed limit of the diverging path of the switch, from point 3 to point 4.\nEmpty: no limit of its own");
+	add_path_speed(list, 0, "speedmain", "Speed on the main track (km/h)", "Speed limit of the main path of the switch, from point 1 to point 2.\nEmpty: no limit of its own");
+	add_path_speed(list, 1, "speeddiverging", "Speed on the diverging track (km/h)", "Speed limit of the diverging path of the switch, from point 3 to point 4.\nEmpty: no limit of its own");
 }
 
 void add_environment(std::vector<track_property> &list)
@@ -485,7 +485,7 @@ void add_circuits(std::vector<track_property> &list)
 void add_rails(std::vector<track_property> &list)
 {
 	{
-		auto &property{add(list, "rails", field::texture, section::look, group::rails, "Rails", "Texture of the rails; of both paths of a switch, those of its path 2 can then be set apart.\nA material dragged from the texture browser can be dropped here")};
+		auto &property{add(list, "rails", field::texture, section::look, group::rails, "Rails", "Texture of the rails; of both paths of a switch, those of its diverging track can then be set apart.\nA material dragged from the texture browser can be dropped here")};
 		property.rebuild = true;
 		property.texture = 0;
 		property.empty = "No texture";
@@ -507,8 +507,8 @@ void add_rails(std::vector<track_property> &list)
 	}
 	{
 		// a switch keeps the rails of its path 2 in its second texture, its trackbed is m_material3
-		auto &property{add(list, "rails2", field::texture, section::look, group::rails, "Rails of path 2",
-		                   "Texture of the rails of path 2 of the switch, from p3 to p4, usually the diverging track.\nPath 1, from p1 to p2, keeps the texture of the rails above.\nA material dragged from the texture browser can be dropped here")};
+		auto &property{add(list, "rails2", field::texture, section::look, group::rails, "Rails of the diverging track",
+		                   "Texture of the rails of the diverging track of the switch.\nThe main track keeps the texture of the rails above.\nA material dragged from the texture browser can be dropped here")};
 		property.rebuild = true;
 		property.late = true; // after the rails, which set both paths
 		property.texture = 0;
@@ -628,11 +628,11 @@ void add_blending(std::vector<track_property> &list)
 		int end;
 	};
 	std::array const fields{
-	    blend_field{"blendballast1", "Ballast blending at p1 (m)", "How far from the end p1 the ballast fades into that of the track joined there, where their textures differ; 0: the joint stays sharp, whatever the track joined there has", track_blend::kind::ballast, 0},
-	    blend_field{"blendballast2", "Ballast blending at p2 (m)", "How far from the end p2 the ballast fades into that of the track joined there, where their textures differ; 0: the joint stays sharp, whatever the track joined there has", track_blend::kind::ballast, 1},
-	    blend_field{"blendballast3", "Ballast blending at p4 (m)", "How far from the end p4 of the switch its trackbed fades into the ballast of the track joined there, where their textures differ; 0: the joint stays sharp, whatever the track joined there has", track_blend::kind::ballast, 2},
-	    blend_field{"blendrails1", "Rails blending at p1 (m)", "How far from the end p1 the rails fade into those of the track joined there, where their textures differ; 0: the joint stays sharp, whatever the track joined there has", track_blend::kind::rails, 0},
-	    blend_field{"blendrails2", "Rails blending at p2 (m)", "How far from the end p2 the rails fade into those of the track joined there, where their textures differ; 0: the joint stays sharp, whatever the track joined there has", track_blend::kind::rails, 1}};
+	    blend_field{"blendballast1", "Ballast blending at the start (m)", "How far from the start of the track the ballast fades into that of the track joined there, where their textures differ; 0: the joint stays sharp, whatever the track joined there has", track_blend::kind::ballast, 0},
+	    blend_field{"blendballast2", "Ballast blending at the end (m)", "How far from the end of the track the ballast fades into that of the track joined there, where their textures differ; 0: the joint stays sharp, whatever the track joined there has", track_blend::kind::ballast, 1},
+	    blend_field{"blendballast3", "Ballast blending at the diverging end (m)", "How far from the end of the diverging track of the switch its trackbed fades into the ballast of the track joined there, where their textures differ; 0: the joint stays sharp, whatever the track joined there has", track_blend::kind::ballast, 2},
+	    blend_field{"blendrails1", "Rails blending at the start (m)", "How far from the start of the track the rails fade into those of the track joined there, where their textures differ; 0: the joint stays sharp, whatever the track joined there has", track_blend::kind::rails, 0},
+	    blend_field{"blendrails2", "Rails blending at the end (m)", "How far from the end of the track the rails fade into those of the track joined there, where their textures differ; 0: the joint stays sharp, whatever the track joined there has", track_blend::kind::rails, 1}};
 	for (auto const &blend : fields)
 	{
 		auto &property{add(list, blend.key, field::slider, section::look, group::blending, blend.label, blend.tooltip)};
@@ -2040,21 +2040,6 @@ void editor_mode::render_property_rows(std::vector<TTrack *> const &Tracks, int 
 }
 
 // the properties of the part set less often, folded away
-void editor_mode::render_more_properties(std::vector<TTrack *> const &Tracks, char const *Id, int const Part)
-{
-	if (false == any_property_in(Part, true))
-		return;
-	ImGui::PushID(Id);
-	auto const open{ImGui::TreeNode(STR_C("More settings"))};
-	item_tooltip("The properties of this section set less often");
-	if (open)
-	{
-		render_property_rows(Tracks, Part, true);
-		ImGui::TreePop();
-	}
-	ImGui::PopID();
-}
-
 // a ready shape of the trackbed put on the tracks
 void editor_mode::render_bed_shapes(std::vector<TTrack *> const &Tracks)
 {
@@ -2086,30 +2071,6 @@ void editor_mode::render_look_properties(std::vector<TTrack *> const &Tracks)
 	if (look_open)
 	{
 		render_property_rows(Tracks, section::look, false);
-		render_more_properties(Tracks, "look", section::look);
-		bool bed_open{false};
-		if (any_property_in(section::look_bed, false))
-		{
-			bed_open = ImGui::TreeNode(STR_C("Shape of the trackbed"));
-			item_tooltip("The height, width and slope of the drawn trackbed, and the length its texture repeats after");
-		}
-		if (bed_open)
-		{
-			render_bed_shapes(Tracks);
-			render_property_rows(Tracks, section::look_bed, false);
-			ImGui::TreePop();
-		}
-		bool sleepers_open{false};
-		if (any_property_in(section::look_sleepers, false))
-		{
-			sleepers_open = ImGui::TreeNode(STR_C("Sleeper models"));
-			item_tooltip("The 3D sleepers laid along the track in place of the drawn trackbed: their model, skin and placement");
-		}
-		if (sleepers_open)
-		{
-			render_property_rows(Tracks, section::look_sleepers, false);
-			ImGui::TreePop();
-		}
 	}
 }
 
@@ -2142,9 +2103,12 @@ void editor_mode::render_track_properties(std::vector<TTrack *> const &Tracks)
 	if (traffic_open)
 	{
 		render_property_rows(Tracks, section::traffic, false);
-		render_more_properties(Tracks, "traffic", section::traffic);
 	}
 	render_look_properties(Tracks);
+}
+
+void editor_mode::render_ride_properties(std::vector<TTrack *> const &Tracks)
+{
 	auto const ride_open{ImGui::CollapsingHeader(STR_C("Ride and sound"))};
 	item_tooltip("How the vehicles ride on the track and how it sounds: the friction, the rail joints, the unevenness, the quality and the gauge");
 	if (ride_open)
@@ -2557,6 +2521,51 @@ void editor_mode::render_style_lines(std::vector<TTrack *> const &Tracks)
 	}
 }
 
+// what's set now and then, folded into one line; true when it's open
+bool editor_mode::render_track_more(std::vector<TTrack *> const &Tracks)
+{
+	// a track taken is listed in there
+	if (m_track_style.reveal)
+		ImGui::SetNextItemOpen(true);
+	if (false == ImGui::CollapsingHeader(format("%s###tracksheetmore", STR_C("More")).c_str()))
+		return false;
+	render_track_select_tools(Tracks);
+	render_track_geometry(Tracks);
+	render_track_terrain(Tracks);
+	if (any_property_in(section::traffic, true) && ImGui::CollapsingHeader(format("%s###trafficmore", STR_C("Traffic")).c_str()))
+		render_property_rows(Tracks, section::traffic, true);
+	if (ImGui::CollapsingHeader(format("%s###lookmore", STR_C("Look")).c_str()))
+	{
+		render_property_rows(Tracks, section::look, true);
+		bool bed_open{false};
+		if (any_property_in(section::look_bed, false))
+		{
+			bed_open = ImGui::TreeNode(STR_C("Shape of the trackbed"));
+			item_tooltip("The height, width and slope of the drawn trackbed, and the length its texture repeats after");
+		}
+		if (bed_open)
+		{
+			render_bed_shapes(Tracks);
+			render_property_rows(Tracks, section::look_bed, false);
+			ImGui::TreePop();
+		}
+		bool sleepers_open{false};
+		if (any_property_in(section::look_sleepers, false))
+		{
+			sleepers_open = ImGui::TreeNode(STR_C("Sleeper models"));
+			item_tooltip("The 3D sleepers laid along the track in place of the drawn trackbed: their model, skin and placement");
+		}
+		if (sleepers_open)
+		{
+			render_property_rows(Tracks, section::look_sleepers, false);
+			ImGui::TreePop();
+		}
+	}
+	render_ride_properties(Tracks);
+	render_track_style(Tracks);
+	return true;
+}
+
 void editor_mode::render_track_style(std::vector<TTrack *> const &Tracks)
 {
 	auto &style{m_track_style};
@@ -2799,14 +2808,14 @@ void editor_mode::render_track_geometry(std::vector<TTrack *> const &Tracks)
 			ImGui::TextDisabled("%s", STR_C("Switch of a shape not read"));
 		item_tooltip("The template the switch was laid by, or the one of the catalogue nearest to its shape: the radius and the angle of its diverging path");
 	}
-	if (ImGui::Button(STR_C("Speed to P4 from the radius"), ImVec2(-1.0f, 0.0f)))
+	if (ImGui::Button(STR_C("Speed on the diverging track from its radius"), ImVec2(-1.0f, 0.0f)))
 		switch_speeds_from_radius(switches);
 	item_tooltip("Sets the speed of the diverging path of each selected switch as its radius allows it; the main path keeps its speed");
 }
 
 std::size_t editor_mode::switch_speeds_from_radius(std::vector<TTrack *> const &Switches)
 {
-	return tracks_apply(Switches, [this](TTrack &Track) { return set_speed_from_radius(Track); }, false, "Speed to P4 from the radius");
+	return tracks_apply(Switches, [this](TTrack &Track) { return set_speed_from_radius(Track); }, false, "Speed on the diverging track from its radius");
 }
 
 bool editor_mode::set_speed_from_radius(TTrack &Switch)

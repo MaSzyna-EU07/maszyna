@@ -114,6 +114,20 @@ TEST_CASE("editor islands: a closed window of the column leaves it to the other,
 	check_apart(in);
 }
 
+TEST_CASE("editor islands: the selection is as high as its content where that's told, never below the column") {
+	auto in{window(1920.0f, 1060.0f)};
+	auto const rest{editor_islands::compute(in)};
+	in.inspector_content = 260.0f;
+	auto const fitted{editor_islands::compute(in)};
+	CHECK(fitted.inspector.min.y == doctest::Approx(rest.inspector.min.y));
+	CHECK(fitted.inspector.size().y == doctest::Approx(260.0f));
+	check_apart(in);
+	in.inspector_content = 5000.0f;
+	CHECK(editor_islands::compute(in).inspector.max.y == doctest::Approx(rest.inspector.max.y));
+	in.inspector_content = 10.0f;
+	CHECK(editor_islands::compute(in).inspector.size().y == doctest::Approx(120.0f));
+}
+
 TEST_CASE("editor islands: the tool is as high as its content, within its share of the column") {
 	auto in{window(1920.0f, 1060.0f)};
 	in.tool_content = 180.0f;

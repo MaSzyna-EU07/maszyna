@@ -234,30 +234,6 @@ void speed_tool::speed_apply(std::vector<int> const &Indices, bool const Branche
 	WriteLog("Editor: speed check - " + state.status, logtype::generic);
 }
 
-void speed_tool::render_check()
-{
-	auto &state{m_speed};
-	bool const running{state.next < state.queue.size()};
-	if (running)
-	{
-		auto const progress{static_cast<float>(state.next) / static_cast<float>(state.queue.size())};
-		ImGui::ProgressBar(progress, ImVec2(-70.0f, 0.0f), format(STR_C("Checking %zu / %zu"), state.next, state.queue.size()).c_str());
-		ImGui::SameLine();
-		if (ImGui::SmallButton(STR_C("Cancel")))
-			state.queue.resize(state.next);
-		item_tooltip("Stops the check; the paths checked so far stay listed");
-	}
-	else
-	{
-		ImGui::PushStyleColor(ImGuiCol_Button, ImGui::ColorConvertU32ToFloat4(family_colour(2, 0.55f)));
-		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImGui::ColorConvertU32ToFloat4(family_colour(2, 0.75f)));
-		if (ImGui::Button(STR_C("Check"), ImVec2(-1.0f, tall_button_height())))
-			speed_start();
-		ImGui::PopStyleColor(2);
-		item_tooltip("Looks at the radius and the cant, the cant ramps, the curves without the transitions and the switch branches");
-	}
-}
-
 void speed_tool::render_threshold_fields()
 {
 	auto &state{m_speed};
@@ -444,7 +420,7 @@ void speed_tool::render_chosen()
 	}
 }
 
-void speed_tool::render_options()
+void speed_tool::render_check()
 {
 	auto &state{m_speed};
 	auto const *track{m_selection.selected_track()};
@@ -458,10 +434,33 @@ void speed_tool::render_options()
 		state.scope = 1;
 		ImGui::TextDisabled("%s", STR_C("The whole scenery; for its line alone, select a track"));
 	}
-	render_check();
+	bool const running{state.next < state.queue.size()};
+	if (running)
+	{
+		auto const progress{static_cast<float>(state.next) / static_cast<float>(state.queue.size())};
+		ImGui::ProgressBar(progress, ImVec2(-70.0f, 0.0f), format(STR_C("Checking %zu / %zu"), state.next, state.queue.size()).c_str());
+		ImGui::SameLine();
+		if (ImGui::SmallButton(STR_C("Cancel")))
+			state.queue.resize(state.next);
+		item_tooltip("Stops the check; the paths checked so far stay listed");
+	}
+	else
+	{
+		ImGui::PushStyleColor(ImGuiCol_Button, ImGui::ColorConvertU32ToFloat4(family_colour(2, 0.55f)));
+		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImGui::ColorConvertU32ToFloat4(family_colour(2, 0.75f)));
+		if (ImGui::Button(STR_C("Check"), ImVec2(-1.0f, tall_button_height())))
+			speed_start();
+		ImGui::PopStyleColor(2);
+		item_tooltip("Looks at the radius and the cant, the cant ramps, the curves without the transitions and the switch branches");
+	}
 	render_thresholds();
 	if (false == state.status.empty())
 		ImGui::TextWrapped("%s", state.status.c_str());
+}
+
+void speed_tool::render_options()
+{
+	auto &state{m_speed};
 	if (state.results.empty())
 		return;
 	if (state.history != m_history.history_revision())

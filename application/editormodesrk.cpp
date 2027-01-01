@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editormodesrk.h"
 #include "application/editorcommandmenu.h"
 #include "application/editorgestures.h"
+#include "application/editorflow.h"
 #include "application/editormodeshared.h"
 #include "application/editorprojection.h"
 #include "application/editoruilayer.h"
@@ -986,7 +987,8 @@ void srk_tool::open(TTrack &Track)
 	auto found{station::find(Track)};
 	if (false == found.has_value())
 	{
-		refuse(STR_C("No switch near this track: it isn't a part of a station"));
+		// the panel asks for a turnout and has the button which finds the stations: nothing was refused
+		m_status.clear();
 		return;
 	}
 	m_layout = std::move(found);
@@ -1447,6 +1449,7 @@ void srk_tool::render_options()
 	m_head_hover = -1;
 	if (false == m_layout.has_value())
 	{
+		editor_flow::step_line(STR_C("Click a turnout of the station"));
 		if (false == m_status.empty())
 			ImGui::TextColored(ui_style::Ink(kDoubtful), "%s", m_status.c_str());
 		render_found();

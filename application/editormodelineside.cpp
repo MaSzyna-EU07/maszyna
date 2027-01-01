@@ -977,7 +977,6 @@ void hekto_tool::render_hekto_km()
 		if (tool.line_set.empty())
 		{
 			// no km of the line yet: the one typed below is of the posts alone
-			ImGui::TextWrapped("%s", STR_C("The line has no km set yet: the posts count from the km typed here"));
 			if (ImGui::SmallButton(ui::with_key(STR_C("Set the km of the line"), editor_commands::command::tracks_kilometrage)))
 				m_guide.open_kilometrage();
 			item_tooltip("Set with the Kilometrage tool, the km of the line serves the posts, the stations and the block signals, typed once");
@@ -997,8 +996,6 @@ void hekto_tool::render_hekto_km()
 			item_tooltip("The km at the point and the way it grows read from the posts standing along the line");
 			ImGui::EndTable();
 		}
-		ImGui::TextDisabled("%s", STR_C("The kilometrage grows"));
-		changed(segmented("growth", tool.growth, {{1, STR_C("along the line"), "The km grow one way along the line, as the km of the posts drawn in the view show"}, {-1, STR_C("against it"), "The km grow the other way along the line"}}));
 	}
 }
 
@@ -1024,12 +1021,17 @@ void hekto_tool::render_options()
 			tool.dirty = true;
 	};
 	render_hekto_km();
-	ImGui::TextDisabled("%s", STR_C("Side, looking where it grows"));
-	changed(segmented("side", tool.side, {{1, STR_C("on the right"), "All the posts on the right of the line, looking the way the km grow"}, {-1, STR_C("on the left"), "All the posts on the left of the line, looking the way the km grow"}, {0, STR_C("alternately"), "The even hectometres on the right, the odd ones on the left"}}));
 	auto const more{ImGui::TreeNode(STR_C("More settings"))};
 	item_tooltip("The look of the posts, how they are turned, how far from the axis they stand and how far along the line they are checked");
 	if (more)
 	{
+		if (tool.line.empty())
+		{
+			ImGui::TextDisabled("%s", STR_C("The kilometrage grows"));
+			changed(segmented("growth", tool.growth, {{1, STR_C("along the line"), "The km grow one way along the line, as the km of the posts drawn in the view show"}, {-1, STR_C("against it"), "The km grow the other way along the line"}}));
+		}
+		ImGui::TextDisabled("%s", STR_C("Side, looking where it grows"));
+		changed(segmented("side", tool.side, {{1, STR_C("on the right"), "All the posts on the right of the line, looking the way the km grow"}, {-1, STR_C("on the left"), "All the posts on the left of the line, looking the way the km grow"}, {0, STR_C("alternately"), "The even hectometres on the right, the odd ones on the left"}}));
 		render_hekto_more();
 		ImGui::TreePop();
 	}

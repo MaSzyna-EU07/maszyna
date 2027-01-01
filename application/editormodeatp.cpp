@@ -1502,6 +1502,8 @@ void AtpTool::renderNew()
 		newSystem = static_cast<physics::AtpSystem>(system);
 	if (newSystem == physics::AtpSystem::etcs)
 		renderBalise();
+	if (false == ImGui::TreeNode(format("%s##atpnew", STR_C("More settings")).c_str()))
+		return;
 	std::array<char const *, 3> const choices{STR_C("Both ways"), STR_C("Running away from the camera"), STR_C("Running towards the camera")};
 	ImGui::SetNextItemWidth(-1.0f);
 	ImGui::Combo("##atptowards", &towards, choices.data(), static_cast<int>(choices.size()));
@@ -1518,6 +1520,7 @@ void AtpTool::renderNew()
 	}
 	ImGui::Checkbox(STR_C("Belongs to the signal ahead"), &bindNew);
 	item_tooltip("A point placed or dragged by hand belongs to the nearest signal ahead of it for the trains it faces, of the kinds chosen below. Moved, the signal takes its points along");
+	ImGui::TreePop();
 }
 
 void AtpTool::renderBalise()
@@ -1561,6 +1564,9 @@ void AtpTool::renderBalise()
 void AtpTool::renderSignals()
 {
 	ImGui::SeparatorText(STR_C("At the signals"));
+	renderPlaceAtSignals();
+	if (false == ImGui::TreeNode(format("%s##atpsignals", STR_C("More settings")).c_str()))
+		return;
 	ImGui::SetNextItemWidth(120.0f);
 	if (newSystem == physics::AtpSystem::shp)
 	{
@@ -1576,14 +1582,19 @@ void AtpTool::renderSignals()
 	}
 	std::array<char const *, 4> const labels{STR_C("Main signals"), STR_C("Block signals"), STR_C("Warning discs"), STR_C("Crossing discs")};
 	toggle_chips("atpkinds", {{labels[0], &kinds[0]}, {labels[1], &kinds[1]}, {labels[2], &kinds[2]}, {labels[3], &kinds[3]}});
+	ImGui::TreePop();
+}
+
+void AtpTool::renderPlaceAtSignals()
+{
 	if (newSystem == physics::AtpSystem::shp)
 	{
-		if (ImGui::Button(STR_C("Place SHP points at the signals")))
+		if (main_button(STR_C("Place SHP points at the signals"), ImVec2(-1.0f, tall_button_height())))
 			placeAtSignals();
 		item_tooltip("Each signal of the kinds chosen gets an SHP point the distance given before it, unless it has one already or an older SHP resonator (an event of rezonator.inc) stands before it. One step of the history");
 		return;
 	}
-	if (ImGui::Button(STR_C("Place ETCS balise groups at the signals")))
+	if (main_button(STR_C("Place ETCS balise groups at the signals"), ImVec2(-1.0f, tall_button_height())))
 		placeAtSignals();
 	item_tooltip("Each signal of the kinds chosen gets a balise group of level 1 the distance given before it, unless it has one already: it gives the trains the authority of the route the signal opens. One step of the history");
 }
@@ -1648,12 +1659,9 @@ void AtpTool::renderBinding()
 
 void AtpTool::renderSelected()
 {
-	ImGui::SeparatorText(STR_C("Selected point"));
 	if (selected == nullptr)
-	{
-		ImGui::TextDisabled("%s", STR_C("None: LMB on a point selects it"));
 		return;
-	}
+	ImGui::SeparatorText(STR_C("Selected point"));
 	auto const *track{selected->Track()};
 	ImGui::Text("%s (%s)", selected->name().c_str(), physics::AtpSystemName(draft.system).data());
 	if (track == nullptr)

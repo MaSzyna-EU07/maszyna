@@ -10,10 +10,12 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "application/editormodevehicle.h"
 #include "application/editorprojection.h"
+#include "application/editorflow.h"
 #include "application/editormodeshared.h"
 #include "application/application.h"
 #include "editor/editorFormat.hpp"
 #include "editor/editorGeometry.hpp"
+#include "editor/editorTrack.hpp"
 #include "launcher/textures_scanner.h"
 
 #include "simulation/simulation.h"
@@ -186,13 +188,31 @@ std::string unused_vehicle_name(std::string const &stem, std::vector<std::string
 	return name;
 }
 
+bool nameless(TTrack const &Track)
+{
+	return Track.name().empty() || Track.name() == "none";
+}
+
+// a trainset is written with the name of its track: one without a name gets the first free one
+void name_track(TTrack &Track, editor_history &History)
+{
+	std::string name;
+	int index{1};
+	do
+		name = std::format("track_{}", index++);
+	while (simulation::Paths.find(name) != nullptr);
+	auto const before{editor_track::capture(Track)};
+	editor_track::rename(Track, name);
+	History.push_track_snapshot({{&Track, before}});
+}
+
 template <typename Tool, typename Vehicles>
 void describe_placement(Tool &tool, std::string const &head, Vehicles const &vehicles, double const offset, bool const against, std::string const &nodes)
 {
 	auto const trackname{name_of(*tool.track)};
 	auto const behind{static_cast<int>(std::size(vehicles)) - 1};
 	tool.status = placed_status(head, behind, trackname);
-	if (tool.write && tool.track->name().empty())
+	if (tool.write && nameless(*tool.track))
 		tool.status += ". " + std::string{STR_C("The track has no name, the trainset can't be written to the scenery")};
 	else if (tool.write)
 	{
@@ -249,6 +269,8 @@ bool vehicle_tool::place()
 			head = name;
 		nodes += "node -1 0 " + name + " dynamic " + item.vehicle->path.parent_path().generic_string() + " " + item.skin->skin + " " + stem + " " + (item.turned ? "-1" : "0") + " " + (leads && tool.driver == 0 ? "headdriver" : "nobody") + " 3 0 enddynamic\n";
 	}
+	if (std::string reason; tool.write && nameless(*tool.track) && editor_track::can_edit_geometry(*tool.track, reason))
+		name_track(*tool.track, m_history);
 	auto const offset{against ? along - kHalfVehicle : along + kHalfVehicle};
 	auto const vehicles{simulation::State.insert_trainset(head, tool.track, offset, nodes, against)};
 	if (vehicles.empty())
@@ -320,7 +342,7 @@ void vehicle_tool::render_options()
 		start(*selected, hover.track == selected ? hover.point : bezier{selected->m_paths.front()}.point(0.5));
 	if (tool.track == nullptr)
 	{
-		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.8f, 0.3f, 1.0f)), "%s", STR_C("LMB on a track: where the vehicle stands"));
+		editor_flow::step_line(STR_C("Click the track the trainset stands on"));
 		return;
 	}
 	if (tool.bank == nullptr)

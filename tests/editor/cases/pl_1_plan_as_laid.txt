@@ -1,0 +1,90 @@
+# A curve going round comes out onto the straight clicked after it: a track lies at its last point.
+# The plan shows the line as it lies: the curves laid in the editor are in it where they lie, tracks bent by hand into no arc have none
+#> append node -1 0 faa track normal 100 1.435 0.15 25.0 20 0 flat vis rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1 3000.0000 0.0000 0.0000 0 0.0000 0.0000 33.0000 0.0000 0.0000 -33.0000 3000.0000 0.0000 100.0000 0 0 endtrack
+#> append node -1 0 fb track normal 100 1.435 0.15 25.0 20 0 flat vis rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1 3000.0000 0.0000 100.0000 0 0.0000 0.0000 60.0000 -100.0000 0.0000 -30.0000 3120.0000 0.0000 230.0000 0 0 endtrack
+#> append node -1 0 fc track normal 100 1.435 0.15 25.0 20 0 flat vis rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1 3120.0000 0.0000 230.0000 0 30.0000 0.0000 9.0000 -35.7000 0.0000 -10.7000 3215.7000 0.0000 258.7000 0 0 endtrack
+#> append node -1 0 gaa track normal 100 1.435 0.15 25.0 20 0 flat vis rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1 3400.0000 0.0000 0.0000 0 0.0000 0.0000 33.0000 0.0000 0.0000 -33.0000 3400.0000 0.0000 100.0000 0 0 endtrack
+#> append node -1 0 gb track normal 100 1.435 0.15 25.0 20 0 flat vis rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1 3400.0000 0.0000 100.0000 0 0.0000 0.0000 100.0000 0.0000 0.0000 -100.0000 3480.0000 0.0000 300.0000 0 0 endtrack
+#> append node -1 0 gc track normal 100 1.435 0.15 25.0 20 0 flat vis rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1 3480.0000 0.0000 300.0000 0 0.0000 0.0000 30.0000 0.0000 0.0000 -40.0000 3480.0000 0.0000 400.0000 0 0 endtrack
+#> append node -1 0 haa track normal 100 1.435 0.15 25.0 20 0 flat vis rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1 3800.0000 0.0000 0.0000 0 0.0000 0.0000 33.0000 0.0000 0.0000 -33.0000 3800.0000 0.0000 100.0000 0 0 endtrack
+#> append node -1 0 hb track normal 100 1.435 0.15 25.0 20 0 flat vis rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1 3800.0000 0.0000 100.0000 0 0.0000 0.0000 160.0000 0.0000 0.0000 160.0000 3920.0000 0.0000 100.0000 0 0 endtrack
+#> append node -1 0 hc track normal 100 1.435 0.15 25.0 20 0 flat vis rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1 3920.0000 0.0000 100.0000 0 0.0000 0.0000 -33.0000 0.0000 0.0000 33.0000 3920.0000 0.0000 0.0000 0 0 endtrack
+wait 5
+tap f3
+wait 2
+route 3060 215 1
+wait 1
+expect plan none
+route 3060 215 0
+wait 1
+expect plan none
+route 3440 200 1
+wait 1
+expect plan none
+route 3440 200 0
+wait 1
+expect plan none
+route 3860 220 1
+wait 1
+expect plan none
+route 3860 220 0
+wait 1
+expect plan none
+laymode curve
+layp 4300 0 4300 200 4328 327 4407 430 4522 490 4652 495
+layenter
+wait 3
+route 4328 327 1
+wait 1
+expect plan 0.1
+route 4328 327 0
+wait 1
+expect plan 0.1
+laymode straights
+layp 5000 0 5000 300 5200 500 5200 800 5000 1000
+layenter
+wait 3
+route 5010 310 1
+wait 1
+expect plan 0.1
+route 5010 310 0
+wait 1
+expect plan 0.1
+route 5195 800 1
+wait 1
+expect plan 0.1
+route 5195 800 0
+wait 1
+expect plan 0.1
+laymode curve
+layp 8000 0 8000 300 8044 406 8150 450 8256 406 8300 300 8300 0
+layenter
+wait 3
+route 8150 450 1
+wait 1
+expect plan 0.1
+route 8150 450 0
+wait 1
+expect plan 0.1
+route 8300 100 0
+wait 1
+expect plan 0.1
+laymode traced
+laysigma 0.15
+laysample 6000 0 0 600 150 15 0.1 60 600/400 600
+wait 2
+layenter
+wait 3
+route 6600 0 1
+wait 1
+expect plan 0.1
+route 6600 0 0
+wait 1
+expect plan 0.1
+route 600 130 1
+wait 1
+expect plan 0.1
+route 600 130 0
+wait 1
+expect plan 0.1
+quit

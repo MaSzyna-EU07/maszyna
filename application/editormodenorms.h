@@ -24,9 +24,12 @@ class norms_tool final : public editor_tool
 	void update() override;
 	void draw_overlay() const override;
 	void render_options() override;
+	// the panel of the tool: what is checked, the button which starts it, its progress, what it came to
+	void render_check();
 	void forget(scene::basic_node const *Node) override;
 	editor_selftest_result selftest(std::string const &Command, std::istringstream &Words) override;
 	void set_open(bool const Open) { m_state.open = Open; }
+	bool HasResults() const { return false == m_state.results.empty(); }
 	// what the last check found, for the expectations of the self-test
 	std::vector<norms_report::entry> const &results() const { return m_state.results; }
 	// the profile and the class of the line the checks are made against, as the assumptions of the project have them

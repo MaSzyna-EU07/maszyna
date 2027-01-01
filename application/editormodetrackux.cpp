@@ -1601,6 +1601,12 @@ std::string editor_mode::hover_details(TTrack const *track) const
 {
 	std::string details;
 	auto const &path{track->m_paths[std::min<std::size_t>(m_hover.path, track->m_paths.size() - 1)]};
+	// the horizontal profile tells of the shape alone, not of the track
+	if (track_plan_tab())
+	{
+		auto const radius{::track_mode::piece_plan_radius(path)};
+		return radius >= 0.5 ? format("R %.0f m", radius) : std::string{STR_C("straight")};
+	}
 	details = name_of(*track);
 	details += "\n" + std::string{STR_C(track_type_name(*track))};
 	if (track->eType == tt_Switch)
@@ -1768,7 +1774,7 @@ void editor_mode::render_context_tools(TTrack *track, glm::dvec3 const &point, b
 			throw_switch(*track);
 		ui::command_tooltip(editor_commands::command::tracks_throw_switch);
 	}
-	if (ImGui::MenuItem(STR_C("Plan"), editor_commands::key_text(editor_commands::command::tracks_plan), false, normal))
+	if (ImGui::MenuItem(STR_C("Horizontal profile"), editor_commands::key_text(editor_commands::command::tracks_plan), false, normal))
 	{
 		select_track(track);
 		show_track_tab(track_tab::straights);
@@ -1845,6 +1851,23 @@ void editor_mode::render_context_track(TTrack *track, glm::dvec3 const &point, s
 	item_tooltip("Deletes the track, or all the tracks selected together; Ctrl+Z brings them back");
 }
 
+// the menu of the horizontal profile: it is of the whole line, what concerns one track is a click away
+void editor_mode::render_context_plan(TTrack *track)
+{
+	if (ImGui::MenuItem(STR_C("Vertical profile of the line"), editor_commands::key_text(editor_commands::command::tracks_profile)))
+	{
+		show_track_tab(track_tab::profile);
+		profile_open_run(*track);
+	}
+	ui::command_tooltip(editor_commands::command::tracks_profile);
+	if (ImGui::MenuItem(STR_C("This track alone"), "Esc"))
+	{
+		show_track_tab(track_tab::path);
+		select_track(track);
+	}
+	item_tooltip("Leaves the profile of the line for the one track clicked: its name, its speed, its rails, its deletion");
+}
+
 void editor_mode::render_track_context()
 {
 	auto &context{m_track_context};
@@ -1866,6 +1889,12 @@ void editor_mode::render_track_context()
 	if (track == nullptr || track->m_editorremoved)
 	{
 		ImGui::CloseCurrentPopup();
+		ImGui::EndPopup();
+		return;
+	}
+	if (track_plan_tab())
+	{
+		render_context_plan(track);
 		ImGui::EndPopup();
 		return;
 	}
@@ -2707,9 +2736,23 @@ void editor_mode::render_lineside_ui()
 	    {"Fouling points", &m_fouling.tab().open, &m_fouling.tab().expand, [this]() { m_fouling.render_options(); }},
 	    {"Trainset", &m_vehicle.tab().open, &m_vehicle.tab().expand, [this]() { m_vehicle.render_options(); }},
 	}};
+	// a trainset is a tool of its own, not a thing beside the track
+	if (m_vehicle.tab().expand || (m_vehicle.tab().open && false == m_hekto.tab().expand && false == m_fouling.tab().expand))
+	{
+		for (auto const &entry : tabs)
+		{
+			*entry.open = false;
+			*entry.expand = false;
+		}
+		m_vehicle.tab().open = true;
+		m_lineside_tab = static_cast<int>(tabs.size()) - 1;
+		tabs.back().render();
+		return;
+	}
+	m_vehicle.tab().open = false;
 	if (false == ImGui::BeginTabBar("##lineside"))
 		return;
-	for (int i = 0; i < static_cast<int>(tabs.size()); ++i)
+	for (int i = 0; i + 1 < static_cast<int>(tabs.size()); ++i)
 	{
 		auto const &entry{tabs[i]};
 		auto const wanted{*entry.expand};

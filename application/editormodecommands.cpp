@@ -146,9 +146,9 @@ bool editor_mode::command_enabled(editor_commands::command const Id) const
 		return track != nullptr && track->eType == tt_Switch;
 	}
 	case tracks_split:
-		return selected_track() != nullptr;
+		return selected_track() != nullptr && false == track_plan_tab();
 	case tracks_paste_properties:
-		return false == m_track_style.values.empty();
+		return false == m_track_style.values.empty() && false == track_plan_tab();
 	case log:
 	case quit:
 	case layers:

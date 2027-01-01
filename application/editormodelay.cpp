@@ -4185,14 +4185,14 @@ editor_mode::lay_quality editor_mode::lay_quality_now() const
 std::string editor_mode::lay_settings_summary() const
 {
 	auto const &lay{m_lay};
-	std::string text{STR_C("Bends")};
+	std::string text{STR_C("Straights and curves")};
 	if (lay.mode == lay_mode::traced)
 		text = STR_C("From the photo");
 	else if (lay.mode == lay_mode::curve)
-		text = STR_C("Curve");
+		text = STR_C("One curve");
 	auto const [from, to]{laying_ends()};
 	text += format(" · %.0f km/h", design_speed(from, to));
-	static std::array<char const *, 3> constexpr heights{"along the ground", "through the points", "level"};
+	static std::array<char const *, 3> constexpr heights{"along the ground", "through the points", "on the level"};
 	return text + " · " + STR_C(heights[static_cast<std::size_t>(std::clamp(static_cast<int>(lay_heights_now()), 0, 2))]);
 }
 
@@ -4402,7 +4402,7 @@ void editor_mode::render_lay_ui()
 	// digitizing without the photo there's nothing to click on: it's shown first
 	if (m_track_tab == track_tab::trace && false == m_orthophoto.enabled() && tool.points.empty())
 	{
-		editor_flow::step_line(STR_C("The tracks are taken over from the aerial photo"), STR_C("For a track of your own use Lay track"));
+		editor_flow::step_line(STR_C("The tracks are taken over from the aerial photo"));
 		if (main_button(STR_C("Show the photo"), ImVec2(-1.0f, 0.0f)))
 			choose_orthophoto(true);
 		item_tooltip("The aerial photo of geoportal.gov.pl under the scenery, shown or hidden in this scenery");
@@ -4411,20 +4411,13 @@ void editor_mode::render_lay_ui()
 	}
 	auto const state{lay_panel_state()};
 	render_lay_step(state);
-	render_lay_snapping();
 	terrainModel->RenderOfferLine();
 	if (state == lay_state::clicking || state == lay_state::extending)
 	{
 		render_lay_quality();
 		if (state == lay_state::clicking)
 			render_lay_buttons();
-		// the settings as the line of their summary while the points are clicked: it opens them
-		auto const [from, to]{laying_ends()};
-		if (auto const speed{from != nullptr || to != nullptr ? design_speed_of(from, to) : std::string{}};
-		    editor_flow::summary_line("##laysettings", lay_settings_summary(), tool.settings_open, speed.c_str()))
-			tool.settings_open = !tool.settings_open;
-		if (tool.settings_open)
-			render_lay_settings();
+		render_lay_summary(false == lay_traced());
 		render_lay_status(state);
 		// the details under it all: opened, they don't push the buttons out of the panel
 		if (tool.details_open)
@@ -4432,20 +4425,34 @@ void editor_mode::render_lay_ui()
 		return;
 	}
 	// the line laid just now, told in one line over the settings
-	if (state == lay_state::laid)
-		render_lay_status(state);
-	tool.settings_open = false;
+	render_lay_status(state);
 	tool.details_open = false;
 	if (lay_traced())
 		render_photo_tracks();
-	render_lay_settings();
-	if (state != lay_state::laid)
-		render_lay_status(state);
-	if (m_track_tab == track_tab::trace)
+	else
+		render_lay_shapes();
+	render_lay_summary(false);
+	if (m_track_tab == track_tab::trace && tool.settings_open)
 		render_digitize_scenery();
 }
 
-// what the cursor keeps to while the points are clicked, always in sight
+// the settings as the line of their summary, which opens them
+void editor_mode::render_lay_summary(bool const Shapes)
+{
+	auto &tool{m_lay};
+	auto const [from, to]{laying_ends()};
+	if (auto const speed{from != nullptr || to != nullptr ? design_speed_of(from, to) : std::string{}};
+	    editor_flow::summary_line("##laysettings", lay_settings_summary(), tool.settings_open, speed.c_str()))
+		tool.settings_open = !tool.settings_open;
+	if (false == tool.settings_open)
+		return;
+	if (Shapes)
+		render_lay_shapes();
+	render_lay_snapping();
+	render_lay_settings();
+}
+
+// what the cursor keeps to while the points are clicked
 void editor_mode::render_lay_snapping()
 {
 	auto &tool{m_lay};
@@ -4487,7 +4494,7 @@ void editor_mode::render_lay_step(lay_state const State) const
 	auto const traced{m_lay.mode == lay_mode::traced};
 	auto const *next{STR_C("Click the next bends")};
 	if (traced)
-		next = STR_C("Click along the middle of the track on the photo: every 100-300 m on straights, closer on curves. Enter lays");
+		next = STR_C("Click along the middle of a track on the photo");
 	else if (m_lay.mode == lay_mode::curve)
 		next = STR_C("Click points along the curve; it ends at the last one");
 	if (lay_waiting())
@@ -4499,8 +4506,7 @@ void editor_mode::render_lay_step(lay_state const State) const
 	{
 	case lay_state::extending: editor_flow::step_line(STR_C("Drag to lay from the end; let go to lay it")); break;
 	case lay_state::clicking:
-		editor_flow::step_line(next,
-		                       m_lay.points.size() > 1 ? STR_C("Enter lays · Backspace takes back a point · Esc drops") : STR_C("Backspace takes back the point · Esc drops"));
+		editor_flow::step_line(next);
 		break;
 	case lay_state::laid:
 		if (m_lay.continuing)
@@ -4511,8 +4517,7 @@ void editor_mode::render_lay_step(lay_state const State) const
 		[[fallthrough]];
 	default:
 		if (traced)
-			editor_flow::step_line(STR_C("Click along the middle of the track on the photo: every 100-300 m on straights, closer on curves. Enter lays"),
-			                       STR_C("A click on a track starts the line with a turnout into it, the last one on a track ends it with one"));
+			editor_flow::step_line(STR_C("Click along the middle of a track on the photo"));
 		else
 			editor_flow::step_line(STR_C("Click on the ground or at a free end of a track"));
 		break;
@@ -4529,39 +4534,34 @@ void editor_mode::render_lay_radii()
 	item_tooltip("The points along the curve may make two curves, turning the same way or not, with a straight between them, where these follow the points much closer than one curve");
 }
 
+// what the points clicked make, as tiles
+void editor_mode::render_lay_shapes()
+{
+	auto const gap{std::round(ImGui::GetFontSize() * 0.4f)};
+	auto const width{std::floor((ImGui::GetContentRegionAvail().x - gap) * 0.5f)};
+	auto const at = [](ImVec2 const Low, ImVec2 const High, float const X, float const Y) { return ImVec2(Low.x + (High.x - Low.x) * X, Low.y + (High.y - Low.y) * Y); };
+	if (sketch_tile("##laystraights", STR_C("Straights and curves"), m_lay.mode == lay_mode::straights, width, [&at](ImDrawList &List, ImVec2 Low, ImVec2 High, ImU32 Line, ImU32 Made) {
+		    List.AddLine(at(Low, High, 0.0f, 0.9f), at(Low, High, 0.3f, 0.45f), Line, 2.0f);
+		    List.AddBezierQuadratic(at(Low, High, 0.3f, 0.45f), at(Low, High, 0.5f, 0.15f), at(Low, High, 0.7f, 0.15f), Made, 2.0f);
+		    List.AddLine(at(Low, High, 0.7f, 0.15f), at(Low, High, 1.0f, 0.15f), Line, 2.0f);
+		    List.AddCircleFilled(at(Low, High, 0.5f, 0.12f), 2.5f, IM_COL32(230, 90, 70, 255));
+	    }) && m_lay.mode != lay_mode::straights)
+		lay_choose_mode(lay_mode::straights);
+	item_tooltip("Each click is a bend, rounded with a curve by itself");
+	ImGui::SameLine(0.0f, gap);
+	if (sketch_tile("##laycurve", STR_C("One curve"), m_lay.mode == lay_mode::curve, width, [&at](ImDrawList &List, ImVec2 Low, ImVec2 High, ImU32, ImU32 Made) {
+		    List.AddBezierCubic(at(Low, High, 0.05f, 0.95f), at(Low, High, 0.05f, -0.15f), at(Low, High, 0.95f, -0.15f), at(Low, High, 0.95f, 0.95f), Made, 2.0f);
+		    for (auto const &point : {ImVec2(0.05f, 0.95f), ImVec2(0.5f, 0.12f), ImVec2(0.95f, 0.95f)})
+			    List.AddCircleFilled(at(Low, High, point.x, point.y), 2.5f, IM_COL32(230, 90, 70, 255));
+	    }) && m_lay.mode != lay_mode::curve)
+		lay_choose_mode(lay_mode::curve);
+	item_tooltip("Click points along the curve, a half circle or more too; it ends at the last one");
+	ImGui::Spacing();
+}
+
 void editor_mode::render_lay_settings()
 {
 	auto &tool{m_lay};
-	// the shape, what it makes of the points under the question mark beside it
-	if (false == lay_traced() && ImGui::BeginTable("##layshape", 2, ImGuiTableFlags_SizingStretchProp))
-	{
-		ImGui::TableSetupColumn("##choice", ImGuiTableColumnFlags_WidthStretch);
-		ImGui::TableSetupColumn("##why", ImGuiTableColumnFlags_WidthFixed);
-		ImGui::TableNextColumn();
-		constexpr std::array shapes{lay_mode::straights, lay_mode::curve};
-		if (int mode{static_cast<int>(std::ranges::find(shapes, tool.mode) - shapes.begin())};
-		    segmented("laymode", mode,
-		              {{0, STR_C("Bends"), "Each point clicked is a bend of the straights: the bend eased with two transition curves meeting, with no cant, of a large radius; where they don't fit, an arc with the transitions and the cant of the norms, as large as fits"},
-		               {1, STR_C("Curve"), "Click points along the curve you want, a half circle or more too: the curve, compound or with a straight in it, is fitted to them and ends at the last one, heading as they do there. It comes from the straight before it, of the points clicked before or of the free end, and goes on with the curve of a free end, a switch too, where the points turn its way"}}) &&
-		    shapes[static_cast<std::size_t>(mode)] != tool.mode)
-			lay_choose_mode(shapes[static_cast<std::size_t>(mode)]);
-		ImGui::TableNextColumn();
-		if (ImGui::SmallButton("?##layshape"))
-		{
-			m_first_steps_open = true;
-			m_tutorial_goto = "Radius of the curves at the bends";
-		}
-		if (ImGui::IsItemHovered())
-		{
-			ImGui::BeginTooltip();
-			ImGui::PushTextWrapPos(std::round(ImGui::GetFontSize() * 30.0f));
-			ImGui::TextUnformatted(STR_C("The largest radius that fits between your points is taken: two transition curves meeting, with no cant, from 6000 m down to 2000 m, and below that an arc with the transitions and the cant of the norms"));
-			ImGui::TextDisabled("%s", STR_C("What it is: the lesson of the tutorial"));
-			ImGui::PopTextWrapPos();
-			ImGui::EndTooltip();
-		}
-		ImGui::EndTable();
-	}
 	if (tool.mode == lay_mode::curve)
 		render_lay_radii();
 	// the name on the left of the field, as in the inspector, the values to pick with a click under it
@@ -4708,7 +4708,7 @@ void editor_mode::render_lay_buttons()
 	auto &tool{m_lay};
 	// the points clicked are no track until they're laid: Enter lays them, a single point is none; a line traced refused none either
 	ImGui::BeginDisabled(tool.points.size() < 2 || (tool.plan.traced.has_value() && tool.plan.traced->refused));
-	auto const lay{main_button(STR_C("Lay  (Enter)"), ImVec2(0.0f, 0.0f))};
+	auto const lay{main_button(STR_C("Lay  (Enter)"), ImVec2(-1.0f, tall_button_height()))};
 	ImGui::EndDisabled();
 	item_tooltip("Lays the track through the points clicked, as in the preview");
 	if (lay)
@@ -4717,8 +4717,11 @@ void editor_mode::render_lay_buttons()
 		tool.mouse_snap = {};
 		lay_enter();
 	}
+	auto const half{std::floor((ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f)};
+	if (ImGui::Button(STR_C("Take the point back"), ImVec2(half, 0.0f)))
+		lay_back();
 	ImGui::SameLine();
-	if (ImGui::Button(STR_C("Drop the points")))
+	if (ImGui::Button(STR_C("Drop the points"), ImVec2(half, 0.0f)))
 		lay_cancel();
 	item_tooltip("Drops the points not laid yet; Esc twice does the same");
 }

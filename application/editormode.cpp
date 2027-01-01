@@ -686,7 +686,7 @@ editor_mode::editor_mode() {
 	editor_history &history{*this};
 	editor_laying &rules{*this};
 	editor_workspace &workspace{*this};
-	m_railmap = std::make_unique<RailMapTool>(view, history, rules);
+	m_railmap = std::make_unique<RailMapTool>(view, history, rules, [this]() { open_external_data(); });
 	goToWindow = std::make_unique<GoToWindow>(view);
 	terrainChunks = std::make_unique<TerrainChunkList>(view);
 	trackNames = std::make_unique<TrackNameList>(workspace);
@@ -7100,7 +7100,7 @@ std::vector<editor_mode::tutorial_lesson> const &editor_mode::tutorial_lessons()
 	    {"Laying from the photo",
 	     // the clip of the curves showed Tab: none till one of the photo traced is recorded
 	     nullptr,
-	     {{"LMB", "Turn Digitize on, on the toolbar, and click points along the middle of the track you see, on the straights every 100-300 m, on the curves closer. The first point turns the view from above on"},
+	     {{"LMB", "Turn Tracks from the photo on, on the toolbar, and click points along the middle of the track you see, on the straights every 100-300 m, on the curves closer. The first point turns the view from above on"},
 	      {"LMB", "Straights and curves are recognised by themselves, very gentle ones and compound ones too. The labels tell what was understood: a straight and its length, a curve and its radius"},
 	      {"LMB", "An orange label: the curve is sharper than the rules allow at the speed of the line, so it is laid slower there, as the label says"},
 	      {"LMB", "The cursor holds to the middle of the track seen on the photo: a cyan diamond and the rails found, the label tells how well it's known. Where no track shows, the point is where you click"},
@@ -7123,7 +7123,7 @@ std::vector<editor_mode::tutorial_lesson> const &editor_mode::tutorial_lessons()
 	     tutorial_corner_sketch},
 	    {"Correcting a curve",
 	     "plan",
-	     {{editor_commands::key_text(editor_commands::command::tracks_plan), "Turns Plan on. Click a curve to see how it is built; its corner point and its size can be dragged in the view"},
+	     {{editor_commands::key_text(editor_commands::command::tracks_plan), "Turns Horizontal profile on. Click a curve to see how it is built; its corner point and its size can be dragged in the view"},
 	      {"LMB + move", "The strip in the panel shows how much the track turns along the way. Drag a flat part of it up or down to change how sharp that curve is"},
 	      {"LMB + move", "Drag a sloping part sideways: the easing into the curve gets longer or shorter"},
 	      {"wheel", "Over the strip, the wheel changes it in small steps"},
@@ -7472,7 +7472,7 @@ void editor_mode::render_tutorial_trial(tutorial_lesson const &Lesson)
 		button = {ui::with_key(STR_C("Lay track"), editor_commands::command::tracks_lay), track_tab::lay, track_tab::lay};
 		break;
 	case trial::trace:
-		button = {STR_C("Digitize"), track_tab::trace, track_tab::trace};
+		button = {STR_C("Tracks from the photo"), track_tab::trace, track_tab::trace};
 		break;
 	case trial::turnout:
 		button = {ui::with_key(STR_C("The switch tool"), editor_commands::command::tracks_switch), track_tab::turnout, track_tab::turnout};
@@ -8015,6 +8015,12 @@ void editor_mode::toggle_ortho()
 {
     // the view from above isn't one from the track, the ride ends
     m_ride.leave();
+    // the horizontal profile is worked on from above only: its tool ends with that view
+    if (Global.EditorOrtho && track_plan_tab() && current_work_area() == work_area::tracks)
+    {
+        m_plan_above = false;
+        show_track_tab(track_tab::path);
+    }
     Global.EditorOrtho = !Global.EditorOrtho;
     // either way: a scenery made in the wizard opens seen from above already
     first_step_done(first_step::top);
@@ -8530,6 +8536,10 @@ void editor_mode::delete_selected()
     else if (ui()->mode() == nodebank_panel::TRACK && m_track_tab == track_tab::path && m_track_set.size() >= 2)
     {
         track_set_delete();
+    }
+    else if (ui()->mode() == nodebank_panel::TRACK && track_plan_tab())
+    {
+        ui()->set_status(STR_C("Only the shape of the line is edited here. To delete a track press Esc, then Del"), false);
     }
     else if (selected_track() != nullptr)
     {

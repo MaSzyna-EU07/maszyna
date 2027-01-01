@@ -121,3 +121,33 @@ TEST_CASE("wide turn: the curve between two straights gets the vertices it takes
 	whole.compound = true;
 	CHECK(alignment::turn_vertices(between, whole, kPi).size() == 1);
 }
+
+TEST_CASE("wide turn: a curve read from its paths is halved where it lies")
+{
+	// as laid: 240 degrees with no straight at either end of it
+	alignment::design laid;
+	laid.speed = 100.0;
+	laid.start = {0.0, 0.0, 0.0};
+	laid.start_direction = {0.0, 1.0};
+	laid.end = {207.65609, 0.0, -119.65238};
+	laid.end_direction = glm::normalize(glm::dvec2{-0.865164385, -0.501488371});
+	alignment::vertex half;
+	half.radius = 150.006;
+	half.transition_in = 42.0;
+	half.cant = 75.0;
+	half.offset = 281.0578;
+	laid.vertices.assign(2, half);
+	std::swap(laid.vertices.back().transition_in, laid.vertices.back().transition_out);
+	auto const line{alignment::compute(laid)};
+	REQUIRE(line.valid);
+	auto read{laid};
+	half.transition_out = 42.0;
+	half.offset = 0.0;
+	read.vertices = {half};
+	alignment::wide_turn turn;
+	auto const angle{std::numbers::pi + std::atan2(0.865164385, 0.501488371)};
+	REQUIRE(turn.take(read, -angle, line.length));
+	CHECK(read.vertices.front().radius == doctest::Approx(150.006).epsilon(1e-5));
+	CHECK(read.vertices.front().offset == doctest::Approx(281.0578).epsilon(1e-5));
+	CHECK(read.vertices.back().offset == doctest::Approx(281.0578).epsilon(1e-5));
+}

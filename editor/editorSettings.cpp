@@ -348,8 +348,6 @@ bool editorSettings::readTools(std::string_view const Key, std::string const &Va
 		m_terrain_offer = (Value == "1");
 	else if (Key == "terrain_buried_ask")
 		m_terrain_buried_ask = (Value == "1");
-	else if (Key == "track_tools_all")
-		m_track_tools_more = (Value == "1");
 	else if (Key == "turn_step")
 	{
 		auto step{m_turn_step};
@@ -491,7 +489,6 @@ void editorSettings::writeTools(std::ostream &Stream) const
 	Stream << "download_terrain " << (m_downloads.terrain ? 1 : 0) << "\n";
 	Stream << "terrain_offer " << (m_terrain_offer ? 1 : 0) << "\n";
 	Stream << "terrain_buried_ask " << (m_terrain_buried_ask ? 1 : 0) << "\n";
-	Stream << "track_tools_all " << (m_track_tools_more ? 1 : 0) << "\n";
 	Stream << "turn_step " << m_turn_step << "\n";
 	if (false == m_catenary_view.empty())
 		Stream << "catenary_view " << m_catenary_view << "\n";

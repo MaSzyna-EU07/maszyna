@@ -37,8 +37,11 @@ class joints_tool final : public editor_tool
 	void update() override;
 	void draw_overlay() const override;
 	void render_options() override;
+	// the panel of the tool: what is checked, the button which starts it, its progress, what it came to
+	void render_check();
 	editor_selftest_result selftest(std::string const &Command, std::istringstream &Words) override;
 	void set_open(bool const Open) { m_joints.open = Open; }
+	bool HasResults() const { return false == m_joints.issues.empty(); }
 	// the tracks just changed, checked at their joints once the change is over
 	void tracks_committed(std::vector<TTrack *> const &Tracks);
 	double kink_angle() const { return m_joints.angle; }
@@ -103,7 +106,6 @@ class joints_tool final : public editor_tool
 	editor_selftest_result selftest_model(std::istringstream &Words);
 	editor_selftest_result selftest_live();
 	editor_selftest_result selftest_joints(std::istringstream &Words);
-	void render_check();
 	void render_thresholds();
 	std::vector<int> render_filter();
 	void render_results(std::vector<int> const &listed, float const details);

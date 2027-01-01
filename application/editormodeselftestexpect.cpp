@@ -273,6 +273,32 @@ void expect_route(std::string const &What, std::istringstream &Words, std::vecto
 	expectation(in == (state == "in"), What, in ? "in" : "out", state);
 }
 
+// expect topview <0|1>
+void expect_topview(std::string const &What, std::istringstream &Words)
+{
+	int wanted{0};
+	Words >> wanted;
+	expectation(Global.EditorOrtho == (wanted != 0), What, Global.EditorOrtho ? "1" : "0", std::to_string(wanted));
+}
+
+// expect plan <m>, expect plan none
+void expect_plan(std::string const &What, std::istringstream &Words, double const Departure, bool const Unlike)
+{
+	std::string wanted;
+	Words >> wanted;
+	if (wanted == "none")
+	{
+		expectation(Unlike, What, format("a line %.3f m off", Departure), "no curves of it");
+		return;
+	}
+	std::istringstream number{wanted};
+	double most{0.0};
+	number >> most;
+	if (malformed(What, number))
+		return;
+	expectation(Departure <= most, What, format("%.3f", Departure), format("at most %.3f", most));
+}
+
 // expect norms gauge <mm> [tolerance]
 void expect_norm(std::string const &What, std::istringstream &Words, alignment::limits const &Norms)
 {
@@ -849,6 +875,10 @@ class editor_mode::selftest_expectation
 			expect_track(m_what, m_words);
 		else if (Kind == "route")
 			expect_route(m_what, m_words, m_mode.m_route.chain.tracks);
+		else if (Kind == "topview")
+			expect_topview(m_what, m_words);
+		else if (Kind == "plan")
+			expect_plan(m_what, m_words, m_mode.route_departure(), m_mode.m_route.unlike);
 		else if (Kind == "norms")
 			expect_norm(m_what, m_words, m_mode.laying_norms());
 		else if (Kind == "height" || Kind == "lift")

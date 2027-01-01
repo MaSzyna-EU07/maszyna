@@ -301,6 +301,9 @@ void editor_mode::render_switch_ui()
 	if (more)
 	{
 		render_switch_settings(kind);
+		if (ImGui::Button(STR_C("Template editor...")))
+			m_switch_designer.open = true;
+		item_tooltip("Own switch templates: diverging tracks of straights, arcs and transition curves, double switches");
 		ImGui::TreePop();
 	}
 	ImGui::PopID();
@@ -313,10 +316,6 @@ void editor_mode::render_switch_ui()
 		render_switch_way_out();
 	}
 	render_stray_drives();
-
-	if (ImGui::Button(STR_C("Template editor...")))
-		m_switch_designer.open = true;
-	item_tooltip("Own switch templates: diverging tracks of straights, arcs and transition curves, double switches");
 }
 
 int editor_mode::switch_drag_side(std::string &Refusal) const

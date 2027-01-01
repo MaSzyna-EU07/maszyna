@@ -230,8 +230,6 @@ void editor_mode::photo_tracks_deleter::operator()(photo_tracks *Tracks) const
 
 std::string editor_mode::photo_tracks_refusal(bool const Whole) const
 {
-	if (false == Global.EditorOrtho)
-		return STR("Switch to the top view first: the tracks are looked for in the part of the map you see");
 	if (false == m_orthophoto.enabled())
 		return STR("Turn the aerial photo on first");
 	if (false == model_taken())
@@ -523,18 +521,27 @@ void editor_mode::draw_photo_tracks() const
 
 void editor_mode::render_photo_tracks()
 {
+	if (m_photo_tracks == nullptr && false == Global.EditorOrtho)
+	{
+		if (main_button(STR_C("Look from above"), ImVec2(-1.0f, tall_button_height())))
+			toggle_ortho();
+		item_tooltip("The tracks can be found on the photo by themselves, in the part of the map you see from above");
+		return;
+	}
 	if (m_photo_tracks == nullptr)
 	{
 		auto const refusal{photo_tracks_refusal()};
 		ImGui::BeginDisabled(false == refusal.empty());
-		auto const start{ImGui::Button(STR_C("All tracks in the view"))};
+		auto const start{main_button(STR_C("All tracks in the view"), ImVec2(-1.0f, tall_button_height()))};
 		ImGui::EndDisabled();
 		if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
 			ImGui::SetTooltip("%s", refusal.empty() ? STR_C("Finds the tracks and the turnouts on the photo in the part of the map you see and shows them; nothing is laid until you say so. A station takes a minute or two") : refusal.c_str());
 		if (start)
 			photo_tracks_start();
-		else
+		else if (m_lay.settings_open)
 			render_photo_line();
+		else if (false == m_photo_left.empty())
+			render_photo_left();
 		return;
 	}
 	auto &tracks{*m_photo_tracks};
@@ -585,7 +592,7 @@ void editor_mode::render_photo_line()
 {
 	auto const refusal{photo_tracks_refusal(true)};
 	ImGui::BeginDisabled(false == refusal.empty());
-	auto const start{ImGui::Button(STR_C("The whole line"))};
+	auto const start{ImGui::Button(STR_C("The whole line"), ImVec2(-1.0f, 0.0f))};
 	ImGui::EndDisabled();
 	if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
 		ImGui::SetTooltip("%s", refusal.empty() ? STR_C("From the tracks in the middle of the view on, both ways and along every branch, as far as the photo shows tracks or up to the ones laid already. Laid at once, with nothing to confirm; Ctrl+Z takes it all back.\nAbout half a minute a kilometre with the photos on the disk; the ones to be fetched take longer, a station a few minutes. You can go on working") : refusal.c_str());
