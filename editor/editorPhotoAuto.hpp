@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <optional>
 #include <unordered_map>
@@ -235,10 +236,42 @@ class finder
 	};
 	std::optional<arm> arm_of(slip const &Slip, glm::dvec2 const &Way) const;
 	std::vector<photo_follow::point> outer_part(arm const &Arm) const;
+	// the arms at the four ends of a slip: before and beyond along the main track, before and beyond along the crossing one
+	std::optional<std::array<arm, 4>> arms_of(slip const &Slip) const;
+	// a track of two of them, straight through the slip
+	track led_straight(arm const &Before, arm const &Beyond) const;
 	// a longer track the whole of this one runs beside, nearer than two tracks can lie; -1 none
 	int other_beside(int Track) const;
+	// the turnout a track leaves another one at with one of its ends, if any
+	std::optional<turnout> turnout_of(int Branch, bool AtStart, std::vector<trace_station::turnout_shape> const &Shapes, int Preferred) const;
 	void exchange(turnout const &Turnout);
 	void cover_all();
+	// each track cut at the first place Part finds on it, the rests too; the specks left of them forgotten. How many were cut
+	int cut_each(bool (finder::*Part)(int));
+	bool part_crossing(int Track);
+	bool part_blind(int Track);
+	bool part_led(int Track);
+	// one track made two: up to a point, and from another one on; both run into Met there, -1 into none. The number of the second one
+	int part_at(int Track, std::size_t Upto, std::size_t From, int Met);
+	// were the track to end at that point, vehicles would be told beyond it, for more than so many metres
+	bool vehicles_from(int Track, std::size_t Upto, double Least);
+	// a track in two parts goes on by its branch, from the part the branch leads on, the way given being the one of the track there
+	void go_on_by(int Track, int Rest, int Branch, glm::dvec2 const &Way);
+	// the track parted where it runs along the other one; false: it stays as it is
+	bool part_merged_with(int Track, int Other);
+	// m to the nearest place seen of a track running that way, but for the two given; no more than two tracks led on lie apart
+	double seen_off(glm::dvec2 const &At, glm::dvec2 const &Way, int One, int Other) const;
+	// another track seen beside the point, nearer than two tracks can lie
+	bool seen_beside(photo_follow::point const &Point, int Itself) const;
+	// that place of a row of vehicles lies on a track found
+	bool stands_on(photo_follow::point const &Point) const;
+	// too much of a row lies nearer to the tracks found than another track would
+	bool beside_tracks(std::vector<photo_follow::point> const &Row, glm::dvec2 const &End) const;
+	// what of a row of vehicles, first seen at First, goes on from the end of a track; nothing where it doesn't
+	std::vector<photo_follow::point> row_beyond(int Track, bool Last, photo_follow::row const &Row, glm::dvec2 const &First) const;
+	// how far and which way the roofs lean about there: least squares of what they lie aside by, each telling it across its track alone; the
+	// ones far off the rest count less, and few told lean less. Nothing where too few tell it
+	std::optional<glm::dvec2> leaning_at(glm::dvec2 const &Point) const;
 	// what lies between the two ends runs along a track seen there, longer than a turnout takes, or on it: no track of its own is hidden there
 	bool along_another(int One, glm::dvec2 const &From, int Other, glm::dvec2 const &To) const;
 	void forget(int Track, int Instead);

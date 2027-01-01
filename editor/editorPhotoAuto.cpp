@@ -634,6 +634,21 @@ std::vector<photo_follow::point> joined(std::vector<photo_follow::point> Points)
 	return Points;
 }
 
+// points led on, unseen, every five metres from the one given to the place the track goes on at
+std::vector<photo_follow::point> led_between(photo_follow::point Point, glm::dvec2 const &To)
+{
+	std::vector<photo_follow::point> result;
+	auto const from{Point.position};
+	auto const gap{glm::distance(from, To)};
+	Point.led = true;
+	for (auto const on : stepped_below(5.0, gap - 2.5, 5.0))
+	{
+		Point.position = glm::mix(from, To, on / gap);
+		result.push_back(Point);
+	}
+	return result;
+}
+
 // how much darker the two rails of a track are than what's beside them: the fainter half of the fainter rail, the track running through
 // the point that way or somewhat beside; and how far beside
 std::pair<double, double> rails_at(photo_snap::raster const &Photo, glm::dvec2 const &Point, glm::dvec2 const &Way, double const Rails)
@@ -1413,6 +1428,12 @@ double nearest_to(std::vector<photo_follow::point> const &Axis, glm::dvec2 const
 	return best;
 }
 
+// how far along a track the point of it nearest to a place is
+double along_near(track const &Track, glm::dvec2 const &Point)
+{
+	return std::ranges::min_element(Track.axis, {}, [&Point](photo_follow::point const &One) { return glm::distance(One.position, Point); })->along;
+}
+
 double end_off(track const &Track, glm::dvec2 const &Point)
 {
 	return std::min(glm::distance(Track.axis.front().position, Point), glm::distance(Track.axis.back().position, Point));
@@ -1591,8 +1612,7 @@ int finder::judge_crossovers(std::vector<trace_station::turnout_shape> const &Sh
 
 double finder::place_near(int const Track, glm::dvec2 const &Point) const
 {
-	auto const &axis{m_tracks[Track].axis};
-	return std::ranges::min_element(axis, {}, [&Point](photo_follow::point const &One) { return glm::distance(One.position, Point); })->along;
+	return along_near(m_tracks[Track], Point);
 }
 
 void finder::add(crossover const &Crossover)
@@ -1720,8 +1740,7 @@ std::optional<double> parted(open_end const &One, open_end const &Other)
 	auto const way{turn < 90.0 ? glm::normalize(One.way - Other.way) : One.way};
 	auto const ahead{glm::dot(gap, way)};
 	auto const beside{std::abs(glm::dot(gap, left_of(way)))};
-	auto const over_frog{ahead > kNearEnds};
-	if (ahead < -kOverlap || ahead > kFarEnds || beside > (over_frog ? kBesideFar : kBesideNear) || turn > (over_frog ? kTurnFar : kTurnNear))
+	if (auto const over_frog{ahead > kNearEnds}; ahead < -kOverlap || ahead > kFarEnds || beside > (over_frog ? kBesideFar : kBesideNear) || turn > (over_frog ? kTurnFar : kTurnNear))
 	{
 		if (auto const bent{on_one_curve(One, Other)}; bent.has_value())
 			return *bent;
@@ -1759,6 +1778,14 @@ bool seen_all_along(std::vector<photo_follow::point> const &Axis)
 {
 	return std::ranges::none_of(Axis, &photo_follow::point::led) &&
 	       std::ranges::adjacent_find(Axis, [](photo_follow::point const &One, photo_follow::point const &Next) { return Next.along - One.along > 12.0; }) == Axis.end();
+}
+
+// m a track is long at least, by what tells it
+double least_length(std::vector<photo_follow::point> const &Axis, bool const GoesOn)
+{
+	if (GoesOn)
+		return kLeast;
+	return seen_all_along(Axis) ? kLeastSeen : kLeastAlone;
 }
 
 } // namespace
@@ -1805,141 +1832,186 @@ bool finder::follow(seed const &Seed, photo_follow::progress const &Progress)
 	                  (found.axis.size() > 1 && (met_beyond(found.axis.front(), -found.axis.front().direction, -1).first >= 0 || met_beyond(found.axis.back(), found.axis.back().direction, -1).first >= 0))};
 	auto const bare{static_cast<double>(std::ranges::count(found.axis, true, &photo_follow::point::sleepers)) < kBareShare * static_cast<double>(found.axis.size())};
 	auto const goes_on_there{joined || goes_on_from_end(found.axis)};
-	auto const beside_one = [this](photo_follow::point const &Point) { return covered(Point.position, Point.direction, kBareApart, kRailsTurn) >= 0; };
-	if (bare && (2 * std::ranges::count_if(found.axis, beside_one) > static_cast<std::ptrdiff_t>(found.axis.size()) || found.length() < kLeastBare || static_cast<double>(std::ranges::count(found.axis, true, &photo_follow::point::led)) > kBareLed * static_cast<double>(found.axis.size())))
+	if (bare && (2 * std::ranges::count_if(found.axis, [this](photo_follow::point const &Point) { return covered(Point.position, Point.direction, kBareApart, kRailsTurn) >= 0; }) > static_cast<std::ptrdiff_t>(found.axis.size()) || found.length() < kLeastBare || static_cast<double>(std::ranges::count(found.axis, true, &photo_follow::point::led)) > kBareLed * static_cast<double>(found.axis.size())))
 		return false;
-	if (found.axis.size() < 4 || found.length() < (goes_on_there ? kLeast : (seen_all_along(found.axis) ? kLeastSeen : kLeastAlone)))
+	if (found.axis.size() < 4 || found.length() < least_length(found.axis, goes_on_there))
 		return false;
 	add(found);
 	return true;
 }
 
+namespace
+{
+
+// a track by the end it may leave another one with: its points from there on
+struct branch_side
+{
+	track const &branch;
+	bool at_start{true};
+	photo_follow::point const &point(std::size_t const Index) const { return at_start ? branch.axis[Index] : branch.axis[branch.axis.size() - 1 - Index]; }
+};
+
+// points of a branch as its track has them, how far along it and how far to the left, and how sure each is
+struct branch_points
+{
+	std::vector<glm::dvec2> places;
+	std::vector<double> sigmas;
+	void add(glm::dvec2 const &Place, double const Sigma)
+	{
+		places.push_back(Place);
+		sigmas.push_back(Sigma);
+	}
+};
+
+// the points of a branch from where it runs into its track on, straightened out with the track: a turnout on a curve is a straight one
+// bent. SeenOn: it was seen up to the place it meets the track at
+branch_points points_of(branch_side const &Side, track const &Main, glm::dvec2 const &Meets, bool const SeenOn)
+{
+	branch_points result;
+	auto const near_by{along_near(Main, Meets)};
+	if (false == SeenOn)
+		result.add({place_by(Main, Meets, near_by, 30.0).x, 0.0}, 5.0);
+	auto const end{Side.point(0).along};
+	for (std::size_t i = 0; i < Side.branch.axis.size(); ++i)
+	{
+		auto const &point{Side.point(i)};
+		if (std::abs(point.along - end) > (SeenOn ? kTells : 0.5 * kTells))
+			return result;
+		auto const place{place_by(Main, point.position, result.places.empty() ? near_by : result.places.back().x, 90.0)};
+		if (std::abs(place.y) > 6.0)
+			return result;
+		result.add(place, std::max(0.05, point.sigma));
+	}
+	return result;
+}
+
+// the shapes with the longer ones not to be tried
+std::vector<trace_station::turnout_shape> no_longer_than(std::vector<trace_station::turnout_shape> Shapes, double const Length)
+{
+	for (auto &shape : Shapes)
+		if (shape.length > Length)
+			shape.diverging.clear();
+	return Shapes;
+}
+
+struct branch_fit
+{
+	trace_station::turnout_fit fit;
+	bool beyond_frog{false}; // told by the points beyond the frog alone
+};
+
+// the turnout the points of a branch tell, of the shape Told where the photo told it already (-1: it didn't); nothing where none fits
+std::optional<branch_fit> fit_of(branch_points const &Points, int const Told, std::vector<trace_station::turnout_shape> const &Shapes, int const Preferred)
+{
+	auto known{Shapes};
+	for (std::size_t s = 0; s < known.size(); ++s)
+		if (Told >= 0 && Told != static_cast<int>(s))
+			known[s].diverging.clear();
+	auto const likely{Told >= 0 ? Told : Preferred};
+	// the photo told the shape of a crossover by its rails: its place alone is left to be told
+	auto const poor = [fits = Told >= 0 ? 2.0 * kFits : kFits](trace_station::turnout_fit const &Fit) { return false == Fit.valid || Fit.rms > fits; };
+	auto fit{trace_station::fit_turnout({{0.0, 0.0}, {1.0, 0.0}}, known, Points.places, Points.sigmas, likely)};
+	if (fit.valid && Told < 0 && Shapes[fit.shape].length > kLong && fit.rms > kLongFits)
+		fit = trace_station::fit_turnout({{0.0, 0.0}, {1.0, 0.0}}, no_longer_than(Shapes, kLong), Points.places, Points.sigmas, Preferred);
+	if (false == poor(fit))
+		return branch_fit{fit, false};
+	// up to the frog the rails of the two lie among each other and lead the axis astray: by what lies beyond it
+	branch_points clear;
+	for (std::size_t i = 0; i < Points.places.size(); ++i)
+		if (std::abs(Points.places[i].y) > kClearOf)
+			clear.add(Points.places[i], Points.sigmas[i]);
+	if (clear.places.size() < kClearPoints)
+		return std::nullopt;
+	// fewer points tell less: the short turnouts of a station alone
+	fit = trace_station::fit_turnout({{0.0, 0.0}, {1.0, 0.0}}, no_longer_than(known, kShort), clear.places, clear.sigmas, likely);
+	if (poor(fit))
+		return std::nullopt;
+	return branch_fit{fit, true};
+}
+
+// a turnout so long may lie there on its track
+bool has_room(track const &Main, trace_station::turnout_fit const &Fit, double const Length)
+{
+	// past an end of it, the two are one track parted there
+	if (auto const last{Fit.start + Fit.direction * (1.0 - kPastEnd) * Length}; last < 0.0 || last > Main.length())
+		return false;
+	// none is seen under vehicles
+	return std::ranges::none_of(Main.axis, [&Fit](photo_follow::point const &Point) { return Point.vehicle && std::abs(Point.along - Fit.start - 0.5 * Fit.direction * kUnderVehicle) < 0.5 * kUnderVehicle; });
+}
+
+// no two turnouts lie one on the other: of two leaving a track the same way at one place the one whose branch was seen nearer to it
+std::vector<turnout> none_on_another(std::vector<turnout> const &Turnouts, std::vector<track> const &Tracks)
+{
+	std::vector<double> reach; // m from the tip of each to where its branch was seen first
+	for (auto const &one : Turnouts)
+		reach.push_back(glm::distance(one.tip, branch_side{Tracks[one.branch], one.branch_start}.point(0).position));
+	auto const taken = [&Turnouts, &reach](std::size_t const Index) {
+		auto const &one{Turnouts[Index]};
+		for (std::size_t i = 0; i < Turnouts.size(); ++i)
+			if (auto const &other{Turnouts[i]}; i != Index && one.main == other.main && one.direction == other.direction && one.side == other.side && std::abs(one.start - other.start) < kTipsApart &&
+			                                    (reach[i] < reach[Index] || (reach[i] == reach[Index] && i < Index)))
+				return true;
+		return false;
+	};
+	std::vector<turnout> kept;
+	for (std::size_t i = 0; i < Turnouts.size(); ++i)
+		if (false == taken(i))
+			kept.push_back(Turnouts[i]);
+	return kept;
+}
+
+} // namespace
+
+std::optional<turnout> finder::turnout_of(int const Branch, bool const AtStart, std::vector<trace_station::turnout_shape> const &Shapes, int const Preferred) const
+{
+	branch_side const side{m_tracks[Branch], AtStart};
+	auto const &end{side.point(0)};
+	auto main{AtStart ? side.branch.from : side.branch.into};
+	auto meets{end.position};
+	auto const seen_on{main >= 0};
+	if (false == seen_on)
+	{
+		auto const out{AtStart ? -end.direction : end.direction};
+		std::tie(main, meets) = met_beyond(end, out, Branch);
+		meets += out * kToTip;
+	}
+	// beyond a vehicle its way is known too little for that
+	if (main < 0 || (false == seen_on && end.vehicle))
+		return std::nullopt;
+	auto const &track{m_tracks[main]};
+	auto const points{points_of(side, track, meets, seen_on)};
+	if (points.places.size() < 4)
+		return std::nullopt;
+	auto const told{fit_of(points, side.branch.shape, Shapes, Preferred)};
+	if (false == told.has_value() || false == has_room(track, told->fit, Shapes[told->fit.shape].length))
+		return std::nullopt;
+	auto const &fit{told->fit};
+	turnout one;
+	one.main = main;
+	one.branch = Branch;
+	one.branch_start = AtStart;
+	one.shape = fit.shape;
+	one.start = fit.start;
+	one.length = Shapes[fit.shape].length;
+	one.direction = fit.direction;
+	one.side = fit.side;
+	one.rms = fit.rms;
+	one.beyond_frog = told->beyond_frog;
+	one.tip = point_on(track, fit.start).first;
+	auto const [foot, way]{point_on(track, fit.end.x)};
+	one.end = foot + left_of(way) * fit.end.y;
+	one.heading = glm::normalize(way * fit.heading.x + left_of(way) * fit.heading.y);
+	return one;
+}
+
 std::vector<turnout> finder::turnouts(std::vector<trace_station::turnout_shape> const &Shapes, int const Preferred) const
 {
 	std::vector<turnout> result;
-	std::vector<double> reach; // m from the tip of each to where its branch was seen first
-	auto usual{Shapes};
-	for (auto &shape : usual)
-		if (shape.length > kLong)
-			shape.diverging.clear();
 	for (int index = 0; index < static_cast<int>(m_tracks.size()); ++index)
 		for (auto const at_start : {true, false})
-		{
-			auto const &branch{m_tracks[index]};
-			auto const &end{at_start ? branch.axis.front() : branch.axis.back()};
-			auto main{at_start ? branch.from : branch.into};
-			auto meets{end.position};
-			auto const seen_on{main >= 0};
-			if (false == seen_on)
-			{
-				auto const out{at_start ? -end.direction : end.direction};
-				std::tie(main, meets) = met_beyond(end, out, index);
-				meets += out * kToTip;
-			}
-			// beyond a vehicle its way is known too little for that
-			if (main < 0 || (false == seen_on && end.vehicle))
-				continue;
-			auto const &track{m_tracks[main]};
-			// how far along its track it runs into it, then the points of the branch from there on as the track has them, straightened out: a
-			// turnout on a curve is a straight one bent
-			auto near_by{0.0};
-			auto nearest{1e18};
-			for (auto const &point : track.axis)
-				if (auto const off{glm::distance(point.position, meets)}; off < nearest)
-				{
-					nearest = off;
-					near_by = point.along;
-				}
-			std::vector<glm::dvec2> points;
-			std::vector<double> sigmas;
-			if (false == seen_on)
-			{
-				points.emplace_back(place_by(track, meets, near_by, 30.0).x, 0.0);
-				sigmas.push_back(5.0);
-			}
-			auto const from_end = [&branch, at_start](std::size_t const Index) -> photo_follow::point const & { return at_start ? branch.axis[Index] : branch.axis[branch.axis.size() - 1 - Index]; };
-			for (std::size_t i = 0; i < branch.axis.size(); ++i)
-			{
-				auto const &point{from_end(i)};
-				if (std::abs(point.along - end.along) > (seen_on ? kTells : 0.5 * kTells))
-					break;
-				auto const place{place_by(track, point.position, points.empty() ? near_by : points.back().x, 90.0)};
-				if (std::abs(place.y) > 6.0)
-					break;
-				points.push_back(place);
-				sigmas.push_back(std::max(0.05, point.sigma));
-			}
-			if (points.size() < 4)
-				continue;
-			auto known{Shapes};
-			for (std::size_t s = 0; s < known.size(); ++s)
-				if (branch.shape >= 0 && branch.shape != static_cast<int>(s))
-					known[s].diverging.clear();
-			auto const likely{branch.shape >= 0 ? branch.shape : Preferred};
-			// the photo told the shape of a crossover by its rails: its place alone is left to be told
-			auto const fits{branch.shape >= 0 ? 2.0 * kFits : kFits};
-			auto fit{trace_station::fit_turnout({{0.0, 0.0}, {1.0, 0.0}}, known, points, sigmas, likely)};
-			if (fit.valid && branch.shape < 0 && Shapes[fit.shape].length > kLong && fit.rms > kLongFits)
-				fit = trace_station::fit_turnout({{0.0, 0.0}, {1.0, 0.0}}, usual, points, sigmas, Preferred);
-			auto beyond_frog{false};
-			// up to the frog the rails of the two lie among each other and lead the axis astray: by what lies beyond it
-			if (false == fit.valid || fit.rms > fits)
-			{
-				std::vector<glm::dvec2> clear;
-				std::vector<double> clear_sigmas;
-				for (std::size_t i = 0; i < points.size(); ++i)
-					if (std::abs(points[i].y) > kClearOf)
-					{
-						clear.push_back(points[i]);
-						clear_sigmas.push_back(sigmas[i]);
-					}
-				// fewer points tell less: the short turnouts of a station alone
-				auto stations{known};
-				for (std::size_t k = 0; k < stations.size(); ++k)
-					if (Shapes[k].length > kShort)
-						stations[k].diverging.clear();
-				beyond_frog = clear.size() >= kClearPoints;
-				if (beyond_frog)
-					fit = trace_station::fit_turnout({{0.0, 0.0}, {1.0, 0.0}}, stations, clear, clear_sigmas, likely);
-			}
-			if (false == fit.valid || fit.rms > fits)
-				continue;
-			// a turnout lies on its track: past an end of it, the two are one track parted there
-			if (auto const last{fit.start + fit.direction * (1.0 - kPastEnd) * Shapes[fit.shape].length}; last < 0.0 || last > track.length())
-				continue;
-			// none is seen under one
-			if (std::ranges::any_of(track.axis, [&fit](photo_follow::point const &Point) { return Point.vehicle && std::abs(Point.along - fit.start - 0.5 * fit.direction * kUnderVehicle) < 0.5 * kUnderVehicle; }))
-				continue;
-			turnout one;
-			one.main = main;
-			one.branch = index;
-			one.branch_start = at_start;
-			one.shape = fit.shape;
-			one.start = fit.start;
-			one.length = Shapes[fit.shape].length;
-			one.direction = fit.direction;
-			one.side = fit.side;
-			one.rms = fit.rms;
-			one.beyond_frog = beyond_frog;
-			one.tip = point_on(track, fit.start).first;
-			auto const [foot, way]{point_on(track, fit.end.x)};
-			one.end = foot + left_of(way) * fit.end.y;
-			one.heading = glm::normalize(way * fit.heading.x + left_of(way) * fit.heading.y);
-			result.push_back(one);
-			reach.push_back(glm::distance(one.tip, end.position));
-		}
-	// no two turnouts lie one on the other: of two leaving a track the same way at one place the one whose branch was seen nearer to it
-	std::vector<turnout> kept;
-	for (std::size_t i = 0; i < result.size(); ++i)
-	{
-		auto taken{false};
-		for (std::size_t j = 0; j < result.size() && false == taken; ++j)
-			taken = i != j && result[i].main == result[j].main && result[i].direction == result[j].direction && result[i].side == result[j].side &&
-			        std::abs(result[i].start - result[j].start) < kTipsApart && (reach[j] < reach[i] || (reach[j] == reach[i] && j < i));
-		if (false == taken)
-			kept.push_back(result[i]);
-	}
-	return kept;
+			if (auto const one{turnout_of(index, at_start, Shapes, Preferred)}; one.has_value())
+				result.push_back(*one);
+	return none_on_another(result, m_tracks);
 }
 
 namespace
@@ -2018,7 +2090,7 @@ bool finder::goes_on(turnout const &Turnout) const
 	auto const line{straight_before(before)};
 	if (false == line.has_value())
 		return false;
-	auto const off = [&tip, &way, &line](track const &Track) -> std::optional<double> {
+	auto const off = [&tip, &way, &line](track const &Track) {
 		auto sum{0.0};
 		auto count{0};
 		for (auto const &point : Track.axis)
@@ -2103,15 +2175,8 @@ void finder::exchange(turnout const &Turnout)
 			straight.axis.push_back(point);
 	// the branch was seen from beyond the frog on: straight up to there
 	auto const first{std::ranges::find_if(branch.axis, [&tip, &way](photo_follow::point const &Point) { return glm::dot(Point.position - tip, way) > 1.0; })};
-	auto const last{straight.axis.back()};
-	auto const gap{glm::distance(last.position, first->position)};
-	for (auto const on : stepped_below(5.0, gap - 2.5, 5.0))
-	{
-		auto between{last};
-		between.position = glm::mix(last.position, first->position, on / gap);
-		between.led = true;
-		straight.axis.push_back(between);
-	}
+	auto const between{led_between(straight.axis.back(), first->position)};
+	straight.axis.insert(straight.axis.end(), between.begin(), between.end());
 	straight.axis.insert(straight.axis.end(), first, branch.axis.end());
 	straight.axis = joined(straight.axis);
 	for (auto const &point : main.axis)
@@ -2121,14 +2186,14 @@ void finder::exchange(turnout const &Turnout)
 		return;
 	aside.axis = joined(aside.axis);
 	// the tracks which run into one of the two: into which of them now
+	auto const now = [&Turnout, &straight, &aside](int &Into, glm::dvec2 const &End) {
+		if (Into == Turnout.main || Into == Turnout.branch)
+			Into = nearest_to(straight.axis, End) <= nearest_to(aside.axis, End) ? Turnout.main : Turnout.branch;
+	};
 	for (int i = 0; i < static_cast<int>(m_tracks.size()); ++i)
 	{
 		if (i == Turnout.main || i == Turnout.branch)
 			continue;
-		auto const now = [&Turnout, &straight, &aside](int &Into, glm::dvec2 const &End) {
-			if (Into == Turnout.main || Into == Turnout.branch)
-				Into = nearest_to(straight.axis, End) <= nearest_to(aside.axis, End) ? Turnout.main : Turnout.branch;
-		};
 		now(m_tracks[i].from, m_tracks[i].axis.front().position);
 		now(m_tracks[i].into, m_tracks[i].axis.back().position);
 	}
@@ -2182,27 +2247,35 @@ bool finder::rails_differ(track const &Track) const
 	return *middle < kAlikeLeast;
 }
 
+namespace
+{
+
+// enough of a track was seen for it to be one: a share of it, or a stretch without a break
+bool seen_enough(track const &Track)
+{
+	auto seen{0.0};
+	auto run{0.0};
+	auto longest{0.0};
+	for (std::size_t k = 1; k < Track.axis.size(); ++k)
+	{
+		auto const &point{Track.axis[k]};
+		auto const step{point.along - Track.axis[k - 1].along};
+		auto const there{step < 12.0 && (false == point.led || point.train || point.vehicle)};
+		seen += there ? step : 0.0;
+		run = there ? run + step : 0.0;
+		longest = std::max(longest, run);
+	}
+	return seen > (Track.length() > kUnseenLength ? kLongSeenShare : kSeenShare) * Track.length() || longest > kSeenRun;
+}
+
+} // namespace
+
 int finder::forget_unseen()
 {
 	auto forgotten{0};
 	for (auto i = static_cast<int>(m_tracks.size()) - 1; i >= 0; --i)
 	{
-		auto const &track{m_tracks[i]};
-		if (track.shape >= 0)
-			continue;
-		auto seen{0.0};
-		auto run{0.0};
-		auto longest{0.0};
-		for (std::size_t k = 1; k < track.axis.size(); ++k)
-		{
-			auto const step{track.axis[k].along - track.axis[k - 1].along};
-			auto const there{step < 12.0 && (false == track.axis[k].led || track.axis[k].train || track.axis[k].vehicle)};
-			seen += there ? step : 0.0;
-			run = there ? run + step : 0.0;
-			longest = std::max(longest, run);
-		}
-		auto const enough{seen > (track.length() > kUnseenLength ? kLongSeenShare : kSeenShare) * track.length() || longest > kSeenRun};
-		if (enough && (track.length() > kAlikeLength || false == rails_differ(track)))
+		if (auto const &track{m_tracks[i]}; track.shape >= 0 || (seen_enough(track) && (track.length() > kAlikeLength || false == rails_differ(track))))
 			continue;
 		forget(i, -1);
 		++forgotten;
@@ -2281,55 +2354,82 @@ double finder::sleepers_plain(track const &Track) const
 	return *middle;
 }
 
-int finder::forget_fields()
+namespace
 {
-	auto const count{static_cast<int>(m_tracks.size())};
-	std::vector<char> plain(m_tracks.size());
-	for (int i = 0; i < count; ++i)
-		plain[i] = m_tracks[i].shape >= 0 || m_tracks[i].axis.size() < 2 || sleepers_plain(m_tracks[i]) >= kSleepersPlain ? 1 : 0;
-	auto const distance = [this](int const Track, glm::dvec2 const &Point) { return m_tracks[Track].axis.empty() ? std::numeric_limits<double>::infinity() : glm::distance(point_on(m_tracks[Track], place_near(Track, Point)).first, Point); };
-	auto kept{plain};
-	auto const joined_to_kept = [this, &kept, count](int const Track) {
-		auto const is_kept = [&kept](int const Other) { return Other >= 0 && kept[Other] != 0; };
-		if (is_kept(m_tracks[Track].from) || is_kept(m_tracks[Track].into))
+
+// which tracks stay where furrows and the traces of wheels on the fields are forgotten
+struct kept_tracks
+{
+	std::vector<track> const &tracks;
+	std::vector<char> plain; // the sleepers of each show, or it needs none to
+	std::vector<char> kept{plain};
+	int count() const { return static_cast<int>(tracks.size()); }
+	bool is_kept(int const Track) const { return Track >= 0 && kept[Track] != 0; }
+	double distance(int const Track, glm::dvec2 const &Point) const
+	{
+		auto const &track{tracks[Track]};
+		return track.axis.empty() ? std::numeric_limits<double>::infinity() : glm::distance(point_on(track, along_near(track, Point)).first, Point);
+	}
+	bool joined_to_kept(int const Track) const
+	{
+		if (is_kept(tracks[Track].from) || is_kept(tracks[Track].into))
 			return true;
-		for (int other = 0; other < count; ++other)
-			if (kept[other] != 0 && (m_tracks[other].from == Track || m_tracks[other].into == Track))
+		for (int other = 0; other < count(); ++other)
+			if (is_kept(other) && (tracks[other].from == Track || tracks[other].into == Track))
 				return true;
 		return false;
-	};
-	auto const beside_kept = [this, &kept, &distance, count](int const Track) {
-		auto const &axis{m_tracks[Track].axis};
-		std::size_t beside{0};
-		for (auto const &point : axis)
-			for (int other = 0; other < count; ++other)
-				if (kept[other] != 0 && distance(other, point.position) < kFieldBeside)
-				{
-					++beside;
-					break;
-				}
-		return static_cast<double>(beside) > 0.3 * static_cast<double>(axis.size());
-	};
-	auto const on_station = [this, &plain, &distance, count](int const Track) {
-		auto const &middle{m_tracks[Track].axis[m_tracks[Track].axis.size() / 2].position};
-		auto beside{0};
-		for (int other = 0; other < count; ++other)
-			beside += plain[other] != 0 && m_tracks[other].shape < 0 && distance(other, middle) < kStationWithin ? 1 : 0;
-		return beside >= kStationTracks;
-	};
-	for (auto changed{true}; changed;)
-	{
-		changed = false;
-		for (int i = 0; i < count; ++i)
-			if (kept[i] == 0 && (on_station(i) || joined_to_kept(i) || beside_kept(i)))
-			{
-				kept[i] = 1;
-				changed = true;
-			}
 	}
+	bool near_kept(glm::dvec2 const &Point) const
+	{
+		for (int other = 0; other < count(); ++other)
+			if (is_kept(other) && distance(other, Point) < kFieldBeside)
+				return true;
+		return false;
+	}
+	bool beside_kept(int const Track) const
+	{
+		auto const &axis{tracks[Track].axis};
+		auto const beside{std::ranges::count_if(axis, [this](photo_follow::point const &Point) { return near_kept(Point.position); })};
+		return static_cast<double>(beside) > 0.3 * static_cast<double>(axis.size());
+	}
+	bool on_station(int const Track) const
+	{
+		auto const &middle{tracks[Track].axis[tracks[Track].axis.size() / 2].position};
+		auto beside{0};
+		for (int other = 0; other < count(); ++other)
+			if (plain[other] != 0 && tracks[other].shape < 0 && distance(other, middle) < kStationWithin)
+				++beside;
+		return beside >= kStationTracks;
+	}
+	// what lies on a station stays, and what is joined to one which stays or runs beside it
+	void spread()
+	{
+		auto changed{true};
+		while (changed)
+		{
+			changed = false;
+			for (int i = 0; i < count(); ++i)
+				if (kept[i] == 0 && (on_station(i) || joined_to_kept(i) || beside_kept(i)))
+				{
+					kept[i] = 1;
+					changed = true;
+				}
+		}
+	}
+};
+
+} // namespace
+
+int finder::forget_fields()
+{
+	std::vector<char> plain;
+	for (auto const &track : m_tracks)
+		plain.push_back(track.shape >= 0 || track.axis.size() < 2 || sleepers_plain(track) >= kSleepersPlain ? 1 : 0);
+	kept_tracks stay{m_tracks, plain};
+	stay.spread();
 	auto forgotten{0};
-	for (auto i = count - 1; i >= 0; --i)
-		if (kept[i] == 0)
+	for (auto i = static_cast<int>(m_tracks.size()) - 1; i >= 0; --i)
+		if (stay.kept[i] == 0)
 		{
 			forget(i, -1);
 			++forgotten;
@@ -2354,51 +2454,30 @@ void finder::run_into_part(int const Track, int const Rest)
 	}
 }
 
-int finder::cut_crossing()
+int finder::part_at(int const Track, std::size_t const Upto, std::size_t const From, int const Met)
+{
+	auto &one{m_tracks[Track]};
+	track rest;
+	rest.axis.assign(one.axis.begin() + static_cast<std::ptrdiff_t>(From), one.axis.end());
+	rest.from = Met;
+	rest.into = one.into;
+	one.axis.resize(Upto);
+	one.into = Met;
+	for (auto *part : {&rest, &one})
+		if (part->axis.size() > 1)
+			part->axis = joined(part->axis);
+	auto const index{static_cast<int>(m_tracks.size())};
+	m_tracks.push_back(rest);
+	run_into_part(Track, index);
+	return index;
+}
+
+int finder::cut_each(bool (finder::*const Part)(int))
 {
 	auto cut{0};
 	for (int i = 0; i < static_cast<int>(m_tracks.size()); ++i)
-		for (std::size_t k = 1; k < m_tracks[i].axis.size(); ++k)
-		{
-			auto const &axis{m_tracks[i].axis};
-			// from the last point seen to the next one
-			auto next{k};
-			while (next + 1 < axis.size() && axis[next].led)
-				++next;
-			auto const &before{axis[k - 1]};
-			auto const &after{axis[next]};
-			if (after.along - before.along < kUnseenAcross)
-				continue;
-			auto across{-1};
-			for (int j = 0; j < static_cast<int>(m_tracks.size()) && across < 0; ++j)
-			{
-				if (j == i || m_tracks[j].length() < kGoesOn)
-					continue;
-				auto const first{place_by(m_tracks[j], before.position, place_near(j, before.position), 60.0)};
-				auto const second{place_by(m_tracks[j], after.position, place_near(j, after.position), 60.0)};
-				if (first.y * second.y < 0.0 && std::abs(first.y) < 12.0 && std::abs(second.y) < 12.0 && first.x > 1.0 && second.x > 1.0 && first.x < m_tracks[j].length() - 1.0 && second.x < m_tracks[j].length() - 1.0)
-					across = j;
-			}
-			if (across < 0)
-			{
-				k = next;
-				continue;
-			}
-			track rest;
-			rest.axis.assign(axis.begin() + static_cast<std::ptrdiff_t>(next), axis.end());
-			rest.from = across;
-			rest.into = m_tracks[i].into;
-			m_tracks[i].axis.resize(k);
-			m_tracks[i].into = across;
-			for (auto *one : {&rest, &m_tracks[i]})
-				if (one->axis.size() > 1)
-					one->axis = joined(one->axis);
-			auto const index{static_cast<int>(m_tracks.size())};
-			m_tracks.push_back(rest);
-			run_into_part(i, index);
+		if ((this->*Part)(i))
 			++cut;
-			break;
-		}
 	for (auto i = static_cast<int>(m_tracks.size()) - 1; i >= 0; --i)
 		if (m_tracks[i].axis.size() < 3)
 			forget(i, -1);
@@ -2407,76 +2486,140 @@ int finder::cut_crossing()
 	return cut;
 }
 
+namespace
+{
+
+// the first point seen of a track from the one given on, its last one where none is; Bodies: one under vehicles or a train is seen too
+std::size_t seen_from(std::vector<photo_follow::point> const &Axis, std::size_t const First, bool const Bodies)
+{
+	auto next{First};
+	while (next + 1 < Axis.size() && Axis[next].led && (false == Bodies || (false == Axis[next].vehicle && false == Axis[next].train)))
+		++next;
+	return next;
+}
+
+// the track, long enough, which the two points of another one lie on either side of; -1 none
+int crossed_between(std::vector<track> const &Tracks, int const Track, glm::dvec2 const &Before, glm::dvec2 const &After)
+{
+	auto const beside = [](track const &Other, glm::dvec2 const &Place) { return std::abs(Place.y) < 12.0 && Place.x > 1.0 && Place.x < Other.length() - 1.0; };
+	for (int j = 0; j < static_cast<int>(Tracks.size()); ++j)
+	{
+		auto const &other{Tracks[j]};
+		if (j == Track || other.length() < kGoesOn)
+			continue;
+		auto const first{place_by(other, Before, along_near(other, Before), 60.0)};
+		if (auto const second{place_by(other, After, along_near(other, After), 60.0)}; first.y * second.y < 0.0 && beside(other, first) && beside(other, second))
+			return j;
+	}
+	return -1;
+}
+
+// the branch which leaves a track within a stretch of it and runs along there from its end on; -1 none
+int branch_within(std::vector<track> const &Tracks, int const Track, double const From, double const To)
+{
+	auto const &main{Tracks[Track]};
+	for (int j = 0; j < static_cast<int>(Tracks.size()); ++j)
+	{
+		auto const &other{Tracks[j]};
+		auto const at_start{other.from == Track};
+		if (j == Track || other.axis.size() < 4 || at_start == (other.into == Track))
+			continue;
+		auto const end{at_start ? other.axis.front().position : other.axis.back().position};
+		auto const place{place_by(main, end, along_near(main, end), 200.0)};
+		auto const on{point_on(other, at_start ? kBlindEnds : other.length() - kBlindEnds).first};
+		if (auto const further{place_by(main, on, along_near(main, on), 200.0)}; place.x > From - kBlindEnds && place.x < To + kBlindEnds && further.x > From && further.x < To && std::abs(place.y) < kBlindOff)
+			return j;
+	}
+	return -1;
+}
+
+} // namespace
+
+bool finder::part_crossing(int const Track)
+{
+	std::size_t first{1};
+	while (first < m_tracks[Track].axis.size())
+	{
+		// from the last point seen to the next one
+		auto const &axis{m_tracks[Track].axis};
+		auto const next{seen_from(axis, first, false)};
+		auto const &before{axis[first - 1]};
+		auto const &after{axis[next]};
+		if (auto const across{after.along - before.along < kUnseenAcross ? -1 : crossed_between(m_tracks, Track, before.position, after.position)}; across >= 0)
+		{
+			part_at(Track, first, next, across);
+			return true;
+		}
+		first = next + 1;
+	}
+	return false;
+}
+
+int finder::cut_crossing()
+{
+	return cut_each(&finder::part_crossing);
+}
+
+bool finder::vehicles_from(int const Track, std::size_t const Upto, double const Least)
+{
+	if (Upto < 4)
+		return false;
+	auto const whole{m_tracks[Track]};
+	m_tracks[Track].axis.resize(Upto);
+	auto const vehicles{vehicles_beyond(Track, true)};
+	m_tracks[Track] = whole;
+	return false == vehicles.empty() && glm::distance(vehicles.back().position, whole.axis[Upto - 1].position) > Least;
+}
+
+void finder::go_on_by(int const Track, int const Rest, int const Branch, glm::dvec2 const &Way)
+{
+	auto &on{m_tracks[Branch]};
+	auto const at_start{on.from == Track || on.from == Rest};
+	(at_start ? on.from : on.into) = -1;
+	auto const out{at_start ? on.axis.front().direction : -on.axis.back().direction};
+	auto const ahead{glm::dot(out, Way) > 0.0};
+	if (auto const part{ahead ? Track : Rest}; m_tracks[part].axis.size() > 2)
+		join(part, ahead, Branch, false == at_start, 0.0);
+}
+
+bool finder::part_blind(int const Track)
+{
+	std::size_t first{1};
+	while (first < m_tracks[Track].axis.size())
+	{
+		auto const &axis{m_tracks[Track].axis};
+		auto const next{seen_from(axis, first, true)};
+		auto const from{axis[first - 1].along};
+		auto const to{axis[next].along};
+		if (auto const branch{to - from < kBlind ? -1 : branch_within(m_tracks, Track, from, to)}; branch >= 0 && false == vehicles_from(Track, first, 0.5 * (to - from)))
+		{
+			auto const way{axis[first - 1].direction};
+			go_on_by(Track, part_at(Track, first, next, -1), branch, way);
+			return true;
+		}
+		first = next + 1;
+	}
+	return false;
+}
+
 int finder::cut_blind()
 {
-	auto cut{0};
-	for (int i = 0; i < static_cast<int>(m_tracks.size()); ++i)
-		for (std::size_t k = 1; k < m_tracks[i].axis.size(); ++k)
-		{
-			auto const &axis{m_tracks[i].axis};
-			auto next{k};
-			while (next + 1 < axis.size() && axis[next].led && false == axis[next].vehicle && false == axis[next].train)
-				++next;
-			auto const from{axis[k - 1].along};
-			auto const to{axis[next].along};
-			if (to - from < kBlind)
-			{
-				k = next;
-				continue;
-			}
-			// the branch leaving within it, seen
-			auto branch{-1};
-			for (int j = 0; j < static_cast<int>(m_tracks.size()) && branch < 0; ++j)
-				if (auto const &other{m_tracks[j]}; j != i && other.axis.size() > 3 && (other.from == i) != (other.into == i))
-				{
-					auto const &end{other.from == i ? other.axis.front() : other.axis.back()};
-					auto const place{place_by(m_tracks[i], end.position, place_near(i, end.position), 200.0)};
-					// it runs along there, from its end on
-					auto const on{point_on(other, other.from == i ? kBlindEnds : other.length() - kBlindEnds).first};
-					auto const further{place_by(m_tracks[i], on, place_near(i, on), 200.0)};
-					if (place.x > from - kBlindEnds && place.x < to + kBlindEnds && further.x > from && further.x < to && std::abs(place.y) < kBlindOff)
-						branch = j;
-				}
-			if (branch < 0)
-			{
-				k = next;
-				continue;
-			}
-			auto const before{m_tracks[i]};
-			track rest;
-			rest.axis.assign(axis.begin() + static_cast<std::ptrdiff_t>(next), axis.end());
-			rest.into = before.into;
-			m_tracks[i].axis.resize(k);
-			m_tracks[i].into = -1;
-			if (auto const vehicles{k > 3 ? vehicles_beyond(i, true) : std::vector<photo_follow::point>{}}; vehicles.empty() == false && glm::distance(vehicles.back().position, before.axis[k - 1].position) > 0.5 * (to - from))
-			{
-				m_tracks[i] = before;
-				k = next;
-				continue;
-			}
-			for (auto *one : {&rest, &m_tracks[i]})
-				if (one->axis.size() > 1)
-					one->axis = joined(one->axis);
-			auto const index{static_cast<int>(m_tracks.size())};
-			m_tracks.push_back(rest);
-			run_into_part(i, index);
-			auto &on{m_tracks[branch]};
-			auto const at_start{on.from == i || on.from == index};
-			(at_start ? on.from : on.into) = -1;
-			// it goes on by the branch, from the side the branch leaves to
-			auto const &end{at_start ? on.axis.front() : on.axis.back()};
-			auto const ahead{glm::dot(at_start ? end.direction : -end.direction, before.axis[k - 1].direction) > 0.0};
-			if (auto const &part{m_tracks[ahead ? i : index]}; part.axis.size() > 2)
-				join(ahead ? i : index, ahead, branch, false == at_start, 0.0);
-			++cut;
-			break;
-		}
-	for (auto i = static_cast<int>(m_tracks.size()) - 1; i >= 0; --i)
-		if (m_tracks[i].axis.size() < 3)
-			forget(i, -1);
-	if (cut > 0)
-		cover_all();
-	return cut;
+	return cut_each(&finder::part_blind);
+}
+
+double finder::seen_off(glm::dvec2 const &At, glm::dvec2 const &Way, int const One, int const Other) const
+{
+	auto nearest{kLedApart};
+	for (auto const &by : kCellsAbout)
+	{
+		auto const cell{m_cells.find(cell_of(At + by))};
+		if (cell == m_cells.end())
+			continue;
+		for (auto const &one : cell->second)
+			if (one.track != One && one.track != Other && false == one.led && same_way(one.way, Way, kFrog))
+				nearest = std::min(nearest, glm::distance(one.point, At));
+	}
+	return nearest;
 }
 
 bool finder::along_another(int const One, glm::dvec2 const &From, int const Other, glm::dvec2 const &To) const
@@ -2488,14 +2631,7 @@ bool finder::along_another(int const One, glm::dvec2 const &From, int const Othe
 	auto merged{0.0};
 	for (auto const on : stepped_below(0.5, gap, 1.0))
 	{
-		auto const at{glm::mix(From, To, on / gap)};
-		auto nearest{kLedApart};
-		for (auto const x : {-kCell, 0.0, kCell})
-			for (auto const y : {-kCell, 0.0, kCell})
-				if (auto const cell{m_cells.find(cell_of(at + glm::dvec2{x, y}))}; cell != m_cells.end())
-					for (auto const &one : cell->second)
-						if (one.track != One && one.track != Other && false == one.led && same_way(one.way, (To - From) / gap, kFrog))
-							nearest = std::min(nearest, glm::distance(one.point, at));
+		auto const nearest{seen_off(glm::mix(From, To, on / gap), (To - From) / gap, One, Other)};
 		beside += nearest < kLedApart ? 1.0 : 0.0;
 		merged += nearest < kMerged ? 1.0 : 0.0;
 	}
@@ -2503,58 +2639,47 @@ bool finder::along_another(int const One, glm::dvec2 const &From, int const Othe
 	return beside > kBesideLong || merged > kAllMerged * gap;
 }
 
+bool finder::seen_beside(photo_follow::point const &Point, int const Itself) const
+{
+	for (auto const &by : kCellsAbout)
+	{
+		auto const cell{m_cells.find(cell_of(Point.position + by))};
+		if (cell == m_cells.end())
+			continue;
+		for (auto const &one : cell->second)
+		{
+			auto const from{Point.position - one.point};
+			if (auto const off{std::abs(glm::dot(from, left_of(one.way)))}; one.track != Itself && false == one.led && off > kMerged && off < kLedApart && std::abs(glm::dot(from, one.way)) < 0.8 && same_way(one.way, Point.direction, kFrog))
+				return true;
+		}
+	}
+	return false;
+}
+
+bool finder::part_led(int const Track)
+{
+	std::size_t first{1};
+	while (first < m_tracks[Track].axis.size())
+	{
+		// all of it led: from the last point seen to the next one
+		auto const &axis{m_tracks[Track].axis};
+		auto next{first};
+		auto beside{0.0};
+		for (; next < axis.size() && axis[next].led; ++next)
+			beside += seen_beside(axis[next], Track) ? axis[next].along - axis[next - 1].along : 0.0;
+		if (beside > kBesideLong)
+		{
+			part_at(Track, first, next, -1);
+			return true;
+		}
+		first = next + 1;
+	}
+	return false;
+}
+
 int finder::cut_led()
 {
-	auto cut{0};
-	auto const beside_seen = [this](photo_follow::point const &Point, int const Itself) {
-		for (auto const x : {-kCell, 0.0, kCell})
-			for (auto const y : {-kCell, 0.0, kCell})
-				if (auto const cell{m_cells.find(cell_of(Point.position + glm::dvec2{x, y}))}; cell != m_cells.end())
-					for (auto const &one : cell->second)
-					{
-						auto const from{Point.position - one.point};
-						auto const off{std::abs(glm::dot(from, left_of(one.way)))};
-						if (one.track != Itself && false == one.led && off > kMerged && off < kLedApart && std::abs(glm::dot(from, one.way)) < 0.8 && same_way(one.way, Point.direction, kFrog))
-							return true;
-					}
-		return false;
-	};
-	for (int i = 0; i < static_cast<int>(m_tracks.size()); ++i)
-		for (std::size_t first = 1; first < m_tracks[i].axis.size(); ++first)
-		{
-			auto const &axis{m_tracks[i].axis};
-			if (false == axis[first].led)
-				continue;
-			// all of it led: from the last point seen to the next one
-			auto next{first};
-			auto beside{0.0};
-			for (; next < axis.size() && axis[next].led; ++next)
-				beside += beside_seen(axis[next], i) ? axis[next].along - axis[next - 1].along : 0.0;
-			if (beside <= kBesideLong)
-			{
-				first = next;
-				continue;
-			}
-			track rest;
-			rest.axis.assign(axis.begin() + static_cast<std::ptrdiff_t>(next), axis.end());
-			rest.into = m_tracks[i].into;
-			m_tracks[i].axis.resize(first);
-			m_tracks[i].into = -1;
-			for (auto *one : {&rest, &m_tracks[i]})
-				if (one->axis.size() > 1)
-					one->axis = joined(one->axis);
-			auto const index{static_cast<int>(m_tracks.size())};
-			m_tracks.push_back(rest);
-			run_into_part(i, index);
-			++cut;
-			break;
-		}
-	for (auto i = static_cast<int>(m_tracks.size()) - 1; i >= 0; --i)
-		if (m_tracks[i].axis.size() < 3)
-			forget(i, -1);
-	if (cut > 0)
-		cover_all();
-	return cut;
+	return cut_each(&finder::part_led);
 }
 
 int finder::other_beside(int const Track) const
@@ -2580,17 +2705,187 @@ int finder::other_beside(int const Track) const
 	return -1;
 }
 
+namespace
+{
+
+// m from the first point to the last one
+double length_of(std::vector<photo_follow::point> const &Axis)
+{
+	return Axis.back().along - Axis.front().along;
+}
+
+// on a row told already
+bool lies_on(std::vector<photo_follow::point> const &Row, glm::dvec2 const &Place)
+{
+	return std::ranges::any_of(Row, [&Place](photo_follow::point const &Point) { return glm::distance(Point.position, Place) < 2.0 && std::abs(glm::dot(Place - Point.position, left_of(Point.direction))) < 0.3; });
+}
+
+// the row turned to run that way
+void turn_to(photo_follow::row &Row, glm::dvec2 const &Way)
+{
+	auto &axis{Row.axis};
+	if (glm::dot(axis.back().position - axis.front().position, Way) < 0.0)
+	{
+		auto const whole{axis.back().along};
+		std::ranges::reverse(axis);
+		std::ranges::for_each(Row.ends, [whole](double &End) { End = whole - End; });
+		std::ranges::reverse(Row.ends);
+	}
+	axis = joined(axis);
+}
+
+// the vehicles alone left of a row: shorter than one is none, and what lies beyond it isn't told. How many metres of bodies there are
+double keep_bodies(std::vector<photo_follow::point> &Axis)
+{
+	auto bodies{0.0};
+	std::size_t upto{0};
+	std::size_t start{0};
+	while (start < Axis.size())
+	{
+		auto to{start};
+		while (to + 1 < Axis.size() && Axis[to + 1].vehicle)
+			++to;
+		if (auto const length{Axis[to].along - Axis[start].along}; length >= kVehicleShort)
+		{
+			bodies += length;
+			upto = to + 1;
+		}
+		else if (upto > 0 && Axis[start].along - Axis[upto - 1].along > kVehiclesApart)
+			break;
+		start = to + 1;
+	}
+	Axis.resize(upto);
+	return bodies;
+}
+
+// each vehicle between two ends of its own: how far along the row the last one is told, from the first one's front on, as far as they
+// follow one another; nothing where they aren't
+std::optional<double> told_upto(std::vector<photo_follow::point> const &Axis, std::vector<double> const &Ends)
+{
+	auto const front{std::ranges::find_if(Ends, [&Axis](double const End) { return End > Axis.front().along - kVehicleEnd; })};
+	// the front of the first may be hidden where several follow one another
+	auto const many{length_of(Axis) > kRowMany * kVehicleLong};
+	if (front == Ends.end() || *front > Axis.front().along + (many ? kVehicleLong : kVehicleEnd))
+		return std::nullopt;
+	auto told{*front};
+	for (auto end = front; end != Ends.end() && *end - told < (many ? 2.0 : 1.0) * kVehicleLong; ++end)
+		told = *end;
+	if (told == *front)
+		return std::nullopt;
+	// a train by now: its flat wagons, empty, show no ends
+	return many && told - *front > (kRowMany - 1.0) * kVehicleLong ? Axis.back().along : told;
+}
+
+// m a place lies aside of the way the end goes on, its bend taken on
+double aside_of(open_end const &End, glm::dvec2 const &Place)
+{
+	auto const from{Place - End.point};
+	return std::abs(glm::dot(from, left_of(End.tangent)) - 0.5 * End.bend * glm::dot(from, from));
+}
+
+// the row doesn't lie the way the end goes on. Several are no accident: on along any arc then, one alone by the way of the end
+bool lies_off(std::vector<photo_follow::point> const &Axis, open_end const &End)
+{
+	auto const from_end{Axis.front().position - End.point};
+	auto const away{glm::length(from_end)};
+	auto const several{length_of(Axis) > 2.0 * kVehicleLong};
+	auto const onward{glm::normalize(Axis[std::min<std::size_t>(5, Axis.size() - 1)].position - Axis.front().position)};
+	if (several && away > 0.5 * kNearEnds)
+		return std::abs(turn_between(End.tangent, from_end)) > glm::radians(kRowsTurn) || std::abs(turn_between(from_end, onward)) > glm::radians(kRowsTurn);
+	if (auto const all{Axis.back().position - End.point}; false == several && std::abs(turn_between(End.tangent, all) - 0.5 * End.bend * glm::length(all)) > glm::radians(kVehicleStrays))
+		return true;
+	return aside_of(End, Axis.front().position) > kVehiclesAside + 0.2 + 1.5 * kVehiclesSpread * away || false == same_way(onward, turned(End.tangent, End.bend * away), 1.5 * kVehiclesTurn);
+}
+
+// the value so many fifths of them lie below
+double fifth_of(std::vector<double> Values, std::size_t const Fifths)
+{
+	std::ranges::sort(Values);
+	return Values.empty() ? 0.0 : Values[Values.size() * Fifths / 5];
+}
+
+// both edges of a row are clear but for a fifth of it, and it runs straight from place to place: hedges, eaves and platforms have neither
+// all along. And it is no gap between two rows
+bool plain_row(std::vector<photo_follow::point> const &Axis)
+{
+	std::vector<double> edges;
+	std::vector<double> wides;
+	std::vector<double> strays;
+	for (auto const &point : Axis)
+	{
+		edges.push_back(point.edges);
+		wides.push_back(point.wide);
+	}
+	for (std::size_t k = 2; k + 2 < Axis.size(); ++k)
+		strays.push_back(std::abs(glm::dot(Axis[k].position - Axis[k - 2].position, left_of(glm::normalize(Axis[k + 2].position - Axis[k - 2].position)))));
+	if (fifth_of(edges, 1) < kVehiclesClear || fifth_of(strays, 3) > kVehiclesStray || (length_of(Axis) < kVehicleLong && fifth_of(wides, 2) > kVehicleWide))
+		return false;
+	return 2 * std::ranges::count(Axis, true, &photo_follow::point::darker) <= static_cast<std::ptrdiff_t>(Axis.size());
+}
+
+} // namespace
+
+bool finder::stands_on(photo_follow::point const &Point) const
+{
+	return covered(Point.position, Point.direction, kVehiclesOff, 20.0) >= 0;
+}
+
+bool finder::beside_tracks(std::vector<photo_follow::point> const &Row, glm::dvec2 const &End) const
+{
+	auto const alone{length_of(Row) < kVehicleLong};
+	auto near_by{0};
+	auto counted{0};
+	for (auto const &point : Row)
+		if (alone || glm::distance(point.position, End) > kThroat)
+		{
+			++counted;
+			near_by += covered(point.position, point.direction, kVehiclesBeside, 8.0) >= 0 ? 1 : 0;
+		}
+	return 4 * near_by > counted;
+}
+
+std::vector<photo_follow::point> finder::row_beyond(int const Track, bool const Last, photo_follow::row const &Row, glm::dvec2 const &First) const
+{
+	auto const end{end_of(m_tracks[Track].axis, Track, Last)};
+	auto axis{Row.axis};
+	// from the end on, till another track
+	auto from{std::ranges::min_element(axis, {}, [&First](photo_follow::point const &Point) { return glm::distance(Point.position, First); })};
+	while (from != axis.begin() && glm::dot((from - 1)->position - end.point, end.tangent) > 1.0 && glm::distance((from - 1)->position, end.point) < glm::distance(from->position, end.point) && false == stands_on(*(from - 1)))
+		--from;
+	axis.erase(axis.begin(), from);
+	axis.erase(std::ranges::find_if(axis, [this](photo_follow::point const &Point) { return stands_on(Point); }), axis.end());
+	if (keep_bodies(axis) < kVehiclesLeast)
+		return {};
+	auto const told{told_upto(axis, Row.ends)};
+	if (false == told.has_value())
+		return {};
+	std::erase_if(axis, [&told](photo_follow::point const &Point) { return Point.along > *told + kVehicleEnd; });
+	// what runs into another track at its far end is the ground between the two, past the last vehicle
+	while (false == axis.empty() && glm::distance(axis.back().position, end.point) > kThroat && covered(axis.back().position, axis.back().direction, kVehiclesBeside, 15.0) >= 0)
+		axis.pop_back();
+	if (axis.size() < 4 || length_of(axis) < kVehiclesLeast)
+		return {};
+	// the front of the first one, seen askew by what stands beside it, left out
+	axis.erase(axis.begin(), std::ranges::find_if(axis, [&end](photo_follow::point const &Point) {
+		           auto const away{glm::distance(Point.position, end.point)};
+		           return away > kNearEnds || aside_of(end, Point.position) < 0.5 * kVehiclesAside + kVehiclesSpread * away;
+	           }));
+	// off the tracks beside it as far as another one lies; several but for the throat they begin in
+	if (axis.size() < 5 || lies_off(axis, end) || false == plain_row(axis) || beside_tracks(axis, end.point))
+		return {};
+	return axis;
+}
+
 std::vector<photo_follow::point> finder::vehicles_beyond(int const Track, bool const Last) const
 {
 	auto const end{end_of(m_tracks[Track].axis, Track, Last)};
-	auto const taken = [this](photo_follow::point const &Point) { return covered(Point.position, Point.direction, kVehiclesOff, 20.0) >= 0; };
 	// from several places on: the longest row
 	std::vector<photo_follow::point> best;
 	auto followed{0};
 	for (auto const on : stepped_below(2.0, kVehiclesWithin, 3.0))
 	{
 		if (followed >= kRowsFollowed)
-			continue;
+			break;
 		auto const turn{std::clamp(end.bend, -kArcSharpest, kArcSharpest) * on};
 		auto const way{turned(end.tangent, turn)};
 		auto const at{end.point + turned(end.tangent, 0.5 * turn) * on};
@@ -2598,122 +2893,17 @@ std::vector<photo_follow::point> finder::vehicles_beyond(int const Track, bool c
 		if (false == first.has_value() || covered(first->point, first->direction, kVehiclesOff, 20.0) >= 0)
 			continue;
 		// a vehicle's length of it before all of it is followed
-		auto const goes_on = [this, &first](double const On) { return photo_follow::body_near(m_photo, first->point + first->direction * On, first->direction, 0.5, 4.0, 0.8 * kVehiclesEdges, first->wide).has_value(); };
-		if (false == goes_on(4.0) || false == goes_on(8.0) || false == goes_on(12.0))
+		if (false == std::ranges::all_of(std::array{4.0, 8.0, 12.0}, [this, &first](double const On) { return photo_follow::body_near(m_photo, first->point + first->direction * On, first->direction, 0.5, 4.0, 0.8 * kVehiclesEdges, first->wide).has_value(); }))
 			continue;
-		// on a row told already
-		if (std::ranges::any_of(best, [&first](photo_follow::point const &Point) { return glm::distance(Point.position, first->point) < 2.0 && std::abs(glm::dot(first->point - Point.position, left_of(Point.direction))) < 0.3; }) && best.back().along - best.front().along > 4.0 * kVehicleLong)
-			break;
+		if (lies_on(best, first->point) && length_of(best) > 4.0 * kVehicleLong)
+			return best;
 		++followed;
 		auto row{photo_follow::follow_row(m_photo, *first, m_rails)};
-		auto &axis{row.axis};
-		if (axis.size() < 4)
+		if (row.axis.size() < 4)
 			continue;
-		// from the end on, till another track
-		if (glm::dot(axis.back().position - axis.front().position, way) < 0.0)
-		{
-			auto const whole{axis.back().along};
-			std::ranges::reverse(axis);
-			std::ranges::for_each(row.ends, [whole](double &End) { End = whole - End; });
-			std::ranges::reverse(row.ends);
-		}
-		axis = joined(axis);
-		auto from{std::ranges::min_element(axis, {}, [&first](photo_follow::point const &Point) { return glm::distance(Point.position, first->point); })};
-		while (from != axis.begin() && glm::dot((from - 1)->position - end.point, end.tangent) > 1.0 && glm::distance((from - 1)->position, end.point) < glm::distance(from->position, end.point) && false == taken(*(from - 1)))
-			--from;
-		axis.erase(axis.begin(), from);
-		axis.erase(std::ranges::find_if(axis, taken), axis.end());
-		// the vehicles alone: shorter than one is none, and what lies beyond it isn't told
-		auto bodies{0.0};
-		std::size_t upto{0};
-		for (std::size_t start = 0; start < axis.size();)
-		{
-			auto to{start};
-			while (to + 1 < axis.size() && axis[to + 1].vehicle)
-				++to;
-			if (auto const length{axis[to].along - axis[start].along}; length >= kVehicleShort)
-			{
-				bodies += length;
-				upto = to + 1;
-			}
-			else if (upto > 0 && axis[start].along - axis[upto - 1].along > kVehiclesApart)
-				break;
-			start = to + 1;
-		}
-		axis.resize(upto);
-		if (bodies < kVehiclesLeast)
-			continue;
-		// each vehicle between two ends of its own: the row from the first one's front on, as far as they follow one another
-		auto const front{std::ranges::find_if(row.ends, [&axis](double const End) { return End > axis.front().along - kVehicleEnd; })};
-		// the front of the first may be hidden where several follow one another
-		auto const many{axis.back().along - axis.front().along > kRowMany * kVehicleLong};
-		if (front == row.ends.end() || *front > axis.front().along + (many ? kVehicleLong : kVehicleEnd))
-			continue;
-		auto told{*front};
-		for (auto end = front; end != row.ends.end() && *end - told < (many ? 2.0 : 1.0) * kVehicleLong; ++end)
-			told = *end;
-		if (told == *front)
-			continue;
-		// a train by now: its flat wagons, empty, show no ends
-		if (many && told - *front > (kRowMany - 1.0) * kVehicleLong)
-			told = axis.back().along;
-		std::erase_if(axis, [told](photo_follow::point const &Point) { return Point.along > told + kVehicleEnd; });
-		// what runs into another track at its far end is the ground between the two, past the last vehicle
-		while (false == axis.empty() && glm::distance(axis.back().position, end.point) > kThroat && covered(axis.back().position, axis.back().direction, kVehiclesBeside, 15.0) >= 0)
-			axis.pop_back();
-		if (axis.size() < 4 || axis.back().along - axis.front().along < kVehiclesLeast)
-			continue;
-		// the front of the first one, seen askew by what stands beside it, left out
-		auto const aside_at = [&end](glm::dvec2 const &Point) {
-			auto const from{Point - end.point};
-			return std::abs(glm::dot(from, left_of(end.tangent)) - 0.5 * end.bend * glm::dot(from, from));
-		};
-		axis.erase(axis.begin(), std::ranges::find_if(axis, [&](photo_follow::point const &Point) {
-			           auto const away{glm::distance(Point.position, end.point)};
-			           return away > kNearEnds || aside_at(Point.position) < 0.5 * kVehiclesAside + kVehiclesSpread * away;
-		           }));
-		if (axis.size() < 5)
-			continue;
-		auto const from_end{axis.front().position - end.point};
-		auto const away{glm::length(from_end)};
-		// several are no accident: on along any arc then, one alone by the way of the end
-		auto const alone{axis.back().along - axis.front().along < kVehicleLong};
-		auto const several{axis.back().along - axis.front().along > 2.0 * kVehicleLong};
-		auto const onward{glm::normalize(axis[std::min<std::size_t>(5, axis.size() - 1)].position - axis.front().position)};
-		auto const aside{aside_at(axis.front().position)};
-		auto const all{axis.back().position - end.point};
-		auto const off_way{std::abs(turn_between(end.tangent, all) - 0.5 * end.bend * glm::length(all)) > glm::radians(kVehicleStrays)};
-		if (several && away > 0.5 * kNearEnds ? std::abs(turn_between(end.tangent, from_end)) > glm::radians(kRowsTurn) || std::abs(turn_between(from_end, onward)) > glm::radians(kRowsTurn) :
-		                                 (false == several && off_way) || aside > kVehiclesAside + 0.2 + 1.5 * kVehiclesSpread * away || false == same_way(onward, turned(end.tangent, end.bend * away), 1.5 * kVehiclesTurn))
-			continue;
-		// both edges clear but for a fifth of it, and straight from place to place: hedges, eaves and platforms have neither all along.
-		// And not a gap between two of them
-		std::vector<double> edges;
-		std::vector<double> wides;
-		std::vector<double> strays;
-		auto near_by{0};
-		auto counted{0};
-		for (std::size_t k = 0; k < axis.size(); ++k)
-		{
-			edges.push_back(axis[k].edges);
-			wides.push_back(axis[k].wide);
-			if (k > 1 && k + 2 < axis.size())
-				strays.push_back(std::abs(glm::dot(axis[k].position - axis[k - 2].position, left_of(glm::normalize(axis[k + 2].position - axis[k - 2].position)))));
-			// off the tracks beside it as far as another one lies; several but for the throat they begin in
-			if (alone || glm::distance(axis[k].position, end.point) > kThroat)
-			{
-				++counted;
-				near_by += covered(axis[k].position, axis[k].direction, kVehiclesBeside, 8.0) >= 0 ? 1 : 0;
-			}
-		}
-		auto const share = [](std::vector<double> Of, std::size_t const Fifths) {
-			std::ranges::sort(Of);
-			return Of.empty() ? 0.0 : Of[Of.size() * Fifths / 5];
-		};
-		if (share(edges, 1) < kVehiclesClear || share(strays, 3) > kVehiclesStray || (alone && share(wides, 2) > kVehicleWide) || 4 * near_by > counted || 2 * std::ranges::count(axis, true, &photo_follow::point::darker) > static_cast<std::ptrdiff_t>(axis.size()))
-			continue;
-		if (best.empty() || axis.back().along - axis.front().along > best.back().along - best.front().along + 2.0)
-			best = axis;
+		turn_to(row, way);
+		if (auto const told{row_beyond(Track, Last, row, first->point)}; false == told.empty() && (best.empty() || length_of(told) > length_of(best) + 2.0))
+			best = told;
 	}
 	return best;
 }
@@ -2722,40 +2912,69 @@ std::vector<std::pair<int, bool>> finder::open_ends() const
 {
 	std::vector<std::pair<int, bool>> ends;
 	for (int i = 0; i < static_cast<int>(m_tracks.size()); ++i)
-		if (auto const &track{m_tracks[i]}; track.shape < 0 && track.axis.size() > 3)
-			for (auto const last : {false, true})
-				if ((last ? track.into : track.from) < 0)
-					ends.emplace_back(i, last);
+	{
+		auto const &track{m_tracks[i]};
+		if (track.shape >= 0 || track.axis.size() < 4)
+			continue;
+		for (auto const last : {false, true})
+			if ((last ? track.into : track.from) < 0)
+				ends.emplace_back(i, last);
+	}
 	return ends;
 }
 
 bool finder::go_along(int const Track, bool const Last, std::vector<photo_follow::point> const &Vehicles)
 {
 	// another one went along them meanwhile
-	if (Vehicles.empty() || 2 * std::ranges::count_if(Vehicles, [this](photo_follow::point const &Point) { return covered(Point.position, Point.direction, kVehiclesOff, 20.0) >= 0; }) > static_cast<std::ptrdiff_t>(Vehicles.size()))
+	if (Vehicles.empty() || 2 * std::ranges::count_if(Vehicles, [this](photo_follow::point const &Point) { return stands_on(Point); }) > static_cast<std::ptrdiff_t>(Vehicles.size()))
 		return false;
 	auto const end{end_of(m_tracks[Track].axis, Track, Last)};
 	auto &axis{m_tracks[Track].axis};
 	if (false == Last)
 		std::ranges::reverse(axis);
 	auto const &first{Vehicles.front()};
-	auto const gap{glm::distance(end.point, first.position)};
-	if (auto const on{glm::dot(first.position - end.point, end.tangent)}; gap < kLeanTold && false == axis.back().vehicle)
-		m_leans.push_back({first.position, left_of(end.tangent), glm::dot(first.position - end.point, left_of(end.tangent)) - 0.5 * end.bend * on * on});
-	for (auto const on : stepped_below(5.0, gap - 2.5, 5.0))
+	if (auto const from{first.position - end.point}; glm::length(from) < kLeanTold && false == axis.back().vehicle)
 	{
-		auto between{axis.back()};
-		between.position = glm::mix(end.point, first.position, on / gap);
-		between.led = true;
-		between.vehicle = false;
-		axis.push_back(between);
+		auto const on{glm::dot(from, end.tangent)};
+		auto &told{m_leans.emplace_back()};
+		told.at = first.position;
+		told.left = left_of(end.tangent);
+		told.off = glm::dot(from, told.left) - 0.5 * end.bend * on * on;
 	}
+	auto on_from{axis.back()};
+	on_from.vehicle = false;
+	auto const between{led_between(on_from, first.position)};
+	axis.insert(axis.end(), between.begin(), between.end());
 	axis.insert(axis.end(), Vehicles.begin(), Vehicles.end());
 	if (false == Last)
 		std::ranges::reverse(axis);
 	axis = joined(axis);
 	cover_all();
 	return true;
+}
+
+std::optional<glm::dvec2> finder::leaning_at(glm::dvec2 const &Point) const
+{
+	glm::dvec2 leaning{0.0};
+	auto told{0};
+	for (int round = 0; round < 4; ++round)
+	{
+		glm::dmat2 sums{kLeanSure, 0.0, 0.0, kLeanSure};
+		glm::dvec2 values{0.0};
+		told = 0;
+		for (auto const &one : m_leans)
+		{
+			if (glm::distance(one.at, Point) > kLeanAbout)
+				continue;
+			auto const off{one.off - glm::dot(leaning, one.left)};
+			auto const weight{round == 0 ? 1.0 : 1.0 / (1.0 + off * off / (kLeanStrays * kLeanStrays))};
+			sums += weight * glm::outerProduct(one.left, one.left);
+			values += one.left * (weight * one.off);
+			++told;
+		}
+		leaning = glm::inverse(sums) * values;
+	}
+	return told < kLeansLeast ? std::nullopt : std::optional{leaning};
 }
 
 int finder::lean_back()
@@ -2766,33 +2985,11 @@ int finder::lean_back()
 		auto any{false};
 		for (auto &point : track.axis)
 		{
-			if (false == point.vehicle)
-				continue;
-			// how far and which way the roofs lean about there: least squares of what they lie aside by, each telling it across its track
-			// alone; the ones far off the rest count less, and few told lean less
-			glm::dvec2 leaning{0.0};
-			auto told{0};
-			for (int round = 0; round < 4; ++round)
-			{
-				glm::dmat2 sums{kLeanSure, 0.0, 0.0, kLeanSure};
-				glm::dvec2 values{0.0};
-				told = 0;
-				for (auto const &one : m_leans)
-				{
-					if (glm::distance(one.at, point.position) > kLeanAbout)
-						continue;
-					auto const off{one.off - glm::dot(leaning, one.left)};
-					auto const weight{round == 0 ? 1.0 : 1.0 / (1.0 + off * off / (kLeanStrays * kLeanStrays))};
-					sums += weight * glm::outerProduct(one.left, one.left);
-					values += one.left * (weight * one.off);
-					++told;
-				}
-				leaning = glm::inverse(sums) * values;
-			}
-			if (told < kLeansLeast)
+			auto const leaning{point.vehicle ? leaning_at(point.position) : std::nullopt};
+			if (false == leaning.has_value())
 				continue;
 			auto const left{left_of(point.direction)};
-			point.position -= left * std::clamp(glm::dot(leaning, left), -kLeanMost, kLeanMost);
+			point.position -= left * std::clamp(glm::dot(*leaning, left), -kLeanMost, kLeanMost);
 			any = true;
 		}
 		if (false == any)
@@ -2805,48 +3002,59 @@ int finder::lean_back()
 	return settled;
 }
 
+namespace
+{
+
+// how far to the left of a track nearer to the point than two tracks can lie; nothing where there is none
+std::optional<double> beside_off(std::vector<track> const &Tracks, photo_follow::point const &Point, int const Itself)
+{
+	for (int j = 0; j < static_cast<int>(Tracks.size()); ++j)
+	{
+		auto const &other{Tracks[j]};
+		if (j == Itself || other.length() < Tracks[Itself].length() * 0.3)
+			continue;
+		auto const along{along_near(other, Point.position)};
+		if (glm::distance(point_on(other, along).first, Point.position) > kLeastApart + 10.0)
+			continue;
+		auto const place{place_by(other, Point.position, along, 30.0)};
+		if (auto const way{point_on(other, place.x).second}; place.x > 1.0 && place.x < other.length() - 1.0 && std::abs(place.y) > kMerged && std::abs(place.y) < kLeastApart && same_way(way, Point.direction, 4.0))
+			return glm::dot(way, Point.direction) > 0.0 ? place.y : -place.y;
+	}
+	return std::nullopt;
+}
+
+// the end of a track left out as far as it runs so beside another one, on the one side of it; false: it doesn't, or not for long enough
+bool trim_end(std::vector<track> &Tracks, int const Track, bool const Last)
+{
+	auto axis{Tracks[Track].axis};
+	if (Last)
+		std::ranges::reverse(axis);
+	auto const side{axis.empty() ? std::nullopt : beside_off(Tracks, axis.front(), Track)};
+	if (false == side.has_value())
+		return false;
+	auto const upto{std::ranges::find_if(axis, [&Tracks, &side, Track](photo_follow::point const &Point) {
+		auto const off{beside_off(Tracks, Point, Track)};
+		return false == off.has_value() || *off * *side < 0.0;
+	})};
+	if (auto const count{upto - axis.begin()}; count < 3 || std::abs(axis[count - 1].along - axis[0].along) < kBesideLong || count + 3 > std::ssize(axis))
+		return false;
+	axis.erase(axis.begin(), upto);
+	if (Last)
+		std::ranges::reverse(axis);
+	Tracks[Track].axis = joined(axis);
+	(Last ? Tracks[Track].into : Tracks[Track].from) = -1;
+	return true;
+}
+
+} // namespace
+
 int finder::trim_beside()
 {
 	auto trimmed{0};
-	// how far to the left of a track so near by; nothing where there is none
-	auto const beside = [this](photo_follow::point const &Point, int const Itself) -> std::optional<double> {
-		for (int j = 0; j < static_cast<int>(m_tracks.size()); ++j)
-		{
-			if (j == Itself || m_tracks[j].length() < m_tracks[Itself].length() * 0.3)
-				continue;
-			auto const along{place_near(j, Point.position)};
-			if (glm::distance(point_on(m_tracks[j], along).first, Point.position) > kLeastApart + 10.0)
-				continue;
-			auto const place{place_by(m_tracks[j], Point.position, along, 30.0)};
-			if (place.x > 1.0 && place.x < m_tracks[j].length() - 1.0 && std::abs(place.y) > kMerged && std::abs(place.y) < kLeastApart && same_way(point_on(m_tracks[j], place.x).second, Point.direction, 4.0))
-				return glm::dot(point_on(m_tracks[j], place.x).second, Point.direction) > 0.0 ? place.y : -place.y;
-		}
-		return std::nullopt;
-	};
 	for (int i = 0; i < static_cast<int>(m_tracks.size()); ++i)
 		for (auto const last : {false, true})
-		{
-			auto axis{m_tracks[i].axis};
-			if (last)
-				std::ranges::reverse(axis);
-			std::size_t count{0};
-			auto const side{axis.empty() ? std::nullopt : beside(axis.front(), i)};
-			while (side.has_value() && count < axis.size())
-			{
-				auto const off{beside(axis[count], i)};
-				if (false == off.has_value() || *off * *side < 0.0)
-					break;
-				++count;
-			}
-			if (count < 3 || std::abs(axis[count - 1].along - axis[0].along) < kBesideLong || count + 3 > axis.size())
-				continue;
-			axis.erase(axis.begin(), axis.begin() + static_cast<std::ptrdiff_t>(count));
-			if (last)
-				std::ranges::reverse(axis);
-			m_tracks[i].axis = joined(axis);
-			(last ? m_tracks[i].into : m_tracks[i].from) = -1;
-			++trimmed;
-		}
+			if (trim_end(m_tracks, i, last))
+				++trimmed;
 	// all of a track so near another, longer one
 	for (auto i = static_cast<int>(m_tracks.size()) - 1; i >= 0; --i)
 		if (auto const other{other_beside(i)}; other >= 0)
@@ -2876,7 +3084,78 @@ double off_chord(track const &Track, double const From, double const To)
 	return most;
 }
 
+// a part of a track, from one of its points to another one
+struct stretch
+{
+	std::size_t from{0};
+	std::size_t to{0};
+};
+
+// the longest stretch of a track which runs along another one, as one with it
+stretch as_one_with(std::vector<photo_follow::point> const &Axis, track const &Other)
+{
+	auto const as_one = [&Other](photo_follow::point const &Point) {
+		auto const place{place_by(Other, Point.position, along_near(Other, Point.position), 30.0)};
+		return place.x > 0.0 && place.x < Other.length() && std::abs(place.y) < kAsOne && same_way(point_on(Other, place.x).second, Point.direction, kAsOneWay);
+	};
+	stretch longest;
+	std::size_t first{0};
+	while (first < Axis.size())
+	{
+		auto last{first};
+		while (last < Axis.size() && as_one(Axis[last]))
+			++last;
+		if (last > first && Axis[last - 1].along - Axis[first].along > Axis[longest.to].along - Axis[longest.from].along)
+			longest = {first, last - 1};
+		first = last + 1;
+	}
+	return longest;
+}
+
+// m the track bends in and out more about that stretch of it than the other one does there
+double bends_more(track const &Track, stretch const &Part, track const &Other)
+{
+	auto const &from{Track.axis[Part.from]};
+	auto const &to{Track.axis[Part.to]};
+	auto const [first, last]{std::minmax({along_near(Other, from.position), along_near(Other, to.position)})};
+	return off_chord(Track, from.along - kAsOneAbout, to.along + kAsOneAbout) - off_chord(Other, first - kAsOneAbout, last + kAsOneAbout);
+}
+
 } // namespace
+
+bool finder::part_merged_with(int const Track, int const Other)
+{
+	auto const &whole{m_tracks[Track]};
+	auto const &other{m_tracks[Other]};
+	if (Track == Other || whole.axis.size() < 3 || other.axis.size() < 3)
+		return false;
+	// the longest stretch along it, but where it begins or ends so
+	auto const along{as_one_with(whole.axis, other)};
+	auto const from{whole.axis[along.from].along};
+	auto const to{whole.axis[along.to].along};
+	auto const before{from >= kAsOneRest};
+	auto const after{whole.length() - to >= kAsOneRest};
+	if (to - from < kAsOneLong || (false == before && false == after))
+		return false;
+	// the other one goes straight on where this one bends in and out; or the shorter one of the two, where both do alike
+	if (auto const bends{bends_more(whole, along, other)}; bends < -kAsOneBends || (bends <= kAsOneBends && whole.length() >= other.length()))
+		return false;
+	auto first{whole};
+	auto second{whole};
+	first.axis.resize(along.from + 1);
+	first.into = Other;
+	second.axis.erase(second.axis.begin(), second.axis.begin() + static_cast<std::ptrdiff_t>(along.to));
+	second.from = Other;
+	first.axis = joined(first.axis);
+	second.axis = joined(second.axis);
+	m_tracks[Track] = before ? first : second;
+	if (before && after)
+	{
+		m_tracks.push_back(second);
+		run_into_part(Track, static_cast<int>(m_tracks.size()) - 1);
+	}
+	return true;
+}
 
 int finder::part_merged()
 {
@@ -2885,68 +3164,13 @@ int finder::part_merged()
 	{
 		if (m_tracks[i].shape >= 0)
 			continue;
-		for (int j = 0; j < static_cast<int>(m_tracks.size()); ++j)
+		auto other{0};
+		while (other < static_cast<int>(m_tracks.size()))
 		{
-			auto const axis{m_tracks[i].axis};
-			if (i == j || axis.size() < 3 || m_tracks[j].axis.size() < 3)
-				continue;
-			auto const as_one = [this, j](photo_follow::point const &Point) {
-				auto const place{place_by(m_tracks[j], Point.position, place_near(j, Point.position), 30.0)};
-				return place.x > 0.0 && place.x < m_tracks[j].length() && std::abs(place.y) < kAsOne && same_way(point_on(m_tracks[j], place.x).second, Point.direction, kAsOneWay);
-			};
-			// the longest stretch along it, but where it begins or ends so
-			std::size_t from{0};
-			std::size_t to{0};
-			for (std::size_t k = 0; k < axis.size(); ++k)
-			{
-				auto last{k};
-				while (last < axis.size() && as_one(axis[last]))
-					++last;
-				if (last > k && axis[last - 1].along - axis[k].along > axis[to].along - axis[from].along)
-				{
-					from = k;
-					to = last - 1;
-				}
-				k = std::max(k, last);
-			}
-			if (axis[to].along - axis[from].along < kAsOneLong)
-				continue;
-			auto const before{axis[from].along >= kAsOneRest};
-			auto const after{axis.back().along - axis[to].along >= kAsOneRest};
-			if (false == before && false == after)
-				continue;
-			// the other one goes straight on where this one bends in and out; or the shorter one of the two, where both do alike
-			auto const here{std::minmax({place_near(j, axis[from].position), place_near(j, axis[to].position)})};
-			auto const bends{off_chord(m_tracks[i], axis[from].along - kAsOneAbout, axis[to].along + kAsOneAbout) - off_chord(m_tracks[j], here.first - kAsOneAbout, here.second + kAsOneAbout)};
-			if (bends < -kAsOneBends || (bends <= kAsOneBends && axis.back().along >= m_tracks[j].length()))
-				continue;
-			track first{m_tracks[i]};
-			track second{m_tracks[i]};
-			first.axis.assign(axis.begin(), axis.begin() + static_cast<std::ptrdiff_t>(from) + 1);
-			first.into = j;
-			second.axis.assign(axis.begin() + static_cast<std::ptrdiff_t>(to), axis.end());
-			second.from = j;
-			m_tracks[i] = before ? first : second;
-			m_tracks[i].axis = joined(m_tracks[i].axis);
-			if (before && after)
-			{
-				second.axis = joined(second.axis);
-				auto const index{static_cast<int>(m_tracks.size())};
-				// the tracks running into the rest
-				for (auto &other : m_tracks)
-				{
-					if (&other == &m_tracks[i] || other.axis.empty())
-						continue;
-					if (other.from == i && nearest_to(second.axis, other.axis.front().position) < nearest_to(m_tracks[i].axis, other.axis.front().position))
-						other.from = index;
-					if (other.into == i && nearest_to(second.axis, other.axis.back().position) < nearest_to(m_tracks[i].axis, other.axis.back().position))
-						other.into = index;
-				}
-				m_tracks.push_back(second);
-			}
-			++parted_ones;
+			auto const done{part_merged_with(i, other)};
+			parted_ones += done ? 1 : 0;
 			// once more along the same one, or another one
-			j = -1;
+			other = done ? 0 : other + 1;
 		}
 	}
 	if (parted_ones > 0)
@@ -3001,8 +3225,37 @@ void finder::join(int const One, bool const OneLast, int const Other, bool const
 	cover_all();
 }
 
+namespace
+{
+
+// two ends of two tracks, and how badly the one goes on into the other
+struct ends_met
+{
+	open_end one;
+	open_end other;
+	double cost{0.0};
+};
+
+// of all the ends the two which go on into each other best, but for those Hidden tells to have no track between them
+std::optional<ends_met> best_met(std::vector<open_end> const &Ends, auto const &Hidden)
+{
+	std::optional<ends_met> best;
+	for (std::size_t i = 0; i < Ends.size(); ++i)
+		for (auto j = i + 1; j < Ends.size(); ++j)
+		{
+			if (Ends[i].track == Ends[j].track)
+				continue;
+			if (auto const cost{parted(Ends[i], Ends[j])}; cost.has_value() && (false == best.has_value() || *cost < best->cost) && Hidden(Ends[i], Ends[j]))
+				best = {Ends[i], Ends[j], *cost};
+		}
+	return best;
+}
+
+} // namespace
+
 int finder::connect()
 {
+	auto const hidden = [this](open_end const &One, open_end const &Other) { return false == along_another(One.track, One.point, Other.track, Other.point); };
 	auto made{0};
 	for (;;)
 	{
@@ -3013,22 +3266,10 @@ int finder::connect()
 				ends.push_back(end_of(m_tracks[i].axis, i, false));
 				ends.push_back(end_of(m_tracks[i].axis, i, true));
 			}
-		std::optional<double> least;
-		std::pair<open_end, open_end> best;
-		for (std::size_t i = 0; i < ends.size(); ++i)
-			for (auto j = i + 1; j < ends.size(); ++j)
-			{
-				if (ends[i].track == ends[j].track)
-					continue;
-				if (auto const cost{parted(ends[i], ends[j])}; cost.has_value() && (false == least.has_value() || *cost < *least) && false == along_another(ends[i].track, ends[i].point, ends[j].track, ends[j].point))
-				{
-					least = cost;
-					best = {ends[i], ends[j]};
-				}
-			}
-		if (false == least.has_value())
+		auto const best{best_met(ends, hidden)};
+		if (false == best.has_value())
 			return made;
-		join(best.first.track, best.first.last, best.second.track, best.second.last, *least >= kArcCost ? arc_between(best.first, best.second).value_or(0.0) : 0.0);
+		join(best->one.track, best->one.last, best->other.track, best->other.last, best->cost >= kArcCost ? arc_between(best->one, best->other).value_or(0.0) : 0.0);
 		++made;
 	}
 }
@@ -3070,18 +3311,78 @@ std::vector<photo_follow::point> finder::outer_part(arm const &Arm) const
 	return result;
 }
 
-bool finder::lead_through(slip &Slip)
+std::optional<std::array<finder::arm, 4>> finder::arms_of(slip const &Slip) const
 {
-	// before and beyond along the main track, before and beyond along the crossing one
 	std::array<arm, 4> arms;
 	std::array const ways{-Slip.way, Slip.way, -Slip.across, Slip.across};
 	for (std::size_t i = 0; i < arms.size(); ++i)
 	{
 		auto const found{arm_of(Slip, ways[i])};
 		if (false == found.has_value())
-			return false;
+			return std::nullopt;
 		arms[i] = *found;
 	}
+	return arms;
+}
+
+track finder::led_straight(arm const &Before, arm const &Beyond) const
+{
+	auto const outer_link = [this](arm const &Arm) { return Arm.outwards ? m_tracks[Arm.track].into : m_tracks[Arm.track].from; };
+	track result;
+	result.from = outer_link(Before);
+	result.into = outer_link(Beyond);
+	result.axis = outer_part(Before);
+	std::ranges::reverse(result.axis);
+	for (auto &point : result.axis)
+		point.direction = -point.direction;
+	auto const second{outer_part(Beyond)};
+	auto const from{result.axis.back()};
+	auto const to{second.front().position};
+	auto const gap{glm::distance(from.position, to)};
+	for (auto const on : stepped_below(5.0, gap - 2.5, 5.0))
+	{
+		auto between{from};
+		between.position = glm::mix(from.position, to, on / gap);
+		between.direction = glm::normalize(to - from.position);
+		result.axis.push_back(between);
+	}
+	result.axis.insert(result.axis.end(), second.begin(), second.end());
+	result.axis = joined(result.axis);
+	return result;
+}
+
+namespace
+{
+
+// what ran into one of the tracks used runs into the nearer one of the two made of them now, neither of these into itself
+void link_to_nearer(std::vector<track> &Tracks, std::vector<int> const &Used, int const One, int const Other)
+{
+	auto const now = [&Tracks, &Used, One, Other](int &Link, glm::dvec2 const &End) {
+		if (std::ranges::find(Used, Link) != Used.end())
+			Link = nearest_to(Tracks[One].axis, End) <= nearest_to(Tracks[Other].axis, End) ? One : Other;
+	};
+	for (auto &track : Tracks)
+	{
+		if (track.axis.empty())
+			continue;
+		now(track.from, track.axis.front().position);
+		now(track.into, track.axis.back().position);
+	}
+	for (auto const index : {One, Other})
+		for (auto *link : {&Tracks[index].from, &Tracks[index].into})
+			if (*link == index)
+				*link = -1;
+}
+
+} // namespace
+
+bool finder::lead_through(slip &Slip)
+{
+	// before and beyond along the main track, before and beyond along the crossing one
+	auto const found{arms_of(Slip)};
+	if (false == found.has_value())
+		return false;
+	auto const &arms{*found};
 	if (arms[0].track == arms[1].track && arms[2].track == arms[3].track && arms[0].track != arms[2].track)
 	{
 		Slip.main = arms[0].track;
@@ -3093,61 +3394,25 @@ bool finder::lead_through(slip &Slip)
 			used.push_back(one.track);
 	// what would be left out, but for what lies in the slip itself
 	auto const whole{std::accumulate(used.begin(), used.end(), 0.0, [this](double const Sum, int const Track) { return Sum + m_tracks[Track].length(); })};
-	std::array<std::vector<photo_follow::point>, 4> parts;
 	auto kept{0.0};
-	for (std::size_t i = 0; i < arms.size(); ++i)
+	for (auto const &one : arms)
 	{
-		parts[i] = outer_part(arms[i]);
-		if (parts[i].size() < 2)
+		auto const part{outer_part(one)};
+		if (part.size() < 2)
 			return false;
-		kept += std::abs(parts[i].back().along - parts[i].front().along);
+		kept += std::abs(part.back().along - part.front().along);
 	}
 	if (whole - kept > kSlipLeftOut || kept > whole)
 		return false;
-	auto const straight = [this, &arms](std::size_t const Before, std::vector<photo_follow::point> First, std::vector<photo_follow::point> const &Second) {
-		auto const outer_link = [this](arm const &Arm) { return Arm.outwards ? m_tracks[Arm.track].into : m_tracks[Arm.track].from; };
-		track result;
-		result.from = outer_link(arms[Before]);
-		result.into = outer_link(arms[Before + 1]);
-		std::ranges::reverse(First);
-		for (auto &point : First)
-			point.direction = -point.direction;
-		auto const from{First.back()};
-		auto const gap{glm::distance(from.position, Second.front().position)};
-		for (auto const on : stepped_below(5.0, gap - 2.5, 5.0))
-		{
-			auto between{from};
-			between.position = glm::mix(from.position, Second.front().position, on / gap);
-			between.direction = glm::normalize(Second.front().position - from.position);
-			First.push_back(between);
-		}
-		First.insert(First.end(), Second.begin(), Second.end());
-		result.axis = joined(First);
-		return result;
-	};
-	auto const main{straight(0, parts[0], parts[1])};
-	auto const across{straight(2, parts[2], parts[3])};
+	auto const main{led_straight(arms[0], arms[1])};
+	auto const across{led_straight(arms[2], arms[3])};
 	Slip.main = used.front();
 	auto const other{used.size() > 1 ? used[1] : static_cast<int>(m_tracks.size())};
 	if (used.size() < 2)
 		m_tracks.emplace_back();
 	m_tracks[Slip.main] = main;
 	m_tracks[other] = across;
-	auto const now = [&used, &main, &across, &Slip, &other](int &Link, glm::dvec2 const &End) {
-		if (std::ranges::find(used, Link) != used.end())
-			Link = nearest_to(main.axis, End) <= nearest_to(across.axis, End) ? Slip.main : other;
-	};
-	for (auto &track : m_tracks)
-	{
-		if (track.axis.empty())
-			continue;
-		now(track.from, track.axis.front().position);
-		now(track.into, track.axis.back().position);
-	}
-	for (auto const index : {Slip.main, other})
-		for (auto *link : {&m_tracks[index].from, &m_tracks[index].into})
-			if (*link == index)
-				*link = -1;
+	link_to_nearer(m_tracks, used, Slip.main, other);
 	// the ones whose parts went into the two
 	std::vector<int> gone{used.begin() + std::min<std::ptrdiff_t>(2, static_cast<std::ptrdiff_t>(used.size())), used.end()};
 	std::ranges::sort(gone, std::greater{});
