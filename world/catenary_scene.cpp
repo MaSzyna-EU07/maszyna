@@ -11471,19 +11471,21 @@ disconnector_lead_reach( scene_chain const &Chain, std::size_t const Span, bool 
 // dopisek przęsła "gap": przewody jezdne i lina nośna nie rysowane w miejscu izolatora sekcyjnego (w planie od pierwszego końca)
 bool overlap_insulator_at( scene_chain const &Chain, std::size_t Span, double const *WireA, double const *WireB, double &Along );
 
-// the insulators 7210 of a section break: behind the mast on which the wires are lifted, towards the other one. In the contact wires (two of them end
+// the insulators 7210-1 of a section break (ESN-2025, the model esn_2025, as in the anchorings; the model 7210-01 is the one of the section insulators): behind the mast on which the wires are lifted, towards the other one. In the contact wires (two of them end
 // on the equaliser 4410, a single one goes on to the mast) and, behind P1, in the messenger wire
 double constexpr kBreakFromPole { 1.0 };                                // m, from the mast to the middle of the insulator
 double constexpr kBreakEqualiser { 0.1541 };                            // m, the equaliser 4410 from its hole to the wires
 double constexpr kBreakEqualiserSpread { 0.04 };                        // m, its holes of the wires from its axis
-double constexpr kBreakEqualiserWire { 0.25 };                          // m, the single wire between the insulator and the hole of the equaliser
+double constexpr kBreakInsulator { 0.60043 };                           // m, the insulator from hole to hole
+double constexpr kBreakLink { 0.075 };                                  // m, the link 4710 between the insulator and a clamp 5120 (card 63-0413)
+double constexpr kBreakEqualiserLink { 0.17 };                          // m, the link 4730 between the insulator and the equaliser (card 63-0413)
 double constexpr kBreakEqualiserReach { 0.20 };                         // m, from the clamps of the pair to where the wires are in their spacing
 double constexpr kBreakTrace { 0.02 };                                  // m
-double constexpr kBreakRopeHalf { 0.5 * kSection7210 };                 // half of the part of the wire it takes the place of: it has its own wedge clamps
+double constexpr kBreakRopeHalf { 0.5 * kBreakInsulator + kBreakLink + kSection5120 };  // half of the part of the wire it takes the place of
 
 double
 break_insulator_half( scene_chain const &Chain ) {
-    return kBreakRopeHalf + ( single_contact( Chain ) ? 0.0 : kBreakEqualiserWire + kBreakEqualiser + kSection5120 + kBreakEqualiserReach );
+    return single_contact( Chain ) ? kBreakRopeHalf : 0.5 * kBreakInsulator + kBreakEqualiserLink + kBreakEqualiser + kSection5120 + kBreakEqualiserReach;
 }
 
 bool
@@ -12324,7 +12326,7 @@ private:
     static double constexpr kDropperFromPole { 1.9 };
     static double constexpr kSingleFirst { 3.5 };
     static double constexpr kSingleStep { 8.0 };
-    static double constexpr kDoubleFirst { 2.4 };
+    static double constexpr kDoubleFirst { 2.0 };
     static double constexpr kDoubleStep { 4.0 };
     static double constexpr kBreakWireRadius { 0.0056 }; // m, Djp 100
     static double constexpr kDropperInsulator { 0.17 };  // m, the insulator 7120
@@ -12504,20 +12506,24 @@ private:
     void insulator( glm::dvec3 const &At, glm::dvec3 Along, bool const Pair ) {
         if( glm::length( Along ) < 1e-6 ) { return; }
         Along = glm::normalize( Along );
-        // (the model goes from its zero along its +X, span_part() lays -X along the direction)
-        auto const from { At - Along * ( 0.5 * kSection7210 ) };
-        auto const to { At + Along * ( 0.5 * kSection7210 ) };
-        // (with its own wedge clamps, the wires end in them)
+        auto const from { At - Along * ( 0.5 * kBreakInsulator ) };
+        auto const to { At + Along * ( 0.5 * kBreakInsulator ) };
         auto const skin { wire_state_skin( chain.data.state ) };
-        span_part( chain, span, "7210-01", from, -Along, {}, skin );
+        span_part( chain, span, "esn_2025", from, Along, {}, skin );
+        end_clamp( from, -Along, skin );
         if( Pair ) { equaliser( to, Along, skin ); }
+        else { end_clamp( to, Along, skin ); }
     }
-    // the equaliser 4410 behind the insulator, on a short single wire from From; the pair of wires in clamps 5120 on its holes
+    // the link 4710 from the hole From of the insulator and the clamp 5120 of the wire
+    void end_clamp( glm::dvec3 const &From, glm::dvec3 const &Along, std::string const &Skin ) {
+        span_part( chain, span, "4710-01", From, Along, {}, Skin );
+        span_part( chain, span, "5120-01", From + Along * kBreakLink, Along, {}, Skin );
+    }
+    // the link 4730 from the hole From of the insulator, the equaliser 4410 and the pair of wires in clamps 5120 on its holes
     void equaliser( glm::dvec3 const &From, glm::dvec3 const &Along, std::string const &Skin ) {
-        auto const hole { From + Along * kBreakEqualiserWire };
-        span_part( chain, span, "5120-01", hole, -Along, {}, Skin );
+        auto const hole { From + Along * kBreakEqualiserLink };
+        span_part( chain, span, "4730-01", From, Along, {}, Skin );
         span_part( chain, span, "4410-01", hole, Along, {}, Skin );
-        add_tube( copper, { From, hole - Along * kSection5120 }, kBreakWireRadius );
         auto const end { hole + Along * ( kBreakEqualiser + kSection5120 + kBreakEqualiserReach ) };
         auto const cut { own_cut( end ) };
         if( cut.wires.size() < 2 ) { return; }
