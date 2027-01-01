@@ -34607,6 +34607,78 @@ msgid "the colour of the weights"
 msgstr "kolor ciężarów"
 
 msgctxt "eu07-package"
+msgid "Free"
+msgstr "Puszczone"
+
+msgctxt "eu07-package"
+msgid "Pairs"
+msgstr "Pary"
+
+msgctxt "eu07-package"
+msgid "Section breaks"
+msgstr "Przerwy sekcyjne"
+
+msgctxt "eu07-package"
+msgid "clamp only"
+msgstr "sam uchwyt"
+
+msgctxt "eu07-package"
+msgid "free"
+msgstr "puszczone"
+
+msgctxt "eu07-package"
+msgid "pairs"
+msgstr "pary"
+
+msgctxt "eu07-package"
+msgid "section breaks"
+msgstr "przerwy sekcyjne"
+
+msgctxt "eu07-package"
+msgid "the chain it meets there"
+msgstr "łańcuch, z którym się tam spotyka"
+
+msgctxt "eu07-package"
+msgid "the devices with the safety device of two arms"
+msgstr "urządzenia z zabezpieczeniem z dwóch ramion"
+
+msgctxt "eu07-package"
+msgid "the pair which goes on, 1 or 2"
+msgstr "para, która idzie dalej, 1 albo 2"
+
+msgctxt "eu07-package"
+msgid "the pole its messenger ends or begins on"
+msgstr "słup, na którym jego lina nośna się kończy albo zaczyna"
+
+msgctxt "eu07-package"
+msgid "the suspension it goes on alone from"
+msgstr "podwieszenie, od którego idzie dalej sama"
+
+msgctxt "eu07-package"
+msgid "the suspension the wire goes past"
+msgstr "podwieszenie, które drut mija"
+
+msgctxt "eu07-package"
+msgid "the suspensions a wire of it goes past"
+msgstr "podwieszenia, które mija któryś z jego drutów"
+
+msgctxt "eu07-package"
+msgid "the wire it doesn't hold"
+msgstr "drut, którego nie trzyma"
+
+msgctxt "eu07-package"
+msgid "the wires at its points with no cantilever"
+msgstr "druty w jego punktach bez wysięgnika"
+
+msgctxt "eu07-package"
+msgid "where it meets another chain with no anchorings"
+msgstr "miejsca, gdzie spotyka się z innym łańcuchem bez kotwień"
+
+msgctxt "eu07-package"
+msgid "where only one of its two pairs of wires goes on to an end of it"
+msgstr "miejsca, od których do jego końca idzie tylko jedna z dwóch par drutów"
+
+msgctxt "eu07-package"
 msgid "the connections to other chains"
 msgstr "połączenia z innymi łańcuchami"
 
