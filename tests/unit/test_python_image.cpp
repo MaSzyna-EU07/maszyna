@@ -134,9 +134,9 @@ TEST_CASE("python image: copying the same image again changes nothing")
 		CHECK(target == copied);
 	}
 	// one colour of one pixel
-	image.pixels[5] ^= 1;
+	image.pixels[5] = 200;
 	CHECK(python_image::CopyFlipped(image.pixels.data(), 2, 3, true, target));
 	// what only the unused byte of an opaque image says isn't seen
-	image.pixels[3] ^= 1;
+	image.pixels[3] = 11;
 	CHECK_FALSE(python_image::CopyFlipped(image.pixels.data(), 2, 3, true, target));
 }

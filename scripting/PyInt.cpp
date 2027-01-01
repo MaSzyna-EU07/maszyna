@@ -513,6 +513,8 @@ bool render_task::finish_upload() const
 	{
 		if (false == m_target->shared_tex->commit_thread_upload())
 			return false;
+		// the texture put in place has the image: it isn't sent to it again
+		m_target->sentTexture = m_target->shared_tex->get_id();
 	}
 	else if (has_image())
 	{
