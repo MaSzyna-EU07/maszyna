@@ -45,6 +45,8 @@ http://mozilla.org/MPL/2.0/.
 #include <tuple>
 #include <unordered_set>
 
+#include "rendering/vulkan14/vulkan14weatherdiag.h"
+
 namespace
 {
 
@@ -1497,6 +1499,7 @@ void vulkan14_renderer::bind_pass_set()
 	info.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
 	info.layout = scene.scene_layout;
 	info.firstSet = vk14::bindings::PASS_SET;
+	vk14::weatherDiag().check(m_context->ring.capacity() * m_context->slot, m_context->ring.capacity(), draw.scene_offset, draw.light_offset, draw.cluster_offset, draw.weather_offset, false);
 	info.descriptorSetCount = 1;
 	if (draw.cull_sets != nullptr)
 	{
@@ -1541,6 +1544,7 @@ void vulkan14_renderer::bind_compute_set(vk14::compute_kernel const &Kernel)
 	info.sType = VK_STRUCTURE_TYPE_BIND_DESCRIPTOR_SETS_INFO;
 	info.stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
 	info.layout = Kernel.layout();
+	vk14::weatherDiag().check(m_context->ring.capacity() * m_context->slot, m_context->ring.capacity(), draw.scene_offset, draw.light_offset, draw.cluster_offset, draw.weather_offset, true);
 	info.firstSet = vk14::bindings::PASS_SET;
 	info.descriptorSetCount = 1;
 	info.pDescriptorSets = &scene.pass_sets[static_cast<std::size_t>(vk14::pass_set_kind::set_colour)];
