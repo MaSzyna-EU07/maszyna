@@ -1135,6 +1135,7 @@ bool vulkan14_renderer::init_scene(std::string &Reason)
 	scene.terrain->init(ctx.resources, [this](vk14::command_stream *const Commands, VkImageView const Target, VkFormat const Format, VkExtent2D const Extent, VkImageView const Source, VkSampler const Sampler) {
 		scene_callbacks::copyTerrainLayer(*this, Commands, Target, Format, Extent, Source, Sampler);
 	});
+	scene.terrain->InitEncoder(ctx.pipelines, ctx.shaders, scene.pass_layout);
 
 	m_draw = std::make_unique<draw_state>();
 	m_draw->textures.fill(null_handle);
