@@ -1377,8 +1377,12 @@ texture_source::load_DDS() {
         WriteLog( "Texture pixelcount exceeds specified limits, skipping mipmap level" );
     }
 
-    full_width = ( data_mapcount > 1 ? static_cast<int>( data_width ) : 0 );
-    full_height = ( data_mapcount > 1 ? static_cast<int>( data_height ) : 0 );
+    full_width = 0;
+    full_height = 0;
+    if( data_mapcount > 1 ) {
+        full_width = static_cast<int>( data_width );
+        full_height = static_cast<int>( data_height );
+    }
     for( auto level = 0; ( level < leftout ) && ( data_mapcount > 1 ); ++level ) {
         offset += std::size_t( ( data_width + 3 ) / 4 ) * ( ( data_height + 3 ) / 4 ) * blockSize;
         data_width = std::max( data_width / 2, 1u );

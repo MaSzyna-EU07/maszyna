@@ -450,8 +450,12 @@ bool terrain_materials::copy_layer(layer &Layer)
 			if (state == TextureState::missing)
 				continue;
 		}
-		if (source.lacks_levels() && (++Layer.attempts < copy_attempts))
-			return false;
+		if (source.lacks_levels())
+		{
+			++Layer.attempts;
+			if (Layer.attempts < copy_attempts)
+				return false;
+		}
 		sources[i] = &source;
 	}
 	// defaults for maps the layer doesn't have: grey, flat, without specular reflections (or, of a physically based material,
