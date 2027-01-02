@@ -4720,7 +4720,8 @@ double TFD1::GetPF(double i_bcp, double PP, double HP, double dt, double ep)
 	double temp;
 
 	temp = std::min(i_bcp * MaxBP, HP); // 0011
-	DP = 10.0 * std::min(std::abs(temp - BP), 0.1) * PF(temp, BP, 0.0006 * (temp > BP ? 3.0 : 2.0)) * dt * Speed;
+	auto const speed{temp < BP && ReleaseSpeed >= 0.0 ? ReleaseSpeed : Speed};
+	DP = 10.0 * std::min(std::abs(temp - BP), 0.1) * PF(temp, BP, 0.0006 * (temp > BP ? 3.0 : 2.0)) * dt * speed;
 	BP = BP - DP;
 	return -DP;
 }
@@ -4744,6 +4745,13 @@ double TFD1::GetCP()
 void TFD1::SetSpeed(double nSpeed)
 {
 	Speed = nSpeed;
+}
+
+/// <summary>Sets the action speed multiplier of the release alone.</summary>
+/// <param name="nSpeed">Speed multiplier.</param>
+void TFD1::SetReleaseSpeed(double nSpeed)
+{
+	ReleaseSpeed = nSpeed;
 }
 
 //---KNORR---

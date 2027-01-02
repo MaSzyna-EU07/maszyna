@@ -1200,6 +1200,11 @@ void physics::Vehicle::InductionMotorBrakeBlending(double const ActiveInverters,
 		brakes.distributor->SetED(0);
 		//           (Hamulec as TLSt).SetLBP(LocBrakePress);
 		tmp = 4; // szybkie malenie, powolne wzrastanie
+		// ForceRiseTime, ForceFallTime: the share of the force goes 0.02 * 12 * tmp a second
+		if (auto const time{inductionMotor.traction.ChangeTime(inductionMotor.forceShare, PosRatio)}; time > 0.0)
+		{
+			tmp = 1.0 / (0.02 * 12 * time);
+		}
 	}
 }
 

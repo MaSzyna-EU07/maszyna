@@ -66,8 +66,20 @@ enum class InverterLossBraking
 struct InductionMotorTraction
 {
 	double startingForce = 0.0; // F0: the force at a standstill [kN]
+	double riseTime = 0.0; // ForceRiseTime: from none to all of the force demanded [s]; 0: the built-in rate, about 1 s
+	double fallTime = 0.0; // ForceFallTime: from all of the force to none [s]; 0: the built-in rate, about 1 s
 	double forceDropPerSpeed = 0.0; // a1: how much of the starting force each km/h takes away [kN/(km/h)]
 	double maxPower = 0.0; // Pmax: the most power [kW]; follows the table of the most power by the speed, where there is one
+	// how long all of the force takes to change from its present share to the one demanded [s]; 0: at the built-in rate, as the
+	// force of the electrodynamic brake (a share under 0) always is let go
+	double ChangeTime(double const Share, double const Demand) const
+	{
+		if (Share < 0.0)
+		{
+			return 0.0;
+		}
+		return Demand < Share ? fallTime : riseTime;
+	}
 	double trainMaxPower = 0.0; // TrainPmax: the most power the whole train of units coupled in multiple takes from the line [kW]; 0: no limit
 	DriveCurve powerByVoltage; // PvsU: the share of maxPower, from 0 to 1, by the voltage of the line [V]; none, all of it at any voltage
 	double maxCurrent = 0.0; // Imax: the most current of the motors [A]
