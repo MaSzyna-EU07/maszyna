@@ -162,6 +162,31 @@ std::string made(std::initializer_list<std::string> const Definitions, double co
 	return text + moved(gauge, cab) + logged(log);
 }
 
+// the volume each sound of the control is played at, with the sounds of its definition in the order they are heard
+std::string volumes(std::string const &Definition) {
+	cab cab;
+	TGauge gauge{sound_source{sound_placement::internal}};
+	load(gauge, cab, Definition + " next");
+	REQUIRE(test::gauge_calls().back() == "left in the file [next]");
+	test::gauge_calls().clear();
+	auto on{true};
+	gauge.AssignState(&on);
+	for (auto const value : {1.f, 2.f, 0.f}) {
+		gauge.UpdateValue(value);
+		gauge.Update();
+		on = false;
+	}
+	std::string text;
+	for (auto const &call : test::gauge_calls()) {
+		if (call.starts_with("play [")) {
+			auto const volume{call.find(" volume ")};
+			text += call.substr(6, call.find(']') - 6) + (volume != std::string::npos ? call.substr(volume + 7) : " 1") + ";";
+		}
+	}
+	test::gauge_calls().clear();
+	return text;
+}
+
 } // namespace
 
 TEST_CASE("gauge: the definitions of one line") {
@@ -250,6 +275,23 @@ TEST_CASE("gauge: the copies of a control and the definitions given again") {
 		}
 	}
 	test::check_golden_text("gauge/copies", text);
+}
+
+TEST_CASE("gauge: the sounds of a control play at the volume given to them") {
+	std::string const sounds{"soundinc: up.ogg sounddec: down.ogg soundon: on.ogg soundoff: off.ogg sound2: two.ogg"};
+	std::string const quiet{"soundinc: quiet_up.ogg sounddec: raised_down.ogg soundon: quiet_on.ogg soundoff: raised_off.ogg sound2: quiet_two.ogg"};
+	CHECK(volumes("{ lever rot 1 0 0 " + sounds + " }") == "up.ogg 1;on.ogg 1;two.ogg 1;off.ogg 1;down.ogg 1;");
+	// each its own
+	CHECK(volumes("{ lever rot 1 0 0 " + quiet + " }") == "quiet_up.ogg 0.5;quiet_on.ogg 0.5;quiet_two.ogg 0.5;raised_off.ogg 0.75;raised_down.ogg 0.75;");
+	// one for the control, wherever it stands in the definition
+	CHECK(volumes("{ lever rot 1 0 0 " + sounds + " amplitudefactor: 0.25 }") == "up.ogg 0.25;on.ogg 0.25;two.ogg 0.25;off.ogg 0.25;down.ogg 0.25;");
+	CHECK(volumes("{ lever rot 1 0 0 amplitudefactor: 0.25, " + sounds + " }") == "up.ogg 0.25;on.ogg 0.25;two.ogg 0.25;off.ogg 0.25;down.ogg 0.25;");
+	// both
+	CHECK(volumes("{ lever rot 1 0 0 " + quiet + " amplitudefactor: 2 }") == "quiet_up.ogg 1;quiet_on.ogg 1;quiet_two.ogg 1;raised_off.ogg 1.5;raised_down.ogg 1.5;");
+	// one which isn't a number is told of and silences nothing
+	test::log_capture const log;
+	CHECK(volumes("{ lever rot 1 0 0 " + sounds + " amplitudefactor: loud }") == "up.ogg 1;on.ogg 1;two.ogg 1;off.ogg 1;down.ogg 1;");
+	CHECK(logged(log).find("amplitudefactor of a cab control \"loud\"") != std::string::npos);
 }
 
 TEST_CASE("gauge: a counter on a submodel without digits turns nothing") {

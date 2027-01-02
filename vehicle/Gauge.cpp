@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "vehicle/Gauge.h"
 #include "utilities/utilities.h"
+#include "utilities/datanumber.h"
 #include "vehicle/gaugepositions.h"
 #include "vehicle/gaugeduplicates.h"
 #include "vehicle/gaugewrap.h"
@@ -269,6 +270,10 @@ TGauge::Load_block( cParser &Input, TGauge::scratch_data &Scratchpad, double con
     m_scaletable = std::move( Scratchpad.scaletable );
     m_drag = Scratchpad.drag;
     // post-deserialization cleanup
+    // the volume of the sounds doesn't change as the control moves, so it's enough to set it once
+    for( auto *soundfx : sounds() ) {
+        soundfx->gain( ( soundfx->m_amplitudeoffset + soundfx->m_amplitudefactor ) * Scratchpad.volume );
+    }
     // set provided custom soundproofing to assigned sounds (for sounds without their own custom soundproofing)
     if( false == Scratchpad.soundproofing.has_value() ) { return; }
     for( auto *soundfx : sounds() ) {
@@ -339,6 +344,10 @@ TGauge::Load_mapping( cParser &Input, TGauge::scratch_data &Scratchpad ) {
     }
     else if( key == "soundproofing:" ) {
         Scratchpad.soundproofing = read_soundproofing( Input );
+    }
+    else if( key == "amplitudefactor:" ) {
+        auto const volume { Input.getToken<std::string>( true, "\n\r\t  ,;" ) };
+        Scratchpad.volume = data_number::read_from( volume, 1.f, "amplitudefactor of a cab control", Input, logtype::sound );
     }
     else if( key == "drag:" ) {
         Scratchpad.drag = read_drag( Input );
