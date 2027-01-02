@@ -239,9 +239,13 @@ TDynamicObject *TDynamicObject::Prev(CouplingSet) const { // NOSONAR(cpp:S5817) 
 	return nullptr;
 }
 
-// all of them face the same way, so the end to go on out of stays the same
 TDynamicObject *TDynamicObject::Neighbour(int &dir, CouplingSet const couplings) {
-	return dir == iDirection ? Next(couplings) : Prev(couplings);
+	auto const ahead = dir == iDirection;
+	auto *const neighbour = ahead ? Next(couplings) : Prev(couplings);
+	if (neighbour != nullptr) {
+		dir = ahead ? neighbour->iDirection : 1 - neighbour->iDirection;
+	}
+	return neighbour;
 }
 
 bool TDynamicObject::is_connected(TDynamicObject const *Vehicle, CouplingSet const couplings) const {
