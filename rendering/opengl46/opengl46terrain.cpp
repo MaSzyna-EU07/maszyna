@@ -83,6 +83,8 @@ void opengl46_terrain_materials::gpu_storage(texture_array const &Array, int con
 	::glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_REPEAT);
 	set_anisotropy(GL_TEXTURE_2D_ARRAY);
 	::glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, format, Array.size, Array.size, Layers, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+	// with all of its levels: opengl copies only between complete textures
+	::glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
 	if (Fresh)
 	{
 		// the layers it had stay
