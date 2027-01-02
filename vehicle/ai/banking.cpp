@@ -104,6 +104,11 @@ void TController::update_banking( double const Timedelta ) {
     if( false == aiControlled || false == simulation::is_ready ) { return; }
     update_timers( Timedelta );
     update_logs( Timedelta );
+    if( iEngineActive ) {
+        // the one of coming up to the train to couple is left from before, ten looks a second: the controller went that much faster
+        // than the camshaft after it, and the current came too high for the overload relay once that caught up
+        ReactionTime = EasyReactionTime;
+    }
     auto const reactiontime{ std::min( ReactionTime, 2.0 ) };
     if( LastReactionTime < reactiontime ) { return; }
     LastReactionTime -= reactiontime;
@@ -129,6 +134,11 @@ void TController::update_banking( double const Timedelta ) {
     if( iEngineActive ) {
         control_wheelslip();
         control_pantographs();
+        // as for a driver who leads, before the power: a relay open is reset with the controller at zero
+        control_relays();
+        control_motor_connectors();
+        control_motor_current();
+        control_overspeed_relay();
         bank_power( *leader );
     }
     SetTimeControllers();
@@ -149,12 +159,12 @@ void TController::bank_power( TController const &Leader ) {
     view.cylinder = occupied->brakes.cylinderPressure;
     view.pipe_drop = std::max( 0.0, occupied->brakes.driverValve->GetRP() - occupied->brakePipe.Pressure() );
     // an engine of several sections pushes with the one next to the train, which needn't be the one of the driver
-    if( auto const end{ banking::train_end( *occupied ) }; end.has_value() ) {
-        if( auto const &coupler{ end->vehicle->Couplers[ end->end ] }; coupler.CouplingFlag.HasAny( Coupling::brakeHose ) ) {
-            view.push = ( end->end == VehicleEnd::front ? -1.0 : 1.0 ) * coupler.CForce;
-            view.push_allowed = banking::allowed_push(
-                fMass, -fAccGravity, banking::engine_power( *mvControlling ), banking::engine_power( *Leader.mvControlling ), coupler.FmaxB );
-        }
+    if( auto const end{ banking::train_end( *occupied ) };
+        end.has_value() && end->vehicle->Couplers[ end->end ].CouplingFlag.HasAny( Coupling::brakeHose ) ) {
+        auto const &coupler{ end->vehicle->Couplers[ end->end ] };
+        view.push = ( end->end == VehicleEnd::front ? -1.0 : 1.0 ) * coupler.CForce;
+        view.push_allowed = banking::allowed_push(
+            fMass, -fAccGravity, banking::engine_power( *mvControlling ), banking::engine_power( *Leader.mvControlling ), coupler.FmaxB );
     }
     // the reverser set against the train, told to come off, no brake pipe to follow the leader by, or nothing to push
     if( auto const direction{ bank_direction( Leader ) };
@@ -163,6 +173,7 @@ void TController::bank_power( TController const &Leader ) {
         return;
     }
     if( true == mvControlling->SlippingWheels() ) { return; } // control_wheelslip() deals with it
+    if( IsAnyMotorOverloadRelayOpen || IsAnyGroundRelayOpen ) { return; } // and control_relays() with these
 
     auto const action{ banking::decide( view ) };
     AccDesired = action == push ? AccPreferred : 0.0; // and by this one in the asynchronous drives
