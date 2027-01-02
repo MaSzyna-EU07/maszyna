@@ -219,6 +219,11 @@ existing data.
   get another speed/power curve, so running times in timetables can change. The same PR makes the first move of the
   SM42/SP42 switch set the shunt mode at once. Needs: nothing.
 - **A Connect first order releases the hand brake** (#339).
+- **The game no longer hangs when two parts of a consist, each in the order of its own driver, are coupled.** A driver of an
+  EN57 told to uncouple another one turned back, the automatic couplers with their buffers pressed caught it again at once,
+  and the check of the consist went between the two vehicles at the joint for good. `Next()` and `Prev()` of a vehicle now end
+  at such a joint, the search for a vehicle of the consist goes by the couplers. Notices: nothing in a consist in one order;
+  the couplers still catch, so the units stay together. Needs: nothing.
 - **`ShuntVelocity 0 0` stops a shunting train on the move** (#1335). A script (`dynobj_putvalues`) can tell a driver who shunts to
   stand. Before, that kept a standing one from setting off, but one on the move drove on, as the speed of shunting was taken anew
   at every update. Now it stops where it is and stands until `ShuntVelocity` with a speed, `Shunt` or `Change_direction` comes,

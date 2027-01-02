@@ -239,6 +239,15 @@ TDynamicObject *TDynamicObject::Prev(CouplingSet) const { // NOSONAR(cpp:S5817) 
 	return nullptr;
 }
 
+TDynamicObject *TDynamicObject::Neighbour(int &dir, CouplingSet const couplings) {
+	auto const ahead = dir == iDirection;
+	auto *const neighbour = ahead ? Next(couplings) : Prev(couplings);
+	if (neighbour != nullptr) {
+		dir = ahead ? neighbour->iDirection : 1 - neighbour->iDirection;
+	}
+	return neighbour;
+}
+
 bool TDynamicObject::is_connected(TDynamicObject const *Vehicle, CouplingSet const couplings) const {
 	bench::current->note(std::format("is_connected({},{},{})", bench::current->name(this), bench::current->name(Vehicle), couplings.Bits()));
 	return bench::current->connected();

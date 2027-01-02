@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/brakereleaser.h"
 #include "vehicle/brakesetting.h"
 #include "vehicle/brakingcurve.h"
+#include "vehicle/consistwalk.h"
 #include "vehicle/fieldshunting.h"
 #include "vehicle/handover.h"
 #include "vehicle/signalpassing.h"
@@ -1122,24 +1123,18 @@ TController::UpdateConnect() {
 int
 TController::unit_count( int const Threshold ) const {
 
-    auto *vehicle { pVehicle };
-    auto unitcount { 1 };
-    do {
-        auto const decoupledend{ ( vehicle->DirectionGet() > 0 ? // numer sprzęgu od strony czoła składu
+    // by the couplers and not by Next(): vehicles which caught again while being uncoupled don't have a common order yet
+    return consist_walk::CountUnits(
+        pVehicle,
+        NumberOf( pVehicle->DirectionGet() > 0 ? // numer sprzęgu od strony końca składu
             VehicleEnd::rear :
-            VehicleEnd::front ) };
-        auto const coupling { vehicle->physics->Couplers[ decoupledend ].CouplingFlag };
-        if( coupling == Coupling::none ) {
-            break;
-        }
+            VehicleEnd::front ),
+        []( TDynamicObject *vehicle, int &end ) {
+            return vehicle->Neighbour( end ); },
         // jeżeli sprzęg zablokowany to liczymy człony jako jeden
-        if( false == coupling.HasAny( Coupling::permanent ) ) {
-            ++unitcount;
-        }
-        vehicle = vehicle->Next();
-    } while( unitcount < Threshold );
-
-    return unitcount;
+        []( TDynamicObject const *vehicle, int const end ) {
+            return false == vehicle->physics->Couplers[ end ].CouplingFlag.HasAny( Coupling::permanent ); },
+        Threshold );
 }
 
 // finds the vehicle to uncouple and releases the brakes of the vehicles on the way to it; decoupledEnd gets its end
