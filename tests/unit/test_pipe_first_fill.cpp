@@ -183,7 +183,7 @@ TEST_CASE("first fill of the brake pipe: it is remembered as long as there is ei
 	auto const after = [&](bool const Has24v, bool const Has110v, double const Pressure) {
 		car->lowVoltage.Set24vAvailableForTest(Has24v);
 		car->lowVoltage.Set110vAvailableForTest(Has110v);
-		car->brakePipe.reservoir->CreatePress(Pressure);
+		car->brakePipe.SetPressure(Pressure);
 		car->MainValveSupply();
 		return lock.filled;
 	};
