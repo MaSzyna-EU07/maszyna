@@ -2,8 +2,9 @@
 
 `docs/36wea/36wea-a.fiz`, `-b`, `-c` are the physics proposed for the three cars of the unit: a motor car at each end and
 a trailer between them on two shared bogies (Bo'2'2'Bo'), 4 x 400 kW, 3 kV, 160 km/h. The source is its technical and
-operating documentation, DTR NS/36WEa/2509/14 (02.2014), given by the page. The place of the
-compressors and the delays of the ED brake (Z-16, Z-32) are those of the files of the game; no other figure comes from them.
+operating documentation, DTR NS/36WEa/2509/14 (02.2014), given by the page. The place and
+the output of the compressors and the delays of the ED brake (Z-16, Z-32) are those of the files of the game; no other
+figure comes from them.
 The lights, the sounds, the speed control and the AI of each variant stay in its own file.
 
 The comments of the files mark each figure: A the text of the DTR, W worked out of it, L the internet (the card of the
@@ -16,7 +17,7 @@ motor by TSA), Z assumed. The assumed ones, by their numbers there:
 | Z-08 | The ED brake: 100 kN and 1600 kW on the wheels of the unit | The power of the drive and an adhesion of 0.15 of the loaded driving cars (0.18 of the empty ones); the DTR has no figure |
 | Z-09 to Z-14 | The pressures and the forces of the friction brake; the 10 inch cylinders of the driving bogies, as the DTR gives them for the trailing ones only (p. 32) | The limits of the DTR: at most 1.2 m/s2 in an emergency (p. 9), taken as the average of the braking (1.18 from 160 km/h; up to 1.27 for a moment, with the resistance of the air), and 40 per mille at 135 t (p. 40) |
 | Z-15 | The parking brake 8% over what 40 per mille takes at 135 t (p. 40). The holding brake at 0.72 m/s2 (`SBD`): 2.0 bar in the cylinders of the empty unit, 2.5 with 345 people | 40 per mille takes 0.42, which is 1.3 bar; a user of the unit tells of at least 2 |
-| Z-16, Z-17, Z-22 | The compressors (600 l/min together) in cars a and c, the main reservoir (250 l) halved between them, the reservoirs of the brakes | The DTR has one unit behind the cab, and in the same chapter compressors changed over day by day (p. 36); the screen of the unit shows two, and its script doesn't work with one. Its annexes aren't at hand |
+| Z-16, Z-17, Z-22 | A compressor in each of the cars a and c (`CompressorSpeed` 0.00625, some 400 l/min, each), and half of the main reservoir (250 l). The one of the car driven from works from 7.7 to 8 bar, the other from 8.5 to 10. The reservoirs of the brakes | The DTR has one unit behind the cab, but on the same page (p. 36) a main compressor from 8.5 to 10 bar, an auxiliary one set to 7.7, and the two changing over. Users of the unit tell of two, both at work up to 8 bar and the one opposite to the active cab after it; the script of its screen doesn't work with one. The output is that of the files of the game |
 | Z-18 to Z-21, Z-23 to Z-26 | The fan, the pantographs, the vigilance device, the resistance, the couplers, the sand, the spring brake | Typical |
 | Z-27 | The opening the main pipe is fed through while hauled | The DTR has the cock D13 and the check valve D14 (p. 36-37), not their size. At ten times of it a locomotive can't charge the brake pipe of the unit empty of air |
 | Z-28 | The ED brake handed over at 0.7 m/s3, the EP one 0.2 s ahead | The DTR has one gradient for both, a limited jerk and the dead time of the friction brake (p. 39), not their figures. The time is what the cylinders of this simulator take, for the deceleration to stay even |
