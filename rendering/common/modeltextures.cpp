@@ -155,8 +155,7 @@ std::vector<gfx::ModelTextures::MaterialSpan> const *gfx::ModelTextures::spansOf
 		return &lookup->second;
 	}
 	// a few milliseconds of each while, as the larger models which aren't streamed take one each
-	auto const now{std::chrono::steady_clock::now()};
-	if (now - worked > std::chrono::milliseconds{20})
+	if (auto const now{std::chrono::steady_clock::now()}; now - worked > std::chrono::milliseconds{20})
 	{
 		worked = now;
 	}
@@ -164,8 +163,26 @@ std::vector<gfx::ModelTextures::MaterialSpan> const *gfx::ModelTextures::spansOf
 	{
 		return nullptr;
 	}
+	auto result{gatherSpans(*Model, Geometry)};
+	return (result.has_value() ? &spans.try_emplace(Model, std::move(*result)).first->second : nullptr);
+}
+
+void gfx::ModelTextures::MaterialSpan::Add(MeshSpan const &Mesh, glm::mat4 const &Transform, bool const Moves)
+{
+	span.Widen(Mesh.texture, stretchOf(Transform));
+	moves = moves || Moves;
+	for (auto corner{0}; corner < 8; ++corner)
+	{
+		auto const place{glm::vec3{Transform * glm::vec4{(corner & 1) != 0 ? Mesh.high.x : Mesh.low.x, (corner & 2) != 0 ? Mesh.high.y : Mesh.low.y, (corner & 4) != 0 ? Mesh.high.z : Mesh.low.z, 1.f}}};
+		low = glm::min(low, place);
+		high = glm::max(high, place);
+	}
+}
+
+std::optional<std::vector<gfx::ModelTextures::MaterialSpan>> gfx::ModelTextures::gatherSpans(TModel3d &Model, geometrybank_manager const &Geometry)
+{
 	std::vector<MaterialSpan> result;
-	std::vector submodels{PlacedSubmodel{.submodel = Model->GetSMRoot(), .moves = (false == Model->clips().empty()) || (false == Model->channels().empty())}};
+	std::vector submodels{PlacedSubmodel{.submodel = Model.GetSMRoot(), .moves = (false == Model.clips().empty()) || (false == Model.channels().empty())}};
 	while (false == submodels.empty())
 	{
 		auto const [submodel, above, moved]{submodels.back()};
@@ -190,23 +207,16 @@ std::vector<gfx::ModelTextures::MaterialSpan> const *gfx::ModelTextures::spansOf
 		auto const span{Geometry.span(handle)};
 		if (false == span.has_value())
 		{
-			return nullptr;
+			return std::nullopt;
 		}
 		auto entry{std::ranges::find(result, submodel->GetMaterial(), &MaterialSpan::material)};
 		if (entry == result.end())
 		{
 			entry = result.insert(result.end(), MaterialSpan{.material = submodel->GetMaterial()});
 		}
-		entry->span.Widen(span->texture, stretchOf(transform));
-		entry->moves = entry->moves || moves;
-		for (auto corner{0}; corner < 8; ++corner)
-		{
-			auto const place{glm::vec3{transform * glm::vec4{(corner & 1) != 0 ? span->high.x : span->low.x, (corner & 2) != 0 ? span->high.y : span->low.y, (corner & 4) != 0 ? span->high.z : span->low.z, 1.f}}};
-			entry->low = glm::min(entry->low, place);
-			entry->high = glm::max(entry->high, place);
-		}
+		entry->Add(*span, transform, moves);
 	}
-	return &spans.try_emplace(Model, std::move(result)).first->second;
+	return result;
 }
 
 bool gfx::ModelTextures::MarkLevels(texture_bank &Textures, TAnimModel &Instance, material_manager const &Materials, geometrybank_manager const &Geometry, glm::dvec3 const &Camera, double const Approach)

@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <chrono>
 #include <limits>
+#include <optional>
 #include <unordered_map>
 #include <vector>
 
@@ -66,6 +67,9 @@ class ModelTextures
 		glm::vec3 low{std::numeric_limits<float>::max()};
 		glm::vec3 high{std::numeric_limits<float>::lowest()};
 		bool moves{false};
+
+		// a part of the model with the Mesh put in its place by Transform
+		void Add(MeshSpan const &Mesh, glm::mat4 const &Transform, bool Moves);
 	};
 	// where a model is seen from
 	struct ModelView
@@ -82,6 +86,8 @@ class ModelTextures
 	bool markModel(texture_bank &Textures, TModel3d *Model, material_data const &Skins, material_manager const &Materials, geometrybank_manager const &Geometry, ModelView const &View);
 	// those of the submodels of Model; nullptr until all of its geometry was read once, and while too much was worked out in this frame
 	std::vector<MaterialSpan> const *spansOf(TModel3d *Model, geometrybank_manager const &Geometry);
+	// the same worked out; nothing until all of the geometry was read once
+	static std::optional<std::vector<MaterialSpan>> gatherSpans(TModel3d &Model, geometrybank_manager const &Geometry);
 
 	std::unordered_map<TModel3d const *, std::vector<texture_handle>> found;
 	std::unordered_map<TModel3d const *, std::vector<MaterialSpan>> spans;

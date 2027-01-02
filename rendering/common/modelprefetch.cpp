@@ -37,7 +37,7 @@ constexpr std::size_t cells_per_section { ( scene::EU07_SECTIONSIZE / scene::EU0
 // with Textures its textures, asked for every while so that they stay (texture_bank::mark_as_needed())
 bool prefetch_instance( TAnimModel &Instance, glm::dvec3 const &Camera, double const Drawrange, bool const Textures, double const Speed ) {
 
-    auto *model { Instance.Model() };
+    auto const *model { Instance.Model() };
     if( ( model == nullptr ) || ( false == Instance.visible() ) ) { return false; }
     // as far as the walk of the scene draws it (scene_walk::Render( TAnimModel * )), and the margin
     auto const reach { std::min( std::sqrt( Instance.m_rangesquaredmax * Global.fDistanceFactor ), Drawrange ) + prefetch_margin };

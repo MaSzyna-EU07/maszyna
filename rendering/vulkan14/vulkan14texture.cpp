@@ -1369,7 +1369,13 @@ bool vulkan14_texture::TakeDds()
 		}
 		return true;
 	}
-	return replaceImage(&texture_source::describe_dds);
+	if (false == beginReplacing())
+	{
+		return false;
+	}
+	describe_dds();
+	makeReplacement();
+	return true;
 }
 
 bool vulkan14_texture::ChangeLevels(int const Levels)
@@ -1378,29 +1384,33 @@ bool vulkan14_texture::ChangeLevels(int const Levels)
 	{
 		return false;
 	}
-	auto const before{std::exchange(leftout, Levels)};
-	if (false == replaceImage(&texture_source::describe_again))
+	if (false == beginReplacing())
 	{
-		leftout = before;
 		return false;
 	}
+	leftout = Levels;
+	describe_again();
+	makeReplacement();
 	return true;
 }
 
-bool vulkan14_texture::replaceImage(void (texture_source::*Describe)())
+bool vulkan14_texture::beginReplacing()
 {
 	if (int expected{job_none}; false == m_job.compare_exchange_strong(expected, job_running))
 	{
 		return false;
 	}
 	m_replacing = true;
-	(this->*Describe)();
+	return true;
+}
+
+void vulkan14_texture::makeReplacement()
+{
 	auto const ticket{std::make_shared<job_ticket>(m_job, job_none)};
 	m_resources.background->add([this, ticket]() {
 		ticket->taken = true;
 		make_job();
 	});
-	return true;
 }
 
 void vulkan14_texture::release()

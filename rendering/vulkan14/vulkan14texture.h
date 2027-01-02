@@ -318,9 +318,11 @@ struct vulkan14_texture : public texture_source
 		done
 	};
 	make_result make(bool const Background);
-	// the image made anew by a background thread, of the file Describe describes, in the place of the one the texture has (publish()).
-	// returns: false when another thread has the texture
-	bool replaceImage(void (texture_source::*Describe)());
+	// takes the texture for its image to be made anew. returns: false when another thread has it
+	bool beginReplacing();
+	// the image made anew by a background thread, of the file described since beginReplacing(), in the place of the one the texture has
+	// (publish())
+	void makeReplacement();
 	// the image of make(), of the data in a format the gpu samples
 	make_result make_image(texture_format const &format, bool const Background);
 	// the driver refused the image, or the staging buffer of the Bytes to fill it with, for Reason: outOfMemory() when the memory ran out,
