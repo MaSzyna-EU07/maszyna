@@ -343,8 +343,7 @@ bool TTrain::InitializeCab(int NewCabNo, std::string const &asFileName)
 	if (DynamicObject->mdKabina)
 	{
 		DynamicObject->mdKabina->Init(); // obrócenie modelu oraz optymalizacja, również zapisanie binarnego
-		checkBlinds();
-		updateBlinds(0.0);
+		startBlinds();
 		// the vehicle has a cab, a player is in it: the odometer store keeps the vehicle also when its type has no
 		// driver's brake valve (eu07/maszyna#72)
 		DynamicObject->physics->ShowOdometer();
@@ -962,7 +961,7 @@ cab_state TTrain::CabState() const
 {
 	cab_state state;
 	static_assert(std::tuple_size_v<decltype(state.lights)> == std::tuple_size_v<decltype(Cabine)>);
-	std::ranges::transform(Cabine, state.blinds.begin(), &TCab::blindPositions);
+	state.blinds = DynamicObject->blindPositions;
 	std::ranges::transform(Cabine, state.lights.begin(), [](TCab const &Cab) { return cab_state::light{Cab.bLight, Cab.bLightDim}; });
 	state.instruments = InstrumentLightActive;
 	state.desk = DashboardLightActive;
@@ -985,9 +984,6 @@ void TTrain::CabState(cab_state const &State)
 	{
 		Cabine[cab].bLight = State.lights[cab].on;
 		Cabine[cab].bLightDim = State.lights[cab].dimmed;
-		// the .mmd may have got more blinds since
-		Cabine[cab].blindPositions = State.blinds[cab];
-		Cabine[cab].blindPositions.resize(std::max(State.blinds[cab].size(), Cabine[cab].blinds.size()));
 	}
 	InstrumentLightActive = State.instruments;
 	DashboardLightActive = State.desk;
@@ -1000,6 +996,7 @@ void TTrain::CabState(cab_state const &State)
 		m_fmradiodial = *State.fm_dial;
 		m_fmradiotuned = true;
 	}
+	DynamicObject->blindPositions = State.blinds;
 	updateBlinds(0.0);
 	m_distancecounter = State.measured_distance.value_or(-1.f);
 	trainLengthMeasureTimer = State.measurement_press.value_or(-1.f);

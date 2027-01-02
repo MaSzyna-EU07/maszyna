@@ -18,21 +18,26 @@ http://mozilla.org/MPL/2.0/.
 #include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
+#include <vector>
 
 class TSubModel;
 
 // the roller blinds of the cab (blind: in the .mmd): how far each is pulled down, from 0 rolled up to 1 all the way down. its model is
-// neither moved nor scaled: what lies further along its axis than that part of its length isn't drawn (TSubModel::ClipAlong())
+// moved up along its axis by what is rolled up, and what went past the roller isn't drawn (TSubModel::ClipAlong()); it's never scaled
 namespace cab_blinds
 {
 
-// blind: { <submodel> <axis> <length> manual } or blind: { <submodel> <axis> <length> cord <submodel of the cord> }
+// blind: { <submodel> <axis> <length> manual } or blind: { <submodel> <axis> <length> cord <submodel of the cord> }, and after the mode
+// grip <submodel> and state <0..1>, each of them optional and in any order
 struct Definition
 {
 	std::string submodel;
 	glm::vec3 axis{0.f}; // the way it's pulled down, in the space of the submodel, whose origin is at the roller
-	float length{0.f}; // [m] from the roller to its end all the way down
+	float length{0.f}; // [m] how far it goes between rolled up and all the way down
 	std::string cord; // the submodel which rolls it up; none for one pulled up by hand
+	std::string grip; // a submodel which doesn't move and which it can be taken by as well, such as its case; none without
+	float state{0.f}; // the position in a cab loaded for the first time
 };
 
 // a way along an axis of a submodel: x, y or z with its sign, nothing for any other word
@@ -58,6 +63,44 @@ inline std::optional<glm::vec3> ParseAxis(std::string_view Word)
 	return std::nullopt;
 }
 
+// a number which takes the whole word, or nothing
+inline std::optional<float> ParseNumber(std::string_view const Word)
+{
+	auto number{0.f};
+	auto const *end{Word.data() + Word.size()};
+	auto const [rest, error]{std::from_chars(Word.data(), end, number)};
+	if (error != std::errc{} || rest != end || false == std::isfinite(number))
+	{
+		return std::nullopt;
+	}
+	return number;
+}
+
+// takes the keys which follow the mode, each with its value and at most once. returns: whether they are right
+inline bool ParseOptions(std::span<std::string const> Words, Definition &Blind)
+{
+	std::optional<float> state;
+	for (; Words.size() >= 2; Words = Words.subspan(2))
+	{
+		if (Words[0] == "grip" && Blind.grip.empty())
+		{
+			Blind.grip = Words[1];
+			continue;
+		}
+		if (Words[0] != "state" || state.has_value())
+		{
+			return false;
+		}
+		state = ParseNumber(Words[1]);
+		if (false == state.has_value() || *state < 0.f || *state > 1.f)
+		{
+			return false;
+		}
+	}
+	Blind.state = state.value_or(0.f);
+	return Words.empty();
+}
+
 // the definition from the words between its brackets, in lower case; nothing when they don't make one
 inline std::optional<Definition> Parse(std::span<std::string const> const Words)
 {
@@ -66,19 +109,23 @@ inline std::optional<Definition> Parse(std::span<std::string const> const Words)
 		return std::nullopt;
 	}
 	auto const withcord{Words[3] == "cord"};
-	if ((false == withcord && Words[3] != "manual") || Words.size() != (withcord ? 5u : 4u))
+	auto const options{withcord ? 5u : 4u};
+	if ((false == withcord && Words[3] != "manual") || Words.size() < options)
 	{
 		return std::nullopt;
 	}
 	auto const axis{ParseAxis(Words[1])};
-	auto length{0.f};
-	auto const *end{Words[2].data() + Words[2].size()};
-	auto const [rest, error]{std::from_chars(Words[2].data(), end, length)};
-	if (false == axis.has_value() || error != std::errc{} || rest != end || false == std::isfinite(length) || length <= 0.f)
+	auto const length{ParseNumber(Words[2])};
+	if (false == axis.has_value() || length.value_or(0.f) <= 0.f)
 	{
 		return std::nullopt;
 	}
-	return Definition{Words[0], *axis, length, withcord ? Words[4] : std::string{}};
+	Definition blind{.submodel = Words[0], .axis = *axis, .length = *length, .cord = withcord ? Words[4] : std::string{}};
+	if (false == ParseOptions(Words.subspan(options), blind))
+	{
+		return std::nullopt;
+	}
+	return blind;
 }
 
 // a blind of the cab loaded
@@ -86,11 +133,30 @@ struct Blind
 {
 	TSubModel *submodel{nullptr};
 	TSubModel *cord{nullptr}; // none for one pulled up by hand
+	TSubModel *grip{nullptr}; // doesn't move, and it's taken by it as well; none without
 	glm::vec3 axis{0.f};
 	float length{0.f}; // [m]
+	float state{0.f}; // the position in a cab loaded for the first time
 	bool rolling{false}; // the cord is held
-	float shown{-1.f}; // the position the mesh was last cut at; negative before the first time
+	float shown{-1.f}; // the position it was last moved and cut at; negative before the first time
 };
+
+// gives the blinds which have no position yet the one they start at; the ones which have it, from the time the player was in the cab
+// before or from a snapshot, keep it
+inline void Start(std::vector<float> &Positions, std::span<Blind const> const Blinds)
+{
+	while (Positions.size() < Blinds.size())
+	{
+		Positions.emplace_back(Blinds[Positions.size()].state);
+	}
+}
+
+// how much of a blind Length metres long is rolled up: it's moved up by that, and the part of it nearer its origin than that is past
+// the roller
+inline float RolledLength(float const Position, float const Length)
+{
+	return Length * (1.f - Position);
+}
 
 // how fast a blind rolls up with its cord held [m/s]
 inline constexpr double roll_speed{0.3};

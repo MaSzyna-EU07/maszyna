@@ -1,8 +1,10 @@
 #include "stdafx.h"
 #include "doctest.h"
 
+#include "model/meshclip.h"
 #include "vehicle/cabblind.h"
 
+#include <algorithm>
 #include <cmath>
 #include <initializer_list>
 #include <numbers>
@@ -54,6 +56,94 @@ TEST_CASE("cab blind: a wrong definition is none")
 	// a cord without its submodel, and a submodel too many
 	CHECK_FALSE(parse({"roleta", "-z", "0.85", "cord"}).has_value());
 	CHECK_FALSE(parse({"roleta", "-z", "0.85", "manual", "sznurek"}).has_value());
+}
+
+TEST_CASE("cab blind: the keys after the mode, in any order, and without them")
+{
+	auto const cord{parse({"roleta", "-z", "0.67", "cord", "sznurek", "grip", "kaseta"})};
+	REQUIRE(cord.has_value());
+	CHECK(cord->cord == "sznurek");
+	CHECK(cord->grip == "kaseta");
+	CHECK(cord->state == 0.f);
+	for (auto const &door : {parse({"roleta", "-z", "0.7", "manual", "grip", "kaseta", "state", "0.25"}), parse({"roleta", "-z", "0.7", "manual", "state", "0.25", "grip", "kaseta"})})
+	{
+		REQUIRE(door.has_value());
+		CHECK(door->cord.empty());
+		CHECK(door->grip == "kaseta");
+		CHECK(door->state == 0.25f);
+	}
+	auto const plain{parse({"roleta", "-z", "0.7", "manual"})};
+	REQUIRE(plain.has_value());
+	CHECK(plain->grip.empty());
+	CHECK(plain->state == 0.f);
+	CHECK(parse({"roleta", "-z", "0.7", "manual", "state", "1.0"})->state == 1.f);
+}
+
+TEST_CASE("cab blind: wrong keys after the mode make the definition wrong")
+{
+	for (std::string const state : {"-0.1", "1.1", "nan", "down", "0.5x", ""})
+	{
+		CAPTURE(state);
+		CHECK_FALSE(parse({"roleta", "-z", "0.7", "manual", "state", state}).has_value());
+	}
+	// one without its value, one which isn't there, and each given twice
+	CHECK_FALSE(parse({"roleta", "-z", "0.7", "manual", "grip"}).has_value());
+	CHECK_FALSE(parse({"roleta", "-z", "0.7", "manual", "state", "1", "grip"}).has_value());
+	CHECK_FALSE(parse({"roleta", "-z", "0.7", "manual", "handle", "kaseta"}).has_value());
+	CHECK_FALSE(parse({"roleta", "-z", "0.7", "manual", "grip", "a", "grip", "b"}).has_value());
+	CHECK_FALSE(parse({"roleta", "-z", "0.7", "manual", "state", "0", "state", "1"}).has_value());
+}
+
+TEST_CASE("cab blind: the state of the definition is only for a blind without a position")
+{
+	std::vector<cab_blinds::Blind> const blinds{{.state = 1.f}, {.state = 0.5f}, {}};
+	std::vector<float> positions;
+	cab_blinds::Start(positions, blinds);
+	CHECK(positions == std::vector<float>{1.f, 0.5f, 0.f});
+	// back in the cab, or after a snapshot; one of an older .mmd had a blind less
+	positions = {0.f, 0.3f};
+	cab_blinds::Start(positions, blinds);
+	CHECK(positions == std::vector<float>{0.f, 0.3f, 0.f});
+	// one kept of more blinds than there are now
+	cab_blinds::Start(positions, {});
+	CHECK(positions.size() == 3);
+}
+
+TEST_CASE("cab blind: moved by what is rolled up and cut at the roller, its edge is there wherever the blind is")
+{
+	// a sheet 10 cm longer than the way it goes, hanging from the roller
+	auto const length{0.6f};
+	auto const sheet{0.7f};
+	glm::vec3 const axis{0.f, 0.f, -1.f};
+	auto const corner = [](float const X, float const Z) { return gfx::basic_vertex{glm::vec3{X, 0.f, Z}, glm::vec3{0.f, 1.f, 0.f}, glm::vec2{X, -Z}}; };
+	gfx::vertex_array const vertices{corner(0.f, 0.f), corner(1.f, 0.f), corner(1.f, -sheet), corner(0.f, -sheet)};
+	gfx::index_array const indices{0, 1, 2, 0, 2, 3};
+	for (auto const position : {0.f, 0.3f, 1.f})
+	{
+		CAPTURE(position);
+		auto const rolled{cab_blinds::RolledLength(position, length)};
+		auto const cut{gfx::ClipTriangles(indices, vertices, {}, -axis, -rolled)};
+		auto nearest{sheet};
+		auto furthest{0.f};
+		for (std::size_t i{0}; i < cut.indices.size(); i += 3)
+		{
+			auto const &a{cut.vertices[cut.indices[i]].position};
+			auto const &b{cut.vertices[cut.indices[i + 1]].position};
+			auto const &c{cut.vertices[cut.indices[i + 2]].position};
+			// the ones only filling the room up
+			if (glm::length(glm::cross(b - a, c - a)) < 1e-6f)
+				continue;
+			for (auto const &place : {a, b, c})
+			{
+				auto const down{glm::dot(axis, place - axis * rolled)};
+				nearest = std::min(nearest, down);
+				furthest = std::max(furthest, down);
+			}
+		}
+		CHECK(nearest == doctest::Approx(0.f).epsilon(1e-4));
+		// the end left out when it's rolled up, the whole sheet all the way down
+		CHECK(furthest == doctest::Approx(sheet - rolled));
+	}
 }
 
 TEST_CASE("cab blind: the mouse moves it as far as the cursor goes along it")

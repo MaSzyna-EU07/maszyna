@@ -62,7 +62,6 @@ public:
     bool bLightDim { false }; // hunter-091012: czy przyciemnienie kabiny jest zapalone?
     float LightLevel{ 0.f }; // last calculated interior light level
     std::vector<cab_blinds::Blind> blinds; // of this cab, while it's the one loaded
-    std::vector<float> blindPositions; // of each of them, 0 rolled up .. 1 all the way down; kept while the player is in another cab
 
 private:
 // members
@@ -315,8 +314,8 @@ class TTrain {
     void turnWiperReducers(double dt);
     void stepWiperSwitch(int wiper, int delta);
     void loadBlind( cParser &Parser );
-    // tells of the blinds which can't be used, once the model of the cab is ready
-    void checkBlinds() const;
+    // once the model of the cab is ready: shows the blinds where they are, and tells of the ones which can't be used
+    void startBlinds();
     // rolls up those whose cords are held, and shows all of them as far down as they are
     void updateBlinds( double Deltatime );
     void updateHeatingAndInstrumentLights();

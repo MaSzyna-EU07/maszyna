@@ -140,7 +140,8 @@ TEST_CASE("mouse in the cab: a blind is dragged by its number and stays where it
 	// where the drag starts from
 	mouse.move(500.0, 300.0);
 	CHECK(test::journal().empty());
-	// half way down (fake_cab.cpp), 50 of its 200 pixels further
+	// half way down (fake_cab.cpp), 50 of its 200 pixels further, with something else under the cursor by then
+	test::controlUnderCursor() = "horn_bt:";
 	mouse.move(500.0, 350.0);
 	REQUIRE(test::journal().size() == 1);
 	CHECK(test::journal().front().starts_with("blindset "));

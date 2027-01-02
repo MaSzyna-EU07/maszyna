@@ -272,6 +272,7 @@ public:
     TModel3d *mdKabina { nullptr }; // model kabiny dla użytkownika; McZapkie-030303: to z train.h
     TModel3d *mdLowPolyInt { nullptr }; // ABu 010305: wnetrze lowpoly
     std::array<TSubModel *, 3> LowPolyIntCabs {}; // pointers to low fidelity version of individual driver cabs
+    std::array<std::vector<float>, 3> blindPositions; // of the blinds of each cab, 0 rolled up .. 1 all the way down; empty before the cab is first loaded
     bool JointCabs{ false }; // flag for vehicles with multiple virtual 'cabs' sharing location and 3d model(s)
     bool SingleDesk{ false }; // the joint cabs 1 and 2 are one desk: same model, same driver seat (driver figures, eu07/maszyna#535)
     std::vector<TModel3d *> mdAttachments; // additional models attached to main body
