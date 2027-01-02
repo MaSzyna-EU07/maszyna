@@ -349,7 +349,12 @@ existing data.
   than half the strength of the buffers, eases off near the speed allowed, and takes the power off as the leader does or
   brakes. `Shunt 0 0` lets him uncouple once the train stands. A leader driven by the player is followed in the same way. In a
   scenery the order for him goes by `eventall0`, `eventall1` or `eventall2` of a track: `event0` to `event2` are set off by
-  the leader alone.
+  the leader alone. An engine of two sections (ET41, ET42) used to stand on the order with the power off and never came off
+  the train, as its driver looked for the train at the ends of his own section: now the sections joined by the permanent
+  coupling push, count for the share of the power and come off as one engine. Two engines coupled by control alone are not one.
+  The driver of a bank engine, of one vehicle or more, moved the controller ten times a second when he had come up to the
+  train himself, ahead of the camshaft, and never reset the overload relay: once it tripped the engine gave no more power
+  until the train stood. Now he works the controller at the pace of any other driver and resets the relays as he does.
   Notices: sceneries which give `Bank` or `Loose_shunt -3` to a driver in the train of another; none of the 6283 scenery
   files looked through on 2026-12-24 does. Needs: nothing.
 - **Road vehicles of the AI keep their distance to the one ahead** (#963). The rules of the AI made for trains let a car go
