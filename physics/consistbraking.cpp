@@ -301,7 +301,8 @@ void physics::ConsistBrakeBlending::ComputeElectrodynamicDemand(Step &state, Veh
         else
         {
             state.edDemand = std::min(state.edDemand, lastEdDemand);
-            Lead.brakes.blending.edDelayTimer = ( everyBraking ? lastEdDemand : state.FrED ) > 0 ? -Lead.brakes.blending.edNextDelay : -Lead.brakes.blending.edFirstDelay;
+            auto const brakingForce { everyBraking ? lastEdDemand : state.FrED };
+            Lead.brakes.blending.edDelayTimer = brakingForce > 0 ? -Lead.brakes.blending.edNextDelay : -Lead.brakes.blending.edFirstDelay;
         }
     }
     if ((Lead.brakes.HandlePosition() == Lead.brakes.driverValve->GetPos(bh_EB) || Lead.IsMainCtrlEmergencyLoop())
