@@ -222,6 +222,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/world/Segment.cpp"
 	# and the speed of a car turning at crossroads made of them (test_road_turn.cpp)
 	"${CMAKE_SOURCE_DIR}/world/roadturn.cpp"
+	# and the loop it turns back along where its road ends (test_road_end_loop.cpp)
+	"${CMAKE_SOURCE_DIR}/world/roadendloop.cpp"
 	# the layers of a scenery opened in the editor and their save (test_scenelayers_save_characterisation.cpp), on the same stand-ins
 	"${CMAKE_SOURCE_DIR}/scene/scenelayers.cpp"
 	"${CMAKE_SOURCE_DIR}/scene/scenelayercontext.cpp"
@@ -456,6 +458,7 @@ add_executable(${TRACK_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/world/TrackJoints.cpp"
 	"${CMAKE_SOURCE_DIR}/world/RailJoints.cpp"
 	"${CMAKE_SOURCE_DIR}/world/roadturn.cpp"
+	"${CMAKE_SOURCE_DIR}/world/roadendloop.cpp"
 	"${CMAKE_SOURCE_DIR}/world/MemCell.cpp"
 	"${CMAKE_SOURCE_DIR}/scene/scenenode.cpp"
 	"${CMAKE_SOURCE_DIR}/rendering/geometrybank.cpp"

@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/Track.h"
 #include "world/crossways.h"
 #include "world/trackrunoff.h"
+#include "world/roadendloop.h"
 #include <algorithm>
 #include <iterator>
 #include "world/worldgeometry.h"
@@ -328,6 +329,56 @@ TTrack::sort_by_material( TTrack const *Left, TTrack const *Right ) {
     return std::tie( Left->m_material1, Left->m_material2 ) < std::tie( Right->m_material1, Right->m_material2 );
 }
 
+namespace {
+
+// the straight pieces of the Path near the End of a road (in the plan), on its level, added to the Rails: in the way of its loop
+void add_rails( std::vector<road_end_loop::Rail> &Rails, TSegment const &Path, glm::dvec3 const &End ) {
+
+    constexpr auto reach { road_end_loop::Fullreach + 3.0 * road_end_loop::Clearance }; // the loop goes aside too
+    constexpr auto level { 4.0 }; // rails farther above or below go over or under the road
+    auto const length { Path.GetLength() };
+    auto start { world_geometry::plan_point( Path.FastGetPoint_0() ) };
+    if( glm::distance( start, End ) > reach + length ) { return; }
+    auto const pieces { std::max( 1, static_cast<int>( std::ceil( length / 10.0 ) ) ) };
+    for( int i = 1; i <= pieces; ++i ) {
+        auto const end { world_geometry::plan_point( i == pieces ? Path.FastGetPoint_1() : Path.FastGetPoint( static_cast<double>( i ) / pieces ) ) };
+        if( std::abs( 0.5 * ( start.y + end.y ) - End.y ) < level ) {
+            Rails.push_back( { { start.x, start.z }, { end.x, end.z } } );
+        }
+        start = end;
+    }
+}
+
+// the same of all the ways of a Track, a switch has several
+void add_rails( std::vector<road_end_loop::Rail> &Rails, TTrack const &Track, glm::dvec3 const &End ) {
+
+    if( Track.eType == tt_Switch && Track.SwitchExtension != nullptr ) {
+        for( auto const &path : Track.SwitchExtension->Segments ) {
+            if( path != nullptr ) { add_rails( Rails, *path, End ); }
+        }
+    }
+    else if( auto const path { Track.CurrentSegment() }; path != nullptr ) {
+        add_rails( Rails, *path, End );
+    }
+}
+
+// how far the loop at the End of a road going along Forward there may go, short of the rails (world/roadendloop.h)
+double loop_reach( glm::dvec3 const &End, glm::dvec3 const &Forward ) {
+
+    auto const end { world_geometry::plan_point( End ) };
+    auto const way { world_geometry::plan_vector( Forward ) };
+    glm::dvec2 const level { way.x, way.z };
+    if( glm::length( level ) < 1e-6 ) { return road_end_loop::Fullreach; }
+    std::vector<road_end_loop::Rail> rails;
+    for( auto const *track : simulation::Paths.sequence() ) {
+        // the rails of the scenery, not those made past the end of a track
+        if( track != nullptr && ( track->iCategoryFlag & ( 15 | 0x80 ) ) == 1 ) { add_rails( rails, *track, end ); }
+    }
+    return road_end_loop::Reach( { end.x, end.z }, glm::normalize( level ), rails );
+}
+
+} // namespace
+
 TTrack * TTrack::NullCreate(int dir)
 { // tworzenie toru wykolejającego od strony (dir), albo pętli dla samochodów
     TTrack *trk { nullptr };
@@ -380,15 +431,18 @@ TTrack * TTrack::NullCreate(int dir)
     }
     else
     { // tworznie pętelki dla samochodów
-        trk->fVelocity = 20.0; // zawracanie powoli
-        trk->fRadius = 20.0; // promień, aby się dodawało do tabelki prędkości i liczyło narastająco
+        // 40 m ahead of the end of the road, less where the rails are in the way
+        auto const forward { -glm::normalize( dir == 0 ? Segment->GetDirection1() : Segment->GetDirection2() ) };
+        auto const reach { loop_reach( dir == 0 ? Segment->FastGetPoint_0() : Segment->FastGetPoint_1(), forward ) };
+        trk->fVelocity = road_end_loop::Speed( reach ); // zawracanie powoli
+        trk->fRadius = 0.5 * reach; // promień, aby się dodawało do tabelki prędkości i liczyło narastająco
         trk->Init(); // utworzenie segmentu
         trk2 = new TTrack( nodedata );
         trk2->iCategoryFlag =
             iCategoryFlag & 15 | 0x80; // taki sam typ plus informacja, że dodatkowy
         trk2->m_visible = false;
-        trk2->fVelocity = 20.0; // zawracanie powoli
-        trk2->fRadius = 20.0; // promień, aby się dodawało do tabelki prędkości i liczyło narastająco
+        trk2->fVelocity = trk->fVelocity; // zawracanie powoli
+        trk2->fRadius = trk->fRadius; // promień, aby się dodawało do tabelki prędkości i liczyło narastająco
         trk2->Init(); // utworzenie segmentu
         trk->m_name = m_name + ":loopstart";
         trk2->m_name = m_name + ":loopfinish";
@@ -396,8 +450,8 @@ TTrack * TTrack::NullCreate(int dir)
         { //łączenie z nowym torem
         case 0:
             p1 = Segment->FastGetPoint_0();
-            cv1 = -20.0 * glm::normalize(Segment->GetDirection1()); // pierwszy wektor kontrolny
-            p2 = p1 + cv1 + cv1; // 40m
+            cv1 = 0.5 * reach * forward; // pierwszy wektor kontrolny
+            p2 = p1 + cv1 + cv1;
             // bo prosty, kontrolne wyliczane przy zmiennej przechyłce
 			trk->Segment->Init(p1, p1 + cv1, p2 + world_geometry::quarter_turn(world_geometry::current_body(), p1, cv1, 1), p2, 2, -glm::degrees(r1), 0.0);
             ConnectPrevPrev(trk, 0);
@@ -407,7 +461,7 @@ TTrack * TTrack::NullCreate(int dir)
             break;
         case 1:
             p1 = Segment->FastGetPoint_1();
-            cv1 = -20.0 * glm::normalize(Segment->GetDirection2()); // pierwszy wektor kontrolny
+            cv1 = 0.5 * reach * forward; // pierwszy wektor kontrolny
             p2 = p1 + cv1 + cv1;
             // bo prosty, kontrolne wyliczane przy zmiennej przechyłce
 			trk->Segment->Init(p1, p1 + cv1, p2 + world_geometry::quarter_turn(world_geometry::current_body(), p1, cv1, 1), p2, 2, glm::degrees(r2), 0.0);
