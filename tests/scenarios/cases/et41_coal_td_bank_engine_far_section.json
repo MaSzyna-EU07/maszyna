@@ -1,0 +1,89 @@
+{
+  "description": "et41_coal_td_bank_engine with the bank engine coupled to the train from the start and its driver in the section away from the train, his cab looking back. He went by the coupler between the sections, which are not to part: the section next to the train is the one to come off it.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_upgrade_signal_start.scn",
+  "timetable": "td_freight_downgrade.txt",
+  "test_config": [
+    "test.standstill 600"
+  ],
+  "vars": {
+    "start": "hu_14 60.0 0.1",
+    "hu_10_event": "eventall0 autotest_bank",
+    "hu_24_event": "eventall2 autotest_off",
+    "hu_sem2_z": "2284.0",
+    "consist": [
+      "node -1 0 train_{{vehicle}} dynamic pkp\\et22_v3 201E-1150 201E 0 headdriver 3 0 enddynamic",
+      "node -1 0 train_{{vehicle}}_w01 dynamic pkp\\412w_v2 31515362022-6 412W 0 nobody 3 40 coal enddynamic",
+      "node -1 0 train_{{vehicle}}_w02 dynamic pkp\\412w_v2 31515362022-6 412W 0 nobody 3 40 coal enddynamic",
+      "node -1 0 train_{{vehicle}}_w03 dynamic pkp\\412w_v2 31515362022-6 412W 0 nobody 3 40 coal enddynamic",
+      "node -1 0 train_{{vehicle}}_w04 dynamic pkp\\412w_v2 31515362022-6 412W 0 nobody 3 40 coal enddynamic",
+      "node -1 0 train_{{vehicle}}_w05 dynamic pkp\\412w_v2 31515362022-6 412W 0 nobody 3 40 coal enddynamic",
+      "node -1 0 train_{{vehicle}}_w06 dynamic pkp\\412w_v2 31515362022-6 412W 0 nobody 3 40 coal enddynamic",
+      "node -1 0 train_{{vehicle}}_w07 dynamic pkp\\412w_v2 31515362022-6 412W 0 nobody 3 40 coal enddynamic",
+      "node -1 0 train_{{vehicle}}_w08 dynamic pkp\\412w_v2 31515362022-6 412W 0 nobody 3 40 coal enddynamic",
+      "node -1 0 train_{{vehicle}}_w09 dynamic pkp\\412w_v2 31515362022-6 412W 0 nobody 3 40 coal enddynamic",
+      "node -1 0 train_{{vehicle}}_w10 dynamic pkp\\412w_v2 31515362022-6 412W 0 nobody 3 40 coal enddynamic",
+      "node -1 0 train_{{vehicle}}_w11 dynamic pkp\\412w_v2 31515362022-6 412W 0 nobody 3 40 coal enddynamic",
+      "node -1 0 train_{{vehicle}}_w12 dynamic pkp\\412w_v2 31515362022-6 412W 0 nobody 3 40 coal enddynamic",
+      "node -1 0 train_{{vehicle}}_w13 dynamic pkp\\412w_v2 31515362022-6 412W 0 nobody 3 40 coal enddynamic",
+      "node -1 0 train_{{vehicle}}_w14 dynamic pkp\\412w_v2 31515362022-6 412W 0 nobody 3 40 coal enddynamic",
+      "node -1 0 train_{{vehicle}}_w15 dynamic pkp\\412w_v2 31515362022-6 412W 0 nobody 3 40 coal enddynamic",
+      "node -1 0 train_{{vehicle}}_w16 dynamic pkp\\412w_v2 31515362022-6 412W 0 nobody 3 40 coal enddynamic",
+      "node -1 0 train_{{vehicle}}_w17 dynamic pkp\\412w_v2 31515362022-6 412W 0 nobody 3 40 coal enddynamic",
+      "node -1 0 train_{{vehicle}}_w18 dynamic pkp\\412w_v2 31515362022-6 412W 0 nobody 3 40 coal enddynamic",
+      "node -1 0 train_{{vehicle}}_w19 dynamic pkp\\412w_v2 31515362022-6 412W 0 nobody 3 40 coal enddynamic",
+      "node -1 0 train_{{vehicle}}_w20 dynamic pkp\\412w_v2 31515362022-6 412W 0 nobody 3 40 coal enddynamic",
+      "node -1 0 train_{{vehicle}}_w21 dynamic pkp\\412w_v2 31515362022-6 412W 0 nobody 3 40 coal enddynamic",
+      "node -1 0 train_{{vehicle}}_w22 dynamic pkp\\412w_v2 31515362022-6 412W 0 nobody 3 40 coal enddynamic",
+      "node -1 0 train_{{vehicle}}_w23 dynamic pkp\\412w_v2 31515362022-6 412W 0 nobody 3 40 coal enddynamic",
+      "node -1 0 train_{{vehicle}}_w24 dynamic pkp\\412w_v2 31515362022-6 412W 0 nobody 3 40 coal enddynamic",
+      "node -1 0 train_{{vehicle}}_w25 dynamic pkp\\412w_v2 31515362022-6 412W 0 nobody 3 40 coal enddynamic",
+      "node -1 0 {{vehicle}}_a dynamic pkp\\et41_v2 41-045-a 203e-a 0 nobody 55 0 enddynamic",
+      "node -1 0 {{vehicle}} dynamic pkp\\et41_v2 41-045-b 203e-b 0 reardriver 0 0 enddynamic"
+    ],
+    "banker": [
+      "// the orders of the bank engine, given once (the cell autotest_banks), to the section of the driver: the cell autotest_name has whose event it is",
+      "node -1 0 autotest_banks memcell 0 0 0 banks 0 0 none endmemcell",
+      "node -1 0 autotest_name memcell 0 0 0 nobody 0 0 none endmemcell",
+      "event autotest_who whois 0 autotest_name 33 endevent",
+      "event autotest_bank multiple 0 autotest_banks autotest_who autotest_bank_driver condition memcompare * 0 * endevent",
+      "event autotest_bank_driver multiple 0 autotest_name autotest_bank_order autotest_bank_given condition memcompare {{vehicle}} * * endevent",
+      "event autotest_bank_order putvalues 0 none 0 0 0 Bank 0 0 endevent",
+      "event autotest_bank_given updatevalues 0 autotest_banks * 1 * endevent",
+      "event autotest_off multiple 0 autotest_banks autotest_who autotest_off_driver condition memcompare * 1 * endevent",
+      "event autotest_off_driver multiple 0 autotest_name autotest_off_order autotest_off_given condition memcompare {{vehicle}} * * endevent",
+      "event autotest_off_order putvalues 20 none 0 0 0 Shunt 0 0 endevent",
+      "event autotest_off_given updatevalues 0 autotest_banks * 2 * endevent"
+    ]
+  },
+  "expect": "standstill",
+  "duration": 1500,
+  "timeout": 1800,
+  "checks": [
+    {
+      "type": "parts",
+      "vehicle": "{{vehicle}}_a",
+      "other": "train_{{vehicle}}_w25"
+    },
+    {
+      "type": "log_contains",
+      "pattern": "Bank engine \\[autotest_\\S+\\]: helps the train"
+    },
+    {
+      "type": "log_contains",
+      "pattern": "Bank engine \\[autotest_\\S+\\]: off the train"
+    },
+    {
+      "type": "traction",
+      "from_distance": 300,
+      "to_distance": 900,
+      "reaches": 60
+    },
+    {
+      "type": "max_speed",
+      "limit": 60,
+      "tolerance": 5
+    }
+  ]
+}

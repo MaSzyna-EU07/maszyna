@@ -1003,6 +1003,10 @@ stays there till the pipe is unlocked.
 `et22_coal_td_bank_engine` (eu07/maszyna#49): a second ET22 couples to a coal train on a gradient of 10 per mille and helps
 to push it from one signal to the next, where it comes off. `snapshot_td_bank_engine` takes a simulation snapshot while it
 pushes: its driver has to go on banking in the simulation loaded from it.
+`et41_coal_td_bank_engine` is the first with an ET41, whose driver looked for the train at the ends of his own section only:
+coupled at both of them, he stood with the power off and never came off. `et41_coal_td_bank_engine_far_section` has him in the
+section away from the train, where he went by the coupler between the sections. In these two the bank engine is the vehicle
+under test, and the cases check its traction force.
 
 `eu07_coaches_td_bank_standing_wagons` (fragment `td_bank_standing_wagons.scn`, eu07/maszyna#589): an EU07 couples to three
 coaches and pushes them on under `Bank` to two wagons standing on the line. It stops 44 m in front of them, after 886 m; with the

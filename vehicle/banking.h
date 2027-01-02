@@ -9,6 +9,14 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include "physics/vehicletypes.h"
+
+#include <optional>
+
+namespace physics {
+class Vehicle;
+}
+
 // the driver of a bank engine: a locomotive coupled to a train another driver leads, which helps to push it (eu07/maszyna#49).
 // this driver works the power controller alone. the train brake is the leader's: the brake valve of the bank engine stays
 // cut out, and its brake works off the brake pipe like the one of a wagon
@@ -45,5 +53,19 @@ action decide(view const &View);
 // acceleration the slope takes from it [m/s2] (positive uphill), Power and Leaderpower the rated ones [any unit, the same],
 // Strength the force the buffers bear [N]
 double allowed_push(double Mass, double Gradient, double Power, double Leaderpower, double Strength);
+
+// an end of a vehicle
+struct vehicle_end {
+	physics::Vehicle const *vehicle;
+	VehicleEnd end;
+};
+
+// where the engine Section belongs to is coupled to its train: the section there, the one of the driver or another, and its end.
+// the sections of one engine are those joined by the permanent coupling; engines worked together by the control coupling alone
+// are vehicles of the train to one another. none for an engine alone, or with something coupled at both ends
+std::optional<vehicle_end> train_end(physics::Vehicle const &Section);
+
+// the rated power of the whole engine Section belongs to [the unit of physics::Vehicle::Power]
+double engine_power(physics::Vehicle const &Section);
 
 } // namespace banking

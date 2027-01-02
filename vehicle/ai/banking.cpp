@@ -19,18 +19,30 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <cmath>
-#include <optional>
 #include <glm/glm.hpp>
 
 namespace {
 
-// the end of the vehicle its train is coupled at, for one at the end of the train; none for one alone or inside it
-std::optional<VehicleEnd> train_end( physics::Vehicle const &Vehicle )
+// the vehicle with the physics given, among those coupled to Vehicle and itself
+TDynamicObject *coupled_vehicle( TDynamicObject &Vehicle, physics::Vehicle const *Physics )
 {
-    using enum VehicleEnd;
-    auto const infront{ Vehicle.Couplers[ front ].CouplingFlag != Coupling::none };
-    if( auto const behind{ Vehicle.Couplers[ rear ].CouplingFlag != Coupling::none }; infront == behind ) { return std::nullopt; }
-    return infront ? front : rear;
+    for( auto const end : { 0, 1 } ) {
+        auto direction{ end };
+        for( auto *vehicle{ &Vehicle }; vehicle != nullptr; vehicle = vehicle->Neighbour( direction ) ) {
+            if( vehicle->physics == Physics ) { return vehicle; }
+        }
+    }
+    return nullptr;
+}
+
+// uncouples the whole engine Vehicle belongs to from its train. false when it's still coupled
+bool uncouple_engine( TDynamicObject &Vehicle )
+{
+    // one inside the train can't come off it
+    auto const end{ banking::train_end( *Vehicle.physics ) };
+    if( false == end.has_value() ) { return false; }
+    auto *section{ coupled_vehicle( Vehicle, end->vehicle ) };
+    return section != nullptr && section->Dettach( NumberOf( end->end ) ) == 0;
 }
 
 } // namespace
@@ -136,10 +148,13 @@ void TController::bank_power( TController const &Leader ) {
     view.leader_pulls = banking::leader_pulls( Leader.mvControlling->Ft(), Leader.mvControlling->V() );
     view.cylinder = occupied->brakes.cylinderPressure;
     view.pipe_drop = std::max( 0.0, occupied->brakes.driverValve->GetRP() - occupied->brakePipe.Pressure() );
-    if( auto const end{ train_end( *occupied ) }; end.has_value() && occupied->Couplers[ *end ].CouplingFlag.HasAny( Coupling::brakeHose ) ) {
-        auto const &coupler{ occupied->Couplers[ *end ] };
-        view.push = ( *end == VehicleEnd::front ? -1.0 : 1.0 ) * coupler.CForce;
-        view.push_allowed = banking::allowed_push( fMass, -fAccGravity, mvControlling->Power, Leader.mvControlling->Power, coupler.FmaxB );
+    // an engine of several sections pushes with the one next to the train, which needn't be the one of the driver
+    if( auto const end{ banking::train_end( *occupied ) }; end.has_value() ) {
+        if( auto const &coupler{ end->vehicle->Couplers[ end->end ] }; coupler.CouplingFlag.HasAny( Coupling::brakeHose ) ) {
+            view.push = ( end->end == VehicleEnd::front ? -1.0 : 1.0 ) * coupler.CForce;
+            view.push_allowed = banking::allowed_push(
+                fMass, -fAccGravity, banking::engine_power( *mvControlling ), banking::engine_power( *Leader.mvControlling ), coupler.FmaxB );
+        }
     }
     // the reverser set against the train, told to come off, no brake pipe to follow the leader by, or nothing to push
     if( auto const direction{ bank_direction( Leader ) };
@@ -176,9 +191,8 @@ void TController::end_banking() {
     ZeroSpeed( true );
     auto *leader{ bank_leader() };
     if( leader != nullptr ) {
-        // one inside the train can't come off it, and two drivers can't lead: it stays with the power off
-        auto const end{ train_end( *occupied ) };
-        if( false == end.has_value() || pVehicle->Dettach( static_cast<int>( *end ) ) != 0 ) { return; } // tried again at the next look
+        // two drivers can't lead: one still coupled stays with the power off
+        if( false == uncouple_engine( *pVehicle ) ) { return; } // tried again at the next look
     }
     banks = false;
     primary( true );
