@@ -195,14 +195,31 @@ struct EmergencyValve
 	double flow = 0.0; // the air through it in the last step
 };
 
-// the lock of the brake pipe in an emergency application
+// the lock of an emptied brake pipe: after an emergency application and, with FirstPipeFillByButton, until its first filling
 struct PipeLock
 {
 	double onPressure = -1.0; // LPOn
 	double offPressure = -1.0; // LPOff
 	double unlockHandlePosition = -3.0; // HandlePipeUnlockPos: the position of the driver's valve that unlocks it
 	bool locked = false;
-	bool unlockPressed = false; // the button that unlocks it pressed
+	bool unlockPressed = false; // the button that unlocks it pressed, with the low voltage for it; worked out in each step
+	bool firstFillByButton = false; // FirstPipeFillByButton: the first filling since the low voltage came on takes the button, whatever the handle
+	bool filled = false; // the pipe has been at LPOff since the low voltage came on
+
+	// notes the pressure of the pipe and whether there is the low voltage the button works with; to be called each step
+	void Update(double const Pressure, bool const LowVoltage)
+	{
+		filled = LowVoltage && (filled || Pressure >= offPressure);
+		locked = Pressure < (locked || AwaitsFirstFill() ? offPressure : onPressure);
+	}
+	// whether the pipe takes the button to fill, not having been filled since the low voltage came on
+	bool AwaitsFirstFill() const { return firstFillByButton && !filled; }
+	// whether the driver's valve is kept from filling the pipe with its handle at the given position
+	bool Holds(double const HandlePosition) const
+	{
+		bool const unlockedByHandle{HandlePosition <= unlockHandlePosition && !AwaitsFirstFill()};
+		return locked && !unlockPressed && !unlockedByHandle;
+	}
 };
 
 // the braking of a vehicle
@@ -256,12 +273,28 @@ struct Braking
 		bool hasHandBrake = false;
 		int availableDelays = 0; // the delays it can be set to
 		int availableOperatingModes = 0;
+		// whether one of the universal brake buttons does the given thing (TUniversalBrake)
+		bool HasUniversalButton(int const Action) const
+		{
+			return std::ranges::any_of(universalButtonActions, [Action](int const Actions) { return (Actions & Action) != 0; });
+		}
 	};
 	Config config;
 
 	// the state
 	TBrakePressure actualPressure; // their values weighted for the present position of the valve
 	std::array<bool, 3> universalButtonPressed{}; // the universal brake buttons pressed
+	// what the buttons pressed do, all together
+	int UniversalButtonsActions() const
+	{
+		int actions = 0;
+		for (std::size_t button = 0; button < universalButtonPressed.size(); ++button)
+		{
+			if (universalButtonPressed[button])
+				actions |= config.universalButtonActions[button];
+		}
+		return actions;
+	}
 	int loadSetting = 0; // the index of maxCylinderPressure the brake takes
 	double controlReservoirPressure = 0.0; // the pressure in the control reservoir
 	EmergencyValve emergencyValve;

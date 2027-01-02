@@ -99,6 +99,7 @@ bool physics::Vehicle::CheckLocomotiveParameters(bool ReadyFlag, int /*Dir*/)
 	}
 
 	CheckUniversalEmergencyBrake();
+	CheckFirstPipeFill();
 
 	// the ED brake with a lever of its own takes its demand from the lever, which the handing over by time doesn't lower.
 	// checked here, with the whole definition read, whatever the order of its sections
@@ -249,6 +250,22 @@ void physics::Vehicle::FindUniversalNoPowerPosition()
 			}
 		}
 		CheckUniversalEmergency();
+	}
+}
+
+// the first filling of the brake pipe takes a button, and a pressure it ends at: without the button, or with a pressure the
+// pipe doesn't get to, nothing would ever unlock it, and without the pressure it would never be locked
+void physics::Vehicle::CheckFirstPipeFill()
+{
+	if (false == brakes.pipeLock.firstFillByButton)
+	{
+		return;
+	}
+	auto const reachable{brakes.pipeLock.offPressure > 0.0 && brakes.pipeLock.offPressure < brakes.config.pipeHighPressure};
+	if (false == brakes.config.HasUniversalButton(TUniversalBrake::ub_UnlockPipe) || false == reachable)
+	{
+		ErrorLog(std::format("Bad fiz: FirstPipeFillByButton ignored in {}, it works only with LPOff over 0 and under HiPP, and a button of UBB1..UBB3 with 2", TypeName));
+		brakes.pipeLock.firstFillByButton = false;
 	}
 }
 

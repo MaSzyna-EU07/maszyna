@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "doctest.h"
 
+#include "physics/components/braking.h"
 #include "vehicle/brakecharge.h"
 
 // a standing train starts only with its brake pipe and auxiliary reservoirs charged (TController, the consist check)
@@ -166,6 +167,23 @@ TEST_CASE("brake charge: the light application that holds a charging train stays
 	// a stronger application comes off down to the first position; a released handle has nothing to hold
 	CHECK_FALSE(holds_application(true, false, true, 2.0));
 	CHECK_FALSE(holds_application(true, false, true, 0.0));
+}
+
+TEST_CASE("brake charge: the button which unlocks the brake pipe is pressed to go, or standing with a pipe to fill") {
+	using brake_charge::presses_unlocking;
+	physics::PipeLock lock;
+	CHECK_FALSE(presses_unlocking(lock, {.acceleration = 0.1, .standing = true, .charging = true})); // nothing to unlock
+	lock.locked = true;
+	CHECK(presses_unlocking(lock, {.acceleration = 0.1, .standing = false, .charging = false}));
+	CHECK_FALSE(presses_unlocking(lock, {.acceleration = -0.1, .standing = true, .charging = false})); // standing on its brakes
+	CHECK(presses_unlocking(lock, {.acceleration = -0.1, .standing = true, .charging = true}));
+	CHECK_FALSE(presses_unlocking(lock, {.acceleration = -0.1, .standing = false, .charging = true})); // braking on the move
+	// the first filling, which only the button gives (FirstPipeFillByButton)
+	lock.firstFillByButton = true;
+	CHECK(presses_unlocking(lock, {.acceleration = -0.1, .standing = true, .charging = false}));
+	CHECK_FALSE(presses_unlocking(lock, {.acceleration = -0.1, .standing = false, .charging = false}));
+	lock.filled = true;
+	CHECK_FALSE(presses_unlocking(lock, {.acceleration = -0.1, .standing = true, .charging = false}));
 }
 
 TEST_CASE("brake charge: the handle which alone unlocks the brake pipe stays in the charging position") {

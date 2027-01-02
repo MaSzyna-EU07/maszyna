@@ -467,19 +467,12 @@ bool physics::Vehicle::UniversalBrakeButton(int button, int state)
 	bool OK = true; // false tylko jeśli nie uda się wysłać, GF 20161124
 	auto const pressedNow{state > 0 && false == brakes.universalButtonPressed[button]};
 	brakes.universalButtonPressed[button] = state > 0;
-	int flag = 0;
-	if (lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable())
-	{
-		for (int i = 0; i < 3; i++)
-		{
-			flag = flag | (brakes.universalButtonPressed[i] ? brakes.config.universalButtonActions[i] : 0);
-		}
-	}
+	int const flag{UniversalButtonsWork()};
 
 	brakes.distributor->SetUniversalFlag(flag);
 	brakes.driverValve->SetUniversalFlag(flag);
 	brakes.independentValve->SetUniversalFlag(flag);
-	brakes.pipeLock.unlockPressed = (flag & TUniversalBrake::ub_UnlockPipe) > 0;
+	UpdatePipeUnlocking();
 	// each press switches the limit over, holding the button doesn't
 	if (pressedNow && (flag & brakes.config.universalButtonActions[button] & TUniversalBrake::ub_EDLimit) > 0)
 	{
@@ -833,11 +826,24 @@ void physics::Vehicle::UpdateMainValve(double dt)
 	}
 }
 
+// the actions of the universal buttons pressed, which work only with the low voltage
+int physics::Vehicle::UniversalButtonsWork() const
+{
+	return lowVoltage.IsAvailable() ? brakes.UniversalButtonsActions() : 0;
+}
+
+// the button unlocking the brake pipe works as long as it's pressed and there is the low voltage
+void physics::Vehicle::UpdatePipeUnlocking()
+{
+	brakes.pipeLock.unlockPressed = (UniversalButtonsWork() & TUniversalBrake::ub_UnlockPipe) != 0;
+}
+
 // the pressure the driver's handle is fed from: the main pipe's, or the brake pipe's own with the pipe locked
 double physics::Vehicle::MainValveSupply()
 {
-	brakes.pipeLock.locked = brakePipe.Pressure() < (brakes.pipeLock.locked ? brakes.pipeLock.offPressure : brakes.pipeLock.onPressure);
-	bool lock_new = (brakes.pipeLock.locked && !brakes.pipeLock.unlockPressed && brakes.HandlePositionReal() > brakes.pipeLock.unlockHandlePosition) || (brakes.config.emergencyCutsOffDriverValve && brakes.emergencyValve.flow > 0); // new simple codition based on .fiz
+	UpdatePipeUnlocking();
+	brakes.pipeLock.Update(brakePipe.Pressure(), lowVoltage.IsAvailable());
+	bool lock_new = brakes.pipeLock.Holds(brakes.HandlePositionReal()) || (brakes.config.emergencyCutsOffDriverValve && brakes.emergencyValve.flow > 0); // new simple codition based on .fiz
 	if (bool const lock_old = brakes.config.driverValveType == TBrakeHandle::FV4a // old complex condition based on assumptions
 	                          && brakePipe.Pressure() < 2.75 && (brakes.distributor->GetStatus() & b_rls) == 0 && brakes.config.subsystem == TBrakeSubSystem::ss_LSt && trainType != train_type::emu && !brakes.pipeLock.unlockPressed;
 	    lock_old || lock_new)

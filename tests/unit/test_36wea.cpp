@@ -209,6 +209,76 @@ TEST_CASE("36WEa: the service braking even down to the stop as the ED brake is h
 	}
 }
 
+TEST_CASE("36WEa: the EP brake comes in first and lets go as the ED brake takes over") {
+	unit_36wea unit{false};
+	REQUIRE(unit.ready);
+	// the most in the cylinders, braking by half from 80 km/h, the lever moved there in the given steps of 0.2 s
+	auto const peak = [&](int const Steps) {
+		unit.cab().brakes.SetIndependentPosition(0.0);
+		unit.set_speed(80.0);
+		unit.step(5.0); // the holding brake, and the braking before, are off
+		REQUIRE(unit.cab().brakes.cylinderPressure < 0.15);
+		auto most{0.0};
+		for (auto count{0}; count < 50; ++count) {
+			unit.cab().brakes.SetIndependentPosition(0.5 * std::min(1.0, (1.0 + count / 2) / Steps));
+			unit.step(0.1);
+			most = std::max(most, unit.cab().brakes.cylinderPressure);
+		}
+		CHECK(unit.cab().brakes.cylinderPressure < 0.15);
+		CHECK(unit.cab().Ft() < -25000.0);
+		return most;
+	};
+	// without the delays of the ED brake 0.24 for the lever moved in steps
+	CHECK(std::abs(peak(1) - 0.65) < 0.03); // [bar], asked for at once, the first braking isn't delayed
+	CHECK(std::abs(peak(1) - 1.03) < 0.03);
+	CHECK(std::abs(peak(5) - 0.55) < 0.03);
+}
+
+TEST_CASE("36WEa: the holding brake keeps 2 bar in the cylinders") {
+	for (auto const &[people, pressure] : {std::pair{false, 2.03}, std::pair{true, 2.47}}) {
+		CAPTURE(people);
+		unit_36wea unit{people};
+		REQUIRE(unit.ready);
+		unit.brake();
+		unit.step(5.0);
+		unit.cab().brakes.SetIndependentPosition(0.0);
+		unit.step(20.0);
+		for (auto const *car : unit.cars) {
+			CHECK(std::abs(car->brakes.cylinderPressure - pressure) < 0.03); // [bar]
+		}
+	}
+}
+
+TEST_CASE("36WEa: both compressors work up to 9 bar, then the one opposite to the active cab") {
+	for (auto const from : {driven_from::front, driven_from::rear}) {
+		CAPTURE(static_cast<int>(from));
+		unit_36wea unit{false, from};
+		REQUIRE(unit.ready);
+		auto const &occupied{unit.cars.front()->air.compressor}; // of the car driven from
+		auto const &opposite{unit.cars.back()->air.compressor};
+		CHECK(occupied.config.speed > 0.0);
+		CHECK(unit.cars[1]->air.compressor.config.speed == 0.0);
+		CHECK(opposite.config.speed > 0.0);
+		struct state {
+			double pressure;
+			bool occupiedWorks;
+			bool oppositeWorks;
+		};
+		// one after another: filled from empty, then the air used
+		for (auto const &[pressure, occupiedWorks, oppositeWorks] :
+		     {state{7.0, true, true}, state{8.9, true, true}, state{9.1, false, true}, state{9.9, false, true}, state{10.1, false, false}, state{8.6, false, false},
+		      state{8.4, false, true}, state{7.8, false, true}, state{7.6, true, true}}) {
+			CAPTURE(pressure);
+			for (std::size_t index = 0; index < unit.unit.size(); ++index) {
+				unit.unit[index].hold_main_reservoir(pressure);
+			}
+			unit.step(3.0);
+			CHECK(occupied.IsRunning() == occupiedWorks);
+			CHECK(opposite.IsRunning() == oppositeWorks);
+		}
+	}
+}
+
 TEST_CASE("36WEa: the emergency braking from 160 km/h") {
 	for (auto const people : {false, true}) {
 		CAPTURE(people);

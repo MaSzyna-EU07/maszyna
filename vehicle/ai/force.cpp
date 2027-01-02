@@ -764,10 +764,10 @@ void TController::control_releaser() {
 void TController::control_main_pipe() {
 
     // unlocking main pipe
-	if( ( AccDesired > -0.03
-       // standing to charge before the first start, as in control_releaser()
-       || ( bBrakeChargeStart && ( occupied->Vel < EU07_AI_NOMOVEMENT ) ) )
-     && true == occupied->brakes.pipeLock.locked ) {
+	// also standing to charge before the first start, as in control_releaser()
+	if( brake_charge::presses_unlocking(
+	        occupied->brakes.pipeLock,
+	        { .acceleration = AccDesired, .standing = occupied->Vel < EU07_AI_NOMOVEMENT, .charging = bBrakeChargeStart } ) ) {
 		UniversalBrakeButtons |= TUniversalBrake::ub_UnlockPipe;
 	}
 	else if (false == occupied->brakes.pipeLock.locked ) {
@@ -852,9 +852,7 @@ double TController::consist_max_crp() const {
 
 bool TController::holds_handle_unlocking_pipe() const {
 
-    auto const hasbutton { std::ranges::any_of(
-        occupied->brakes.config.universalButtonActions,
-        []( int const Actions ) { return ( Actions & TUniversalBrake::ub_UnlockPipe ) != 0; } ) };
+    auto const hasbutton { occupied->brakes.config.HasUniversalButton( TUniversalBrake::ub_UnlockPipe ) };
     return brake_charge::holds_unlocking(
         occupied->brakes.pipeLock.locked, hasbutton, BrakeCtrlPosition, occupied->brakes.pipeLock.unlockHandlePosition, gbh_RP );
 }

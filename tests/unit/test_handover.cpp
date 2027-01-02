@@ -79,6 +79,22 @@ TEST_CASE("handover: the brake releaser the AI was holding lets go") {
 	CHECK_FALSE(cab->brakes.distributor->Releaser());
 }
 
+TEST_CASE("handover: the universal brake buttons the AI was holding are let go") {
+	vehicle cab{definition::fiz("impuls_v1/31we-a_pr").set("Brake", "UBB1", 2).set("Brake", "UBB2", 4).set("Brake", "UBB3", 8)};
+	cab->lowVoltage.Set24vAvailableForTest(true);
+	for (auto button = 0; button < 3; ++button) {
+		cab->UniversalBrakeButton(button, 1);
+	}
+	REQUIRE(cab->brakes.pipeLock.unlockPressed);
+
+	handover::release_ai_controls(cab.physics(), cab.physics());
+
+	for (auto const pressed : cab->brakes.universalButtonPressed) {
+		CHECK_FALSE(pressed);
+	}
+	CHECK_FALSE(cab->brakes.pipeLock.unlockPressed);
+}
+
 TEST_CASE("handover: nothing the AI didn't latch changes") {
 	auto cab{cab_vehicle()};
 

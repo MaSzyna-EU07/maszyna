@@ -9,6 +9,10 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+namespace physics {
+struct PipeLock;
+}
+
 // a standing train starts only with its brakes charged, as a driver checks before setting off: the brake pipe and the
 // auxiliary reservoir of every vehicle with a working brake close to the working pressure. released alone isn't enough:
 // a train prepared from cold is released at once, its pipe still filling, and has no air to brake with
@@ -78,5 +82,15 @@ bool release_waits(bool Charged, bool Standing, bool Trainbrakeapplied);
 // reservoirs hold from before the pipe was emptied is no charge of the pipe then. Unlockposition: the highest position which
 // unlocks the pipe (HandlePipeUnlockPos)
 bool holds_unlocking(bool Locked, bool Button, double Position, double Unlockposition, double Running);
+
+// what the driver does as the brake pipe is locked
+struct intent {
+	double acceleration{0.0}; // asked for [m/s2]
+	bool standing{false};
+	bool charging{false}; // the train charges before its start
+};
+// whether the driver presses the button which unlocks the brake pipe (Lock), once it's locked: asking for an acceleration,
+// or standing to charge before the start or with a pipe only the button fills
+bool presses_unlocking(physics::PipeLock const &Lock, intent const &Intent);
 
 } // namespace brake_charge

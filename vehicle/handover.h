@@ -17,7 +17,7 @@ namespace physics { class Vehicle; }
 namespace handover {
 
 // releases what the AI latches, but which is held only while pressed for the human driver:
-// the horn, the sandbox, the departure signal and the brake releaser
+// the horn, the sandbox, the departure signal, the brake releaser and the universal brake buttons
 void release_ai_controls(physics::Vehicle &Occupied, physics::Vehicle &Controlling);
 
 // position of the light preset selector [1..LightsPosNo] for the human driver: the current one when it

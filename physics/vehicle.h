@@ -1657,6 +1657,8 @@ class Vehicle
 	// the parts of UpdatePipePressure()
 	void UpdateLocalBrakeValve(double dt);
 	void UpdateMainValve(double dt);
+	int UniversalButtonsWork() const;
+	void UpdatePipeUnlocking();
 	double MainValveSupply();
 	double MainValveHandlePosition() const;
 	void UpdateEmergencyValve(double dt);
@@ -2094,6 +2096,7 @@ class Vehicle
 	void FindUniversalNoPowerPosition();
 	void CheckUniversalEmergency();
 	void CheckUniversalEmergencyBrake();
+	void CheckFirstPipeFill();
 	void CreateBrakeValve();
 	void CreateBrakeHandles();
 	void CreateBrakePipes();
