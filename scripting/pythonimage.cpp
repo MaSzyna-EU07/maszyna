@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstddef>
 #include <cstring>
 #include <string_view>
+#include <vector>
 
 namespace python_image
 {
@@ -57,20 +58,29 @@ std::uint8_t const *FindPixels(ArrowSchema const &Schema, ArrowArray const &Arra
 	return static_cast<std::uint8_t const *>(bytes.buffers[1]);
 }
 
-void CopyFlipped(std::uint8_t const *Pixels, int const Width, int const Height, bool const Opaque, std::span<char> const Target)
+bool CopyFlipped(std::uint8_t const *Pixels, int const Width, int const Height, bool const Opaque, std::span<char> const Target)
 {
 	auto const width{static_cast<std::size_t>(Width)};
 	auto const height{static_cast<std::size_t>(Height)};
 	auto const rowSize{width * pixelSize};
+	std::vector<char> opaqueRow(Opaque ? rowSize : 0);
+	bool changed{false};
 	for (std::size_t y = 0; y < height; ++y)
 	{
-		auto const *source{Pixels + (height - 1 - y) * rowSize};
+		void const *source{Pixels + (height - 1 - y) * rowSize};
 		auto *target{Target.data() + y * rowSize};
 		if (Opaque)
-			copyOpaqueRow(source, target, width);
-		else
+		{
+			copyOpaqueRow(Pixels + (height - 1 - y) * rowSize, opaqueRow.data(), width);
+			source = opaqueRow.data();
+		}
+		if (std::memcmp(target, source, rowSize) != 0)
+		{
 			std::memcpy(target, source, rowSize);
+			changed = true;
+		}
 	}
+	return changed;
 }
 
 } // namespace python_image

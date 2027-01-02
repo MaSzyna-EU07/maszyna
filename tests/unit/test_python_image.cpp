@@ -121,3 +121,22 @@ TEST_CASE("python image: an image is uploaded only with the memory of all its pi
 	CHECK(python_image::IsImage(2, 3, 24));
 	CHECK_FALSE(python_image::IsImage(2, 3, 23));
 }
+
+TEST_CASE("python image: copying the same image again changes nothing")
+{
+	ShownImage image;
+	std::vector<char> target(2 * 3 * 4);
+	for (bool const opaque : {false, true})
+	{
+		python_image::CopyFlipped(image.pixels.data(), 2, 3, opaque, target);
+		auto const copied{target};
+		CHECK_FALSE(python_image::CopyFlipped(image.pixels.data(), 2, 3, opaque, target));
+		CHECK(target == copied);
+	}
+	// one colour of one pixel
+	image.pixels[5] = 200;
+	CHECK(python_image::CopyFlipped(image.pixels.data(), 2, 3, true, target));
+	// what only the unused byte of an opaque image says isn't seen
+	image.pixels[3] = 11;
+	CHECK_FALSE(python_image::CopyFlipped(image.pixels.data(), 2, 3, true, target));
+}

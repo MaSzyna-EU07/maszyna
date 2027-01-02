@@ -55,7 +55,7 @@ bool IsImage(int Width, int Height, std::size_t Bytes);
 std::uint8_t const *FindPixels(ArrowSchema const &Schema, ArrowArray const &Array, int Width, int Height);
 
 // copies such pixels bottom row first, as the texture takes them. Opaque: the fourth byte becomes 255, for an image without
-// transparency, where Pillow leaves anything in it. Target takes Width * Height * 4 bytes
-void CopyFlipped(std::uint8_t const *Pixels, int Width, int Height, bool Opaque, std::span<char> Target);
+// transparency, where Pillow leaves anything in it. Target takes Width * Height * 4 bytes. returns: whether that changed anything in Target
+bool CopyFlipped(std::uint8_t const *Pixels, int Width, int Height, bool Opaque, std::span<char> Target);
 
 } // namespace python_image
