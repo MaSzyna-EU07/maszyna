@@ -472,7 +472,7 @@ existing data.
   that limit when the last track had no speed of its own. Before a last track closed with the speed 0 it plans the stop
   at its beginning from afar, and a train standing at the end of a track goes on once a turntable is set to it. Notices:
   the AI at dead ends and turntables. Needs: nothing.
-- **The brake buttons the AI holds are let go as a person takes over.** The universal buttons of the brake
+- **The brake buttons the AI holds are let go as a person takes over** (#1725). The universal buttons of the brake
   (`UBB1`..`UBB3`: the unlocking of the brake pipe, the high pressure, the overcharge) stayed pressed from the
   moment the player took the vehicle from the AI, or the driver was taken off it, until the player pressed and let
   go the same one. The one which unlocks the brake pipe also works only while there is the low voltage, 24 V or 110
@@ -1561,8 +1561,8 @@ existing data.
   hauling (the parameter `H`) through a check valve. With `SuspVolume` the main pipe fills the reservoir of the air
   springs; with `SuspMinPress` too, only over that pressure, so the brakes fill first. Notices: nobody without the
   keys. Needs: the keys in the .fiz of the vehicles.
-- **The first filling of the brake pipe of a unit can take the button, with the handle enough after it.** With
-  `FirstPipeFillByButton=Yes` in `Brake:`, next to `LPOn`, `LPOff`, `HandlePipeUnlockPos` and a button of
+- **The first filling of the brake pipe of a unit can take the button, with the handle enough after it** (#1725).
+  With `FirstPipeFillByButton=Yes` in `Brake:`, next to `LPOn`, `LPOff`, `HandlePipeUnlockPos` and a button of
   `UBB1`..`UBB3` with 2, the pipe of a unit switched on cold is locked below `LPOff`, not only below `LPOn`, and
   fills only with that button held, until `LPOff`. As with any locked pipe the drive gives no force until then.
   After that the handle fills it by itself, after an emergency braking and from the other cab too, until the low
@@ -1576,12 +1576,12 @@ existing data.
   three cars, with the figures of its technical and operating documentation and the assumed ones marked, see
   `docs/36wea-physics.md`. Notices: nobody until the files of the variants in `dynamic/` take them. Needs: a merge of
   each with the lights, the sounds and the AI of its variant.
-- **The files of the 36WEa corrected after its users tried them.** In `docs/36wea/` the holding brake keeps 2.0 bar
-  in the cylinders of the empty unit instead of 1.3 (`SBD` 0.72), the EP brake comes in for a moment before the ED
-  one takes over (`MED_ScndDelayED`), and there is a compressor in car c as well: the screen of the cab failed with
-  one. The one of the car driven from works from 7.7 to 9 bar, the other from 8.5 to 10, so both fill an empty main
-  reservoir up to 9 bar. Notices: nobody until the files of the variants in `dynamic/` take them. Needs: the same
-  merge.
+- **The files of the 36WEa corrected after its users tried them** (#1725). In `docs/36wea/` the holding brake keeps
+  2.0 bar in the cylinders of the empty unit instead of 1.3 (`SBD` 0.72), the EP brake comes in for a moment before
+  the ED one takes over (`MED_ScndDelayED`), and there is a compressor in car c as well: the screen of the cab
+  failed with one. The one of the car driven from works from 7.7 to 9 bar, the other from 8.5 to 10, so both fill an
+  empty main reservoir up to 9 bar. Notices: nobody until the files of the variants in `dynamic/` take them. Needs:
+  the same merge.
 
 ## Sound
 
@@ -2375,5 +2375,5 @@ All optional; without the key everything is as before. The data files are in the
 | `.fiz` Blending `EdFadeRate` (m/s3), `EdFadeDelay` (s) | The deceleration the ED brake hands over to the EP one in a second, under the `Vh1` of the unit, and how long before it the EP brake starts. Read from the vehicle driven from. Without `EdFadeRate` (0) the ED brake fades with the speed as before. Ignored, with a line in the log, with `SplitEDPneumaticBrake=Yes`. | Each EMU by its own documentation: 36WEa, ED74. | #1480 |
 | `.fiz` Engine `EDLosses=Yes` (default `No`) | The losses of the gear, the motors and the converter taken off the energy the ED brake of induction motors gives back, `Fh` and `Ph` on the wheels. | 36WEa. | #1480 |
 | `.fiz` Cntrl `HoldingSpeed` (km/h), `HoldingRelease` | The speed the holding brake of a unit with induction motors comes in under (0.5; it's off over twice of it), and how many times the pull of the grade its motors have to give before it lets go (0: it doesn't wait for them); the train is all the vehicles coupled, the hauled ones too. Read from the vehicle driven from. | Each EMU by its own documentation: 36WEa, ED74. | #1480 |
-| `.fiz` Brake `FirstPipeFillByButton` (default `No`) | The first filling of the brake pipe since the low voltage came on (the 24 V one, or 110 V) takes the button of `UBB1`..`UBB3` with 2, held until `LPOff`, whatever is left in the pipe below it; `HandlePipeUnlockPos` unlocks the pipe only after it. | 36WEa of Koleje Dolnośląskie, as a user of the real unit tells. | – |
+| `.fiz` Brake `FirstPipeFillByButton` (default `No`) | The first filling of the brake pipe since the low voltage came on (the 24 V one, or 110 V) takes the button of `UBB1`..`UBB3` with 2, held until `LPOff`, whatever is left in the pipe below it; `HandlePipeUnlockPos` unlocks the pipe only after it. | 36WEa of Koleje Dolnośląskie, as a user of the real unit tells. | #1725 |
 | `.fiz` Brake `HaulSupply`; `SuspVolume` (l), `SuspMinPress` (bar), `SuspArea` | The opening the brake pipe feeds the main pipe through while the vehicle is hauled dead, in the unit of the flows of the brake valves (the main reservoir's is 0.5067; some 0.01, at 0.1 a locomotive can't charge the brake pipe of an EMU empty of air); the reservoir of the air springs, the pressure of the main pipe it fills over (0: from the first air on, along with the brakes) and the opening of its valve (0.1). Without them neither is there. | Vehicles with air springs, or hauled with the brake pipe alone: 36WEa. | #1480 |

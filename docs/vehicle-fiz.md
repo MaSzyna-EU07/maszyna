@@ -626,7 +626,7 @@ The rest is in `Circuit:`, `RList:` and `MotorParamTable:`.
 | `InvCtrCplFlag` | 4 by default: couplings needed to control them, see "Kinds of coupling" |
 | `Imaxrpc`, `BRVto` | Greatest current of the resistor without fans [A], how long they run after it [s] |
 | `Flat` | yes/no |
-| `eimclf` | yes/no: the force goes to the log |
+| `eimclf` | yes/no: the force follows the demand by a logarithmic curve, ln(1 + 4 x) / ln 5, instead of evenly |
 
 ### DieselEngine
 
