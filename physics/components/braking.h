@@ -281,15 +281,16 @@ struct Braking
 	// the state
 	TBrakePressure actualPressure; // their values weighted for the present position of the valve
 	std::array<bool, 3> universalButtonPressed{}; // the universal brake buttons pressed
-	// whether a button with the given action is pressed
-	bool IsUniversalButtonPressed(int const Action) const
+	// what the buttons pressed do, all together
+	int UniversalButtonsActions() const
 	{
+		int actions = 0;
 		for (std::size_t button = 0; button < universalButtonPressed.size(); ++button)
 		{
-			if (universalButtonPressed[button] && (config.universalButtonActions[button] & Action) != 0)
-				return true;
+			if (universalButtonPressed[button])
+				actions |= config.universalButtonActions[button];
 		}
-		return false;
+		return actions;
 	}
 	int loadSetting = 0; // the index of maxCylinderPressure the brake takes
 	double controlReservoirPressure = 0.0; // the pressure in the control reservoir

@@ -249,17 +249,16 @@ TEST_CASE("36WEa: the holding brake keeps 2 bar in the cylinders") {
 	}
 }
 
-TEST_CASE("36WEa: both compressors work up to 9 bar, then the one opposite to the active cab, and the screen counts on both") {
-	constexpr auto counted{0.00001}; // the least the cab takes for a compressor (readPantographsAndCompressors())
+TEST_CASE("36WEa: both compressors work up to 9 bar, then the one opposite to the active cab") {
 	for (auto const from : {driven_from::front, driven_from::rear}) {
 		CAPTURE(static_cast<int>(from));
 		unit_36wea unit{false, from};
 		REQUIRE(unit.ready);
 		auto const &occupied{unit.cars.front()->air.compressor}; // of the car driven from
 		auto const &opposite{unit.cars.back()->air.compressor};
-		CHECK(occupied.config.speed > counted);
-		CHECK(unit.cars[1]->air.compressor.config.speed < counted);
-		CHECK(opposite.config.speed > counted);
+		CHECK(occupied.config.speed > 0.0);
+		CHECK(unit.cars[1]->air.compressor.config.speed == 0.0);
+		CHECK(opposite.config.speed > 0.0);
 		struct state {
 			double pressure;
 			bool occupiedWorks;

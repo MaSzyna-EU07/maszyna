@@ -467,14 +467,7 @@ bool physics::Vehicle::UniversalBrakeButton(int button, int state)
 	bool OK = true; // false tylko jeśli nie uda się wysłać, GF 20161124
 	auto const pressedNow{state > 0 && false == brakes.universalButtonPressed[button]};
 	brakes.universalButtonPressed[button] = state > 0;
-	int flag = 0;
-	if (lowVoltage.IsAvailable())
-	{
-		for (int i = 0; i < 3; i++)
-		{
-			flag = flag | (brakes.universalButtonPressed[i] ? brakes.config.universalButtonActions[i] : 0);
-		}
-	}
+	int const flag{UniversalButtonsWork()};
 
 	brakes.distributor->SetUniversalFlag(flag);
 	brakes.driverValve->SetUniversalFlag(flag);
@@ -833,10 +826,16 @@ void physics::Vehicle::UpdateMainValve(double dt)
 	}
 }
 
+// the actions of the universal buttons pressed, which work only with the low voltage
+int physics::Vehicle::UniversalButtonsWork() const
+{
+	return lowVoltage.IsAvailable() ? brakes.UniversalButtonsActions() : 0;
+}
+
 // the button unlocking the brake pipe works as long as it's pressed and there is the low voltage
 void physics::Vehicle::UpdatePipeUnlocking()
 {
-	brakes.pipeLock.unlockPressed = lowVoltage.IsAvailable() && brakes.IsUniversalButtonPressed(TUniversalBrake::ub_UnlockPipe);
+	brakes.pipeLock.unlockPressed = (UniversalButtonsWork() & TUniversalBrake::ub_UnlockPipe) != 0;
 }
 
 // the pressure the driver's handle is fed from: the main pipe's, or the brake pipe's own with the pipe locked
