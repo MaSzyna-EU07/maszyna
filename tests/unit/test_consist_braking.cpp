@@ -731,6 +731,28 @@ TEST_CASE("consist braking: the driver's limit cuts the ED brakes and the air ma
 	CHECK(cut.cylinders > all.cylinders);
 }
 
+TEST_CASE("consist braking: a control car takes the lever of the car it drives with, between its positions too") {
+	elf unit;
+	REQUIRE(unit.ready);
+	auto &lead{unit.cab()};
+	lead.Power = 0.0;
+	lead.EIMCtrlType = 0;
+	auto &driven{*unit.cars[1]};
+	driven.MainCtrlPosNo = lead.MainCtrlPosNo;
+	physics::ConsistBrakeBlending::Inputs given;
+	given.owner = &driven;
+
+	driven.SetMainCtrlPos(3);
+	driven.HoldMainCtrlAt(3.5);
+	unit.blending.Update(lead, unit.cars, given, 0.01);
+	CHECK(lead.MainCtrlPos() == 3);
+	CHECK(lead.MainCtrlPosSmooth() == doctest::Approx(3.5));
+
+	driven.SetMainCtrlPos(3);
+	unit.blending.Update(lead, unit.cars, given, 0.01);
+	CHECK(lead.MainCtrlPosSmooth() == 3.0);
+}
+
 TEST_CASE("consist braking: an emergency braking goes by the air alone with EDEmergencyOff") {
 	for (auto const threshold : {0.0, 3.0}) {
 		CAPTURE(threshold);

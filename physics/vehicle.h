@@ -1113,7 +1113,24 @@ class Vehicle
 
 	/*-zmienne dla lokomotyw*/
 	int const &MainCtrlPos() const { return mainCtrlPos; } /*polozenie glownego nastawnika*/
-	void SetMainCtrlPos(int const Value) { mainCtrlPos = Value; }
+	void SetMainCtrlPos(int const Value)
+	{
+		mainCtrlPos = Value;
+		mainCtrlHeldAt = 0.0;
+	}
+	// the lever dragged to a place between two positions, in positions: 5.7 is the position 5 and 0.7 of the way to the next one.
+	// any other move of the controller puts it back on a whole position. at 0 there's nothing between: no power is asked there
+	void HoldMainCtrlAt(double const Value) { mainCtrlHeldAt = mainCtrlPos > 0 ? Value : 0.0; }
+	// the position with its part on the way to the next one, or the whole one when the lever wasn't dragged there
+	double MainCtrlPosSmooth() const { return mainCtrlHeldAt >= mainCtrlPos && mainCtrlHeldAt < mainCtrlPos + 1.0 ? mainCtrlHeldAt : mainCtrlPos; }
+	// the lever dragged between two positions put on the lower one. returns: false if it stood on a whole position, give or take
+	// what the eye wouldn't tell
+	bool LowerMainCtrlToPos()
+	{
+		auto const between{MainCtrlPosSmooth() > mainCtrlPos + 0.05};
+		mainCtrlHeldAt = 0.0;
+		return between;
+	}
 	int const &ScndCtrlPos() const { return scndCtrlPos; } /*polozenie dodatkowego nastawnika*/
 	void SetScndCtrlPos(int const Value) { scndCtrlPos = Value; }
 	int const &LightsPos() const { return lightsPos; } /*polozenie przelacznika wielopozycyjnego swiatel*/
@@ -2380,6 +2397,7 @@ class Vehicle
 	bool mirrorForbidden{false};
 	bool radioStopFlag = false;
 	int mainCtrlPos = 0;
+	double mainCtrlHeldAt = 0.0;
 	int scndCtrlPos = 0;
 	int lightsPos = 0;
 	int cabOccupied = 0;

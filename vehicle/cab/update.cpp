@@ -268,7 +268,7 @@ void updateJointController(TTrain &train)
 	{
 		negativePart = occupied->brakes.IndependentPosition() * LocalBrakePosNo * -1 * brakerangemultiplier;
 	}
-	float jointValue{static_cast<float>(double(controlled->MainCtrlPos()))};
+	auto jointValue{static_cast<float>(controlled->MainCtrlPosSmooth())};
 	if (negativePart < 0.0)
 	{
 		jointValue = static_cast<float>(negativePart);

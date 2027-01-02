@@ -78,7 +78,7 @@ mouse_slider::bind( user_command const &Command ) {
                 0.5
                 + 0.5 * ( vehicle->CoupledCtrl ?
                         vehicle->MainCtrlPos() + vehicle->ScndCtrlPos() :
-                        vehicle->MainCtrlPos() ) / powerrange
+                        vehicle->MainCtrlPosSmooth() ) / powerrange
                 - 0.5 * occupied->brakes.IndependentPosition();
             m_analogue = true;
             m_invertrange = false;

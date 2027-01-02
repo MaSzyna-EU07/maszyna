@@ -640,6 +640,13 @@ existing data.
   straight to full application or release. Hardware levers that set the position directly are unchanged. None of
   these vehicles has a joint controller; if one is added, its normal independent-brake steps get the detent too.
   Needs: nothing.
+- **The joint lever dragged with the mouse gives any power, not only that of its positions** (eu07/maszyna#522). The upper half of
+  the lever (`jointctrl:`) works as the lower one with the brakes does: held at 47% it asks for 47%. Only with induction motors and
+  the plain controller (`EIMCtrlType` 0 or none: the Impuls family, the Vectron, the EN57AKM of 2013 and the EN57AL of the KM). The
+  first position is still the end of zero, so the lever doesn't go from power into braking by itself. The keys, the wheel, the hands
+  in VR and the AI put it on a whole position. A control desk which sends `jointcontrollerset` gives any power as well, where it
+  got the position below before. Notices: drivers of these vehicles using the mouse or such a desk. Needs: nothing; the two sides
+  of a network game should have the same version, as an older one takes the position below.
 - **A quick click on a controller or a brake handle no longer leaves it following the mouse** (fix/controller-click-drag).
   With the button let go before the simulator found the control under the cursor (a frame or two), the handle was taken all
   the same and went after the mouse with no button held, until the next click. Such a click does nothing now; dragging

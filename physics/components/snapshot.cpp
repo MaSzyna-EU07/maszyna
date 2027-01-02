@@ -429,6 +429,7 @@ struct physics::Vehicle::snapshot_members
 		{
 			Visit(std::format("wiperreducer{}", wiper + 1), P.wipers.reducerSettings[wiper]);
 		}
+		Visit("mainctrlheldat", V.mainCtrlHeldAt);
 	}
 
 	// switches, levers and what they've set going
