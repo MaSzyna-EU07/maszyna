@@ -70,18 +70,153 @@ TEST_CASE("driving lesson: a step with all it can have") {
 	CHECK(battery.parts.empty());
 	REQUIRE(battery.view.has_value());
 	CHECK(*battery.view == glm::vec3{0.1f, 0.2f, -0.3f});
-	CHECK(battery.done.hint == "batteryon");
+	REQUIRE(battery.done.size() == 1);
+	CHECK(battery.done[0].hint == "batteryon");
 	CHECK_FALSE(battery.once);
+	CHECK_FALSE(battery.guard);
+	CHECK(battery.corrections.empty());
 	auto const &pipe{lesson->steps[1]};
 	CHECK(pipe.command.empty());
 	CHECK(pipe.cover.empty());
 	CHECK(pipe.parts == std::vector<std::string>{"needle", "glass"});
 	CHECK_FALSE(pipe.view.has_value());
 	CHECK(pipe.once);
-	CHECK_FALSE(in_range(pipe.done, 4.7f));
-	CHECK(in_range(pipe.done, 5.f));
-	CHECK_FALSE(in_range(pipe.done, 5.6f));
+	REQUIRE(pipe.done.size() == 1);
+	CHECK_FALSE(in_range(pipe.done[0], 4.7f));
+	CHECK(in_range(pipe.done[0], 5.f));
+	CHECK_FALSE(in_range(pipe.done[0], 5.6f));
 	CHECK(lesson->ending.empty());
+	CHECK(lesson->mistakes.empty());
+	CHECK_FALSE(lesson->prepared);
+}
+
+TEST_CASE("driving lesson: a stop at a place, what the player is told on the way, and the mistake which ends it") {
+	std::string error;
+	auto const lesson{parse(R"({
+	"prepared": true,
+	"steps": [
+		{ "text": { "en": "Reset the alerter" }, "done": { "hint": "securitysystemreset" }, "guard": true },
+		{ "text": { "en": "Stop at the sign" }, "command": "trainbrakeservice", "once": true,
+			"done": [ { "measure": "speed", "max": 0.1 }, { "measure": "distance", "to": [-1.8, 0.5, 1200], "min": 0, "max": 20 } ],
+			"corrections": [
+				{ "text": { "en": "Too early: let the brakes go" }, "command": "trainbrakerelease", "control": "brakectrl:", "parts": ["handle"], "when": [ { "measure": "speed", "max": 0.1 }, { "measure": "brakecylinder", "min": 0.3 } ] },
+				{ "text": { "en": "Too early: go nearer" }, "when": { "measure": "speed", "max": 0.1 } } ] } ],
+	"mistakes": [ { "text": { "en": "You passed the sign" }, "when": { "measure": "distance", "to": [-1.8, 0.5, 1200], "max": -1 } } ] })", error)};
+	CHECK(error.empty());
+	REQUIRE(lesson.has_value());
+	CHECK(lesson->prepared);
+	REQUIRE(lesson->steps.size() == 2);
+	CHECK(lesson->steps[0].guard);
+	auto const &stop{lesson->steps[1]};
+	REQUIRE(stop.done.size() == 2);
+	CHECK_FALSE(stop.done[0].place.has_value());
+	REQUIRE(stop.done[1].place.has_value());
+	CHECK(*stop.done[1].place == glm::vec3{-1.8f, 0.5f, 1200.f});
+	REQUIRE(stop.corrections.size() == 2);
+	CHECK(stop.corrections[0].command == "trainbrakerelease");
+	CHECK(stop.corrections[0].control == "brakectrl:");
+	CHECK(stop.corrections[0].parts == std::vector<std::string>{"handle"});
+	CHECK(stop.corrections[0].when.size() == 2);
+	CHECK(stop.corrections[1].when.size() == 1);
+	REQUIRE(lesson->mistakes.size() == 1);
+	CHECK(text(lesson->mistakes[0].texts, "en") == "You passed the sign");
+	CHECK(in_range(lesson->mistakes[0].when[0], -1.5f));
+	// the guard has no number, and isn't counted
+	CHECK(number_of(lesson->steps, 0).empty());
+	CHECK(number_of(lesson->steps, 1) == "1/1");
+	CHECK(number_of(lesson->steps, 2).empty());
+}
+
+TEST_CASE("driving lesson: how far it is to a place") {
+	glm::dvec3 const head{0.4, 2.0, 736.0};
+	glm::dvec3 const forward{0.0, 0.0, 1.0};
+	CHECK(distance_ahead(head, forward, {0.4, 0.5, 1200.0}) == doctest::Approx(464.f)); // the height doesn't count
+	CHECK(distance_ahead(head, forward, {0.4, 0.5, 716.0}) == doctest::Approx(-20.f));
+	CHECK(distance_ahead(head, -forward, {0.4, 0.5, 716.0}) == doctest::Approx(20.f));
+	CHECK(distance_ahead(head, forward, {300.4, 0.5, 1136.0}) == doctest::Approx(500.f)); // past a curve
+	CHECK(distance_ahead(head, forward, head) == 0.f);
+}
+
+TEST_CASE("driving lesson: the head of the train stays when the player goes to the other cab") {
+	for (int const cab : {1, -1}) {
+		train_head head;
+		// not in a cab yet: the one the vehicle is driven from tells
+		head.update(0);
+		CHECK(head.is_rear(0, cab) == (cab < 0));
+		CHECK(head.is_rear(cab, 0) == (cab < 0));
+		head.update(cab);
+		// through the engine room to the other cab, which is then the active one
+		for (int const at : {0, -cab, 0, cab}) {
+			head.update(at);
+			CHECK(head.is_rear(at, at) == (cab < 0));
+		}
+	}
+	// told to go back to the cab of the lesson, also from the engine room on the way
+	for (int const cab : {1, -1}) {
+		train_head at;
+		CHECK(at.way_back(cab).empty());
+		at.update(cab);
+		CHECK(at.way_back(cab).empty());
+		CHECK(at.way_back(0) == (cab > 0 ? "cabchangeforward" : "cabchangebackward"));
+		CHECK(at.way_back(-cab) == at.way_back(0));
+	}
+	// the train stands before the sign: seen from the other cab it is still ahead, so nothing was passed
+	train_head head;
+	head.update(1);
+	head.update(-1);
+	glm::dvec3 const forward{0.0, 0.0, head.is_rear(-1, -1) ? -1.0 : 1.0};
+	CHECK(distance_ahead({0.0, 0.0, 736.0}, forward, {0.0, 0.0, 1200.0}) == doctest::Approx(464.f));
+}
+
+TEST_CASE("driving lesson: a loaded game gets only a lesson which can go on") {
+	std::string error;
+	auto const plain{parse(R"({ "steps": [ { "text": { "en": "A" }, "done": { "measure": "speed", "min": 5 } } ] })", error)};
+	REQUIRE(plain.has_value());
+	CHECK(can_go_on(*plain));
+	auto const prepared{parse(R"({ "prepared": true, "steps": [ { "text": { "en": "A" }, "done": { "measure": "speed", "min": 5 } } ] })", error)};
+	REQUIRE(prepared.has_value());
+	CHECK_FALSE(can_go_on(*prepared));
+	auto const mistaken{parse(R"({ "steps": [ { "text": { "en": "A" }, "done": { "measure": "speed", "min": 5 } } ],
+		"mistakes": [ { "text": { "en": "B" }, "when": { "measure": "speed", "min": 50 } } ] })", error)};
+	REQUIRE(mistaken.has_value());
+	CHECK_FALSE(can_go_on(*mistaken));
+}
+
+TEST_CASE("driving lesson: a mistake ends it for good") {
+	progress lesson{{false, false}};
+	lesson.update({false, false}, 0.05);
+	lesson.check(true, progress::settleTime * 0.6);
+	lesson.check(false, 0.05); // only a flicker
+	lesson.check(true, progress::settleTime * 0.6);
+	CHECK_FALSE(lesson.failed());
+	lesson.check(true, progress::settleTime * 0.6);
+	CHECK(lesson.failed());
+	pass(lesson, {true, true}, 5.0);
+	lesson.check(false, 5.0);
+	CHECK(lesson.failed());
+	CHECK(lesson.current() == 0);
+	CHECK_FALSE(lesson.finished());
+}
+
+TEST_CASE("driving lesson: no mistake counts once the last step is carried out") {
+	progress lesson{{false, false}};
+	lesson.update({true, false}, 0.05);
+	REQUIRE(lesson.current() == 1);
+	pass(lesson, {true, true}, progress::settleTime + 0.1);
+	REQUIRE(lesson.ticked());
+	lesson.check(true, 1.0);
+	CHECK_FALSE(lesson.failed());
+	pass(lesson, {true, true}, stepTime);
+	REQUIRE(lesson.finished());
+	lesson.check(true, 1.0);
+	CHECK_FALSE(lesson.failed());
+	// the tick of an earlier step doesn't save it
+	progress earlier{{false, false}};
+	pass(earlier, {false, false}, 0.1);
+	pass(earlier, {true, false}, progress::settleTime + 0.1);
+	REQUIRE(earlier.ticked());
+	earlier.check(true, 1.0);
+	CHECK(earlier.failed());
 }
 
 TEST_CASE("driving lesson: the text of the end has the keys of the player") {
@@ -102,6 +237,12 @@ TEST_CASE("driving lesson: the author is told what is wrong") {
 	CHECK(error_of(R"({ "steps": [ { "text": { "en": "A" } } ] })") == R"(step 1: "done" needs either "hint" or "measure")");
 	CHECK(error_of(R"({ "steps": [ { "text": { "en": "A" }, "done": { "measure": "voltage" } } ] })") == R"(step 1: "measure" needs "min" or "max")");
 	CHECK(error_of(R"({ "steps": [ { "text": { "en": "A" }, "view": [1, 2], "done": { "hint": "batteryon" } } ] })") == R"(step 1: "view" needs three numbers)");
+	CHECK(error_of(R"({ "steps": [ { "text": { "en": "A" }, "done": [] } ] })") == R"(step 1: "done" is empty)");
+	CHECK(error_of(R"({ "steps": [ { "text": { "en": "A" }, "done": { "measure": "distance", "max": 5 } } ] })") == R"(step 1: "distance" needs "to", and nothing else has it)");
+	CHECK(error_of(R"({ "steps": [ { "text": { "en": "A" }, "done": { "measure": "speed", "to": [1, 2, 3], "max": 5 } } ] })") == R"(step 1: "distance" needs "to", and nothing else has it)");
+	CHECK(error_of(R"({ "steps": [ { "text": { "en": "A" }, "done": { "measure": "distance", "to": [1, 2], "max": 5 } } ] })") == R"(step 1: "to" needs three numbers)");
+	CHECK(error_of(R"({ "steps": [ { "text": { "en": "A" }, "done": { "hint": "batteryon" }, "corrections": [ { "text": { "en": "B" } } ] } ] })") == R"(step 1: "when" needs either "hint" or "measure")");
+	CHECK(error_of(R"({ "steps": [ { "text": { "en": "A" }, "done": { "hint": "batteryon" } } ], "mistakes": [ { "when": { "hint": "batteryon" } } ] })") == "mistake 1: no text");
 	CHECK_FALSE(error_of("{ \"steps\": [").empty());
 	CHECK_FALSE(error_of(R"({ "steps": [ { "text": { "en": 5 }, "done": { "hint": "batteryon" } } ] })").empty());
 }
