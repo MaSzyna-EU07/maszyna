@@ -419,9 +419,9 @@ bool allocator::create(instance const &Instance, device const &Device, std::stri
 	}
 	// the addresses of the buffers and the images for the report of a lost device, where the driver tells where the gpu went wrong
 	address_registry::enable(Device.fault_enabled() && Device.raytracing_enabled());
-	// blocks of 64 MiB, not the 256 of the allocator: a block stays as long as anything is in it, and the free space of the large ones
+	// blocks of 16 MiB, not the 256 of the allocator: a block stays as long as anything is in it, and the free space of the large ones
 	// came to a seventh of the memory of the game. what is larger than half a block gets memory of its own
-	info.preferredLargeHeapBlockSize = VkDeviceSize{64} << 20;
+	info.preferredLargeHeapBlockSize = VkDeviceSize{16} << 20;
 	// the functions as volk loaded them
 	VmaVulkanFunctions functions{};
 	if (!VK14_VERIFY(vmaImportVulkanFunctionsFromVolk(&info, &functions)))
