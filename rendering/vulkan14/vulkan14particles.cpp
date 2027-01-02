@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14particles.h"
 #include "rendering/vulkan14/vulkan14commands.h"
 #include "rendering/vulkan14/vulkan14context.h"
+#include "rendering/common/changedrecords.h"
 #include "utilities/Logs.h"
 
 #include <algorithm>
@@ -190,6 +191,7 @@ void gpu_particles::gpu_clear()
 	{
 		let_go(*buffer);
 	}
+	sentSources.clear();
 }
 
 void gpu_particles::gpu_layout(std::uint32_t const Places, std::uint32_t const Kept, std::vector<std::uint32_t> const &Owners, std::size_t const Sources)
@@ -224,6 +226,7 @@ void gpu_particles::gpu_layout(std::uint32_t const Places, std::uint32_t const K
 	let_go(m_owners);
 	let_go(drawnSmoke.output);
 	let_go(m_sources);
+	sentSources.clear();
 	m_owners = make_buffer(static_cast<VkDeviceSize>(Places) * sizeof(std::uint32_t), storage_usage, "smoke owners");
 	drawnSmoke.output = make_buffer(static_cast<VkDeviceSize>(Places) * sizeof(gl::particle_draw), storage_usage | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, "smoke draws");
 	m_sources = make_buffer(static_cast<VkDeviceSize>(std::max<std::size_t>(Sources, 1)) * sizeof(gl::particle_smoke_source), storage_usage, "smoke sources");
@@ -234,16 +237,36 @@ void gpu_particles::gpu_layout(std::uint32_t const Places, std::uint32_t const K
 	}
 }
 
+void gpu_particles::sendSources(std::vector<gl::particle_smoke_source> const &Records)
+{
+	// most sources of a scenery are far from the camera and bear nothing: their records stay as they were sent
+	auto const runs{gfx::ChangedRecords(std::span<gl::particle_smoke_source const>{Records}, std::span<gl::particle_smoke_source const>{sentSources})};
+	if (runs.empty())
+	{
+		return;
+	}
+	auto constexpr recordSize{sizeof(gl::particle_smoke_source)};
+	std::vector<gl::particle_smoke_source> changed;
+	std::vector<std::pair<VkDeviceSize, VkDeviceSize>> parts;
+	for (auto const &run : runs)
+	{
+		auto const first{Records.begin() + static_cast<std::ptrdiff_t>(run.first)};
+		changed.insert(changed.end(), first, first + static_cast<std::ptrdiff_t>(run.count));
+		parts.emplace_back(run.first * recordSize, run.count * recordSize);
+	}
+	if (m_uploads->upload_buffer(m_sources, changed.data(), static_cast<VkDeviceSize>(changed.size() * recordSize), parts))
+	{
+		sentSources = Records;
+	}
+}
+
 void gpu_particles::gpu_simulate(smoke_simulation const &Simulation, std::vector<gl::particle_smoke_source> const &Records)
 {
 	if ((m_particles == nullptr) || (m_sources == nullptr) || (m_owners == nullptr))
 	{
 		return;
 	}
-	if (false == Records.empty())
-	{
-		m_uploads->upload_buffer(m_sources, Records.data(), static_cast<VkDeviceSize>(Records.size() * sizeof(gl::particle_smoke_source)));
-	}
+	sendSources(Records);
 	auto const commands{m_host.compute()};
 	simulate_constants constants{};
 	constants.places = Simulation.places;

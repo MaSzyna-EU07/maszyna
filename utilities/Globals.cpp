@@ -765,8 +765,6 @@ constexpr auto gfxSettings{std::to_array<plain_setting>({
     {"compresstex", &readSetting<&global_settings::compress_tex>},
     // smoke visualization toggle
     {"gfx.smoke", &readSetting<&global_settings::Smoke>},
-    {"gfx.resource.sweep", &readSetting<&global_settings::ResourceSweep>},
-    {"gfx.resource.move", &readSetting<&global_settings::ResourceMove>},
     {"gfx.shadowmap.enabled", &readSetting<&global_settings::gfx_shadowmap_enabled>},
     {"gfx.envmap.enabled", &readSetting<&global_settings::gfx_envmap_enabled>},
     {"gfx.lights.clustered", &readSetting<&global_settings::gfx_lights_clustered>},
@@ -1015,6 +1013,12 @@ constexpr auto unusedSettings{std::to_array<std::string_view>({
     "slowmotion",
     "gfx.shadows.cab.range",
     "gfx.gpucull.reflections",
+    // always on, the distance and the time are set in the code (texture_bank::update())
+    "gfx.resource.sweep",
+    "gfx.resource.move",
+    "gfx.textures.streaming",
+    "gfx.textures.releasedistance",
+    "gfx.vulkan.releasetextures",
     // of the test builds before deer.reactiontime, never in a release
     "deer.fleedistance",
 })};
@@ -2547,20 +2551,7 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
         return true; }
 
     // GE#669: move other graphics switches here
-    if (Token == "gfx.textures.streaming")
-    {
-        Parser.getTokens();
-        Parser >> gfx_texture_streaming;
-        gfx_texture_streaming_set = true;
-    }
-    else if (Token == "gfx.textures.releasedistance")
-    {
-        // multiplier of the draw range, 0 turns the release off. textures within the draw range are never released
-        Parser.getTokens();
-        Parser >> gfx_texture_releasedistance;
-        gfx_texture_releasedistance = (gfx_texture_releasedistance > 0.f ? std::max(gfx_texture_releasedistance, 1.f) : 0.f);
-    }
-    else if (Token == "gfx.reflections.framerate")
+    if (Token == "gfx.reflections.framerate")
     {
         auto const updatespersecond{std::abs(Parser.getToken<double>())};
         reflectiontune.update_interval = 1.0 / updatespersecond;
@@ -2676,11 +2667,6 @@ global_settings::ConfigParse_gfx_vulkan( cParser &Parser, std::string_view const
     {
         Parser.getTokens(1);
         Parser >> gfx_vulkan_asyncresources;
-    }
-    else if (Token == "gfx.vulkan.releasetextures")
-    {
-        Parser.getTokens(1);
-        Parser >> gfx_vulkan_releasetextures;
     }
     else if (Token == "gfx.vulkan.parallelpasses")
     {
@@ -3052,10 +3038,6 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "rendercab", render_cab );
     export_as_text( Output, "createswitchtrackbeds", CreateSwitchTrackbeds );
     export_as_text( Output, "frogs", Frogs );
-    export_as_text( Output, "gfx.resource.sweep", ResourceSweep );
-    export_as_text( Output, "gfx.resource.move", ResourceMove );
-    export_as_text( Output, "gfx.textures.streaming", gfx_texture_streaming );
-    export_as_text( Output, "gfx.textures.releasedistance", gfx_texture_releasedistance );
     export_as_text( Output, "gfx.reflections.framerate", 1.0 / reflectiontune.update_interval );
     export_as_text( Output, "gfx.reflections.fidelity", reflectiontune.fidelity );
     export_as_text( Output, "gfx.reflections.range_instances", reflectiontune.range_instances );
@@ -3371,7 +3353,6 @@ global_settings::export_picture_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.vulkan.renderthread", gfx_vulkan_renderthread );
     export_as_text( Output, "gfx.threads", gfx_threads );
     export_as_text( Output, "gfx.vulkan.asyncresources", gfx_vulkan_asyncresources );
-    export_as_text( Output, "gfx.vulkan.releasetextures", gfx_vulkan_releasetextures );
     export_as_text( Output, "gfx.vulkan.parallelpasses", gfx_vulkan_parallelpasses );
     export_as_text( Output, "gfx.vulkan.parallelmodels", gfx_vulkan_parallelmodels );
     export_as_text( Output, "gfx.vulkan.asynccompute", gfx_vulkan_asynccompute );

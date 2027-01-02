@@ -76,6 +76,8 @@ class gpu_particles : public gfx::gpu_particles
 
 	std::shared_ptr<buffer> make_buffer(VkDeviceSize const Size, VkBufferUsageFlags const Usage, char const *Name) const;
 	void let_go(std::shared_ptr<buffer> &Buffer);
+	// the records of the sources which aren't in m_sources as they are now
+	void sendSources(std::vector<gl::particle_smoke_source> const &Records);
 	// the command of a draw reset before the compute pass counts its instances
 	void reset_command(command_stream *Commands, buffer const &Command) const;
 	static void collect(readback_ring &Readback, std::uint64_t Completed, std::size_t &Drawn);
@@ -97,6 +99,7 @@ class gpu_particles : public gfx::gpu_particles
 	compute_kernel m_smokesimulate;
 	std::shared_ptr<buffer> m_particles;
 	std::shared_ptr<buffer> m_sources;
+	std::vector<gl::particle_smoke_source> sentSources; // what m_sources holds: only the records which changed since are sent
 	std::shared_ptr<buffer> m_owners;
 	glm::vec4 smokeWind{0.f}; // the wind of the last update of the smoke, for the velocities of its particles
 	// rain and snow

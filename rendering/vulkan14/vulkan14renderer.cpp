@@ -116,9 +116,10 @@ std::size_t render_threads()
 // process holds outside of it (the swapchain, the driver's own, dlss)
 std::string memoryUsesInfo(vk14::allocator const &Memory)
 {
-	constexpr std::size_t listed{10};
+	constexpr std::size_t listed{40};
+	constexpr std::size_t listedUploads{6};
 	auto const heaps{Memory.Heaps()};
-	auto const uses{Memory.Uses()};
+	auto uses{Memory.Uses()};
 	std::string text{"device memory by use:\n"};
 	for (auto const &use : uses | std::views::take(listed))
 	{
@@ -138,6 +139,13 @@ std::string memoryUsesInfo(vk14::allocator const &Memory)
 	auto const freeInBlocks{heaps.blocks > heaps.allocations ? heaps.blocks - heaps.allocations : 0};
 	auto const outside{heaps.usage > heaps.blocks ? heaps.usage - heaps.blocks : 0};
 	text += std::format("  free in the blocks of the allocator: {}\n  outside the allocator (swapchain, driver, dlss): {}\n", vk14::memory_size_string(freeInBlocks), vk14::memory_size_string(outside));
+	// what is copied to them, the most first: one which grows while nothing new is drawn is sent again and again
+	std::ranges::sort(uses, std::ranges::greater{}, &vk14::MemoryUse::uploaded);
+	text += "uploaded by use:\n";
+	for (auto const &use : uses | std::views::take(listedUploads))
+	{
+		text += std::format("  {}: {}\n", use.group, vk14::memory_size_string(use.uploaded));
+	}
 	return text;
 }
 
@@ -840,6 +848,7 @@ bool vulkan14_renderer::context::create_core(std::uint32_t const Frames, std::st
 	resources.images = &images;
 	resources.thread = std::this_thread::get_id();
 	resources.pending = &pending;
+	resources.defaultuserdata = &defaultuserdata;
 	resources.background = (Global.gfx_vulkan_asyncresources ? &background : nullptr);
 	resources.raytracing = device.raytracing_enabled();
 	textures = std::make_unique<texture_bank>([this]() { return std::make_unique<vk14::vulkan14_texture>(resources); });
@@ -889,6 +898,7 @@ void vulkan14_renderer::context::destroy()
 	imgui.destroy();
 	// the textures give their images to the deletion queue, which goes now that the gpu is idle
 	textures.reset();
+	defaultuserdata.reset();
 	uploads.end_frame();
 	uploads.reset();
 	images.clear();
@@ -1598,25 +1608,19 @@ void vulkan14_renderer::Update(double const Deltatime)
 		updateEnvironment();
 	}
 
-	if (m_context && m_context->textures && (true == Global.ResourceSweep) && (true == simulation::is_ready))
+	if (m_context && m_context->textures && (true == simulation::is_ready))
 	{
 		// garbage collection
 		m_geometry.update();
+		keepVehicleTextures();
 		m_context->textures->update();
-	}
-	if ((Global.gfx_texture_releasedistance > 0.f) && (true == simulation::is_ready))
-	{
-		update_texture_release();
-	}
-	if (m_context && m_context->textures && (true == simulation::is_ready))
-	{
 		vk14::RelieveMemory(*m_context->textures, m_context->resources);
 	}
 	if (Prefetches_Textures() && (true == simulation::is_ready) && (m_colorpass.draw_range > 0.f))
 	{
 		// the data read ahead for textures nothing drew since, or ahead of the camera which went far from there, let go of
 		auto const cullRange{static_cast<double>(m_colorpass.draw_range) + 500.0};
-		m_context->textures->drop_read_ahead(std::chrono::minutes(5), m_colorpass.pass_camera.position(), 2.0 * cullRange);
+		m_context->textures->drop_read_ahead(std::chrono::minutes(5), Global.pCamera.Pos, 2.0 * cullRange);
 	}
 	save_pipeline_cache();
 	update_info();

@@ -1,16 +1,15 @@
 == no lamps, frame 500, lamps none
   vehicles near: 2
-  lamp maps let go
-  lamp maps made: 2 of 512, done
   lamps timer on
   lamps timer off
 
-scenery lamp shadows: 0 of 2 slots (0 ready, 0 with vehicles), drawn 0 scenery + 0 vehicles, 0 drawcalls
-sizes 0 512 0
+sizes 0 0 0
 == two of them picked, level not known yet, frame 501, lamps 0 1
   vehicles near: 2
   slot 0: 2 vehicles by it
   slot 1: 0 vehicles by it
+  lamp maps let go
+  lamp maps made: 2 of 512, done
   lamps timer on
   lamp cubes 0 2 begun, vehicles 0, near 0.300000012
   lamp cube ended

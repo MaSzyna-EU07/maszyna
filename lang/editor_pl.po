@@ -18601,6 +18601,9 @@ msgstr "Edytor sam rysuje kursor myszy w obrazie, żeby widzieli go oglądający
 msgid "The light and the dark colours lay the editor out as islands over the view: the docks are taken apart and their windows float. Back in the green or the amber colours the windows go back to the docks they had before."
 msgstr "Jasne i ciemne kolory układają edytor w wyspy nad widokiem: doki są rozbierane, a ich okna pływają. Po powrocie do zielonych albo bursztynowych kolorów okna wracają do doków, w których były wcześniej."
 
+msgid "Loading the surroundings"
+msgstr "Wczytywanie otoczenia"
+
 msgid "Preparing the graphics (takes longer at the first start of a new version)"
 msgstr "Przygotowanie grafiki (przy pierwszym uruchomieniu nowej wersji trwa dłużej)"
 

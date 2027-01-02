@@ -245,13 +245,13 @@ public:
     TModel3d *
         Model() const {
             return pModel; }
-    // whether the data of the textures of the instance was read ahead (gfx.textures.streaming, rendering/common/modelprefetch.h)
-    bool
+    // when the textures of the instance were read ahead last, or kept (gfx::textures_due(), rendering/common/modeltextures.h)
+    std::uint32_t
         textures_prefetched() const {
             return m_texturesprefetched; }
     void
-        textures_prefetched( bool const Value ) {
-            m_texturesprefetched = Value; }
+        textures_prefetched( std::uint32_t const Now ) {
+            m_texturesprefetched = Now; }
     inline
     void
         Angles( glm::vec3 const &Angles ) {
@@ -371,7 +371,7 @@ public:
     glm::vec3 m_rotationscaleangles { 0.0f, 0.0f, 0.0f };
     glm::vec3 m_rotationscalescale { 1.0f, 1.0f, 1.0f };
     bool m_rotationscalevalid { false };
-    bool m_texturesprefetched { false }; // the renderer had the data of its textures read ahead (gfx.textures.streaming)
+    std::uint32_t m_texturesprefetched { 0 }; // when the renderer had its textures read ahead last, or kept (gfx::textures_due())
     material_data m_materialdata;
     std::array<bool, 4> m_skinschanged {}; // see SkinChanged()
     // where the instance was put in the table of them, see instance_table::place_of()

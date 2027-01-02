@@ -148,15 +148,17 @@ int command_parameter(std::string const &Command, std::size_t const First, std::
 
 namespace
 {
-// readies the target for an image of the size. its mutex is held by the caller
-void resize_image(python_rt &Target, int const Width, int const Height)
+// readies the target for an image of the size. its mutex is held by the caller. returns: whether the image it had was of another size
+bool resize_image(python_rt &Target, int const Width, int const Height)
 {
+	auto const resized{Target.image.empty() || Target.width != Width || Target.height != Height};
 	Target.image.resize(static_cast<std::size_t>(Width) * static_cast<std::size_t>(Height) * 4u);
 	Target.width = Width;
 	Target.height = Height;
 	Target.components = GL_RGBA;
 	Target.format = GL_SRGB8_ALPHA8;
 	Target.timestamp = std::chrono::high_resolution_clock::now();
+	return resized;
 }
 
 // the image from the memory of Pillow into the target. false when it can't be read so: an older Pillow, an image of other pixels
@@ -188,8 +190,9 @@ bool copy_image(PyObject *Image, python_rt &Target, int const Width, int const H
 		Py_BEGIN_ALLOW_THREADS
 		{
 			std::scoped_lock guard(Target.mutex);
-			resize_image(Target, Width, Height);
-			python_image::CopyFlipped(pixels, Width, Height, pixelmode == "RGB", Target.image);
+			auto const resized{resize_image(Target, Width, Height)};
+			if (auto const changed{python_image::CopyFlipped(pixels, Width, Height, pixelmode == "RGB", Target.image)}; resized || changed)
+				++Target.imageSerial;
 		}
 		Py_END_ALLOW_THREADS
 	}
@@ -218,8 +221,11 @@ void copy_bytes(PyObject *Bytes, python_rt &Target, int const Width, int const H
 	Py_BEGIN_ALLOW_THREADS
 	{
 		std::scoped_lock guard(Target.mutex);
-		resize_image(Target, Width, Height);
-		std::memcpy(Target.image.data(), data, expected);
+		if (auto const resized{resize_image(Target, Width, Height)}; resized || std::memcmp(Target.image.data(), data, expected) != 0)
+		{
+			std::memcpy(Target.image.data(), data, expected);
+			++Target.imageSerial;
+		}
 	}
 	Py_END_ALLOW_THREADS
 }
@@ -471,18 +477,26 @@ bool render_task::has_image() const
 	return m_target && m_target->shared_tex && python_image::IsImage(m_target->width, m_target->height, m_target->image.size());
 }
 
+bool render_task::has_new_image() const
+{
+	return has_image() && m_target->sentSerial != m_target->imageSerial;
+}
+
 void render_task::upload() const
 {
-	if (Global.python_uploadmain && has_image())
+	if (Global.python_uploadmain && has_image() && (has_new_image() || m_target->sentTexture != m_target->shared_tex->get_id()))
 	{
+		m_target->sentSerial = m_target->imageSerial.load();
 		m_target->shared_tex->update_from_memory(m_target->width, m_target->height, reinterpret_cast<const uint8_t *>(m_target->image.data()));
+		m_target->sentTexture = m_target->shared_tex->get_id();
 	}
 }
 
 void render_task::upload_from_thread()
 {
-	if (Global.python_uploadmain && has_image())
+	if (Global.python_uploadmain && has_new_image())
 	{
+		m_target->sentSerial = m_target->imageSerial.load();
 		m_uploadedbyworker = true;
 		m_target->shared_tex->upload_from_thread(m_target->width, m_target->height, reinterpret_cast<const uint8_t *>(m_target->image.data()));
 	}
@@ -499,6 +513,8 @@ bool render_task::finish_upload() const
 	{
 		if (false == m_target->shared_tex->commit_thread_upload())
 			return false;
+		// the texture put in place has the image: it isn't sent to it again
+		m_target->sentTexture = m_target->shared_tex->get_id();
 	}
 	else if (has_image())
 	{

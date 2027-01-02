@@ -504,8 +504,7 @@ IDX4`, one read of the beginning of the file), and the streams are read later fr
 - **Bounds.** The radius of a streamed model and the bounds of its branches (the texture variants) come from `BNDS`, the corners of
   the bounds of its nodes taken through their transforms, not from the vertices. The radius is so the true bound of the model around
   its origin, which may differ a little from the one the vertices give.
-- **Textures.** With `gfx.textures.streaming yes` (now the default; `no` keeps the copies of the data of the textures in memory, as
-  before) the same pass through the cells has the data of the textures of every instance in
+- **Textures.** The same pass through the cells has the data of the textures of every instance in
   reach read ahead by the workers of the textures (Vulkan; the OpenGL renderer has its own pass, `Update_Texture_Prefetch()`), and the
   data is let go of after the upload, as the streaming of the textures does. The data read ahead and not drawn for 5 minutes, or
   read for a place the camera went far from, is let go of too.
