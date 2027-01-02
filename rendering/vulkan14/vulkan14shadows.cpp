@@ -165,12 +165,18 @@ image *local_shadow_maps::lampImage(int const Cube)
 	return map.get();
 }
 
-void local_shadow_maps::gpu_free_lamp(int const Cube)
+bool local_shadow_maps::gpu_free_lamp(int const Cube)
 {
-	if (auto const index{static_cast<std::size_t>(Cube)}; (index < m_lampimages.size()) && m_lampimages[index])
+	auto const index{static_cast<std::size_t>(Cube)};
+	if (index >= m_lampimages.size())
+	{
+		return false;
+	}
+	if (m_lampimages[index])
 	{
 		let_go(m_lampimages[index], m_lampimageviews[index]);
 	}
+	return true;
 }
 
 void local_shadow_maps::copyCube(image &Source, int const Sourcecube, image &Target, int const Targetcube)

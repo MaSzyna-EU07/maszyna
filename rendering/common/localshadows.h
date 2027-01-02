@@ -240,8 +240,9 @@ class lamp_shadows : public virtual shadow_maps
 	// Scenerycube; the scenery part cleared otherwise); the gpu times of the drawings of a frame
 	virtual bool gpu_allocate_lamps(int const Count, int const Size) = 0;
 	virtual void gpu_release_lamps() = 0;
-	// nothing reads the cube for a while: a backend which makes each on its own lets it go, and makes it again for the next drawing
-	virtual void gpu_free_lamp(int const /*Cube*/) { /* the cubes are parts of one texture */ }
+	// nothing reads the cube for a while: a backend which makes each on its own lets it go, and makes it again for the next drawing.
+	// returns: false when what was drawn to it is still there, as the cubes are parts of one texture
+	virtual bool gpu_free_lamp(int const /*Cube*/) { return false; }
 	virtual void gpu_begin_lamp(int const Scenerycube, int const Workingcube, bool const Vehicles) = 0;
 	virtual void gpu_end_lamp() = 0;
 	virtual void gpu_lamps_timer(bool const Begin) = 0;

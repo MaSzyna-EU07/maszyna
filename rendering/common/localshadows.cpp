@@ -541,15 +541,13 @@ void lamp_shadows::freeUnusedLamps(unsigned int const Framestamp)
 	{
 		auto &slot{m_lamps.slots[idx]};
 		auto const unused{Framestamp - slot.wantedframe > keptframes};
-		if (unused)
+		if (unused && gpu_free_lamp(static_cast<int>(idx)))
 		{
 			slot.scenery = false;
-			slot.vehicles = false;
-			gpu_free_lamp(static_cast<int>(idx));
 		}
-		if (unused || ((false == slot.vehicles) && (Framestamp - slot.vehiclesframe > keptframes)))
+		if ((unused || ((false == slot.vehicles) && (Framestamp - slot.vehiclesframe > keptframes))) && gpu_free_lamp(static_cast<int>(m_lamps.slots.size() + idx)))
 		{
-			gpu_free_lamp(static_cast<int>(m_lamps.slots.size() + idx));
+			slot.vehicles = false;
 		}
 	}
 }

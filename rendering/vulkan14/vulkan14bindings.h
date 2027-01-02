@@ -160,6 +160,6 @@ namespace vk14
 // the blocks, the cluster grid), and MASZYNA_CONSTANTS, which tells shaders/vk14/common.glsl not to write its own. Raytracing:
 // the shaders of the scene trace the reflections the screen doesn't hold (REFLECTION_RAYS, with the extensions it needs).
 // Lampimages: each cube map of the scenery lamps is an image of its own (LAMP_MAP_IMAGES, 1 otherwise)
-std::string binding_preamble(bool const Raytracing = false, bool const Lampimages = true);
+std::string binding_preamble(bool const Raytracing, bool const Lampimages);
 
 } // namespace vk14

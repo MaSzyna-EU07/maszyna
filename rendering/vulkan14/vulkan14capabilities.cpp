@@ -252,6 +252,11 @@ void query_capabilities(VkPhysicalDevice Physical, feature_chain &Queried, capab
 	Caps.optional.shader_output_layer = (Queried.v12.shaderOutputLayer == VK_TRUE);
 
 	// the ray queries: the structures of the extensions are asked about only where the device has the extensions
+	// 128 are left for the other images of the pass set and of the material set
+	Caps.indexed_images = (Queried.v12.shaderSampledImageArrayNonUniformIndexing == VK_TRUE) &&
+	                      (std::min({Caps.limits.maxPerStageDescriptorSampledImages, Caps.limits.maxPerStageDescriptorSamplers, Caps.limits.maxDescriptorSetSampledImages, Caps.limits.maxDescriptorSetSamplers,
+	                                 Caps.limits.maxPerStageResources}) >= bindings::LAMP_MAP_IMAGES + 128);
+
 	if (hasextension(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME) && hasextension(VK_KHR_RAY_QUERY_EXTENSION_NAME) && hasextension(VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME))
 	{
 		VkPhysicalDeviceAccelerationStructureFeaturesKHR acceleration{};
@@ -273,20 +278,16 @@ void query_capabilities(VkPhysicalDevice Physical, feature_chain &Queried, capab
 		properties2.pNext = &indexing;
 		vkGetPhysicalDeviceProperties2(Physical, &properties2);
 		Caps.rays.scratch_alignment = std::max<std::uint32_t>(accelerationproperties.minAccelerationStructureScratchOffsetAlignment, 1);
-		// the textures of the scenery the reflections are traced through, beside the other bindings of the stage
+		// the textures of the scenery the reflections are traced through, beside the other bindings of the stage and the maps of the lamps
 		// (combined image samplers: they count as samplers too)
 		auto const textures{std::min({Caps.limits.maxPerStageDescriptorSampledImages, Caps.limits.maxDescriptorSetSampledImages, Caps.limits.maxPerStageDescriptorSamplers,
 		                              Caps.limits.maxDescriptorSetSamplers, Caps.limits.maxPerStageResources})};
-		Caps.rays.max_indexed_textures = std::min<std::uint32_t>(textures > 64 ? textures - 64 : 0, 65536);
+		auto const others{64 + (Caps.indexed_images ? bindings::LAMP_MAP_IMAGES : 1)};
+		Caps.rays.max_indexed_textures = std::min<std::uint32_t>(textures > others ? textures - others : 0, 65536);
 		Caps.rays.query = (acceleration.accelerationStructure == VK_TRUE) && (rayquery.rayQuery == VK_TRUE) && (Queried.v12.bufferDeviceAddress == VK_TRUE) &&
 		                 (Queried.v12.runtimeDescriptorArray == VK_TRUE) && (Queried.v12.descriptorBindingPartiallyBound == VK_TRUE) && (Queried.v12.descriptorBindingVariableDescriptorCount == VK_TRUE) &&
 		                 (Queried.v12.shaderSampledImageArrayNonUniformIndexing == VK_TRUE) && (Caps.rays.max_indexed_textures >= 256);
 	}
-
-	// 128 are left for the other images of the pass set and of the material set
-	Caps.indexed_images = (Queried.v12.shaderSampledImageArrayNonUniformIndexing == VK_TRUE) &&
-	                      (std::min({Caps.limits.maxPerStageDescriptorSampledImages, Caps.limits.maxPerStageDescriptorSamplers, Caps.limits.maxDescriptorSetSampledImages, Caps.limits.maxDescriptorSetSamplers,
-	                                 Caps.limits.maxPerStageResources}) >= bindings::LAMP_MAP_IMAGES + 128);
 
 	// can the renderer run on it
 	if (!Caps.extensions.swapchain)
