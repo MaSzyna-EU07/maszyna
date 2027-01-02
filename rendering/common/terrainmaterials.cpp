@@ -439,6 +439,8 @@ bool terrain_materials::copy_layer(layer &Layer)
 	{
 		if (slots[i] < 0 || material.textures[slots[i]] == null_handle)
 			continue;
+		// the layer is drawn from it once, so it's needed whole until then
+		m_textures.mark_levels(material.textures[slots[i]], std::nullopt);
 		auto &source{m_textures.mark_as_used(material.textures[slots[i]])};
 		if (false == source.is_ready)
 		{
@@ -447,6 +449,12 @@ bool terrain_materials::copy_layer(layer &Layer)
 				return false;
 			if (state == TextureState::missing)
 				continue;
+		}
+		if (source.lacks_levels())
+		{
+			++Layer.attempts;
+			if (Layer.attempts < copy_attempts)
+				return false;
 		}
 		sources[i] = &source;
 	}

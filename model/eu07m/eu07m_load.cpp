@@ -590,6 +590,7 @@ class streamed_geometry : public gfx::geometry_source {
 		Chunk.userdata.reserve(geometry.vertex_userdata.size());
 		for (auto const &data : geometry.vertex_userdata)
 			Chunk.userdata.push_back({glm::vec4{data[0], data[1], data[2], data[3]}});
+		Chunk.span = gfx::MeshSpanOf(Chunk.indices, Chunk.positions, Chunk.attributes, Type);
 		if (false == Plain)
 			return;
 		Chunk.vertices = gfx::decode_compact(Chunk.positions, Chunk.attributes);

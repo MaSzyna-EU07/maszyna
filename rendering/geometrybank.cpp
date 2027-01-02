@@ -18,8 +18,13 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <cmath>
+#include <limits>
+#include <ranges>
 #include <tuple>
+#include <utility>
 
 namespace gfx {
 
@@ -376,6 +381,139 @@ decode_compact( position_array const &Positions, compact_array const &Attributes
     return vertices;
 }
 
+namespace {
+
+// the corners of the triangle of specified number, as indices into the sequence of the vertices drawn
+std::array<std::size_t, 3> cornersOf( std::size_t const Triangle, unsigned int const Type ) {
+
+    switch( Type ) {
+        case GL_TRIANGLE_STRIP: { return { Triangle, Triangle + 1, Triangle + 2 }; }
+        case GL_TRIANGLE_FAN: { return { 0, Triangle + 1, Triangle + 2 }; }
+        default: { return { 3 * Triangle, 3 * Triangle + 1, 3 * Triangle + 2 }; }
+    }
+}
+
+// values above zero with their weights, gathered by their size, eight steps to the double
+class spread {
+
+public:
+    void add( float const Value, float const Weight ) {
+        // the exponent and the three highest bits of the mantissa, from 2^-16 on
+        auto const size { static_cast<int>( std::bit_cast<std::uint32_t>( Value ) >> 20 ) - ( ( 127 - 16 ) << 3 ) };
+        auto &entry { m_steps[ static_cast<std::size_t>( std::clamp( size, 0, static_cast<int>( m_steps.size() ) - 1 ) ) ] };
+        entry.weight += Weight;
+        entry.largest = std::max( entry.largest, Value );
+    }
+    // the largest of the values, those of a hundredth of the whole weight left out, to a step
+    float largest_but_few( float const Weight ) const {
+        auto left { 0.01f * Weight };
+        for( auto const &step : m_steps | std::views::reverse ) {
+            left -= step.weight;
+            if( left < 0.f ) { return step.largest; }
+        }
+        return 0.f;
+    }
+
+private:
+    struct step {
+        float weight { 0.f };
+        float largest { 0.f };
+    };
+    std::array<step, 256> m_steps {};
+};
+
+// Position, Texture: of the vertex of an index
+template <typename Position_, typename Texture_>
+TextureSpan spanOf( index_array const &Indices, std::size_t const Vertexcount, unsigned int const Type, Position_ const &Position, Texture_ const &Texture ) {
+
+    auto const count { Indices.empty() ? Vertexcount : Indices.size() };
+    if( ( ( Type != GL_TRIANGLES ) && ( Type != GL_TRIANGLE_STRIP ) && ( Type != GL_TRIANGLE_FAN ) ) || ( count < 3 ) ) {
+        auto constexpr endless { std::numeric_limits<float>::infinity() };
+        return { endless, endless, endless, endless };
+    }
+    auto const triangles { Type == GL_TRIANGLES ? count / 3 : count - 2 };
+    // the metres of a repeat in the order of TextureSpan, by the area
+    std::array<spread, 4> metres;
+    auto area { 0.f };
+    for( std::size_t triangle = 0; triangle < triangles; ++triangle ) {
+        auto corners { cornersOf( triangle, Type ) };
+        if( false == Indices.empty() ) {
+            std::ranges::transform( corners, corners.begin(), [ &Indices ]( std::size_t const Corner ) { return static_cast<std::size_t>( Indices[ Corner ] ); } );
+        }
+        if( std::ranges::max( corners ) >= Vertexcount ) { continue; } // the restart of a strip
+        glm::vec3 const side1 { Position( corners[ 1 ] ) - Position( corners[ 0 ] ) };
+        glm::vec3 const side2 { Position( corners[ 2 ] ) - Position( corners[ 0 ] ) };
+        glm::vec2 const shift1 { Texture( corners[ 1 ] ) - Texture( corners[ 0 ] ) };
+        glm::vec2 const shift2 { Texture( corners[ 2 ] ) - Texture( corners[ 0 ] ) };
+        auto const size { glm::length( glm::cross( side1, side2 ) ) };
+        auto const turn { shift1.x * shift2.y - shift1.y * shift2.x };
+        // one of no area isn't seen, and one which shows a spot or a line of the texture shows no detail of it
+        if( ( false == ( size > 1e-10f ) ) || ( false == ( std::abs( turn ) > 1e-12f ) ) ) { continue; }
+        area += size;
+        auto const u { glm::length( side1 * shift2.y - side2 * shift1.y ) / std::abs( turn ) };
+        auto const v { glm::length( side2 * shift1.x - side1 * shift2.x ) / std::abs( turn ) };
+        metres[ 0 ].add( std::min( u, v * largestAnisotropy ), size );
+        metres[ 1 ].add( std::min( v, u * largestAnisotropy ), size );
+        metres[ 2 ].add( std::min( u, v * largestAnisotropy * largestAspect ), size );
+        metres[ 3 ].add( std::min( v, u * largestAnisotropy * largestAspect ), size );
+    }
+    return { metres[ 0 ].largest_but_few( area ), metres[ 1 ].largest_but_few( area ), metres[ 2 ].largest_but_few( area ), metres[ 3 ].largest_but_few( area ) };
+}
+
+} // namespace
+
+auto
+SpanOf( index_array const &Indices, position_array const &Positions, compact_array const &Attributes, unsigned int const Type ) -> TextureSpan {
+
+    return spanOf(
+        Indices, std::min( Positions.size(), Attributes.size() ), Type,
+        [ &Positions ]( std::size_t const Vertex ) { return Positions[ Vertex ]; },
+        [ &Attributes ]( std::size_t const Vertex ) { return Attributes[ Vertex ].texture; } );
+}
+
+auto
+SpanOf( index_array const &Indices, vertex_array const &Vertices, unsigned int const Type ) -> TextureSpan {
+
+    return spanOf(
+        Indices, Vertices.size(), Type,
+        [ &Vertices ]( std::size_t const Vertex ) { return Vertices[ Vertex ].position; },
+        [ &Vertices ]( std::size_t const Vertex ) { return Vertices[ Vertex ].texture; } );
+}
+
+auto
+MeshSpanOf( index_array const &Indices, position_array const &Positions, compact_array const &Attributes, unsigned int const Type ) -> MeshSpan {
+
+    MeshSpan result { .texture = SpanOf( Indices, Positions, Attributes, Type ) };
+    for( auto const &position : Positions ) {
+        result.low = glm::min( result.low, position );
+        result.high = glm::max( result.high, position );
+    }
+    return result;
+}
+
+auto
+MeshSpanOf( index_array const &Indices, vertex_array const &Vertices, unsigned int const Type ) -> MeshSpan {
+
+    MeshSpan result { .texture = SpanOf( Indices, Vertices, Type ) };
+    for( auto const &vertex : Vertices ) {
+        result.low = glm::min( result.low, vertex.position );
+        result.high = glm::max( result.high, vertex.position );
+    }
+    return result;
+}
+
+std::optional<gfx::MeshSpan>
+geometry_bank::span( gfx::geometry_handle const &Geometry ) {
+
+    if( ( Geometry.chunk == 0 ) || ( Geometry.chunk > m_chunks.size() ) ) { return std::nullopt; }
+    auto &chunk { geometry_bank::chunk( Geometry ) };
+    if( ( false == chunk.span.has_value() ) && ( false == streamed() ) ) {
+        // small enough to be worked out when it's asked for, as the source of a streamed one does when it reads it
+        chunk.span = ( chunk.compact() ? MeshSpanOf( chunk.indices, chunk.positions, chunk.attributes, chunk.type ) : MeshSpanOf( chunk.indices, chunk.vertices, chunk.type ) );
+    }
+    return chunk.span;
+}
+
 // creates a new chunk of the compact layout
 gfx::geometry_handle
 geometry_bank::create_compact( gfx::index_array &Indices, gfx::position_array &Positions, gfx::compact_array &Attributes, gfx::userdata_array &Userdata, unsigned int const Type ) {
@@ -728,6 +866,9 @@ geometry_bank::take_( bank_data &Data ) {
         chunk.attributes.swap( data.attributes );
         chunk.vertices.swap( data.vertices );
         chunk.userdata.swap( data.userdata );
+        if( data.span.has_value() ) {
+            chunk.span = data.span;
+        }
         bytes += memory_of( chunk.indices ) + memory_of( chunk.positions ) + memory_of( chunk.attributes ) + memory_of( chunk.vertices ) + memory_of( chunk.userdata );
     }
     m_databytes.store( bytes );
@@ -1136,6 +1277,14 @@ geometrybank_manager::type( gfx::geometry_handle const &Geometry ) const {
 
     if( false == valid( Geometry ) ) { return 0; }
     return bank( Geometry ).first->type( Geometry );
+}
+
+// what a repeat of the texture takes on specified chunk
+std::optional<gfx::MeshSpan>
+geometrybank_manager::span( gfx::geometry_handle const &Geometry ) const {
+
+    if( false == valid( Geometry ) ) { return std::nullopt; }
+    return bank( Geometry ).first->span( Geometry );
 }
 
 // kind of geometry of specified chunk

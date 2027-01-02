@@ -1377,6 +1377,19 @@ texture_source::load_DDS() {
         WriteLog( "Texture pixelcount exceeds specified limits, skipping mipmap level" );
     }
 
+    full_width = 0;
+    full_height = 0;
+    if( data_mapcount > 1 ) {
+        full_width = static_cast<int>( data_width );
+        full_height = static_cast<int>( data_height );
+    }
+    for( auto level = 0; ( level < leftout ) && ( data_mapcount > 1 ); ++level ) {
+        offset += std::size_t( ( data_width + 3 ) / 4 ) * ( ( data_height + 3 ) / 4 ) * blockSize;
+        data_width = std::max( data_width / 2, 1u );
+        data_height = std::max( data_height / 2, 1u );
+        --data_mapcount;
+    }
+
     if( data_mapcount <= 0 ) {
         // there's a chance we've discarded the provided mipmap(s) as too large
         WriteLog( "Texture \"" + name + "\" has no mipmaps which can fit currently set texture pixelcount limits." );
@@ -1448,7 +1461,7 @@ texture_source::load_KTX2() {
         return;
     }
 
-    auto const first { ktx2_first_level( *image ) };
+    auto first { ktx2_first_level( *image ) };
     if( first == image->levels.size() ) {
         WriteLog( std::format( "Texture \"{}\" has no mipmaps which can fit currently set texture pixelcount limits.", name ) );
         data_state = resource_state::failed;
@@ -1456,6 +1469,15 @@ texture_source::load_KTX2() {
     }
     if( first > 0 ) {
         WriteLog( std::format( "Texture pixelcount exceeds specified limits, skipping {} mipmap level(s) of \"{}\"", first, name ), logtype::texture );
+    }
+
+    full_width = 0;
+    full_height = 0;
+    if( ktx2::IsCompressed( image->format ) && ( first + 1 < image->levels.size() ) ) {
+        // of plain texels the largest level is the one the others are made of
+        full_width = static_cast<int>( ktx2::LevelExtent( image->width, first ) );
+        full_height = static_cast<int>( ktx2::LevelExtent( image->height, first ) );
+        first = std::min( first + static_cast<std::size_t>( leftout ), image->levels.size() - 1 );
     }
 
     auto const layout { ktx2_layout_of( image->format ) };
@@ -1888,6 +1910,12 @@ void
 texture_source::describe_dds() {
 
     type = ".dds";
+    describe_again();
+}
+
+void
+texture_source::describe_again() {
+
     request.reset();
     data = std::vector<unsigned char>();
     data_state = resource_state::none;
@@ -2485,6 +2513,115 @@ texture_bank::update() {
 }
 
 void
+texture_bank::mark_levels( texture_handle const Texture, std::optional<gfx::TextureSpan> const &Span ) {
+
+    if( ( Texture <= 0 )
+     || ( Texture >= static_cast<texture_handle>( m_textures.size() ) ) ) {
+        return;
+    }
+    if( m_needs.size() < m_textures.size() ) {
+        m_needs.resize( m_textures.size() );
+    }
+    auto &need { m_needs[ Texture ] };
+    need.told = true;
+    if( false == Span.has_value() ) {
+        need.whole = true;
+        return;
+    }
+    need.now.Widen( *Span );
+}
+
+std::optional<int>
+texture_bank::spare_levels( texture_source const &Texture, level_need const &Need, float const Pixels ) {
+
+    if( Need.whole || Need.wholebefore ) { return 0; }
+    if( ( false == Need.told ) && ( false == Need.toldbefore ) ) { return std::nullopt; }
+    auto span { Need.now };
+    span.Widen( Need.before );
+    return gfx::SpareTextureLevels( Texture.full_width, Texture.full_height, span.Scaled( Pixels ) );
+}
+
+// the needs told of so far become those before, and the new ones are gathered from nothing
+void
+texture_bank::turn_needs() {
+
+    for( auto &need : m_needs ) {
+        need.before = std::exchange( need.now, {} );
+        need.toldbefore = std::exchange( need.told, false );
+        need.wholebefore = std::exchange( need.whole, false );
+    }
+}
+
+void
+texture_bank::fit_first_levels( texture_handle const Texture ) {
+
+    auto &texture { *m_textures[ Texture ].first };
+    if( ( m_pixels <= 0.f )
+     || ( static_cast<std::size_t>( Texture ) >= m_needs.size() )
+     || ( true == texture.resident() )
+     || ( false == texture.streamed() )
+     || ( ( texture.request != nullptr ) && texture.request->submit.submitted ) ) {
+        return;
+    }
+    auto const spare { spare_levels( texture, m_needs[ Texture ], m_pixels ) };
+    if( ( false == spare.has_value() ) || ( *spare == texture.leftout ) ) { return; }
+    texture.leftout = *spare;
+    if( texture.request != nullptr ) {
+        texture.describe_again();
+    }
+}
+
+void
+texture_bank::fit_levels( float const Pixels ) {
+
+    // longer than needed_interval, so that what is within reach told of its needs in it
+    auto constexpr spanoftime { std::chrono::seconds { 15 } };
+    auto constexpr interval { std::chrono::milliseconds { 50 } };
+    auto constexpr patience { std::chrono::seconds { 2 } }; // before one which didn't get its levels is tried again
+    std::size_t constexpr atonce { 16 };
+    auto const now { resource_timestamp::clock::now() };
+    m_pixels = Pixels;
+    if( now - m_levelsfitted < interval ) { return; }
+    m_levelsfitted = now;
+    std::vector<std::pair<texture_handle, int>> larger;
+    std::vector<std::pair<texture_handle, int>> smaller;
+    std::size_t changing { 0 };
+    for( std::size_t index = 1; index < m_needs.size(); ++index ) {
+        auto const &source { *m_textures[ index ].first };
+        auto const &need { m_needs[ index ] };
+        if( source.busy() ) {
+            changing += ( now - need.changed < patience ? 1 : 0 );
+            continue;
+        }
+        if( ( false == source.resident() ) || ( false == source.streamed() ) || ( source.made_width() == 0 ) || source.drawninto || ( false == source.keeper.expired() )
+         || ( now - need.changed < patience ) ) {
+            continue;
+        }
+        auto const spare { spare_levels( source, need, Pixels ) };
+        if( false == spare.has_value() ) { continue; }
+        auto const width { std::max( source.full_width >> *spare, 1 ) };
+        if( width > source.made_width() ) {
+            larger.emplace_back( static_cast<texture_handle>( index ), *spare );
+        }
+        else if( ( width < source.made_width() ) && ( *spare > source.leftout ) && need.toldbefore ) {
+            smaller.emplace_back( static_cast<texture_handle>( index ), *spare );
+        }
+    }
+    // those which are short of detail go before those which have too much, and the ones which are the most short of it first
+    std::ranges::sort( larger, std::ranges::greater {}, [ this ]( auto const &Change ) { return m_textures[ Change.first ].first->leftout - Change.second; } );
+    larger.insert( larger.end(), smaller.begin(), smaller.end() );
+    for( auto const &[ texture, levels ] : larger ) {
+        if( changing >= atonce ) { break; }
+        m_needs[ texture ].changed = now;
+        changing += ( m_textures[ texture ].first->ChangeLevels( levels ) ? 1 : 0 );
+    }
+    if( now - m_needsturned >= spanoftime ) {
+        m_needsturned = now;
+        turn_needs();
+    }
+}
+
+void
 texture_bank::take_dds_files() {
 
     std::ranges::move( texture_loader::instance().converted(), std::back_inserter( m_ddsmade ) );
@@ -2572,6 +2709,7 @@ texture_bank::prefetch( texture_handle const Texture, glm::dvec3 const &Origin )
     }
     mark_as_needed( Texture, Origin );
     if( auto &texture { *m_textures[ Texture ].first }; false == texture.busy() ) {
+        fit_first_levels( Texture );
         texture.prefetch( &Origin );
     }
 }

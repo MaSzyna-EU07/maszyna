@@ -35,9 +35,9 @@ constexpr std::size_t cells_per_section { ( scene::EU07_SECTIONSIZE / scene::EU0
 
 // what the instance will need when it's drawn from within the margin: the geometry of a streamed model, asked for by its distance, and
 // with Textures its textures, asked for every while so that they stay (texture_bank::mark_as_needed())
-bool prefetch_instance( TAnimModel &Instance, glm::dvec3 const &Camera, double const Drawrange, bool const Textures ) {
+bool prefetch_instance( TAnimModel &Instance, glm::dvec3 const &Camera, double const Drawrange, bool const Textures, double const Speed ) {
 
-    auto *model { Instance.Model() };
+    auto const *model { Instance.Model() };
     if( ( model == nullptr ) || ( false == Instance.visible() ) ) { return false; }
     // as far as the walk of the scene draws it (scene_walk::Render( TAnimModel * )), and the margin
     auto const reach { std::min( std::sqrt( Instance.m_rangesquaredmax * Global.fDistanceFactor ), Drawrange ) + prefetch_margin };
@@ -46,8 +46,15 @@ bool prefetch_instance( TAnimModel &Instance, glm::dvec3 const &Camera, double c
     if( model->streamed() ) {
         GfxRenderer->Touch_Bank( model->m_geometrybank, static_cast<float>( distance ) );
     }
-    if( ( false == Textures ) || ( false == textures_due( Instance ) ) ) { return false; }
-    GfxRenderer->Prefetch_Textures( model, Instance.Material(), Camera );
+    auto const gap { std::max( distance - Instance.radius(), 0.0 ) };
+    // the camera comes closer by a quarter of the way at most until the instance is asked about again, and by what it goes while the
+    // textures are read
+    auto const interval { std::chrono::seconds { std::clamp( static_cast<int>( 0.25 * gap / std::max( Speed, 10.0 ) ), 1, static_cast<int>( texture_bank::needed_interval.count() ) ) } };
+    if( ( false == Textures ) || ( false == textures_due( Instance, interval ) ) ) { return false; }
+    if( false == GfxRenderer->Prefetch_Textures( Instance, Camera, Speed * static_cast<double>( interval.count() ) + 1.5 * Speed ) ) {
+        // again the next time the cell is gone through
+        Instance.textures_prefetched( 0 );
+    }
     return true;
 }
 
@@ -71,11 +78,11 @@ void prefetch_scenery( scene::basic_cell const &Cell, glm::dvec3 const &Camera )
 }
 
 // returns: the instances whose textures were asked for
-std::uint64_t prefetch_instances( scene::basic_cell::instance_sequence const &Instances, glm::dvec3 const &Camera, double const Drawrange, bool const Textures ) {
+std::uint64_t prefetch_instances( scene::basic_cell::instance_sequence const &Instances, glm::dvec3 const &Camera, double const Drawrange, bool const Textures, double const Speed ) {
 
     std::uint64_t textures { 0 };
     for( auto *instance : Instances ) {
-        if( ( instance != nullptr ) && prefetch_instance( *instance, Camera, Drawrange, Textures ) ) {
+        if( ( instance != nullptr ) && prefetch_instance( *instance, Camera, Drawrange, Textures, Speed ) ) {
             ++textures;
         }
     }
@@ -97,6 +104,14 @@ model_prefetch::update( glm::dvec3 const &Camera, bool const Whole ) {
     auto const *region { simulation::Region };
     if( region == nullptr ) { return; }
     auto const start { std::chrono::steady_clock::now() };
+    if( auto const passed { std::chrono::duration<double>( start - m_time ).count() }; passed > 0.25 ) {
+        // a jump isn't a speed
+        auto constexpr fastest { 100.0 };
+        auto const speed { glm::length( Camera - m_camera ) / passed };
+        m_speed = ( speed > 10.0 * fastest ? 0.0 : std::min( speed, fastest ) );
+        m_camera = Camera;
+        m_time = start;
+    }
     // as far as the walk draws anything (scene_walk::Render( TAnimModel * )): the draw range and the 250 m it adds
     auto const drawrange { static_cast<double>( Global.BaseDrawRange ) * Global.fDistanceFactor + 250.0 };
     auto const prefetchRange { drawrange + prefetch_margin };
@@ -120,8 +135,8 @@ model_prefetch::update( glm::dvec3 const &Camera, bool const Whole ) {
         if( textures ) {
             prefetch_scenery( cell, Camera );
         }
-        m_timing.textures += prefetch_instances( cell.m_instancesopaque, Camera, drawrange, textures );
-        m_timing.textures += prefetch_instances( cell.m_instancetranslucent, Camera, drawrange, textures );
+        m_timing.textures += prefetch_instances( cell.m_instancesopaque, Camera, drawrange, textures, m_speed );
+        m_timing.textures += prefetch_instances( cell.m_instancetranslucent, Camera, drawrange, textures, m_speed );
     }
     auto const spent { std::chrono::duration<double, std::milli>( std::chrono::steady_clock::now() - start ).count() };
     ++m_timing.passes;

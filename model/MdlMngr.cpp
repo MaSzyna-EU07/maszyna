@@ -32,6 +32,7 @@ TMdlContainer::LoadModel(std::string const &Name, bool const Dynamic, bool const
 
     Model = std::make_shared<TModel3d>();
     Model->m_streamable = Streamable;
+    Model->m_drawnelsewhere = ( false == Streamable ) && ( false == Dynamic );
     if( true == Model->LoadFromFile( Name, Dynamic ) ) {
         m_name = Name;
         return Model.get();
@@ -45,6 +46,19 @@ TMdlContainer::LoadModel(std::string const &Name, bool const Dynamic, bool const
 
 TModelsManager::modelcontainer_sequence TModelsManager::m_models { 1, TMdlContainer{} };
 TModelsManager::stringmodelcontainerindex_map TModelsManager::m_modelsmap;
+
+// the loaded models which not only the instances of the scenery draw
+std::vector<TModel3d *>
+TModelsManager::DrawnElsewhere() {
+
+    std::vector<TModel3d *> models;
+    for( auto const &container : m_models ) {
+        if( ( container.Model != nullptr ) && container.Model->m_drawnelsewhere ) {
+            models.push_back( container.Model.get() );
+        }
+    }
+    return models;
+}
 
 // what the loaded models keep in memory, for the debug panel
 TModelsManager::memory_data
@@ -183,6 +197,7 @@ TModelsManager::GetModel(std::string const &Name, bool const Dynamic, bool const
         Global.asCurrentTexturePath = buftp;
         // a model streamed for the scenery, wanted now by something which reads its vertices (a vehicle): its geometry kept for good
         if( ( model != nullptr ) && ( false == Streamable ) ) {
+            model->m_drawnelsewhere = ( model->m_drawnelsewhere || ( false == Dynamic ) );
             model->pin_geometry();
         }
         return model;

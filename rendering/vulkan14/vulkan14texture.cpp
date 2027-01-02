@@ -1369,18 +1369,48 @@ bool vulkan14_texture::TakeDds()
 		}
 		return true;
 	}
+	if (false == beginReplacing())
+	{
+		return false;
+	}
+	describe_dds();
+	makeReplacement();
+	return true;
+}
+
+bool vulkan14_texture::ChangeLevels(int const Levels)
+{
+	if ((false == m_made) || (m_id == 0) || (m_resources.background == nullptr) || (false == m_resources.background->running()) || (m_resources.pending == nullptr))
+	{
+		return false;
+	}
+	if (false == beginReplacing())
+	{
+		return false;
+	}
+	leftout = Levels;
+	describe_again();
+	makeReplacement();
+	return true;
+}
+
+bool vulkan14_texture::beginReplacing()
+{
 	if (int expected{job_none}; false == m_job.compare_exchange_strong(expected, job_running))
 	{
 		return false;
 	}
 	m_replacing = true;
-	describe_dds();
+	return true;
+}
+
+void vulkan14_texture::makeReplacement()
+{
 	auto const ticket{std::make_shared<job_ticket>(m_job, job_none)};
 	m_resources.background->add([this, ticket]() {
 		ticket->taken = true;
 		make_job();
 	});
-	return true;
 }
 
 void vulkan14_texture::release()

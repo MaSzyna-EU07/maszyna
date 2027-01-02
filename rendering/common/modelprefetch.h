@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 // textures of the instances are read ahead and kept too, where the renderer has it done so
 // (gfx_renderer::Prefetches_Textures())
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -47,6 +48,10 @@ private:
     std::size_t m_cursor { 0 };
     timing m_timing;
     std::vector<scene::basic_section *> m_sections;
+    // how fast the camera goes (m/s), measured from where it was at the time
+    double m_speed { 0.0 };
+    glm::dvec3 m_camera { 0.0 };
+    std::chrono::steady_clock::time_point m_time;
 };
 
 } // namespace gfx

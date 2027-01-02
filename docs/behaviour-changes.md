@@ -1643,6 +1643,12 @@ existing data.
   None are made for the textures with the trait `r`, nor with `ddsupperorigin yes`. Notices: players, by new files in
   the folders of the textures and by the memory; authors of textures: a DDS file made by hand has to be put over the game's.
   Needs: nothing; `compresstex no` turns it off.
+- **The largest mipmaps of a texture are on the card only where something near needs them** (#1721, Vulkan). What stands farther away
+  is seen at a smaller size than its texture has, so the levels nothing can show are left out, and read again from the file
+  as the camera comes closer or the view is zoomed. A DDS texture or a compressed KTX2 one only; the smallest is 128 texels
+  across. The same picture, by less video memory. Whole stay: the textures of the cab, of the sleepers and the
+  rails, of what has no model (the ground, the roads), and all of them in the editor. Notices: players, by the memory; a texture
+  may be a little less sharp for a moment after a jump or a fast zoom. Needs: nothing.
 - **The textures left behind are let go of after a minute, not ten, and the textures are always streamed** (#1713). What stands or
   runs farther than the draw range and 500 m from the camera gives its textures back a minute after it was last within
   reach or drawn, those which were loaded at the start and never drawn too (these stayed for the whole session before). What

@@ -270,6 +270,18 @@ void models_loaded( bool const Loaded ) {
     loads_models() = Loaded;
 }
 
+std::vector<int> BeamSkins() {
+
+    std::scoped_lock const lock { models_mutex() };
+    std::vector<int> skins;
+    for( auto const &[ name, model ] : known_models() ) {
+        if( model.skin > 0 ) {
+            skins.push_back( model.skin );
+        }
+    }
+    return skins;
+}
+
 beam_model const *timber_model() {
 
     return find_model( Global.Sleepers3D, std::string {}, -1.f );

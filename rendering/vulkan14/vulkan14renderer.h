@@ -133,7 +133,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	bool Supply_Bank(gfx::geometrybank_handle const &Bank, gfx::bank_data &Data) override;
 	// the streaming of the textures: read ahead by the prefetch of the models
 	bool Prefetches_Textures() const override;
-	void Prefetch_Textures(TModel3d *Model, material_data const *Skins, glm::dvec3 const &Origin) override;
+	bool Prefetch_Textures(TAnimModel &Instance, glm::dvec3 const &Origin, double const Approach) override;
 	std::size_t Textures_Being_Read() const override;
 	std::size_t Textures_Drawn_Late() const override;
 	void Collect_Start_Textures(bool const Collect) override;
@@ -905,6 +905,11 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	std::uint32_t push_draw_block();
 	void open_instance_window();
 	void keepVehicleTextures();
+	// the textures of the material read ahead (Prefetch_Material()), how much of them is needed told of already
+	void prefetchMaterial(material_handle const Material, glm::dvec3 const &Origin);
+	// the textures keep the levels the cameras can show (texture_bank::fit_levels())
+	void fitTextureLevels();
+	std::chrono::steady_clock::time_point othersMarked; // when MarkOthers() was called last
 
 	// the objects of the vulkan api: made by the main renderer, taken from it by a walker
 	std::unique_ptr<context> m_contextstore;

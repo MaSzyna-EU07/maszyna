@@ -5775,6 +5775,7 @@ void vulkan14_renderer::keepVehicleTextures()
 	if (m_colorpass.draw_range > 0.f)
 	{
 		modelTextures.KeepVehicles(*m_context->textures, m_materials, m_colorpass.pass_camera.position(), m_colorpass.draw_range + 500.0);
+		modelTextures.MarkVehicles(*m_context->textures, m_materials, m_geometry, m_colorpass.pass_camera.position(), m_colorpass.draw_range + 500.0);
 	}
 }
 
@@ -5803,33 +5804,46 @@ void prefetch_texture(texture_bank &Textures, texture_handle const Texture, glm:
 }
 } // namespace
 
-void vulkan14_renderer::Prefetch_Textures(TModel3d *Model, material_data const *Skins, glm::dvec3 const &Origin)
+bool vulkan14_renderer::Prefetch_Textures(TAnimModel &Instance, glm::dvec3 const &Origin, double const Approach)
 {
 	m_startorigin = Origin;
 	if (false == Prefetches_Textures())
 	{
-		return;
+		return true;
 	}
 	auto &textures{*m_context->textures};
-	if (Model != nullptr)
+	// before they are asked for, so that no more of them is read than it needs
+	auto const known{modelTextures.MarkLevels(textures, Instance, m_materials, m_geometry, Origin, Approach)};
+	if ((false == known) && (false == m_collectstart))
 	{
-		for (auto const texture : modelTextures.Of(Model, m_materials))
+		// its model is being read, and isn't drawn before that
+		return false;
+	}
+	if (Instance.Model() != nullptr)
+	{
+		for (auto const texture : modelTextures.Of(Instance.Model(), m_materials))
 		{
 			prefetch_texture(textures, texture, Origin, m_collectstart, m_starttextures);
 		}
 	}
-	if (Skins == nullptr)
+	for (auto const skin : Instance.Material()->replacable_skins)
 	{
-		return;
+		prefetchMaterial(skin, Origin);
 	}
-	for (auto const skin : Skins->replacable_skins)
+	return known;
+}
+
+void vulkan14_renderer::Prefetch_Material(material_handle const Material, glm::dvec3 const &Origin)
+{
+	if ((Material > 0) && (static_cast<std::size_t>(Material) < m_materials.size()) && Prefetches_Textures())
 	{
-		Prefetch_Material(skin, Origin);
+		// a shape or a track, which may be right at the camera
+		gfx::MarkWhole(*m_context->textures, m_materials.material(Material));
+		prefetchMaterial(Material, Origin);
 	}
 }
 
-
-void vulkan14_renderer::Prefetch_Material(material_handle const Material, glm::dvec3 const &Origin)
+void vulkan14_renderer::prefetchMaterial(material_handle const Material, glm::dvec3 const &Origin)
 {
 	if ((Material <= 0) || (static_cast<std::size_t>(Material) >= m_materials.size()) || (false == Prefetches_Textures()))
 	{
