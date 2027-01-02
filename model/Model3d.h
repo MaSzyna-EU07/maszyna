@@ -276,6 +276,9 @@ public:
 	uint32_t FlagsCheck();
 	void WillBeAnimated() {
         iFlags |= 0x4000; };
+    // whether something moves it, or may (WillBeAnimated())
+    bool Animated() const {
+        return ( ( iFlags & 0x4000 ) != 0 ) || ( b_Anim != TAnimType::at_None ); }
 	void InitialRotate(bool doit);
 	// the indices the submodel read from its file are tied to the Count submodels from s and the MatrixCount transforms from m; one
 	// past them (a damaged file) ties to none
@@ -389,6 +392,7 @@ private:
 public:
     // the geometry of the model may be streamed (modelstreaming): set by who asks for the model before it's loaded
     // (TModelsManager::GetModel()), for the scenery models
+    bool m_drawnelsewhere { true }; // not only the instances of the scenery and the vehicles draw it (TModelsManager::DrawnElsewhere())
     bool m_streamable { false };
 
     TModel3d() = default;

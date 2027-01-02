@@ -279,6 +279,11 @@ struct vulkan14_texture : public texture_source
 		return true;
 	}
 	bool TakeDds() override;
+	bool ChangeLevels(int const Levels) override;
+	int made_width() const override
+	{
+		return (m_image ? static_cast<int>(m_image->desc().extent.width) : 0);
+	}
 	void destroy() override;
 	// made from the data of a file of which every texel passes the alpha test of the shadow maps (gfx::texels_pass_alpha_test()):
 	// its shadows need no test. read after resident()
@@ -313,6 +318,9 @@ struct vulkan14_texture : public texture_source
 		done
 	};
 	make_result make(bool const Background);
+	// the image made anew by a background thread, of the file Describe describes, in the place of the one the texture has (publish()).
+	// returns: false when another thread has the texture
+	bool replaceImage(void (texture_source::*Describe)());
 	// the image of make(), of the data in a format the gpu samples
 	make_result make_image(texture_format const &format, bool const Background);
 	// the driver refused the image, or the staging buffer of the Bytes to fill it with, for Reason: outOfMemory() when the memory ran out,

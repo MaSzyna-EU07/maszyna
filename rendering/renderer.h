@@ -158,8 +158,9 @@ public:
     // Prefetch_Textures(), which the prefetch of the models calls (rendering/common/modelprefetch.h). the opengl renderer goes through
     // the cells for them itself
     virtual auto Prefetches_Textures() const -> bool { return false; }
-    // the data of the textures of the model and of the replaceable skins read ahead of their drawing, by the workers of the textures
-    virtual void Prefetch_Textures( TModel3d * /*Model*/, material_data const * /*Skins*/, glm::dvec3 const & /*Origin*/ ) { /* nothing to do by default */ }
+    // the data of the textures of the instance, its replaceable skins too, read ahead of their drawing, by the workers of the textures. Origin, the
+    // camera, comes closer by Approach at most till it's asked for again. returns: false when it isn't known yet how much of them it needs
+    virtual auto Prefetch_Textures( TAnimModel & /*Instance*/, glm::dvec3 const & /*Origin*/, double const /*Approach*/ ) -> bool { return true; }
     // the data of the textures of the material read ahead of its drawing (the shapes and the tracks of the scenery)
     virtual void Prefetch_Material( material_handle const /*Material*/, glm::dvec3 const & /*Origin*/ ) { /* nothing to do by default */ }
     // the textures whose data the workers are reading now, for the loading screen

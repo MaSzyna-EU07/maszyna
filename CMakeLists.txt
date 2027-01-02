@@ -776,6 +776,7 @@ set(SOURCES
 "rendering/common/materialparams.cpp"
 "rendering/common/modeltextures.cpp"
 "rendering/common/overlaylines.cpp"
+"rendering/common/texturelevels.cpp"
 "rendering/common/passcamera.cpp"
 "rendering/common/passprojection.cpp"
 "rendering/common/precipitationcone.cpp"

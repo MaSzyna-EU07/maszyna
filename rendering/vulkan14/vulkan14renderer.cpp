@@ -23,6 +23,9 @@ http://mozilla.org/MPL/2.0/.
 #include "imgui/imgui.h"
 #include "utilities/crashdump.h"
 
+#include <algorithm>
+#include <chrono>
+#include <cmath>
 #include <format>
 #include <ranges>
 #include <source_location>
@@ -1577,6 +1580,28 @@ void vulkan14_renderer::updateEnvironment()
 	}
 }
 
+void vulkan14_renderer::fitTextureLevels()
+{
+	if (false == Prefetches_Textures())
+	{
+		return;
+	}
+	if (auto const now{std::chrono::steady_clock::now()}; now - othersMarked > std::chrono::seconds{5})
+	{
+		othersMarked = now;
+		modelTextures.MarkOthers(*m_context->textures, m_materials);
+	}
+	auto lines{static_cast<float>(std::max(Global.fb_size.y, 1))};
+	for (auto const &viewport : m_viewports)
+	{
+		lines = std::max(lines, static_cast<float>(std::max(viewport.height, viewport.output_height)));
+	}
+	// the editor and its previews look at anything from anywhere, and a view of a projection of its own may be as narrow as it likes:
+	// the textures whole
+	auto const whole{EditorModeFlag || std::ranges::any_of(m_viewports, [](viewport_config const &Viewport) { return Viewport.proj_type == viewport_config::vp_type::custom; })};
+	m_context->textures->fit_levels(whole ? 1e9f : lines * Global.ZoomFactor / (2.f * std::tan(glm::radians(0.5f * Global.FieldOfView))));
+}
+
 void vulkan14_renderer::Update(double const Deltatime)
 {
 	want_hover_pick(Deltatime);
@@ -1586,6 +1611,7 @@ void vulkan14_renderer::Update(double const Deltatime)
 	if (m_context && m_context->textures && (true == simulation::is_ready))
 	{
 		m_context->textures->take_dds_files();
+		fitTextureLevels();
 	}
 
 	m_updateaccumulator += Deltatime;

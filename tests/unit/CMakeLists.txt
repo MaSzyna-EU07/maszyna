@@ -137,6 +137,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/utilities/childprocess.cpp"
 	# which textures the shadow maps draw without the alpha test
 	"${CMAKE_SOURCE_DIR}/rendering/common/texturealpha.cpp"
+	# and how many of the levels of a texture are needed from where it's seen
+	"${CMAKE_SOURCE_DIR}/rendering/common/texturelevels.cpp"
 	# and the compression of the tga textures into bc1 and bc3
 	"${CMAKE_SOURCE_DIR}/rendering/common/bc7encoder.cpp"
 	"${CMAKE_SOURCE_DIR}/rendering/common/blockcompression.cpp"

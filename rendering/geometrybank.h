@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "model/ResourceManager.h"
 #include "utilities/memorystats.h"
+#include "rendering/common/texturelevels.h"
 
 #include <array>
 #include <atomic>
@@ -18,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include <memory>
 #include <iterator>
 #include <mutex>
+#include <optional>
 #include <string>
 
 struct world_vertex;
@@ -95,6 +97,14 @@ static_assert( sizeof( compact_attributes ) == 16 );
 using position_array = std::vector<glm::vec3>;
 using compact_array = std::vector<compact_attributes>;
 
+// the span of the texture on triangles of the Type (GL_TRIANGLES, GL_TRIANGLE_STRIP, GL_TRIANGLE_FAN); without end for the points and the lines, whose textures are
+// needed whole
+auto SpanOf( index_array const &Indices, position_array const &Positions, compact_array const &Attributes, unsigned int Type ) -> TextureSpan;
+auto SpanOf( index_array const &Indices, vertex_array const &Vertices, unsigned int Type ) -> TextureSpan;
+// the same with the box around the vertices
+auto MeshSpanOf( index_array const &Indices, position_array const &Positions, compact_array const &Attributes, unsigned int Type ) -> MeshSpan;
+auto MeshSpanOf( index_array const &Indices, vertex_array const &Vertices, unsigned int Type ) -> MeshSpan;
+
 // the vertices the compact streams stand for (the normal and the tangent from the quaternion)
 auto decode_compact( position_array const &Positions, compact_array const &Attributes ) -> vertex_array;
 
@@ -105,6 +115,7 @@ struct chunk_data {
     compact_array attributes;
     vertex_array vertices;
     userdata_array userdata;
+    std::optional<MeshSpan> span; // of its texture, where the source worked it out
 };
 // the data of the chunks of a streamed bank, in the order the chunks were made in
 using bank_data = std::vector<chunk_data>;
@@ -247,6 +258,9 @@ public:
 	// kind of geometry of specified chunk, GL_TRIANGLES, GL_TRIANGLE_STRIP...; no_primitive for a handle to no chunk
 	auto primitive( gfx::geometry_handle const &Geometry ) const -> unsigned int;
 	static constexpr unsigned int no_primitive { ~0u };
+    // what a repeat of the texture takes on specified chunk, and the box around it. known once the data of the chunk was there, and kept when that goes;
+    // nothing before. the main thread
+    auto span( gfx::geometry_handle const &Geometry ) -> std::optional<gfx::MeshSpan>;
 
     // the streaming of the geometry (modelstreaming, geometrystreamer.h)
     // the chunks of the bank take their data from Source when they're drawn or read, and let go of it when they're unused for a
@@ -311,6 +325,7 @@ protected:
         // the compact layout (create_compact()): the positions and the attributes, empty for a chunk of basic_vertex
         gfx::position_array positions;
         gfx::compact_array attributes;
+        std::optional<gfx::MeshSpan> span; // geometry_bank::span()
         auto compact() const -> bool {
             return false == positions.empty(); }
         // NOTE: constructor doesn't copy provided geometry data, but moves it
@@ -501,6 +516,8 @@ public:
     auto type( gfx::geometry_handle const &Geometry ) const -> unsigned int;
 	// kind of geometry of specified chunk
 	auto primitive( gfx::geometry_handle const &Geometry ) const -> unsigned int;
+    // what a repeat of the texture takes on specified chunk (geometry_bank::span())
+    auto span( gfx::geometry_handle const &Geometry ) const -> std::optional<gfx::MeshSpan>;
     // sets target texture unit for the texture data stream
     auto units() -> gfx::stream_units & { return m_units; }
     // provides access to primitives count

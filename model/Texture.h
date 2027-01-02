@@ -27,6 +27,7 @@ http://mozilla.org/MPL/2.0/.
 #include "model/resourceindex.h"
 #include "gl/ubo.h"
 #include "interfaces/ITexture.h"
+#include "rendering/common/texturelevels.h"
 
 // BC7, core since GL 4.2 (ARB_texture_compression_bptc), the bundled glad is generated for 3.3. data_format of BC7 dds files,
 // which the vulkan renderer maps too
@@ -154,6 +155,17 @@ struct texture_source : public ITexture {
             return true; }
     // TakeDds() of a texture with no object of its own yet, or the description of the one which comes in its place
     void describe_dds();
+    // the largest Levels of the texture are left out from now on (texture_bank::fit_levels()): one made already stays drawn until the
+    // one of other levels is there. returns: false when it can't be begun now
+    virtual bool
+        ChangeLevels( int const /*Levels*/ ) {
+            return false; }
+    // the width of the texture as it's made, 0 when the renderer can't change its levels
+    virtual int
+        made_width() const {
+            return 0; }
+    // the file described anew, and read for the object which comes in the place of the one it has
+    void describe_again();
 
 // members
     bool has_alpha{ false }; // indicates the texture has alpha channel
@@ -167,6 +179,10 @@ struct texture_source : public ITexture {
     // texture gets the limit of the main thread when it asked, as the cab changes it for the length of its own load
     int maxsize { 0 };
     int max_size() const;
+    int leftout { 0 }; // the largest levels of the file, of those within maxtexturesize, which aren't read (ChangeLevels())
+    // the size of the texture with none of them left out, 0 until the file was described
+    int full_width { 0 };
+    int full_height { 0 };
 
 // methods
     void make_request();
@@ -387,6 +403,15 @@ public:
     void
         mark_as_needed( texture_handle const Texture, glm::dvec3 const &Origin );
     static constexpr std::chrono::seconds needed_interval { 10 };
+    // what draws the texture within reach of the camera needs of it: a repeat of it takes Span, in metres per metre of the distance to
+    // the camera. without Span it needs the whole texture. to be repeated every needed_interval at least. a texture which something
+    // else draws, which doesn't tell of it here, has to be told of without Span
+    void
+        mark_levels( texture_handle const Texture, std::optional<gfx::TextureSpan> const &Span );
+    // the largest levels of the textures which nothing within reach of the camera can show let go of, and read again once it comes closer.
+    // Pixels: on the screen, of a metre a metre away. to be called once a frame
+    void
+        fit_levels( float const Pixels );
     // releases the textures unused the longest, of Bytes together, those used within the last Idle left alone. to be called about once
     // a second whether there's something to release (0: nothing) or not: the times of the uses are told apart by these calls.
     // returns: the count and the bytes of what went
@@ -439,6 +464,28 @@ private:
     // be asked again
     bool
         take_dds_file( std::string_view Name ) const;
+    // what of a texture is needed, of the last two spans of time (mark_levels()): the levels go once nothing needed them for a whole one
+    struct level_need {
+        gfx::TextureSpan now;
+        gfx::TextureSpan before;
+        bool told { false }; // in this span of time
+        bool toldbefore { false };
+        bool whole { false };
+        bool wholebefore { false };
+        resource_timestamp changed; // the levels were changed last
+    };
+    // the largest levels of the texture which aren't needed; nothing when it isn't known
+    static std::optional<int>
+        spare_levels( texture_source const &Texture, level_need const &Need, float const Pixels );
+    void
+        turn_needs();
+    // the levels a texture about to be read begins with
+    void
+        fit_first_levels( texture_handle const Texture );
+    float m_pixels { 0.f }; // fit_levels() was told of last
+    std::vector<level_need> m_needs;
+    resource_timestamp m_needsturned; // the span of time of m_needs began
+    resource_timestamp m_levelsfitted;
     std::vector<std::string> m_ddsmade; // the names of the textures to take their dds files
     // checks whether specified texture is in the texture bank, made with these traits. returns texture id, or npos.
     texture_handle

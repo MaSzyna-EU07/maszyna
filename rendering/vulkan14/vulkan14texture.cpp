@@ -1369,12 +1369,32 @@ bool vulkan14_texture::TakeDds()
 		}
 		return true;
 	}
+	return replaceImage(&texture_source::describe_dds);
+}
+
+bool vulkan14_texture::ChangeLevels(int const Levels)
+{
+	if ((false == m_made) || (m_id == 0) || (m_resources.background == nullptr) || (false == m_resources.background->running()) || (m_resources.pending == nullptr))
+	{
+		return false;
+	}
+	auto const before{std::exchange(leftout, Levels)};
+	if (false == replaceImage(&texture_source::describe_again))
+	{
+		leftout = before;
+		return false;
+	}
+	return true;
+}
+
+bool vulkan14_texture::replaceImage(void (texture_source::*Describe)())
+{
 	if (int expected{job_none}; false == m_job.compare_exchange_strong(expected, job_running))
 	{
 		return false;
 	}
 	m_replacing = true;
-	describe_dds();
+	(this->*Describe)();
 	auto const ticket{std::make_shared<job_ticket>(m_job, job_none)};
 	m_resources.background->add([this, ticket]() {
 		ticket->taken = true;
