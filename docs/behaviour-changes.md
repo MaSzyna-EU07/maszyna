@@ -1605,7 +1605,7 @@ existing data.
 
 ## Rendering
 
-- **The game makes a DDS file beside a TGA texture which has none** (#NNN), and uses it from then on, already in the same
+- **The game makes a DDS file beside a TGA texture which has none** (#1715), and uses it from then on, already in the same
   session. All are in BC7, colours, normal maps and the other maps of values, and look as the TGA ones. The maps take a
   quarter of the memory of the card they took; opaque colours with Vulkan, which were in BC1, take twice theirs. The files are made in the background, once; where the folder can't be written to, nothing
   changes. With `defaultext tga` the newer of the two files is taken, so the textures which had both before look as they did.
