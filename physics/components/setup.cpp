@@ -253,8 +253,8 @@ void physics::Vehicle::FindUniversalNoPowerPosition()
 	}
 }
 
-// the first filling of the brake pipe takes a button which unlocks it, and a pressure the pipe gets to: without them nothing
-// would ever unlock it
+// the first filling of the brake pipe takes a button, and a pressure it ends at: without the button, or with a pressure the
+// pipe doesn't get to, nothing would ever unlock it, and without the pressure it would never be locked
 void physics::Vehicle::CheckFirstPipeFill()
 {
 	if (false == brakes.pipeLock.firstFillByButton)

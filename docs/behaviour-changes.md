@@ -1571,8 +1571,9 @@ existing data.
 - **The files of the 36WEa corrected after its users tried them.** In `docs/36wea/` the holding brake keeps 2.0 bar
   in the cylinders of the empty unit instead of 1.3 (`SBD` 0.72), the EP brake comes in for a moment before the ED
   one takes over (`MED_ScndDelayED`), and there is a compressor in car c as well: the screen of the cab failed with
-  one. The one of the car driven from works from 7.7 to 8 bar, the other from 8.5 to 10, so both fill an empty pipe
-  up to 8 bar. Notices: nobody until the files of the variants in `dynamic/` take them. Needs: the same merge.
+  one. The one of the car driven from works from 7.7 to 8 bar, the other from 8.5 to 10, so both fill an empty main
+  reservoir up to 8 bar. Notices: nobody until the files of the variants in `dynamic/` take them. Needs: the same
+  merge.
 
 ## Sound
 

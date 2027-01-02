@@ -7,17 +7,18 @@ the delays of the ED brake (Z-16, Z-32) are those of the files of the game; no o
 
 The files of the variants for the game take every figure of these files but those which stay as they are in the game: of
 the couplers between the cars (`AllowedFlag=-255`, here -1343 with the 24 V and the 3x400 V), of the pantograph
-(`MinH=0.38` and `CSW=1.4`, here 0.4 and 1.45), and the table of the positions of the brake valve in cars a and c (eight
-of them, here five). A key these files don't have stays in the file of the variant with the value it has in the game: the
-lights, the sounds, the doors, the speed control, the AI, the lock of the brake pipe, the relays, what brakes in an
-emergency, and the rest of them. Only these are left out:
+(`MinH=0.38` and `CSW=1.4`, here 0.4 and 1.45), the table of the positions of the brake valve in cars a and c (eight of
+them, here five), and the `ControlType` of the couplers at the ends, which has the name of the variant. A key these files
+don't have stays in the file of the variant with the value it has in the game: the lights, the sounds, the doors, the
+speed control, the AI, the lock of the brake pipe, the relays, what brakes in an emergency, and the rest of them. Only
+these are left out:
 
-- in cars a and c `eimclf=Yes`: with it half of the demand gives 68% of the force, without it 50% (the position 5 of 10 of the
-  variants asks for 0.44: 63% and 44%). The DTR doesn't tell of such a curve. And `fcfuH`, which is `fcfu` without
-  it;
-- in car b, which has no pantograph and no cab, the `Power:` section, `HAO` and `OMP`; its brake valve is that of these files;
-- in all of them `ValvePNBArea` (Z-26), `MaxCurrent`, `MED_EPVC=No` and `MED_Ncor=No` (the defaults), and the `MBF` of the hand
-  brake, which the unit doesn't have.
+- in cars a and c `eimclf=Yes`: with it half of the demand gives 68% of the force, without it 50% (the position 5 of 10 of
+  the variants asks for 0.44: 63% and 44%). The DTR doesn't tell of such a curve. Also `fcfuH`, which is `fcfu` without
+  it, `MaxCurrent` of `Power:`, and `MED_EPVC=No` and `MED_Ncor=No`, which are the defaults;
+- in car b, which has no pantograph and no cab, the `Power:` section, `HAO` and `OMP`; its brake valve is that of these
+  files;
+- in all of them `ValvePNBArea` (Z-26) and the `MBF` of the hand brake, which the unit doesn't have.
 
 The comments of the files mark each figure: A the text of the DTR, W worked out of it, L the internet (the card of the
 motor by TSA), Z assumed. The assumed ones, by their numbers there:
