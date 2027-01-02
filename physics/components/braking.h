@@ -201,7 +201,7 @@ struct PipeLock
 	double offPressure = -1.0; // LPOff
 	double unlockHandlePosition = -3.0; // HandlePipeUnlockPos: the position of the driver's valve that unlocks it
 	bool locked = false;
-	bool unlockPressed = false; // the button that unlocks it pressed
+	bool unlockPressed = false; // the button that unlocks it pressed, with the low voltage for it; worked out in each step
 	bool firstFillByButton = false; // FirstPipeFillByButton: the first filling since the low voltage came on takes the button, whatever the handle
 	bool filled = false; // the pipe has been at LPOff since the low voltage came on
 

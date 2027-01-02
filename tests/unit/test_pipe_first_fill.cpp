@@ -204,24 +204,26 @@ TEST_CASE("first fill of the brake pipe: the button held by the AI as a person t
 
 TEST_CASE("first fill of the brake pipe: the button works as long as it's pressed and there is the low voltage") {
 	vehicle car{definition::fiz("impuls_v1/31we-a_pr").set("Brake", "FirstPipeFillByButton", "Yes")};
-	auto const unlocks = [&](bool const LowVoltage) {
-		car->lowVoltage.Set24vAvailableForTest(LowVoltage);
-		car->lowVoltage.Set110vAvailableForTest(false);
+	auto const unlocks = [&](bool const Power24v, bool const Power110v) {
+		car->lowVoltage.Set24vAvailableForTest(Power24v);
+		car->lowVoltage.Set110vAvailableForTest(Power110v);
 		car->MainValveSupply();
 		return car->brakes.pipeLock.unlockPressed;
 	};
-	car->lowVoltage.Set24vAvailableForTest(false);
-	car->lowVoltage.Set110vAvailableForTest(false);
+	REQUIRE_FALSE(unlocks(false, false));
 	car->UniversalBrakeButton(0, 1); // pressed before the voltage comes on
-	CHECK_FALSE(unlocks(false));
-	CHECK(unlocks(true));
-	CHECK_FALSE(unlocks(false)); // held as the voltage goes off
-	CHECK(unlocks(true));
+	CHECK_FALSE(unlocks(false, false));
+	CHECK(unlocks(true, false));
+	CHECK_FALSE(unlocks(false, false)); // held as the voltage goes off
+	CHECK(unlocks(false, true));
+	CHECK(unlocks(true, true));
 	car->UniversalBrakeButton(0, 0);
-	CHECK_FALSE(unlocks(true));
-	// a snapshot saved with the button held: nobody holds it after the loading
-	car->brakes.pipeLock.unlockPressed = true;
-	CHECK_FALSE(unlocks(true));
+	CHECK_FALSE(unlocks(true, true));
+	// a snapshot written before, with the button held: nobody holds it after the loading
+	simulation::snapshot::record entry{"vehicle", car->Name};
+	entry.set("unlockpipe", true).set("power24v", true);
+	simulation::snapshot::apply_mover(car.physics(), entry);
+	CHECK_FALSE(unlocks(true, true));
 }
 
 TEST_CASE("first fill of the brake pipe: a snapshot of the simulation keeps it") {

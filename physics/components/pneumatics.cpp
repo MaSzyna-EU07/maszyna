@@ -468,7 +468,7 @@ bool physics::Vehicle::UniversalBrakeButton(int button, int state)
 	auto const pressedNow{state > 0 && false == brakes.universalButtonPressed[button]};
 	brakes.universalButtonPressed[button] = state > 0;
 	int flag = 0;
-	if (lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable())
+	if (lowVoltage.IsAvailable())
 	{
 		for (int i = 0; i < 3; i++)
 		{
