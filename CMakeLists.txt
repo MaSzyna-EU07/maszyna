@@ -266,6 +266,8 @@ set(SOURCES
 "vehicle/cab/train.cpp"
 "vehicle/cab/update.cpp"
 "world/TrkFoll.cpp"
+"world/animalfences.cpp"
+"world/animalfenceway.cpp"
 "world/deer.cpp"
 "world/animals.cpp"
 "world/sparrows.cpp"

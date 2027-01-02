@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "world/deer.h"
 #include "world/animals.h"
+#include "world/animalfences.h"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -17,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include <iterator>
 #include <numbers>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include "utilities/globalgraphics.h"
@@ -596,7 +598,7 @@ void change_deer(TAnimModel *&Model, glm::dvec3 const &Heading, vat_clip const &
 }
 
 // the way a deer would run away from Start along Heading: true where it can run over all of it (no water, no wall or cliff, down an
-// embankment or up a cutting no farther than Waybelow / Wayabove), Ground then the heights of the ground at equal steps along it
+// embankment or up a cutting no farther than Waybelow / Wayabove, no fence), Ground then the heights of the ground at equal steps along it
 // (the first one Start); Reason why not otherwise
 bool run_way(glm::dvec3 const &Start, glm::dvec3 const &Heading, std::array<double, Groundsamples> &Ground, std::string &Reason)
 {
@@ -623,6 +625,11 @@ bool run_way(glm::dvec3 const &Start, glm::dvec3 const &Heading, std::array<doub
 			return false;
 		}
 		Ground[sample] = here.height;
+	}
+	if (auto const fence{animal_fences::Find(std::array{Start, Start + Heading * length})}; false == fence.empty())
+	{
+		Reason = std::format("a fence {}", fence);
+		return false;
 	}
 	return true;
 }
@@ -864,9 +871,10 @@ bool walk_on(TTrack *&Track, double &Offset, double &Direction, double const Dis
 }
 
 // the side (1 left, -1 right) with ground to run over across the track at the place, First tried first; none where there's no such,
-// with the reasons told
-std::optional<double> side_to_run(path_place const &Place, double const First, std::string &Reasons)
+// with the reasons told. Farther: other places along the track, the fences beside which count as well
+std::optional<double> side_to_run(path_place const &Place, std::span<path_place const> const Farther, double const First, std::string &Reasons)
 {
+	auto const length{flight_way(Flighttime)};
 	for (auto const side : {First, -First})
 	{
 		auto const heading{left_of(Place.forward) * side};
@@ -874,11 +882,30 @@ std::optional<double> side_to_run(path_place const &Place, double const First, s
 		std::string reason;
 		if (run_way(Place.position, heading, ground, reason))
 		{
-			return side;
+			if (auto const fenced{[side, length](path_place const &There) {
+				    return false == animal_fences::Find(std::array{There.position, There.position + left_of(There.forward) * (side * length)}).empty();
+			    }};
+			    std::ranges::none_of(Farther, fenced))
+			{
+				return side;
+			}
+			reason = "a fence farther along the track";
 		}
 		Reasons += (Reasons.empty() ? "" : "; ") + reason;
 	}
 	return std::nullopt;
+}
+
+// whether a fence stands in the way of a veer going through the Places
+bool fence_in_veer(std::span<glm::dvec3 const> const Places)
+{
+	std::vector<glm::dvec3> path;
+	for (std::size_t i = 0; i < Places.size(); i += Veersample)
+	{
+		path.emplace_back(Places[i]);
+	}
+	path.emplace_back(Places.back());
+	return false == animal_fences::Find(path).empty();
 }
 
 } // namespace
@@ -1239,7 +1266,16 @@ bool simulation::deer_herd::spawn_boars(TDynamicObject const &Vehicle)
 	// the side with ground to run over, across the track (one picked at random first), as for the deer
 	auto const first{LocalRandom(0.0, 1.0) < 0.5 ? -1.0 : 1.0};
 	std::string reasons;
-	auto const side{side_to_run(place, first, reasons)};
+	// and no fence beside the track they run along before they leave it
+	std::vector<path_place> farther;
+	for (auto const share : {0.25, 0.5, 0.75, 1.0})
+	{
+		if (path_place at; boar_place(herd.track, herd.offset, herd.direction, share * Runalong, 0.0, at))
+		{
+			farther.emplace_back(at);
+		}
+	}
+	auto const side{side_to_run(place, farther, first, reasons)};
 	if (false == side.has_value())
 	{
 		WriteLog(std::format("Wild boars not put at {:.1f} {:.1f} {:.1f}: {}", place.position.x, place.position.y, place.position.z, reasons));
@@ -1636,5 +1672,5 @@ bool simulation::deer_herd::plan_veer(TTrack const &Track, boar &Animal, double 
 		}
 	}
 	Animal.stopping = false;
-	return true;
+	return false == fence_in_veer(Animal.veer.places);
 }
