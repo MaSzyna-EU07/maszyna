@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/vehicle.h"
 #include "physics/brakes.h"
 #include "simulation/simulationsnapshot.h"
+#include "utilities/globalsimulation.h"
 
 #include <algorithm>
 #include <array>
@@ -371,6 +372,9 @@ struct physics::Vehicle::snapshot_members
 		Visit("enginedamage", P.equipmentFaults);
 		Visit("warningsignal", V.warningSignal);
 		Visit("dimmer", V.modernDimmerPosition);
+		// the selectors of the pantographs of the two cabs
+		Visit("pantselector0", V.pantographCircuit.presets.second[VehicleEnd::front]);
+		Visit("pantselector1", V.pantographCircuit.presets.second[VehicleEnd::rear]);
 		Visit("tuhexstage", V.TUHEX_StageActual);
 	}
 
@@ -475,6 +479,10 @@ struct physics::Vehicle::snapshot_members
 		Visit("power24v", P.lowVoltage.power24vAvailable);
 		// prepared for being hauled dead: the scenery sets it, a switch of the physics can change it
 		Visit("pulleemode", V.pulleeMode);
+		// the fans of the resistors forced on, the mirrors kept folded, the water circuits of a diesel joined
+		Visit("rventforceon", V.rventForceOn);
+		Visit("mirrorsfolded", V.mirrorForbidden);
+		Visit("watercircuitslink", V.waterCircuitsLink);
 	}
 
 	// relays and contactors
@@ -549,6 +557,8 @@ struct physics::Vehicle::snapshot_members
 			return {bom_PS, bom_MED};
 		if (Key == "dimmer")
 			return {0, std::max(static_cast<int>(V.dimPositions.size()) - 1, 0)};
+		if (Key.starts_with("pantselector"))
+			return {0, std::max(static_cast<int>(V.pantographCircuit.presets.first.size()) - 1, 0)};
 		return {std::numeric_limits<int>::min(), std::numeric_limits<int>::max()};
 	}
 
@@ -1026,6 +1036,27 @@ struct physics::Vehicle::snapshot_members
 		}
 	}
 
+	// the energy the vehicle took from the line and gave back, only for one which did: the others' snapshots stay as they were
+	static void capture_energy_meter(snap::record &Entry, Vehicle const &V)
+	{
+		if (auto const &[drawn, returned]{V.EnergyMeter}; drawn != 0.0 || returned != 0.0)
+			Entry.set_numbers("energymeter", std::array{drawn, returned});
+	}
+
+	static void apply_energy_meter(Vehicle &V, snap::record const &Entry)
+	{
+		if (false == Entry.has("energymeter"))
+			return;
+		auto const values{Entry.numbers("energymeter")};
+		// no vehicle takes as much [kWh]
+		if (constexpr double most{1e9}; values.size() != 2 || false == std::ranges::all_of(values, [](double const Value) { return std::abs(Value) <= most; }))
+		{
+			Entry.refuse("energymeter", "it isn't the energy drawn and returned");
+			return;
+		}
+		V.EnergyMeter = {values[0], values[1]};
+	}
+
 	// the genset of a dual-mode vehicle and its traction selector. nothing for a vehicle without one, so the entries of
 	// the others stay as they were; a snapshot from before the genset was kept has none of the keys, and the genset
 	// stays as the .fiz left it
@@ -1302,6 +1333,120 @@ struct physics::Vehicle::snapshot_members
 		V.ComputeMass();
 	}
 
+	// the light model of a road vehicle (physics.roadsimple): whether the vehicle goes by it, what its driver asked for last,
+	// which it goes by till the next decision, and the acceleration of the last step. kept for the road vehicles only
+	static void capture_road_simple(snap::record &Entry, Vehicle const &V)
+	{
+		if ((V.CategoryFlag & 2) == 0)
+			return;
+		auto const &road{V.roadSimple};
+		Entry.set("roadsimple", road.active);
+		Entry.set("roadway", road.way);
+		Entry.set_numbers("roaddemand", std::array{road.demand.speed, road.demand.acceleration, road.demand.power ? 1.0 : 0.0});
+		Entry.set("roadacc", road.acceleration);
+		// of the mass the vehicle had when the light model took it, which a bus may have changed at a stop since
+		if (road.active)
+			Entry.set_numbers("roadlimits", std::array{road.limits.acceleration, road.limits.drive, road.limits.power, road.limits.braking, road.limits.speed});
+	}
+
+	// after the load and the speed. an entry without the light model, as the snapshots had none before, leaves it as the vehicle
+	// has it: the forces move the vehicle until its driver decides again
+	static void apply_road_simple(Vehicle &V, snap::record const &Entry)
+	{
+		if ((V.CategoryFlag & 2) == 0)
+			return;
+		auto &road{V.roadSimple};
+		Entry.get("roadway", road.way, -1, 1);
+		auto const demanded{apply_road_demand(road.demand, Entry)};
+		auto const acceleration{measure_limit("acc")};
+		Entry.get("roadacc", road.acceleration, -acceleration, acceleration);
+		if (auto active{false}; Entry.get("roadsimple", active))
+		{
+			// not without what the driver asked for, which would be to stand, nor with the physics asleep: the light model doesn't
+			// wake it, and the vehicle would stand for good. the forces have it until the driver decides again
+			road.active = active && demanded && V.physicActivation;
+			road.limits = road_motion::LimitsOf(V.totalMass, V.vmax);
+		}
+		if (auto const numbers{Entry.numbers("roadlimits")}; numbers.size() == 5)
+		{
+			if (std::ranges::all_of(numbers, [](double const number) { return number >= 0.0 && number <= measure_limit("v"); }))
+				road.limits = {numbers[0], numbers[1], numbers[2], numbers[3], numbers[4]};
+			else
+				Entry.refuse("roadlimits", "a number of them is out of its range");
+		}
+	}
+
+	// returns: true if the entry has what the driver of the road vehicle asked for last, and it was taken
+	static bool apply_road_demand(road_motion::Demand &Demand, snap::record const &Entry)
+	{
+		auto const numbers{Entry.numbers("roaddemand")};
+		if (numbers.size() != 3)
+			return false;
+		if (numbers[0] < 0.0 || numbers[0] > measure_limit("v") || std::abs(numbers[1]) > measure_limit("acc"))
+		{
+			Entry.refuse("roaddemand", "a number of it is out of its range");
+			return false;
+		}
+		Demand = {numbers[0], numbers[1], numbers[2] != 0.0};
+		return true;
+	}
+
+	// what the forces of the next step go by, and only the driver and the weather set after them: how hard the AI may speed a road
+	// vehicle up, and with physics.weather or physics.snow the weather around the vehicle, the snow on its track, and the water and
+	// the ice its brakes gathered
+	static void capture_surroundings(snap::record &Entry, Vehicle const &V)
+	{
+		if ((V.CategoryFlag & 2) != 0)
+			Entry.set("accelerationcap", V.accelerationCap);
+		if (false == Global.physics_weather.enabled && false == Global.physics_snow)
+			return;
+		auto const &weather{V.runningWeather};
+		Entry.set_numbers("runningweather",
+		                  std::array{weather.rain, weather.snow, weather.temperature, weather.wind_along, weather.wind_across, weather.air_density});
+		auto const &track{V.RunningTrack};
+		Entry.set_numbers("runningsnow", std::array{track.snow, track.snow_density, track.friction_dry});
+		Entry.set_numbers("brakeweather", std::array{V.brakeWeather.water, V.brakeWeather.ice});
+	}
+
+	// after the track. an entry without any of these, as the snapshots had none before, leaves the vehicle as it is
+	static void apply_surroundings(Vehicle &V, snap::record const &Entry)
+	{
+		if ((V.CategoryFlag & 2) != 0)
+			Entry.get("accelerationcap", V.accelerationCap, 0.0, measure_limit("acc"));
+		if (std::array<double, 6> numbers{}; numbers_within(Entry, "runningweather", numbers, {{{0.0, 1.0}, {0.0, 1.0}, {-100.0, 100.0}, {-200.0, 200.0}, {0.0, 200.0}, {0.1, 10.0}}}))
+			V.runningWeather = {numbers[0], numbers[1], numbers[2], numbers[3], numbers[4], numbers[5]};
+		if (std::array<double, 3> numbers{}; numbers_within(Entry, "runningsnow", numbers, {{{0.0, 100.0}, {0.0, 1000.0}, {0.0, 10.0}}}))
+		{
+			auto &track{V.RunningTrack};
+			track.snow = numbers[0];
+			track.snow_density = numbers[1];
+			track.friction_dry = numbers[2];
+		}
+		if (std::array<double, 2> numbers{}; numbers_within(Entry, "brakeweather", numbers, {{{0.0, 1.0}, {0.0, 1.0}}}))
+			V.brakeWeather = {numbers[0], numbers[1]};
+	}
+
+	// the numbers of the key, each within its range. returns: false, with one out of it refused, if they aren't all there
+	template <std::size_t Count_>
+	static bool numbers_within(snap::record const &Entry, std::string_view const Key, std::array<double, Count_> &Numbers,
+	                           std::array<std::pair<double, double>, Count_> const &Ranges)
+	{
+		auto const numbers{Entry.numbers(Key)};
+		if (numbers.size() != Count_)
+			return false;
+		for (std::size_t index = 0; index < Count_; ++index)
+		{
+			auto const &[least, most]{Ranges[index]};
+			if (numbers[index] < least || numbers[index] > most)
+			{
+				Entry.refuse(Key, "a number of it is out of its range");
+				return false;
+			}
+			Numbers[index] = numbers[index];
+		}
+		return true;
+	}
+
 	// the track under the vehicle as the last step was given it. the next step works its constants out from this one
 	// (the resistance of a curve in ComputeConstans()) before it's given the track anew
 	static void capture_running(snap::record &Entry, Vehicle const &V)
@@ -1375,6 +1520,23 @@ struct physics::Vehicle::snapshot_members
 			traction.TractionFreq = numbers[1];
 			traction.TractionMaxCurrent = numbers[2];
 			traction.TractionResistivity = numbers[3];
+		}
+	}
+
+	// the ends whose automatic coupler is locked until the vehicles part (after uncoupling, or a hit too fast for it to catch), only
+	// for a vehicle with one. without it the couplers of a pair still touching caught again as soon as the game was loaded
+	static void capture_coupler_locks(snap::record &Entry, Vehicle const &V)
+	{
+		if (auto const &joints{V.Couplers}; false == joints[0].AutomaticCouplingAllowed || false == joints[1].AutomaticCouplingAllowed)
+			Entry.set_numbers("couplerslocked", std::array{joints[0].AutomaticCouplingAllowed ? 0.0 : 1.0, joints[1].AutomaticCouplingAllowed ? 0.0 : 1.0});
+	}
+
+	static void apply_coupler_locks(Vehicle &V, snap::record const &Entry)
+	{
+		if (auto const locked{Entry.numbers("couplerslocked")}; locked.size() == 2)
+		{
+			V.Couplers[0].AutomaticCouplingAllowed = locked[0] == 0.0;
+			V.Couplers[1].AutomaticCouplingAllowed = locked[1] == 0.0;
 		}
 	}
 
@@ -1453,10 +1615,40 @@ struct physics::Vehicle::snapshot_members
 		// the couplers broken and not repaired yet, only for a vehicle with one: the others' snapshots stay as they were
 		if (auto const &joints{V.Couplers}; joints[0].broken || joints[1].broken)
 			Entry.set_numbers("couplersbroken", std::array{joints[0].broken ? 1.0 : 0.0, joints[1].broken ? 1.0 : 0.0});
+		// the adapters of the couplers, only for a vehicle which had one put on or taken off: for each end whether there's one, how much
+		// longer it makes the end and its height
+		if (auto const &joints{V.Couplers}; joints[0].adapter_handled || joints[1].adapter_handled)
+			Entry.set_numbers("coupleradapters", std::array{joints[0].has_adapter() ? 1.0 : 0.0, joints[0].adapter_length, joints[0].adapter_height,
+			                                                joints[1].has_adapter() ? 1.0 : 0.0, joints[1].adapter_length, joints[1].adapter_height});
+	}
+
+	// the adapters of the entry. one without them, saved before they were kept too, leaves the ones the scenery gave
+	static void apply_adapters(Vehicle &V, snap::record const &Entry)
+	{
+		if (false == Entry.has("coupleradapters"))
+			return;
+		auto const values{Entry.numbers("coupleradapters")};
+		// none is longer or higher [m]
+		if (constexpr double most{5.0}; values.size() != 6 || false == std::ranges::all_of(values, [](double const Value) { return Value >= 0.0 && Value <= most; }))
+		{
+			Entry.refuse("coupleradapters", "it isn't the adapters of two couplers");
+			return;
+		}
+		for (auto side{0}; side < 2; ++side)
+		{
+			auto &joint{V.Couplers[side]};
+			auto const *adapter{&values[3 * static_cast<std::size_t>(side)]};
+			auto const present{adapter[0] != 0.0};
+			joint.adapter_type = (present ? TCouplerType::Automatic : TCouplerType::NoCoupler);
+			joint.adapter_length = (present ? adapter[1] : 0.0);
+			joint.adapter_height = (present ? adapter[2] : 0.0);
+			joint.adapter_handled = true;
+		}
 	}
 
 	static void apply_couplers(Vehicle &V, snap::record const &Entry)
 	{
+		apply_adapters(V, Entry);
 		if (auto const broken{Entry.numbers("couplersbroken")}; broken.size() == 2)
 		{
 			V.Couplers[0].broken = broken[0] != 0.0;
@@ -1529,9 +1721,13 @@ void physics::Vehicle::SnapshotSave(simulation::snapshot::record &Entry) const
 	members::air(*this, parts, save);
 	members::capture_brake(Entry, *this);
 	members::capture_power(Entry, *this);
+	members::capture_energy_meter(Entry, *this);
 	members::capture_dieselelectric(Entry, *this);
 	members::capture_running(Entry, *this);
+	members::capture_surroundings(Entry, *this);
+	members::capture_road_simple(Entry, *this);
 	members::capture_couplers(Entry, *this);
+	members::capture_coupler_locks(Entry, *this);
 	members::capture_derailment(Entry, *this);
 	members::capture_asleep(Entry, *this);
 }
@@ -1562,9 +1758,13 @@ void physics::Vehicle::SnapshotLoad(simulation::snapshot::record const &Entry)
 	members::put(*this, parts);
 	members::apply_brake(*this, Entry);
 	members::apply_power(*this, Entry);
+	members::apply_energy_meter(*this, Entry);
 	members::apply_dieselelectric(*this, Entry);
 	members::apply_running(*this, Entry);
+	members::apply_surroundings(*this, Entry);
+	members::apply_road_simple(*this, Entry);
 	members::apply_couplers(*this, Entry);
+	members::apply_coupler_locks(*this, Entry);
 	members::apply_derailment(*this, Entry);
 	members::apply_asleep(*this, Entry);
 }

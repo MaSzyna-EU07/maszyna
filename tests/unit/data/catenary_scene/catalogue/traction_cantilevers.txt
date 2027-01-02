@@ -496,3 +496,253 @@ endregistration
 registration 129x tube 0.0000 clamp 0.0000 endregistration
 part 6111-05 kind steady length 2.4750 endpart
 scheme 167 3 reach 2.2000 2.6500 height 1.3000 registration 113x-3 mount steady 0.2200 assembly aux_steady role steady_insulator 7110-01 role steady 6111-05 role cord 4490-00 role cord_clamp 4210-02 role arms 6203-01 role arms_bracket 4260-01 endscheme
+// section breaks 0135 / 0136 and the tees with two networks
+part 9814-03 kind cord length 1.0000 model 4490-00 girth 1.9000 solid 0.00375 endpart
+part 4250-04 kind arm_holder point eye 0.0000 -0.0300 endpart
+part 4320-04 kind stay point hole_1 -2.1100 -0.0400 point hole_2 -2.0600 -0.0400 point hole_3 -2.0100 -0.0400 endpart
+part 4370-02 kind clamp point eye -0.0883 0.0060 endpart
+part 6101-03 kind tee_strut point eye -1.6475 1.6068 point hole_1 -2.3525 1.5461 point hole_2 -1.6823 1.4973 point slide_min -0.0631 0.0561 point slide_max -1.6426 1.4584 point slide_horizontal_min -1.8224 1.5911 point slide_horizontal_max -2.3024 1.5911 endpart
+part 4280-02 kind arm_holder point eye 0.0000 -0.1960 endpart
+part 4310-03 kind stay length 1.7200 point eye -1.7200 0.0000 endpart
+part 6124-01 kind tee_bar point hole_1 -1.0500 -0.0250 point hole_2 -1.0500 -0.0548 point slide_horizontal_min -0.1300 0.0000 point slide_horizontal_max -0.9899 0.0000 endpart
+part 4280-01 kind arm_holder point eye 0.0000 -0.1960 endpart
+part 6206-01 kind arms point holder 1.2100 0.0792 endpart
+part 6111-08 kind steady length 3.9750 endpart
+part 6115-01 kind tee_bar length 3.8504 radius 0.0000 point hole_1 -3.8504 0.0446 point slide_horizontal_min -0.1300 0.0000 point slide_horizontal_max -3.8004 0.0000 endpart
+part 6204-02 kind arms point holder 0.7958 0.1794 endpart
+part 6206-11 kind arms point holder 1.2100 0.0792 endpart
+part 4110-01 kind clamp endpart
+part 6206-1111 kind arms point holder 1.2054 0.0792 member 6206-11 0.1300 0.0000 0.0000 5.0000 member 4110-01 0.1300 0.0000 0.0000 0.0000 member 6206-11 -0.1400 0.0000 0.0000 -5.0000 member 4110-01 -0.1400 0.0000 0.0000 0.0000 endpart
+assembly tee_two_nets_tee_tilt
+  tee strut_mount stay_mount messenger
+
+  shift wire_b wire -0.3000 0
+  shift messenger_b wire_b 0 1.3
+  shift xbar_ref messenger_b 0 -messenger_clamp_b.rope.z-xbar_head.eye.z
+  level leg xbar_clamp xbar_ref xbar_clamp.eye.z
+  window leg xbar_clamp 0 leg.end
+  side xbar_pivot leg leg.xbar_clamp xbar_clamp.eye.z
+  shift xbar_start xbar_pivot xbar_head.eye.y xbar_head.eye.z
+  line xbar xbar_start dir -1 0
+  across xbar saddle_b_at messenger_b 0
+  window xbar saddle_b_at -xbar.slide_horizontal_min.y -xbar.slide_horizontal_max.y
+  shift saddle_b messenger_b 0 -messenger_clamp_b.rope.z
+  point xbar_end0 xbar@-xbar.hole_1.y
+  shift xbar_end xbar_end0 0 xbar.hole_1.z
+  shift xbar_hole2 xbar_end0 0 xbar.hole_2.z
+  shift tilt_a wire arms.holder.y arms.holder.z-arms_bracket.eye.z+steady.radius
+  shift tilt_b wire_b -arms_b.holder.y arms_b.holder.z-arms_bracket_b.eye.z+steady.radius
+  line tilt tilt_b toward tilt_a
+  point steady_start registration
+  repeat 30 steady_start
+  across tilt tilt_at steady_start 0
+  point tube_ref0 tilt@tilt.tilt_at
+  shift tube_ref tube_ref0 0 -steady_head.eye.z
+  level leg steady_clamp tube_ref steady_clamp.eye.z
+  side steady_pivot leg leg.steady_clamp steady_clamp.eye.z
+  shift steady_start steady_pivot steady_head.eye.y steady_head.eye.z
+  endrepeat
+  window leg steady_clamp 0 leg.end
+  line steady steady_start toward tilt_b
+  shift cord_far wire_b -3 0
+  side cord_hole steady -steady.hole_1.y steady.hole_1.z
+  line cord_line xbar_hole2 toward cord_hole
+  line cord_up cord_hole toward xbar_hole2
+  point cord_top cord_line@-cord_holder.eye.z
+  point cord_anchor cord_up@-cord_holder_b.eye.z
+  line rope_line strut.hole_1 toward xbar_end
+  point rope_top rope_line@-rope_holder.eye.z
+  place strut_insulator strut_pin strut_insulator -y
+  place strut strut_start tee -y
+  place stay_insulator stay_pin stay -y
+  place stay stay_start stay -y
+  place messenger_clamp saddle tee -y
+  place ?messenger_base saddle tee -y
+  place xbar_clamp leg@leg.xbar_clamp leg -y
+  place xbar_head xbar_pivot xbar -y
+  place xbar xbar_start xbar -y
+  place messenger_clamp_b saddle_b xbar -y
+  place steady_clamp leg@leg.steady_clamp leg -y
+  place steady_head steady_pivot steady -y
+  place steady steady_start steady -y
+  place cord_holder_b cord_hole cord_up -z
+  place cord_holder xbar_hole2 cord_line -z
+  stretch ?cord cord_anchor cord_top +z
+  place rope_holder strut.hole_1 rope_line -z
+  stretch rope xbar_end rope_top +z
+  hangarms ?arms arms_bracket ?arms_head steady registration
+  point wire_a wire
+  point wire wire_b
+  shift far_ref wire_b -1 0
+  hangarms ?arms_b arms_bracket_b ?arms_head_b steady far_ref
+  point wire wire_a
+  export wire_b
+  export messenger_b
+endassembly
+registration 0192 tube 0.2200 clamp 0.1689 endregistration
+registration 0184 tube 0.2752 clamp 0.1689 endregistration
+assembly tee_two_nets_tee
+  tee strut_mount stay_mount messenger
+
+  shift wire_b wire -0.3000 0
+  shift messenger_b wire_b 0 1.3
+  shift xbar_ref messenger_b 0 -messenger_clamp_b.rope.z-xbar_head.eye.z
+  level leg xbar_clamp xbar_ref xbar_clamp.eye.z
+  window leg xbar_clamp 0 leg.end
+  side xbar_pivot leg leg.xbar_clamp xbar_clamp.eye.z
+  shift xbar_start xbar_pivot xbar_head.eye.y xbar_head.eye.z
+  line xbar xbar_start dir -1 0
+  across xbar saddle_b_at messenger_b 0
+  window xbar saddle_b_at -xbar.slide_horizontal_min.y -xbar.slide_horizontal_max.y
+  shift saddle_b messenger_b 0 -messenger_clamp_b.rope.z
+  point xbar_end0 xbar@-xbar.hole_1.y
+  shift xbar_end xbar_end0 0 xbar.hole_1.z
+  shift xbar_hole2 xbar_end0 0 xbar.hole_2.z
+  shift tube_ref registration 0 -steady_head.eye.z
+  level leg steady_clamp tube_ref steady_clamp.eye.z
+  window leg steady_clamp 0 leg.end
+  side steady_pivot leg leg.steady_clamp steady_clamp.eye.z
+  shift steady_start steady_pivot steady_head.eye.y steady_head.eye.z
+  line steady steady_start dir -1 0
+  shift cord_far wire_b -3 0
+  side cord_hole steady -steady.hole_1.y steady.hole_1.z
+  line cord_line xbar_hole2 toward cord_hole
+  line cord_up cord_hole toward xbar_hole2
+  point cord_top cord_line@-cord_holder.eye.z
+  point cord_anchor cord_up@-cord_holder_b.eye.z
+  line rope_line strut.hole_1 toward xbar_end
+  point rope_top rope_line@-rope_holder.eye.z
+  place strut_insulator strut_pin strut_insulator -y
+  place strut strut_start tee -y
+  place stay_insulator stay_pin stay -y
+  place stay stay_start stay -y
+  place messenger_clamp saddle tee -y
+  place ?messenger_base saddle tee -y
+  place xbar_clamp leg@leg.xbar_clamp leg -y
+  place xbar_head xbar_pivot xbar -y
+  place xbar xbar_start xbar -y
+  place messenger_clamp_b saddle_b xbar -y
+  place steady_clamp leg@leg.steady_clamp leg -y
+  place steady_head steady_pivot steady -y
+  place steady steady_start steady -y
+  place cord_holder_b cord_hole cord_up -z
+  place cord_holder xbar_hole2 cord_line -z
+  stretch ?cord cord_anchor cord_top +z
+  place rope_holder strut.hole_1 rope_line -z
+  stretch rope xbar_end rope_top +z
+  hangarms ?arms arms_bracket ?arms_head steady registration
+  point wire_a wire
+  point wire wire_b
+  shift far_ref wire_b -1 0
+  hangarms ?arms_b arms_bracket_b ?arms_head_b steady far_ref
+  point wire wire_a
+  export wire_b
+  export messenger_b
+endassembly
+registration 0182 tube 0.2880 clamp 0.1689 endregistration
+registration 018x tube 0.2284 clamp 0.1689 endregistration
+assembly tee_two_nets
+  tee strut_mount stay_mount messenger
+
+  shift wire_b wire -0.3000 0
+  shift messenger_b wire_b 0 1.3
+  shift xbar_ref messenger_b 0 -messenger_clamp_b.rope.z-xbar_head.eye.z
+  level leg xbar_clamp xbar_ref xbar_clamp.eye.z
+  window leg xbar_clamp 0 leg.end
+  side xbar_pivot leg leg.xbar_clamp xbar_clamp.eye.z
+  shift xbar_start xbar_pivot xbar_head.eye.y xbar_head.eye.z
+  line xbar xbar_start dir -1 0
+  across xbar saddle_b_at messenger_b 0
+  window xbar saddle_b_at -xbar.slide_horizontal_min.y -xbar.slide_horizontal_max.y
+  shift saddle_b messenger_b 0 -messenger_clamp_b.rope.z
+  point xbar_end0 xbar@-xbar.hole_1.y
+  shift xbar_end xbar_end0 0 xbar.hole_1.z
+  shift xbar_hole2 xbar_end0 0 xbar.hole_2.z
+  shift tube_ref registration 0 -steady_head.eye.z
+  level leg steady_clamp tube_ref steady_clamp.eye.z
+  window leg steady_clamp 0 leg.end
+  side steady_pivot leg leg.steady_clamp steady_clamp.eye.z
+  shift steady_start steady_pivot steady_head.eye.y steady_head.eye.z
+  line steady steady_start dir -1 0
+  shift cord_far wire_b -3 0
+  project steady cord_clamp cord_far steady.length rules.cord_clamp_inset
+  point cord_clamp_at steady@steady.cord_clamp
+  shift cord_anchor cord_clamp_at 0 cord_clamp.eye
+  line cord_line xbar_hole2 toward cord_anchor
+  point cord_top cord_line@-cord_holder.eye.z
+  line rope_line strut.hole_1 toward xbar_end
+  point rope_top rope_line@-rope_holder.eye.z
+  place strut_insulator strut_pin strut_insulator -y
+  place strut strut_start tee -y
+  place stay_insulator stay_pin stay -y
+  place stay stay_start stay -y
+  place messenger_clamp saddle tee -y
+  place ?messenger_base saddle tee -y
+  place xbar_clamp leg@leg.xbar_clamp leg -y
+  place xbar_head xbar_pivot xbar -y
+  place xbar xbar_start xbar -y
+  place messenger_clamp_b saddle_b xbar -y
+  place steady_clamp leg@leg.steady_clamp leg -y
+  place steady_head steady_pivot steady -y
+  place steady steady_start steady -y
+  place cord_clamp cord_clamp_at steady.up +z
+  place cord_holder xbar_hole2 cord_line -z
+  stretch ?cord cord_anchor cord_top +z
+  place rope_holder strut.hole_1 rope_line -z
+  stretch rope xbar_end rope_top +z
+  hangarms ?arms arms_bracket ?arms_head steady registration
+  point wire_a wire
+  point wire wire_b
+  shift far_ref wire_b -1 0
+  hangarms ?arms_b arms_bracket_b ?arms_head_b steady far_ref
+  point wire wire_a
+  export wire_b
+  export messenger_b
+  roll steady -
+endassembly
+registration 112x-2 tube 0.2297 clamp -1.1450
+endregistration
+assembly tee_swing_wire_in
+  shift cord_far wire -3 0
+  tee strut_mount stay_mount messenger
+  shift tube_ref registration 0 -steady_head.eye.z
+  level leg steady_clamp tube_ref steady_clamp.eye.z
+  window leg steady_clamp 0 leg.end
+  side steady_pivot leg leg.steady_clamp steady_clamp.eye.z
+  shift steady_start steady_pivot steady_head.eye.y steady_head.eye.z
+  line steady steady_start dir -1 0
+  project steady cord_clamp cord_far steady.length rules.cord_clamp_inset
+  point cord_clamp_at steady@steady.cord_clamp
+  shift cord_anchor cord_clamp_at 0 cord_clamp.eye
+  line cord_line strut.hole_1 toward cord_anchor
+  point cord_top cord_line@-cord_holder.eye.z
+  place strut_insulator strut_pin strut_insulator -y
+  place strut strut_start tee -y
+  place stay_insulator stay_pin stay -y
+  place stay stay_start stay -y
+  place messenger_clamp saddle tee -y
+  place ?messenger_base saddle tee -y
+  place steady_clamp leg@leg.steady_clamp leg -y
+  place steady_head steady_pivot steady -y
+  place steady steady_start steady -y
+  place cord_clamp cord_clamp_at steady.up +z
+  place cord_holder strut.hole_1 cord_line -z
+  stretch ?cord cord_anchor cord_top +z
+  hangarms ?arms arms_bracket ?arms_head steady registration
+  shift second_ref wire messenger.y+messenger.y 0
+  project steady second_clamp second_ref steady.length rules.cord_clamp_inset
+  point second_tube steady@steady.second_clamp
+  shift second_wire second_tube 0 -second_clamp.eye.z
+  place ?second_clamp second_wire steady -y
+  export second_wire
+endassembly
+registration 111x-2 tube 0.2284 clamp 0.1689
+endregistration
+scheme 135 3 reach 2.2000 2.6500 height 1.7000 registration 111x-2 mount stay 1.7051 mount strut -0.0345 assembly tee_swing_wire_out role strut_insulator 7110-01 role strut 6101-03 role stay_insulator 7120-01 role stay 4310-03 role steady_clamp 4350-02 role steady_head 4350-01 role messenger_clamp 4160-01 role steady 6111-05 role cord 4490-00 role cord_clamp 4210-02 role cord_holder 4230-01 role arms 6204-02 role arms_bracket 4250-04 role second_clamp 4120-03 endscheme
+scheme 136 3 reach 2.2000 2.6500 height 1.7000 registration 112x-2 mount stay 1.7051 mount strut -0.0345 assembly tee_swing_wire_in role strut_insulator 7110-01 role strut 6101-03 role stay_insulator 7120-01 role stay 4310-03 role steady_clamp 4350-02 role steady_head 4350-01 role messenger_clamp 4160-01 role steady 6111-07 role cord 4490-00 role cord_clamp 4210-02 role cord_holder 4230-01 role arms 6204-02 role arms_bracket 4250-04 role second_clamp 4120-03 endscheme
+scheme 181 4 reach 2.6500 3.1000 height 1.7000 registration 018x mount stay 1.7451 mount strut -0.0468 assembly tee_two_nets role strut_insulator 7110-01 role strut 6101-04 role stay_insulator 7110-01 role stay 4320-04 role xbar_clamp 4350-02 role xbar_head 4370-02 role steady_clamp 4350-02 role steady_head 4370-02 role xbar 6124-01 role messenger_clamp 4160-01 role messenger_clamp_b 4160-01 role steady 6111-08 role cord 4490-00 role cord_clamp 4210-02 role cord_holder 4230-01 role rope 9814-03 role rope_holder 4230-01 role arms 6202-01 role arms_bracket 4250-03 role arms_b 6202-01 role arms_bracket_b 4250-03 endscheme
+scheme 182 4 reach 2.6500 3.1000 height 1.7000 registration 0182 mount stay 1.7451 mount strut -0.0468 assembly tee_two_nets role strut_insulator 7110-01 role strut 6101-04 role stay_insulator 7110-01 role stay 4320-04 role xbar_clamp 4350-02 role xbar_head 4370-02 role steady_clamp 4350-02 role steady_head 4370-02 role xbar 6124-01 role messenger_clamp 4160-01 role messenger_clamp_b 4160-01 role steady 6111-08 role cord 4490-00 role cord_clamp 4210-02 role cord_holder 4230-01 role rope 9814-03 role rope_holder 4230-01 role arms 6206-01 role arms_bracket 4260-01 role arms_b 6206-01 role arms_bracket_b 4260-01 endscheme
+scheme 184 4 reach 2.6500 3.1000 height 1.7000 registration 0184 mount stay 1.7451 mount strut -0.0468 assembly tee_two_nets_tee role strut_insulator 7110-01 role strut 6101-04 role stay_insulator 7110-01 role stay 4320-04 role xbar_clamp 4350-02 role xbar_head 4370-02 role steady_clamp 4350-02 role steady_head 4370-02 role xbar 6124-01 role messenger_clamp 4160-01 role messenger_clamp_b 4160-01 role steady 6115-01 role cord 4490-00 role cord_holder_b 4230-01 role cord_holder 4230-01 role rope 9814-03 role rope_holder 4230-01 role arms 6206-1111 role arms_bracket 4280-02 role arms_b 6206-01 role arms_bracket_b 4280-01 endscheme
+scheme 192 4 reach 2.6500 3.1000 height 1.7000 registration 0192 mount stay 1.7451 mount strut -0.0468 assembly tee_two_nets role strut_insulator 7110-01 role strut 6101-04 role stay_insulator 7110-01 role stay 4320-04 role xbar_clamp 4350-02 role xbar_head 4370-02 role steady_clamp 4350-02 role steady_head 4370-02 role xbar 6124-01 role messenger_clamp 4160-01 role messenger_clamp_b 4160-01 role steady 6111-08 role cord 4490-00 role cord_clamp 4210-02 role cord_holder 4230-01 role rope 9814-03 role rope_holder 4230-01 role arms 6201-04 role arms_bracket 4240-02 role arms_head 4240-22 role arms_b 6201-04 role arms_bracket_b 4240-02 role arms_head_b 4240-22 endscheme
+scheme 193 4 reach 2.6500 3.1000 height 1.7000 registration 018x mount stay 1.7451 mount strut -0.0468 assembly tee_two_nets role strut_insulator 7110-01 role strut 6101-04 role stay_insulator 7110-01 role stay 4320-04 role xbar_clamp 4350-02 role xbar_head 4370-02 role steady_clamp 4350-02 role steady_head 4370-02 role xbar 6124-01 role messenger_clamp 4160-01 role messenger_clamp_b 4160-01 role steady 6111-08 role cord 4490-00 role cord_clamp 4210-02 role cord_holder 4230-01 role rope 9814-03 role rope_holder 4230-01 role arms 6202-01 role arms_bracket 4250-03 role arms_b 6204-02 role arms_bracket_b 4250-04 endscheme
+scheme 194 4 reach 2.6500 3.1000 height 1.7000 registration 0184 mount stay 1.7451 mount strut -0.0468 assembly tee_two_nets_tee_tilt role strut_insulator 7110-01 role strut 6101-04 role stay_insulator 7110-01 role stay 4320-04 role xbar_clamp 4350-02 role xbar_head 4370-02 role steady_clamp 4350-02 role steady_head 4370-02 role xbar 6124-01 role messenger_clamp 4160-01 role messenger_clamp_b 4160-01 role steady 6115-01 role cord 4490-00 role cord_holder_b 4230-01 role cord_holder 4230-01 role rope 9814-03 role rope_holder 4230-01 role arms 6205-02 role arms_bracket 4280-02 role arms_b 6206-1111 role arms_bracket_b 4280-02 endscheme

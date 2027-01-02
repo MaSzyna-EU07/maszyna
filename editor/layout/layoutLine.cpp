@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <format>
 #include <limits>
+#include <numbers>
 #include <optional>
 
 namespace layout
@@ -23,7 +24,6 @@ namespace layout
 namespace
 {
 
-double constexpr kPi{3.14159265358979323846};
 double constexpr kSame{1e-6}; // m: a straight shorter than this is none, a curve within this of its node begins at it
 double constexpr kCantStep{0.5}; // mm: a smaller change isn't a step of the cant (the norms engine takes it alike)
 double constexpr kRailBase{1500.0}; // mm between the middles of the rail heads, the base of the roll
@@ -57,6 +57,320 @@ std::optional<double> tier_value(norms::thresholds const &Limits)
 		if (bound->has_value())
 			return (*bound)->value;
 	return std::nullopt;
+}
+
+// what each element is in its curve: the transitions there are, first and last, and the arc between them
+void name_roles(std::vector<element> &Elements, bool const In, bool const Out)
+{
+	using enum element_role;
+	for (auto &element : Elements)
+		element.role = arc;
+	if (Out)
+		Elements.back().role = transition_out;
+	if (In)
+		Elements.front().role = transition_in;
+}
+
+// the line laid between its ends, a step after another: each false, with the reason in the errors, where the line can't be laid as given
+class line_solver
+{
+  public:
+	line_solver(line_shape const &Shape, end_condition const &Start, end_condition const &End) : m_shape{Shape}, m_start{Start}, m_end{End}, m_count{Shape.vertices.size()} {}
+
+	solved_line solve()
+	{
+		if (lay_polygon() && fit_curves() && measure_straights() && lay_elements() && lay_cant() && lay_grades())
+			set_ends();
+		return std::move(m_result);
+	}
+
+  private:
+	bool fail(std::string Error)
+	{
+		m_result.errors.push_back(std::move(Error));
+		return false;
+	}
+	std::string vertex_name(std::size_t const Index) const { return std::format("vertex {}", number(m_shape.vertices[Index].id)); }
+
+	// the point at the end of the side of the polygon lies on the one at its start
+	std::string no_side(std::size_t const Side) const
+	{
+		if (Side == 0)
+			return std::format("{} lies on the start of the line", m_count > 0 ? vertex_name(0) : "the end");
+		return std::format("{} lies on {}", vertex_name(Side - 1), Side < m_count ? vertex_name(Side) : "the end of the line");
+	}
+
+	// the sides of the polygon: the start, the vertices, the end
+	bool lay_polygon()
+	{
+		m_polygon.push_back(geometry::plan_of(m_start.position));
+		for (auto const &vertex : m_shape.vertices)
+			m_polygon.push_back(vertex.point);
+		m_polygon.push_back(geometry::plan_of(m_end.position));
+		for (std::size_t i = 0; i + 1 < m_polygon.size(); ++i)
+		{
+			auto const length{glm::distance(m_polygon[i], m_polygon[i + 1])};
+			if (length < 1e-3)
+				return fail(no_side(i));
+			m_lengths.push_back(length);
+			m_directions.push_back((m_polygon[i + 1] - m_polygon[i]) / length);
+		}
+		if (m_count == 0 && (m_start.continues || m_end.continues))
+			return fail("a line going on from a curve at its end needs a vertex for the curve");
+		return true;
+	}
+
+	// the curves of the vertices, each in the frame of its first tangent point
+	bool fit_curves()
+	{
+		m_curves.resize(m_count);
+		m_cants.resize(m_count);
+		for (std::size_t k = 0; k < m_count; ++k)
+		{
+			auto const &vertex{m_shape.vertices[k]};
+			auto const deflection{geometry::signed_angle(m_directions[k], m_directions[k + 1])};
+			if (std::abs(deflection) > std::numbers::pi - 1e-6)
+				return fail(std::format("the line turns back at {}", vertex_name(k)));
+			if (vertex.cant < 0.0)
+				return fail(std::format("{}: a cant leaning out of the turn", vertex_name(k)));
+			auto const from{k == 0 && m_start.continues ? m_start.curvature : 0.0};
+			auto const to{k + 1 == m_count && m_end.continues ? m_end.curvature : 0.0};
+			m_curves[k] = fit_curve(m_shape.transition, deflection, vertex.radius, vertex.transition_in, vertex.transition_out, from, to);
+			if (false == m_curves[k].error.empty())
+				return fail(std::format("{}: {}", vertex_name(k), m_curves[k].error));
+			if (m_curves[k].elements.empty() && vertex.cant > 0.0)
+				return fail(std::format("{}: a cant where the line doesn't turn", vertex_name(k)));
+			m_cants[k] = sign_of(deflection) * vertex.cant;
+		}
+		return true;
+	}
+
+	// the curves leave less than nothing of the side of the polygon
+	std::string overlap(std::size_t const Side) const
+	{
+		if (Side == 0)
+			return std::format("{}: the curve starts {:.3f} m before the start of the line", vertex_name(0), -m_straights[Side]);
+		if (Side == m_count)
+			return std::format("{}: the curve ends {:.3f} m past the end of the line", vertex_name(m_count - 1), -m_straights[Side]);
+		return std::format("the curves of {} and {} overlap by {:.3f} m", vertex_name(Side - 1), vertex_name(Side), -m_straights[Side]);
+	}
+
+	// the straights between the curves: what the tangents leave of the sides of the polygon
+	bool measure_straights()
+	{
+		m_straights.resize(m_count + 1);
+		for (std::size_t i = 0; i <= m_count; ++i)
+		{
+			auto const taken{(i > 0 ? m_curves[i - 1].tangent_out : 0.0) + (i < m_count ? m_curves[i].tangent_in : 0.0)};
+			m_straights[i] = m_lengths[i] - taken;
+			if (m_straights[i] < -kSame)
+				return fail(overlap(i));
+			if (auto const held{(i == 0 && m_start.continues) || (i == m_count && m_end.continues)}; held && m_straights[i] > kSame)
+				return fail(std::format("{}: the curve has to {} right at the node, where the track goes on from a curve; it's {:.3f} m off", vertex_name(i == 0 ? 0 : m_count - 1),
+				                        i == 0 ? "begin" : "end", m_straights[i]));
+		}
+		return true;
+	}
+
+	void push(element Element)
+	{
+		Element.chainage = m_result.length;
+		m_result.length += Element.length;
+		m_result.elements.push_back(Element);
+	}
+
+	// the elements one after another, each placed from the points of the polygon: the straights along its sides, the curves from their
+	// tangent points, so nothing drifts along the line
+	bool lay_elements()
+	{
+		for (std::size_t i = 0; i <= m_count; ++i)
+		{
+			if (m_straights[i] > kSame)
+			{
+				auto const from{i == 0 ? m_polygon[0] : m_polygon[i] + m_directions[i] * m_curves[i - 1].tangent_out};
+				auto straight{make_straight(from, m_directions[i], m_straights[i])};
+				straight.vertex = i < m_count ? number(m_shape.vertices[i].id) : 0;
+				push(straight);
+			}
+			if (i < m_count)
+				lay_curve(i);
+		}
+		return false == m_result.elements.empty() || fail("the line has no length");
+	}
+	void lay_curve(std::size_t const Index)
+	{
+		// a curve beginning at the start node begins there to the bit
+		auto const tangent_point{Index == 0 && m_straights[0] <= kSame ? m_polygon[0] : m_polygon[Index + 1] - m_directions[Index] * m_curves[Index].tangent_in};
+		for (auto const &local : m_curves[Index].elements)
+		{
+			auto placed{in_frame(local, tangent_point, m_directions[Index])};
+			placed.vertex = number(m_shape.vertices[Index].id);
+			push(placed);
+		}
+	}
+
+	void stretch(element const &Along, double const Begin, double const Finish, ramp_shape const Ramp)
+	{
+		if (Along.end_chainage() - Along.chainage > 0.0)
+			m_result.cant.emplace_back(Along.chainage, Along.end_chainage(), Begin, Finish, Ramp);
+	}
+
+	// the cant: held along the arcs, ramped along the transitions, 0 along the straights; a change with no transition to ramp it along
+	// is a step, which isn't allowed
+	bool lay_cant()
+	{
+		m_cant = m_start.continues ? m_start.cant : 0.0;
+		std::size_t curve{0};
+		for (std::size_t i = 0; i < m_result.elements.size(); ++i)
+		{
+			auto const &e{m_result.elements[i]};
+			if (e.role == element_role::straight)
+			{
+				if (std::abs(m_cant) > kCantStep)
+					return fail(std::format("a cant of {:.0f} mm on the straight at {:.1f} m", std::abs(m_cant), e.chainage));
+				stretch(e, 0.0, 0.0, ramp_shape::linear);
+				m_cant = 0.0;
+				continue;
+			}
+			while (curve + 1 < m_count && number(m_shape.vertices[curve].id) != e.vertex)
+				++curve;
+			auto const after{curve + 1 == m_count && m_end.continues ? m_end.cant : 0.0};
+			if (false == lay_cant_of(e, curve, after))
+				return false;
+			if (false == ends_curve(i))
+				continue;
+			// the last element of a curve with no transition out: what follows starts at the cant the curve leaves
+			if (std::abs(m_cant - after) > kCantStep)
+				return fail(std::format("{}: the cant steps by {:.0f} mm where the curve ends, with no transition curve to ramp it along", vertex_name(curve), std::abs(m_cant - after)));
+			m_cant = after;
+		}
+		if (auto const end_cant{m_end.continues ? m_end.cant : 0.0}; std::abs(m_cant - end_cant) > kCantStep)
+			return fail(std::format("the cant steps by {:.0f} mm at the end of the line", std::abs(m_cant - end_cant)));
+		return true;
+	}
+	// the cant along an element of the curve, After it the cant of what follows
+	bool lay_cant_of(element const &Element, std::size_t const Curve, double const After)
+	{
+		auto const target{m_cants[Curve]};
+		if (Element.role == element_role::transition_in)
+		{
+			stretch(Element, m_cant, target, m_shape.ramp);
+			m_cant = target;
+			return true;
+		}
+		auto const arc{Element.role == element_role::arc};
+		if (std::abs(m_cant - target) > kCantStep)
+			return fail(arc ? std::format("{}: the cant steps by {:.0f} mm where the arc begins, with no transition curve to ramp it along", vertex_name(Curve), std::abs(m_cant - target)) :
+			                  std::format("{}: the cant steps by {:.0f} mm in the curve", vertex_name(Curve), std::abs(m_cant - target)));
+		m_cant = arc ? target : After;
+		stretch(Element, target, m_cant, arc ? ramp_shape::linear : m_shape.ramp);
+		return true;
+	}
+	bool ends_curve(std::size_t const Index) const
+	{
+		auto const &elements{m_result.elements};
+		return Index + 1 == elements.size() || elements[Index + 1].vertex != elements[Index].vertex || elements[Index + 1].role == element_role::straight;
+	}
+
+	// the grade line: the heights of the nodes at the ends, the breaks between them rounded with their vertical curves
+	bool lay_grades()
+	{
+		auto &profile{m_result.profile};
+		profile.emplace_back(0.0, m_start.position.y, 0.0, 0.0);
+		for (auto const &point : m_shape.grades)
+		{
+			if (point.chainage <= profile.back().chainage + 1e-3 || point.chainage >= m_result.length - 1e-3)
+				return fail(std::format("the grade break at {:.1f} m isn't between the one before it and the end of the line, {:.1f} m long", point.chainage, m_result.length));
+			if (point.vertical_radius <= 0.0)
+				return fail(std::format("the grade break at {:.1f} m has no vertical radius", point.chainage));
+			profile.emplace_back(point.chainage, point.elevation, point.vertical_radius, 0.0);
+		}
+		profile.emplace_back(m_result.length, m_end.position.y, 0.0, 0.0);
+		for (std::size_t i = 1; i + 1 < profile.size(); ++i)
+		{
+			auto &point{profile[i]};
+			auto const before{(point.elevation - profile[i - 1].elevation) / (point.chainage - profile[i - 1].chainage)};
+			auto const after{(profile[i + 1].elevation - point.elevation) / (profile[i + 1].chainage - point.chainage)};
+			point.tangent = point.vertical_radius * std::abs(after - before) * 0.5;
+		}
+		for (std::size_t i = 0; i + 1 < profile.size(); ++i)
+		{
+			auto const &a{profile[i]};
+			auto const &b{profile[i + 1]};
+			if (a.tangent + b.tangent > b.chainage - a.chainage + 1e-9)
+				return fail(std::format("the vertical curves at {:.1f} m and {:.1f} m overlap by {:.2f} m", a.chainage, b.chainage, a.tangent + b.tangent - (b.chainage - a.chainage)));
+		}
+		return true;
+	}
+
+	void set_ends()
+	{
+		auto const &first{m_result.elements.front()};
+		auto const &last{m_result.elements.back()};
+		m_result.start = {m_start.position, m_directions.front(), first.curvature(0.0), m_result.cant_at(0.0), m_result.grade(0.0)};
+		m_result.end = {m_end.position, m_directions.back(), last.curvature(last.length), m_result.cant.empty() ? 0.0 : m_result.cant.back().end, m_result.grade(m_result.length)};
+	}
+
+	line_shape const &m_shape;
+	end_condition const &m_start;
+	end_condition const &m_end;
+	std::size_t m_count; // of the vertices, and of their curves
+	std::vector<glm::dvec2> m_polygon;
+	std::vector<glm::dvec2> m_directions; // of the sides of the polygon
+	std::vector<double> m_lengths;
+	std::vector<curve_fit> m_curves;
+	std::vector<double> m_cants; // of the curves, signed
+	std::vector<double> m_straights;
+	double m_cant{0.0}; // reached so far along the line
+	solved_line m_result;
+};
+
+norms::element_kind kind_in_norms(element_kind const Kind)
+{
+	if (Kind == element_kind::straight)
+		return norms::element_kind::straight;
+	return Kind == element_kind::arc ? norms::element_kind::arc : norms::element_kind::transition;
+}
+
+// the cant rounded to 5 mm, within the limits
+double rounded_cant(double const Cant, double const Low, double const High)
+{
+	auto rounded{std::round(Cant / 5.0) * 5.0};
+	if (rounded > High)
+		rounded = std::floor(High / 5.0) * 5.0;
+	else if (rounded < Low)
+		rounded = std::ceil(Low / 5.0) * 5.0;
+	return std::clamp(rounded, Low, High);
+}
+
+// the limits of the cant of a curve: by its deficiency, its excess and its greatest cant
+struct cant_bounds
+{
+	norms::thresholds deficiency;
+	norms::thresholds excess;
+	norms::thresholds cant;
+};
+
+// the cant within the deficiency, the excess and the greatest cant of the preferred values, else within the ones which only warn,
+// else the most the cant may be: the regular cant where it's among them, rounded to 5 mm
+double cant_within(cant_bounds const &Bounds, double const Speed, double const Slow, double const Radius)
+{
+	double most{0.0};
+	for (auto const tier : {&norms::thresholds::prefer, &norms::thresholds::warn, &norms::thresholds::block})
+	{
+		auto low{0.0};
+		auto high{1e9};
+		if (auto const &bound{Bounds.deficiency.*tier})
+			low = std::max(low, norms::least_cant(Speed, Radius, bound->value));
+		if (auto const &bound{Bounds.excess.*tier})
+			high = std::min(high, norms::greatest_cant(Slow, Radius, bound->value));
+		if (auto const &bound{Bounds.cant.*tier})
+			high = std::min(high, bound->value);
+		if (low <= high)
+			return std::max(0.0, rounded_cant(std::clamp(norms::regular_cant(Speed, Radius), low, high), low, high));
+		most = high;
+	}
+	return std::max(0.0, std::floor(most / 5.0) * 5.0);
 }
 
 } // namespace
@@ -105,10 +419,7 @@ curve_fit fit_curve(transition_shape const Shape, double const Deflection, doubl
 		chain(result.elements, make_arc({}, {1.0, 0.0}, curvature, arc), origin, direction);
 	if (out > 0.0)
 		chain(result.elements, parabola ? make_parabola({}, {1.0, 0.0}, out, side * Radius, false) : make_spiral(kind, {}, {1.0, 0.0}, curvature, To, out), origin, direction);
-	for (auto &element : result.elements)
-	{
-		element.role = &element == &result.elements.front() && in > 0.0 ? element_role::transition_in : &element == &result.elements.back() && out > 0.0 ? element_role::transition_out : element_role::arc;
-	}
+	name_roles(result.elements, in > 0.0, out > 0.0);
 	// the tangent points: where the tangent at the start and the one at the end cross
 	glm::dvec2 const leaving{std::cos(Deflection), std::sin(Deflection)};
 	double first{0.0};
@@ -127,7 +438,7 @@ std::size_t solved_line::element_at(double const Chainage) const
 {
 	if (elements.empty())
 		return 0;
-	auto const next{std::upper_bound(elements.begin(), elements.end(), Chainage, [](double const Value, element const &Element) { return Value < Element.chainage; })};
+	auto const next{std::ranges::upper_bound(elements, Chainage, {}, &element::chainage)};
 	return next == elements.begin() ? 0 : static_cast<std::size_t>(std::prev(next) - elements.begin());
 }
 
@@ -153,7 +464,7 @@ double solved_line::cant_at(double const Chainage) const
 {
 	if (cant.empty())
 		return 0.0;
-	auto const next{std::upper_bound(cant.begin(), cant.end(), Chainage, [](double const Value, cant_stretch const &Stretch) { return Value < Stretch.from; })};
+	auto const next{std::ranges::upper_bound(cant, Chainage, {}, &cant_stretch::from)};
 	auto const &stretch{next == cant.begin() ? cant.front() : *std::prev(next)};
 	auto const span{stretch.to - stretch.from};
 	auto const t{span > 0.0 ? std::clamp((Chainage - stretch.from) / span, 0.0, 1.0) : 1.0};
@@ -243,237 +554,7 @@ double solved_line::nearest(glm::dvec2 const &Point) const
 
 solved_line solve(line_shape const &Shape, end_condition const &Start, end_condition const &End)
 {
-	solved_line result;
-	auto const &vertices{Shape.vertices};
-	auto const count{vertices.size()};
-	std::vector<glm::dvec2> polygon{geometry::plan_of(Start.position)};
-	for (auto const &vertex : vertices)
-		polygon.push_back(vertex.point);
-	polygon.push_back(geometry::plan_of(End.position));
-	auto const vertex_name = [&](std::size_t const Index) { return std::format("vertex {}", number(vertices[Index].id)); };
-
-	std::vector<glm::dvec2> directions;
-	std::vector<double> lengths;
-	for (std::size_t i = 0; i + 1 < polygon.size(); ++i)
-	{
-		auto const length{glm::distance(polygon[i], polygon[i + 1])};
-		if (length < 1e-3)
-		{
-			result.errors.push_back(i == 0 ? std::format("{} lies on the start of the line", count > 0 ? vertex_name(0) : "the end")
-			                                : std::format("{} lies on {}", vertex_name(i - 1), i < count ? vertex_name(i) : "the end of the line"));
-			return result;
-		}
-		lengths.push_back(length);
-		directions.push_back((polygon[i + 1] - polygon[i]) / length);
-	}
-	if (count == 0 && (Start.continues || End.continues) && (Start.curvature != 0.0 || End.curvature != 0.0 || Start.cant != 0.0 || End.cant != 0.0))
-	{
-		result.errors.emplace_back("a line going on from a curve at its end needs a vertex for the curve");
-		return result;
-	}
-
-	// the curves of the vertices, each in the frame of its first tangent point
-	std::vector<curve_fit> curves(count);
-	std::vector<double> cants(count);
-	for (std::size_t k = 0; k < count; ++k)
-	{
-		auto const &vertex{vertices[k]};
-		auto const deflection{geometry::signed_angle(directions[k], directions[k + 1])};
-		if (std::abs(deflection) > kPi - 1e-6)
-		{
-			result.errors.push_back(std::format("the line turns back at {}", vertex_name(k)));
-			return result;
-		}
-		if (vertex.cant < 0.0)
-		{
-			result.errors.push_back(std::format("{}: a cant leaning out of the turn", vertex_name(k)));
-			return result;
-		}
-		auto const from{k == 0 && Start.continues ? Start.curvature : 0.0};
-		auto const to{k + 1 == count && End.continues ? End.curvature : 0.0};
-		curves[k] = fit_curve(Shape.transition, deflection, vertex.radius, vertex.transition_in, vertex.transition_out, from, to);
-		if (false == curves[k].error.empty())
-		{
-			result.errors.push_back(std::format("{}: {}", vertex_name(k), curves[k].error));
-			return result;
-		}
-		if (curves[k].elements.empty() && vertex.cant > 0.0)
-		{
-			result.errors.push_back(std::format("{}: a cant where the line doesn't turn", vertex_name(k)));
-			return result;
-		}
-		cants[k] = sign_of(deflection) * vertex.cant;
-	}
-
-	// the straights between the curves: what the tangents leave of the sides of the polygon
-	std::vector<double> straights(count + 1);
-	for (std::size_t i = 0; i <= count; ++i)
-	{
-		auto const taken{(i > 0 ? curves[i - 1].tangent_out : 0.0) + (i < count ? curves[i].tangent_in : 0.0)};
-		straights[i] = lengths[i] - taken;
-		if (straights[i] < -kSame)
-		{
-			if (i == 0)
-				result.errors.push_back(std::format("{}: the curve starts {:.3f} m before the start of the line", vertex_name(0), -straights[i]));
-			else if (i == count)
-				result.errors.push_back(std::format("{}: the curve ends {:.3f} m past the end of the line", vertex_name(count - 1), -straights[i]));
-			else
-				result.errors.push_back(std::format("the curves of {} and {} overlap by {:.3f} m", vertex_name(i - 1), vertex_name(i), -straights[i]));
-			return result;
-		}
-		auto const held{(i == 0 && Start.continues) || (i == count && End.continues)};
-		if (held && straights[i] > kSame)
-		{
-			result.errors.push_back(std::format("{}: the curve has to {} right at the node, where the track goes on from a curve; it's {:.3f} m off", vertex_name(i == 0 ? 0 : count - 1),
-			                                    i == 0 ? "begin" : "end", straights[i]));
-			return result;
-		}
-	}
-
-	// the elements one after another, each placed from the points of the polygon: the straights along its sides, the curves from their
-	// tangent points, so nothing drifts along the line
-	double chainage{0.0};
-	auto const push = [&](element Element) {
-		Element.chainage = chainage;
-		chainage += Element.length;
-		result.elements.push_back(Element);
-	};
-	for (std::size_t i = 0; i <= count; ++i)
-	{
-		if (straights[i] > kSame)
-		{
-			auto const from{i == 0 ? polygon[0] : polygon[i] + directions[i] * curves[i - 1].tangent_out};
-			auto straight{make_straight(from, directions[i], straights[i])};
-			straight.vertex = i < count ? number(vertices[i].id) : 0;
-			push(straight);
-		}
-		if (i == count)
-			break;
-		// a curve beginning at the start node begins there to the bit
-		auto const tangent_point{i == 0 && straights[0] <= kSame ? polygon[0] : polygon[i + 1] - directions[i] * curves[i].tangent_in};
-		for (auto const &local : curves[i].elements)
-		{
-			auto placed{in_frame(local, tangent_point, directions[i])};
-			placed.vertex = number(vertices[i].id);
-			push(placed);
-		}
-	}
-	result.length = chainage;
-	if (result.elements.empty())
-	{
-		result.errors.emplace_back("the line has no length");
-		return result;
-	}
-
-	// the cant: held along the arcs, ramped along the transitions, 0 along the straights; a change with no transition to ramp it along
-	// is a step, which isn't allowed
-	auto cant{Start.continues ? Start.cant : 0.0};
-	auto const stretch = [&](double const From, double const To, double const Begin, double const Finish, ramp_shape const Ramp) {
-		if (To - From > 0.0)
-			result.cant.push_back({From, To, Begin, Finish, Ramp});
-	};
-	std::size_t curve{0};
-	for (std::size_t i = 0; i < result.elements.size(); ++i)
-	{
-		auto const &e{result.elements[i]};
-		if (e.role == element_role::straight)
-		{
-			if (std::abs(cant) > kCantStep)
-			{
-				result.errors.push_back(std::format("a cant of {:.0f} mm on the straight at {:.1f} m", std::abs(cant), e.chainage));
-				return result;
-			}
-			stretch(e.chainage, e.end_chainage(), 0.0, 0.0, ramp_shape::linear);
-			cant = 0.0;
-			continue;
-		}
-		while (curve + 1 < count && number(vertices[curve].id) != e.vertex)
-			++curve;
-		auto const target{cants[curve]};
-		auto const after{curve + 1 == count && End.continues ? End.cant : 0.0};
-		switch (e.role)
-		{
-		case element_role::transition_in:
-			stretch(e.chainage, e.end_chainage(), cant, target, Shape.ramp);
-			cant = target;
-			break;
-		case element_role::arc:
-			if (std::abs(cant - target) > kCantStep)
-			{
-				result.errors.push_back(std::format("{}: the cant steps by {:.0f} mm where the arc begins, with no transition curve to ramp it along", vertex_name(curve), std::abs(cant - target)));
-				return result;
-			}
-			stretch(e.chainage, e.end_chainage(), target, target, ramp_shape::linear);
-			cant = target;
-			break;
-		case element_role::transition_out:
-			if (std::abs(cant - target) > kCantStep)
-			{
-				result.errors.push_back(std::format("{}: the cant steps by {:.0f} mm in the curve", vertex_name(curve), std::abs(cant - target)));
-				return result;
-			}
-			stretch(e.chainage, e.end_chainage(), target, after, Shape.ramp);
-			cant = after;
-			break;
-		default: break;
-		}
-		// the last element of a curve with no transition out: what follows starts at the cant the curve leaves
-		auto const last_of_curve{i + 1 == result.elements.size() || result.elements[i + 1].vertex != e.vertex || result.elements[i + 1].role == element_role::straight};
-		if (last_of_curve && std::abs(cant - after) > kCantStep)
-		{
-			result.errors.push_back(std::format("{}: the cant steps by {:.0f} mm where the curve ends, with no transition curve to ramp it along", vertex_name(curve), std::abs(cant - after)));
-			return result;
-		}
-		if (last_of_curve)
-			cant = after;
-	}
-	auto const end_cant{End.continues ? End.cant : 0.0};
-	if (std::abs(cant - end_cant) > kCantStep)
-	{
-		result.errors.push_back(std::format("the cant steps by {:.0f} mm at the end of the line", std::abs(cant - end_cant)));
-		return result;
-	}
-
-	// the grade line: the heights of the nodes at the ends, the breaks between them rounded with their vertical curves
-	result.profile.push_back({0.0, Start.position.y, 0.0, 0.0});
-	for (auto const &point : Shape.grades)
-	{
-		if (point.chainage <= result.profile.back().chainage + 1e-3 || point.chainage >= result.length - 1e-3)
-		{
-			result.errors.push_back(std::format("the grade break at {:.1f} m isn't between the one before it and the end of the line, {:.1f} m long", point.chainage, result.length));
-			return result;
-		}
-		if (point.vertical_radius <= 0.0)
-		{
-			result.errors.push_back(std::format("the grade break at {:.1f} m has no vertical radius", point.chainage));
-			return result;
-		}
-		result.profile.push_back({point.chainage, point.elevation, point.vertical_radius, 0.0});
-	}
-	result.profile.push_back({result.length, End.position.y, 0.0, 0.0});
-	for (std::size_t i = 1; i + 1 < result.profile.size(); ++i)
-	{
-		auto &point{result.profile[i]};
-		auto const before{(point.elevation - result.profile[i - 1].elevation) / (point.chainage - result.profile[i - 1].chainage)};
-		auto const after{(result.profile[i + 1].elevation - point.elevation) / (result.profile[i + 1].chainage - point.chainage)};
-		point.tangent = point.vertical_radius * std::abs(after - before) * 0.5;
-	}
-	for (std::size_t i = 0; i + 1 < result.profile.size(); ++i)
-	{
-		auto const &a{result.profile[i]};
-		auto const &b{result.profile[i + 1]};
-		if (a.tangent + b.tangent > b.chainage - a.chainage + 1e-9)
-		{
-			result.errors.push_back(std::format("the vertical curves at {:.1f} m and {:.1f} m overlap by {:.2f} m", a.chainage, b.chainage, a.tangent + b.tangent - (b.chainage - a.chainage)));
-			return result;
-		}
-	}
-
-	auto const &first{result.elements.front()};
-	auto const &last{result.elements.back()};
-	result.start = {Start.position, directions.front(), first.curvature(0.0), result.cant_at(0.0), result.grade(0.0)};
-	result.end = {End.position, directions.back(), last.curvature(last.length), result.cant.empty() ? 0.0 : result.cant.back().end, result.grade(result.length)};
-	return result;
+	return line_solver{Shape, Start, End}.solve();
 }
 
 norms::line described(solved_line const &Line, norms::line_class const &Class, std::string Name)
@@ -483,7 +564,7 @@ norms::line described(solved_line const &Line, norms::line_class const &Class, s
 	for (auto const &e : Line.elements)
 	{
 		norms::element element;
-		element.kind = e.kind == element_kind::straight ? norms::element_kind::straight : e.kind == element_kind::arc ? norms::element_kind::arc : norms::element_kind::transition;
+		element.kind = kind_in_norms(e.kind);
 		element.start = e.chainage;
 		element.length = e.length;
 		element.curvature_start = e.curvature(0.0);
@@ -521,12 +602,12 @@ norms::line described(solved_line const &Line, norms::line_class const &Class, s
 		if (i > 0 && a.tangent > 0.0)
 		{
 			auto const before{(a.elevation - profile[i - 1].elevation) / (a.chainage - profile[i - 1].chainage)};
-			result.grades.push_back({a.chainage - a.tangent, 2.0 * a.tangent, before, grade});
+			result.grades.emplace_back(a.chainage - a.tangent, 2.0 * a.tangent, before, grade);
 		}
 		auto const from{a.chainage + a.tangent};
 		auto const to{b.chainage - b.tangent};
 		if (to - from > 1e-9)
-			result.grades.push_back({from, to - from, grade, grade});
+			result.grades.emplace_back(from, to - from, grade, grade);
 	}
 	return result;
 }
@@ -544,41 +625,13 @@ curve_norms preferred_curve(norms::profile_id const Profile, norms::line_class c
 	auto const limit = [&](norms::parameter const What) { return tier_value(norms::limits(Profile, What, where)); };
 	auto const speed{Class.vmax};
 	auto const slow{Class.vmin > 0.0 ? Class.vmin : norms::slow_speed(Class.kind, Class.vmax)};
-	// the cant within the deficiency, the excess and the greatest cant of the preferred values, else within the ones which only warn,
-	// else the most the cant may be: the regular cant where it's among them, rounded to 5 mm
-	auto const deficiency_limits{norms::limits(Profile, norms::parameter::cant_deficiency, where)};
-	auto const excess_limits{norms::limits(Profile, norms::parameter::cant_excess, where)};
-	auto const cant_limits{norms::limits(Profile, norms::parameter::cant, where)};
-	auto const regular{norms::regular_cant(speed, Radius)};
-	double cant{0.0};
-	bool found{false};
-	for (auto const tier : {&norms::thresholds::prefer, &norms::thresholds::warn, &norms::thresholds::block})
-	{
-		auto low{0.0};
-		auto high{1e9};
-		if (auto const &bound{deficiency_limits.*tier})
-			low = std::max(low, norms::least_cant(speed, Radius, bound->value));
-		if (auto const &bound{excess_limits.*tier})
-			high = std::min(high, norms::greatest_cant(slow, Radius, bound->value));
-		if (auto const &bound{cant_limits.*tier})
-			high = std::min(high, bound->value);
-		if (low > high)
-		{
-			cant = high;
-			continue;
-		}
-		cant = std::clamp(regular, low, high);
-		auto const rounded{std::round(cant / 5.0) * 5.0};
-		cant = rounded > high ? std::floor(high / 5.0) * 5.0 : rounded < low ? std::ceil(low / 5.0) * 5.0 : rounded;
-		cant = std::clamp(cant, low, high);
-		found = true;
-		break;
-	}
-	cant = std::max(0.0, found ? cant : std::floor(cant / 5.0) * 5.0);
+	cant_bounds const bounds{norms::limits(Profile, norms::parameter::cant_deficiency, where), norms::limits(Profile, norms::parameter::cant_excess, where),
+	                         norms::limits(Profile, norms::parameter::cant, where)};
+	auto cant{cant_within(bounds, speed, slow, Radius)};
 	// a cant given at all is at least the least one: that, or none where the curve does as well without
 	if (auto const least{limit(norms::parameter::cant_min)}; least && cant > 0.0 && cant < *least)
 	{
-		auto const needed{deficiency_limits.prefer ? norms::least_cant(speed, Radius, deficiency_limits.prefer->value) : 0.0};
+		auto const needed{bounds.deficiency.prefer ? norms::least_cant(speed, Radius, bounds.deficiency.prefer->value) : 0.0};
 		cant = needed > 0.0 || cant >= 0.5 * *least ? std::ceil(*least / 5.0) * 5.0 : 0.0;
 	}
 	result.cant = cant;
@@ -591,7 +644,7 @@ curve_norms preferred_curve(norms::profile_id const Profile, norms::line_class c
 		transition = std::max(transition, metres * cant / *rate);
 	if (auto const rate{limit(norms::parameter::deficiency_rate)}; rate && *rate > 0.0)
 		transition = std::max(transition, metres * deficiency / *rate);
-	if (auto const shortest{limit(norms::parameter::transition_length)}; shortest && cant > 0.0)
+	if (auto const shortest{limit(norms::parameter::transition_length)}; shortest.has_value() && cant > 0.0)
 		transition = std::max(transition, *shortest);
 	result.transition = std::ceil(transition - 1e-9);
 	result.radius_prefer = limit(norms::parameter::radius).value_or(0.0);
@@ -633,8 +686,10 @@ double chainage_of(solved_line const &Line, glm::dvec2 const &Point, double *Dis
 	auto b{low + kRatio * (high - low)};
 	auto fa{off(a)};
 	auto fb{off(b)};
-	for (int i = 0; i < 80 && high - low > 1e-9; ++i)
+	for (int i = 0; i < 80; ++i)
 	{
+		if (high - low <= 1e-9)
+			break;
 		if (fa < fb)
 		{
 			high = b;

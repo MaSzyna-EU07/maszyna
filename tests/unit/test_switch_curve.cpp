@@ -3,6 +3,7 @@
 #include "editor/editorSwitchCurve.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <string>
 
@@ -287,7 +288,7 @@ TEST_CASE("switch on a straight: the cant of the line over it, no ramp within it
 	std::vector<switch_curve::track_point> straight;
 	for (int k = 0; k * 0.5 <= 260.0 + 1e-9; ++k) {
 		auto const s{k * 0.5};
-		straight.push_back({s, 0.0, s <= 100.0 ? 0.0 : s <= 160.0 ? (s - 100.0) : 60.0});
+		straight.emplace_back(s, 0.0, std::clamp(s - 100.0, 0.0, 60.0));
 	}
 	auto const at = [&](double const From) { return switch_curve::check_line(straight, From, From + 33.2); };
 	CHECK(at(20.0).refusals.empty());
@@ -334,11 +335,11 @@ TEST_CASE("table 11.9: the least radii of the switches bent one-sided, the diver
 		double least_main_exception;
 	};
 	// the values in the brackets for 300 and 500, allowed by way of exception
-	row const rows[]{{300.0, 9.0, 4.000, 250.0, 1505.522, 4.673, 214.0, 749.722},
-	                 {500.0, 12.0, 4.000, 250.0, 501.730, 4.673, 214.0, 375.638},
-	                 {760.0, 14.0, 3.333, 300.0, 497.250, 3.333, 300.0, 497.250},
-	                 {1200.0, 18.5, 2.169, 461.0, 750.001, 2.169, 461.0, 750.001},
-	                 {2500.0, 26.5, 1.063, 941.0, 1510.0, 1.063, 941.0, 1510.0}};
+	std::array const rows{row{300.0, 9.0, 4.000, 250.0, 1505.522, 4.673, 214.0, 749.722},
+	                      row{500.0, 12.0, 4.000, 250.0, 501.730, 4.673, 214.0, 375.638},
+	                      row{760.0, 14.0, 3.333, 300.0, 497.250, 3.333, 300.0, 497.250},
+	                      row{1200.0, 18.5, 2.169, 461.0, 750.001, 2.169, 461.0, 750.001},
+	                      row{2500.0, 26.5, 1.063, 941.0, 1510.0, 1.063, 941.0, 1510.0}};
 	for (auto const &entry : rows) {
 		CAPTURE(entry.radius);
 		auto const limit{switch_curve::bent_limit_of(entry.radius)};

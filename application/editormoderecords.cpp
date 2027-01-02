@@ -189,15 +189,17 @@ template <typename Double>
 std::optional<Double> double_through(TTrack *first, TTrack *second)
 {
 	auto const start{second->m_paths.front().points[segment_data::point::start]};
-	for (auto const &[other, point] : editor_track::connected_points(*first, first->m_paths.front().points[segment_data::point::end]))
-	{
-		if (other->m_editorremoved || other->eType != tt_Normal || other->m_paths.size() != 1)
-			continue;
-		auto const &path{other->m_paths.front()};
-		auto const opposite{path.points[point.kind == editor_track::point_kind::start ? segment_data::point::end : segment_data::point::start]};
-		if (glm::distance(opposite, start) < geometry::same_point)
-			return Double{first, other, second};
-	}
+	// from the end of its main track, or of the diverging one
+	for (auto const &from : first->m_paths)
+		for (auto const &[other, point] : editor_track::connected_points(*first, from.points[segment_data::point::end]))
+		{
+			if (other->m_editorremoved || other->eType != tt_Normal || other->m_paths.size() != 1)
+				continue;
+			auto const &path{other->m_paths.front()};
+			auto const opposite{path.points[point.kind == editor_track::point_kind::start ? segment_data::point::end : segment_data::point::start]};
+			if (glm::distance(opposite, start) < geometry::same_point)
+				return Double{first, other, second};
+		}
 	return std::nullopt;
 }
 
@@ -337,6 +339,19 @@ void editor_mode::record_connection(connection::kind const Kind, std::vector<TTr
 	entry.a = Plan.spacing;
 	entry.b = Plan.straights.empty() ? 0.0 : Plan.straights.front();
 	switch_store::put(entry, alignment_store::layer_of(*Switches.front()));
+}
+
+bool editor_mode::double_switch::link_reversed() const
+{
+	auto const &path{link->m_paths.front()};
+	auto const joint{second->m_paths.front().points[segment_data::point::start]};
+	return glm::distance(path.points[segment_data::point::start], joint) < glm::distance(path.points[segment_data::point::end], joint);
+}
+
+bool editor_mode::double_switch::branched() const
+{
+	auto const from{link->m_paths.front().points[link_reversed() ? segment_data::point::end : segment_data::point::start]};
+	return glm::distance(from, first->m_paths[1].points[segment_data::point::end]) < glm::distance(from, first->m_paths[0].points[segment_data::point::end]);
 }
 
 std::optional<editor_mode::double_switch> editor_mode::double_of(TTrack const &Track) const
@@ -563,7 +578,7 @@ std::array<segment_data, 2> editor_mode::slip_throughs(slip_set const &Slip)
 std::vector<segment_data> editor_mode::double_paths(double_switch const &Set)
 {
 	auto link{Set.link->m_paths.front()};
-	if (auto const joint{Set.first->m_paths.front().points[segment_data::point::end]}; glm::distance(link.points[segment_data::point::start], joint) > glm::distance(link.points[segment_data::point::end], joint))
+	if (Set.link_reversed())
 		link = geometry::reversed(link);
 	return {Set.first->m_paths[0], Set.first->m_paths[1], Set.second->m_paths[0], Set.second->m_paths[1], link};
 }

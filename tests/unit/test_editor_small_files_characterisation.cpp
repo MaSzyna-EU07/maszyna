@@ -168,6 +168,7 @@ terrain_buried_ask 0
 track_tools_all 1
 turn_step 7.5
 terrain_while_laying 0
+catenary_follow 0
 catenary_view all
 nmt_shallower 0.3
 terrain_brush_2 14.5;3
@@ -273,6 +274,7 @@ catenary_view all
 nmt_shallower 0.3
 terrain_brush_2 14.5;3
 terrain_while_laying 0
+catenary_follow 0
 nmt_band 35
 nmt_around 2
 nmt_shape 0
@@ -355,7 +357,7 @@ TEST_CASE("switch design: the catalogue is whole")
 		values[3] += built.offset;
 		values[4] += built.a + built.b;
 	}
-	check_values(values, std::array{59.0, 2064.7383, 20065.0, 109.069406, 1914.94903});
+	check_values(values, std::array{57.0, 1948.39077, 19265.0, 108.606894, 1850.32774});
 }
 
 TEST_CASE("switch design: tangents fitted in every way")

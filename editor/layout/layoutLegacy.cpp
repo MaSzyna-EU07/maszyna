@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <iterator>
 #include <map>
 #include <set>
 #include <sstream>
@@ -80,9 +81,8 @@ class end_index
 				auto const found{m_squares.find({x + dx, z + dz})};
 				if (found == m_squares.end())
 					continue;
-				for (auto const &end : found->second)
-					if (false == (end == But) && glm::distance(point_of(m_tracks, end), Point) < legacy_joint)
-						result.push_back(end);
+				std::ranges::copy_if(found->second, std::back_inserter(result),
+				                     [this, &Point, &But](path_end const &End) { return false == (End == But) && glm::distance(point_of(m_tracks, End), Point) < legacy_joint; });
 			}
 		std::ranges::sort(result, [](path_end const &A, path_end const &B) { return std::tie(A.track, A.path, A.at_end) < std::tie(B.track, B.path, B.at_end); });
 		return result;
@@ -102,8 +102,7 @@ legacy_end end_of_chain(std::vector<legacy_track> const &Tracks, std::vector<pat
 	if (Others.empty())
 		return result;
 	// the ends of one switch (its start holds both its paths): its main path holds the chain
-	auto const one_track{std::ranges::all_of(Others, [&](path_end const &End) { return End.track == Others.front().track; })};
-	if (false == one_track)
+	if (auto const one_track{std::ranges::all_of(Others, [&Others](path_end const &End) { return End.track == Others.front().track; })}; false == one_track)
 	{
 		result.kind = legacy_end_kind::fork;
 		return result;
@@ -155,6 +154,48 @@ std::string lowered(std::string_view const Text)
 bool lexically_before(glm::dvec3 const &A, glm::dvec3 const &B)
 {
 	return A.x < B.x || (A.x == B.x && A.z < B.z);
+}
+
+// the name of the track as the notes have it
+std::string noted_name(legacy_track const &Track)
+{
+	return Track.name.empty() ? std::string{"(no name)"} : Track.name;
+}
+
+std::string noted_names(std::vector<legacy_track> const &Tracks, legacy_chain const &Chain)
+{
+	std::string text;
+	for (auto const &link : Chain.links)
+		text += (text.empty() ? "" : ", ") + noted_name(Tracks[link.track]);
+	return text;
+}
+
+// why the track isn't taken over, empty for a plain one
+std::string note_of(legacy_track const &Track)
+{
+	if (Track.is_switch)
+		return std::format("{}: a switch stays as it is, the lines run on from its legs", noted_name(Track));
+	if (Track.paths.size() != 1)
+		return std::format("{}: a track of {} paths isn't a plain track", Track.name, Track.paths.size());
+	return {};
+}
+
+// the old tracks of the chain put along the line recognized from them; the highest speed of theirs, 0 where none has one
+double keep_tracks(std::vector<legacy_track> const &Tracks, legacy_chain const &Chain, taken_line &Line)
+{
+	double fastest{0.0};
+	for (std::size_t k = 0; k < Chain.links.size(); ++k)
+	{
+		auto const &track{Tracks[Chain.links[k].track]};
+		fastest = std::max(fastest, std::abs(track.velocity()));
+		old_track old;
+		old.name = lowered(track.name) == "none" ? std::string{} : track.name;
+		old.surface = track.surface;
+		old.attributes = track.attributes;
+		old.reversed = false == Chain.links[k].forward;
+		Line.hard_splits.emplace_back(Line.fit.joints[k], old);
+	}
+	return fastest;
 }
 
 } // namespace
@@ -214,15 +255,13 @@ std::vector<legacy_chain> walk_chains(std::vector<legacy_track> const &Tracks, s
 		chain.links.insert(chain.links.end(), forward.begin(), forward.end());
 		// the ends: what's at the start of the first link and at the end of the last one, the paths of the chain itself left out
 		auto const without_chain = [&chain](std::vector<path_end> Others) {
-			std::erase_if(Others, [&](path_end const &End) { return std::ranges::any_of(chain.links, [&](legacy_link const &Link) { return Link.track == End.track; }); });
+			std::erase_if(Others, [&chain](path_end const &End) { return std::ranges::any_of(chain.links, [&End](legacy_link const &Link) { return Link.track == End.track; }); });
 			return Others;
 		};
 		chain.start = end_of_chain(Tracks, without_chain(before), false);
 		chain.end = end_of_chain(Tracks, without_chain(after), true);
 		// each chain one way, whichever track it was found from
-		auto const first{point_of(Tracks, entry_of(chain.links.front()))};
-		auto const last{point_of(Tracks, exit_of(chain.links.back()))};
-		if (lexically_before(last, first))
+		if (lexically_before(point_of(Tracks, exit_of(chain.links.back())), point_of(Tracks, entry_of(chain.links.front()))))
 		{
 			std::ranges::reverse(chain.links);
 			for (auto &link : chain.links)
@@ -240,7 +279,7 @@ std::vector<chain_path> paths_of(std::vector<legacy_track> const &Tracks, legacy
 {
 	std::vector<chain_path> result;
 	for (auto const &link : Chain.links)
-		result.push_back({Tracks[link.track].paths[static_cast<std::size_t>(link.path)], link.forward});
+		result.emplace_back(Tracks[link.track].paths[static_cast<std::size_t>(link.path)], link.forward);
 	return result;
 }
 
@@ -273,11 +312,8 @@ takeover_plan plan_takeover(std::vector<legacy_track> const &Tracks, std::vector
 	{
 		if (index >= Tracks.size())
 			continue;
-		auto const &track{Tracks[index]};
-		if (track.is_switch)
-			result.notes.push_back(std::format("{}: a switch stays as it is, the lines run on from its legs", track.name.empty() ? std::string{"(no name)"} : track.name));
-		else if (track.paths.size() != 1)
-			result.notes.push_back(std::format("{}: a track of {} paths isn't a plain track", track.name, track.paths.size()));
+		if (auto const note{note_of(Tracks[index])}; false == note.empty())
+			result.notes.push_back(note);
 	}
 	for (auto &chain : walk_chains(Tracks, Take))
 	{
@@ -286,31 +322,13 @@ takeover_plan plan_takeover(std::vector<legacy_track> const &Tracks, std::vector
 		options.end = {chain.end.kind == legacy_end_kind::held, chain.end.heading};
 		taken_line line;
 		line.fit = recognize(paths_of(Tracks, chain), options);
-		auto const names = [&chain, &Tracks]() {
-			std::string text;
-			for (auto const &link : chain.links)
-				text += (text.empty() ? "" : ", ") + (Tracks[link.track].name.empty() ? std::string{"(no name)"} : Tracks[link.track].name);
-			return text;
-		};
 		if (false == line.fit.valid())
 		{
-			result.notes.push_back(std::format("{}: {}", names(), line.fit.error));
+			result.notes.push_back(std::format("{}: {}", noted_names(Tracks, chain), line.fit.error));
 			continue;
 		}
 		line.category = Options.category;
-		double fastest{0.0};
-		for (std::size_t k = 0; k < chain.links.size(); ++k)
-		{
-			auto const &track{Tracks[chain.links[k].track]};
-			fastest = std::max(fastest, std::abs(track.velocity()));
-			old_track old;
-			old.name = lowered(track.name) == "none" ? std::string{} : track.name;
-			old.surface = track.surface;
-			old.attributes = track.attributes;
-			old.reversed = false == chain.links[k].forward;
-			line.hard_splits.push_back({line.fit.joints[k], old});
-		}
-		if (fastest > 0.0)
+		if (auto const fastest{keep_tracks(Tracks, chain, line)}; fastest > 0.0)
 			line.category.vmax = fastest;
 		line.silent = line.fit.silent(result.tolerance);
 		line.chain = std::move(chain);
@@ -336,7 +354,7 @@ takeover_result take_over_tracks(model &Model, takeover_plan const &Plan, std::v
 	if (false == result.made.done)
 		return result;
 	// the lines laid, in the order of the plan, and the old tracks along them by their names made small, as the scenery names them
-	std::map<std::string, line_id> tracks;
+	lines_by_name tracks;
 	for (std::size_t i = 0; i < Plan.lines.size() && i < result.made.lines.size(); ++i)
 	{
 		auto const &line{Plan.lines[i]};

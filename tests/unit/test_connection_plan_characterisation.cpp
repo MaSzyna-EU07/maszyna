@@ -741,3 +741,57 @@ TEST_CASE("connection plan: every connection over the tracks planned as it was")
 	CHECK(valid > 60);
 	CHECK(valid < list.size() - 60);
 }
+
+TEST_CASE("connection plan: a crossover which doesn't fit where it's asked for is settled rather than refused")
+{
+	connection::request request;
+	request.from = track(0.0, 0.0, 0.0, 1.0, 200.0);
+	request.to = {track(-4.75, 0.0, 0.0, 1.0, 200.0)};
+	request.side = 1;
+	request.first = shape("Rz 60E1-300-1:9");
+	request.second = request.first;
+	auto const straightoff = [](connection::request const &Request) {
+		for (auto const &entry : connection::plan(Request).switches)
+			for (auto const end : {segment_data::point::start, segment_data::point::end})
+				if (auto const z{entry.paths.front().points[end].z}; z < -0.01 || z > Request.from.length + 0.01)
+					return false;
+		return true;
+	};
+	SUBCASE("past the end of the straight it goes back onto it")
+	{
+		request.along = 170.0;
+		auto result{connection::plan(request)};
+		REQUIRE_FALSE(result.valid);
+		CHECK(connection::settle(request, result, {}));
+		CHECK(result.valid);
+		CHECK(request.along < 170.0);
+		CHECK(straightoff(request));
+		CHECK_FALSE(result.warning.empty());
+	}
+	SUBCASE("on a straight too short for its switches it's laid of shorter ones")
+	{
+		request.from.length = 72.0;
+		request.to.front().length = 72.0;
+		request.first = shape("Rz 60E1-500-1:12");
+		request.second = request.first;
+		auto result{connection::plan(request)};
+		REQUIRE_FALSE(result.valid);
+		CHECK(connection::settle(request, result, {shape("Rz 60E1-300-1:9"), shape("Rz 60E1-190-1:9")}));
+		CHECK(request.first.radius < 400.0);
+		CHECK(straightoff(request));
+	}
+	SUBCASE("one which fits stays as it was")
+	{
+		request.along = 50.0;
+		auto result{connection::plan(request)};
+		REQUIRE(result.valid);
+		CHECK(connection::settle(request, result, {}));
+		CHECK(request.along == 50.0);
+	}
+	SUBCASE("with no other track there's nothing to settle")
+	{
+		request.to.clear();
+		auto result{connection::plan(request)};
+		CHECK_FALSE(connection::settle(request, result, {}));
+	}
+}

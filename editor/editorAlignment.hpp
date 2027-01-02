@@ -10,9 +10,11 @@ http:
 #pragma once
 
 #include <array>
+#include <cmath>
 #include <condition_variable>
 #include <functional>
 #include <mutex>
+#include <numbers>
 #include <optional>
 #include <string>
 #include <thread>
@@ -260,6 +262,31 @@ double speed_limit(double const Radius, limits const &Limits);
 result compute_recommended(design &Design);
 bool tangent_intersection(design const &Design, glm::dvec2 &Point);
 bool collinear(design const &Design);
+
+// a turn laid with two vertices rather than one: from a little before the half circle, where the one would lie too far off to be got hold of
+inline bool is_wide(double const Turn)
+{
+	return std::abs(Turn) > 150.0 * std::numbers::pi / 180.0;
+}
+
+// a line of one vertex whose straights don't meet ahead of both its ends, as in a turn of a half circle or more: no single vertex lays it
+bool straights_miss(design const &Design);
+// such a line given two vertices where it had one, or none: the two halves of one turn, a single arc from the one straight to the other as
+// large as fits between them, or a reverse curve where the ends ask for one. At: how far along the first straight the first vertex goes,
+// where the line can be laid with it there; 0 where the arc is the shortest. The radius, the transitions and the cant are those of the
+// first vertex, the ones of the norms with Norms. False, the design as it was, where no two curves join the ends
+bool split_turn(design &Design, bool const Norms, double const At = 0.0);
+// the two vertices split_turn made, or a curve read as such, laid again with the radius, the entry and the cant of the first one and the
+// exit of the second one: one arc where the radius fills the room between them, two curves with a straight between them for a smaller
+// one. The vertices go on along their straights as far as the curves need
+void settle_turn(design &Design);
+// both of them moved along their straights, the turn sliding as a whole: Offset the one of the first vertex, or of the last one
+void slide_turn(design &Design, bool const Atend, double const Offset);
+// whether the two vertices are the halves of a turn: both turning the same way, of the same radius
+bool halves_of_turn(design const &Design);
+// a curve turning by Turn (radians, to the left positive), its first straight and the start of it as the design has them: two vertices
+// laying it as it is. Length: of the line, which tells how much of the straights there is on either side of it; 0 not known
+bool split_curve(design &Design, double const Turn, double const Length = 0.0);
 bool spiral_tangents(transition_shape const Shape, double const TurnIn, double const TurnOut, double &TangentIn, double &TangentOut);
 
 struct station
@@ -440,7 +467,10 @@ trace_stretch fit_trace_stretch(design const &Base, std::vector<glm::dvec2> cons
 // a curve going on from the curve of the free end Base starts at (start_curved), along the points to the last of them, where it ends on a
 // straight heading as it comes out: from the curvature of that end through a transition to an arc and through another to the straight.
 // The transitions as long as the norms ask for where the points don't show them shorter. Not valid where no such curve follows them
+// With no curve to go on from (start_curved off): a single curve turning by about a half circle or more, from the straight Base starts with
 trace_stretch fit_going_on(design const &Base, std::vector<glm::dvec2> const &Points);
+// the points show the line turning by about a half circle or more from the straight Base starts with to the one it ends with
+bool turns_wide(design const &Base, std::vector<glm::dvec2> const &Points);
 // the fit of a stretch traced, with up to three radii and no straight in it; none while it's being fitted elsewhere
 using stretch_fit = std::function<std::optional<trace_stretch>(design const &, std::vector<glm::dvec2> const &)>;
 

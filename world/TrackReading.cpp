@@ -52,7 +52,7 @@ void readValues( cParser &Input, Attribute &Output ) {
         Output.whole = Input.getToken<int>();
         Output.number2 = Input.getToken<double>();
     }
-    else if( keyword == "uneven" || keyword == "buckle" || keyword == "cwr" || keyword == "bufferstop1" || keyword == "bufferstop2" ) {
+    else if( keyword == "uneven" || keyword == "buckle" || keyword == "cwr" || keyword == "bufferstop1" || keyword == "bufferstop2" || keyword == "sunken" ) {
         // the semicolons stay in the word
         Output.word = Input.getToken<std::string>( false, "\n\r\t " );
     }

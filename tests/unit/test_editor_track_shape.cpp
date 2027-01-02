@@ -250,6 +250,66 @@ TEST_CASE("track shape: the drive of a switch stands by the tips of its blades")
 		CHECK(std::abs(spot->tilt.x) < 1e-9);
 		CHECK(std::abs(spot->tilt.y) < 1e-9);
 	}
+	SUBCASE("a drive goes with its bay over the one between two timbers past the tips of the blades, wherever its zero is") {
+		auto const &track{scenery.track({main, diverging}, tt_Switch)};
+		// across the switch as it goes, given from either end; the tips are 1.35 m from the joint
+		auto const timbers_at = [](std::vector<double> const &Stations) {
+			std::vector<track_sleepers::beam> timbers;
+			for (auto const at : Stations) {
+				timbers.push_back({{timbers.size() % 2 == 0 ? -1.3 : 1.3, 2.0, at}, {timbers.size() % 2 == 0 ? 1.3 : -1.3, 2.0, at}, {0.0, 0.0, 1.0}});
+			}
+			return timbers;
+		};
+		// for a drive on the right, 0 without a bay
+		auto const middle_of = [&track](std::vector<track_sleepers::beam> const &Timbers) { return editor_track::timber_bay(track, Timbers, 1.15).value_or(0.0); };
+		auto const bay{editor_track::timber_bay(track, timbers_at({2.1, 0.3, 0.9, 1.5, 2.7}), 1.15)};
+		REQUIRE(bay.has_value());
+		CHECK(*bay == doctest::Approx(1.8));
+		// the rods don't go by the tips themselves, nor where a timber is missing, nor far from them
+		CHECK(middle_of(timbers_at({1.1, 1.7, 2.3})) == doctest::Approx(2.0));
+		CHECK(middle_of(timbers_at({0.3, 0.9, 2.1})) == 0.0);
+		CHECK(middle_of(timbers_at({3.0, 3.6})) == 0.0);
+		CHECK(middle_of({}) == 0.0);
+		// a timber which ends before the plates, one of a track beside: not the ones it's screwed to
+		auto others{timbers_at({0.3, 0.9, 1.5, 2.1, 2.7})};
+		others.push_back({{2.0, 2.0, 1.8}, {4.6, 2.0, 1.8}, {0.0, 0.0, 1.0}});
+		others.push_back({{-0.9, 2.0, 1.8}, {0.9, 2.0, 1.8}, {0.0, 0.0, 1.0}});
+		CHECK(middle_of(others) == doctest::Approx(1.8));
+		// timbers turned to the switch, as in a slip: the drive stays square to the track, its plates over the timbers where they lie on its side
+		auto const turn{0.055};
+		std::vector<track_sleepers::beam> turned;
+		for (auto const at : {0.3, 0.9, 1.5, 2.1, 2.7}) {
+			turned.push_back({{-1.3 * std::cos(turn), 2.0, at - 1.3 * std::sin(turn)}, {1.3 * std::cos(turn), 2.0, at + 1.3 * std::sin(turn)}, {0.0, 0.0, 1.0}});
+		}
+		for (auto const across : {1.15, 1.0, -1.15}) {
+			CAPTURE(across);
+			auto const middle{1.8 - across * std::tan(turn)};
+			auto const found{editor_track::timber_bay(track, turned, across)};
+			REQUIRE(found.has_value());
+			CHECK(*found == doctest::Approx(middle));
+			auto const spot{editor_track::drive_spot_of(track, {1.79}, found)};
+			REQUIRE(spot.has_value());
+			CHECK(spot->yaw == doctest::Approx(0.0));
+			checkPoint(spot->location + glm::dvec3{0.0, 0.0, 1.79}, {0.0, 2.0, middle}, 1e-3);
+		}
+		for (auto const middle : {0.57, 0.325, 0.0, 1.79}) {
+			CAPTURE(middle);
+			auto const spot{editor_track::drive_spot_of(track, {middle}, bay)};
+			REQUIRE(spot.has_value());
+			checkPoint(spot->location + glm::dvec3{0.0, 0.0, middle}, {0.0, 2.0, 1.8}, 1e-3);
+			auto const alone{editor_track::drive_spot_of(track, {middle})};
+			REQUIRE(alone.has_value());
+			checkPoint(alone->location + glm::dvec3{0.0, 0.0, middle}, {0.0, 2.0, 1.675}, 1e-3);
+		}
+		// one which doesn't say goes by the tips, timbers or not
+		auto const old{editor_track::drive_spot_of(track, {}, bay)};
+		REQUIRE(old.has_value());
+		checkPoint(old->location, {0.0, 2.0, 1.35}, 1e-3);
+		// the height over the points of the track
+		auto const lifted{editor_track::drive_spot_of(track, {0.57, 0.05})};
+		REQUIRE(lifted.has_value());
+		CHECK(lifted->location.y == doctest::Approx(2.05));
+	}
 	SUBCASE("the other hand") {
 		diverging.points[end].x = 1.5;
 		auto const spot{editor_track::drive_spot_of(scenery.track({main, diverging}, tt_Switch))};

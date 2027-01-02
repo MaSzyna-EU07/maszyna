@@ -8,6 +8,7 @@
 #include <mutex>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "world/catenary_solver.h"
@@ -44,9 +45,12 @@ public:
     // catalogue with the files traction_<symbol>.txt and traction_tables.txt
     void directory( std::string_view Path );
     // receiver of the messages on errors in the data
-    std::function<void( std::string const & )> on_error;
+    void report_to( std::function<void( std::string const & )> Receiver ) { m_receiver = std::move( Receiver ); }
+    bool has_receiver() const { return static_cast<bool>( m_receiver ); }
     // returns the description of a type or nullptr when its file is missing or incomplete. The pointer stays valid until the end of the program
     network_definition const *find( std::string const &Symbol );
+    // symbol of a single pair (one messenger wire, one contact wire) of a type with two of each: a description made of that of the type
+    static std::string pair_symbol( std::string_view const Symbol ) { return std::string( Symbol ) + "/pair"; }
     // distances of the droppers for a span of the given length: axis of the suspension–1, 1–2, …, last–axis of the suspension.
     // a length which isn't an integer: the row of the nearest integer with the middle distances stretched;
     // a length outside the table: distances by the rule with the end distance and the greatest distance of the nearest row
@@ -55,7 +59,10 @@ public:
 private:
     void load_tables();
     std::unique_ptr<network_definition> load_type( std::string const &Symbol );
+    network_definition const *find_loaded( std::string const &Symbol );
     void report( std::string const &Message );
+
+    std::function<void( std::string const & )> m_receiver;
 
     std::mutex m_mutex;
     std::string m_directory { "data/" };

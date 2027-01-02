@@ -224,7 +224,7 @@ void lay_on(std::vector<segment_data> &Pieces, std::vector<double> const &Length
 }
 
 // the lengths of the pieces in plan and the ground sampled along them; returns the length of them all
-double measure(std::vector<segment_data> const &Pieces, ends const &Ends, bed_query const &Bed, grading const &Grading, std::vector<double> &Lengths, request &Asked)
+double measure(std::vector<segment_data> const &Pieces, ends const &Ends, function_ref<std::vector<double>(std::vector<glm::dvec3> const &, std::vector<glm::dvec2> const &)> const Bed, grading const &Grading, std::vector<double> &Lengths, request &Asked)
 {
 	double total{0.0};
 	for (auto const &piece : Pieces)

@@ -12,6 +12,7 @@
 
 #include <cmath>
 #include <cstdlib>
+#include <format>
 #include <fstream>
 #include <memory>
 #include <sstream>
@@ -51,20 +52,20 @@ std::vector<norms_report::span> chained(std::vector<std::unique_ptr<TTrack>> con
 	auto reached{Tracks.front()->m_paths[0].points[segment_data::point::end]};
 	for (bool found{true}; found;) {
 		found = false;
-		for (std::size_t i = 0; i < Tracks.size() && false == found; ++i) {
+		for (std::size_t i = 0; i < Tracks.size(); ++i) {
 			if (taken[i]) {
 				continue;
 			}
 			auto const &path{Tracks[i]->m_paths[0]};
 			auto const at_start{geometry::plan_distance(path.points[segment_data::point::start], reached) < geometry::same_point};
-			auto const at_end{geometry::plan_distance(path.points[segment_data::point::end], reached) < geometry::same_point};
-			if (false == at_start && false == at_end) {
+			if (auto const at_end{geometry::plan_distance(path.points[segment_data::point::end], reached) < geometry::same_point}; false == at_start && false == at_end) {
 				continue;
 			}
 			result.push_back({Tracks[i].get(), 0, at_start});
 			reached = path.points[at_start ? segment_data::point::end : segment_data::point::start];
 			taken[i] = true;
 			found = true;
+			break;
 		}
 	}
 	return result;
@@ -101,6 +102,28 @@ std::string entry(std::string const &Name, segment_data const &Path) {
 	return text.str();
 }
 
+// the spans run the other way, from the last one to the first
+void turn_round(std::vector<norms_report::span> &Spans) {
+	std::ranges::reverse(Spans);
+	for (auto &span : Spans) {
+		span.forward = !span.forward;
+	}
+}
+
+// the cant leans into the curve at each sample of it; the count of these samples
+int check_leaning(std::vector<norms::sample> const &Samples) {
+	int curved{0};
+	for (auto const &sample : Samples) {
+		if (std::abs(sample.curvature) > 1.0 / 450.0) {
+			++curved;
+			CHECK(sample.curvature * sample.cant > 0.0);
+			CHECK(std::abs(sample.cant) > 70.0);
+			CHECK(std::abs(sample.cant) < 80.5);
+		}
+	}
+	return curved;
+}
+
 } // namespace
 
 TEST_CASE("norms report: the cant of a curve laid by the editor leans into it, both ways and run both ways, as the samples sign it") {
@@ -125,28 +148,17 @@ TEST_CASE("norms report: the cant of a curve laid by the editor leans into it, b
 		std::vector<std::unique_ptr<TTrack>> tracks;
 		int count{0};
 		for (auto const &path : alignment::pieces(line, design, alignment::minimum_pieces(line, design))) {
-			tracks.push_back(read_track(entry("corner" + std::to_string(++count), path)));
+			tracks.push_back(read_track(entry(std::format("corner{}", ++count), path)));
 		}
 		auto spans{chained(tracks)};
 		REQUIRE(spans.size() == tracks.size());
 		for (auto const backward : {false, true}) {
 			CAPTURE(backward);
 			if (backward) {
-				std::ranges::reverse(spans);
-				for (auto &span : spans) {
-					span.forward = !span.forward;
-				}
+				turn_round(spans);
 			}
 			auto const sampled{norms_report::sample(spans, 1.0, false)};
-			int curved{0};
-			for (auto const &sample : sampled.samples) {
-				if (std::abs(sample.curvature) > 1.0 / 450.0) {
-					++curved;
-					CHECK(sample.curvature * sample.cant > 0.0);
-					CHECK(std::abs(sample.cant) > 70.0);
-					CHECK(std::abs(sample.cant) < 80.5);
-				}
-			}
+			auto const curved{check_leaning(sampled.samples)};
 			CHECK(curved > 50);
 			// so at 90 km/h the arc falls short by 11.8 V^2 / R - 80 mm, not by more: 159 mm, past the 110 mm of a finding (at 80 km/h
 			// the 108.8 mm would make none, and the check would never run)

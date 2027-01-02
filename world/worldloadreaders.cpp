@@ -38,7 +38,6 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <array>
 #include <functional>
-#include <format>
 #include <condition_variable>
 #include <deque>
 #include <fstream>
@@ -152,11 +151,11 @@ public:
 };
 
 std::unique_ptr<Statement> readTrack(std::uint32_t const Form, std::uint32_t const Version, Fields &Values, Origin const &Where) {
-	if (Version != 1)
+	if (Version < 1 || Version > 2)
 		return nullptr;
 	auto head{ReadNodeHead(Values)};
 	track_reading::Statement read;
-	if (false == ReadTrack(Values, Form, read))
+	if (false == ReadTrack(Values, Form, Version, read))
 		return nullptr;
 	// where the text way's parser is, for the log
 	read.file = Where.package;
@@ -421,10 +420,8 @@ private:
 };
 
 std::unique_ptr<Statement> readCatenary(std::uint32_t const Form, std::uint32_t const Version, Fields &Values, Origin const &Where) {
-	if (Version != 1)
-		return nullptr;
 	std::vector<std::string> tokens;
-	if (false == ReadCatenary(Values, Form, tokens))
+	if (false == ReadCatenary(Values, Form, Version, tokens))
 		return nullptr;
 	return std::make_unique<catenary_statement>(Where, std::move(tokens));
 }
@@ -544,7 +541,7 @@ void makeFollowup(simulation::terrain_followup const &Followup, Context &Load, O
 	if (statement == nullptr && Followup.file.empty())
 		statement = TextStatement(Where, Followup.text, world_source_scenery::terrain_tag, "the editor data of its binary terrain file");
 	else if (statement == nullptr)
-		statement = TextStatement(Where, std::format("include \"{}{}\" end", Global.asCurrentSceneryPath, Followup.file), world_source_scenery::terrain_tag, reason);
+		statement = TextStatement(Where, IncludeDirective(Followup.file, {}), world_source_scenery::terrain_tag, reason); // from the scenery folder, which the text way adds
 	statement->Make(Load);
 	Count(*statement);
 }

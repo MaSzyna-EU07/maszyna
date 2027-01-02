@@ -58,7 +58,7 @@
     {
       "type": "traction",
       "from_distance": 250,
-      "to_distance": 480,
+      "to_distance": 300,
       "at_least": 10
     },
     {

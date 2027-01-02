@@ -31,6 +31,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <cmath>
+#include <span>
 
 namespace
 {
@@ -176,7 +177,7 @@ bool editor_mode::model_switch_run(std::optional<layout::insert_turnout> const &
 	if (false == Command.has_value())
 		return false;
 	auto const &command{Command};
-	auto const why{Why};
+	auto const &why{Why};
 	tool.placing = false;
 	if (false == why.empty())
 	{
@@ -256,7 +257,7 @@ void editor_mode::model_turnout_remove(layout::turnout_id const Turnout)
 		names.push_back(track->name());
 	model_check_users(names, [this, Turnout]() {
 		model_context context;
-		context.done = [this](std::vector<TTrack *> const &) {
+		context.done = [this](std::span<TTrack *const> const) {
 			m_node = nullptr;
 			ui()->set_node(nullptr);
 			m_track_point = {};
@@ -282,8 +283,8 @@ bool editor_mode::model_connection()
 	auto const other{straight_near(tool.mouse, exclude, 8.0)};
 	layout::line_id to{layout::line_id::none};
 	double target{0.0};
-	auto const across{other.start + glm::dvec3{other.direction.x, other.grade, other.direction.y} * std::clamp(other.along(tool.mouse), 0.0, other.length)};
-	if (other.tracks.empty() || false == model_line_at(across, other.tracks, to, target))
+	if (auto const across{other.start + glm::dvec3{other.direction.x, other.grade, other.direction.y} * std::clamp(other.along(tool.mouse), 0.0, other.length)};
+	    other.tracks.empty() || false == model_line_at(across, other.tracks, to, target))
 	{
 		// the other track an old one: no crossover of the model, the old way
 		return false;
@@ -331,8 +332,7 @@ std::string editor_mode::model_switch_trial() const
 	if (false == why.empty())
 		return why;
 	auto &memo{model().drag};
-	auto const key{format("%u %.2f %s %d %d", layout::number(command->line), command->chainage, command->type.c_str(), command->hand, command->direction)};
-	if (memo.first != key)
+	if (auto const key{format("%u %.2f %s %d %d", layout::number(command->line), command->chainage, command->type.c_str(), command->hand, command->direction)}; memo.first != key)
 	{
 		auto const effect{model().session.trial(*command)};
 		memo = {key, effect.outcome.done ? std::string{} : model_reasons_shown(effect.outcome)};
@@ -367,7 +367,7 @@ void editor_mode::render_model_turnout(TTrack &Track)
 			current = i;
 			break;
 		}
-	auto const fits = [this, kind](editor_track::switch_template const &Template) {
+	auto const fits = [kind](editor_track::switch_template const &Template) {
 		auto const type{model_type_of(Template)};
 		auto const known{type.empty() ? std::nullopt : layout::turnout_type_of(type)};
 		return known.has_value() && known->kind == kind;

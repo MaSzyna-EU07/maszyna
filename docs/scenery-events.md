@@ -29,7 +29,7 @@ one exception are the tracks of `isolated ... endisolated`, see "Tracks" below.
 
 ### Two events of one name
 
-`world/eventnames.h`; `world/Event.cpp`: `event_manager::insert()`, `AddToQuery()`, `CheckQuery()`, `InitEvents()`
+`world/eventnames.h`, `world/eventqueue.h`; `world/Event.cpp`: `event_manager::insert()`, `AddToQuery()`, `CheckQuery()`, `InitEvents()`
 
 By default the second event of a name is reported as `Bad scenario: duplicate event name "..."`, and **as a rule none of the events of
 the name runs then.** The first one is turned off and the others are chained behind it. A launch by the name always goes to the

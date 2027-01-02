@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include <charconv>
 #include <cmath>
 #include <cstdio>
+#include <format>
 #include <map>
 #include <set>
 #include <tuple>
@@ -39,6 +40,15 @@ double number(std::string_view const Text)
 	double value{0.0};
 	std::from_chars(Text.data(), Text.data() + Text.size(), value);
 	return value;
+}
+
+// the word At stands on, in lower case; goes to the end of it
+std::string word(char const *&At, char const *const End)
+{
+	std::string result;
+	for (; At < End && static_cast<unsigned char>(*At) > ' '; ++At)
+		result += static_cast<char>(std::tolower(static_cast<unsigned char>(*At)));
+	return result;
 }
 
 // the text of the first element of the name, whatever its attributes
@@ -135,9 +145,7 @@ bool editor_sheets::sheet::touches(glm::dvec2 const &Low, glm::dvec2 const &High
 
 std::string editor_sheets::survey::name() const
 {
-	char text[64];
-	std::snprintf(text, sizeof(text), "%d_%.2f_%s", year, cell, laser ? "laser" : "photo");
-	return text;
+	return std::format("{}_{:.2f}_{}", year, cell, laser ? "laser" : "photo");
 }
 
 double editor_sheets::survey::megabytes() const
@@ -272,11 +280,10 @@ bool editor_sheets::read(std::string_view const Text, grid &Out)
 			++at;
 	};
 	std::map<std::string, double, std::less<>> header;
-	for (skip(); at < end && std::isalpha(static_cast<unsigned char>(*at)) != 0; skip())
+	skip();
+	while (at < end && std::isalpha(static_cast<unsigned char>(*at)) != 0)
 	{
-		std::string key;
-		for (; at < end && static_cast<unsigned char>(*at) > ' '; ++at)
-			key += static_cast<char>(std::tolower(static_cast<unsigned char>(*at)));
+		auto const key{word(at, end)};
 		skip();
 		double value{0.0};
 		auto const [next, fault]{std::from_chars(at, end, value)};
@@ -284,6 +291,7 @@ bool editor_sheets::read(std::string_view const Text, grid &Out)
 			return false;
 		at = next;
 		header[key] = value;
+		skip();
 	}
 	auto const has = [&header](std::string_view const Key) { return header.contains(Key); };
 	auto const corner{has("xllcorner") && has("yllcorner")};
@@ -335,8 +343,7 @@ void editor_sheets::place(sheet const &Sheet, grid &Grid)
 	middle = in_system(Sheet, middle);
 	auto const south{Grid.north - (Grid.height - 1) * Grid.cell};
 	// from the lower left corner to the middle of the sheet it's under its size
-	auto const reach{std::max(Grid.width, Grid.height) * Grid.cell};
-	if (std::abs(middle.x - Grid.west) <= reach || std::abs(middle.x - south) > reach)
+	if (auto const reach{std::max(Grid.width, Grid.height) * Grid.cell}; std::abs(middle.x - Grid.west) <= reach || std::abs(middle.x - south) > reach)
 		return;
 	Grid.north = Grid.west + (Grid.height - 1) * Grid.cell;
 	Grid.west = south;
@@ -387,8 +394,7 @@ void editor_sheets::index::work(std::stop_token const &Stop, std::vector<glm::dv
 	// the squares at its edge reach past it, those next to them further, with a pixel around
 	low -= glm::dvec2{2.0 * square_side + 1.0};
 	high += glm::dvec2{2.0 * square_side + 1.0};
-	char box[128];
-	std::snprintf(box, sizeof(box), "&BBOX=%.0f,%.0f,%.0f,%.0f,EPSG:2180&COUNT=%d", low.y, low.x, high.y, high.x, most_sheets);
+	auto const box{std::format("&BBOX={:.0f},{:.0f},{:.0f},{:.0f},EPSG:2180&COUNT={}", low.y, low.x, high.y, high.x, most_sheets)};
 	std::vector<std::string> requests;
 	std::vector<sheet> sheets;
 	std::string error;

@@ -248,7 +248,7 @@ bool editor_mode::plan_connection(connection::request &Request, connection::resu
 			plan_connection_fan(Request, target, travel, offset, exclude);
 	}
 	Result = connection::plan(Request);
-	return Result.valid;
+	return connection::settle(Request, Result, tool.connection_shorter());
 }
 
 void editor_mode::mark_connection(connection::kind const Kind)

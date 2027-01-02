@@ -321,6 +321,14 @@ class TerrainTool final : public editor_tool
 	// the level, the material and the button of the chosen body of water. returns: true when it's to be removed
 	bool renderChosenWater();
 	void renderGrassKindEdit();
+	// what the fields of a part of a panel did in this frame: a value given for good, a field being edited
+	struct FieldState
+	{
+		bool changed{false};
+		bool active{false};
+	};
+	// the stems and the dead blades of the kind (gfx.grass.natural)
+	FieldState renderSwardEdit(heightmap::grass_def &kind) const;
 	void renderGrassKinds();
 	void renderMaterialFields();
 	void renderMaterialRows();

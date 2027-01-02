@@ -30,11 +30,12 @@ enum class WiperDrive
 	pneumatic
 };
 
-// the switches of the wipers: one for all of them, or one (a valve, a knob) for each wiper
+// the switches of the wipers: one for all of them, one (a valve, a knob) for each wiper, or one for each group of them (Groups)
 enum class WiperControl
 {
 	common,
-	single
+	single,
+	groups
 };
 
 // a position of a wiper switch, a row of WiperList
@@ -78,7 +79,11 @@ class Wipers
 		double angle{45.0}; // Angle: the sweep [deg], turned the other way for every other wiper
 		std::array<std::optional<double>, controlCount> angles{}; // Angle1 .. Angle4: the sweep of the wiper as given
 		WiperDrive drive{WiperDrive::electric}; // Drive=Electric|Pneumatic
-		WiperControl control{WiperControl::common}; // Control=Common|Single
+		WiperControl control{WiperControl::common}; // Control=Common|Single|Groups
+		// Groups=1,1,2,2: under Control=Groups the switch (1 .. controlCount) each wiper works by, in their order, as the two
+		// desks of a cab working two wipers each; the switch takes the reducer of the group too (its knob wiperNreducer:).
+		// a wiper not listed goes by the common switch. -1 none
+		std::array<int, 16> groups{-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
 		double minPressure{0.0}; // MinPress: of the main reservoir a pneumatic wiper works above [bar]
 		double manualStrokeTime{1.0}; // ManualTime: of one stroke of a pneumatic wiper moved by its handle [s]
 		// CabWipers: how many wipers each cab of a vehicle with a cab at each end has at its glass, the first ones at the front
@@ -114,11 +119,17 @@ class Wipers
 	// the common switch, moved by delta positions within the rows; returns whether it moved
 	int const &SelectorPosition() const { return selector; }
 	bool StepSelector(int delta);
-	// whether the given wiper has a switch of its own (Control=Single, one of the first controlCount wipers)
-	bool HasOwnSwitch(int wiper) const { return config.control == WiperControl::single && wiper >= 0 && wiper < controlCount; }
-	// the switch of the given wiper (0 .. controlCount - 1); under a common switch that one
-	int const &SelectorPosition(int wiper) const;
-	bool StepSelector(int wiper, int delta);
+	// whether the given switch (0 .. controlCount - 1) is one of its own: of a wiper (Control=Single) or of a group of them
+	// (Control=Groups); otherwise it is the common switch
+	bool HasOwnSwitch(int control) const
+	{
+		return config.control != WiperControl::common && control >= 0 && control < controlCount;
+	}
+	// the switch the given wiper works by (0 .. controlCount - 1), -1 the common one
+	int SwitchOf(int wiper) const;
+	// the given switch (0 .. controlCount - 1); under a common switch that one
+	int const &SelectorPosition(int control) const;
+	bool StepSelector(int control, int delta);
 	// the valve that cuts the given wiper off its drive, or its isolating switch: a wiper cut off stops where it is, electric
 	// or pneumatic
 	bool const &IsCutOff(int wiper) const { return cutOff[wiper]; }
@@ -130,11 +141,14 @@ class Wipers
 	// the far end: the wiper follows it no faster than a stroke in ManualTime, and stays where the handle is let go (nullopt).
 	// as the handle held, it moves only a pneumatic wiper whose air doesn't drive it now
 	void DragHandle(int wiper, std::optional<double> position) { handleDrag[wiper] = position; }
-	// the reducer valves of pneumatic wipers (ReducerMax), one for each wiper, set by its knob from 0 (closed) to 1 (its full
-	// outlet); a wiper past the knobs (controlCount) goes on a reducer open fully
+	// the reducer valves of pneumatic wipers (ReducerMax), one for each wiper (under Control=Groups one for each group), set
+	// by its knob (0 .. controlCount - 1) from 0 (closed) to 1 (its full outlet); a wiper past the knobs goes on a reducer
+	// open fully
 	bool HasReducer() const { return config.drive == WiperDrive::pneumatic && config.reducerMaxPressure > config.minPressure; }
-	double ReducerSetting(int wiper) const { return wiper < controlCount ? reducerSettings[wiper] : 1.0; }
-	void SetReducer(int wiper, double const setting) { reducerSettings[wiper] = std::clamp(setting, 0.0, 1.0); }
+	double ReducerSetting(int knob) const { return knob >= 0 && knob < controlCount ? reducerSettings[knob] : 1.0; }
+	void SetReducer(int knob, double const setting) { reducerSettings[knob] = std::clamp(setting, 0.0, 1.0); }
+	// the knob of the reducer of the given wiper, -1 none
+	int ReducerOf(int wiper) const;
 	// the pressure the air drives a pneumatic wiper with [bar]: of the main reservoir, through its reducer where there is one
 	double DrivePressure(int wiper, double mainReservoirPressure) const;
 	// how many times longer than its row says a stroke of a pneumatic wiper takes at the given pressure of its air: 1 without
@@ -173,7 +187,11 @@ class Wipers
 		Handle handle{Handle::none}; // the stroke by hand of a pneumatic wiper
 	};
 
-	int currentPosition(int wiper) const { return HasOwnSwitch(wiper) ? selectors[wiper] : selector; }
+	int currentPosition(int wiper) const
+	{
+		auto const control{SwitchOf(wiper)};
+		return control >= 0 ? selectors[control] : selector;
+	}
 	int lastPosition() const { return std::max(config.positions - 1, 0); }
 	bool isActive(int wiper, WiperSupply const &supply, double slowdown) const;
 	double stallPressure() const;

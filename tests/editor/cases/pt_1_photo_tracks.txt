@@ -1,0 +1,29 @@
+# All the tracks of an aerial photo in a part of the map: two tracks 5 m apart on a photo drawn by the case (photosynth), 6.25 cm a
+# pixel as the photos of the geoportal. Both are found and laid through the model as one step; one undo takes both back, redo brings them
+# again; looked for once more there's nothing to lay, both being in the scenery. The empty ground north-east of the fixture
+#> binary
+wait 5
+modelediting 1
+expect modellines 0
+tap f3
+wait 2
+tap l
+wait 2
+laymode traced
+photosynth 0.0625 110 2027.36 9275.18 20 0 5.0
+phototracks 1930 9190 2110 9365
+expect modellines 0
+layenter
+wait 2
+expect modellines 2
+expect steps 1
+undo
+wait 2
+expect modellines 0
+redo
+wait 2
+expect modellines 2
+phototracks 1930 9190 2110 9365 accept
+expect modellines 2
+expect steps 1
+quit

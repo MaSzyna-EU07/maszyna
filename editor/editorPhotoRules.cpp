@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorGeometry.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <deque>
 #include <limits>
@@ -31,56 +32,67 @@ bool known(std::optional<glm::dvec2> const &Origin)
 	return Origin.has_value() && (Origin->x != 0.0 || Origin->y != 0.0);
 }
 
+// the squares sharing an edge with one
+std::array<square, 4> beside(square const &Square)
+{
+	auto const [x, y]{Square};
+	return {{{x + 1, y}, {x - 1, y}, {x, y + 1}, {x, y - 1}}};
+}
+
+// the squares reached from one going from edge to edge over the ones Passable tells
+template <typename Predicate> std::set<square> reached_from(square const &Start, Predicate const &Passable)
+{
+	std::set reached{Start};
+	std::deque next{Start};
+	while (false == next.empty())
+	{
+		auto const around{beside(next.front())};
+		next.pop_front();
+		for (auto const &each : around)
+		{
+			if (Passable(each) && reached.insert(each).second)
+				next.push_back(each);
+		}
+	}
+	return reached;
+}
+
 // the squares 4-connected, the holes in them filled; empty when they aren't one piece
 std::set<square> filled(std::set<square> const &Squares)
 {
 	if (Squares.empty())
 		return {};
-	int constexpr steps[4][2]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
-	{
-		std::set<square> reached{*Squares.begin()};
-		std::deque<square> next{*Squares.begin()};
-		while (false == next.empty())
-		{
-			auto const at{next.front()};
-			next.pop_front();
-			for (auto const &step : steps)
-				if (square const beside{at.first + step[0], at.second + step[1]}; Squares.contains(beside) && reached.insert(beside).second)
-					next.push_back(beside);
-		}
-		if (reached.size() != Squares.size())
-			return {};
-	}
+	if (reached_from(*Squares.begin(), [&Squares](square const &Each) { return Squares.contains(Each); }).size() != Squares.size())
+		return {};
 	// the empty squares reached from beyond the edge of the box around them, the others are holes
-	square low{*Squares.begin()};
-	square high{*Squares.begin()};
-	for (auto const &at : Squares)
+	auto west{Squares.begin()->first};
+	auto east{west};
+	auto south{Squares.begin()->second};
+	auto north{south};
+	for (auto const &[x, y] : Squares)
 	{
-		low = {std::min(low.first, at.first), std::min(low.second, at.second)};
-		high = {std::max(high.first, at.first), std::max(high.second, at.second)};
+		west = std::min(west, x);
+		east = std::max(east, x);
+		south = std::min(south, y);
+		north = std::max(north, y);
 	}
-	low = {low.first - 1, low.second - 1};
-	high = {high.first + 1, high.second + 1};
-	std::set<square> outside{low};
-	std::deque<square> next{low};
-	while (false == next.empty())
-	{
-		auto const at{next.front()};
-		next.pop_front();
-		for (auto const &step : steps)
-		{
-			square const beside{at.first + step[0], at.second + step[1]};
-			if (beside.first < low.first || beside.second < low.second || beside.first > high.first || beside.second > high.second || Squares.contains(beside))
-				continue;
-			if (outside.insert(beside).second)
-				next.push_back(beside);
-		}
-	}
+	--west;
+	--south;
+	++east;
+	++north;
+	auto const outside{reached_from({west, south}, [&Squares, west, east, south, north](square const &Each) {
+		auto const [x, y]{Each};
+		return x >= west && x <= east && y >= south && y <= north && false == Squares.contains(Each);
+	})};
 	std::set<square> result;
-	for (int y = low.second; y <= high.second; ++y)
-		for (int x = low.first; x <= high.first; ++x)
+	for (int y = south; y <= north; ++y)
+	{
+		for (int x = west; x <= east; ++x)
+		{
 			if (false == outside.contains({x, y}))
 				result.insert({x, y});
+		}
+	}
 	return result;
 }
 
@@ -120,18 +132,18 @@ std::vector<glm::dvec2> outline_of(std::set<square> const &Squares, double const
 	auto const count{corners.size()};
 	for (std::size_t i = 0; i < count; ++i)
 	{
-		auto const &previous{corners[(i + count - 1) % count]};
-		auto const &here{corners[i]};
-		auto const &next{corners[(i + 1) % count]};
-		glm::dvec2 const in{static_cast<double>(here.first - previous.first), static_cast<double>(here.second - previous.second)};
-		glm::dvec2 const out{static_cast<double>(next.first - here.first), static_cast<double>(next.second - here.second)};
+		auto const [previous_x, previous_y]{corners[(i + count - 1) % count]};
+		auto const [x, y]{corners[i]};
+		auto const [next_x, next_y]{corners[(i + 1) % count]};
+		glm::dvec2 const in{static_cast<double>(x - previous_x), static_cast<double>(y - previous_y)};
+		glm::dvec2 const out{static_cast<double>(next_x - x), static_cast<double>(next_y - y)};
 		// the corners along a straight edge left out
 		if (in == out)
 			continue;
 		// the edges in and out moved inwards, onto their left: the corner where they meet then
 		glm::dvec2 const left_in{-in.y, in.x};
 		glm::dvec2 const left_out{-out.y, out.x};
-		result.push_back(glm::dvec2{here.first * Size, here.second * Size} + (left_in + left_out) * Inset);
+		result.push_back(glm::dvec2{x * Size, y * Size} + (left_in + left_out) * Inset);
 	}
 	return result;
 }
@@ -247,17 +259,18 @@ growth grow_area(std::vector<glm::dvec2> const &Polygon, glm::dvec2 const &Point
 	result.total = area.size();
 	if (area.empty())
 		return result;
-	square const centre{static_cast<int>(std::floor(Point.x / Tile)), static_cast<int>(std::floor(Point.y / Tile))};
+	auto const column{static_cast<int>(std::floor(Point.x / Tile))};
+	auto const row{static_cast<int>(std::floor(Point.y / Tile))};
 	// far from the area the point is elsewhere, not at its edge: the area isn't carried after it
 	auto nearest{std::numeric_limits<int>::max()};
-	for (auto const &at : area)
-		nearest = std::min(nearest, std::max(std::abs(at.first - centre.first), std::abs(at.second - centre.second)));
+	for (auto const &[x, y] : area)
+		nearest = std::min(nearest, std::max(std::abs(x - column), std::abs(y - row)));
 	if (nearest > Margin)
 		return result;
 	auto grown{area};
 	for (int dy = -Reach; dy <= Reach; ++dy)
 		for (int dx = -Reach; dx <= Reach; ++dx)
-			grown.insert({centre.first + dx, centre.second + dy});
+			grown.insert({column + dx, row + dy});
 	if (grown.size() == area.size())
 		return result;
 	auto const whole{filled(grown)};

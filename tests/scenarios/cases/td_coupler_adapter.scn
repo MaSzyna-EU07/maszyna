@@ -1,0 +1,13 @@
+// added by tests/scenarios/run.py to td.scn, whose own trainsets were removed:
+// an SM42 and the EN57-2000 unit coupled to it roll out of track 1 of Stacja1 at 30 km/h with nobody at the controls. the unit
+// has automatic couplers and the locomotive screw ones, so the scenery puts the adapter of the unit on the locomotive.
+trainset none tdo_n1734 0.0 30.0
+node -1 0 {{vehicle}} dynamic pkp\sm42_v1 6D-468 6D 0 nobody 3 0 enddynamic
+// --- the unit
+node -1 0 {{vehicle}}_ra dynamic pkp\en57-2000_v1 en57-2040_ra 6ba 0 nobody 255 0 enddynamic
+node -1 0 {{vehicle}}_s dynamic pkp\en57-2000_v1 en57-2040_s 6bs 0 nobody 255 0 enddynamic
+node -1 0 {{vehicle}}_rb dynamic pkp\en57-2000_v1 en57-2040_rb 6bb 0 nobody 0 0 enddynamic
+endtrainset
+
+// the way out of track 1, see td_timetable.scn
+node -1 0 autotest_route eventlauncher 0 0 0 -1 none 1034 keyctrl04 end

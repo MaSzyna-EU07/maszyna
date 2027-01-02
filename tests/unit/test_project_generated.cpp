@@ -12,6 +12,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <string_view>
 
 namespace {
 
@@ -43,7 +44,7 @@ generated_scenery scenery() {
 		REQUIRE_FALSE(made.pieces.empty());
 		result.text += made.text();
 		project::record_generated(result.project, made, file_name);
-		result.lines.emplace(id, std::move(made));
+		result.lines.try_emplace(id, std::move(made));
 	}
 	result.text += "event obcy_event multiple 0 none endevent\n";
 	result.project.network = result.model.state();
@@ -51,7 +52,7 @@ generated_scenery scenery() {
 }
 
 std::vector<project::hand_change> changes_in(project::document const &Project, std::string const &Text) {
-	return project::find_hand_changes(Project, [&](std::string const &File) -> std::optional<std::string> {
+	return project::find_hand_changes(Project, [&Text](std::string_view const File) -> std::optional<std::string> {
 		if (File == file_name) {
 			return Text;
 		}

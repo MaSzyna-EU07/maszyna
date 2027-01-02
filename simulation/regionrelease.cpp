@@ -160,7 +160,7 @@ struct object_sets {
 	{
 		basic_event::references references;
 		Event.collect_references(references);
-		return std::ranges::any_of(references.nodes, [this](void const *Node) { return nodes.contains(Node); })
+		return std::ranges::any_of(references.nodes, [this](auto const *Node) { return nodes.contains(Node); })
 		       || std::ranges::any_of(references.events, [this](basic_event const *Item) { return events.contains(Item); });
 	}
 };
@@ -220,7 +220,7 @@ std::string refusal_of_outside_launcher(object_sets const &Sets, TEventLauncher 
 
 std::string refusal_of_events(object_sets const &Sets)
 {
-	for (auto const *queued{Events.begin()}; queued != nullptr; queued = queued->m_next)
+	for (auto const *queued : Events.queued())
 	{
 		if (Sets.events.contains(queued) || Sets.refers(*queued))
 			return std::format("the event \"{}\" in the queue is of it or acts on it", queued->m_name);

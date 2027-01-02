@@ -42,6 +42,7 @@ http://mozilla.org/MPL/2.0/.
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
+#include <random>
 #include <fstream>
 #include <map>
 #include <random>
@@ -1362,7 +1363,7 @@ editor_mode::selftest_result editor_mode::selftest_lay_bends(std::istringstream 
 	m_lay.active = true;
 	lay_cancel();
 	if (m_lay.mode != lay_mode::straights)
-		lay_switch_mode();
+		lay_choose_mode(lay_mode::straights);
 	selftest_lay_point(end.position);
 	glm::dvec2 position{end.position.x, end.position.z};
 	auto heading{std::atan2(bend->direction.y, bend->direction.x)};
@@ -1382,15 +1383,14 @@ editor_mode::selftest_result editor_mode::selftest_lay_bends(std::istringstream 
 void editor_mode::selftest_lay_mode(std::string_view const Which)
 {
 	using enum lay_mode;
-	// default: as for the user who hasn't chosen, traced where the photo is on
-	m_lay.shape_chosen = Which != "default";
 	m_lay.mode = straights;
 	if (Which == "traced")
 		m_lay.mode = traced;
 	else if (Which == "curve")
 		m_lay.mode = curve;
-	if (false == m_lay.shape_chosen)
-		lay_shape_default();
+	// the tool goes with the shape: the photo is traced by a tool of its own
+	if (lay_tab())
+		m_track_tab = m_lay.mode == traced ? track_tab::trace : track_tab::lay;
 	lay_trim();
 	if (m_lay.mode != curve)
 		std::ranges::fill(m_lay.modes, m_lay.mode);
@@ -1442,6 +1442,159 @@ editor_mode::selftest_result editor_mode::selftest_join_laying(std::string_view 
 		words >> m_lay.radii >> straights;
 		m_lay.straights_between = straights != 0;
 		WriteLog(format("SELFTEST laytrace: radii %d, straights %d", m_lay.radii, straights));
+		return selftest_result::handled;
+	}
+	// a photo drawn in place of the tiles of the orthophoto, of tracks running Degrees from north at the offsets given across a line
+	// through x z: the rails dark lines 1.5 m apart, the sleepers across them, the ballast, the noise of a camera
+	if (command == "photosynth")
+	{
+		std::string first;
+		words >> first;
+		if (first == "off")
+		{
+			m_orthophoto.grey_override(std::nullopt);
+			WriteLog("SELFTEST photosynth: off");
+			return selftest_result::handled;
+		}
+		double pixel{0.25};
+		double half{30.0};
+		glm::dvec2 centre{0.0};
+		double degrees{0.0};
+		try
+		{
+			pixel = std::stod(first);
+		}
+		catch (...)
+		{
+			pixel = 0.0;
+		}
+		words >> half >> centre.x >> centre.y >> degrees;
+		std::vector<double> offsets;
+		for (double offset; words >> offset;)
+			offsets.push_back(offset);
+		if (pixel <= 0.0 || offsets.empty())
+		{
+			++editor_selftest::failures();
+			WriteLog("SELFTEST FAIL photosynth: malformed, photosynth <m a pixel> <half> <x> <z> <degrees> <offset>...", logtype::generic);
+			return selftest_result::handled;
+		}
+		glm::dvec2 const way{std::sin(glm::radians(degrees)), std::cos(glm::radians(degrees))};
+		glm::dvec2 const side{way.y, -way.x};
+		auto const grey = [&](glm::dvec2 const &Point) {
+			auto value{100.0 + 10.0 * std::sin(Point.x * 0.31) * std::cos(Point.y * 0.23)};
+			for (auto const offset : offsets)
+			{
+				auto const from{glm::dot(Point - centre, side) - offset};
+				auto const across{std::abs(from)};
+				auto const along{glm::dot(Point - centre, way)};
+				if (across > 2.2)
+					continue;
+				value = 105.0;
+				if (across < 1.3)
+					value = std::fmod(std::abs(along) + 1000.0, 0.6) < 0.24 ? 150.0 : 122.0;
+				// the light head of each rail and its shadow to the north of it, the sun in the south
+				for (auto const rail : {-0.75, 0.75})
+				{
+					auto const beyond{(from - rail) * (side.y >= 0.0 ? 1.0 : -1.0)};
+					if (std::abs(beyond) < 0.036)
+						value = 160.0;
+					else if (beyond > 0.036 && beyond < 0.2)
+						value = 45.0;
+				}
+			}
+			return value;
+		};
+		photo_snap::raster photo;
+		photo.step = pixel;
+		photo.origin = glm::floor((centre - glm::dvec2{half}) / pixel) * pixel;
+		photo.width = photo.height = static_cast<int>(std::ceil(2.0 * half / pixel)) + 1;
+		photo.values.resize(static_cast<std::size_t>(photo.width) * photo.height);
+		std::mt19937 random{7}; // NOSONAR: seeded on purpose, the case is run the same each time
+		constexpr int sub{3};
+		for (int row = 0; row < photo.height; ++row)
+			for (int column = 0; column < photo.width; ++column)
+			{
+				double sum{0.0};
+				for (int a = 0; a < sub; ++a)
+					for (int b = 0; b < sub; ++b)
+						sum += grey(photo.origin + glm::dvec2{column + (a + 0.5) / sub - 0.5, row + (b + 0.5) / sub - 0.5} * pixel);
+				// the noise of the camera, evenly within 6 grey levels either way, of the bits of the generator alone
+				auto const noise{static_cast<double>(random() % 13u) - 6.0};
+				photo.at(column, row) = static_cast<float>(std::clamp(std::round(sum / (sub * sub) + noise), 0.0, 255.0));
+			}
+		m_orthophoto.grey_override(std::move(photo));
+		WriteLog(format("SELFTEST photosynth: %.3f m a pixel, %zu tracks at %.1f deg through %.2f %.2f", pixel, offsets.size(), degrees, centre.x, centre.y));
+		return selftest_result::handled;
+	}
+	// the cursor of the lay tool at x z, as the mouse puts it there: the frame of the tool worked out, the photo asked; alt: Alt held;
+	// click: then clicked there
+	if (command == "layhover")
+	{
+		glm::dvec3 point{0.0};
+		words >> point.x >> point.z;
+		bool alt{false};
+		bool click{false};
+		bool follow{false};
+		for (std::string word; words >> word;)
+		{
+			alt = alt || word == "alt";
+			click = click || word == "click";
+			follow = follow || word == "follow";
+		}
+		m_lay.active = true;
+		auto &io{ImGui::GetIO()};
+		auto const held{io.KeyAlt};
+		io.KeyAlt = alt;
+		m_cursor_override = point;
+		update_build_tools();
+		if (click)
+			lay_click();
+		// Space with the cursor there: the track followed on the photo from the last point its way
+		if (follow)
+		{
+			lay_follow();
+			lay_follow_done(true);
+		}
+		m_cursor_override.reset();
+		io.KeyAlt = held;
+		auto const &photo{m_lay.photo};
+		WriteLog(format("SELFTEST layhover %.3f %.3f%s: cursor %.3f %.3f, %s, %zu points", point.x, point.z, alt ? " alt" : "", m_lay.mouse.x, m_lay.mouse.z,
+		                photo.has_value() ? format("on the axis of the photo, sigma %.3f, strength %.1f, way %.4f %.4f", photo->sigma, photo->strength, photo->direction.x, photo->direction.y).c_str()
+		                                  : format("not snapped (%d)", static_cast<int>(m_lay.photo_miss)).c_str(),
+		                m_lay.points.size()));
+		return selftest_result::handled;
+	}
+	// all the tracks of the photo in a part of the map: found and laid beside; accept: into the scenery
+	if (command == "photoline")
+	{
+		// photoline <x> <z> [<squares>]: the whole line through the point, given up after so many squares, and laid
+		glm::dvec2 point{0.0};
+		int squares{1000};
+		words >> point.x >> point.y >> squares;
+		m_lay.active = true;
+		m_lay.mode = lay_mode::traced;
+		photo_line_start(point);
+		for (int i = 0; m_photo_tracks != nullptr && i < squares; ++i)
+			photo_tracks_update(true);
+		if (m_photo_tracks != nullptr)
+			photo_tracks_escape();
+		photo_tracks_update(true);
+		WriteLog(format("SELFTEST photoline: %zu lines in the model, %zu left, %s", model_network().lines().size(), m_photo_left.size(), m_lay.status.c_str()));
+		return selftest_result::handled;
+	}
+	if (command == "phototracks")
+	{
+		glm::dvec2 low{0.0};
+		glm::dvec2 high{0.0};
+		std::string word;
+		words >> low.x >> low.y >> high.x >> high.y >> word;
+		m_lay.active = true;
+		m_lay.mode = lay_mode::traced;
+		photo_tracks_start(low, high);
+		// the search done starts the laying, waited for at once
+		photo_tracks_update(true);
+		auto const laid{word == "accept" && photo_tracks_accept()};
+		WriteLog(format("SELFTEST phototracks: %s, %zu lines in the model, %s", laid ? "laid" : "not laid", model_network().lines().size(), m_lay.status.c_str()));
 		return selftest_result::handled;
 	}
 	if (command == "layp")
@@ -1558,7 +1711,7 @@ void editor_mode::selftest_lay_drag_start(selftest_drag &drag, std::istringstrea
 	m_stretch_cache.clear();
 	m_turned_last = 0.0;
 	if (m_lay.mode != lay_mode::straights)
-		lay_switch_mode();
+		lay_choose_mode(lay_mode::straights);
 	glm::dvec2 const start{x, z};
 	glm::dvec2 const direction{std::cos(glm::radians(heading)), std::sin(glm::radians(heading))};
 	glm::dvec2 const left{-direction.y, direction.x};

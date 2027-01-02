@@ -362,7 +362,7 @@ TEST_CASE("terrain description: what is written reads back") {
 	CHECK(read.modifiers[0].points[1].formation == 2.5);
 	CHECK(read.modifiers[0].points[1].half_width == 3.5);
 
-	REQUIRE(read.grass.size() == 5);
+	REQUIRE(read.grass.size() == heightmap::grass_presets().size());
 	CHECK(read.grass[0].name == "meadow");
 	CHECK(read.grass[0].tip == written.grass[0].tip);
 	CHECK(read.grass[1].archetype == heightmap::grass_archetype::cereal);
@@ -513,6 +513,62 @@ TEST_CASE("terrain grass: the kinds of plants by their names, a blade for a name
 	CHECK(heightmap::grass_archetype_name(count) == "blade");
 	CHECK(heightmap::grass_archetype_of("Cereal") == blade);
 	CHECK(heightmap::grass_archetype_of("") == blade);
+}
+
+TEST_CASE("terrain grass: the stems and the dead blades of the sward (gfx.grass.natural)") {
+	// worked out for a kind which doesn't give them: a meadow flowers, a lawn is mown before it does
+	heightmap::grass_def meadow;
+	auto const worked{heightmap::GrassKind(meadow)};
+	CHECK(worked.stems > 0.f);
+	CHECK(worked.stemHeight > meadow.height);
+	CHECK(worked.head_length > 0.f);
+	CHECK(worked.head_width > 0.f);
+	heightmap::grass_def lawn;
+	lawn.height = 0.07f;
+	CHECK(heightmap::GrassKind(lawn).stems == 0.f);
+	// given, they are taken as they are, none too
+	meadow.stems = 0.f;
+	meadow.stemHeight = 0.8f;
+	meadow.dead = 0.5f;
+	auto const given{heightmap::GrassKind(meadow)};
+	CHECK(given.stems == 0.f);
+	CHECK(given.stemHeight == 0.8f);
+	CHECK(given.dead == 0.5f);
+	// a head set upright stays so, also through terrain.yaml, and isn't taken for one which isn't given
+	CHECK(worked.head_droop > 0.f);
+	meadow.head_droop = 0.f;
+	CHECK(heightmap::GrassKind(meadow).head_droop == 0.f);
+	heightmap::manifest written;
+	written.grass = {meadow, lawn};
+	test::scratch_folder const folder{"terrain_droop"};
+	auto const read{again(folder, written)};
+	REQUIRE(read.grass.size() == 2);
+	CHECK(read.grass[0].head_droop == 0.f);
+	CHECK(read.grass[1].head_droop < 0.f);
+	// a crop has none of them, and its head is its own
+	heightmap::grass_def crop;
+	crop.archetype = heightmap::grass_archetype::cereal;
+	auto const sown{heightmap::GrassKind(crop)};
+	CHECK(sown.stems == 0.f);
+	CHECK(sown.head_droop == 0.f);
+	CHECK(sown.head_length == 0.f);
+}
+
+TEST_CASE("terrain grass: the presets of the line side keep their stems through terrain.yaml") {
+	auto const &presets{heightmap::grass_presets()};
+	heightmap::manifest written;
+	written.grass = presets;
+	test::scratch_folder const folder{"terrain_presets"};
+	auto const read{again(folder, written)};
+	REQUIRE(read.grass.size() == presets.size());
+	for (std::size_t i = 0; i < presets.size(); ++i) {
+		CAPTURE(presets[i].name);
+		CHECK(read.grass[i].stems == doctest::Approx(presets[i].stems));
+		CHECK(read.grass[i].stemHeight == doctest::Approx(presets[i].stemHeight));
+		CHECK(read.grass[i].dead == doctest::Approx(presets[i].dead));
+		CHECK(read.grass[i].head_width == doctest::Approx(presets[i].head_width));
+		CHECK(read.grass[i].archetype == presets[i].archetype);
+	}
 }
 
 TEST_CASE("terrain grass: the renderer takes the colours in linear rgb, the rest as it is") {

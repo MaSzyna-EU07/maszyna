@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include <cstddef>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -97,6 +98,7 @@ struct result
 	// of the last click
 	double milliseconds{0.0};
 	std::size_t evaluations{0};
+	std::size_t pieces{0}; // the transitions of the lines tried were worked out by, the measure of the work in them
 	bool budget_spent{false};
 };
 
@@ -105,10 +107,7 @@ class tracer
 {
   public:
 	tracer();
-	tracer(settings const &Settings, std::optional<hold> const &Start = {});
-	tracer(tracer const &Other);
-	tracer &operator=(tracer const &Other);
-	~tracer();
+	explicit tracer(settings const &Settings, std::optional<hold> const &Start = {});
 
 	// a point clicked, with the noise of its click in metres
 	void add(glm::dvec2 const &Point, double const Sigma);
@@ -125,7 +124,12 @@ class tracer
 
   private:
 	struct impl;
-	impl *m_impl{nullptr};
+	// lets go of impl in the source file, where it's known: the tracer needs no destructor of its own, and so it moves but isn't copied
+	struct impl_release
+	{
+		void operator()(impl *Impl) const noexcept;
+	};
+	std::unique_ptr<impl, impl_release> m_impl;
 };
 
 // the line of the points clicked one after another, as a tracer makes it

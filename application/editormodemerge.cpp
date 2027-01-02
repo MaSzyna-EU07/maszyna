@@ -52,10 +52,10 @@ std::string onDisk(std::string const &path)
 	return FileOnDisk(path);
 }
 
-std::string stemOf(std::string const &scenery)
+std::string stemOf(std::string_view const scenery)
 {
 	auto const from{scenery.find_last_of("/\\") + 1};
-	return scenery.substr(from, scenery.size() - from - (scenery.ends_with(".scn") ? 4 : 0));
+	return std::string{scenery.substr(from, scenery.size() - from - (scenery.ends_with(".scn") ? 4 : 0))};
 }
 
 // the place the editor keeps for the zero of a scenery, set on the orthophoto, is more exact than the kilometres of its //$g line
@@ -147,11 +147,12 @@ void SceneryMergeWindow::start(Step const step, std::string const &name)
 	m_work->step = step;
 	m_work->options = m_options;
 	m_work->thread = std::jthread{[this, work = m_work.get(), folder = Global.asCurrentSceneryPath, name]() {
+		using enum Step;
 		try
 		{
-			if (work->step == Step::readBase || work->step == Step::readAdded)
+			if (work->step == readBase || work->step == readAdded)
 				work->failure = work->scenery.Read(folder, name, &work->progress);
-			else if (work->step == Step::check)
+			else if (work->step == check)
 				work->failure = scenery_merge::Check(m_base, m_added, work->options, work->report, &work->progress);
 			else
 				work->failure = scenery_merge::Make(m_base, m_added, work->options, work->report, &work->progress);
@@ -546,8 +547,7 @@ void SceneryMergeWindow::drawJoint(Frame const &frame)
 	auto const &[base, added]{*m_joint};
 	auto const gap{std::hypot(base.point.x - added.point.x, base.point.z - added.point.z)};
 	// farther apart they don't meet yet
-	constexpr double farthest{1000.0};
-	if (gap > farthest)
+	if (constexpr double farthest{1000.0}; gap > farthest)
 		return;
 	auto const side{size * 0.32f};
 	auto const text{ImGui::GetTextLineHeightWithSpacing() * 4.0f + 8.0f};
@@ -645,7 +645,7 @@ bool SceneryMergeWindow::movable() const
 
 void SceneryMergeWindow::remember()
 {
-	m_undo.push_back({m_options.placement, m_way, m_placed});
+	m_undo.emplace_back(m_options.placement, m_way, m_placed);
 }
 
 void SceneryMergeWindow::undo()
@@ -661,20 +661,21 @@ void SceneryMergeWindow::undo()
 // the button went down on the plan: what is under it is held
 void SceneryMergeWindow::grab(Frame const &frame)
 {
+	using enum Drag;
 	m_dragged = false;
-	m_drag = Drag::view;
+	m_drag = view;
 	if (m_overJoint)
 	{
 		// a click on the close-up brings the plan there
-		m_drag = Drag::none;
+		m_drag = none;
 		m_centre = {m_joint->base.point.x, m_joint->base.point.z};
 		m_scale = 0.5;
 		return;
 	}
 	if (movable() && m_overHandle)
-		m_drag = Drag::turn;
+		m_drag = turn;
 	else if (movable() && (m_overEnd.has_value() || m_overAdded))
-		m_drag = Drag::added;
+		m_drag = added;
 	m_grabPoint = frame.World(ImGui::GetIO().MousePos);
 	m_grabPlacement = m_options.placement;
 	m_grabEnd = m_overEnd;
@@ -725,6 +726,7 @@ bool SceneryMergeWindow::levels() const
 
 void SceneryMergeWindow::movePlan(Frame const &frame, bool const hovered)
 {
+	using enum Drag;
 	auto const &io{ImGui::GetIO()};
 	if (hovered && io.MouseWheel != 0.0f)
 	{
@@ -734,24 +736,24 @@ void SceneryMergeWindow::movePlan(Frame const &frame, bool const hovered)
 	}
 	if (ImGui::IsItemActivated())
 		grab(frame);
-	if (ImGui::IsItemActive() && m_drag != Drag::none && (m_dragged || ImGui::IsMouseDragging(ImGuiMouseButton_Left, 4.0f)))
+	if (ImGui::IsItemActive() && m_drag != none && (m_dragged || ImGui::IsMouseDragging(ImGuiMouseButton_Left, 4.0f)))
 	{
-		if (m_drag != Drag::view && false == m_dragged)
+		if (m_drag != view && false == m_dragged)
 			remember();
 		m_dragged = true;
-		if (m_drag == Drag::view)
+		if (m_drag == view)
 			m_centre += glm::dvec2{io.MouseDelta.x, io.MouseDelta.y} * m_scale;
 		else
 			dragAdded(frame);
 	}
 	if (false == ImGui::IsItemActive())
 	{
-		m_drag = Drag::none;
+		m_drag = none;
 		m_snapped.reset();
 	}
-	if (m_drag == Drag::added || (m_drag == Drag::none && hovered && movable() && (m_overAdded || m_overEnd.has_value())))
+	if (m_drag == added || (m_drag == none && hovered && movable() && (m_overAdded || m_overEnd.has_value())))
 		ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
-	else if (m_drag == Drag::turn || (m_drag == Drag::none && hovered && movable() && m_overHandle))
+	else if (m_drag == turn || (m_drag == none && hovered && movable() && m_overHandle))
 		ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
 }
 

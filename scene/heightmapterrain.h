@@ -336,11 +336,15 @@ struct grass_def
 	glm::vec3 head{0.f}; // colour of the ear, the panicle, the flowers or the cut end, sRGB 0..1
 	float head_length{0.f}; // metres, of the ear (the panicle, the cap of flowers)
 	float head_width{0.f}; // metres, of the ear (a flower, a spikelet)
-	float head_droop{0.f}; // how the ear bows: 0 upright .. 1 hanging down
+	float head_droop{-1.f}; // how the ear bows: 0 upright .. 1 hanging down; below 0: not given, worked out for a grass and upright for a crop
 	float awns{0.f}; // metres, of the awns over the ear
 	float translucency{0.f}; // 0..1, how much the light of the sun comes through the leaves seen against it
 	float sheen{0.f}; // 0..1, the sheen of the wax and the awns at grazing angles
 	float reach{0.f}; // metres the kind is drawn up to (times gfx.grass.crops); 0: as far as the grass is
+	// a blade with gfx.grass.natural: the flowering stems over the sward, with the head above. below 0: worked out of the rest
+	float stems{-1.f}; // per square metre where the kind is painted fully
+	float stemHeight{-1.f}; // metres, of an average stem
+	float dead{-1.f}; // share of the blades which are dead
 };
 
 // a few kinds to start the palette with

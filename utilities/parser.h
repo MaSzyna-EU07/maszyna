@@ -9,7 +9,9 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include "utilities/includelimits.h"
 #include "utilities/parsertape.h"
+#include "utilities/wordreader.h"
 
 #include <cstdint>
 #include <string>
@@ -17,8 +19,6 @@ http://mozilla.org/MPL/2.0/.
 #include <sstream>
 #include <fstream>
 #include <vector>
-#include <map>
-#include <array>
 #include <charconv>
 #include <functional>
 #include <memory>
@@ -143,11 +143,11 @@ class cParser //: public std::stringstream
     inline
     bool
         eof() const {
-            return mEofBit && ( mIncludeParser == nullptr || mIncludeParser->eof() ); };
+            return ( m_replay != nullptr ? mReplayEnded : mText.eof() ) && ( mIncludeParser == nullptr || mIncludeParser->eof() ); };
     inline
     bool
         ok() const {
-            return !mFailBit; };
+            return !mText.failed(); };
     cParser &
         autoclear( bool const Autoclear );
     inline
@@ -156,7 +156,6 @@ class cParser //: public std::stringstream
             return m_autoclear; }
     bool
         getTokens( unsigned int Count = 1, bool ToLower = true, char const *Break = "\n\r\t ;" );
-	void readTokenFromStream(std::string &token, bool ToLower, const char *Break);
 	void stripFirstTokenBOM(std::string &token, bool ToLower, const char *Break);
 	void substituteParameters(std::string &token, bool ToLower);
 	void skipIncludeBlock();
@@ -256,6 +255,9 @@ class cParser //: public std::stringstream
 	bool skipUnrecorded = false;
 	bool sceneryLayers = false; // included scenery files are registered as scenery layers (scenery opened for editing)
 
+	// counts the random set ("[") just read among those being read until its end, see deserialize_shuffled_set()
+	[[nodiscard]] include_limits::random_set openRandomSet() { return {limits(), fullName(), Line()}; }
+
   private:
     // types:
     // retrieved tokens waiting for pick up. a vector with moving head instead of a deque,
@@ -287,7 +289,6 @@ class cParser //: public std::stringstream
             head = 0; }
     };
 	bool includeAllowed(std::string_view includefile) const;
-	bool includeTaken(std::string_view includefile);
 	void startIncludeFromParser(cParser &srcParser, bool ToLower, std::string includefile);
 	bool leaveTerrainOut(cParser &srcParser, std::string const &includefile, std::string const &layername) const;
 	bool takeIncludeTape(std::string const &includefile, std::vector<std::string> const &includeparameters);
@@ -312,39 +313,14 @@ class cParser //: public std::stringstream
 	void replaySideEffects();
 	parser_tape::state const &replayState() const;
 	static std::vector<std::string> readParameters( cParser &Input );
-    std::string readQuotes( char const Quote = '\"' );
-    void skipComment( std::string_view const Endmark );
-    bool findQuotes( std::string &String );
-    bool trimComments( std::string &String );
     std::size_t count();
-    // input access. these mimic peek() and get() of the stream the parser used to read from,
-    // including their effect on the state reported by eof() and ok()
-    bool hasChar();
-    bool getChar( char &Char );
-    void updateCharClasses( char const *Break );
-    // the parts of readTokenFromStream(), for the class of the next character of the text; there has to be one. inline, as every
-    // token goes through them: defined and used in parser.cpp only
-    inline void appendPlainRun( std::string &token, bool toLower );
-    // true if the token ends with the character
-    inline bool readSpecialChar( std::string &token, bool toLower, bool &separated );
-    inline void skipSeparators();
     // members:
     bool m_autoclear { true }; // unretrieved tokens are discarded when another read command is issued (legacy behaviour)
     bool LoadTraction { true }; // load traction?
-    std::string mBuffer; // content of the open file or the provided text, loaded on creation.
-    bool mEofBit { false }; // input state, maintained the way a stream would do it
-    bool mFailBit { false };
-    enum charclass : unsigned char {
-        char_break = 1, // separates tokens
-        char_special = 2 }; // can't be simply added to the token: line end, quote, or potential end of a comment mark
-    std::array<unsigned char, 256> mCharClasses {}; // lookup built for the most recently used set of token separators
-    std::string mCharClassesBreak; // set of separators the lookup was built for
-    bool mCharClassesValid { false };
+    word_reader mText; // the content of the open file or the provided text, loaded on creation, and how far it is read
     std::string mFile; // name of the open file, if any
     std::string mPath; // path to open stream, for relative path lookups.
     std::string mName; // mPath + mFile, what Name() gives
-    std::streamoff mSize { 0 }; // size of open stream, for progress report.
-    std::size_t mLine { 0 }; // currently processed line
     bool mIncFile { false }; // the parser is processing an *.inc file
     bool mLayerFile { false }; // the parser is processing a file registered as scenery layer
     bool mInstanceFile { false }; // the parser is processing a template whose include is registered with the scenery layers
@@ -353,16 +329,9 @@ class cParser //: public std::stringstream
     bool mRecordedInclude { false }; // the include which opened the file is on the tape being recorded, its end goes there too
     include_substitution mSubstitution; // asked at each include directive of the file, see substituteIncludes()
     include_rewrite mRewrite; // asked at each include directive of the file and of the files it includes, see rewriteIncludes()
-    std::streamoff mPosition { 0 }; // amount of bytes read from the stream so far
-    std::streamoff mTokenBegin { 0 }; // location of the most recently read token
-    std::streamoff mTokenEnd { 0 };
     std::streamoff mIncludeBegin { -1 }; // location of the include directive being processed, -1 if unknown
     std::size_t mIncludeLine { 0 }; // the line of the include directive being processed, for Place()
     bool mFirstToken { true }; // processing first token in the current file; helper used when checking for utf bom
-    using commentmap = std::map<std::string, std::string, std::less<>>;
-    commentmap mComments {
-        commentmap::value_type( "/*", "*/" ),
-        commentmap::value_type( "//", "\n" ) };
     include_tape mTapes; // asked at each include directive of the file, see tapeIncludes()
     std::shared_ptr<parser_tape::reader> mIncludeTape; // the tape the include parser replays, given by mTapes; outlives that parser
     std::shared_ptr<cParser> mIncludeParser; // child class to handle include directives.
@@ -376,13 +345,14 @@ class cParser //: public std::stringstream
 	int m_recordDepth { 0 };
 	// the tape this parser replays
 	parser_tape::reader *m_replay { nullptr };
-	// the files included for one the outermost parser reads, that parser's, and what of their limits was told of (includeTaken())
-	struct includes_count {
-		std::size_t opened { 0 };
-		bool deepTold { false };
-		bool manyTold { false };
-	};
-	std::shared_ptr<includes_count> mIncludes;
+	std::streamoff mReplayPosition { 0 }; // how much of the tape is replayed, up to the token read last
+	bool mReplayEnded { false };
+	// the limits of the text the outermost parser reads, made when the first of them is asked about
+	include_limits &limits();
+	std::streamoff mOpenParameter { -1 }; // of an include without its end: where the last of its parameters starts, for tellMissingEnd()
+	bool mIncludeInside { false }; // another include stands among the parameters of the one read last, for tellMissingEnd()
+	void tellMissingEnd(std::streamoff From, std::size_t Line);
+	std::shared_ptr<include_limits> mLimits;
 	int mIncludeDepth { 0 }; // how many files the one read is included in
 };
 

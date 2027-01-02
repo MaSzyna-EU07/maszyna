@@ -9,6 +9,8 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <glm/glm.hpp>
+
 #include "world/RoadBusService.h"
 
 class road_order;
@@ -45,6 +47,18 @@ class stop
 	// true if the vehicle may stand for the sake of a bus in the bay: the bus itself, and the ones which wait behind it on the lane,
 	// on the pieces of road before this one too. not for the sake of one which doesn't go
 	bool holds(TDynamicObject const &Vehicle) const;
+	// what the stop goes by from one step to the next, for a saved game
+	struct memory
+	{
+		TDynamicObject const *bus{nullptr}; // the one it deals with, nullptr without one
+		service_memory service;
+		TDynamicObject const *opened{nullptr}; // the one whose doors it opened and has to close yet
+	};
+	// NOTE: the vehicles may be gone from the simulation since the last step
+	memory remembered() const;
+	void restore(memory const &Memory);
+	// the place the buses stop at
+	glm::dvec3 const &stopping_place() const;
 
   private:
 	sight look() const;

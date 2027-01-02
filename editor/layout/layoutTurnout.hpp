@@ -27,8 +27,10 @@ http://mozilla.org/MPL/2.0/.
 //   ordinary   Rz: its main track a part of the line it lies on, the diverging track off its start, tangent to it or with secant blades
 //              meeting the stock rail at an angle at the end of the pre-blade stretch (S42)
 //   symmetric  Rls: both its tracks turning off its start by half of the angle, to both sides; it ends the line it's laid at the free end of
-//   twofold    Rpd, Rpj, Rps: its main track a part of the line cut at the start of its second switch (the node second), the main track of
+//   twofold    Rpd (and the retired Rps and Rpj): its main track a part of the line cut at the start of its second switch (the node second), the main track of
 //              which goes on (main2) and whose diverging track (diverging2) leaves there, to the other side or to the same one
+//   branched   Rpj: its main track a part of the line, two diverging tracks off its start to the one side, the outer one (diverging) and the
+//              inner one (diverging2), running together up to its second switch, which parts them there
 //   slip       Rkp, Rkpd: its main track a part of the line, the crossing track across its middle at the angle of the slip, between two nodes
 //              of its own (cross_start, cross_end), the slip curves between the two: the diverging track from its start to the end of the
 //              crossing track, and of a double slip the second one (diverging2) from the start of the crossing track to the end of the main one
@@ -43,6 +45,7 @@ enum class turnout_kind
 	ordinary,
 	symmetric,
 	twofold,
+	branched,
 	slip,
 	crossing
 };
@@ -65,7 +68,8 @@ struct turnout_type
 	bool movable{false}; // the frog with a movable nose
 	double heel{0.0}; // where the moving blades end, 0: as the simulator makes them
 	double bladethrow{0.0};
-	// a double switch: where its second switch starts along the main track, its diverging track, to the other side or the same one
+	// a double switch: where its second switch starts along the main track, its diverging track, to the other side or the same one; of a
+	// branched one along its diverging tracks, the inner one of them
 	double stagger{0.0};
 	double lead2{0.0};
 	double entry2{0.0};
@@ -86,9 +90,12 @@ struct turnout_type
 // the kind of the turnout, by the tracks it has and its type
 turnout_kind kind_of(turnout const &Turnout);
 
+// the type of a turnout read from a file: a double switch with its second switch on the main track of a type which has it on the diverging
+// one now is of the retired type of that name
+std::string type_as_laid(turnout const &Turnout);
 // the type of the catalogue by its name; none, and the reason in Why, where there's no such type or the model can't lay it
 std::optional<turnout_type> turnout_type_of(std::string const &Name, std::string *Why = nullptr);
-// the names of the types the model lays, in the order of the catalogue
+// the names of the types the model lays, in the order of the catalogue, but the retired ones
 std::vector<std::string> turnout_types();
 // m, from the crossing to the rails of a slip curve passing it, of a standard gauge track of the rail profile of the simulator: half of
 // the gauge, the head and 2 mm, as the switch tool takes it for the slip curves with the blades outside of the diamond

@@ -1,0 +1,39 @@
+# The one-sided double switch of the catalogue as Id-4 has it (fig. 6): its second switch goes on from the diverging track of the first.
+# Before, it started on the main track. The three tracks of it are one switch for the tools: slid by either of its two switches,
+# replaced by another of its kind, deleted whole with the main track left in its place, undone
+wait 5
+switchplace Rpj_49E1-190-1:9 80 150 1 1
+expect track z1 present
+expect track z1b present
+expect records z1 1 double
+# the main track of the first switch goes on into the straight, the second one from its diverging track: no gap, no kink
+expect joint z1b start 0.001 0.001 0.1
+expect joint z1 end 0.001 0.001 0.1
+switchslide z1 5
+expect records z1 1 double
+expect joint z1b start 0.001 0.001 0.1
+expect joint z1 end 0.001 0.001 0.1
+switchslide z1b -10
+expect records z1 1 double
+expect joint z1b start 0.001 0.001 0.1
+expect joint z1 end 0.001 0.001 0.1
+# one with the second switch on the main track isn't of its kind
+switchreplace z1 Rpd_49E1-190-1:9/1:9
+expect joint z1b start 0.001 0.001 0.1
+switchreplace z1 Rpj_S42-190/180-1:10
+expect records z1 1 double
+expect joint z1b start 0.001 0.001 0.1
+expect joint z1 end 0.001 0.001 0.1
+undo
+undo
+undo
+expect track z1b present
+tracksetdelete z1b
+expect track z1 removed
+expect track z1b removed
+expect records z1 0
+undo
+expect track z1 present
+expect track z1b present
+expect records z1 1 double
+quit

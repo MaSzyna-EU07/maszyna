@@ -940,8 +940,7 @@ bool trafficControlChoice(junction_node::traffic_control &Control)
 bool junctionControlLayout(junction_node::state &State)
 {
 	bool changed{false};
-	auto control{State.control};
-	if (trafficControlChoice(control))
+	if (auto control{State.control}; trafficControlChoice(control))
 	{
 		editor_road::regulate(State, control);
 		changed = true;
@@ -2867,7 +2866,7 @@ bool RoadTool::renderMaterial(char const *Label, std::string &Value)
 std::vector<TextureUse> RoadTool::texturesUsed() const
 {
 	std::map<std::string, int, std::less<>> counted;
-	auto const count = [&](std::set<std::string> const &Names) {
+	auto const count = [&counted](std::set<std::string, std::less<>> const &Names) {
 		for (auto const &name : Names)
 			if (false == name.empty() && name != "none")
 				++counted[name];
@@ -2877,7 +2876,7 @@ std::vector<TextureUse> RoadTool::texturesUsed() const
 		{
 			auto const &state{road->definition()};
 			count({state.surface, state.sides[0].material, state.sides[1].material, state.kerbmaterial, state.bankmaterial, state.median.material});
-			std::set<std::string> bridges;
+			std::set<std::string, std::less<>> bridges;
 			for (auto const &bridge : state.bridges)
 				bridges.emplace(bridge.material);
 			count(bridges);
@@ -3433,7 +3432,7 @@ void RoadTool::RenderContext()
 		report();
 		return;
 	}
-	auto *road{tool.selected};
+	auto const *road{tool.selected};
 	if (road == nullptr || false == tool.window)
 	{
 		ImGui::CloseCurrentPopup();

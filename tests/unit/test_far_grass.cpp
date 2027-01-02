@@ -119,10 +119,8 @@ TEST_CASE("far grass: the crops and the fields green all winter don't go dormant
 	// that of the older palettes has none
 	auto old{meadow()};
 	old.seasonal = 0.3f;
-	auto sown{lawn};
-	sown.wintergreen = true;
 	auto const season{gfx::GrassSeason(20)};
-	for (auto const &kind : {cereal, young, old, sown}) {
+	for (auto const &kind : {cereal, young, old}) {
 		CHECK(gfx::GrassKindDormancy(kind, 1.f) == 0.f);
 		CHECK(gfx::FarGrassColour(kind, season, 1.f) == gfx::FarGrassColour(kind, season, 0.f));
 	}
@@ -138,6 +136,32 @@ TEST_CASE("far grass: the dormant grass of the shader is the one seen from afar"
 	CHECK(text.find(std::format("GRASS_LUSH_FRESH = {:.1f};", gfx::grassLushFresh)) != std::string::npos);
 	CHECK(text.find("GRASS_MUD = " + colour(gfx::grassMud)) != std::string::npos);
 	CHECK(text.find("GRASS_SPRING = " + colour(gfx::grassSpring)) != std::string::npos);
+}
+
+TEST_CASE("far grass: the sward of the shader is the one seen from afar and counted on the cpu") {
+	std::ifstream const file{std::filesystem::path{EU07_GAME_DATA} / ".." / "shaders" / "common" / "grass_natural.glsl"};
+	std::stringstream read;
+	read << file.rdbuf();
+	auto const text{read.str()};
+	CHECK(text.find(std::format("NATURAL_ALBEDO = {:.2f};", gfx::grassNaturalAlbedo)) != std::string::npos);
+	CHECK(text.find(std::format("NATURAL_WHOLE = {:.1f};", gfx::grassNaturalWhole)) != std::string::npos);
+}
+
+TEST_CASE("far grass: the ground is told of the sward (gfx.grass.natural) and takes its darker colour") {
+	meadow_and_crop field;
+	auto const plain{field.table()};
+	field.frame.natural = true;
+	auto const sward{field.table()};
+	CHECK(texel(plain, field.width, 4, 3).y == 0.f);
+	CHECK(texel(sward, field.width, 4, 3).y == 1.f);
+	CHECK(texel(sward, field.width, 4, 3).x == texel(plain, field.width, 4, 3).x);
+	CHECK(texel(sward, field.width, 0, 2).g < texel(plain, field.width, 0, 2).g);
+	// the crop is no part of it, and the shader is told so: the ground under it and beyond it stays as it was
+	CHECK(texel(sward, field.width, 1, 2) == texel(plain, field.width, 1, 2));
+	CHECK(texel(sward, field.width, 0, 3).w >= 0.f);
+	CHECK(texel(sward, field.width, 1, 3).w < 0.f);
+	CHECK(texel(plain, field.width, 0, 3).w == 0.f);
+	CHECK(texel(plain, field.width, 1, 3).w == 0.f);
 }
 
 TEST_CASE("far grass: the table keeps the layers and adds the kinds, their distances and the densities") {

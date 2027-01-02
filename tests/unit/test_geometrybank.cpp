@@ -258,6 +258,28 @@ TEST_CASE("tangents: across the normal and never NaN, also where the texture run
 	CHECK(alike(tangent({0.f, 0.f, 0.f}), {1.f, 0.f, 0.f, 1.f})); // no normal either
 }
 
+TEST_CASE("tangents: those read without a direction get one across the normal, the others stay as they were read") {
+	auto constexpr nan{std::numeric_limits<float>::quiet_NaN()};
+	auto constexpr infinity{std::numeric_limits<float>::infinity()};
+	auto const repaired = [](glm::vec3 const &Normal, glm::vec4 const &Tangent) {
+		gfx::vertex_array vertices{vertex({}, Normal, {})};
+		vertices[0].tangent = Tangent;
+		gfx::repair_tangents(vertices);
+		return vertices[0].tangent;
+	};
+	glm::vec3 const up{0.f, 0.f, 1.f};
+	CHECK(alike(repaired(up, {nan, nan, nan, 1.f}), {0.f, 1.f, 0.f, 1.f}));
+	CHECK(alike(repaired(up, {nan, nan, nan, -1.f}), {0.f, 1.f, 0.f, -1.f})); // the hand is kept
+	CHECK(alike(repaired(up, {1.f, 0.f, nan, 1.f}), {0.f, 1.f, 0.f, 1.f}));
+	CHECK(alike(repaired(up, {infinity, 0.f, 0.f, 1.f}), {0.f, 1.f, 0.f, 1.f}));
+	CHECK(alike(repaired(up, {0.f, 0.f, 0.f, nan}), {0.f, 1.f, 0.f, 1.f}));
+	CHECK(alike(repaired(up, {0.f, 0.f, 1.f, 1.f}), {0.f, 1.f, 0.f, 1.f})); // along the normal
+	CHECK(alike(repaired({nan, nan, nan}, {nan, nan, nan, 1.f}), {1.f, 0.f, 0.f, 1.f}));
+	// neither made a unit long nor put across the normal: that is up to the shader, as before
+	CHECK(repaired(up, {0.5f, 0.f, 0.25f, -1.f}) == glm::vec4{0.5f, 0.f, 0.25f, -1.f});
+	CHECK(repaired(up, {1.f, 0.f, 0.f, 0.f}) == glm::vec4{1.f, 0.f, 0.f, 0.f});
+}
+
 TEST_CASE("vertices at the same place: each points to the next one, as a search through all of them finds it") {
 	std::mt19937 engine{1394}; // NOSONAR: the same vertices in each run of the test
 	std::uniform_int_distribution coordinate{-1, 1};
