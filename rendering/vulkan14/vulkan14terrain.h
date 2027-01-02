@@ -94,10 +94,10 @@ class terrain_materials : public gfx::terrain_materials
 	// the image of Desc with a view of the first level of each of its layers, to draw to; false: no memory for it
 	bool makeDrawn(array_images &Images, image_desc const &Desc, std::string const &Name) const;
 	// Source, or Default without one, into the first level of a layer of the map
-	void drawLayer(array_images const &Images, std::size_t Layer, texture_source *Source, std::array<float, 4> const &Default) const;
+	void drawLayer(array_images const &Images, std::size_t Layer, texture_source const *Source, std::array<float, 4> const &Default) const;
 	bool prepareWorkshop(workshop &Workshop, texture_array const &Array) const;
 	// the map drawn in the workshop into a layer of the array, as blocks
-	void encodeLayer(workshop &Workshop, image &Map, std::uint32_t Layer);
+	void encodeLayer(workshop const &Workshop, image &Map, std::uint32_t Layer);
 	// the layers of a map of blocks from First on made black
 	void blankLayers(image const &Map, std::uint32_t First) const;
 

@@ -363,7 +363,7 @@ bool terrain_materials::prepareWorkshop(workshop &Workshop, texture_array const 
 	return false;
 }
 
-void terrain_materials::encodeLayer(workshop &Workshop, image &Map, std::uint32_t const Layer)
+void terrain_materials::encodeLayer(workshop const &Workshop, image &Map, std::uint32_t const Layer)
 {
 	auto &drawn{*Workshop.drawn.map};
 	make_mipmaps(drawn);
@@ -542,14 +542,14 @@ void terrain_materials::gpu_copy(texture_array const &Array, int const Layer, te
 	drawLayer(images, static_cast<std::size_t>(Layer), Source, Default);
 }
 
-void terrain_materials::drawLayer(array_images const &Images, std::size_t const Layer, texture_source *Source, std::array<float, 4> const &Default) const
+void terrain_materials::drawLayer(array_images const &Images, std::size_t const Layer, texture_source const *Source, std::array<float, 4> const &Default) const
 {
 	auto const view{Images.layers[Layer]};
 	auto const format{Images.map->desc().format};
 	VkExtent2D const extent{Images.map->desc().extent.width, Images.map->desc().extent.height};
 	if (Source != nullptr)
 	{
-		auto const *entry{m_resources->images->find(static_cast<vulkan14_texture &>(*Source).get_id())};
+		auto const *entry{m_resources->images->find(static_cast<vulkan14_texture const &>(*Source).get_id())};
 		if (entry != nullptr)
 		{
 			m_draw(m_commands, view, format, extent, entry->target->view(), entry->sampler);
