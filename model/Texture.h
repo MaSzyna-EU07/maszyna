@@ -175,6 +175,8 @@ struct texture_source : public ITexture {
     // has a worker thread read the data of the texture, if it's waiting for that. Origin: the camera,
     // for data read ahead of it
     void prefetch( glm::dvec3 const *Origin = nullptr );
+    // a worker thread hasn't read the data asked for yet
+    bool being_read() const;
     // the data is read from the file when it's needed and not kept after the upload
     bool streamed() const;
 

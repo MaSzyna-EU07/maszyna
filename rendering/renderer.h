@@ -165,9 +165,14 @@ public:
     // the textures whose data the workers are reading now, for the loading screen
     virtual auto Textures_Being_Read() const -> std::size_t { return 0; }
     // the textures read ahead around the start made on the gpu before the simulation starts (the loading screen): Collect, while the
-    // prefetch goes through the area, gathers them; Make_Start_Textures() has them made and returns how many aren't made yet
+    // prefetch goes through the area, gathers them; Make_Start_Textures() has them made and returns how many aren't made yet. once the simulation runs (jump_loading)
+    // they are only read, for a part of the frame: what of them is seen is made as it's drawn, and the rest takes no memory of the gpu
     virtual void Collect_Start_Textures( bool const /*Collect*/ ) { /* nothing to do by default */ }
     virtual auto Make_Start_Textures() -> std::size_t { return 0; }
+    // how many times so far something was drawn without its texture, which was still being made
+    virtual auto Textures_Drawn_Late() const -> std::size_t { return 0; }
+    // the textures of all there's within reach of the place read ahead at once, where the renderer goes through the cells for them itself
+    virtual void Prefetch_Surroundings( glm::dvec3 const & /*Camera*/ ) { /* nothing to do by default */ }
     // replaces data of specified chunk with the supplied vertex data, starting from specified offset
     virtual auto Replace(gfx::vertex_array &Vertices, gfx::userdata_array &Userdata, gfx::geometry_handle const &Geometry, int const Type, const std::size_t Offset = 0) -> bool = 0;
     // replaces the index and the vertex data of specified indexed chunk with the supplied data of the same counts.

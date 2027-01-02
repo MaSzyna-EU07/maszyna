@@ -135,6 +135,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	bool Prefetches_Textures() const override;
 	void Prefetch_Textures(TModel3d *Model, material_data const *Skins, glm::dvec3 const &Origin) override;
 	std::size_t Textures_Being_Read() const override;
+	std::size_t Textures_Drawn_Late() const override;
 	void Collect_Start_Textures(bool const Collect) override;
 	std::size_t Make_Start_Textures() override;
 	void Prefetch_Material(material_handle const Material, glm::dvec3 const &Origin) override;
@@ -923,6 +924,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	gfx::geometrybank_manager &m_geometry{m_geometrystore};
 	std::vector<gfx::geometry_bank *> m_bankstore;
 	std::vector<gfx::geometry_bank *> &m_banks{m_bankstore};
+	glm::dvec3 m_startorigin{0.0}; // the place the textures are gathered around
 	// the textures read ahead around the start, made before the simulation starts (Collect_Start_Textures())
 	bool m_collectstart{false};
 	std::vector<texture_handle> m_starttextures;

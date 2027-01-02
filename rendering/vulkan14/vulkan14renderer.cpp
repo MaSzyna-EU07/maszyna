@@ -1605,7 +1605,7 @@ void vulkan14_renderer::Update(double const Deltatime)
 	{
 		// the data read ahead for textures nothing drew since, or ahead of the camera which went far from there, let go of
 		auto const cullRange{static_cast<double>(m_colorpass.draw_range) + 500.0};
-		m_context->textures->drop_read_ahead(std::chrono::minutes(5), m_colorpass.pass_camera.position(), 2.0 * cullRange);
+		m_context->textures->drop_read_ahead(std::chrono::minutes(5), Global.pCamera.Pos, 2.0 * cullRange);
 	}
 	save_pipeline_cache();
 	update_info();

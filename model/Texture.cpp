@@ -267,6 +267,10 @@ public:
         }
         m_read.wait( lock, [ &Request ]() { return Request->done; } ); }
 
+    bool is_read( texture_request const &Request ) {
+        std::scoped_lock lock( m_mutex );
+        return Request.done; }
+
     // bytes of the data read for a request, 0 while it isn't there yet
     std::size_t read_size( texture_request const &Request ) {
         std::scoped_lock lock( m_mutex );
@@ -1784,6 +1788,12 @@ texture_source::prefetch( glm::dvec3 const *Origin ) {
         request->submit.origin = *Origin;
     }
     texture_loader::instance().submit( request );
+}
+
+bool
+texture_source::being_read() const {
+
+    return ( ( request != nullptr ) && request->submit.submitted && ( false == texture_loader::instance().is_read( *request ) ) );
 }
 
 // the data of the texture is read from its file by worker threads when it's needed, and not kept

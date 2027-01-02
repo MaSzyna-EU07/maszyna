@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/DynObj.h"
 #include "world/Track.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <vector>
@@ -43,7 +44,8 @@ void opengl46_renderer::Update_Texture_Prefetch()
 	}
 	double const margin{500.0}; // m: the way the data has to arrive
 	std::size_t const cellsperframe{32};
-	auto const camera{m_colorpass.pass_camera.position()};
+	// not the camera drawn with last: after a jump the scene isn't drawn for a while (jump_loading)
+	glm::dvec3 const camera{Global.pCamera.Pos};
 	auto const cullRange{static_cast<double>(m_colorpass.draw_range) + margin};
 
 	// the sections around the camera, the same way Render(scene::basic_region *) picks them
@@ -118,13 +120,13 @@ void opengl46_renderer::Prefetch_Material(material_handle const Material, glm::d
 	auto const &material{m_materials.material(Material)};
 	for (auto const texture : material.textures)
 	{
-		m_textures.prefetch(texture, Camera);
+		Prefetch_Texture(texture, Camera);
 	}
 	for (auto const &variant : material.texture_variants)
 	{
 		for (auto const texture : variant)
 		{
-			m_textures.prefetch(texture, Camera);
+			Prefetch_Texture(texture, Camera);
 		}
 	}
 }
@@ -138,7 +140,7 @@ void opengl46_renderer::Prefetch_Model(TModel3d *Model, glm::dvec3 const &Camera
 	}
 	for (auto const texture : modelTextures.Of(Model, m_materials))
 	{
-		m_textures.prefetch(texture, Camera);
+		Prefetch_Texture(texture, Camera);
 	}
 }
 
@@ -219,4 +221,63 @@ void opengl46_renderer::Prefetch_Vehicles(glm::dvec3 const &Camera, double const
 			Prefetch_Material(skin, Camera);
 		}
 	}
+}
+
+void opengl46_renderer::Prefetch_Texture(texture_handle const Texture, glm::dvec3 const &Camera)
+{
+	if (false == m_collectstart)
+	{
+		m_textures.prefetch(Texture, Camera);
+	}
+	else if (Texture > 0)
+	{
+		// asked for by Make_Start_Textures(), some in each frame: there are hundreds
+		m_startorigin = Camera;
+		m_starttextures.push_back(Texture);
+	}
+}
+
+void opengl46_renderer::Collect_Start_Textures(bool const Collect)
+{
+	m_collectstart = Collect;
+	if (Collect)
+	{
+		m_starttextures.clear();
+		return;
+	}
+	// each once
+	std::ranges::sort(m_starttextures);
+	auto const [first, last]{std::ranges::unique(m_starttextures)};
+	m_starttextures.erase(first, last);
+}
+
+std::size_t opengl46_renderer::Make_Start_Textures()
+{
+	if (m_starttextures.empty())
+	{
+		return 0;
+	}
+	// asked for and waited for, for a part of the frame. what is read goes to the card once it's drawn
+	auto const end{std::chrono::steady_clock::now() + std::chrono::milliseconds(12)};
+	std::erase_if(m_starttextures, [this, end](texture_handle const Handle) {
+		if (std::chrono::steady_clock::now() > end)
+		{
+			return false;
+		}
+		m_textures.prefetch(Handle, m_startorigin);
+		return false == m_textures.texture(Handle).being_read();
+	});
+	return m_starttextures.size();
+}
+
+void opengl46_renderer::Prefetch_Surroundings(glm::dvec3 const &Camera)
+{
+	if ((false == Global.gfx_texture_streaming) || (simulation::Region == nullptr))
+	{
+		return;
+	}
+	// from the beginning: the whole range at once
+	m_prefetchcursor = 0;
+	m_prefetchvehicletime = std::chrono::steady_clock::time_point{};
+	Update_Texture_Prefetch();
 }

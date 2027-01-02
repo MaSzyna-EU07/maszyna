@@ -1148,6 +1148,14 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 
 	gfx::ModelTextures modelTextures; // for the keeping and the read ahead of textures
 	// the read ahead of textures (Update_Texture_Prefetch()): the cell it goes on with
+	// the texture read ahead, and gathered while the surroundings of a place are (Collect_Start_Textures())
+	void Prefetch_Texture( texture_handle const Texture, glm::dvec3 const &Camera );
+	void Collect_Start_Textures( bool const Collect ) override;
+	std::size_t Make_Start_Textures() override;
+	void Prefetch_Surroundings( glm::dvec3 const &Camera ) override;
+	std::vector<texture_handle> m_starttextures;
+	glm::dvec3 m_startorigin { 0.0 };
+	bool m_collectstart { false };
 	std::size_t m_prefetchcursor { 0 };
 	std::chrono::steady_clock::time_point m_prefetchvehicletime;
 	std::chrono::steady_clock::time_point m_prefetchdroptime;
