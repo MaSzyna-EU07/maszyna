@@ -1508,7 +1508,12 @@ writeScenarioIndex( deserializer_state const &Loading, std::vector<world_source:
         return;
     }
     WriteLog( std::format( R"(World source: the index of the scenario written: "{}", {} trainsets, {} names of the logic)", file, index.trainsets.size(), index.names.size() ) );
-    // beside it, the reach of the cells of the catenary, for a load which streams the surroundings (world/tractionreach.h)
+    // beside it, the reach of the cells of the catenary, for a load which streams the surroundings (world/tractionreach.h): those of the
+    // plane, as the planet's come from a pass of their own (writePlanetReach())
+    if( false == planetPlacementKey().empty() ) {
+        WriteLog( "World source: the reach of the cells of the catenary on the plane isn't written, the scenery is loaded on the planet (world.planet)" );
+        return;
+    }
     std::filesystem::path const reachfile { FileOnDiskToWrite( traction_reach::FileName( Global.asCurrentSceneryPath, scenario ) ) };
     if( auto const failure { traction_reach::Write( reachfile, Loading.scratchpad.tractionreach ) }; false == failure.empty() ) {
         ErrorLog( std::format( "Bad world source: the reach of the cells of the catenary: {}", failure ) );
@@ -1517,14 +1522,35 @@ writeScenarioIndex( deserializer_state const &Loading, std::vector<world_source:
     WriteLog( std::format( R"(World source: the reach of the cells of the catenary written: "{}", {} cells)", reachfile.string(), Loading.scratchpad.tractionreach.size() ) );
 }
 
+// the pass of --build-caches for the planet (--world-reach-only): the reach of the cells of the catenary as the planet has them, with every
+// model and shape in them, written with the placement they were made at
+void
+writePlanetReach( deserializer_state &Loading ) {
+
+    std::filesystem::path const file { FileOnDiskToWrite( traction_reach::FileName( Global.asCurrentSceneryPath, Loading.scenariofile, true ) ) };
+    auto const &reach { Loading.scratchpad.tractionreach };
+    if( auto const failure { traction_reach::Write( file, reach, planetPlacementKey() ) }; false == failure.empty() ) {
+        Loading.cachefailures.push_back( failure );
+        return;
+    }
+    Loading.cachefiles.push_back( file.string() );
+    WriteLog( std::format( R"(World source: the reach of the cells of the catenary on the planet written: "{}", {} cells)", file.string(), reach.size() ) );
+}
+
 // a load which streams the surroundings: the cells of the catenary made to reach as far as the load of the text had them, from the file
-// its packages were made with. without it, or with a file which can't be read, the catenary is joined by what the cells hold now
+// its packages were made with. without it, or with a file which can't be read, the catenary is joined by what the cells hold now. on the
+// planet the file of the planet; packages made without it have only that of the plane, whose cells are mostly of no cell there
 void
 raise_traction_reach() {
 
-    auto const file { traction_reach::FileName( Global.asCurrentSceneryPath, Global.SceneryFile ) };
+    auto file { traction_reach::FileName( Global.asCurrentSceneryPath, Global.SceneryFile, true ) };
+    auto placement { planetPlacementKey() };
+    if( placement.empty() || FileCased( file ).empty() ) {
+        file = traction_reach::FileName( Global.asCurrentSceneryPath, Global.SceneryFile );
+        placement.clear();
+    }
     std::vector<traction_reach::Cell> reach;
-    if( auto const failure { traction_reach::Read( FileOnDisk( file ), reach ) }; false == failure.empty() ) {
+    if( auto const failure { traction_reach::Read( FileOnDisk( file ), reach, placement ) }; false == failure.empty() ) {
         WriteLog( std::format( "World tiles: the reach of the cells of the catenary isn't there ({}): the catenary is joined as the models made so far let it, maybe otherwise than from the text", failure ) );
         return;
     }
@@ -3965,6 +3991,9 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
     if( false == Scratchpad.initialized ) {
         // manually perform scenario initialization
         deserialize_firstinit( Input, Scratchpad );
+    }
+    if( true == Global.test.world_reach_only ) {
+        writePlanetReach( *state );
     }
 
     scene::Groups.close();

@@ -232,6 +232,12 @@ TEST_CASE("test mode: --build-caches")
 		CHECK_FALSE(parse({"--build-caches", "td.scn"}).world_source_only);
 		CHECK(parse({"--test", "--world-source-only"}).error == "--world-source-only needs --build-caches");
 	}
+	SUBCASE("the pass writing the reach of the cells of the catenary on the planet only, with --build-caches only")
+	{
+		CHECK(parse({"--build-caches", "td.scn", "--world-reach-only"}).world_reach_only);
+		CHECK_FALSE(parse({"--build-caches", "td.scn"}).world_reach_only);
+		CHECK(parse({"--test", "--world-reach-only"}).error == "--world-reach-only needs --build-caches");
+	}
 }
 
 TEST_CASE("test mode: the settings of --build-caches keep world.terrain as the settings files give it")
@@ -305,6 +311,48 @@ TEST_CASE("test mode: --build-caches with world.terrain writes the packages of t
 		CHECK(commandline.reuse_segments);
 		CHECK(commandline.player_settings);
 		CHECK(commandline.error.empty());
+	}
+}
+
+TEST_CASE("test mode: --build-caches goes on to a pass for the reach of the cells of the catenary on the planet")
+{
+	auto const settings{std::make_unique<global_settings>()};
+	settings->test.build_caches = true;
+	settings->world_terrain = true;
+	simulation::apply_cache_build_settings(*settings);
+	CHECK(simulation::ReachPassWanted(*settings));
+	CHECK_FALSE(settings->world_planet);
+	SUBCASE("the pass reads the packages on the planet, records nothing, and starts no pass")
+	{
+		settings->test.world_reach_only = true;
+		simulation::apply_cache_build_settings(*settings);
+		CHECK(settings->world_planet);
+		CHECK(settings->world_source);
+		CHECK_FALSE(settings->world_binary);
+		CHECK_FALSE(settings->world_terrain);
+		CHECK(settings->MultipleLogs);
+		CHECK_FALSE(simulation::ReachPassWanted(*settings));
+		CHECK_FALSE(simulation::source_pass_wanted(*settings));
+		CHECK_FALSE(simulation::RemovesFoundBinaryTerrain(*settings));
+	}
+	SUBCASE("the pass writing the packages leaves it to the run which started it")
+	{
+		settings->test.world_source_only = true;
+		CHECK_FALSE(simulation::ReachPassWanted(*settings));
+	}
+	SUBCASE("a scenery in the coordinates of the planet doesn't stream, and a run which doesn't build the caches has no pass")
+	{
+		settings->world_planet_ecef = true;
+		CHECK_FALSE(simulation::ReachPassWanted(*settings));
+		settings->world_planet_ecef = false;
+		settings->test.build_caches = false;
+		CHECK_FALSE(simulation::ReachPassWanted(*settings));
+	}
+	SUBCASE("the pass gets the command line of the run")
+	{
+		std::vector<std::string> const run{"-ini", "extra.ini", "--build-caches", "td.scn"};
+		std::vector<std::string> const expected{"-ini", "extra.ini", "--build-caches", "td.scn", "--world-reach-only"};
+		CHECK(simulation::ReachPassArguments(run) == expected);
 	}
 }
 

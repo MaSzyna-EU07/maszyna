@@ -12,6 +12,13 @@ existing data.
 
 ## Logs and files
 
+- **The catenary of a scenery on the planet is joined from its packages as from the text** (#1698). With `world.planet yes`
+  and the surroundings streamed (`world.load.tiles`), some spans took another power source or resistance than from the text, and
+  the log said that the cells of the `.reach.eu07` file are of no cell of the catenary here. `--build-caches` now also writes
+  `scenery/source/<scenario>.reach.planet.eu07`, in a second load of the packages it wrote, so it takes longer. A build with
+  `world.planet yes` no longer writes the `.reach.eu07` of the plane, which held the cells of the planet. Notices: players with
+  `world.planet` on, and release tools by the new file and the time. Needs: `--build-caches` again for packages made before,
+  which otherwise load as they did.
 - **The export of the scenery from the editor tells of a file it can't write** (#1578). With a full disk or a read-only
   file the log said the export was done, and the previous one could be lost. The export now stops at that file, names it
   in the editor and in `errors.txt`, and leaves it as it was. Notices: scenery authors who export from the editor. Needs:

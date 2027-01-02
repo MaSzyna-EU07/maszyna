@@ -23,7 +23,11 @@ http://mozilla.org/MPL/2.0/.
 // reaches the end (scene::basic_region::find_traction()), and the area grows with every model and shape put in the cell, so a load which
 // leaves the models of the surroundings to the streaming would join the catenary otherwise. The load which makes the packages writes the
 // file beside the index of the scenario, a load which streams reads it and makes the cells reach as far before it joins the catenary.
-// A file of its own, beside the index, so that a build which doesn't know it reads the packages and the index as before
+// A file of its own, beside the index, so that a build which doesn't know it reads the packages and the index as before.
+// The planet (world.planet) lays its cells out otherwise than the plane, so the cells it has are in a second file, made by a pass of
+// --build-caches of its own (simulation::ReachPassWanted()). The functions below take the placement of the scenery on it
+// (world_geometry::PlacementKey()), empty for the plane: a file of the planet holds the placement its cells were made at, and is read
+// for that one only
 namespace traction_reach {
 
 // the version of the layout of the fields; a reader refuses a newer one
@@ -43,14 +47,15 @@ struct Cell {
 bool Sane(Cell const &cell);
 
 // the file of the scenario: source/<scenario without .scn>.reach.eu07 in the folder of the sceneries; the one of <scenario> for the copy
-// a launcher starts ($<scenario>)
-std::string FileName(std::string_view sceneryFolder, std::string_view scenario);
+// a launcher starts ($<scenario>). on the planet source/<scenario without .scn>.reach.planet.eu07
+std::string FileName(std::string_view sceneryFolder, std::string_view scenario, bool planet = false);
 // the cells in the binary form, and back. Decode() refuses a file of another kind, of a newer layout, with broken fields, or with a
-// value no load writes (a number not finite, a radius negative or larger than a cell gets): the empty string on success, the reason otherwise
-std::string Bytes(std::vector<Cell> const &cells);
-std::string Decode(std::string_view bytes, std::vector<Cell> &result);
+// value no load writes (a number not finite, a radius negative or larger than a cell gets), and one of the planet made at another
+// placement: the empty string on success, the reason otherwise
+std::string Bytes(std::vector<Cell> const &cells, std::string_view placement = {});
+std::string Decode(std::string_view bytes, std::vector<Cell> &result, std::string_view placement = {});
 // the file written and read; the empty string on success, the reason otherwise
-std::string Write(std::filesystem::path const &path, std::vector<Cell> const &cells);
-std::string Read(std::filesystem::path const &path, std::vector<Cell> &result);
+std::string Write(std::filesystem::path const &path, std::vector<Cell> const &cells, std::string_view placement = {});
+std::string Read(std::filesystem::path const &path, std::vector<Cell> &result, std::string_view placement = {});
 
 } // namespace traction_reach

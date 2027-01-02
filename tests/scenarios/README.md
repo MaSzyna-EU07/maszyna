@@ -330,7 +330,10 @@ with all that the test mode turns off, which loads the scenario from its files w
   `<scenario>.heights.eu07`), as a game load with it writes them. The packages then come from a pass of their own:
   the run starts itself again with `--world-source-only` ahead of its load, and that pass loads the scenario
   without `world.terrain`, as a `world.source` load that reads the packages does, writes only the packages and logs
-  to its own files in `logs/`. When it ends with `run again` (it wrote the `.sbt`), so does the run.
+  to its own files in `logs/`. When it ends with `run again` (it wrote the `.sbt`), so does the run,
+- the reach of the cells of the catenary beside the index of the scenario, `source/<scenario>.reach.eu07` for the plane and
+  `source/<scenario>.reach.planet.eu07` for `world.planet`. The latter comes from a pass at the end: the run starts itself
+  again with `--world-reach-only`, and that pass loads the packages on the planet.
 
 It ends once the scenario is loaded, with no simulation, and its `test: ...` line lists what it wrote: the exit
 code is `pass` (0) when all of it was written, `error` (14) when anything failed or nothing was written. The

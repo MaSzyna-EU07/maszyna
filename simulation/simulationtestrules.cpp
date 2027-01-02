@@ -101,6 +101,8 @@ std::string combinationError(test_command_line const &Options)
 		return "--reuse-segments needs --build-caches";
 	if (Options.world_source_only && Options.build_caches.empty())
 		return "--world-source-only needs --build-caches";
+	if (Options.world_reach_only && Options.build_caches.empty())
+		return "--world-reach-only needs --build-caches";
 	// the terrain is a part of what the caches hold, and the run without the assets leaves it out
 	if (Options.no_assets && false == Options.build_caches.empty())
 		return "--build-caches loads the assets, it can't go with --test-no-assets";
@@ -168,6 +170,10 @@ test_command_line parse_test_command_line(std::span<char const *const> const Arg
 		else if (option == "--world-source-only")
 		{
 			result.world_source_only = true;
+		}
+		else if (option == "--world-reach-only")
+		{
+			result.world_reach_only = true;
 		}
 		else if (option == "--build-caches")
 		{
@@ -328,6 +334,16 @@ void apply_cache_build_settings(global_settings &Settings)
 		Settings.world_terrain = false;
 		Settings.MultipleLogs = true;
 	}
+	if (Settings.test.world_reach_only)
+	{
+		// the pass for the planet: the packages just written, read as a game on the planet reads them, with every model made
+		// (simulation::stream_surroundings()), and nothing recorded
+		Settings.world_binary = false;
+		Settings.world_source = true;
+		Settings.world_terrain = false;
+		Settings.world_planet = true;
+		Settings.MultipleLogs = true;
+	}
 }
 
 bool source_pass_wanted(global_settings const &Settings)
@@ -339,6 +355,18 @@ std::vector<std::string> source_pass_arguments(std::span<std::string const> cons
 {
 	std::vector<std::string> arguments{Arguments.begin(), Arguments.end()};
 	arguments.emplace_back("--world-source-only");
+	return arguments;
+}
+
+bool ReachPassWanted(global_settings const &Settings)
+{
+	return Settings.test.build_caches && false == Settings.test.world_source_only && false == Settings.test.world_reach_only && false == Settings.world_planet_ecef;
+}
+
+std::vector<std::string> ReachPassArguments(std::span<std::string const> const Arguments)
+{
+	std::vector<std::string> arguments{Arguments.begin(), Arguments.end()};
+	arguments.emplace_back("--world-reach-only");
 	return arguments;
 }
 
