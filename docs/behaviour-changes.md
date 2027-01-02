@@ -1969,6 +1969,16 @@ existing data.
   `gfx.grass.light` and `gfx.grass.far` with it; the crops are drawn as before. A kind of grass in `terrain.yaml` may give
   `stems`, `stem_height` and `dead`; the ones which don't have them worked out, and a release without the setting passes over
   the keys. Notices: whoever turns it on. Needs: nothing.
+- **The sward shines less, and in the winter its tall kinds are straw lying down.** With `gfx.grass.natural yes` a blade let
+  nearly all of the sun through and mirrored the sky, so a meadow seen against a low sun was bleached to a pale yellow; now a
+  living blade lets about half of it through, a dry one hardly any, and neither mirrors the sky. With `gfx.grass.winter yes` the
+  dormant kinds taller than some 12 cm (wholly from 30 cm) no longer shrink to half their height in a muddy brown: the dead
+  blades keep their length and lie in swaths, downhill on a slope, the colour of bleached straw; what's green is short, under
+  them, and one flowering stem in five is left. The sward is also less even: by the patch it's drier, duller or darker, and
+  in the winter rusty, greyer, greener underneath, or left standing. A lawn shines less as well and has the patches faintly,
+  its winter is as it was; the kinds which don't follow the winter stay standing, and the grass without `gfx.grass.natural` is
+  as it was. Notices: whoever has `gfx.grass.natural` on. Needs: nothing; `gfx.grass.winter no`
+  leaves the sward of the winter standing as in the autumn.
 - **The trees of TreeGenX can be lit as leaves are** (`treegenx.leaflight yes`, off by default, with `treegenx.translucency yes`). The
   colour of their leaves and bark was taken twice, from the texture and from the material of the model, so an oak was nearly black
   and a maple garish; with the setting it's taken once, and the leaves let the light from behind them through. Notices: whoever
@@ -1994,6 +2004,9 @@ existing data.
 - **Grasses of the line side among the presets, and the stems of a kind in its panel.** F4 Terrain, Grass: eight more kinds to add
   (lush grass, brome, dry fescue, reed grass, broad-leaved grass, a mown path, goldenrod, yellow herbs), and for a chosen grass
   its flowering stems, their heads and its dead blades, drawn with `gfx.grass.natural`. Notices: scenery authors. Needs: nothing.
+- **Grasses of the roadsides, the ditches and the fences among the presets.** F4 Terrain, Grass: five more kinds to add: the
+  mown verge (the strip beside a road cut a few times a year), ditch grass, rushes (the bottom of a ditch), fence-line grass
+  (the tussocks nobody mows) and tansy. Notices: scenery authors. Needs: nothing.
 - **Bays for the buses beside a road, with shelters.** In F4 Roads a selected piece has a section "Bus bays": a bay is added on the
   left or on the right of the road, or on both, with its place, length, depth and the lengths of the ways in and out. The edge of
   the surface goes around it with its kerb, sidewalk, shoulder and bank, a safety barrier on that side is broken along the bay, and

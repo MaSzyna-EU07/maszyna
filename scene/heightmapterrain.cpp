@@ -1085,6 +1085,13 @@ std::vector<grass_def> const &grass_presets()
 	    flowering({"mown path", {0.40f, 0.42f, 0.20f}, {0.62f, 0.65f, 0.34f}, 0.06f, 0.5f, 0.010f, 260.f, 0.50f, {0.72f, 0.66f, 0.42f}, 0.5f}, {0.f, 0.f, 0.f}, {}, {0.f, 0.1f, 0.38f}),
 	    herb({"goldenrod", {0.16f, 0.26f, 0.08f}, {0.34f, 0.46f, 0.16f}, 1.15f, 0.25f, 0.010f, 60.f, 0.15f, {0.74f, 0.66f, 0.40f}, 0.f}, {0.90f, 0.76f, 0.12f}, 0.24f, 0.03f, 120.f),
 	    herb({"yellow herbs", {0.16f, 0.25f, 0.08f}, {0.34f, 0.48f, 0.18f}, 0.42f, 0.35f, 0.006f, 30.f, 0.20f, {0.74f, 0.66f, 0.40f}, 0.f}, {0.88f, 0.84f, 0.16f}, 0.10f, 0.018f, 45.f),
+	    // by the roads, in the ditches and along the fences: the strip mown a few times a year, the taller and greener grass of a
+	    // ditch with the rushes of its bottom, the tussocks nobody mows, and a tall herb among them
+	    flowering({"mown verge", {0.30f, 0.36f, 0.15f}, {0.52f, 0.60f, 0.27f}, 0.11f, 0.7f, 0.014f, 180.f, 0.35f, {0.72f, 0.66f, 0.42f}, 0.6f}, {0.45f, 0.42f, 0.28f}, {0.04f, 0.004f, 0.f, 0.f}, {6.f, 0.28f, 0.22f}),
+	    flowering({"ditch grass", {0.10f, 0.21f, 0.05f}, {0.34f, 0.54f, 0.16f}, 0.62f, 0.55f, 0.022f, 110.f, 0.38f, {0.72f, 0.66f, 0.40f}, 1.f}, {0.66f, 0.62f, 0.40f}, {0.22f, 0.004f, 0.45f, 0.004f}, {22.f, 1.15f, 0.10f}),
+	    flowering({"rushes", {0.10f, 0.20f, 0.07f}, {0.24f, 0.40f, 0.15f}, 0.75f, 0.25f, 0.006f, 140.f, 0.10f, {0.58f, 0.50f, 0.30f}, 0.5f}, {0.36f, 0.24f, 0.12f}, {0.05f, 0.006f, 0.1f, 0.f}, {40.f, 0.70f, 0.25f}),
+	    flowering({"fence-line grass", {0.20f, 0.27f, 0.09f}, {0.50f, 0.58f, 0.24f}, 0.50f, 0.7f, 0.018f, 85.f, 0.50f, {0.76f, 0.68f, 0.44f}, 1.f}, {0.72f, 0.68f, 0.44f}, {0.16f, 0.004f, 0.5f, 0.f}, {30.f, 0.95f, 0.30f}),
+	    herb({"tansy", {0.14f, 0.24f, 0.07f}, {0.30f, 0.44f, 0.15f}, 0.90f, 0.25f, 0.012f, 35.f, 0.12f, {0.50f, 0.40f, 0.24f}, 0.f}, {0.92f, 0.78f, 0.10f}, 0.06f, 0.05f, 100.f),
 	};
 	return presets;
 }

@@ -118,6 +118,23 @@ vec2 sward_lie(vec2 place)
 	return (pair_noise(place / 2.1 + 5.0) - 0.5) * 1.3 + (pair_noise(place / 7.0 + 91.0) - 0.5) * 0.9;
 }
 
+// the dead sward of the winter, which the rain and the snow laid down: which way and how far, rad. the blades of a patch lie the
+// same way, downhill on a slope, flatter in some places than in others, which leaves humps between them
+const float WINTER_SLOPE = 5.0;
+// metres a kind is no taller than to stay as a lawn does in the winter, and from which it's all straw
+const float WINTER_LOW = 0.12;
+const float WINTER_TALL = 0.3;
+// how much of its colour the straw of the winter lost, and what's left of it. as in rendering/common/fargrass.h
+const float WINTER_BLEACH = 0.45;
+const vec3 WINTER_STRAW = vec3(1.16, 1.12, 1.00);
+const vec3 WINTER_RUST = vec3(1.0, 0.8, 0.6);
+vec2 winter_lie(vec2 place, vec2 downhill)
+{
+	vec2 way = (pair_noise(place / 6.3 + 37.0) - 0.5) * 2.0 + (pair_noise(place / 1.9 + 53.0) - 0.5) * 0.7 + downhill * WINTER_SLOPE;
+	way /= max(length(way), 1e-3);
+	return way * mix(0.75, 1.45, pair_noise(place / 1.3 + 17.0).x);
+}
+
 void natural_out(vec3 position, vec3 past, vec3 normal, vec3 albedo, vec4 canopy, vec4 bladeframe)
 {
 	f_pos = modelview * vec4(position, 1.0);
@@ -209,7 +226,14 @@ void natural_plant()
 	// how tall the sward stands here, against the height of its kind, and how yellow or blue it is by the patch
 	vec2 broad = pair_noise(place / 5.3 + 11.0);
 	float stands = 0.38 + 0.5 * broad.x + 0.62 * pair_noise(place / 0.9 + 73.0).x;
-	float grown = mix(1.0, grass_season.z, seasonal) * mix(0.45, 1.0, painted) * stands;
+	// gfx.grass.winter: the tall kinds are dead and stay as long as they grew, they lie down instead (winter_lie()); the lawns
+	// are as they were
+	float dormant = grass_base[kind].a;
+	float winter = clamp(dormant / max(seasonal, 0.05), 0.0, 1.0) * smoothstep(WINTER_LOW, WINTER_TALL, grass_shape[kind].x);
+	float grown = mix(1.0, mix(grass_season.z, 1.0, winter), seasonal) * mix(0.45, 1.0, painted) * stands;
+	// no meadow is the same all over: by the patch it's drier or greener, paler or darker, and in the winter laid down or left standing
+	vec2 mixed = pair_noise(place / 3.7 + 29.0);
+	vec2 mixedwide = pair_noise(place / 17.0 + 3.0);
 	float sward = grass_shape[kind].x * grown;
 	// the last of the plants drawn at the distance grow in
 	float grows = 1.0 - smoothstep(share * 0.75, share, rank);
@@ -227,6 +251,13 @@ void natural_plant()
 	float tall = clamp(grass_shape[kind].x / 0.3, 0.1, 1.0);
 	vec2 lie = sward_lie(place) * tall;
 	bool dead = (false == stem) && (deadrandom < grass_tip[kind].a);
+	bool lush = fract(shade * 31.7 + early * 17.3) < GRASS_LUSH * mix(1.0, mix(0.2, 2.6, mixedwide.x), winter);
+	// hardly any of the stems last the winter
+	if (stem && deadrandom < mix(0.55, 0.95, mixed.x) * winter)
+	{
+		collapse();
+		return;
+	}
 	float len;
 	vec2 lean;
 	if (stem)
@@ -246,6 +277,12 @@ void natural_plant()
 			lean *= 1.7;
 		}
 	}
+	bool straw = stem || dead || false == lush;
+	if (winter > 0.0 && straw)
+		lean = mix(lean, winter_lie(place, groundnormal.xz) + outward * 0.12, winter * (0.7 + 0.3 * leanrandom) * mix(0.25, 1.0, smoothstep(0.25, 0.6, mixed.y)));
+	if (false == straw)
+		// what's green in the winter is the short growth under the dead blades
+		len *= mix(1.0, mix(0.2, 0.5, mixedwide.x), winter);
 	len = len * grows - buried;
 	if (len < 0.015)
 	{
@@ -268,13 +305,16 @@ void natural_plant()
 
 	// the colours of the kind through the year, as the blades of grass_plant.glsl have them
 	float dry = clamp(grass_season.x * seasonal * (0.6 + 0.8 * early), 0.0, 1.0);
+	// patches dried out before the rest, of the kinds which have a canopy
+	dry = clamp(dry + 0.7 * seasonal * tall * smoothstep(0.45, 0.8, mixedwide.y) * (0.3 + early), 0.0, 1.0);
+	dry = mix(dry, 1.0, winter);
 	vec3 bottom = mix(grass_base[kind].rgb, grass_dry[kind].rgb * 0.45, dry);
 	vec3 top = mix(grass_tip[kind].rgb, grass_dry[kind].rgb, dry);
 	top *= mix(vec3(1.0), GRASS_SPRING, grass_season.y * seasonal * (1.0 - dry));
-	float dormant = grass_base[kind].a;
-	bool lush = fract(shade * 31.7 + early * 17.3) < GRASS_LUSH;
-	bottom = mix(bottom, lush ? grass_base[kind].rgb : bottom * GRASS_MUD, dormant);
-	top = mix(top, lush ? grass_tip[kind].rgb * mix(vec3(1.0), GRASS_SPRING, GRASS_LUSH_FRESH) : top * GRASS_MUD, dormant);
+	// the dead blades of a tall kind are straw, bleached by the weather, not the mud of a dormant lawn
+	vec3 mud = mix(GRASS_MUD, vec3(1.0), winter);
+	bottom = mix(bottom, lush ? grass_base[kind].rgb : bottom * mud, dormant);
+	top = mix(top, lush ? grass_tip[kind].rgb * mix(vec3(1.0), GRASS_SPRING, GRASS_LUSH_FRESH) : top * mud, dormant);
 	dry *= lush ? 1.0 - dormant : 1.0;
 	if (dead)
 	{
@@ -282,13 +322,26 @@ void natural_plant()
 		bottom = top * 0.55;
 		dry = 1.0;
 	}
+	// duller in some patches than in others: no kind is the one green of its colour all over
+	float dull = mix(0.05, 0.4, pair_noise(place / 11.0 + 61.0).x) * tall;
+	top = mix(top, vec3(dot(top, vec3(0.3, 0.6, 0.1))), dull);
+	bottom = mix(bottom, vec3(dot(bottom, vec3(0.3, 0.6, 0.1))), dull);
+	if (dead || false == lush)
+	{
+		float grey = dot(top, vec3(0.3, 0.6, 0.1));
+		top = mix(top, vec3(grey) * WINTER_STRAW, clamp(WINTER_BLEACH * mix(0.2, 1.7, mixed.x), 0.0, 1.0) * winter);
+		// rusty where it rots, and some of the blades dark with the wet
+		top *= mix(vec3(1.0), WINTER_RUST, smoothstep(0.5, 0.85, mixedwide.y) * winter);
+		top *= mix(1.0, 0.55, (fract(shade * 7.3 + mixed.y) < 0.22 ? 1.0 : 0.0) * winter);
+		bottom = mix(bottom, top * 0.7, winter);
+	}
 	// yellower and bluer by the tuft and by the patch
 	float clumps = broad.y * 2.0 - 1.0;
 	float hue = 0.5 * clumps + 0.35 * tufthue + 0.3 * (fract(shade * 13.7) * 2.0 - 1.0);
-	vec3 tint = vec3(1.0 + 0.26 * hue, 1.0 + 0.06 * hue, 1.0 - 0.26 * hue) * (0.68 + 0.64 * shade) * NATURAL_ALBEDO * NATURAL_WARMTH;
+	vec3 tint = vec3(1.0 + 0.26 * hue, 1.0 + 0.06 * hue, 1.0 - 0.26 * hue) * (0.79 + 0.42 * shade) * NATURAL_ALBEDO * mix(NATURAL_WARMTH, vec3(1.0), 0.6 * winter);
 	// the low patches lie in the shade of the taller ones about them
 	float open = mix(1.0, mix(0.55, 1.15, smoothstep(0.55, 1.25, stands)), tall);
-	tint *= open;
+	tint *= open * mix(1.0, mix(0.72, 1.16, mixed.y), tall);
 	float lai = NATURAL_LEAVES * painted * tall;
 
 	int stalk = 2 * (segments + 1);
@@ -324,9 +377,11 @@ void natural_plant()
 		vec3 position = natural_point(root, arc, from, len) + off;
 		vec3 past = natural_point(root, arcpast, from, len) + off;
 		vec3 normal = normalize(toview * 0.45 + radial * 0.35 + vec3(0.0, 0.6, 0.0));
-		vec3 colour = grass_head[kind].rgb * (0.6 + 0.6 * random(cardstate)) * vec3(1.0 + 0.12 * hue, 1.0, 1.0 - 0.15 * hue) * NATURAL_WARMTH * open;
+		vec3 headcolour = grass_head[kind].rgb;
+		headcolour = mix(headcolour, vec3(dot(headcolour, vec3(0.3, 0.6, 0.1))) * WINTER_STRAW, 0.7 * winter);
+		vec3 colour = headcolour * (0.6 + 0.6 * random(cardstate)) * vec3(1.0 + 0.12 * hue, 1.0, 1.0 - 0.15 * hue) * mix(NATURAL_WARMTH, vec3(1.0), 0.6 * winter) * open;
 		float depth = clamp(1.0 - (position.y - root.y) / max(sward, 0.05), 0.0, 1.0);
-		natural_out(position, past, normal, colour, vec4(1.3, 0.35, depth, -2.0 - lai), vec4(0.0));
+		natural_out(position, past, normal, colour, vec4(0.5, 0.15, depth, -2.0 - lai), vec4(0.0));
 		return;
 	}
 
@@ -369,5 +424,7 @@ void natural_plant()
 	colour *= tint;
 	float depth = clamp(1.0 - (position.y - root.y) / max(sward, 0.05), 0.0, 1.0);
 	vec4 bladeframe = stem ? vec4(0.0) : vec4(modelviewnormal * vec3(across.x, 0.0, across.y), edge * 2.0 * near);
-	natural_out(position + aside, past + aside, normal, colour, vec4(1.1 * (1.0 - 0.6 * dry), 0.3, depth, -2.0 - lai), bladeframe);
+	// a living blade lets some of the sun through and has a little gloss, a dry one is straw: matte and opaque (grass_surface.glsl)
+	float living = 1.0 - 0.85 * dry;
+	natural_out(position + aside, past + aside, normal, colour, vec4(0.6 * living, 0.3 * living, depth, -2.0 - lai), bladeframe);
 }

@@ -42,6 +42,12 @@ inline glm::vec3 const grassSpring{1.08f, 1.22f, 0.85f};
 float constexpr grassNaturalWhole{6.f};
 float constexpr grassNaturalAlbedo{0.85f};
 float constexpr grassNaturalShade{0.9f};
+// the dead sward of the winter, as grass_natural.glsl has it (WINTER_LOW, WINTER_TALL, WINTER_BLEACH, WINTER_STRAW): metres a kind is
+// no taller than to stay as a lawn does, and from which it's all straw; how much of its colour the straw lost and what's left of it
+float constexpr grassWinterLow{0.12f};
+float constexpr grassWinterTall{0.3f};
+float constexpr grassWinterBleach{0.45f};
+inline glm::vec3 const grassWinterStraw{1.16f, 1.12f, 1.f};
 
 // the distances of the grass of a frame (as grass_field::frame_draw::lod: where it thins out, where it fades, where it ends) by
 // gfx.grass.distance and gfx.grass.fadedistance
@@ -64,8 +70,8 @@ bool GrassKindDrawn(gfx::grass_kind const &Kind, float const Crops);
 
 // the colour of a field of the kind seen from afar (linear rgb), at the time of the year Season (as GrassSeason()): the tops of
 // the blades over their roots, dried out and greened up as the blades of grass_plant.glsl are on average, the heads of a crop.
-// Dormant: GrassDormancy(), 0 without gfx.grass.winter
-glm::vec3 FarGrassColour(gfx::grass_kind const &Kind, glm::vec3 const &Season, float const Dormant);
+// Dormant: GrassDormancy(), 0 without gfx.grass.winter. Sward: a grass of gfx.grass.natural, whose tall kinds are straw in the winter
+glm::vec3 FarGrassColour(gfx::grass_kind const &Kind, glm::vec3 const &Season, float const Dormant, bool const Sward = false);
 
 // the share of the colour of a field of blades of grass seen from afar which gfx.grass.shade leaves: what a blade reflects of
 // the colour of its kind and the shade of the sward at the height the field is seen at, as grass_plant.glsl has them

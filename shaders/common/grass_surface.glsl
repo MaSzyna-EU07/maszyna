@@ -55,6 +55,13 @@ void main()
 	if (f_canopy.w < -1.5)
 		pbr_occlusion = mix(0.95, 0.35, f_canopy.z * clamp((-2.0 - f_canopy.w) / 3.0, 0.0, 1.0));
 	float specular = 0.5 * pbr_occlusion;
+	// gfx.grass.natural: a blade of the sward is seen at grazing angles all over a meadow, where the reflection of the sky bleaches it;
+	// the less so the drier it is (f_canopy.x, natural_plant())
+	if (f_canopy.w < -1.5)
+	{
+		pbr_roughness = 0.9;
+		specular *= clamp(f_canopy.x, 0.0, 1.0);
+	}
 #else
 	float specular = 0.2;
 #endif
