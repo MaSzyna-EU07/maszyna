@@ -1060,13 +1060,14 @@ void physics::Vehicle::InductionMotorTractionForce(double dt)
 			inductionMotor.traction.maxPower = std::min(TableInterpolation(inductionMotor.maxPowerTable, Vel), inductionMotor.traction.systemMaxPower);
 		}
 		InductionMotorSpeedControl(dt);
-		InductionMotorBrakeBlending(ActiveInverters, PosRatio, tmp);
+		auto timed{InductionMotorBrakeBlending(ActiveInverters, PosRatio, tmp)};
 		// NOTE: the commands to operate the sandbox are likely to conflict with other similar ai decisions
 		// GE#710: gather these in single place so they can be resolved together
 		if (slippingWheels)
 		{
 			PosRatio = 0;
 			tmp = 10;
+			timed = false;
 			SandboxAuto(true, range_t::unit);
 		} // przeciwposlizg
 		else
@@ -1080,7 +1081,12 @@ void physics::Vehicle::InductionMotorTractionForce(double dt)
 			inductionMotor.forceShare = 0;
 		}
 
+		auto const below{inductionMotor.forceShare < PosRatio};
 		inductionMotor.forceShare += std::max(std::min(PosRatio - inductionMotor.forceShare, 0.02), -0.02) * 12 * tmp /*2{+4*byte(PosRatio<inductionMotor.forceShare)*/ * dt; // wartość zadana/procent czegoś
+		if (timed && below != (inductionMotor.forceShare < PosRatio))
+		{
+			inductionMotor.forceShare = PosRatio; // a short ForceRiseTime or ForceFallTime doesn't take it past the demand
+		}
 
 		InductionMotorDrive(dt);
 	} // mains
@@ -1177,8 +1183,8 @@ void physics::Vehicle::SpeedControlByTime(double dt)
 }
 
 // whether the induction motors brake, and the share of the electrodynamic and the pneumatic brake; sets the
-// force asked of the motors (PosRatio) and how fast the drive follows it (tmp)
-void physics::Vehicle::InductionMotorBrakeBlending(double const ActiveInverters, double &PosRatio, double &tmp)
+// force asked of the motors (PosRatio) and how fast the drive follows it (tmp); true: as fast as ForceRiseTime or ForceFallTime has it
+bool physics::Vehicle::InductionMotorBrakeBlending(double const ActiveInverters, double &PosRatio, double &tmp)
 {
 	InductionMotorDynamicBrakeFlag();
 	auto const edBCP{brakes.distributor->GetEDBCP() * inductionMotor.braking.cylinderPressureGain}; // stala napedu
@@ -1200,7 +1206,14 @@ void physics::Vehicle::InductionMotorBrakeBlending(double const ActiveInverters,
 		brakes.distributor->SetED(0);
 		//           (Hamulec as TLSt).SetLBP(LocBrakePress);
 		tmp = 4; // szybkie malenie, powolne wzrastanie
+		// ForceRiseTime, ForceFallTime: the share of the force goes 0.02 * 12 * tmp a second
+		if (auto const time{inductionMotor.traction.ChangeTime(inductionMotor.forceShare, PosRatio)}; time > 0.0)
+		{
+			tmp = 1.0 / (0.02 * 12 * time);
+			return true;
+		}
 	}
+	return false;
 }
 
 // the electrodynamic brake of the induction motors on: with the doors open or permitted, by the train brake, the local

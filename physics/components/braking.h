@@ -34,12 +34,13 @@ struct BrakeBlending
 	double referenceSpeed = 0; // MED_Vref: the speed the available force of the EP brake is computed for [km/h]
 	double maxDeceleration{9.81}; // MED_amax: the most deceleration of the service braking [m/s2]
 	bool epCorrection = false; // MED_EPVC: the force of the EP brake corrected while the ED brake is unavailable
-	double epCorrectionTime = 7; // MED_EPVC_Time: how long that correction lasts [s]
+	double epCorrectionTime = 7; // MED_EPVC_Time: how long that correction lasts once the ED brake is gone [s]; 0: only while it works, negative: without an end
 	bool loadCorrection = false; // MED_Ncor: the braking force corrected by the load on the axles
 	double minEdDemand = 0; // MED_MinBrakeReqED: below this demand only the EP brake brakes, the ED brake stays off
 	double edForceFactor = 1; // MED_FrEDFactor: the factor of the force of the ED brake, to correct the blending
 	double edFirstDelay = 0; // MED_FirstDelayED: the delay of the ED brake coming in, the first time [s]
 	double edNextDelay = 0; // MED_ScndDelayED: the delay of the ED brake growing, the times after [s]
+	bool edDelayEachBraking = false; // MED_DelayEachBraking: edFirstDelay before the ED brake of every braking; without it not at the first one after loading, nor after one the unit has coasted since
 	// the ED brake handed over to the EP one before a stop, once under the speed its full force ends at (Vh1)
 	double edFadeRate = 0; // EdFadeRate: the deceleration the ED brake gives up in a second and the EP brake takes over [m/s3]; 0: it fades with the speed (Vh0, Vh1)
 	double edFadeDelay = 0; // EdFadeDelay: how long before the ED brake the EP one starts, for its cylinders to fill [s]
@@ -222,6 +223,8 @@ struct Braking
 		std::string distributorParameters;
 		TBrakeHandle driverValveType = TBrakeHandle::NoHandle;
 		TBrakeHandle independentValveType = TBrakeHandle::NoHandle;
+		double independentFillSpeed = 0.0; // LocBrakeFillSpeed: how fast an FD1 fills the cylinders; 0: 3.5 for an EMU, 1 for the others
+		double independentReleaseSpeed = 0.0; // LocBrakeReleaseSpeed: how fast an FD1 releases them; 0: as it fills
 		bool independentTraxx = false; // the independent brake of the Traxx kind
 		DriverValveSettings driverValveSettings;
 		TLocalBrake localKind = TLocalBrake::NoBrake; // the kind of the individual brake
