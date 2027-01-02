@@ -41,10 +41,11 @@ http://mozilla.org/MPL/2.0/.
 #include <cstddef>
 #include <filesystem>
 #include <format>
+#include <functional>
 #include <limits>
+#include <set>
 #include <span>
 #include <string_view>
-#include <unordered_set>
 #include <utility>
 
 #define EU07_DEFERRED_TEXTURE_UPLOAD
@@ -210,8 +211,7 @@ struct dds_conversion {
 // makes the dds file of a tga one, of its full size whatever maxtexturesize is, unless there is one already: as if it was put there
 // by hand. nothing is made where it can't be written. returns: whether it was made
 bool convertToDds( dds_conversion const &Conversion, std::atomic<bool> const &Cancelled ) {
-    std::error_code error;
-    if( std::filesystem::exists( Conversion.dds, error ) || error ) {
+    if( std::error_code error; std::filesystem::exists( Conversion.dds, error ) || error ) {
         return false;
     }
     decoded_texture texture;
@@ -508,7 +508,7 @@ private:
     std::vector<std::jthread> m_workers;
     std::size_t m_busy { 0 }; // the workers reading
     std::deque<dds_conversion> m_conversions;
-    std::unordered_set<std::string> m_converted; // the dds files asked for
+    std::set<std::string, std::less<>> m_converted; // the dds files asked for
     std::vector<std::string> m_ddsmade; // the names of the textures, for converted()
     std::size_t m_converting { 0 }; // the workers making dds files
     std::atomic<bool> m_cancelled { false }; // the making of them, with the game closing
@@ -2607,7 +2607,7 @@ texture_bank::take_dds_files() {
 }
 
 bool
-texture_bank::take_dds_file( std::string const &Name ) {
+texture_bank::take_dds_file( std::string_view const Name ) const {
 
     auto taken { true };
     for( auto const &[ source, timestamp ] : m_textures ) {

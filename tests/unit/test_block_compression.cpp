@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <random>
 #include <string>
 #include <utility>
 #include <vector>
@@ -255,20 +256,26 @@ namespace
 class BitReader
 {
   public:
-	explicit BitReader(std::array<std::uint8_t, 16> const &Block) : block{Block} {}
+	explicit BitReader(std::array<std::uint8_t, 16> const &Block)
+	{
+		for (std::size_t index = 0; index < Block.size(); ++index)
+		{
+			halves[index / 8] |= static_cast<std::uint64_t>(Block[index]) << (index % 8 * 8);
+		}
+	}
 	int Take(int const Bits)
 	{
 		int value{0};
 		for (int bit = 0; bit < Bits; ++bit)
 		{
-			value |= ((block[static_cast<std::size_t>(position / 8)] >> (position % 8)) & 1) << bit;
+			value |= static_cast<int>((halves[static_cast<std::size_t>(position / 64)] >> (position % 64)) & 1u) << bit;
 			++position;
 		}
 		return value;
 	}
 
   private:
-	std::array<std::uint8_t, 16> block;
+	std::array<std::uint64_t, 2> halves{};
 	int position{0};
 };
 
@@ -439,8 +446,7 @@ TEST_CASE("bc7: the chain of mipmaps has 16 bytes for each block, and nothing is
 
 TEST_CASE("a dds file is taken for the one made of a tga file only when it was written after it")
 {
-	auto const folder{std::filesystem::temp_directory_path() / "eu07_test_dds_newer"};
-	std::filesystem::remove_all(folder);
+	auto const folder{std::filesystem::temp_directory_path() / ("eu07_test_dds_" + std::to_string(std::random_device{}()))}; // NOSONAR: a folder of a random name, removed after the test
 	std::filesystem::create_directories(folder);
 	auto const tga{folder / "texture.tga"};
 	auto const made{folder / "texture.dds"};

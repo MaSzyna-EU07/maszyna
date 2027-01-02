@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/winheaders.h"
 #include "utilities/memorystats.h"
 #include <string>
+#include <string_view>
 #include <functional>
 #include "model/ResourceManager.h"
 #include "model/resourceindex.h"
@@ -442,7 +443,7 @@ private:
     // has the textures of a name take the dds file made of their tga one (texture_source::TakeDds()); false when one of them has to
     // be asked again
     bool
-        take_dds_file( std::string const &Name );
+        take_dds_file( std::string_view Name ) const;
     std::vector<std::string> m_ddsmade; // the names of the textures to take their dds files
     // checks whether specified texture is in the texture bank, made with these traits. returns texture id, or npos.
     texture_handle

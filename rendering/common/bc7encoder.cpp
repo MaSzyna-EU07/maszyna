@@ -48,17 +48,22 @@ class BitWriter
 	{
 		for (int bit = 0; bit < Bits; ++bit)
 		{
-			block[static_cast<std::size_t>(position / 8)] |= static_cast<std::uint8_t>(((Value >> bit) & 1u) << (position % 8));
+			halves[static_cast<std::size_t>(position / 64)] |= static_cast<std::uint64_t>((Value >> bit) & 1u) << (position % 64);
 			++position;
 		}
 	}
-	std::array<std::uint8_t, 16> const &Block() const
+	std::array<std::uint8_t, 16> Block() const
 	{
+		std::array<std::uint8_t, 16> block{};
+		for (std::size_t index = 0; index < block.size(); ++index)
+		{
+			block[index] = static_cast<std::uint8_t>(halves[index / 8] >> (index % 8 * 8));
+		}
 		return block;
 	}
 
   private:
-	std::array<std::uint8_t, 16> block{};
+	std::array<std::uint64_t, 2> halves{};
 	int position{0};
 };
 
