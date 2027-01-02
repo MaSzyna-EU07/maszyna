@@ -11,6 +11,7 @@
 
 #include "hardware/hardware_manager.h"
 #include "hardware/registry/state_registry.h"
+#include "simulation/simulation.h"
 #ifdef WITH_UART
 #include "hardware/transport/serial_transport.h"
 #endif
@@ -512,6 +513,41 @@ TEST_CASE("hardware protocol: the last position of a lever moved too fast still 
 	auto const journal{test::takeJournal()};
 	CHECK(has(journal, "trainbrakeset 0.75 "));
 	CHECK_FALSE(has(journal, "trainbrakeset 0.5 "));
+}
+
+TEST_CASE("hardware protocol: a lever takes what is in its range in this vehicle")
+{
+	Device device;
+	device.greet();
+	auto const controller{device.resolve("command.mastercontrollerset")};
+	auto const wiper{device.resolve("command.wiper1handleset")};
+	device.ready();
+	test::takeJournal();
+	auto const last{static_cast<float>(device.cab.physics().MainCtrlPosNo)};
+	device.control(controller, 1, last);
+	CHECK(has(test::takeJournal(), "mastercontrollerset"));
+	device.control(controller, 2, last + 1.f);
+	CHECK(test::takeJournal().empty());
+	device.control(wiper, 1, 0.5f);
+	CHECK(has(test::takeJournal(), "wiper1handleset 0.5 "));
+	device.control(wiper, 2, 1.5f);
+	CHECK(test::takeJournal().empty());
+}
+
+TEST_CASE("hardware protocol: a device is told that the ranges may be others in another vehicle, the first one too")
+{
+	Device device;
+	auto const toldOfIt = [&device] { return false == device.line.take(message_type::symbol_context_changed).empty(); };
+	auto *train{std::exchange(simulation::Train, nullptr)};
+	device.greet();
+	device.ready();
+	device.frame(0.01);
+	CHECK_FALSE(toldOfIt());
+	simulation::Train = train;
+	device.frame(0.01);
+	CHECK(toldOfIt());
+	device.frame(0.01);
+	CHECK_FALSE(toldOfIt());
 }
 
 TEST_CASE("hardware protocol: a busy line gets the latest value once it's free, not all of those in between")

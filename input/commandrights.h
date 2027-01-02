@@ -59,6 +59,7 @@ inline constexpr std::array runs{
     run{user_command::etcsdmi, user_command::tempomatdisable, giver::everyone},
     run{user_command::eventkey0, user_command::eventkey9, giver::local},
     run{user_command::blindset, user_command::blindroll, giver::everyone},
+    run{user_command::controllerpoweroff, user_command::controllerpoweroff, giver::everyone},
 };
 
 constexpr giver given_by(user_command const Command)

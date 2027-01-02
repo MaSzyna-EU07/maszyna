@@ -105,6 +105,7 @@ TEST_CASE("ini only settings: a scenery runs no program, opens no connection and
 	// "config uart2 COM4 9600 endconfig" in the .scn adds a link to those of eu07.ini
 	settings->hardware_conf.serial_links.emplace_back("COM4", 9600);
 	settings->hardware_conf.max_commands_per_second = 1;
+	settings->mqtt_conf = {.enable = true, .port = 1};
 #endif
 #ifdef WITH_ZMQ
 	settings->zmq_address = "tcp://*:5555";
@@ -142,6 +143,9 @@ TEST_CASE("ini only settings: a scenery runs no program, opens no connection and
 	CHECK(settings->hardware_conf.serial_links == std::vector<hardware::serial_link_config>{{"COM3", 115200}});
 	CHECK(settings->hardware_conf.max_commands_per_second == 100);
 	CHECK(listed(changed, "uart2"));
+	CHECK(settings->mqtt_conf == hardware::mqtt_config{});
+	CHECK(listed(changed, "mqtt.enable"));
+	CHECK(listed(changed, "mqtt.port"));
 #endif
 #ifdef WITH_ZMQ
 	CHECK(settings->zmq_address.empty());

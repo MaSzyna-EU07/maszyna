@@ -70,7 +70,7 @@ void refuse(std::shared_ptr<network::connection> const &Connection) {
 
 void not_there(std::shared_ptr<network::connection> const &Connection) { Connection->disconnect(); }
 
-network::client_hello hello(std::int32_t const Version = 4) {
+network::client_hello hello(std::int32_t const Version = 5) {
 	network::client_hello message;
 	message.version = Version;
 	return message;
@@ -260,7 +260,7 @@ TEST_CASE("network server: a peer refused is heard no more") {
 	test_server server;
 
 	// another version of the protocol: that of the builds before the commands got other numbers, and a newer one
-	for (auto const version : {3, 5}) {
+	for (auto const version : {4, 6}) {
 		CAPTURE(version);
 		auto const peer{std::make_shared<test_connection>()};
 		server.receive(peer, hello(version));

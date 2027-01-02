@@ -776,6 +776,7 @@ void protocol_session::handle_query_symbol( decoded_packet const &Packet )
 	}
 
 	auto const &symbol = symbol_registry::instance().entries()[ symbolindex ];
+	auto const range = ( symbol.kind == symbol_kind::command ? command_range( command_registry::instance().entries()[ symbol.source_index ] ) : value_range { symbol.minimum, symbol.maximum } );
 
 	payload_writer writer;
 	writer.write_uint32( transaction );
@@ -783,9 +784,9 @@ void protocol_session::handle_query_symbol( decoded_packet const &Packet )
 	writer.write_uint8( static_cast<std::uint8_t>( symbol.kind ) );
 	writer.write_uint8( static_cast<std::uint8_t>( symbol.type ) );
 	writer.write_uint8( symbol.access );
-	writer.write_uint8( static_cast<std::uint8_t>( ( symbol.minimum.has_value() ? 0x01 : 0x00 ) | ( symbol.maximum.has_value() ? 0x02 : 0x00 ) ) );
-	writer.write_float32( static_cast<float>( symbol.minimum.value_or( 0.0 ) ) );
-	writer.write_float32( static_cast<float>( symbol.maximum.value_or( 0.0 ) ) );
+	writer.write_uint8( static_cast<std::uint8_t>( ( range.minimum.has_value() ? 0x01 : 0x00 ) | ( range.maximum.has_value() ? 0x02 : 0x00 ) ) );
+	writer.write_float32( static_cast<float>( range.minimum.value_or( 0.0 ) ) );
+	writer.write_float32( static_cast<float>( range.maximum.value_or( 0.0 ) ) );
 	// the device knows the name, it asked for the symbol by it; cut, if the frame has no room for all of it
 	auto const room = payload_limit() - writer.size() - 2 - symbol.unit.size();
 	writer.write_string( std::string_view { symbol.name }.substr( 0, room ) );
@@ -1031,7 +1032,7 @@ void protocol_session::handle_control_set( decoded_packet const &Packet )
 	}
 
 	// values outside the declared range are rejected rather than silently clipped
-	if( ( descriptor.minimum.has_value() && ( value < *descriptor.minimum ) ) || ( descriptor.maximum.has_value() && ( value > *descriptor.maximum ) ) )
+	if( false == command_range( descriptor ).contains( value ) )
 	{
 		send_nack( 0, message_type::control_set, error_code::out_of_range );
 		return;
@@ -1101,7 +1102,7 @@ error_code protocol_session::execute_command( std::size_t const SymbolIndex, com
 	}
 
 	// the levers have no release, anything else pressed stays so until the device lets go
-	auto const recipient = ( descriptor.continuous ? Recipient : track_held( descriptor.command, Action, Recipient ) );
+	auto const recipient = ( descriptor.released_with_device ? track_held( descriptor.command, Action, Recipient ) : Recipient );
 
 	m_relay.post( descriptor.command, parameter, Parameter2, glfw_action( Action ), recipient );
 	++m_diagnostics.commands_executed;
@@ -1407,7 +1408,13 @@ void protocol_session::update( double const Deltatime, state_snapshot const &Sna
 	}
 
 	// the metadata of some symbols depends on the controlled vehicle
-	if( ( true == Snapshot.available ) && ( ( false == m_contextvalid ) || ( Snapshot.context_id != m_context ) ) )
+	if( false == Snapshot.available )
+	{
+		// what the device asks for now is without a vehicle, so it's told of the first one too
+		m_context = 0;
+		m_contextvalid = true;
+	}
+	else if( ( false == m_contextvalid ) || ( Snapshot.context_id != m_context ) )
 	{
 		bool const notify = m_contextvalid;
 		m_context = Snapshot.context_id;

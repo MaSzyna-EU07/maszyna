@@ -43,6 +43,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <algorithm>
 #include <format>
+#include "vehicle/crew.h"
 #include "vehicle/cab/internal.h"
 
 namespace
@@ -567,6 +568,27 @@ void TTrain::OnCommand_tempomatdisable(TTrain *Train, command_data const &Comman
 	}
 	// visual feedback
 	Train->ggScndCtrlOffButton.UpdateValue(Command.action == GLFW_PRESS ? 1.0 : 0.0, Train->dsbSwitch);
+}
+
+// it acts on the vehicle, not by its handles: those may be locked in an inactive cab, or hold what was asked for before
+void TTrain::OnCommand_controllerpoweroff(TTrain *Train, command_data const &Command)
+{
+	if (Command.action != GLFW_PRESS)
+	{
+		return;
+	}
+	Train->m_mastercontrollerinuse = false;
+	// in a car without motors the demand of its controller is worked out there, not in the powered one
+	if (false == crew::gives_power(*Train->controlled) && false == crew::gives_power(*Train->occupied))
+	{
+		return;
+	}
+	crew::cut_power(*Train->controlled);
+	if (Train->occupied != Train->controlled)
+	{
+		crew::cut_power(*Train->occupied);
+	}
+	WriteLog("the power is taken off, as who set the controller is gone");
 }
 
 void TTrain::OnCommand_distancecounteractivate(TTrain *Train, command_data const &Command)

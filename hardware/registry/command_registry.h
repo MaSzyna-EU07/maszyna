@@ -34,13 +34,26 @@ enum class command_transform : std::uint8_t
 	mastercontroller_percent = 1
 };
 
+// what a value can be, both ends included; an end which isn't given isn't limited
+struct value_range
+{
+	std::optional<double> minimum;
+	std::optional<double> maximum;
+
+	bool contains( double const Value ) const { return ( Value >= minimum.value_or( Value ) ) && ( Value <= maximum.value_or( Value ) ); }
+};
+
 struct command_descriptor
 {
 	// registry name without namespace prefix, i.e. "trainbrakeset" rather than "command.trainbrakeset"
 	std::string name;
 	user_command command = user_command::none;
-	// true for controls which may be driven with CONTROL_SET, false for event-only commands
+	// true for the controls set to a value (CONTROL_SET), false for the ones pressed and let go
 	bool continuous = false;
+	// true for what a cab has, false for the commands of the simulator, the camera, the couplings and the like
+	bool cab_control = false;
+	// the protocol v2 lets it go when the device which pressed or set it is lost
+	bool released_with_device = true;
 	value_type parameter_type = value_type::float32;
 	std::optional<double> minimum;
 	std::optional<double> maximum;
@@ -65,5 +78,8 @@ private:
 	std::vector<command_descriptor> m_entries;
 	std::unordered_map<std::string, std::size_t, transparent_string_hash, std::equal_to<>> m_index;
 };
+
+// the range of the command in the vehicle the player drives: the one of the registry, with the last position of its controllers
+value_range command_range( command_descriptor const &Command );
 
 } // namespace hardware

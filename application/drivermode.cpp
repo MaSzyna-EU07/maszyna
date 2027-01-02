@@ -83,11 +83,29 @@ void driver_mode::drivermode_input::poll()
 		// exchanges frames already gathered by the hardware worker thread, never touches the port itself
 		hardware->update();
 	}
+	if (Global.mqtt_conf.enable && mqtt == nullptr)
+	{
+		mqtt = std::make_unique<hardware::MqttInterface>(Global.mqtt_conf);
+	}
+	if (mqtt != nullptr)
+	{
+		mqtt->Update();
+	}
 #endif
 #ifdef WITH_ZMQ
 	if (zmq != nullptr)
 	{
 		zmq->poll();
+	}
+#endif
+}
+
+void driver_mode::drivermode_input::close_mqtt() const
+{
+#ifdef WITH_HARDWARE_PROTOCOL_V2
+	if (mqtt != nullptr)
+	{
+		mqtt->Close();
 	}
 #endif
 }
@@ -546,6 +564,7 @@ void driver_mode::exit()
 {
 	// the scenery may change in the other mode (the editor), so the singing lets go of the tracks it follows
 	m_railsinging.stop();
+	m_input.close_mqtt();
 	jump_loading::instance().Stop();
 	// the other modes keep the time of the simulation by the frames drawn
 	Timer::set_simulation_frames(false);
@@ -554,6 +573,7 @@ void driver_mode::exit()
 void driver_mode::push_editor()
 {
 	m_railsinging.stop();
+	m_input.close_mqtt();
 	jump_loading::instance().Stop();
 	Application.push_mode(eu07_application::mode::editor);
 }

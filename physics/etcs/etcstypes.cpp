@@ -87,6 +87,62 @@ std::string_view EtcsModeName(EtcsMode const Mode)
 	return found != kModeNames.end() ? found->name : std::string_view{"?"};
 }
 
+std::uint8_t EtcsModeNumber(EtcsMode const Mode)
+{
+	switch (Mode)
+	{
+		using enum EtcsMode;
+	case fullSupervision:
+		return 0;
+	case limitedSupervision:
+		return 1;
+	case onSight:
+		return 2;
+	case staffResponsible:
+		return 3;
+	case shunting:
+		return 4;
+	case unfitted:
+		return 5;
+	case standBy:
+		return 8;
+	case trip:
+		return 9;
+	case postTrip:
+		return 10;
+	case systemFailure:
+		return 11;
+	case isolation:
+		return 12;
+	case nonLeading:
+		return 14;
+	case nationalSystem:
+		return 15;
+	case noPower:
+		break;
+	}
+	return 13;
+}
+
+std::uint8_t EtcsLevelNumber(EtcsLevel const Level)
+{
+	switch (Level)
+	{
+		using enum EtcsLevel;
+	case level0:
+		return 0;
+	case level1:
+		return 1;
+	case level2:
+		return 2;
+	case ntc:
+		return 4;
+	case unknown:
+		break;
+	}
+	return 5;
+}
+
 std::string_view EtcsTrainCategoryName(EtcsTrainCategory const Category)
 {
 	auto const found{std::ranges::find(kCategoryNames, Category, &CategoryName::category)};

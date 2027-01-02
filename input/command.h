@@ -521,6 +521,8 @@ enum class user_command
 	// the blinds of the cab, by the mouse: param2 is the number of the blind in the cab, at the end as the commands above
 	blindset, // pulled to the position in param1, 0 rolled up .. 1 all the way down
 	blindroll, // its cord held, which rolls it up
+	// takes the power off, whatever gives it, for who set the controller and is gone (a desk unplugged); a controller which brakes stays
+	controllerpoweroff,
 	none = -1
 };
 

@@ -47,7 +47,7 @@ ini_only_settings::ini_only_settings(global_settings const &Settings)
       m_uart{Settings.uart_conf},
 #endif
 #ifdef WITH_HARDWARE_PROTOCOL_V2
-      m_hardware{Settings.hardware_conf},
+      m_hardware{Settings.hardware_conf}, m_mqtt{Settings.mqtt_conf},
 #endif
       m_feedback{Settings.iFeedbackMode, Settings.iFeedbackPort}, m_remote_timetable_port{Settings.remoteTimetablePort},
       m_scripts{Settings.python_enabled, Settings.luascreens_enabled, Settings.lua_fulllibraries, Settings.wasm_enabled},
@@ -98,6 +98,8 @@ std::vector<std::string_view> ini_only_settings::restore(global_settings &Settin
 		}
 		current = m_hardware;
 	}
+	keep(Settings.mqtt_conf.enable, m_mqtt.enable, "mqtt.enable", changed);
+	keep(Settings.mqtt_conf.port, m_mqtt.port, "mqtt.port", changed);
 #endif
 	keep(Settings.iFeedbackMode, m_feedback.mode, "feedbackmode", changed);
 	keep(Settings.iFeedbackPort, m_feedback.port, "feedbackport", changed);

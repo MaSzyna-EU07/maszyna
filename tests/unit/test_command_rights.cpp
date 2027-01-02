@@ -44,7 +44,7 @@ TEST_CASE("command rights: the runs follow one another, with no command between 
 TEST_CASE("command rights: a command put between the others is noticed") {
 	// it would belong to the run around it without a word. when this fails, see that the new command is where it should be in
 	// input/commandrights.h, and only then change the number
-	CHECK(number_of(command_rights::giver::everyone) == 452);
+	CHECK(number_of(command_rights::giver::everyone) == 453);
 	CHECK(number_of(command_rights::giver::host) == 16);
 	CHECK(number_of(command_rights::giver::local) == 22);
 }

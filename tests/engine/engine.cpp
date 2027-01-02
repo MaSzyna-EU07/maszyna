@@ -144,10 +144,10 @@ bool LogMuted() { return false; }
 
 // the commands -------------------------------------------------------------------------------------------------------------
 
-void command_relay::post(user_command const Command, double const Param1, double const Param2, int const Action, std::uint16_t const Recipient, glm::vec3 const, std::string const *) const
+void command_relay::post(user_command const Command, double const Param1, double const Param2, int const Action, std::uint16_t const Recipient, glm::vec3 const, std::string const *Payload) const
 {
 	auto const name{Command == user_command::none ? "none" : simulation::Commands_descriptions[static_cast<std::size_t>(Command)].name};
-	test::note(std::format("{} {} {} action {} to {}", name, test::number(Param1), test::number(Param2), Action, Recipient));
+	test::note(std::format("{} {} {} action {} to {}{}", name, test::number(Param1), test::number(Param2), Action, Recipient, Payload != nullptr && false == Payload->empty() ? " in " + *Payload : std::string{}));
 }
 
 // what the core library links against and these tests never get to --------------------------------------------------------------

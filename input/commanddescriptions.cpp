@@ -510,6 +510,7 @@ commanddescription_sequence const Commands_descriptions = {
     {"eventkey9", command_target::entity, command_mode::oneoff},
     {"blindset", command_target::vehicle, command_mode::oneoff},
     {"blindroll", command_target::vehicle, command_mode::oneoff},
+    {"controllerpoweroff", command_target::vehicle, command_mode::oneoff},
 };
 
 // after the names in this file: made from them at the start

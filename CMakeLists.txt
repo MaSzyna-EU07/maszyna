@@ -854,6 +854,8 @@ if (WITH_HARDWARE_PROTOCOL_V2)
 	set(SOURCES ${SOURCES}
 		"hardware/hardware_manager.cpp"
 		"hardware/diagnostics/hardware_diagnostics.cpp"
+		"hardware/mqtt/mqttbroker.cpp"
+		"hardware/mqtt/mqttinterface.cpp"
 		"hardware/protocol/protocol_codec.cpp"
 		"hardware/protocol/protocol_defs.cpp"
 		"hardware/protocol/protocol_session.cpp"

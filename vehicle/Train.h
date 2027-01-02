@@ -154,6 +154,21 @@ class TTrain {
 		std::uint8_t emergencybrake;
 		std::uint8_t lockpipe;
 		bool radiomessageindicator;
+		std::uint8_t pantograph_front;
+		std::uint8_t pantograph_rear;
+		// the lights switched on (light::) at the end of the cab the driver is in, and at the other one
+		int lights_front;
+		int lights_rear;
+		int lights_position; // of the selector of the presets
+		int dimmer_position;
+		std::array<int, physics::Wipers::controlCount> wiper_positions;
+		bool etcs; // fitted; the next ones mean something with it only
+		std::uint8_t etcs_level; // physics::EtcsLevelNumber()
+		std::uint8_t etcs_mode; // physics::EtcsModeNumber()
+		bool etcs_acknowledgement; // one is asked for
+		bool cruise; // fitted; the next ones mean something with it only
+		bool cruise_active;
+		float cruise_speed;
     };
 
     struct screen_entry {
@@ -344,6 +359,10 @@ class TTrain {
     inline
     std::string name() const {
         return Dynamic()->name(); }
+	// the vehicle and the cab the driver is in. a command which names it (command_data::payload) is carried out only there: the driver may
+	// have gone to another cab by the time the train gets to it
+	std::string Place() const;
+	bool Takes(command_data const &Command) const { return Command.payload.empty() || (false == pending_delete && Command.payload == Place()); }
 
   private:
 // types
@@ -490,6 +509,7 @@ class TTrain {
     static void OnCommand_notchingrelaytoggle( TTrain *Train, command_data const &Command );
     static void OnCommand_tempomattoggle( TTrain *Train, command_data const &Command );
     static void OnCommand_tempomatdisable( TTrain *Train, command_data const &Command );
+    static void OnCommand_controllerpoweroff( TTrain *Train, command_data const &Command );
     static void OnCommand_mucurrentindicatorothersourceactivate( TTrain *Train, command_data const &Command );
     static void OnCommand_independentbrakeincrease( TTrain *Train, command_data const &Command );
     static void OnCommand_independentbrakeincreasefast( TTrain *Train, command_data const &Command );

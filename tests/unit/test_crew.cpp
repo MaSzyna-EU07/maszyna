@@ -311,3 +311,31 @@ TEST_CASE("crew: a road vehicle left by its driver gets the brake the driver sto
 	bus.run(60.0, track{0.6, 0.0, 0.0, 2});
 	CHECK(std::abs(bus.speed()) <= 0.01);
 }
+
+TEST_CASE("crew: the power is cut however the controller gives it, and a brake it holds stays") {
+	test::reseed_random();
+	vehicle impuls{definition::fiz("impuls_v1/31we-a_pr"), 60.0, "impuls", 1};
+	auto &unit{impuls.physics()};
+	unit.CabActivisation();
+	for (auto const type : {0, 1, 2, 3}) {
+		CAPTURE(type);
+		unit.EIMCtrlType = type;
+		unit.eimic = 0.0;
+		unit.SetMainCtrlPos(unit.MainCtrlNoPowerPos());
+		CHECK_FALSE(crew::gives_power(unit));
+		unit.SetMainCtrlPos(unit.MainCtrlNoPowerPos() + 1);
+		CHECK(crew::gives_power(unit));
+		// back in the position without power, which of some controllers holds what was asked for
+		unit.SetMainCtrlPos(unit.MainCtrlNoPowerPos());
+		unit.eimic = 0.6;
+		CHECK(crew::gives_power(unit));
+		crew::cut_power(unit);
+		CHECK(unit.eimic == 0.0);
+		CHECK_FALSE(crew::gives_power(unit));
+		if (unit.MainCtrlNoPowerPos() > 0) {
+			unit.SetMainCtrlPos(unit.MainCtrlNoPowerPos() - 1);
+			unit.eimic = -0.5;
+			CHECK_FALSE(crew::gives_power(unit));
+		}
+	}
+}

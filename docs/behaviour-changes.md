@@ -680,10 +680,10 @@ existing data.
 - **A WebAssembly screen has the limits of a Lua one.** (#1383) Its memory goes up to 128 MB, and the image functions and the files read in
   one call have a limit as well (docs/script_screens_doc.md). A module over them is switched off, with the reason in the log.
   Notices: authors of WebAssembly screens. Needs: nothing.
-- **The version of the network protocol is 4.** The numbers of the commands have changed since version 2, and version 4 adds the
-  commands of the blinds of the cab (`blindset`, `blindroll`), so a build with version 2 (`master`) or 3 (those of `staging`
-  until now) and one with version 4 don't join each other: the server disconnects
-  the client and writes both versions in its log. The client stays on the loading screen and tries again about every 60 frames.
+- **The version of the network protocol is 5.** The numbers of the commands have changed since version 2, and version 4 adds the
+  commands of the blinds of the cab (`blindset`, `blindroll`) and version 5 `controllerpoweroff`, which takes the power off when a
+  desk connected over MQTT is lost (#1617). So a build with version 2 (`master`), 3 or 4 (those of `staging` until now) and one
+  with version 5 don't join each other: the server disconnects the client and writes both versions in its log. The client stays on the loading screen and tries again about every 60 frames.
   Notices: players of networked sessions, and authors of programs which connect to `network.server`.
   Needs: a build with the same version on every machine.
 - **A player the server refuses is told so.** After three connections in a row which the server ended without an answer, the
@@ -712,6 +712,15 @@ existing data.
   mode 4, the number of the button, so a mode could only sit on the button of its own number. Notices: a file written around
   it, with the axes given the number of the button. A mode button let go before the stick also lets go of the horn or of the
   brake the stick held, which went on.
+- **An MQTT interface for control desks** (#1617), off by default. With `mqtt.enable yes` in `eu07.ini` the simulator is an MQTT
+  broker on `127.0.0.1:1883` (`mqtt.port`) while driving: a desk or a program on the same machine sets the levers and buttons by
+  the names of the commands and reads the state of the train. When its connection ends, the
+  buttons it held are let go, and the power goes off if it was the last one to give it. See `docs/mqtt.md`. The states of
+  the pantographs, the lights, the wipers, the cruise control and the ETCS it needs are given to the hardware protocol v2 and zmq
+  too, whether it's on or not. The protocol v2 now also takes `CONTROL_SET` for the other controls set to a value (the wipers, the FM
+  radio, the universal ones), and refuses what is over the last position of a controller, over 1 of `jointcontrollerset` and over
+  channel 10 of the radio with `out_of_range`; before, it put them at their end. The names, types and ranges are listed in
+  `docs/hardware-symbols.md`. Notices: whoever turns it on, and authors of devices. Needs: nothing.
 
 ## Physics and scenery
 

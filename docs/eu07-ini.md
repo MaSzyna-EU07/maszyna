@@ -699,6 +699,8 @@ empty value. A **level** is `no`, `low`, `medium` or `high`, or a number 0 to 3;
 | `uart2reconnect` | 0.1–60 s | 1 | – | The time between two attempts to connect again **(ini only)** |
 | `uart2debug` | yes/no | no | – | The messages of the protocol are logged **(ini only)** |
 | `uart2debugframes` | yes/no | no | – | Each frame too: a very long log **(ini only)** |
+| `mqtt.enable` | yes/no | no | – | The simulator is an MQTT broker for the desks and programs on this machine while driving, see [mqtt.md](mqtt.md). Only in a build with the hardware protocol v2, on by default **(ini only)** |
+| `mqtt.port` | 1–65535 | 1883 | – | Its port on 127.0.0.1 **(ini only)** |
 | `motiontelemetry` | 8 values | none | – | A motion platform: `tcp` or `udp`, address, port, seconds, gravity yes/no, forward from the position yes/no, sideways from the position yes/no, scale of the bumps **(ini only)** |
 | `zmq.address` | address | none | – | Only in a build with ZMQ, off by default **(ini only)** |
 
