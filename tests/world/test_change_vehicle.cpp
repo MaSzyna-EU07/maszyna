@@ -133,3 +133,23 @@ TEST_CASE("change of the vehicle: an empty cab taken leaves the train to its dri
 		CHECK(vehicle->ctOwner == leader.get());
 	}
 }
+
+TEST_CASE("change of the vehicle: the driver put in the other vehicle by the one who takes theirs works that vehicle")
+{
+	Trains const trains;
+	std::unique_ptr<TController> const leader{trains.lead()};
+
+	// as TController::Activation() has them change places
+	trains.front->Mechanik = trains.player.get();
+	trains.rear->Mechanik = leader.get();
+	leader->settle_in(trains.rear);
+	trains.player->settle_in(trains.front);
+
+	CHECK(leader->Vehicle() == trains.rear);
+	CHECK(leader->Occupied() == trains.rear->physics);
+	CHECK(leader->Controlling() == trains.rear->physics);
+	CHECK(trains.player->Vehicle() == trains.front);
+	CHECK(trains.player->Occupied() == trains.front->physics);
+	CHECK(leader->primary()); // who is in charge of the train is another matter
+	CHECK_FALSE(trains.player->primary());
+}

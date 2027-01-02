@@ -1664,6 +1664,8 @@ class Vehicle
 	void UpdateEmergencyValve(double dt);
 	void UpdateDistributorSettings();
 	void UpdateEPBrake();
+	// whether the commands of a cab of another vehicle of the train come here along the control wires
+	bool WorkedFromOtherVehicle() const;
 	void CompressorCheck(double dt); /*wlacza, wylacza kompresor, laduje zbiornik*/
 	void UpdatePantVolume(double dt); // Ra
 	void PantPressureSwitchCheck();

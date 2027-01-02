@@ -1,0 +1,222 @@
+// added by tests/scenarios/run.py to td.scn, whose own trainsets were removed.
+// a line of its own, away from the tracks of td.scn: 6400 m level, with no signal, under a wire. two EN57 in multiple, with a driver at
+// both ends, stand 3050 m from its start and drive and stop as the script says
+lua {{script}}
+node -1 0 sw_0 track normal 3000.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 60.00 0.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 60.00 3000.0 0.0
+0
+endtrack
+node -1 0 sw_1 track normal 400.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 60.00 3000.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 60.00 3400.0 0.0
+0
+eventall0 autotest_go
+endtrack
+node -1 0 sw_2 track normal 3000.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 60.00 3400.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 60.00 6400.0 0.0
+0
+endtrack
+
+node -1 0 sw_pwr tractionpowersource -3000.0 60.00 0.0 3400 0 0.01 6000 1.0 3 60.0 end
+node -1 0 none traction sw_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 65.60 2000.0
+-3000.0 65.60 2100.0
+-3000.0 67.30 2000.0
+-3000.0 67.30 2100.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction sw_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 65.60 2100.0
+-3000.0 65.60 2200.0
+-3000.0 67.30 2100.0
+-3000.0 67.30 2200.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction sw_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 65.60 2200.0
+-3000.0 65.60 2300.0
+-3000.0 67.30 2200.0
+-3000.0 67.30 2300.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction sw_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 65.60 2300.0
+-3000.0 65.60 2400.0
+-3000.0 67.30 2300.0
+-3000.0 67.30 2400.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction sw_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 65.60 2400.0
+-3000.0 65.60 2500.0
+-3000.0 67.30 2400.0
+-3000.0 67.30 2500.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction sw_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 65.60 2500.0
+-3000.0 65.60 2600.0
+-3000.0 67.30 2500.0
+-3000.0 67.30 2600.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction sw_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 65.60 2600.0
+-3000.0 65.60 2700.0
+-3000.0 67.30 2600.0
+-3000.0 67.30 2700.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction sw_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 65.60 2700.0
+-3000.0 65.60 2800.0
+-3000.0 67.30 2700.0
+-3000.0 67.30 2800.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction sw_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 65.60 2800.0
+-3000.0 65.60 2900.0
+-3000.0 67.30 2800.0
+-3000.0 67.30 2900.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction sw_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 65.60 2900.0
+-3000.0 65.60 3000.0
+-3000.0 67.30 2900.0
+-3000.0 67.30 3000.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction sw_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 65.60 3000.0
+-3000.0 65.60 3100.0
+-3000.0 67.30 3000.0
+-3000.0 67.30 3100.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction sw_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 65.60 3100.0
+-3000.0 65.60 3200.0
+-3000.0 67.30 3100.0
+-3000.0 67.30 3200.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction sw_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 65.60 3200.0
+-3000.0 65.60 3300.0
+-3000.0 67.30 3200.0
+-3000.0 67.30 3300.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction sw_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 65.60 3300.0
+-3000.0 65.60 3400.0
+-3000.0 67.30 3300.0
+-3000.0 67.30 3400.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction sw_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 65.60 3400.0
+-3000.0 65.60 3500.0
+-3000.0 67.30 3400.0
+-3000.0 67.30 3500.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction sw_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 65.60 3500.0
+-3000.0 65.60 3600.0
+-3000.0 67.30 3500.0
+-3000.0 67.30 3600.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction sw_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 65.60 3600.0
+-3000.0 65.60 3700.0
+-3000.0 67.30 3600.0
+-3000.0 67.30 3700.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction sw_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 65.60 3700.0
+-3000.0 65.60 3800.0
+-3000.0 67.30 3700.0
+-3000.0 67.30 3800.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction sw_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 65.60 3800.0
+-3000.0 65.60 3900.0
+-3000.0 67.30 3800.0
+-3000.0 67.30 3900.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction sw_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 65.60 3900.0
+-3000.0 65.60 4000.0
+-3000.0 67.30 3900.0
+-3000.0 67.30 4000.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction sw_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 65.60 4000.0
+-3000.0 65.60 4100.0
+-3000.0 67.30 4000.0
+-3000.0 67.30 4100.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction sw_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 65.60 4100.0
+-3000.0 65.60 4200.0
+-3000.0 67.30 4100.0
+-3000.0 67.30 4200.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction sw_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 65.60 4200.0
+-3000.0 65.60 4300.0
+-3000.0 67.30 4200.0
+-3000.0 67.30 4300.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction sw_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 65.60 4300.0
+-3000.0 65.60 4400.0
+-3000.0 67.30 4300.0
+-3000.0 67.30 4400.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction sw_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 65.60 4400.0
+-3000.0 65.60 4500.0
+-3000.0 67.30 4400.0
+-3000.0 67.30 4500.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction sw_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 65.60 4500.0
+-3000.0 65.60 4600.0
+-3000.0 67.30 4500.0
+-3000.0 67.30 4600.0
+0.4 4.0 3 0.04 vis
+endtraction
+
+trainset none sw_1 200.0 0.1
+node -1 0 {{vehicle}} dynamic pkp\en57_v1 EN57-1463'19RA 6ba_1463 0 headdriver 255 0 enddynamic
+node -1 0 {{vehicle}}_as dynamic pkp\en57_v1 EN57-1463'19S 6bs_1463 0 nobody 255 0 enddynamic
+node -1 0 {{vehicle}}_arb dynamic pkp\en57_v1 EN57-1463'19RB 6bb_1463 0 nobody 55 0 enddynamic
+node -1 0 {{vehicle}}_bra dynamic pkp\en57_v1 EN57-1112'20RA 6baiii_led_pr_pom 0 nobody 255 0 enddynamic
+node -1 0 {{vehicle}}_bs dynamic pkp\en57_v1 EN57-1112'20S 6bsiii_led_pr_pom 0 nobody 255 0 enddynamic
+node -1 0 {{vehicle}}_b dynamic pkp\en57_v1 EN57-1112'20RB 6bbiii_led_pr_pom 0 reardriver 0 0 enddynamic
+endtrainset

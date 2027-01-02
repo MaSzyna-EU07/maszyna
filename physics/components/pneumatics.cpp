@@ -705,7 +705,8 @@ void physics::Vehicle::UpdatePipePressure(double dt)
 
 	UpdateDistributorSettings();
 
-	if ((brakes.config.driverValveType == TBrakeHandle::FVel6 || brakes.config.driverValveType == TBrakeHandle::FVE408) && cabOccupied != 0)
+	// with the train worked from a cab of another vehicle the ep brake here goes by what comes from it along the wires, whoever sits here
+	if ((brakes.config.driverValveType == TBrakeHandle::FVel6 || brakes.config.driverValveType == TBrakeHandle::FVE408) && cabOccupied != 0 && !WorkedFromOtherVehicle())
 	{
 		UpdateEPBrake();
 	}
@@ -992,6 +993,28 @@ void physics::Vehicle::UpdateDistributorSettings()
 		break;
 	}
 	} // switch
+}
+
+bool physics::Vehicle::WorkedFromOtherVehicle() const
+{
+	if (CabActive == 0 || cabMaster)
+		return false;
+
+	// CabActive alone doesn't tell: a part uncoupled from the train keeps the one it had there
+	for (int const side : {0, 1})
+	{
+		auto const *coupler{&Couplers[side]};
+		while (coupler->Connected != nullptr && coupler->Connected != this && coupler->CouplingFlag.HasAll(Coupling::control))
+		{
+			auto const &other{*coupler->Connected};
+			auto const facing{coupler->ConnectedNr};
+			// the commands of a cab go out by the coupler behind it, see SendCtrlToNext()
+			if (other.cabMaster && (other.CabActive > 0 ? 1 : 0) == facing)
+				return true;
+			coupler = &other.Couplers[1 - facing];
+		}
+	}
+	return false;
 }
 
 // the ep brake of the FVel6 and FVE408 handles, passed along the unit

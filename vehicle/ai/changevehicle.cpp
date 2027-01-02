@@ -64,8 +64,13 @@ void TController::MoveTo(TDynamicObject *to)
         }
     }
     pVehicle->Mechanik = nullptr;
-    pVehicle = to;
-    ControllingSet(); // utworzenie połączenia do sterowanego pojazdu
+    settle_in( to );
     pVehicle->Mechanik = this;
 
+}
+
+void TController::settle_in( TDynamicObject *Vehicle ) {
+
+    pVehicle = Vehicle;
+    ControllingSet(); // utworzenie połączenia do sterowanego pojazdu
 }

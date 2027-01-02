@@ -223,6 +223,15 @@ existing data.
   stand. Before, that kept a standing one from setting off, but one on the move drove on, as the speed of shunting was taken anew
   at every update. Now it stops where it is and stands until `ShuntVelocity` with a speed, `Shunt` or `Change_direction` comes,
   or a signal ahead lets it go. Notices: scripts; an event of a scenery never sends `ShuntVelocity`. Needs: nothing.
+- **Drivers who change places each work the vehicle they are in** (eu07/maszyna#591). When a train with a driver at both ends turns
+  round, the AI in charge of it goes to the other end and the driver from there takes the place left. That one still worked the
+  vehicle they came from, so an engine uncoupled with them stood whatever it was told. Now it goes. Notices: trains with a driver at
+  both ends coupled by control, uncoupled after turning round. Needs: nothing.
+- **The ep brake of a car with a driver who doesn't work the train follows the cab in charge** (eu07/maszyna#591). With the FVel6 and
+  FVE408 handles (the EN57 and others) a car with a driver in its cab went by the handle of that cab, cut out, whatever came along the
+  wires. In a train with a driver at both ends the last car didn't brake with the ep brake, and after the train turned round the car
+  now last held the brake for good, so the train stood. A car uncoupled from the cab in charge goes by its own handle again. Notices: such trains brake a little stronger, and go after they turn round.
+  Needs: nothing.
 - **A shunting driver whom the signal ahead lets go doesn't turn round for one behind them** (#1336). With a farther
   signal at stop, the AI took its way ahead for closed and turned to a signal behind it which let it go; there it found
   the same the other way, and turned there and back every 4 s for good, e.g. told to couple to vehicles past a shunting

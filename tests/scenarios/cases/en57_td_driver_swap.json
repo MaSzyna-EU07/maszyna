@@ -1,0 +1,18 @@
+{
+  "description": "Two EN57 in multiple with a driver at both ends, on the ep brake, turn round, for which the drivers change places. The car the first driver came from has to let go of the ep brake as the rest of the train does, and the train has to go.",
+  "base_scenery": "td.scn",
+  "time": "10:30",
+  "fragment": "td_driver_swap_en57.scn",
+  "script": "td_driver_swap_en57.lua",
+  "duration": 220,
+  "test_config": [
+    "test.standstill 0"
+  ],
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "log_contains",
+      "pattern": "autotest: the train turned round goes"
+    }
+  ]
+}

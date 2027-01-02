@@ -410,3 +410,83 @@ TEST_CASE("brake handles: the positions of the Knorr D2") {
 	handle.SetUniversalFlag(0);
 	CHECK(d2_pipe_after(real, handle.GetPos(bh_RP), 90.0) == doctest::Approx(5.0).epsilon(0.005));
 }
+
+// eu07/maszyna#591: with a driver at both ends of a unit the car the unit isn't worked from set its own ep brake to that of its own
+// handle, cut out, over what came from the cab in charge, so it neither braked nor released with the others
+TEST_CASE("brake handles: the ep brake of a car with a driver who doesn't work the train follows the cab in charge") {
+	test::consist unit;
+	unit.add(definition::fiz("en57_v1/5bgaiii_led_spot"), 1);
+	unit.add(definition::fiz("en57_v1/5bgb"));
+	unit.add(definition::fiz("en57_v1/5bgaiii_led_spot"), -1);
+	auto &cab{unit[0]};
+	auto &other{unit[2]};
+	REQUIRE(cab->brakes.config.driverValveType == TBrakeHandle::FVel6);
+	REQUIRE(cab->brakes.driverValve != nullptr);
+	auto &handle{*cab->brakes.driverValve};
+	cab->BatterySwitch(true);
+	cab->CabActivisation();
+	cab->DirectionForward();
+	cab.hold_brake_pipe(5.0);
+	cab->BrakeLevelSet(handle.GetPos(bh_EPR));
+	other->BrakeLevelSet(handle.GetPos(bh_NP));
+	unit.run(60.0);
+	REQUIRE(cab->EPBrakeControlPowered());
+	REQUIRE(cab->CabMaster());
+	REQUIRE_FALSE(other->CabMaster());
+	REQUIRE(other->CabActive != 0);
+	REQUIRE(cab->brakes.cylinderPressure < 0.2);
+	REQUIRE(other->brakes.cylinderPressure < 0.2);
+
+	cab->BrakeLevelSet(handle.GetPos(bh_EPB));
+	unit.run(10.0);
+	CHECK(cab->brakes.cylinderPressure > 1.0);
+	CHECK(other->brakes.cylinderPressure == doctest::Approx(cab->brakes.cylinderPressure).epsilon(0.1));
+
+	cab->BrakeLevelSet(handle.GetPos(bh_EPR));
+	unit.run(20.0);
+	CHECK(cab->brakes.cylinderPressure < 0.2);
+	CHECK(other->brakes.cylinderPressure < 0.2);
+}
+
+// a part uncoupled from the train has no cab in charge until its driver takes one, but keeps CabActive from the train: its driver has to
+// have the ep brake of their car at once, on the handle they sit at. the other cars of the part don't follow it yet
+TEST_CASE("brake handles: the driver of a part uncoupled from the train has the ep brake of their car") {
+	auto const joined{Coupling::coupler | Coupling::brakeHose | Coupling::mainHose | Coupling::control | Coupling::power110v | Coupling::power24v};
+	test::consist train;
+	train.add(definition::fiz("en57_v1/5bgaiii_led_spot"), 1);
+	train.add(definition::fiz("en57_v1/5bgb"));
+	train.add(definition::fiz("en57_v1/5bgaiii_led_spot"));
+	train.add(definition::fiz("en57_v1/5bgaiii_led_spot"), 0, joined);
+	train.add(definition::fiz("en57_v1/5bgb"));
+	train.add(definition::fiz("en57_v1/5bgaiii_led_spot"), -1);
+	auto &cab{train[0]};
+	auto &other{train[5]};
+	auto &handle{*cab->brakes.driverValve};
+	cab->BatterySwitch(true);
+	cab->CabActivisation();
+	cab->DirectionForward();
+	cab.hold_brake_pipe(5.0);
+	cab->BrakeLevelSet(handle.GetPos(bh_EPR));
+	other->BrakeLevelSet(handle.GetPos(bh_NP));
+	train.run(60.0);
+	cab->BrakeLevelSet(handle.GetPos(bh_EPB));
+	train.run(10.0);
+	REQUIRE(other->brakes.cylinderPressure > 1.0);
+
+	REQUIRE(train[2]->Dettach(1));
+	other.hold_brake_pipe(5.0);
+	other->BatterySwitch(true);
+	other->DirectionForward();
+	other->BrakeLevelSet(handle.GetPos(bh_EPR));
+	train.run(20.0);
+	REQUIRE(other->EPBrakeControlPowered());
+	REQUIRE_FALSE(other->CabMaster());
+	REQUIRE(other->CabActive != 0);
+	CHECK(other->brakes.cylinderPressure < 0.2);
+
+	other->BrakeLevelSet(handle.GetPos(bh_EPB));
+	train.run(10.0);
+	CHECK(other->brakes.cylinderPressure > 1.0);
+	// the part left with the cab in charge goes by it as before
+	CHECK(cab->brakes.cylinderPressure > 1.0);
+}
