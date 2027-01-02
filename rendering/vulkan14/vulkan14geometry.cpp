@@ -155,7 +155,7 @@ void vulkan14_geometrybank::release_()
 	if (auto *deletions{m_resources.deletions}; (deletions != nullptr) && (m_resources.uploads != nullptr) && (m_vertices || m_userdata || m_attributes || m_indices))
 	{
 		deletions->push(m_resources.uploads->current_value(),
-		                [vertices = std::move(m_vertices), userdata = std::move(m_userdata), attributes = std::move(m_attributes), indices = std::move(m_indices)]() { /* the captured objects are released here */ });
+		                [vertices = std::move(m_vertices), userdata = std::move(m_userdata), defaultuserdata = std::move(m_defaultuserdata), attributes = std::move(m_attributes), indices = std::move(m_indices)]() { /* the captured objects are released here */ });
 	}
 	m_vertices.reset();
 	m_userdata.reset();
