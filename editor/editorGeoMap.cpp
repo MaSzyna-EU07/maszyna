@@ -145,7 +145,8 @@ void drawInfo(ImDrawList &Drawlist, ImVec2 const &Origin, std::string const &Inf
 void drawHint(ImDrawList &Drawlist, ImVec2 const &Origin, glm::vec2 const &Size, std::string const &Hint)
 {
 	auto const size{ImGui::CalcTextSize(Hint.c_str())};
-	ImVec2 const at{std::round(Origin.x + (Size.x - size.x) * 0.5f), Origin.y + Size.y - size.y - 12.f};
+	// above the lines of the credits, which take the whole width of a small map
+	ImVec2 const at{std::round(Origin.x + (Size.x - size.x) * 0.5f), Origin.y + Size.y - ImGui::GetTextLineHeight() * 2.f - size.y - 20.f};
 	Drawlist.AddRectFilled(ImVec2(at.x - 8.f, at.y - 4.f), ImVec2(at.x + size.x + 8.f, at.y + size.y + 4.f), IM_COL32(0, 0, 0, 190), 4.f);
 	Drawlist.AddText(at, IM_COL32(255, 255, 255, 250), Hint.c_str());
 }
@@ -159,34 +160,44 @@ void drawNote(ImDrawList &Drawlist, ImVec2 const &At, char const *Text)
 	Drawlist.AddText(ImVec2(left, At.y), IM_COL32(255, 255, 255, 240), Text);
 }
 
-// the switch of the map and the photos in the top right corner of the map, a part for each
+// the switch of the map and the photos in the top right corner of the map, a part for each, and the one of the tracks beside it
 struct LayerSwitch
 {
 	static constexpr float pad{4.f};
-	std::array<char const *, 2> labels{STR_C("Map"), STR_C("Photos")};
-	std::array<ImVec2, 2> low{};
-	std::array<ImVec2, 2> high{};
+	static constexpr int tracks{0};
+	static constexpr int map{1};
+	static constexpr int photos{2};
+	std::array<char const *, 3> labels{STR_C("Tracks"), STR_C("Map"), STR_C("Photos")};
+	std::array<ImVec2, 3> low{};
+	std::array<ImVec2, 3> high{};
 
 	LayerSwitch(ImVec2 const &Origin, glm::vec2 const &Size)
 	{
 		auto right{Origin.x + Size.x - 6.f};
-		for (int i = 1; i >= 0; --i)
+		for (int i = photos; i >= tracks; --i)
 		{
 			auto const text{ImGui::CalcTextSize(labels[i])};
 			high[i] = ImVec2(right, Origin.y + 6.f + text.y + 2.f * pad);
 			low[i] = ImVec2(right - text.x - 4.f * pad, Origin.y + 6.f);
-			right = low[i].x - 2.f;
+			right = low[i].x - (i == map ? 8.f : 2.f);
 		}
 	}
-	bool over(int const Part, glm::vec2 const &Mouse) const { return Mouse.x >= low[Part].x && Mouse.x < high[Part].x && Mouse.y >= low[Part].y && Mouse.y < high[Part].y; }
-	bool over(glm::vec2 const &Mouse) const { return over(0, Mouse) || over(1, Mouse); }
-	// in the colours of the interface, the layer chosen lit as a button pressed
-	void draw(ImDrawList &Drawlist, glm::vec2 const &Mouse, bool const Hovered, bool const Photos) const
+	// the corner the line of the state of the map is counted from: the one of the map, or lower on a small map, where a long line would
+	// cover the switch
+	ImVec2 clearOf(ImVec2 const &Origin, std::string const &Line) const
 	{
-		for (int i = 0; i < 2; ++i)
+		auto const end{Origin.x + ImGui::CalcTextSize(Line.c_str()).x + 16.f};
+		return end < low[tracks].x ? Origin : ImVec2(Origin.x, high[tracks].y);
+	}
+	bool over(int const Part, glm::vec2 const &Mouse) const { return Mouse.x >= low[Part].x && Mouse.x < high[Part].x && Mouse.y >= low[Part].y && Mouse.y < high[Part].y; }
+	bool over(glm::vec2 const &Mouse) const { return over(tracks, Mouse) || over(map, Mouse) || over(photos, Mouse); }
+	// in the colours of the interface, the layers shown lit as a button pressed
+	void draw(ImDrawList &Drawlist, glm::vec2 const &Mouse, bool const Hovered, std::array<bool, 3> const &Lit) const
+	{
+		for (int i = tracks; i <= photos; ++i)
 		{
 			auto colour{ImGuiCol_PopupBg};
-			if ((i == 1) == Photos)
+			if (Lit[i])
 				colour = ImGuiCol_ButtonActive;
 			else if (Hovered && over(i, Mouse))
 				colour = ImGuiCol_ButtonHovered;
@@ -197,24 +208,6 @@ struct LayerSwitch
 	}
 };
 
-// the pixels of the image file, four bytes each, the north edge in the first row; false when it isn't an image
-bool decode_image(std::vector<std::uint8_t> const &Data, int &Width, int &Height, std::vector<std::uint8_t> &Pixels)
-{
-	int width{0};
-	int height{0};
-	int components{0};
-	// the texture loader turns the stb flip on for the whole process only once it loads its first texture: this thread
-	// keeps the north edge in the first row whatever it is by then
-	stbi_set_flip_vertically_on_load_thread(0);
-	auto *pixels{stbi_load_from_memory(Data.data(), static_cast<int>(Data.size()), &width, &height, &components, 4)};
-	if (pixels == nullptr)
-		return false;
-	Width = width;
-	Height = height;
-	Pixels.assign(pixels, pixels + static_cast<std::size_t>(width) * height * 4);
-	stbi_image_free(pixels);
-	return true;
-}
 } // namespace
 
 namespace editor_geo
@@ -258,6 +251,24 @@ glm::dvec2 to_degrees(glm::dvec2 const &Point)
 	                                                     (61.0 + 90.0 * t1 + 298.0 * c1 + 45.0 * t1 * t1 - 252.0 * ep2 - 3.0 * c1 * c1) * std::pow(d, 6) / 720.0)};
 	auto const lambda{(d - (1.0 + 2.0 * t1 + c1) * std::pow(d, 3) / 6.0 + (5.0 - 2.0 * c1 + 28.0 * t1 - 3.0 * c1 * c1 + 8.0 * ep2 + 24.0 * t1 * t1) * std::pow(d, 5) / 120.0) / std::cos(phi1)};
 	return {glm::degrees(phi), kCentralMeridian + glm::degrees(lambda)};
+}
+
+bool decode_image(std::vector<std::uint8_t> const &Data, int &Width, int &Height, std::vector<std::uint8_t> &Pixels)
+{
+	int width{0};
+	int height{0};
+	int components{0};
+	// the texture loader turns the stb flip on for the whole process only once it loads its first texture: this thread
+	// keeps the north edge in the first row whatever it is by then
+	stbi_set_flip_vertically_on_load_thread(0);
+	auto *pixels{stbi_load_from_memory(Data.data(), static_cast<int>(Data.size()), &width, &height, &components, 4)};
+	if (pixels == nullptr)
+		return false;
+	Width = width;
+	Height = height;
+	Pixels.assign(pixels, pixels + static_cast<std::size_t>(width) * height * 4);
+	stbi_image_free(pixels);
+	return true;
 }
 
 bool in_poland(glm::dvec2 const &Point)
@@ -441,12 +452,49 @@ std::string editor_map::statusLine(MapView const &View) const
 		info += (info.empty() ? "" : "   ") + std::string{STR_C("loading the map...")};
 	else if (false == m_error.empty())
 		info += (info.empty() ? "" : "   ") + m_error;
+	else if (auto const tracks{m_tracks.status()}; false == tracks.empty())
+		info += (info.empty() ? "" : "   ") + tracks;
 	return info;
+}
+
+bool editor_map::clickSwitch(ImVec2 const &Origin, glm::vec2 const &Mouse)
+{
+	LayerSwitch const layers{Origin, m_size};
+	if (false == layers.over(Mouse))
+		return false;
+	if (layers.over(LayerSwitch::tracks, Mouse))
+		m_tracks.show(false == m_tracks.shown());
+	else
+		photos(layers.over(LayerSwitch::photos, Mouse));
+	return true;
+}
+
+void editor_map::drawSwitch(ImDrawList &Drawlist, ImVec2 const &Origin, MapView const &View) const
+{
+	LayerSwitch const layers{Origin, m_size};
+	layers.draw(Drawlist, View.mouse, View.hovered, {m_tracks.shown(), false == m_photos, m_photos});
+	if (View.hovered && layers.over(LayerSwitch::tracks, View.mouse))
+		ImGui::SetTooltip("%s", STR_C("The tracks of the railway drawn in black over the map and the photos, from the topographic database BDOT10k of GUGiK"));
+	else if (View.hovered && layers.over(View.mouse))
+		ImGui::SetTooltip("%s", STR_C("The aerial photos of geoportal.gov.pl, the same as under the scenery in the editor, once the map is zoomed in"));
+	// a layer asked for but the map zoomed out too far for it
+	auto const &corner{layers.high[LayerSwitch::photos]};
+	ImVec2 const under{corner.x - 4.f, corner.y + 4.f};
+	if (m_photos && m_scale > photo_scale)
+		drawNote(Drawlist, under, STR_C("Zoom in for the photos"));
+	else if (m_tracks.tooFar())
+		drawNote(Drawlist, under, STR_C("Zoom in for the tracks"));
 }
 
 bool editor_map::render(glm::vec2 const &Size)
 {
 	upload();
+	// the window made bigger: the picture there is ends before the edges of the map
+	if (m_size.x > 0.f && (Size.x > m_size.x || Size.y > m_size.y))
+	{
+		m_dirty = true;
+		m_changed = seconds();
+	}
 	m_size = Size;
 	m_corner_change.reset();
 	auto const origin{ImGui::GetCursorScreenPos()};
@@ -465,13 +513,7 @@ bool editor_map::render(glm::vec2 const &Size)
 	if (released && m_grabbed.has_value() && (m_shift || io.KeyShift))
 		m_corner_change = corner_change{*m_grabbed, {}, true};
 	// a click on the switch of the layers isn't a click on the map
-	LayerSwitch const layers{origin, Size};
-	auto clicked{released && false == m_grabbed.has_value()};
-	if (clicked && layers.over(seen.mouse))
-	{
-		photos(layers.over(1, seen.mouse));
-		clicked = false;
-	}
+	auto const clicked{released && false == m_grabbed.has_value() && false == clickSwitch(origin, seen.mouse)};
 	if (clicked)
 	{
 		m_clicked = worldAt(seen.mouse, seen.middle);
@@ -481,27 +523,24 @@ bool editor_map::render(glm::vec2 const &Size)
 
 	if (m_dirty && seconds() - m_changed > 0.25 && false == m_request.valid())
 		request(Size);
+	m_tracks.update(m_dirty);
 
 	auto *drawlist{ImGui::GetWindowDrawList()};
 	drawlist->PushClipRect(origin, ImVec2(origin.x + Size.x, origin.y + Size.y), true);
 	drawlist->AddRectFilled(origin, ImVec2(origin.x + Size.x, origin.y + Size.y), IM_COL32(200, 214, 222, 255));
 	if (m_texture != 0)
 		drawlist->AddImage(static_cast<ImTextureID>(m_texture), screenAt({m_image_low.x, m_image_high.y}, seen.middle), screenAt({m_image_high.x, m_image_low.y}, seen.middle), ImVec2(0, 0), ImVec2(1, 1));
+	drawTracks(*drawlist, seen);
 	if (false == m_outline.empty())
 		drawOutline(*drawlist, seen);
 	if (m_picked)
 		drawMark(*drawlist, screenAt(m_point, seen.middle));
-	// the switch, the layer shown lit; the photos asked for but the map zoomed out too far for them told under it
-	layers.draw(*drawlist, seen.mouse, seen.hovered, m_photos);
-	if (seen.hovered && layers.over(seen.mouse))
-		ImGui::SetTooltip("%s", STR_C("The aerial photos of geoportal.gov.pl, the same as under the scenery in the editor, once the map is zoomed in"));
-	if (m_photos && m_scale > photo_scale)
-		drawNote(*drawlist, ImVec2(layers.high[1].x - 4.f, layers.high[1].y + 4.f), STR_C("Zoom in for the photos"));
+	drawSwitch(*drawlist, origin, seen);
 	// the photos shown: whose they are, in the corner under them, as the base map has it in its picture
 	if (photos_shown())
 		drawNote(*drawlist, ImVec2(origin.x + Size.x - 8.f, origin.y + Size.y - ImGui::GetTextLineHeight() - 6.f), STR_C("Imagery: GUGiK, geoportal.gov.pl"));
 	if (auto const line{statusLine(seen)}; false == line.empty())
-		drawInfo(*drawlist, origin, line);
+		drawInfo(*drawlist, LayerSwitch{origin, Size}.clearOf(origin, line), line);
 	if (false == m_hint.empty())
 		drawHint(*drawlist, origin, Size, m_hint);
 	drawlist->PopClipRect();
@@ -511,6 +550,7 @@ bool editor_map::render(glm::vec2 const &Size)
 void editor_map::request(glm::vec2 const &Size)
 {
 	m_dirty = false;
+	m_tracks.moveTo(m_centre, m_scale, Size);
 	auto width{std::clamp(static_cast<int>(Size.x), 64, 2048)};
 	auto height{std::clamp(static_cast<int>(Size.y), 64, 2048)};
 	// zoomed in the photos, as the orthophoto of the editor gives them, where there are any; further out the map, the photos of a whole
@@ -560,7 +600,7 @@ void editor_map::request(glm::vec2 const &Size)
 			*client = std::make_unique<editor_http::client>();
 		if (false == (*client)->get(url, data, result.error, [closing]() { return closing->load(); }))
 			return result;
-		if (false == decode_image(data, result.width, result.height, result.pixels))
+		if (false == editor_geo::decode_image(data, result.width, result.height, result.pixels))
 			result.error = STR("The map service sent no image");
 		return result;
 	}});
@@ -585,14 +625,26 @@ void editor_map::upload()
 	}
 	m_error.clear();
 	release();
-	// the map as the service sends it, its values taken as they are (not as srgb), with the linear filtering
-	imgui_renderer::image_options options;
-	options.srgb = false;
+	// the colours of the map and the photos are srgb, as in any picture: taken as plain values they would be encoded again on the way to
+	// the screen and come out pale
 	auto *renderer{GfxRenderer ? GfxRenderer->GetImguiRenderer() : nullptr};
-	m_texture = renderer != nullptr ? renderer->Create_Image(result.pixels.data(), result.width, result.height, options) : 0;
+	m_texture = renderer != nullptr ? renderer->Create_Image(result.pixels.data(), result.width, result.height) : 0;
 	m_image_low = result.low;
 	m_image_high = result.high;
 	m_image_photo = result.photo;
+}
+
+void editor_map::drawTracks(ImDrawList &Drawlist, MapView const &View) const
+{
+	if (m_tracks.texture() == 0)
+		return;
+	auto const &low{m_tracks.low()};
+	auto const &high{m_tracks.high()};
+	Drawlist.AddImage(static_cast<ImTextureID>(m_tracks.texture()), screenAt({low.x, high.y}, View.middle), screenAt({high.x, low.y}, View.middle), ImVec2(0, 0), ImVec2(1, 1));
+	// whose they are, on the left and a line above the bottom: the lowest line is the one the map has its own credit in, which
+	// takes most of the width of a small map
+	auto const *const credit{STR_C("Tracks: GUGiK, BDOT10k")};
+	drawNote(Drawlist, ImVec2(View.middle.x - m_size.x * 0.5f + 8.f + ImGui::CalcTextSize(credit).x, View.middle.y + m_size.y * 0.5f - ImGui::GetTextLineHeight() * 2.f - 10.f), credit);
 }
 
 std::string editor_map::credit()

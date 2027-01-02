@@ -37745,6 +37745,21 @@ msgstr "Zdjęcia lotnicze z geoportal.gov.pl, te same co pod scenerią w edytorz
 msgid "Zoom in for the photos"
 msgstr "Przybliż, by zobaczyć zdjęcia"
 
+msgid "The tracks of the railway drawn in black over the map and the photos, from the topographic database BDOT10k of GUGiK"
+msgstr "Tory kolejowe narysowane na czarno na mapie i na zdjęciach, z bazy obiektów topograficznych BDOT10k GUGiK"
+
+msgid "Zoom in for the tracks"
+msgstr "Przybliż, by zobaczyć tory"
+
+msgid "loading the tracks..."
+msgstr "wczytywanie torów…"
+
+msgid "No tracks: "
+msgstr "Brak torów: "
+
+msgid "Tracks: GUGiK, BDOT10k"
+msgstr "Tory: GUGiK, BDOT10k"
+
 msgid "Lay track: with the photo on, points along the middle of the track seen on it, its straights and curves recognised; without it, each click a bend of the straights, eased with a large curve. Enter lays them; a click on a free end goes on from it"
 msgstr "Układanie toru: przy włączonym zdjęciu punkty po środku widocznego na nim toru, proste i łuki rozpoznane; bez niego każdy klik to załamanie prostych, wyokrąglone dużym łukiem. Enter je kładzie; klik w wolny koniec prowadzi tor dalej od niego"
 

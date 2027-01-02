@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include <glm/glm.hpp>
 
 #include "editor/editorHttp.hpp"
+#include "editor/editorMapTrackLayer.hpp"
 
 struct ImDrawList;
 struct ImVec2;
@@ -36,6 +37,8 @@ glm::dvec2 to_degrees(glm::dvec2 const &Point);
 // (north, then east, as geoportal.gov.pl shows them); false when they're neither, or the place isn't in Poland
 bool parse_place(std::string const &Text, glm::dvec2 &Point);
 bool in_poland(glm::dvec2 const &Point);
+// the pixels of the image file a map service sent, four bytes each, the north edge in the first row; false when it isn't an image
+bool decode_image(std::vector<std::uint8_t> const &Data, int &Width, int &Height, std::vector<std::uint8_t> &Pixels);
 
 } // namespace editor_geo
 
@@ -118,6 +121,10 @@ class editor_map
 	std::optional<std::size_t> cornerAt(MapView const &View) const;
 	void drawOutline(ImDrawList &Drawlist, MapView const &View) const;
 	std::string statusLine(MapView const &View) const;
+	void drawTracks(ImDrawList &Drawlist, MapView const &View) const;
+	// the switch of the layers in the corner of the map: a click on it, true when it was hit, and its look with the notes under it
+	bool clickSwitch(ImVec2 const &Origin, glm::vec2 const &Mouse);
+	void drawSwitch(ImDrawList &Drawlist, ImVec2 const &Origin, MapView const &View) const;
 
 	void request(glm::vec2 const &Size);
 	// the request in a thread of its own; only when none is running
@@ -137,6 +144,7 @@ class editor_map
 	// of the worker, one after another: made by the first one, its connection kept for the next
 	std::unique_ptr<editor_http::client> m_client;
 	std::jthread m_worker; // runs the request; declared after what the request uses, so it is joined first
+	map_tracks::Layer m_tracks; // over the map and the photos: the map has them as a thin grey line
 	std::uint64_t m_texture{0};
 	glm::dvec2 m_image_low{0.0};
 	glm::dvec2 m_image_high{0.0};
