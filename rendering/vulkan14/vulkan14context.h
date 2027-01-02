@@ -492,6 +492,7 @@ struct scene_state
 	// the colours of the fog towards the horizon (the stage P2), a block of the pass sets
 	buffer weather_horizon;
 	VkImageView headlights_view{VK_NULL_HANDLE}; // the one the pass sets were made with
+	VkBuffer waterStorage{VK_NULL_HANDLE}; // the same of the water on the windscreens
 	VkSampler headlights_sampler{VK_NULL_HANDLE};
 	// the views of the images of the bindings of each pass set it was made with (vulkan14scene.cpp, pass_set_images())
 	std::array<std::array<VkImageView, bindings::PASS_BINDING_COUNT>, 3> pass_images{};
@@ -702,6 +703,7 @@ struct vulkan14_renderer::context
 	vk14::pipeline_library pipelines;
 	vk14::pass_list passes;
 	vk14::pending_textures pending;
+	vk14::default_userdata defaultuserdata;
 	vk14::resources resources;
 	vk14::imgui_backend imgui;
 	vk14::scene_state scene;

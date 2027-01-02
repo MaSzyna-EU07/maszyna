@@ -730,12 +730,17 @@ bool TTrain::TakeCab(int const Index)
 	{
 		return false;
 	}
-	occupied->SetDimmerPosition(dimmer);
+	Dimmer(dimmer);
+	return true;
+}
+
+void TTrain::Dimmer(int const Position)
+{
+	occupied->SetDimmerPosition(Position);
 	if (ggModernLightDimSw.SubModel != nullptr)
 	{
-		ggModernLightDimSw.PutValue(static_cast<float>(dimmer));
+		ggModernLightDimSw.PutValue(static_cast<float>(Position));
 	}
-	return true;
 }
 
 bool TTrain::CabChange(int iDirection)
@@ -832,6 +837,9 @@ void leaveManualCab(TTrain &Train, TDynamicObject *const target)
 	Train.Occupied()->BrakeLevelSet(Train.Occupied()->brakes.driverValve->GetPos(bh_NP)); // rozwala sterowanie hamulcem GF 04-2016
 	Train.Occupied()->SetMainCtrlPos(Train.Occupied()->MainCtrlNoPowerPos());
 	Train.Occupied()->SetScndCtrlPos(0);
+	// the power a control desk asked for in per cent goes over the position of the controller. left here it would come back with the
+	// next driver of this cab, as the desk takes back only what it set in the cab the player is in
+	Train.Occupied()->SetEimicAnalog(0.0);
 	Train.Dynamic()->MechInside = false;
 	Train.Dynamic()->Controller = AIdriver;
 

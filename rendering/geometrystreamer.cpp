@@ -116,16 +116,15 @@ geometry_streamer::work( std::stop_token const Stop ) {
 
     while( false == Stop.stop_requested() ) {
         queued entry;
-        {
-            std::unique_lock lock { m_mutex };
-            if( false == m_wake.wait( lock, Stop, [ this ]() { return false == m_queue.empty(); } ) ) {
-                return; // stopped
-            }
+        if( std::unique_lock lock { m_mutex }; m_wake.wait( lock, Stop, [ this ]() { return false == m_queue.empty(); } ) ) {
             auto const first { m_queue.begin() };
             entry = std::move( first->second );
             m_queued.erase( entry.bank != nullptr ? static_cast<void const *>( entry.bank ) : entry.job.get() );
             m_queue.erase( first );
             ++m_working;
+        }
+        else {
+            return; // stopped
         }
         result done;
         if( entry.job != nullptr ) {

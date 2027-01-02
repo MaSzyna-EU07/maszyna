@@ -97,7 +97,7 @@ private:
 	void analyse(Template &made);
 	void useScalars(Template &made, std::span<world_source_record::Field const> fields, std::vector<world_source_record::Value> const &values, bool top);
 	void useNested(Template &made, world_source_record::Record const &include);
-	void turnPlacement(Template &made, world_source_record::Record const &record, bool &fixed);
+	static void turnPlacement(Template &made, world_source_record::Record const &record, bool &fixed);
 	void turnNested(Template &made, world_source_record::Record const &include, bool &fixed);
 
 	std::string m_sceneryFolder;
@@ -179,6 +179,8 @@ public:
 	std::size_t opaque{0};
 	// a package of it or its scenario holds a model of the tracks (world_source::package::model), which the new scenery doesn't get
 	bool trackModel{false};
+	// the file of the catenary read now, among catenarySources
+	std::size_t sourceRead{Item::noSource};
 
 	std::string Read(std::string const &folder, std::string const &scenarioName, Progress *progress);
 	// the statements of the pieces as items of the layer, read from the location on
@@ -195,11 +197,10 @@ private:
 	std::string readPackage(std::string const &folder);
 	void readScenario(std::string_view text, bool first, bool last, bool &mapAhead);
 	void turnItem(Item const &item, double turn, Scene &result) const;
+	// the same with the statements of its templates in place of their instances, one by one; uneven: its scale isn't that of a turn
+	void turnStatements(Item const &item, double turn, bool uneven, Scene &result) const;
 	// the statements of a file a directive names (the catenary, the terrain) in place of the directive; false where it can't be read
 	bool addFile(world_source_record::Record const &record, Location const &location, std::size_t layer);
-
-	// the file of the catenary read now
-	std::size_t m_source{Item::noSource};
 };
 
 } // namespace scenery_merge

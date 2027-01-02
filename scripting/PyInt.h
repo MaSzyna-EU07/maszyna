@@ -51,6 +51,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Classes.h"
 #include "utilities/utilities.h"
 #include "model/Texture.h"
+#include <atomic>
+#include <cstdint>
 #include <string_view>
 #include <thread>
 #include <vector>
@@ -73,6 +75,13 @@ struct python_rt
 	int width;
 	int height;
 	std::string image;
+	// the number of the image, a new one each time it differs from the one before, and of the one sent to the texture: most screens draw
+	// the same image over and over, and it goes to the card once
+	std::atomic<std::uint64_t> imageSerial{0};
+	std::atomic<std::uint64_t> sentSerial{0};
+	// the name of the texture the drawing thread sent the image to. the texture read from its file after that has another one, without
+	// the image, which is sent again then
+	std::size_t sentTexture{0};
 	// gl name of the texture with the last image put in place, for the windows of python.displaywindows (0: none yet). the image
 	// uploaded by a worker gets a texture of its own, so the name changes with each one
 	size_t texture_id{0};
@@ -116,6 +125,8 @@ class render_task
 	// methods
 	// whether the target has a texture and an image for it, of this task or of one before
 	bool has_image() const;
+	// whether the image differs from the one the texture has
+	bool has_new_image() const;
 	// members
 	std::string m_renderername;
 	PyObject *m_renderer{nullptr};

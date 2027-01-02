@@ -105,12 +105,9 @@ struct GlobalGraphics : GlobalSimulation {
     float Sleepers3DPlainSeat { 0.24f }; // how high the rails sit on the plain sleeper above the origin of its model; below 0: on its top
     bool Smoke{ true }; // toggles smoke simulation and visualization
     float SmokeFidelity{ 1.f }; // determines amount of generated smoke particles
-    bool ResourceSweep{ true }; // gfx resource garbage collection
-    bool ResourceMove{ false }; // gfx resources are moved between cpu and gpu side instead of sending a copy
-    bool gfx_texture_streaming{ false }; // data of dds textures is read by worker threads, the rest of the loading doesn't wait for it
-    // whether eu07.ini sets gfx.textures.streaming; when it doesn't, the textures are streamed with the vulkan renderer only
-    bool gfx_texture_streaming_set{ false };
-    float gfx_texture_releasedistance{ 0.f }; // gl textures of vehicles farther than this many draw ranges are released. 0 = off
+    // the data of the dds and ktx2 textures is read by worker threads when it's needed and not kept after the upload. not a setting:
+    // only the pictures of single models (offscreen_standalone.cpp) go without it
+    bool gfx_texture_streaming{ true };
     bool compress_tex{ true }; // all textures are compressed on gpu side
     std::string asSky{ "1" };
 
@@ -165,6 +162,9 @@ struct GlobalGraphics : GlobalSimulation {
     // treegenx.translucency: the sun shines through the leaves of the trees of TreeGenX (mat_leaves.frag); off, they are drawn as
     // any textured model (mat_default)
     bool treegenx_translucency = false;
+    // treegenx.leaflight: with treegenx.translucency the leaves also let through the light of the sky and of the sun which falls on
+    // their other side, so the shaded side of a crown isn't black. false: they are lit from the side they face alone, as before
+    bool treegenxLeafLight = false;
     // the time of the year the trees of TreeGenX are made for: auto (from the date the scenery starts at), spring, summer, autumn, winter
     std::string treegenx_season{"auto"};
     // treegenx.generate: the game makes the models of the trees a scenery asks for and doesn't find (models/treegenx/, with
@@ -223,6 +223,7 @@ struct GlobalGraphics : GlobalSimulation {
     // (opengl 4.6) grass of the heightmap terrain, grown where it's painted: drawn, how far from the camera (metres), and how
     // many blades of the density painted (1: all)
     bool gfx_grass = true;
+    bool ballastScatter = false; // the stones of the trackbeds thin out over the ground at their foot, gfx.ballast.scatter
     // (opengl 4.6, vulkan 1.4) the heightmap terrain takes the colour of the grass painted on it where the blades fade out and
     // beyond them, so the patch of the blades around the camera doesn't show. false: the ground as it's painted, as before
     bool gfx_grass_far = false;
@@ -236,6 +237,10 @@ struct GlobalGraphics : GlobalSimulation {
     // gfx.grass.winter: from the late autumn till the early spring four blades of grass in five are brown and muddy green, the fifth
     // is lush (gfx::GrassDormancy()); off: all of them dry out as before
     bool grassWinter = true;
+    // (opengl 4.6, vulkan 1.4) gfx.grass.natural: the grass as a sward of thin blades growing in tufts and bowed under their weight, with
+    // flowering stems, dead blades and herbs in it, tall and low by the patch, the sun fading down into it and the ground dark
+    // under it (grass_natural.glsl). it brings gfx.grass.light and gfx.grass.far with it. false: the grass by the settings above
+    bool grassNatural = false;
     float gfx_grass_distance = 60.f;
     // (opengl 4.6) the grass thins out from gfx_grass_distance to here, where it ends
     float gfx_grass_fadedistance = 70.f;
@@ -306,9 +311,6 @@ struct GlobalGraphics : GlobalSimulation {
     // (vulkan) the pipelines and the textures a draw needs first made by the background threads, the draw left out till then (the
     // cab waits for them); the pipelines of the last session made ahead at the start
     bool gfx_vulkan_asyncresources { true };
-    // (vulkan) the textures unused the longest let go of when the memory of the gpu runs short, and read again when they're drawn
-    // (gfx.vulkan.releasetextures); off, only the resource sweep lets go of them
-    bool gfx_vulkan_releasetextures { true };
     // (vulkan) the cascades of the sun shadows and the shadow maps of the lamps and the headlights walked by threads of their own while
     // the main thread walks the colour pass
     bool gfx_vulkan_parallelpasses { true };

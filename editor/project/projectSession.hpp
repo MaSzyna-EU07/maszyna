@@ -82,6 +82,9 @@ class session
 	// the command carried out: the lines of Overwrite may be written over, their marks of a change by hand taken off with it. A command
 	// kept is a step of the history, the marks with it; refused, nothing changes
 	applied execute(layout::command const &Command, std::set<layout::line_id> const &Overwrite = {}, layout::edit_policy const Policy = layout::edit_policy::refuse_block);
+	// a network worked out beside, of the one of the session, taken over as one step of the history: the tracks of an aerial photo laid by a
+	// model of their own. No line there was may differ in it but by what was laid onto it; the same network: refused, nothing changes
+	applied adopt(std::string Name, layout::network const &Network);
 	// the step of the token taken back, or brought again; only the latest one kept (undo) or taken back (redo) can be: false for another one,
 	// nothing changed. The lines it changes, as the effect of a command tells them
 	bool undo(std::uint64_t const Token, effect *Effect = nullptr);
@@ -106,7 +109,7 @@ class session
 	};
 	// the tracks of the line written with the scenery into the file, as they were written: the project records them, by the checksums of
 	// their text, in the place of the ones it had of the line, and doesn't take the line for changed by hand any more
-	void record_written(layout::line_id const Line, std::vector<written_piece> const &Pieces, std::string const &File);
+	void record_written(layout::line_id const Line, std::vector<written_piece> const &Pieces, std::string_view const File);
 	// the same, each piece with the file it went into: the tracks of a line may go into more files than one. There: the names of all the
 	// tracks the line has in the scenery, from its start; the records of the ones not written now stay, in that order
 	void record_written(layout::line_id const Line, std::vector<written_piece> const &Pieces, std::vector<std::string> const &There = {});

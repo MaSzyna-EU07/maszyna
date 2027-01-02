@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Train.h"
 
 #include <format>
+#include <utility>
 
 namespace hardware
 {
@@ -170,6 +171,7 @@ void protocol_session::reset()
 void protocol_session::clear_session()
 {
 	release_held_commands();
+	release_master_controller();
 	m_handles.clear();
 	m_handlelookup.clear();
 	m_subscriptions.clear();
@@ -186,6 +188,14 @@ void protocol_session::release_held_commands()
 		m_relay.post( held.command, 0.0, 0.0, GLFW_RELEASE, held.target );
 	}
 	m_heldcommands.clear();
+}
+
+void protocol_session::release_master_controller()
+{
+	if( ( true == std::exchange( m_controllerpercent, false ) ) && ( simulation::Train != nullptr ) && ( simulation::Train->Occupied() != nullptr ) )
+	{
+		simulation::Train->Occupied()->SetEimicAnalog( 0.0 );
+	}
 }
 
 std::vector<protocol_session::held_command>::const_iterator protocol_session::find_held( user_command const Command, std::uint16_t const Recipient ) const
@@ -1088,6 +1098,7 @@ error_code protocol_session::execute_command( std::size_t const SymbolIndex, com
 		auto const positions = train->Occupied()->MainCtrlPosNo;
 		parameter = ( percentage > 0.01 ? 1.0 + ( positions - 1 ) * percentage : 0.0 );
 		train->Occupied()->SetEimicAnalog( percentage );
+		m_controllerpercent = true;
 	}
 
 	// the levers have no release, anything else pressed stays so until the device lets go

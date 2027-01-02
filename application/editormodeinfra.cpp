@@ -8,6 +8,7 @@ http://mozilla.org/MPL/2.0/.
 */
 
 #include "stdafx.h"
+#include "application/editormodecatenaryfollow.h"
 #include "application/editormode.h"
 #include "editor/editorRecords.hpp"
 #include "application/editorprojection.h"
@@ -1589,6 +1590,7 @@ void editor_mode::track_captured(TTrack const &Track)
 	switch_drive_captured(Track);
 	grade_line_captured(Track);
 	nmt_track_captured(Track);
+	m_catenary_follow->track_captured(Track);
 	if (m_infra_suspended || false == m_infra.follow)
 		return;
 	infra_load();
@@ -1746,6 +1748,7 @@ void editor_mode::tracks_committed(std::vector<TTrack *> const &Tracks)
 	simulation::Vehicles.tracks_changed();
 	crossings_changed(Tracks);
 	nmt_track_changed(Tracks);
+	m_catenary_follow->tracks_committed(Tracks);
 	m_joints.tracks_committed(Tracks);
 	sweeps_committed(Tracks);
 	switch_drives_committed(Tracks);
@@ -1792,6 +1795,7 @@ void editor_mode::track_retired(TTrack &Track)
 	nmt_track_gone(Track);
 	// the roads cut along its rails close their gaps
 	crossings_changed({&Track});
+	m_catenary_follow->track_captured(Track);
 	tracks_committed({});
 }
 

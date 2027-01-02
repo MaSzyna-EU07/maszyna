@@ -298,7 +298,7 @@ void catenary_span_delete(TTraction *Span) {
 }
 
 // a span is loaded anew in its place while its name stays, as in the game
-bool catenary_span_reload(TTraction *Span, std::string const &Name, std::string const &Body) { // NOSONAR(cpp:S6009) signature from world/catenary_scene.cpp
+bool catenary_span_reload(TTraction *Span, std::string_view const Name, std::string const &Body) {
 	auto *placed{placedOf(Span)};
 	if (placed == nullptr || Span->name() != Name) {
 		return false;
@@ -326,6 +326,9 @@ void catenary_span_gaps(TTraction const &Traction, double const *Contact, double
 	}
 }
 
+void catenary_span_undropped(TTraction &) { /* nothing of the drawing here */ }
+void catenary_span_bends(TTraction &, double, double) { /* nothing of the drawing here */ }
+void catenary_span_keep_clear(TTraction &, double, double) { /* nothing of the drawing here */ }
 void catenary_span_no_y(TTraction const &, bool, bool) { /* in the text of the span already */ }
 
 std::string catenary_span_symbol(TTraction const &Traction) {

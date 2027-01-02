@@ -480,11 +480,11 @@ public:
 			return true;
 		auto const &other{ofFirst ? m_second : m_first};
 		auto bare{false};
-		auto const looked{eachMiddle(corners, [](double, double) { return true; }, [this, &other, &bare, ofFirst](double const x, double const z) {
+		auto const covered{[this, &other, &bare, ofFirst](double const x, double const z) {
 			bare = false == other.Covers(x, z) || false == Lost(ofFirst, {x, 0.0, z});
 			return false == bare;
-		})};
-		if (looked > 0)
+		}};
+		if (auto const looked{eachMiddle(corners, [](double, double) { return true; }, covered)}; looked > 0)
 			return false == bare;
 		return std::ranges::all_of(corners, [&other](glm::dvec3 const &corner) { return other.Covers(corner.x, corner.z); });
 	}
@@ -684,7 +684,7 @@ public:
 		}
 	}
 	std::size_t Count() const { return m_names.size(); }
-	void Apply(std::vector<Piece> &pieces) {
+	void Apply(std::vector<Piece> &pieces) const {
 		for (auto &piece : pieces) {
 			if (Includes(piece)) {
 				auto included{IncludedBy(*m_side.scene.templates, piece)};
@@ -969,13 +969,13 @@ void leaveLogic(Side &side, Report &report) {
 		if (again)
 			gone = goneNames(side);
 	}
-	for (std::size_t index = 0; index < side.scene.scenario.size(); ++index) {
-		auto &record{side.scene.scenario[index].piece.record};
+	for (auto &entry : side.scene.scenario) {
+		auto &record{entry.piece.record};
 		if (Pruning pruning{gone}; false == record.has_value() || pruning.Keep(*record))
 			continue;
 		++(record->type == world_source_scenario::trainset_tag || record->type == world_source_scenario::vehicle_tag ? report.trains : report.logic);
 		// the text ahead of the statement stays: the marks of the scenario are there
-		side.scene.scenario[index].piece = {record->lead};
+		entry.piece = {record->lead};
 	}
 }
 
@@ -1719,8 +1719,8 @@ std::string scenarioText(Work const &work, Scenery const &base, std::string cons
 
 // the heightmap terrains of the two made into that of the new scenery, and the statement which reads it
 std::string writeGround(Work &work, Options const &options, std::string const &stem, std::vector<std::filesystem::path> &written) {
-	auto const &base{work.base.ground};
-	auto const &added{work.added.ground};
+	auto &base{work.base.ground};
+	auto &added{work.added.ground};
 	if (false == base.has_value() && false == added.has_value())
 		return {};
 	Owners owners{work.base, work.added};
@@ -1816,13 +1816,14 @@ std::string Remark::Filled(std::string_view const translated) const {
 	return filled + std::string{translated.substr(from)};
 }
 
-Scenery::Scenery() : m_scene{std::make_unique<Scene>()} {}
-Scenery::~Scenery() = default;
-Scenery::Scenery(Scenery &&) noexcept = default;
-Scenery &Scenery::operator=(Scenery &&) noexcept = default;
+void SceneRelease::operator()(Scene *const scene) const noexcept {
+	std::default_delete<Scene>{}(scene);
+}
+
+Scenery::Scenery() : m_scene{std::make_unique<Scene>().release()} {}
 
 std::string Scenery::Read(std::string const &sceneryFolder, std::string const &scenario, Progress *progress) {
-	m_scene = std::make_unique<Scene>();
+	m_scene.reset(std::make_unique<Scene>().release());
 	return m_scene->Read(sceneryFolder, scenario, progress);
 }
 std::string const &Scenery::Name() const { return m_scene->name; }

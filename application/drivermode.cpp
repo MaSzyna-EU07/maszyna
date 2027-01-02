@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "application/drivermode.h"
+#include "application/jumploading.h"
 #include "application/driveruilayer.h"
 
 #include "utilities/Globals.h"
@@ -437,6 +438,7 @@ bool driver_mode::update()
 
 	Timer::subsystem.sim_camera.start();
 	update_camera(deltarealtime);
+	jump_loading::instance().Update(Global.pCamera.Pos);
 	Timer::subsystem.sim_camera.stop();
 
 	// with world.regions: the regions the camera came near, wherever the vehicles are. not in a network session nor in the test mode, whose
@@ -563,6 +565,7 @@ void driver_mode::exit()
 	// the scenery may change in the other mode (the editor), so the singing lets go of the tracks it follows
 	m_railsinging.stop();
 	m_input.close_mqtt();
+	jump_loading::instance().Stop();
 	// the other modes keep the time of the simulation by the frames drawn
 	Timer::set_simulation_frames(false);
 }
@@ -571,6 +574,7 @@ void driver_mode::push_editor()
 {
 	m_railsinging.stop();
 	m_input.close_mqtt();
+	jump_loading::instance().Stop();
 	Application.push_mode(eu07_application::mode::editor);
 }
 

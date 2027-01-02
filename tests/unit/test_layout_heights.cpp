@@ -21,6 +21,17 @@ using layout::height_sample;
 
 double constexpr kLength{1000.0};
 
+// the line of no turnout starting at the node, Else if there's none
+layout::line_id line_from(layout::network const &Network, layout::node_id const Node, layout::line_id const Else) {
+	auto result{Else};
+	for (auto const &[id, line] : Network.lines()) {
+		if (line.turnout == layout::turnout_id::none && line.start == Node) {
+			result = id;
+		}
+	}
+	return result;
+}
+
 // a straight of 1000 m along x at the height of 100 m
 layout::create_line level_line() {
 	layout::create_line result;
@@ -125,11 +136,7 @@ TEST_CASE("layout heights: turnouts one right after another over the crest, no g
 			auto const end{model.state().find(laid.turnouts.front())->main_end};
 			turnout.chainage = 0.5;
 			turnout.hand = -turnout.hand;
-			for (auto const &[id, line] : model.state().lines()) {
-				if (line.turnout == layout::turnout_id::none && line.start == end) {
-					turnout.line = id;
-				}
-			}
+			turnout.line = line_from(model.state(), end, turnout.line);
 		}
 		auto const taken{model.execute(measured(model.state()))};
 		CAPTURE(reasons_of(taken));

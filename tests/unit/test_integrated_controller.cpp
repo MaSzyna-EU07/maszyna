@@ -2,6 +2,8 @@
 #include "doctest.h"
 #include "vehicle.h"
 
+#include <array>
+#include <cmath>
 #include <utility>
 
 // the setting of the integrated controller, eimic from -1 (braking) to 1 (power): physics::Vehicle::CheckEIMIC() with each kind
@@ -56,6 +58,25 @@ TEST_CASE("integrated controller: type 0, the share of the positions") {
 		CHECK(checked(loco, 3, 0.0) == doctest::Approx(0.3));
 		CHECK(checked(loco, 6, 0.0) == doctest::Approx(0.4));
 		CHECK(checked(loco, 0, 0.0) == doctest::Approx(0.0));
+	}
+}
+
+TEST_CASE("integrated controller: type 0, the power of a control desk and that of the position it set are less than a position apart") {
+	// a desk gives its lever in per cent, and moves the controller to the position nearest below (hardware/protocol/protocol_session.cpp,
+	// utilities/uart.cpp). once it's gone the power goes by that position, so this is how far it jumps
+	auto const definitions{std::to_array<definition>({definition::load("diesel_electric"), definition::load("diesel_electric").set("Cntrl", "EIMCtrlAddZeros", "Yes")})};
+	for (auto const &given : definitions) {
+		auto loco{locomotive(0, given)};
+		for (int percent = 0; percent <= 100; ++percent) {
+			CAPTURE(percent);
+			auto const share{percent * 0.01};
+			auto const position{share > 0.01 ? static_cast<int>(1.0 + (loco->MainCtrlPosNo - 1) * share) : 0};
+			loco->SetEimicAnalog(share);
+			auto const desk{checked(loco, position, 0.0)};
+			loco->SetEimicAnalog(0.0);
+			auto const left{checked(loco, position, 0.0)};
+			CHECK(std::abs(desk - left) <= 1.0 / (loco->MainCtrlPosNo - 1));
+		}
 	}
 }
 

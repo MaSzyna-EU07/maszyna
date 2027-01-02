@@ -1311,7 +1311,7 @@ void vulkan14_renderer::update_pass_sets()
 			headlightssampler = entry->sampler;
 		}
 	}
-	if (headlights != scene.headlights_view)
+	if ((headlights != scene.headlights_view) || (scene.water.storage() != scene.waterStorage))
 	{
 		scene.pass_sets_stale = true;
 	}
@@ -1328,6 +1328,7 @@ void vulkan14_renderer::update_pass_sets()
 	std::scoped_lock lock(ctx.passsets_mutex);
 	scene.pass_sets_stale = false;
 	scene.headlights_view = headlights;
+	scene.waterStorage = scene.water.storage();
 	scene.pass_images = pass_images;
 	if (scene.pass_pool != VK_NULL_HANDLE)
 	{

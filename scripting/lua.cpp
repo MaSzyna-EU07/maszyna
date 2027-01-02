@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <memory>
 #include <string_view>
 #include <unordered_set>
 
@@ -214,16 +215,18 @@ int lua::scriptapi_event_create(lua_State *L)
 	lua_pushvalue(L, 4);
 	int funcRef = luaL_ref(L, LUA_REGISTRYINDEX);
 
-	basic_event *event = new lua_event(L, funcRef);
-	event->m_name = name;
-	event->m_delay = delay;
-	event->m_delayrandom = randomdelay;
-	if (simulation::Events.insert(event))
+	auto made = std::make_unique<lua_event>(L, funcRef);
+	made->m_name = name;
+	made->m_delay = delay;
+	made->m_delayrandom = randomdelay;
+	// one the table doesn't take (a second of a name which keeps the first only) goes with its function
+	if (false == simulation::Events.insert(made.get()))
 	{
-		lua_sandbox::push_handle(L, lua_sandbox::handle_kind::event, event);
-		return 1;
+		return 0;
 	}
-	return 0;
+	basic_event *event = made.release();
+	lua_sandbox::push_handle(L, lua_sandbox::handle_kind::event, event);
+	return 1;
 }
 
 int lua::scriptapi_event_find(lua_State *L)

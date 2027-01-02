@@ -6,12 +6,15 @@
 
 #include "stdafx.h"
 #include "doctest.h"
-#include "draws.h"
 #include "layout_fixture.h"
+#include "layout_random_edits.h"
 
 #include <algorithm>
-#include <map>
+#include <cstdint>
+#include <optional>
 #include <string>
+#include <utility>
+#include <variant>
 #include <vector>
 
 namespace {
@@ -322,183 +325,167 @@ TEST_CASE("layout commands: a line deleted leaves two free ends facing each othe
 	REQUIRE(bridged.done);
 	CHECK(straight.state().find(bridged.lines.front())->shape.vertices.empty());
 	check_invariants(straight.state());
+	// as fast as the line it goes on from, or at the speed given
+	CHECK(straight.state().find(bridged.lines.front())->category.vmax == straight.state().find(lone)->category.vmax);
+	REQUIRE(straight.undo());
+	auto const slower{straight.execute(layout::join_ends{a, b, 0.0, -1.0, -1.0, 40.0})};
+	REQUIRE(slower.done);
+	CHECK(straight.state().find(slower.lines.front())->category.vmax == 40.0);
 	// a node holding two ends isn't a free end
 	CHECK_FALSE(straight.execute(layout::join_ends{a, b}).done);
 }
 
 namespace {
 
+using vertex_place = std::pair<line_id, layout::vertex_id>;
+
+// the vertices whose tangents no other line holds at a node: a vertex next to a node holding two ends can't turn the tangent there, the
+// other line keeps it
+std::vector<vertex_place> movable_vertices(layout::network const &State, std::vector<line_id> const &Curved) {
+	std::vector<vertex_place> result;
+	for (auto const id : Curved) {
+		auto const &line{*State.find(id)};
+		auto const &vertices{line.shape.vertices};
+		auto const start_free{State.find(line.start)->ends.size() <= 1};
+		auto const end_free{State.find(line.end)->ends.size() <= 1};
+		for (std::size_t i = 0; i < vertices.size(); ++i) {
+			if ((i > 0 || start_free) && (i + 1 < vertices.size() || end_free)) {
+				result.emplace_back(id, vertices[i].id);
+			}
+		}
+	}
+	return result;
+}
+
+// a vertex moved, mostly one which can be
+layout::command moved_vertex(random_run &Run, std::vector<line_id> const &Curved) {
+	auto const &state{Run.model.state()};
+	auto const movable{movable_vertices(state, Curved)};
+	auto const &line{*state.find(Run.one_of(Curved))};
+	auto target{std::make_pair(line.id, Run.one_of(line.shape.vertices).id)};
+	if (false == movable.empty() && Run.chance(0.85)) {
+		target = Run.one_of(movable);
+	}
+	auto const &owner{*state.find(target.first)};
+	auto const &vertex{*std::ranges::find(owner.shape.vertices, target.second, &layout::vertex::id)};
+	return layout::move_vertex{owner.id, vertex.id, vertex.point + glm::dvec2{Run.uniform(-12.0, 12.0), Run.uniform(-12.0, 12.0)}};
+}
+
+// a new radius, transition or cant of a vertex
+layout::command changed_vertex(random_run &Run, std::vector<line_id> const &Curved) {
+	auto const &line{*Run.model.state().find(Run.one_of(Curved))};
+	auto const &vertex{Run.one_of(line.shape.vertices)};
+	layout::set_vertex set{line.id, vertex.id};
+	switch (Run.draws.pick(4)) {
+	case 0: set.radius = vertex.radius * Run.uniform(0.8, 1.25); break;
+	case 1: set.transition_in = vertex.transition_in * Run.uniform(0.7, 1.4); break;
+	case 2: set.transition_out = vertex.transition_out * Run.uniform(0.7, 1.4); break;
+	default: set.cant = std::clamp(vertex.cant + Run.uniform(-30.0, 30.0), 0.0, 160.0); break;
+	}
+	return set;
+}
+
+// a part of a track with no curve of its own deleted, mostly one between two others, which leaves two free ends on a straight to join
+// again; the curves stay to be edited. None, if every line has a curve
+std::optional<layout::command> deleted_line(random_run &Run, std::vector<line_id> const &Lines) {
+	auto const &state{Run.model.state()};
+	auto const held = [&state](node_id const End) { return state.find(End)->ends.size() == 2 && state.find(End)->curvature == 0.0; };
+	std::vector<line_id> straight;
+	std::vector<line_id> between;
+	for (auto const id : Lines) {
+		auto const &line{*state.find(id)};
+		if (false == line.shape.vertices.empty()) {
+			continue;
+		}
+		straight.push_back(id);
+		if (line.solved.length > 50.0 && held(line.start) && held(line.end)) {
+			between.push_back(id);
+		}
+	}
+	if (straight.empty()) {
+		return std::nullopt;
+	}
+	auto const &from{false == between.empty() && Run.chance(0.8) ? between : straight};
+	return layout::delete_line{Run.one_of(from)};
+}
+
+// the edit of the roll; none, if there's nothing to make it with. Parted: the free ends a deletion left, joined again mostly, else any two
+std::optional<layout::command> drawn_edit(random_run &Run, network_parts const &Parts, std::vector<node_id> const &Parted, double const Roll) {
+	if (Roll < 0.48 && false == Parts.curved.empty()) {
+		return moved_vertex(Run, Parts.curved);
+	}
+	if (Roll < 0.74 && false == Parts.curved.empty()) {
+		return changed_vertex(Run, Parts.curved);
+	}
+	if (Roll >= 0.84 && Roll < 0.94 && Parts.free.size() >= 2) {
+		if (Parted.size() == 2 && Run.chance(0.8)) {
+			return layout::join_ends{Parted[0], Parted[1]};
+		}
+		return Run.join_of(Parts.free);
+	}
+	if (Roll >= 0.84 && Parts.lines.size() > 2) {
+		return deleted_line(Run, Parts.lines);
+	}
+	return Run.split_of(*Run.model.state().find(Run.one_of(Parts.lines)));
+}
+
+// the nodes of a deleted line still there
+std::vector<node_id> ends_left(layout::line const &Deleted, layout::network const &State) {
+	std::vector<node_id> result;
+	for (auto const end : {Deleted.start, Deleted.end}) {
+		if (State.find(end) != nullptr) {
+			result.push_back(end);
+		}
+	}
+	return result;
+}
+
 // random edits of the network: moved vertices, new radii, transitions and cants, splits, joins, deletions, undoing and redoing
 void random_edits(unsigned const Seed, int const Count) {
-	portable_draws draws{Seed};
-	auto const uniform = [&draws](double const Low, double const High) { return draws.uniform(Low, High); };
-	auto const pick = [&draws](std::size_t const Size) { return draws.pick(Size); };
-	layout::model model;
-	std::vector<layout::network> history{model.state()}; // the states the undoes go back to, the one now last
+	random_run run{Seed};
+	auto &model{run.model};
+	run.keep();
 	REQUIRE(model.execute(three_curves()).done);
-	history.push_back(model.state());
+	run.keep();
 	// a second line beside it, with Bloss curves and Bloss cant ramps
 	auto const second{model.execute(three_curves(layout::transition_shape::bloss, {0.0, 0.0, -400.0}))};
 	CAPTURE(reasons_of(second));
 	REQUIRE(second.done);
-	history.push_back(model.state());
+	run.keep();
 	check_invariants(model.state());
-	std::vector<layout::network> redone;
-	std::map<std::string, std::pair<int, int>> tally; // done, refused, by the kind of the command
 	std::uint32_t last_line{layout::number(second.lines.front())};
-	std::vector<node_id> parted; // the free ends a deletion left, to join again
+	std::vector<node_id> parted;
 	for (int step = 0; step < Count; ++step) {
 		CAPTURE(step);
-		auto const &state{model.state()};
-		std::vector<line_id> lines;
-		std::vector<line_id> curved;
-		for (auto const &[id, line] : state.lines()) {
-			lines.push_back(id);
-			if (false == line.shape.vertices.empty()) {
-				curved.push_back(id);
-			}
-		}
-		std::vector<node_id> free;
-		for (auto const &[id, node] : state.nodes()) {
-			if (node.ends.size() == 1) {
-				free.push_back(id);
-			}
-		}
-		std::erase_if(parted, [&](node_id const Id) { return std::ranges::find(free, Id) == free.end(); });
-		auto const roll{uniform(0.0, 1.0)};
-		if (roll < 0.10 && history.size() > 1) {
-			REQUIRE(model.undo());
-			redone.push_back(history.back());
-			history.pop_back();
-			CHECK(model.state().same(history.back()));
-			check_invariants(model.state());
-			++tally["undo"].first;
+		network_parts const parts{model.state()};
+		std::erase_if(parted, [&parts](node_id const Id) { return std::ranges::find(parts.free, Id) == parts.free.end(); });
+		auto const roll{run.uniform(0.0, 1.0)};
+		if (run.undone_or_redone(roll, 0.10, 0.14, check_invariants)) {
 			continue;
 		}
-		if (roll < 0.14 && false == redone.empty()) {
-			REQUIRE(model.redo());
-			history.push_back(redone.back());
-			redone.pop_back();
-			CHECK(model.state().same(history.back()));
-			check_invariants(model.state());
-			++tally["redo"].first;
+		REQUIRE_FALSE(parts.lines.empty());
+		auto const command{drawn_edit(run, parts, parted, roll)};
+		if (false == command.has_value()) {
 			continue;
 		}
-		REQUIRE_FALSE(lines.empty());
-		layout::command command;
-		if (roll < 0.48 && false == curved.empty()) {
-			// mostly a vertex whose tangents no other line holds at a node: a vertex next to a node holding two ends can't turn the
-			// tangent there, the other line keeps it
-			std::vector<std::pair<line_id, layout::vertex_id>> movable;
-			for (auto const id : curved) {
-				auto const &line{*state.find(id)};
-				auto const &vertices{line.shape.vertices};
-				for (std::size_t i = 0; i < vertices.size(); ++i) {
-					auto const held_start{i == 0 && state.find(line.start)->ends.size() > 1};
-					auto const held_end{i + 1 == vertices.size() && state.find(line.end)->ends.size() > 1};
-					if (false == held_start && false == held_end) {
-						movable.emplace_back(id, vertices[i].id);
-					}
-				}
-			}
-			auto const &line{*state.find(curved[pick(curved.size())])};
-			auto target{std::make_pair(line.id, line.shape.vertices[pick(line.shape.vertices.size())].id)};
-			if (false == movable.empty() && uniform(0.0, 1.0) < 0.85) {
-				target = movable[pick(movable.size())];
-			}
-			auto const &owner{*state.find(target.first)};
-			auto const &vertex{*std::ranges::find_if(owner.shape.vertices, [&](layout::vertex const &Each) { return Each.id == target.second; })};
-			command = layout::move_vertex{owner.id, vertex.id, vertex.point + glm::dvec2{uniform(-12.0, 12.0), uniform(-12.0, 12.0)}};
-		}
-		else if (roll < 0.74 && false == curved.empty()) {
-			auto const &line{*state.find(curved[pick(curved.size())])};
-			auto const &vertex{line.shape.vertices[pick(line.shape.vertices.size())]};
-			layout::set_vertex set{line.id, vertex.id};
-			switch (pick(4)) {
-			case 0: set.radius = vertex.radius * uniform(0.8, 1.25); break;
-			case 1: set.transition_in = vertex.transition_in * uniform(0.7, 1.4); break;
-			case 2: set.transition_out = vertex.transition_out * uniform(0.7, 1.4); break;
-			default: set.cant = std::clamp(vertex.cant + uniform(-30.0, 30.0), 0.0, 160.0); break;
-			}
-			command = set;
-		}
-		else if (roll < 0.84) {
-			auto const &line{*state.find(lines[pick(lines.size())])};
-			command = layout::split_line{line.id, uniform(0.0, line.solved.length)};
-		}
-		else if (roll < 0.94 && free.size() >= 2) {
-			// the ends a deletion parted, mostly, else any two
-			if (parted.size() == 2 && uniform(0.0, 1.0) < 0.8) {
-				command = layout::join_ends{parted[0], parted[1]};
-			}
-			else {
-				auto const a{pick(free.size())};
-				auto b{pick(free.size() - 1)};
-				b += b >= a ? 1 : 0;
-				command = layout::join_ends{free[a], free[b]};
-			}
-		}
-		else if (lines.size() > 2) {
-			// a part of a track with no curve of its own, mostly one between two others, which leaves two free ends on a straight to
-			// join again; the curves stay to be edited
-			std::vector<line_id> straight;
-			std::vector<line_id> between;
-			for (auto const id : lines) {
-				auto const &line{*state.find(id)};
-				if (false == line.shape.vertices.empty()) {
-					continue;
-				}
-				straight.push_back(id);
-				auto const held = [&](node_id const End) { return state.find(End)->ends.size() == 2 && state.find(End)->curvature == 0.0; };
-				if (line.solved.length > 50.0 && held(line.start) && held(line.end)) {
-					between.push_back(id);
-				}
-			}
-			if (straight.empty()) {
-				continue;
-			}
-			auto const id{false == between.empty() && uniform(0.0, 1.0) < 0.8 ? between[pick(between.size())] : straight[pick(straight.size())]};
-			command = layout::delete_line{id};
-		}
-		else {
-			auto const &line{*state.find(lines[pick(lines.size())])};
-			command = layout::split_line{line.id, uniform(0.0, line.solved.length)};
-		}
-		std::string const kind{layout::command_name(command)};
-		auto const before{model.state()};
-		auto const result{model.execute(command)};
-		if (result.done) {
-			++tally[kind].first;
-			history.push_back(model.state());
-			redone.clear();
+		if (auto const result{run.execute(*command)}; result.done) {
 			for (auto const id : result.lines) {
 				CHECK(layout::number(id) > last_line);
 				last_line = std::max(last_line, layout::number(id));
 			}
-			if (auto const *deleted{std::get_if<layout::delete_line>(&command)}) {
-				auto const &gone{*before.find(deleted->line)};
-				parted.clear();
-				for (auto const end : {gone.start, gone.end}) {
-					if (model.state().find(end) != nullptr) {
-						parted.push_back(end);
-					}
-				}
+			if (auto const *deleted{std::get_if<layout::delete_line>(&*command)}) {
+				// the state before it, the last but one kept
+				auto const &before{run.history[run.history.size() - 2]};
+				parted = ends_left(*before.find(deleted->line), model.state());
 			}
-		}
-		else {
-			++tally[kind].second;
-			CHECK_FALSE(result.reasons.empty());
-			CHECK(model.state().same(before));
 		}
 		check_invariants(model.state());
 	}
 	// the edits did edit: each kind of command was kept some times, and some refused
-	std::string summary;
-	for (auto const &[kind, counts] : tally) {
-		summary += kind + " " + std::to_string(counts.first) + "/" + std::to_string(counts.first + counts.second) + ", ";
-	}
+	auto const summary{run.summary()};
 	CAPTURE(summary);
 	MESSAGE("seed " << Seed << ": " << summary);
+	auto &tally{run.tally};
 	CHECK(tally["move vertex"].first >= Count / 30);
 	CHECK(tally["set vertex"].first >= Count / 30);
 	CHECK(tally["split line"].first >= Count / 30);

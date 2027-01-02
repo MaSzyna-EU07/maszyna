@@ -1565,7 +1565,7 @@ void editor_mode::track_click_select(TTrack *Hovered)
 			}
 		}
 		select_track(track != nullptr ? track : node);
-		if (m_track_tab == track_tab::lay && track != nullptr)
+		if (lay_tab() && track != nullptr)
 			show_track_tab(track_tab::parallel);
 	});
 }

@@ -141,8 +141,7 @@ double constexpr kAlong{1e-3}; // of the sine: its direction runs along the line
 // curve is written as Rlj or Rld (switch_store::classify) with the radius of the ordinary switch it's bent from, an Rz of the catalogue
 bool same_type(switch_design::design const &Entry, switch_store::record const &Record)
 {
-	auto const kind{Record.type == "Rlj" || Record.type == "Rld" ? std::string_view{"Rz"} : std::string_view{Record.type}};
-	if (Entry.type != kind || Entry.rail != Record.rail || std::abs(Entry.ratio - Record.ratio) > 0.01 || std::abs(Entry.a - Record.a) > 0.002)
+	if (auto const kind{Record.type == "Rlj" || Record.type == "Rld" ? std::string_view{"Rz"} : std::string_view{Record.type}}; Entry.type != kind || Entry.rail != Record.rail || std::abs(Entry.ratio - Record.ratio) > 0.01 || std::abs(Entry.a - Record.a) > 0.002)
 		return false;
 	if (Entry.type != "Skrz" && std::abs(Entry.radius - Record.radius) > 0.5)
 		return false;
@@ -248,9 +247,8 @@ layout::line_id switch_turnout(layout::network &Network, switch_store::record co
 		Why = std::format("{}: not a type the domain lays", type);
 		return layout::line_id::none;
 	}
-	auto const length{catalogued->length};
-	auto const curvature{std::abs(line->solved.curvature(std::clamp(place->chainage + place->direction * 0.5 * length, 0.0, line->solved.length)))};
-	if ((Record.main_radius == 0.0) != (curvature < 1e-6) || (Record.main_radius != 0.0 && std::abs(1.0 / curvature - std::abs(Record.main_radius)) > 0.05 * std::abs(Record.main_radius)))
+	if (auto const curvature{std::abs(line->solved.curvature(std::clamp(place->chainage + place->direction * 0.5 * catalogued->length, 0.0, line->solved.length)))};
+	    (Record.main_radius == 0.0) != (curvature < 1e-6) || (Record.main_radius != 0.0 && std::abs(1.0 / curvature - std::abs(Record.main_radius)) > 0.05 * std::abs(Record.main_radius)))
 	{
 		Why = std::format("{}: bent to R {:.0f} m as written, where its line runs at R {:.0f} m", type, Record.main_radius, curvature > 1e-9 ? 1.0 / curvature : 0.0);
 		return layout::line_id::none;
@@ -407,8 +405,7 @@ std::string differs(alignment_candidate const &Candidate, laid_line const &Line)
 {
 	if (false == Line.solved.valid())
 		return "the domain can't lay it" + (Line.solved.errors.empty() ? std::string{} : ": " + Line.solved.errors.front());
-	auto const difference{Line.solved.length - Candidate.result.length};
-	if (std::abs(difference) > kLength)
+	if (auto const difference{Line.solved.length - Candidate.result.length}; std::abs(difference) > kLength)
 		return std::format("the domain lays it {:.1f} mm {}", std::abs(difference) * 1000.0, difference > 0.0 ? "longer" : "shorter");
 	return {};
 }
@@ -436,7 +433,7 @@ std::string grade_line(alignment_candidate &Candidate, editor_records::grade_pro
 		auto const &point{points[i]};
 		if (point.radius <= 0.0)
 			return std::format("a break of the grade with no vertical curve at {:.1f} m", point.chainage);
-		grades.push_back({reversed ? Profile.length - point.chainage : point.chainage, point.elevation, point.radius});
+		grades.emplace_back(reversed ? Profile.length - point.chainage : point.chainage, point.elevation, point.radius);
 	}
 	if (reversed)
 		std::ranges::reverse(grades);
@@ -451,6 +448,30 @@ double angle(glm::dvec2 const &A, glm::dvec2 const &B)
 	return std::atan2(std::abs(A.x * B.y - A.y * B.x), glm::dot(A, B));
 }
 
+// the free ends at the two nodes joined at the one kept, where the lines run on from one another
+void join_nodes(layout::network &Network, node_id const Kept, node_id const Gone, std::vector<std::string> &Notes)
+{
+	auto const *a{Network.find(Kept)};
+	auto const *b{Network.find(Gone)};
+	// each node joined once: one which holds two ends now, or is gone, isn't loose any more
+	if (a == nullptr || b == nullptr || a->ends.size() != 1 || b->ends.size() != 1 || b->ends.front().line == a->ends.front().line || glm::distance(a->position, b->position) > kJoint)
+		return;
+	auto const along{glm::dot(a->heading, b->heading) >= 0.0};
+	auto moved{b->ends.front()};
+	moved.sense = along ? moved.sense : -moved.sense;
+	auto const turn{angle(a->heading, along ? b->heading : -b->heading)};
+	if (moved.side() == a->ends.front().side() || turn > kKink)
+		return;
+	if (turn > kHeading)
+		Notes.push_back(std::format("node {}: the ends of lines {} and {} joined there turn by {:.2g} rad", layout::number(Kept), layout::number(a->ends.front().line), layout::number(moved.line), turn));
+	layout::transaction change{Network};
+	change.change(Kept).ends.push_back(moved);
+	auto &line{change.change(moved.line)};
+	(moved.end == layout::line_end::start ? line.start : line.end) = Kept;
+	change.erase(Gone);
+	layout::settle(change);
+}
+
 // the free ends of the lines at one place joined at a node, where they run on from one another: the free nodes swept along x, each
 // pair close enough looked at once
 void join_ends(layout::network &Network, std::vector<std::string> &Notes)
@@ -462,29 +483,171 @@ void join_ends(layout::network &Network, std::vector<std::string> &Notes)
 	std::ranges::sort(loose);
 	for (std::size_t i = 0; i < loose.size(); ++i)
 		for (std::size_t j = i + 1; j < loose.size() && loose[j].first - loose[i].first <= kJoint; ++j)
+			join_nodes(Network, std::min(loose[i].second, loose[j].second), std::max(loose[i].second, loose[j].second), Notes);
+}
+
+// what the lines of the files hold for the domain, each with the record it's kept as
+struct candidates
+{
+	std::vector<alignment_candidate> alignments;
+	std::vector<profile_candidate> profiles;
+	std::vector<switch_block> switches;
+};
+
+void collect_alignments(marked_file const &File, std::vector<std::string> const &Lines, document &Project, candidates &Into)
+{
+	for (auto &record : records_of(Lines, "alignment"))
+	{
+		alignment_candidate candidate;
+		candidate.legacy = Project.legacy.size();
+		if (auto entries{editor_records::read_alignments(record, File.context, null_handle)}; false == entries.empty())
 		{
-			auto const kept{std::min(loose[i].second, loose[j].second)};
-			auto const gone{std::max(loose[i].second, loose[j].second)};
-			auto const *a{Network.find(kept)};
-			auto const *b{Network.find(gone)};
-			// each node joined once: one which holds two ends now, or is gone, isn't loose any more
-			if (a == nullptr || b == nullptr || a->ends.size() != 1 || b->ends.size() != 1 || b->ends.front().line == a->ends.front().line || glm::distance(a->position, b->position) > kJoint)
-				continue;
-			auto const along{glm::dot(a->heading, b->heading) >= 0.0};
-			auto moved{b->ends.front()};
-			moved.sense = along ? moved.sense : -moved.sense;
-			auto const turn{angle(a->heading, along ? b->heading : -b->heading)};
-			if (moved.side() == a->ends.front().side() || turn > kKink)
-				continue;
-			if (turn > kHeading)
-				Notes.push_back(std::format("node {}: the ends of lines {} and {} joined there turn by {:.2g} rad", layout::number(kept), layout::number(a->ends.front().line), layout::number(moved.line), turn));
-			layout::transaction change{Network};
-			change.change(kept).ends.push_back(moved);
-			auto &line{change.change(moved.line)};
-			(moved.end == layout::line_end::start ? line.start : line.end) = kept;
-			change.erase(gone);
-			layout::settle(change);
+			candidate.entry = std::move(entries.front());
+			candidate.result = alignment::compute(candidate.entry->design);
 		}
+		Project.legacy.emplace_back('h', File.file, layout::line_id::none, std::string{}, std::move(record));
+		Into.alignments.push_back(std::move(candidate));
+	}
+}
+
+void collect_profiles(marked_file const &File, std::vector<std::string> const &Lines, document &Project, candidates &Into)
+{
+	for (auto &record : records_of(Lines, "profile"))
+	{
+		profile_candidate candidate;
+		candidate.legacy = Project.legacy.size();
+		if (auto entries{editor_records::read_profiles(record, File.context, null_handle)}; false == entries.empty())
+			candidate.entry = std::move(entries.front());
+		else
+			candidate.why = "a record which can't be read";
+		Project.legacy.emplace_back('p', File.file, layout::line_id::none, std::string{}, std::move(record));
+		Into.profiles.push_back(std::move(candidate));
+	}
+}
+
+// the lines of the file kept as they were, each kind of them; the alignments and the grade lines one by one
+void collect(marked_file const &File, document &Project, candidates &Into)
+{
+	for (auto const mark : kept_marks)
+	{
+		auto const found{File.lines.find(mark)};
+		if (found == File.lines.end() || found->second.empty())
+			continue;
+		auto const &lines{found->second};
+		if (mark == 'h')
+			collect_alignments(File, lines, Project, Into);
+		else if (mark == 'p')
+			collect_profiles(File, lines, Project, Into);
+		else
+		{
+			if (mark == 'r')
+				Into.switches.emplace_back(Project.legacy.size(), File.file, File.context, lines);
+			Project.legacy.emplace_back(mark, File.file, layout::line_id::none, std::string{}, lines);
+		}
+	}
+}
+
+// the lines of the file which aren't taken, told
+void tell_left(marked_file const &File, std::vector<std::string> &Notes)
+{
+	for (auto const &[mark, lines] : File.lines)
+	{
+		if (passed_marks.find(mark) != std::string_view::npos)
+			Notes.push_back(std::format("{}: the //${} lines are the editor's own, not the tracks: left in the scenery file", File.file, mark));
+		else if (kept_marks.find(mark) == std::string_view::npos)
+			Notes.push_back(std::format("{}: the //${} lines aren't known: left in the scenery file", File.file, mark));
+	}
+}
+
+// the grade line, the one of the index, given to the first alignment it runs along, or why it isn't
+void match_profile(profile_candidate &Profile, std::size_t const Index, std::vector<alignment_candidate> &Alignments)
+{
+	if (false == Profile.entry.has_value())
+		return;
+	for (auto &candidate : Alignments)
+	{
+		if (false == candidate.why.empty() || candidate.profile.has_value())
+			continue;
+		auto const why{grade_line(candidate, *Profile.entry)};
+		if (why == "-")
+			continue;
+		if (why.empty())
+			candidate.profile = Index;
+		else
+			Profile.why = why;
+		return;
+	}
+	Profile.why = "along no line of an alignment taken into the project";
+}
+
+// the design laid as the domain lays it, with its grade line where that can be; none where it comes out otherwise, why told then
+std::optional<laid_line> lay_design(alignment_candidate &Candidate, std::vector<profile_candidate> &Profiles)
+{
+	auto line{lay(Candidate, Candidate.profile.has_value())};
+	auto why{differs(Candidate, line)};
+	if (false == why.empty() && Candidate.profile.has_value())
+	{
+		// laid with no grade line of its own then, the grade line kept as it was
+		Profiles[*Candidate.profile].why = "the line can't be laid with it: " + why;
+		Candidate.profile.reset();
+		line = lay(Candidate, false);
+		why = differs(Candidate, line);
+	}
+	if (why.empty())
+		return line;
+	Candidate.why = why;
+	return std::nullopt;
+}
+
+// a node of its own at the end of the line
+layout::node node_at(layout::network &Network, layout::end_condition const &At, glm::dvec2 const &Heading, layout::end_ref const &End)
+{
+	layout::node result;
+	result.id = Network.new_node();
+	result.position = At.position;
+	result.heading = Heading;
+	result.curvature = At.curvature;
+	result.cant = At.cant;
+	result.ends.push_back(End);
+	return result;
+}
+
+// the line put into the network between two nodes of its own
+layout::line_id add_line(layout::network &Network, laid_line const &Line, alignment_store::record const &Entry)
+{
+	layout::transaction change{Network};
+	auto const id{Network.new_line()};
+	auto first{node_at(Network, Line.start, Line.solved.start.heading, {id, layout::line_end::start, 1})};
+	auto last{node_at(Network, Line.end, Line.solved.end.heading, {id, layout::line_end::end, 1})};
+	layout::line laid;
+	laid.id = id;
+	laid.start = first.id;
+	laid.end = last.id;
+	laid.shape = Line.shape;
+	for (auto &vertex : laid.shape.vertices)
+		vertex.id = Network.new_vertex();
+	laid.start_continues = Line.start.continues;
+	laid.end_continues = Line.end.continues;
+	laid.chainage_start = Entry.origin;
+	laid.category.vmax = Entry.design.speed;
+	change.add(std::move(first));
+	change.add(std::move(last));
+	change.add(std::move(laid));
+	layout::settle(change);
+	return id;
+}
+
+// the records which didn't become lines, why put with each
+template <class Candidate> void tell_kept(std::vector<Candidate> const &Candidates, std::string_view const What, document &Project, std::vector<std::string> &Notes)
+{
+	for (auto const &candidate : Candidates)
+	{
+		if (candidate.why.empty())
+			continue;
+		auto &record{Project.legacy[candidate.legacy]};
+		record.why = candidate.why;
+		Notes.push_back(std::format("{}: {} kept as it was: {}", record.file, What, candidate.why));
+	}
 }
 
 } // namespace
@@ -511,8 +674,7 @@ std::map<char, std::vector<std::string>> marked_lines(std::string_view const Tex
 		auto text{line.substr(4)};
 		auto const begin{text.find_first_not_of(" \t")};
 		text = (begin == std::string_view::npos ? std::string_view{} : text.substr(begin));
-		auto const moved{std::ranges::find_if(moved_marks, [&](moved_mark const &Moved) { return Moved.before == mark; })};
-		if (moved != moved_marks.end())
+		if (auto const moved{std::ranges::find_if(moved_marks, [&](moved_mark const &Moved) { return Moved.before == mark; })}; moved != moved_marks.end())
 			mark = (first_word(text) == moved->word || text.starts_with(moved->note)) ? moved->now : '\0';
 		else if (false == editor_line(mark, text))
 			mark = '\0';
@@ -527,160 +689,38 @@ migration migrate(std::vector<marked_file> const &Files, norms::area_map const &
 	migration result;
 	auto &project{result.project};
 	project.network.areas = Areas;
-	std::vector<alignment_candidate> alignments;
-	std::vector<profile_candidate> profiles;
-	std::vector<switch_block> switches;
-
-	// the records kept as they were, each kind of each file; the alignments and the grade lines one by one
+	candidates found;
 	for (auto const &file : Files)
 	{
-		for (auto const mark : kept_marks)
-		{
-			auto const found{file.lines.find(mark)};
-			if (found == file.lines.end() || found->second.empty())
-				continue;
-			auto const &lines{found->second};
-			if (mark == 'h')
-				for (auto &record : records_of(lines, "alignment"))
-				{
-					alignment_candidate candidate;
-					candidate.legacy = project.legacy.size();
-					auto entries{editor_records::read_alignments(record, file.context, null_handle)};
-					if (false == entries.empty())
-					{
-						candidate.entry = std::move(entries.front());
-						candidate.result = alignment::compute(candidate.entry->design);
-					}
-					project.legacy.push_back({'h', file.file, layout::line_id::none, {}, std::move(record)});
-					alignments.push_back(std::move(candidate));
-				}
-			else if (mark == 'p')
-				for (auto &record : records_of(lines, "profile"))
-				{
-					profile_candidate candidate;
-					candidate.legacy = project.legacy.size();
-					auto entries{editor_records::read_profiles(record, file.context, null_handle)};
-					if (false == entries.empty())
-						candidate.entry = std::move(entries.front());
-					else
-						candidate.why = "a record which can't be read";
-					project.legacy.push_back({'p', file.file, layout::line_id::none, {}, std::move(record)});
-					profiles.push_back(std::move(candidate));
-				}
-			else
-			{
-				if (mark == 'r')
-					switches.push_back({project.legacy.size(), file.file, file.context, lines});
-				project.legacy.push_back({mark, file.file, layout::line_id::none, {}, lines});
-			}
-		}
-		for (auto const &[mark, lines] : file.lines)
-		{
-			if (passed_marks.find(mark) != std::string_view::npos)
-				result.notes.push_back(std::format("{}: the //${} lines are the editor's own, not the tracks: left in the scenery file", file.file, mark));
-			else if (kept_marks.find(mark) == std::string_view::npos)
-				result.notes.push_back(std::format("{}: the //${} lines aren't known: left in the scenery file", file.file, mark));
-		}
+		collect(file, project, found);
+		tell_left(file, result.notes);
 	}
 
-	// what of the designs the domain lays as the editor laid them
-	for (auto &candidate : alignments)
+	// what of the designs the domain lays as the editor laid them, the grade lines along them
+	for (auto &candidate : found.alignments)
 		candidate.why = unfit(candidate);
-	// the grade lines along them
-	for (std::size_t p = 0; p < profiles.size(); ++p)
-	{
-		auto &profile{profiles[p]};
-		if (false == profile.entry.has_value())
-			continue;
-		for (auto &candidate : alignments)
-		{
-			if (false == candidate.why.empty() || candidate.profile.has_value())
-				continue;
-			auto const why{grade_line(candidate, *profile.entry)};
-			if (why == "-")
-				continue;
-			if (why.empty())
-				candidate.profile = p;
-			else
-				profile.why = why;
-			break;
-		}
-		if (profile.why.empty() && std::ranges::none_of(alignments, [&](alignment_candidate const &Candidate) { return Candidate.profile == p; }))
-			profile.why = "along no line of an alignment taken into the project";
-	}
+	for (std::size_t p = 0; p < found.profiles.size(); ++p)
+		match_profile(found.profiles[p], p, found.alignments);
 
 	// the lines and their nodes
-	for (auto &candidate : alignments)
+	for (auto &candidate : found.alignments)
 	{
 		if (false == candidate.why.empty())
 			continue;
-		auto line{lay(candidate, candidate.profile.has_value())};
-		auto why{differs(candidate, line)};
-		if (false == why.empty() && candidate.profile.has_value())
-		{
-			// laid with no grade line of its own then, the grade line kept as it was
-			profiles[*candidate.profile].why = "the line can't be laid with it: " + why;
-			candidate.profile.reset();
-			line = lay(candidate, false);
-			why = differs(candidate, line);
-		}
-		if (false == why.empty())
-		{
-			candidate.why = why;
+		auto const line{lay_design(candidate, found.profiles)};
+		if (false == line.has_value())
 			continue;
-		}
-		auto &network{project.network};
-		layout::transaction change{network};
-		auto const id{network.new_line()};
-		layout::node first;
-		first.id = network.new_node();
-		first.position = line.start.position;
-		first.heading = line.solved.start.heading;
-		first.curvature = line.start.curvature;
-		first.cant = line.start.cant;
-		first.ends.push_back({id, layout::line_end::start, 1});
-		layout::node last;
-		last.id = network.new_node();
-		last.position = line.end.position;
-		last.heading = line.solved.end.heading;
-		last.curvature = line.end.curvature;
-		last.cant = line.end.cant;
-		last.ends.push_back({id, layout::line_end::end, 1});
-		layout::line laid;
-		laid.id = id;
-		laid.start = first.id;
-		laid.end = last.id;
-		laid.shape = line.shape;
-		for (auto &vertex : laid.shape.vertices)
-			vertex.id = network.new_vertex();
-		laid.start_continues = line.start.continues;
-		laid.end_continues = line.end.continues;
-		laid.chainage_start = candidate.entry->origin;
-		laid.category.vmax = candidate.entry->design.speed;
-		change.add(std::move(first));
-		change.add(std::move(last));
-		change.add(std::move(laid));
-		layout::settle(change);
+		auto const id{add_line(project.network, *line, *candidate.entry)};
 		project.legacy[candidate.legacy].line = id;
 		if (candidate.profile.has_value())
-			project.legacy[profiles[*candidate.profile].legacy].line = id;
+			project.legacy[found.profiles[*candidate.profile].legacy].line = id;
 	}
 	join_ends(project.network, result.notes);
 
-	for (auto const &candidate : alignments)
-		if (false == candidate.why.empty())
-		{
-			project.legacy[candidate.legacy].why = candidate.why;
-			result.notes.push_back(std::format("{}: an alignment kept as it was: {}", project.legacy[candidate.legacy].file, candidate.why));
-		}
-	for (auto const &profile : profiles)
-		if (false == profile.why.empty())
-		{
-			project.legacy[profile.legacy].why = profile.why;
-			result.notes.push_back(std::format("{}: a grade line kept as it was: {}", project.legacy[profile.legacy].file, profile.why));
-		}
+	tell_kept(found.alignments, "an alignment", project, result.notes);
+	tell_kept(found.profiles, "a grade line", project, result.notes);
 	// the switches on the lines made of the alignments become their turnouts (E5)
-	migrate_switches(project, switches, result.notes);
+	migrate_switches(project, found.switches, result.notes);
 	return result;
 }
 
@@ -702,7 +742,7 @@ std::vector<marked_file> marked_files(scenery_text::source_folder const &Folder,
 		auto lines{marked_lines(text.value_or(std::string{}))};
 		if (lines.empty())
 			continue;
-		result.push_back({file.name, file.context, std::move(lines)});
+		result.emplace_back(file.name, file.context, std::move(lines));
 	}
 	return result;
 }

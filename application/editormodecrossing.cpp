@@ -31,15 +31,26 @@ http://mozilla.org/MPL/2.0/.
 #include "world/TrackRails.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <filesystem>
+#include <format>
 #include <fstream>
+#include <map>
+#include <memory>
+#include <ranges>
+#include <span>
+#include <sstream>
+#include <string_view>
+#include <type_traits>
+#include <utility>
 
 namespace
 {
 
 template <class Type_> void add_once(std::vector<Type_ *> &Items, Type_ *Item)
 {
-	if (Item != nullptr && std::find(Items.begin(), Items.end(), Item) == Items.end())
+	if (Item != nullptr && std::ranges::find(Items, Item) == Items.end())
 		Items.push_back(Item);
 }
 
@@ -102,6 +113,80 @@ double ramp_beyond(TTrack const &Track, bool const Atend)
 	return result;
 }
 
+// true if the road is cut along one of the tracks
+bool cut_along(road_node const &Road, std::vector<TTrack *> const &Tracks)
+{
+	return std::ranges::any_of(Road.gap_tracks(), [&Tracks](TTrack const *Track) { return std::ranges::find(Tracks, Track) != Tracks.end(); });
+}
+
+// where the crossing panels were, and where the ones still there are
+std::vector<glm::dvec3> places_of(std::vector<std::pair<glm::dvec3, TAnimModel const *>> const &Panels)
+{
+	std::vector<glm::dvec3> result;
+	auto const &instances{simulation::Instances.sequence()};
+	for (auto const &[place, model] : Panels)
+	{
+		result.push_back(place);
+		if (std::ranges::find(instances, model) != instances.end())
+			result.push_back(model->location());
+	}
+	return result;
+}
+
+// true if the road, looked at every eighth of it, passes near one of the places
+bool passes_near(road_node const &Road, std::vector<glm::dvec3> const &Places)
+{
+	auto const &state{Road.definition()};
+	for (int i = 0; i <= 8; ++i)
+	{
+		if (auto const point{state.point(i / 8.0)};
+		    std::ranges::any_of(Places, [&point, &state](glm::dvec3 const &Place) { return glm::length(glm::dvec2{point.x - Place.x, point.z - Place.z}) < 0.5 * state.length() + 15.0; }))
+			return true;
+	}
+	return false;
+}
+
+// true if the road is one of those the record has changed or made
+bool laid_again(editor_road::record const &Record, road_node const *Road)
+{
+	return std::ranges::any_of(Record.roads | std::views::keys, [Road](road_node const *Changed) { return Changed == Road; }) ||
+	       std::ranges::find(Record.roads_created, Road) != Record.roads_created.end();
+}
+
+// the track of the scenery the rail is of, nullptr if there's none
+TTrack *track_of(level_crossing::rail_track const &Rail)
+{
+	auto const &tracks{simulation::Paths.sequence()};
+	auto const found{std::ranges::find(tracks, Rail.source, [](TTrack const *Track) { return static_cast<void const *>(Track); })};
+	return found != tracks.end() ? *found : nullptr;
+}
+
+// the radius of the curve the rail lies in, 0 on a straight
+double curve_radius(level_crossing::rail_track const &Rail)
+{
+	if (Rail.radius > 0.0)
+		return Rail.radius;
+	return std::abs(Rail.curvature) > 1e-6 ? 1.0 / std::abs(Rail.curvature) : 0.0;
+}
+
+// the value of the first bound which is set, or the one given where neither is
+double first_bound(std::optional<norms::bound> const &First, std::optional<norms::bound> const &Second, double const Default)
+{
+	if (First.has_value())
+		return First->value;
+	return Second.has_value() ? Second->value : Default;
+}
+
+// km/h in tens: what a curve of the radius takes with the cant, by the cant deficiency the norms allow at the velocity
+double speed_with_cant(double const Radius, double const Cant, double const Velocity)
+{
+	norms::query where;
+	where.radius = Radius;
+	where.speed = Velocity;
+	auto const limits{norms::limits(norms::profile_id::plk, norms::parameter::cant_deficiency, where)};
+	return std::floor(norms::greatest_speed(Radius, Cant, first_bound(limits.warn, limits.block, 130.0)) / 10.0) * 10.0;
+}
+
 } // namespace
 
 void editor_mode::crossings_changed(std::vector<TTrack *> const &Tracks)
@@ -121,8 +206,8 @@ void editor_mode::crossings_changed(editor_road::record const &Record)
 	if (false == m_crossing.armed || m_crossing.busy)
 		return;
 	auto const empty{m_crossing.roads.empty() && m_crossing.tracks.empty()};
-	for (auto const &entry : Record.roads)
-		add_once(m_crossing.roads, entry.first);
+	for (auto *road : Record.roads | std::views::keys)
+		add_once(m_crossing.roads, road);
 	for (auto *road : Record.roads_created)
 		add_once(m_crossing.roads, road);
 	if (empty && false == m_crossing.roads.empty())
@@ -133,8 +218,7 @@ void editor_mode::crossings_changed(TAnimModel &Model)
 {
 	if (false == m_crossing.armed || m_crossing.busy)
 		return;
-	level_crossing::panel panel;
-	if (false == editor_road::crossing_panel(Model, panel))
+	if (level_crossing::panel panel; false == editor_road::crossing_panel(Model, panel))
 		return;
 	auto const empty{m_crossing.roads.empty() && m_crossing.tracks.empty() && m_crossing.panels.empty()};
 	m_crossing.panels.emplace_back(Model.location(), &Model);
@@ -142,7 +226,7 @@ void editor_mode::crossings_changed(TAnimModel &Model)
 		m_crossing.serial = m_history.empty() ? 0 : m_history.back().serial;
 }
 
-void editor_mode::crossings_reshow(std::vector<road_node *> const &Roads)
+void editor_mode::crossings_reshow(std::vector<road_node *> const &Roads) const
 {
 	// a road cuts itself along the rails as it makes its geometry
 	for (auto *road : Roads)
@@ -156,16 +240,14 @@ void editor_mode::crossings_reshow(std::vector<road_node *> const &Roads)
 std::vector<road_node *> editor_mode::crossings_near(std::vector<TTrack *> const &Tracks) const
 {
 	std::vector<road_node *> result;
-	for (auto *track : Tracks)
+	for (auto const *track : Tracks)
 		if (false == track->m_editorremoved)
 			for (auto *road : editor_road::roads_across(*track))
 				add_once(result, road);
 	// the roads cut along a track which moved away or went
 	for (auto *road : simulation::Roads.sequence())
-		if (road != nullptr && false == road->m_editorremoved)
-			for (auto const *track : road->gap_tracks())
-				if (std::find(Tracks.begin(), Tracks.end(), track) != Tracks.end())
-					add_once(result, road);
+		if (road != nullptr && false == road->m_editorremoved && cut_along(*road, Tracks))
+			add_once(result, road);
 	return result;
 }
 
@@ -237,8 +319,9 @@ struct level_change
 		for (auto const side : {-1.0, 1.0})
 			for (auto const at : {flat, flat + t, flat + ramp - t, flat + ramp})
 				result.push_back(chainage + side * at);
-		std::sort(result.begin(), result.end());
-		result.erase(std::unique(result.begin(), result.end(), [](double A, double B) { return B - A < 0.05; }), result.end());
+		std::ranges::sort(result);
+		auto const close{std::ranges::unique(result, [](double A, double B) { return B - A < 0.05; })};
+		result.erase(close.begin(), close.end());
 		return result;
 	}
 };
@@ -272,8 +355,8 @@ bool plan_level(TTrack &Track, glm::dvec3 const &Point, double const Raise, doub
 	where.speed = editor_track::route_speed(Change.route, 100.0);
 	auto const radii{norms::limits(norms::profile_id::plk, norms::parameter::vertical_radius, where)};
 	auto const grades{norms::limits(norms::profile_id::plk, norms::parameter::grade, where)};
-	Change.radius = radii.warn ? radii.warn->value : radii.prefer ? radii.prefer->value : 5000.0;
-	auto const steepest{(grades.warn ? grades.warn->value : grades.block ? grades.block->value : 10.0) / 1000.0};
+	Change.radius = first_bound(radii.warn, radii.prefer, 5000.0);
+	auto const steepest{first_bound(grades.warn, grades.block, 10.0) / 1000.0};
 	// the grade the track has where the ramps go, at most
 	double existing{0.0};
 	for (auto const &sample : Change.samples)
@@ -306,6 +389,251 @@ bool plan_level(TTrack &Track, glm::dvec3 const &Point, double const Raise, doub
 
 } // namespace
 
+// one look at the crossings of the roads near what was changed: laid one after another, their outcome told
+class editor_mode::crossing_look
+{
+  public:
+	// Changed: the roads changed themselves
+	crossing_look(editor_mode &Mode, std::vector<road_node *> const &Changed) : m_mode{Mode}, m_crossing{Mode.m_crossing}, m_changed{Changed} {}
+
+	// the roads to look at: the ones changed, the ones across the tracks changed, and the ones near where the panels were and are
+	void gather(std::vector<TTrack *> const &Tracks, std::vector<glm::dvec3> const &Places)
+	{
+		for (auto *road : m_changed)
+			if (false == road->m_editorremoved)
+				add_once(m_candidates, road);
+		for (auto *road : m_mode.crossings_near(Tracks))
+			add_once(m_candidates, road);
+		for (auto *road : simulation::Roads.sequence())
+			if (road != nullptr && false == road->m_editorremoved && passes_near(*road, Places))
+				add_once(m_candidates, road);
+	}
+
+	bool empty() const
+	{
+		return m_candidates.empty();
+	}
+
+	// lays the crossings of the roads, as one step of the history
+	void lay()
+	{
+		take_offered();
+		std::ranges::stable_partition(m_candidates, [this](road_node const *Road) { return is_focus(Road); });
+		m_crossing.busy = true;
+		for (auto *road : m_candidates)
+			if (false == road->m_editorremoved)
+				lay_road(*road);
+		if (false == m_record.empty())
+		{
+			m_mode.push_road_snapshot(m_record);
+			// taken back with the change which made it
+			m_mode.m_history.back().joined = true;
+		}
+		m_crossing.busy = false;
+		// the roads across the tracks changed which weren't laid again: their gaps go where the rails are now, and they leave their surface
+		// out under the panels as they lie now
+		std::vector<road_node *> reshown;
+		std::ranges::copy_if(m_candidates, std::back_inserter(reshown), [this](road_node const *Road) { return false == laid_again(m_record, Road); });
+		m_mode.crossings_reshow(reshown);
+	}
+
+	void tell() const
+	{
+		if (m_text.empty())
+			return;
+		if (m_warning && false == m_refusal)
+			m_mode.ui()->set_warning(m_text);
+		else
+			m_mode.ui()->set_status(m_text, m_refusal);
+		m_crossing.last = m_text;
+		WriteLog("Editor: " + m_text, logtype::generic);
+	}
+
+  private:
+	// the roads the change was made on: the ones changed themselves, and the one whose refusal was on offer (its fix applied). Their
+	// outcome is told first, and over the refusals of the other roads near, which may have stood refused before the change
+	bool is_focus(road_node const *Road) const
+	{
+		return Road == m_offered || std::ranges::find(m_changed, Road) != m_changed.end();
+	}
+
+	void take_offered()
+	{
+		m_offered = m_crossing.fixed;
+		m_crossing.fixed = nullptr;
+		if (m_crossing.fix.has_value())
+			m_offered = m_crossing.fix->road;
+		else if (m_crossing.ramp.has_value())
+			m_offered = m_crossing.ramp->road;
+		else if (m_crossing.breaks.has_value())
+			m_offered = m_crossing.breaks->road;
+	}
+
+	void lay_road(road_node &Road)
+	{
+		level_crossing::design_result result;
+		std::string reason;
+		auto const laid{editor_road::settle_crossing(Road, m_record, result, reason)};
+		// a road refused is told, with its fix, whatever comes of the roads after it: the last one's outcome told, a road laid after it
+		// took the refusal and its window away, and the road refused stayed as it was with nothing told. A road the change was made on
+		// goes first and is told whatever the roads near it make of the change
+		auto const focus{is_focus(&Road)};
+		if (m_refusal || (m_focused && false == focus))
+		{
+			WriteLog(format("Editor: crossing of %s %s, the outcome of another road told", Road.name().c_str(), laid ? "laid" : "refused"));
+			return;
+		}
+		m_focused = focus;
+		if (laid)
+			accept(Road, result);
+		else if (false == result.on_ramp.empty() && result.on_ramp.front() < result.crossed_tracks.size())
+			refuse_ramp(Road, result.crossed_tracks[result.on_ramp.front()]);
+		else if (false == result.over.empty() && result.over.front().track < result.crossed_tracks.size())
+			refuse_cant(Road, result.crossed_tracks[result.over.front().track], result.over.front());
+		else if (false == result.breaks.empty() && result.largest_break > level_crossing::break_limit + 1e-4)
+			refuse_break(Road, result);
+		else if (false == reason.empty() && reason != "no rails cross the road")
+		{
+			WriteLog(format("Editor: crossing of %s refused, the steepest approach %.4f, %d tracks, from %.2f to %.2f of the road", Road.name().c_str(), result.steepest, result.tracks, result.from,
+			                result.to));
+			// a refusal of another kind: the windows of the ones before go
+			refuse(STR(reason));
+		}
+	}
+
+	void drop_refusals()
+	{
+		m_crossing.fix.reset();
+		m_crossing.ramp.reset();
+		m_crossing.breaks.reset();
+	}
+
+	void accept(road_node &Road, level_crossing::design_result const &Result)
+	{
+		m_text = m_mode.crossing_summary(Result);
+		// a break of the grade line within the 5% of difficult conditions: allowed, told in the colour of a warning
+		m_warning = Result.largest_break > 0.0005;
+		drop_refusals();
+		// the panels offered for a crossing which has none yet
+		m_crossing.laid = Result.panels > 0 ? nullptr : &Road;
+	}
+
+	// the refusal told; the fix of its kind is put on offer after it
+	void refuse(std::string Text)
+	{
+		m_text = std::move(Text);
+		m_refusal = true;
+		drop_refusals();
+	}
+
+	// refused for a cant ramp: told, with how far the ramp goes
+	void refuse_ramp(road_node &Road, level_crossing::rail_track const &Rail)
+	{
+		crossing_state::ramp_refusal ramp;
+		ramp.track = track_of(Rail);
+		ramp.road = &Road;
+		ramp.back = Rail.distance;
+		ramp.ahead = Rail.length - Rail.distance;
+		if (ramp.track != nullptr)
+		{
+			ramp.back += ramp_beyond(*ramp.track, false);
+			ramp.ahead += ramp_beyond(*ramp.track, true);
+		}
+		refuse(format(STR_C("Level crossing refused: track %s is on a cant ramp here, no level crossing is made on one (Dz.U. 2025 poz. 1105, § 31 ust. 3)"), Rail.name.c_str()));
+		m_crossing.ramp = ramp;
+	}
+
+	// refused for the cant: told, with the fix
+	void refuse_cant(road_node &Road, level_crossing::rail_track const &Rail, level_crossing::design_result::cant_over const &Over)
+	{
+		crossing_state::cant_fix fix;
+		fix.track = track_of(Rail);
+		fix.road = &Road;
+		fix.cant = Over.cant;
+		fix.allowed = Over.allowed;
+		fix.radius = curve_radius(Rail);
+		if (fix.radius > 0.0)
+			fix.speed = speed_with_cant(fix.radius, fix.allowed, fix.track != nullptr ? editor_track::velocity(*fix.track) : 0.0);
+		refuse(format(STR_C("Level crossing refused: track %s has a cant of %.0f mm, a crossing at %.0f degrees allows at most %.0f mm (the road over the crossing at most 8%%, Dz.U. 2025 poz. 1105, § 31 ust. 4)"),
+		              Rail.name.c_str(), Over.cant, Over.angle, Over.allowed));
+		m_crossing.fix = fix;
+	}
+
+	// refused for the break of the grade line at the heads of two tracks side by side: told, with the two fixes
+	void refuse_break(road_node &Road, level_crossing::design_result const &Result)
+	{
+		auto const &worst{*std::ranges::max_element(Result.breaks, {}, &level_crossing::design_result::grade_break::value)};
+		auto const &a{Result.crossed_tracks[worst.first]};
+		auto const &b{Result.crossed_tracks[worst.second]};
+		crossing_state::break_refusal entry;
+		entry.road = &Road;
+		entry.first = track_of(a);
+		entry.second = track_of(b);
+		entry.value = worst.value;
+		// the road goes from the one to the other: its axis crosses both
+		glm::dvec2 const along{b.point.x - a.point.x, b.point.z - a.point.z};
+		plan_one_plane(entry, a, b, along);
+		plan_lower_cants(entry, a, b, along);
+		refuse(format(STR_C("Level crossing refused: the grade line of the road breaks by %.1f%% at the heads of tracks %s and %s side by side, over the 5%% Dz.U. 2025 poz. 1105 annex 5 pt 3 allows"),
+		              worst.value * 100.0, a.name.c_str(), b.name.c_str()));
+		m_crossing.breaks = entry;
+	}
+
+	// the level of the one, or the other, in the plane of the heads of the other, or why it can't be
+	static void plan_one_plane(crossing_state::break_refusal &Entry, level_crossing::rail_track const &A, level_crossing::rail_track const &B, glm::dvec2 const &Along)
+	{
+		double raise{0.0};
+		int moved{0};
+		if (false == level_crossing::one_plane(A, B, raise, moved))
+		{
+			Entry.unlevelled = STR("their cants or grades differ, their levels alone can't put their heads in one plane");
+			return;
+		}
+		auto *track{moved == 1 ? Entry.second : Entry.first};
+		auto const &rail{moved == 1 ? B : A};
+		auto const sine{glm::length(Along) > 1e-9 ? std::max(0.2, std::abs(glm::dot(glm::normalize(Along), rail.right()))) : 1.0};
+		auto const flat{editor_road::outer_width(*Entry.road) / sine + 5.0};
+		level_change change;
+		if (std::string why; track == nullptr || false == plan_level(*track, rail.point, raise, flat, change, why))
+		{
+			Entry.unlevelled = why;
+			return;
+		}
+		Entry.moved = track;
+		Entry.point = rail.point;
+		Entry.raise = raise;
+		Entry.flat = flat;
+		Entry.ramp = change.ramp;
+	}
+
+	// the cants of both lowered alike
+	static void plan_lower_cants(crossing_state::break_refusal &Entry, level_crossing::rail_track const &A, level_crossing::rail_track const &B, glm::dvec2 const &Along)
+	{
+		Entry.share = level_crossing::break_share(A, B, Along);
+		Entry.cant = std::floor(Entry.share * std::max(std::abs(A.cant()), std::abs(B.cant())) + 1e-6);
+		for (auto const *rail : {&A, &B})
+		{
+			auto const radius{curve_radius(*rail)};
+			auto const *source{static_cast<TTrack const *>(rail->source)};
+			if (radius <= 0.0 || source == nullptr)
+				continue;
+			auto const speed{speed_with_cant(radius, Entry.share * std::abs(rail->cant()), editor_track::velocity(*source))};
+			Entry.speed = Entry.speed < 0.0 ? speed : std::min(Entry.speed, speed);
+		}
+	}
+
+	editor_mode &m_mode;
+	crossing_state &m_crossing;
+	std::vector<road_node *> const &m_changed;
+	std::vector<road_node *> m_candidates;
+	road_node const *m_offered{nullptr};
+	editor_road::record m_record;
+	std::string m_text;
+	bool m_refusal{false};
+	bool m_focused{false}; // the outcome of a road the change was made on is told
+	bool m_warning{false};
+};
+
 void editor_mode::crossings_update()
 {
 	if (false == m_crossing.armed)
@@ -331,318 +659,99 @@ void editor_mode::crossings_update()
 	// a change the user made, a step of the history after the scenery was opened
 	if (m_history.empty() || m_history.back().serial < m_crossing.serial || m_history.back().serial <= m_crossing.armedserial)
 		return;
-	std::vector<road_node *> candidates;
-	for (auto *road : roads)
-		if (false == road->m_editorremoved)
-			add_once(candidates, road);
-	auto const around{crossings_near(tracks)};
-	for (auto *road : around)
-		add_once(candidates, road);
-	// the roads near where the panels were and are
-	std::vector<glm::dvec3> places;
-	for (auto const &[place, model] : panels)
-	{
-		places.push_back(place);
-		auto const &instances{simulation::Instances.sequence()};
-		if (std::find(instances.begin(), instances.end(), model) != instances.end())
-			places.push_back(model->location());
-	}
-	for (auto *road : simulation::Roads.sequence())
-	{
-		if (road == nullptr || road->m_editorremoved)
-			continue;
-		for (auto const &place : places)
-			for (int i = 0; i <= 8; ++i)
-			{
-				auto const point{road->definition().point(i / 8.0)};
-				if (glm::length(glm::dvec2{point.x - place.x, point.z - place.z}) < 0.5 * road->definition().length() + 15.0)
-				{
-					add_once(candidates, road);
-					i = 9;
-					break;
-				}
-			}
-	}
-	if (candidates.empty())
+	crossing_look look{*this, roads};
+	look.gather(tracks, places_of(panels));
+	if (look.empty())
 		return;
-	// the roads the change was made on: the ones changed themselves, and the one whose refusal was on offer (its fix applied). Their
-	// outcome is told first, and over the refusals of the other roads near, which may have stood refused before the change
-	road_node const *offered{m_crossing.fixed};
-	m_crossing.fixed = nullptr;
-	if (m_crossing.fix)
-		offered = m_crossing.fix->road;
-	else if (m_crossing.ramp)
-		offered = m_crossing.ramp->road;
-	else if (m_crossing.breaks)
-		offered = m_crossing.breaks->road;
-	auto const is_focus{[&roads, offered](road_node const *Road) { return Road == offered || std::ranges::find(roads, Road) != roads.end(); }};
-	std::ranges::stable_partition(candidates, is_focus);
-	editor_road::record record;
-	std::string text;
-	bool refusal{false};
-	bool focused{false}; // the outcome of a road the change was made on is told
-	bool warning{false};
-	m_crossing.busy = true;
-	for (auto *road : candidates)
-	{
-		if (road->m_editorremoved)
-			continue;
-		level_crossing::design_result result;
-		std::string reason;
-		auto const laid{editor_road::settle_crossing(*road, record, result, reason)};
-		// a road refused is told, with its fix, whatever comes of the roads after it: the last one's outcome told, a road laid after it
-		// took the refusal and its window away, and the road refused stayed as it was with nothing told. A road the change was made on
-		// goes first and is told whatever the roads near it make of the change
-		auto const focus{is_focus(road)};
-		if (refusal || (focused && false == focus))
-		{
-			WriteLog(format("Editor: crossing of %s %s, the outcome of another road told", road->name().c_str(), laid ? "laid" : "refused"));
-			continue;
-		}
-		focused = focus;
-		if (laid)
-		{
-			text = crossing_summary(result);
-			refusal = false;
-			// a break of the grade line within the 5% of difficult conditions: allowed, told in the colour of a warning
-			warning = result.largest_break > 0.0005;
-			m_crossing.fix.reset();
-			m_crossing.ramp.reset();
-			m_crossing.breaks.reset();
-			// the panels offered for a crossing which has none yet
-			m_crossing.laid = result.panels > 0 ? nullptr : road;
-		}
-		else if (false == result.on_ramp.empty() && result.on_ramp.front() < result.crossed_tracks.size())
-		{
-			// refused for a cant ramp: told, with how far the ramp goes
-			auto const &rail{result.crossed_tracks[result.on_ramp.front()]};
-			crossing_state::ramp_refusal ramp;
-			ramp.track = const_cast<TTrack *>(static_cast<TTrack const *>(rail.source));
-			ramp.road = road;
-			ramp.back = rail.distance;
-			ramp.ahead = rail.length - rail.distance;
-			if (ramp.track != nullptr)
-			{
-				ramp.back += ramp_beyond(*ramp.track, false);
-				ramp.ahead += ramp_beyond(*ramp.track, true);
-			}
-			text = format(STR_C("Level crossing refused: track %s is on a cant ramp here, no level crossing is made on one (Dz.U. 2025 poz. 1105, § 31 ust. 3)"), rail.name.c_str());
-			refusal = true;
-			m_crossing.fix.reset();
-			m_crossing.breaks.reset();
-			m_crossing.ramp = ramp;
-		}
-		else if (false == result.over.empty() && result.over.front().track < result.crossed_tracks.size())
-		{
-			// refused for the cant: told, with the fix
-			auto const &over{result.over.front()};
-			auto const &rail{result.crossed_tracks[over.track]};
-			crossing_state::cant_fix fix;
-			fix.track = const_cast<TTrack *>(static_cast<TTrack const *>(rail.source));
-			fix.road = road;
-			fix.cant = over.cant;
-			fix.allowed = over.allowed;
-			fix.radius = rail.radius > 0.0 ? rail.radius : std::abs(rail.curvature) > 1e-6 ? 1.0 / std::abs(rail.curvature) : 0.0;
-			if (fix.radius > 0.0)
-			{
-				norms::query where;
-				where.radius = fix.radius;
-				where.speed = fix.track != nullptr ? editor_track::velocity(*fix.track) : 0.0;
-				auto const limits{norms::limits(norms::profile_id::plk, norms::parameter::cant_deficiency, where)};
-				auto const deficiency{limits.warn ? limits.warn->value : limits.block ? limits.block->value : 130.0};
-				fix.speed = std::floor(norms::greatest_speed(fix.radius, fix.allowed, deficiency) / 10.0) * 10.0;
-			}
-			text = format(STR_C("Level crossing refused: track %s has a cant of %.0f mm, a crossing at %.0f degrees allows at most %.0f mm (the road over the crossing at most 8%%, Dz.U. 2025 poz. 1105, § 31 ust. 4)"),
-			              rail.name.c_str(), over.cant, over.angle, over.allowed);
-			refusal = true;
-			m_crossing.fix = fix;
-			m_crossing.ramp.reset();
-			m_crossing.breaks.reset();
-		}
-		else if (false == result.breaks.empty() && result.largest_break > level_crossing::break_limit + 1e-4)
-		{
-			// refused for the break of the grade line at the heads of two tracks side by side: told, with the two fixes
-			auto const &worst{*std::max_element(result.breaks.begin(), result.breaks.end(), [](auto const &A, auto const &B) { return A.value < B.value; })};
-			auto const &a{result.crossed_tracks[worst.first]};
-			auto const &b{result.crossed_tracks[worst.second]};
-			crossing_state::break_refusal entry;
-			entry.road = road;
-			entry.first = const_cast<TTrack *>(static_cast<TTrack const *>(a.source));
-			entry.second = const_cast<TTrack *>(static_cast<TTrack const *>(b.source));
-			entry.value = worst.value;
-			// the road goes from the one to the other: its axis crosses both
-			auto const along{glm::dvec2{b.point.x - a.point.x, b.point.z - a.point.z}};
-			// the level of the one, or the other, in the plane of the heads of the other
-			double raise{0.0};
-			int moved{0};
-			if (level_crossing::one_plane(a, b, raise, moved))
-			{
-				auto *track{moved == 1 ? entry.second : entry.first};
-				auto const &rail{moved == 1 ? b : a};
-				auto const sine{glm::length(along) > 1e-9 ? std::max(0.2, std::abs(glm::dot(glm::normalize(along), rail.right()))) : 1.0};
-				auto const flat{editor_road::outer_width(*road) / sine + 5.0};
-				level_change change;
-				std::string why;
-				if (track != nullptr && plan_level(*track, rail.point, raise, flat, change, why))
-				{
-					entry.moved = track;
-					entry.point = rail.point;
-					entry.raise = raise;
-					entry.flat = flat;
-					entry.ramp = change.ramp;
-				}
-				else
-					entry.unlevelled = why;
-			}
-			else
-				entry.unlevelled = STR("their cants or grades differ, their levels alone can't put their heads in one plane");
-			// the cants of both lowered alike
-			entry.share = level_crossing::break_share(a, b, along);
-			entry.cant = std::floor(entry.share * std::max(std::abs(a.cant()), std::abs(b.cant())) + 1e-6);
-			for (auto const *rail : {&a, &b})
-			{
-				auto const radius{rail->radius > 0.0 ? rail->radius : std::abs(rail->curvature) > 1e-6 ? 1.0 / std::abs(rail->curvature) : 0.0};
-				auto const *source{static_cast<TTrack const *>(rail->source)};
-				if (radius <= 0.0 || source == nullptr)
-					continue;
-				norms::query where;
-				where.radius = radius;
-				where.speed = editor_track::velocity(*source);
-				auto const limits{norms::limits(norms::profile_id::plk, norms::parameter::cant_deficiency, where)};
-				auto const deficiency{limits.warn ? limits.warn->value : limits.block ? limits.block->value : 130.0};
-				auto const speed{std::floor(norms::greatest_speed(radius, entry.share * std::abs(rail->cant()), deficiency) / 10.0) * 10.0};
-				entry.speed = entry.speed < 0.0 ? speed : std::min(entry.speed, speed);
-			}
-			text = format(STR_C("Level crossing refused: the grade line of the road breaks by %.1f%% at the heads of tracks %s and %s side by side, over the 5%% Dz.U. 2025 poz. 1105 annex 5 pt 3 allows"),
-			              worst.value * 100.0, a.name.c_str(), b.name.c_str());
-			refusal = true;
-			m_crossing.fix.reset();
-			m_crossing.ramp.reset();
-			m_crossing.breaks = entry;
-		}
-		else if (false == reason.empty() && reason != "no rails cross the road")
-		{
-			WriteLog(format("Editor: crossing of %s refused, the steepest approach %.4f, %d tracks, from %.2f to %.2f of the road", road->name().c_str(), result.steepest, result.tracks, result.from,
-			                result.to));
-			text = STR(reason);
-			refusal = true;
-			// a refusal of another kind: the windows of the ones before go
-			m_crossing.fix.reset();
-			m_crossing.ramp.reset();
-			m_crossing.breaks.reset();
-		}
-	}
-	if (false == record.empty())
-	{
-		push_road_snapshot(record);
-		// taken back with the change which made it
-		m_history.back().joined = true;
-	}
-	m_crossing.busy = false;
-	// the roads across the tracks changed which weren't laid again: their gaps go where the rails are now, and they leave their surface
-	// out under the panels as they lie now
-	std::vector<road_node *> reshown;
-	for (auto *road : candidates)
-		if (std::none_of(record.roads.begin(), record.roads.end(), [road](auto const &Entry) { return Entry.first == road; }) &&
-		    std::find(record.roads_created.begin(), record.roads_created.end(), road) == record.roads_created.end())
-			reshown.push_back(road);
-	crossings_reshow(reshown);
-	if (false == text.empty())
-	{
-		if (warning && false == refusal)
-			ui()->set_warning(text);
-		else
-			ui()->set_status(text, refusal);
-		m_crossing.last = text;
-		WriteLog("Editor: " + text, logtype::generic);
-	}
+	look.lay();
+	look.tell();
 }
 
-void editor_mode::render_crossing_fix()
+namespace
 {
-	if (m_crossing.breaks.has_value())
+
+// the window of a crossing, over the view near its top. true if what's in it is to be drawn; ImGui::End() goes after it either way
+bool begin_crossing_window(bool &Open)
+{
+	auto const *viewport{ImGui::GetMainViewport()};
+	ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x * 0.5f, viewport->WorkPos.y + 120.0f), ImGuiCond_Appearing, ImVec2(0.5f, 0.0f));
+	return ImGui::Begin(STR_C("Level crossing##crossingfix"), &Open, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse);
+}
+
+} // namespace
+
+// the windows of a crossing refused, or laid: one at a time
+class editor_mode::crossing_window
+{
+  public:
+	explicit crossing_window(editor_mode &Mode) : m_mode{Mode}, m_crossing{Mode.m_crossing} {}
+
+	// a crossing refused for the break of the grade line at the heads of two tracks side by side, its two fixes
+	void render_breaks()
 	{
-		auto const &entry{*m_crossing.breaks};
-		if (entry.road == nullptr || entry.road->m_editorremoved || entry.first == nullptr || entry.first->m_editorremoved || entry.second == nullptr || entry.second->m_editorremoved)
+		// a copy: a fix applied takes the refusal away
+		auto const entry{*m_crossing.breaks};
+		if (gone(entry.road) || gone(entry.first) || gone(entry.second))
 		{
 			m_crossing.breaks.reset();
 			return;
 		}
-		auto const *viewport{ImGui::GetMainViewport()};
-		ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x * 0.5f, viewport->WorkPos.y + 120.0f), ImGuiCond_Appearing, ImVec2(0.5f, 0.0f));
 		auto open{true};
-		if (ImGui::Begin(STR_C("Level crossing##crossingfix"), &open, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse))
+		if (begin_crossing_window(open))
 		{
 			ImGui::PushTextWrapPos(ImGui::GetFontSize() * 34.0f);
 			ImGui::TextUnformatted(format(STR_C("The grade line of the road breaks by %.1f%% at the heads of tracks %s and %s side by side, where it turns from the plane of the heads of the one onto the line to "
 			                                    "the other; Dz.U. 2025 poz. 1105 annex 5 pt 3 allows 5%%, more only with an analysis of how the vehicles get over it. The road stays as it is."),
 			                              entry.value * 100.0, entry.first->name().c_str(), entry.second->name().c_str())
 			                           .c_str());
-			if (entry.moved != nullptr)
-			{
-				if (ImGui::Button(STR_C("Level the tracks into one plane")))
-					ui()->set_status(crossing_level_tracks(), false);
-				ImGui::TextDisabled("%s", format(STR_C("Track %s up by %.3f m by its grade line: level %.0f m either way of the crossing, ramps of %.0f m beyond; the road over both without a break (annex 5 pt 1)"),
-				                                 entry.moved->name().c_str(), entry.raise, entry.flat, entry.ramp)
-				                              .c_str());
-			}
-			else
-				ImGui::TextDisabled("%s", format(STR_C("The tracks can't be levelled into one plane: %s"), entry.unlevelled.c_str()).c_str());
+			render_level(entry);
 			if (entry.share > 1e-3)
-			{
-				auto const label{entry.speed > 0.0 ? format(STR_C("Lower the cant at the crossing to %.0f mm (%.0f km/h)"), entry.cant, entry.speed)
-				                                   : format(STR_C("Lower the cant at the crossing to %.0f mm"), entry.cant)};
-				if (ImGui::Button(label.c_str()))
-					ui()->set_status(crossing_lower_for_breaks(), false);
-			}
+				render_lower(entry);
 			ImGui::PopTextWrapPos();
 		}
 		ImGui::End();
 		if (false == open)
 			m_crossing.breaks.reset();
-		return;
 	}
+
 	// a crossing laid: its panels offered
-	if (false == m_crossing.fix.has_value() && false == m_crossing.ramp.has_value() && m_crossing.laid != nullptr)
+	void render_laid()
 	{
 		// another tool taken up: the offer goes with the crossing it was for
-		if (m_crossing.laid->m_editorremoved || route_active() || m_lay.active)
+		if (m_crossing.laid->m_editorremoved || m_mode.route_active() || m_mode.m_lay.active)
 		{
 			m_crossing.laid = nullptr;
 			return;
 		}
-		auto const *viewport{ImGui::GetMainViewport()};
-		ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x * 0.5f, viewport->WorkPos.y + 120.0f), ImGuiCond_Appearing, ImVec2(0.5f, 0.0f));
 		auto open{true};
-		if (ImGui::Begin(STR_C("Level crossing##crossingfix"), &open, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse))
+		if (begin_crossing_window(open))
 		{
 			ImGui::RadioButton(STR_C("CBP: the concrete panels of PKP PLK, made of the drawings of Id-111"), &m_crossing.system, 0);
 			ImGui::RadioButton(STR_C("The models of the game (przejazdy/plyty_przejazd_wew_2_seg, _zew_2_seg)"), &m_crossing.system, 1);
 			if (ImGui::Button(STR_C("Lay the crossing panels (inner and outer, bent along the tracks)")))
 			{
-				auto const done{m_crossing.system == 0 ? crossing_lay_panels(*m_crossing.laid, "cbp", {})
-				                                       : crossing_lay_panels(*m_crossing.laid, "przejazdy/plyty_przejazd_wew_2_seg", "przejazdy/plyty_przejazd_zew_2_seg")};
-				ui()->set_status(done, false);
+				auto const done{m_crossing.system == 0 ? m_mode.crossing_lay_panels(*m_crossing.laid, "cbp", {})
+				                                       : m_mode.crossing_lay_panels(*m_crossing.laid, "przejazdy/plyty_przejazd_wew_2_seg", "przejazdy/plyty_przejazd_zew_2_seg")};
+				m_mode.ui()->set_status(done, false);
 				m_crossing.laid = nullptr;
 			}
 		}
 		ImGui::End();
 		if (false == open)
 			m_crossing.laid = nullptr;
-		return;
 	}
-	if (m_crossing.ramp.has_value())
+
+	// a crossing refused for a cant ramp
+	void render_ramp()
 	{
 		auto const &ramp{*m_crossing.ramp};
-		if (ramp.track == nullptr || ramp.track->m_editorremoved || ramp.road == nullptr || ramp.road->m_editorremoved)
+		if (gone(ramp.track) || gone(ramp.road))
 		{
 			m_crossing.ramp.reset();
 			return;
 		}
-		auto const *viewport{ImGui::GetMainViewport()};
-		ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x * 0.5f, viewport->WorkPos.y + 120.0f), ImGuiCond_Appearing, ImVec2(0.5f, 0.0f));
 		auto open{true};
-		if (ImGui::Begin(STR_C("Level crossing##crossingfix"), &open, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse))
+		if (begin_crossing_window(open))
 		{
 			ImGui::PushTextWrapPos(ImGui::GetFontSize() * 32.0f);
 			ImGui::TextUnformatted(format(STR_C("Track %s changes its cant here, on a cant ramp; no level crossing is made on one (Dz.U. 2025 poz. 1105, § 31 ust. 3). The road stays as it is."),
@@ -655,38 +764,81 @@ void editor_mode::render_crossing_fix()
 		ImGui::End();
 		if (false == open)
 			m_crossing.ramp.reset();
-		return;
 	}
-	if (false == m_crossing.fix.has_value())
-		return;
-	auto const &fix{*m_crossing.fix};
-	if (fix.track == nullptr || fix.track->m_editorremoved || fix.road == nullptr || fix.road->m_editorremoved)
+
+	// a crossing refused for the cant, its fix
+	void render_cant()
 	{
-		m_crossing.fix.reset();
-		return;
-	}
-	auto const *viewport{ImGui::GetMainViewport()};
-	ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x * 0.5f, viewport->WorkPos.y + 120.0f), ImGuiCond_Appearing, ImVec2(0.5f, 0.0f));
-	auto open{true};
-	if (ImGui::Begin(STR_C("Level crossing##crossingfix"), &open, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse))
-	{
-		ImGui::PushTextWrapPos(ImGui::GetFontSize() * 32.0f);
-		ImGui::TextUnformatted(format(STR_C("Track %s has a cant of %.0f mm here; a level crossing allows at most %.0f mm (Dz.U. 2025 poz. 1105, § 31 ust. 4). The road stays as it is."),
-		                              fix.track->name().c_str(), fix.cant, fix.allowed)
-		                           .c_str());
-		auto const label{fix.speed > 0.0 ? format(STR_C("Lower the cant of the track at the crossing to %.0f mm (%.0f km/h)"), fix.allowed, fix.speed)
-		                                 : format(STR_C("Lower the cant of the track at the crossing to %.0f mm"), fix.allowed)};
-		if (ImGui::Button(label.c_str()))
+		auto const &fix{*m_crossing.fix};
+		if (gone(fix.track) || gone(fix.road))
 		{
-			auto const done{crossing_lower_cant()};
-			ui()->set_status(done, false);
+			m_crossing.fix.reset();
+			return;
 		}
-		ImGui::TextDisabled("%s", STR_C("Or move the road to where the cant of the track is lower: the crossing is laid as the road gets there"));
-		ImGui::PopTextWrapPos();
+		auto open{true};
+		if (begin_crossing_window(open))
+		{
+			ImGui::PushTextWrapPos(ImGui::GetFontSize() * 32.0f);
+			ImGui::TextUnformatted(format(STR_C("Track %s has a cant of %.0f mm here; a level crossing allows at most %.0f mm (Dz.U. 2025 poz. 1105, § 31 ust. 4). The road stays as it is."),
+			                              fix.track->name().c_str(), fix.cant, fix.allowed)
+			                           .c_str());
+			if (auto const label{fix.speed > 0.0 ? format(STR_C("Lower the cant of the track at the crossing to %.0f mm (%.0f km/h)"), fix.allowed, fix.speed)
+			                                     : format(STR_C("Lower the cant of the track at the crossing to %.0f mm"), fix.allowed)};
+			    ImGui::Button(label.c_str()))
+				m_mode.ui()->set_status(m_mode.crossing_lower_cant(), false);
+			ImGui::TextDisabled("%s", STR_C("Or move the road to where the cant of the track is lower: the crossing is laid as the road gets there"));
+			ImGui::PopTextWrapPos();
+		}
+		ImGui::End();
+		if (false == open)
+			m_crossing.fix.reset();
 	}
-	ImGui::End();
-	if (false == open)
-		m_crossing.fix.reset();
+
+  private:
+	static bool gone(auto const *Node)
+	{
+		return Node == nullptr || Node->m_editorremoved;
+	}
+
+	// the tracks levelled into one plane, or why they can't be
+	void render_level(crossing_state::break_refusal const &Entry)
+	{
+		if (Entry.moved == nullptr)
+		{
+			ImGui::TextDisabled("%s", format(STR_C("The tracks can't be levelled into one plane: %s"), Entry.unlevelled.c_str()).c_str());
+			return;
+		}
+		if (ImGui::Button(STR_C("Level the tracks into one plane")))
+			m_mode.ui()->set_status(m_mode.crossing_level_tracks(), false);
+		ImGui::TextDisabled("%s", format(STR_C("Track %s up by %.3f m by its grade line: level %.0f m either way of the crossing, ramps of %.0f m beyond; the road over both without a break (annex 5 pt 1)"),
+		                                 Entry.moved->name().c_str(), Entry.raise, Entry.flat, Entry.ramp)
+		                              .c_str());
+	}
+
+	// the cants of both tracks lowered
+	void render_lower(crossing_state::break_refusal const &Entry)
+	{
+		if (auto const label{Entry.speed > 0.0 ? format(STR_C("Lower the cant at the crossing to %.0f mm (%.0f km/h)"), Entry.cant, Entry.speed)
+		                                       : format(STR_C("Lower the cant at the crossing to %.0f mm"), Entry.cant)};
+		    ImGui::Button(label.c_str()))
+			m_mode.ui()->set_status(m_mode.crossing_lower_for_breaks(), false);
+	}
+
+	editor_mode &m_mode;
+	crossing_state &m_crossing;
+};
+
+void editor_mode::render_crossing_fix()
+{
+	crossing_window window{*this};
+	if (m_crossing.breaks.has_value())
+		window.render_breaks();
+	else if (false == m_crossing.fix.has_value() && false == m_crossing.ramp.has_value() && m_crossing.laid != nullptr)
+		window.render_laid();
+	else if (m_crossing.ramp.has_value())
+		window.render_ramp();
+	else if (m_crossing.fix.has_value())
+		window.render_cant();
 }
 
 std::string editor_mode::crossing_lower_cant()
@@ -698,46 +850,73 @@ std::string editor_mode::crossing_lower_cant()
 	m_crossing.fixed = fix.road;
 	if (fix.track == nullptr || fix.track->m_editorremoved || fix.cant <= 0.0)
 		return {};
-	return crossing_scale_cants({fix.track}, fix.allowed / fix.cant, {fix.speed}, fix.allowed);
+	return crossing_scale_cants(std::array{fix.track}, fix.allowed / fix.cant, std::array{fix.speed}, fix.allowed);
 }
 
-std::string editor_mode::crossing_scale_cants(std::vector<TTrack *> const &Tracks, double const Share, std::vector<double> const &Speeds, double const Allowed)
+namespace
+{
+
+bool canted(TTrack const &Track)
+{
+	return std::ranges::any_of(Track.m_paths, [](auto const &Path) { return std::abs(Path.rolls[0]) > 1e-4f || std::abs(Path.rolls[1]) > 1e-4f; });
+}
+
+// the curves some tracks lie in, with the speed each is to be limited to, -1 none
+struct canted_curves
+{
+	std::vector<TTrack *> tracks;
+	std::vector<double> speeds;
+
+	bool holds(TTrack const *Track) const
+	{
+		return std::ranges::find(tracks, Track) != tracks.end();
+	}
+	void add(TTrack &Track, double const Speed)
+	{
+		tracks.push_back(&Track);
+		speeds.push_back(Speed);
+	}
+	// the tracks joined to the one on that side as long as they're canted, the ramp at the end of the curve with them
+	void add_beyond(TTrack const &Track, bool const Forward, double const Speed)
+	{
+		auto const *current{&Track};
+		for (int guard = 0; guard < 500; ++guard)
+		{
+			auto *next{Forward ? current->trNext : current->trPrev};
+			if (next == nullptr || next->m_editorremoved || next->eType != tt_Normal || false == canted(*next) || holds(next))
+				break;
+			add(*next, Speed);
+			current = next;
+		}
+	}
+};
+
+// the roll, in degrees, which takes the share of the cant
+float scaled_roll(float const Roll, double const Share)
+{
+	return static_cast<float>(glm::degrees(std::asin(std::sin(glm::radians(static_cast<double>(Roll))) * Share)));
+}
+
+} // namespace
+
+std::string editor_mode::crossing_scale_cants(std::span<TTrack *const> const Tracks, double const Share, std::span<double const> const Speeds, double const Allowed)
 {
 	// the curve each track lies in: the tracks joined on either side as long as they're canted, the ramps at its ends with them
-	auto const canted = [](TTrack const &Track) {
-		for (auto const &path : Track.m_paths)
-			if (std::abs(path.rolls[0]) > 1e-4f || std::abs(path.rolls[1]) > 1e-4f)
-				return true;
-		return false;
-	};
-	std::vector<TTrack *> group;
-	std::vector<double> speeds;
+	canted_curves curves;
 	for (std::size_t k = 0; k < Tracks.size(); ++k)
 	{
 		auto *first{Tracks[k]};
-		if (first == nullptr || first->m_editorremoved || std::find(group.begin(), group.end(), first) != group.end())
+		if (first == nullptr || first->m_editorremoved || curves.holds(first))
 			continue;
 		auto const speed{k < Speeds.size() ? Speeds[k] : -1.0};
-		group.push_back(first);
-		speeds.push_back(speed);
+		curves.add(*first, speed);
 		for (auto const forward : {false, true})
-		{
-			auto *current{first};
-			for (int guard = 0; guard < 500; ++guard)
-			{
-				auto *next{forward ? current->trNext : current->trPrev};
-				if (next == nullptr || next->m_editorremoved || next->eType != tt_Normal || false == canted(*next) || std::find(group.begin(), group.end(), next) != group.end())
-					break;
-				group.push_back(next);
-				speeds.push_back(speed);
-				current = next;
-			}
-		}
+			curves.add_beyond(*first, forward, speed);
 	}
+	auto const &group{curves.tracks};
 	if (group.empty())
 		return {};
-	std::string reason;
-	if (false == tracks_editable(group, reason))
+	if (std::string reason; false == tracks_editable(group, reason))
 		return format(STR_C("The cant can't be lowered: %s"), STR(reason).c_str());
 	std::vector<std::pair<TTrack *, editor_track::state>> states;
 	for (auto *track : group)
@@ -748,12 +927,13 @@ std::string editor_mode::crossing_scale_cants(std::vector<TTrack *> const &Track
 	{
 		auto *track{group[i]};
 		for (auto &path : track->m_paths)
-			path.rolls = {static_cast<float>(glm::degrees(std::asin(std::sin(glm::radians(static_cast<double>(path.rolls[0]))) * Share))),
-			              static_cast<float>(glm::degrees(std::asin(std::sin(glm::radians(static_cast<double>(path.rolls[1]))) * Share)))};
-		if (speeds[i] > 0.0 && (editor_track::velocity(*track) <= 0.0 || editor_track::velocity(*track) > speeds[i]))
-			editor_track::velocity(*track, speeds[i]);
-		if (speeds[i] > 0.0)
-			slowest = slowest < 0.0 ? speeds[i] : std::min(slowest, speeds[i]);
+			path.rolls = {scaled_roll(path.rolls[0], Share), scaled_roll(path.rolls[1], Share)};
+		auto const speed{curves.speeds[i]};
+		if (speed <= 0.0)
+			continue;
+		if (auto const current{editor_track::velocity(*track)}; current <= 0.0 || current > speed)
+			editor_track::velocity(*track, speed);
+		slowest = slowest < 0.0 ? speed : std::min(slowest, speed);
 	}
 	push_track_snapshot(std::move(states));
 	editor_track::commit(group);
@@ -776,7 +956,7 @@ std::string editor_mode::crossing_lower_for_breaks()
 	m_crossing.fixed = entry.road;
 	if (entry.share <= 1e-3 || entry.first == nullptr || entry.second == nullptr)
 		return {};
-	return crossing_scale_cants({entry.first, entry.second}, entry.share, {entry.speed, entry.speed}, entry.cant);
+	return crossing_scale_cants(std::array{entry.first, entry.second}, entry.share, std::array{entry.speed, entry.speed}, entry.cant);
 }
 
 std::string editor_mode::crossing_level_tracks()
@@ -789,25 +969,23 @@ std::string editor_mode::crossing_level_tracks()
 	if (entry.moved == nullptr || entry.moved->m_editorremoved)
 		return format(STR_C("The tracks can't be levelled into one plane: %s"), entry.unlevelled.c_str());
 	level_change change;
-	std::string why;
-	if (false == plan_level(*entry.moved, entry.point, entry.raise, entry.flat, change, why))
+	if (std::string why; false == plan_level(*entry.moved, entry.point, entry.raise, entry.flat, change, why))
 		return format(STR_C("The tracks can't be levelled into one plane: %s"), why.c_str());
 	std::vector<TTrack *> tracks;
 	for (auto const &span : change.route.spans)
 		tracks.push_back(span.track);
-	std::string reason;
-	if (false == tracks_editable(tracks, reason))
+	if (std::string reason; false == tracks_editable(tracks, reason))
 		return format(STR_C("The tracks can't be levelled into one plane: %s"), STR(reason).c_str());
 	std::vector<std::pair<TTrack *, editor_track::state>> states;
 	std::vector<TTrack *> created;
 	auto const &samples{change.samples};
 	editor_track::apply_profile(
 	    change.route,
-	    [&](double const Chainage) {
+	    [&samples, &change](double const Chainage) {
 		    double slope{0.0};
 		    return editor_track::sampled_elevation(samples, Chainage) + change.at(Chainage, slope);
 	    },
-	    [&](double const Chainage) {
+	    [&samples, &change](double const Chainage) {
 		    double slope{0.0};
 		    change.at(Chainage, slope);
 		    return editor_track::sampled_grade(samples, Chainage) + slope;
@@ -820,137 +998,232 @@ std::string editor_mode::crossing_level_tracks()
 	return text;
 }
 
-std::string editor_mode::crossing_lay_panels(road_node &Road, std::string const &Inner, std::string const &Outer)
+namespace
 {
-	auto const rails{editor_road::rails_under(Road)};
-	if (rails.empty())
-		return STR("No rails cross the road");
-	auto const halfwidth{editor_road::outer_width(Road)};
-	auto const cbp{Inner == "cbp"};
-	std::vector<std::string> notes;
-	std::vector<sweep_node *> made;
-	static int counter{0};
-	auto const lay = [&](TTrack &Track, int const Path, std::string const &Model, double const From, double const To, double const Lateral, int const Side) {
+
+// the gauge the panels CBP are made for next to the one given, mm, 0 where there's none (Id-111 ch. 3)
+int cbp_gauge(double const Gauge)
+{
+	if (Gauge >= 1.5)
+		return 1520;
+	return Gauge >= 1.4 ? 1435 : 0;
+}
+
+} // namespace
+
+// the rows of crossing panels laid along the tracks a road crosses
+class editor_mode::crossing_panel_rows
+{
+  public:
+	crossing_panel_rows(editor_mode &Mode, road_node &Road, std::string const &Inner, std::string const &Outer)
+	    : m_mode{Mode}, m_road{Road}, m_inner{Inner}, m_outer{Outer}, m_rails{editor_road::rails_under(Road)}, m_halfwidth{editor_road::outer_width(Road)}
+	{
+	}
+
+	bool empty() const
+	{
+		return m_rails.empty();
+	}
+
+	bool cbp() const
+	{
+		return m_inner == "cbp";
+	}
+
+	void lay()
+	{
+		for (auto const &rail : m_rails)
+			if (auto *track{track_of(rail)}; track != nullptr && false == rail.turnout && rail.path < static_cast<int>(track->m_paths.size()))
+				lay_along(*track, rail);
+	}
+
+	// takes the rows away again, with why
+	void take_away(std::string const &Reason)
+	{
+		for (auto *sweep : m_made)
+		{
+			sweep->hide();
+			sweep->m_editorremoved = true;
+		}
+		m_made.clear();
+		m_notes.push_back(Reason);
+	}
+
+	bool none_made() const
+	{
+		return m_made.empty();
+	}
+
+	// the rows laid, theirs who asks from now on
+	std::vector<sweep_node *> take_made()
+	{
+		return std::exchange(m_made, {});
+	}
+
+	// what was found on the way, each after a semicolon
+	std::string noted() const
+	{
+		std::string result;
+		for (auto const &note : m_notes)
+			result += "; " + note;
+		return result;
+	}
+
+  private:
+	// the road over a track: which way it goes there, zero if it isn't known, and how far along the track it reaches either way
+	struct passage
+	{
+		glm::dvec2 road{0.0};
+		double reach{0.0};
+	};
+
+	// a row of panels along a path: its model, from where to where and how far to the left of the axis it goes, and the part of it there
+	struct row
+	{
+		std::string model;
+		double from{0.0};
+		double to{0.0};
+		double lateral{0.0};
+		int side{0};
+	};
+
+	// along the track as far as the road reaches over it at the angle it crosses
+	passage passage_over(level_crossing::rail_track const &Rail) const
+	{
+		auto sine{1.0};
+		passage result;
+		if (auto const *piece{editor_road::nearest(Rail.point, 1.0)}; piece != nullptr)
+		{
+			if (auto const direction{geometry::plan_of(piece->definition().tangent(editor_road::nearest_parameter(piece->definition(), Rail.point)))}; glm::length(direction) > 1e-9)
+			{
+				sine = std::max(0.2, std::abs(glm::dot(glm::normalize(direction), Rail.right())));
+				result.road = direction;
+			}
+		}
+		result.reach = m_halfwidth / sine + 0.25;
+		return result;
+	}
+
+	void lay_along(TTrack &Track, level_crossing::rail_track const &Rail)
+	{
+		auto const over{passage_over(Rail)};
+		if (cbp())
+		{
+			lay_cbp(Track, Rail, over);
+			return;
+		}
+		auto const length{track_rails::path_segment(Track, Rail.path).GetLength()};
+		auto const from{std::max(0.0, Rail.distance - over.reach)};
+		auto const to{std::min(length, Rail.distance + over.reach)};
+		// the inner panel between the rails, its middle on the axis; the outer ones from the field side of each head outwards
+		lay_row(Track, Rail.path, {m_inner, from, to, 0.0, 3});
+		auto const outside{0.5 * Rail.gauge + Rail.head};
+		lay_row(Track, Rail.path, {m_outer, from, to, outside, 1});
+		lay_row(Track, Rail.path, {m_outer, from, to, -outside, 1});
+	}
+
+	// the panels CBP: the gauges they're made for, the curves they go on (Id-111 ch. 3)
+	void lay_cbp(TTrack &Track, level_crossing::rail_track const &Rail, passage const &Over)
+	{
+		auto const gauge{cbp_gauge(Rail.gauge)};
+		if (gauge == 0)
+		{
+			m_notes.push_back(format(STR_C("track %s: CBP is made for the gauges of 1435 and 1520 mm only"), Rail.name.c_str()));
+			return;
+		}
+		if (auto const radius{curve_radius(Rail)}; radius > 0.0 && radius < crossing_panels::minimum_radius - 0.5)
+		{
+			m_notes.push_back(format(STR_C("track %s: no CBP on a curve of R %.0f m, it goes on straights and on curves of R 600 m and more (Id-111)"), Rail.name.c_str(), radius));
+			return;
+		}
+		auto const height{crossing_panels::height_for(Track.rail_height())};
+		// rows of 3 m panels as long as the road reaches over the track and more, centred on it: with room for the shift to the sleepers
+		// and for the cut corners of the end panels, so the road ends on whole panels
+		auto const count{std::clamp(static_cast<int>(std::ceil((2.0 * Over.reach + 2.0 * (0.5 * crossing_panels::sleeper_spacing + crossing_panels::corner_along)) / crossing_panels::length - 1e-6)), 2,
+		                            crossing_panels::most)};
+		auto const span{count * crossing_panels::length};
+		// the joints over the sleepers: the sleepers half a spacing in from the start of the path, as the track lays them
+		auto const spacing{Track.m_sleeper_enabled && Track.m_sleeper_frequency > 0.01f ? static_cast<double>(Track.m_sleeper_frequency) : crossing_panels::sleeper_spacing};
+		if (std::abs(spacing - crossing_panels::sleeper_spacing) > 0.01)
+			m_notes.push_back(format(STR_C("track %s: its sleepers are %.2f m apart, CBP lies on sleepers 0.60 m apart with the joints of the panels over them (Id-111): the joints are off the sleepers"),
+			                         Rail.name.c_str(), spacing));
+		auto from{Rail.distance - 0.5 * span};
+		from = 0.5 * spacing + std::round((from - 0.5 * spacing) / spacing) * spacing;
+		auto const to{from + span};
+		lay_row(Track, Rail.path, {crossing_panels::name({crossing_panels::piece::inner_row, height, gauge, count}), from, to, 0.0, 3});
+		auto const outside{0.5 * Rail.gauge + Rail.head + crossing_panels::outer_gap};
+		// between two tracks the outer panels bent onto the line the road goes along from the one to the other
+		for (auto const side : {1, -1})
+		{
+			crossing_panels::spec outer{crossing_panels::piece::outer_row, height, gauge, count};
+			outer.slope = level_crossing::outer_slope(Rail, side, m_rails, Over.road, m_halfwidth);
+			WriteLog(format("Editor: crossing panels %s along %s, %+d: %.4f", crossing_panels::name(outer).c_str(), Rail.name.c_str(), side, outer.slope));
+			lay_row(Track, Rail.path, {crossing_panels::name(outer), from, to, side * outside, 1});
+		}
+	}
+
+	void lay_row(TTrack &Track, int const Path, row const &Row)
+	{
 		sweep_node::state state;
-		state.model = Model;
+		state.model = Row.model;
 		state.bend = true;
 		state.step = 0.0;
-		state.from = From;
-		state.to = To;
-		state.lateral = Lateral;
+		state.from = Row.from;
+		state.to = Row.to;
+		state.lateral = Row.lateral;
 		// the copies stand on the points of the track: the top of the panel goes up to the head as the paths of the track have it, and
 		// the road over the crossing (0.18 m over the points; the profile of the rail may be lower, 0.172 m for 60E1, hanging from the head)
 		state.height = gauge::rail_height;
-		state.side_anchor = Side;
+		state.side_anchor = Row.side;
 		// the top of the panel at the head of the rail. A panel CBP is made with its top at 0 at the head (an outer one bent rising or
 		// falling from there), so its origin goes there; a model of the game by its highest point
-		state.height_anchor = cbp ? 0 : 2;
+		state.height_anchor = cbp() ? 0 : 2;
 		state.tilt = true;
 		state.pieces = {Track.m_paths[Path]};
 		scene::node_data data;
 		data.type = "sweep";
 		data.range_max = -1.0;
-		data.layer = Road.layer();
+		data.layer = m_road.layer();
+		static int counter{0};
 		do
 		{
-			data.name = "crossing_panel_" + std::to_string(++counter);
+			++counter;
+			data.name = std::format("crossing_panel_{}", counter);
 		} while (simulation::Sweeps.find(data.name) != nullptr);
-		auto *sweep{new sweep_node(data)};
+		auto *sweep{std::make_unique<sweep_node>(data).release()};
 		sweep->define(state);
 		sweep->mark_dirty();
 		simulation::Sweeps.insert(sweep);
 		scene::Layers.count(sweep->layer(), scene::layer_item::model);
 		sweep->show();
-		sweeps_captured(Track);
-		made.push_back(sweep);
-	};
-	for (auto const &rail : rails)
-	{
-		auto *track{const_cast<TTrack *>(static_cast<TTrack const *>(rail.source))};
-		if (track == nullptr || rail.turnout || rail.path >= static_cast<int>(track->m_paths.size()))
-			continue;
-		// along the track as far as the road reaches over it at the angle it crosses
-		auto sine{1.0};
-		glm::dvec2 road{0.0};
-		if (auto const *piece{editor_road::nearest(rail.point, 1.0)}; piece != nullptr)
-		{
-			auto const tangent{piece->definition().tangent(editor_road::nearest_parameter(piece->definition(), rail.point))};
-			glm::dvec2 const direction{tangent.x, tangent.z};
-			if (glm::length(direction) > 1e-9)
-			{
-				sine = std::max(0.2, std::abs(glm::dot(glm::normalize(direction), rail.right())));
-				road = direction;
-			}
-		}
-		auto const length{track_rails::path_segment(*track, rail.path).GetLength()};
-		auto const reach{halfwidth / sine + 0.25};
-		if (cbp)
-		{
-			// the panels CBP: the gauges they're made for, the curves they go on (Id-111 ch. 3)
-			auto const gauge{rail.gauge >= 1.5 ? 1520 : rail.gauge >= 1.4 ? 1435 : 0};
-			if (gauge == 0)
-			{
-				notes.push_back(format(STR_C("track %s: CBP is made for the gauges of 1435 and 1520 mm only"), rail.name.c_str()));
-				continue;
-			}
-			auto const radius{rail.radius > 0.0 ? rail.radius : std::abs(rail.curvature) > 1e-6 ? 1.0 / std::abs(rail.curvature) : 0.0};
-			if (radius > 0.0 && radius < crossing_panels::minimum_radius - 0.5)
-			{
-				notes.push_back(format(STR_C("track %s: no CBP on a curve of R %.0f m, it goes on straights and on curves of R 600 m and more (Id-111)"), rail.name.c_str(), radius));
-				continue;
-			}
-			auto const height{crossing_panels::height_for(track->rail_height())};
-			// rows of 3 m panels as long as the road reaches over the track and more, centred on it: with room for the shift to the sleepers
-			// and for the cut corners of the end panels, so the road ends on whole panels
-			auto const count{std::clamp(static_cast<int>(std::ceil((2.0 * reach + 2.0 * (0.5 * crossing_panels::sleeper_spacing + crossing_panels::corner_along)) / crossing_panels::length - 1e-6)), 2,
-			                            crossing_panels::most)};
-			auto const span{count * crossing_panels::length};
-			// the joints over the sleepers: the sleepers half a spacing in from the start of the path, as the track lays them
-			auto const spacing{track->m_sleeper_enabled && track->m_sleeper_frequency > 0.01f ? static_cast<double>(track->m_sleeper_frequency) : crossing_panels::sleeper_spacing};
-			if (std::abs(spacing - crossing_panels::sleeper_spacing) > 0.01)
-				notes.push_back(format(STR_C("track %s: its sleepers are %.2f m apart, CBP lies on sleepers 0.60 m apart with the joints of the panels over them (Id-111): the joints are off the sleepers"),
-				                       rail.name.c_str(), spacing));
-			auto from{rail.distance - 0.5 * span};
-			from = 0.5 * spacing + std::round((from - 0.5 * spacing) / spacing) * spacing;
-			auto const to{from + span};
-			lay(*track, rail.path, crossing_panels::name({crossing_panels::piece::inner_row, height, gauge, count}), from, to, 0.0, 3);
-			auto const outside{0.5 * rail.gauge + rail.head + crossing_panels::outer_gap};
-			// between two tracks the outer panels bent onto the line the road goes along from the one to the other
-			for (auto const side : {1, -1})
-			{
-				crossing_panels::spec outer{crossing_panels::piece::outer_row, height, gauge, count};
-				outer.slope = level_crossing::outer_slope(rail, side, rails, road, halfwidth);
-				WriteLog(format("Editor: crossing panels %s along %s, %+d: %.4f", crossing_panels::name(outer).c_str(), rail.name.c_str(), side, outer.slope));
-				lay(*track, rail.path, crossing_panels::name(outer), from, to, side * outside, 1);
-			}
-			continue;
-		}
-		auto const from{std::max(0.0, rail.distance - reach)};
-		auto const to{std::min(length, rail.distance + reach)};
-		// the inner panel between the rails, its middle on the axis; the outer ones from the field side of each head outwards
-		lay(*track, rail.path, Inner, from, to, 0.0, 3);
-		auto const outside{0.5 * rail.gauge + rail.head};
-		lay(*track, rail.path, Outer, from, to, outside, 1);
-		lay(*track, rail.path, Outer, from, to, -outside, 1);
+		m_mode.sweeps_captured(Track);
+		m_made.push_back(sweep);
 	}
-	auto noted{std::string{}};
-	for (auto const &note : notes)
-		noted += "; " + note;
+
+	editor_mode &m_mode;
+	road_node &m_road;
+	std::string const &m_inner; // the model of the inner panels, "cbp" for the panels CBP
+	std::string const &m_outer;
+	std::vector<level_crossing::rail_track> m_rails;
+	double m_halfwidth{0.0}; // of the road
+	std::vector<sweep_node *> m_made;
+	std::vector<std::string> m_notes;
+};
+
+std::string editor_mode::crossing_lay_panels(road_node &Road, std::string const &Inner, std::string const &Outer)
+{
+	crossing_panel_rows rows{*this, Road, Inner, Outer};
+	if (rows.empty())
+		return STR("No rails cross the road");
+	rows.lay();
 	// the road has to be laid over the panels as they lie: where it can't be (its approaches past them too steep for a road this short),
 	// they aren't laid
-	if (std::string reason; false == made.empty() && false == editor_road::crossing_possible(Road, reason))
-	{
-		for (auto *sweep : made)
-		{
-			sweep->hide();
-			sweep->m_editorremoved = true;
-		}
-		made.clear();
-		notes.push_back(STR(reason));
-		noted += "; " + STR(reason);
-	}
+	if (std::string reason; false == rows.none_made() && false == editor_road::crossing_possible(Road, reason))
+		rows.take_away(STR(reason));
+	auto const made{rows.take_made()};
+	auto const noted{rows.noted()};
 	if (made.empty())
-		return notes.empty() ? STR("No rails cross the road") : format(STR_C("No crossing panels laid%s"), noted.c_str());
+		return noted.empty() ? STR("No rails cross the road") : format(STR_C("No crossing panels laid%s"), noted.c_str());
 	EditorSnapshot snap;
 	snap.action = EditorSnapshot::Action::Other;
 	snap.node_name = made.front()->name();
@@ -965,7 +1238,7 @@ std::string editor_mode::crossing_lay_panels(road_node &Road, std::string const 
 	if (record.roads.empty())
 		record.roads.emplace_back(&Road, Road.definition());
 	crossings_changed(record);
-	auto const text{(cbp ? format(STR_P("%zu row of the crossing panels CBP bent along the tracks: %s; Ctrl+Z takes them back",
+	auto const text{(rows.cbp() ? format(STR_P("%zu row of the crossing panels CBP bent along the tracks: %s; Ctrl+Z takes them back",
 	                                    "%zu rows of the crossing panels CBP bent along the tracks: %s; Ctrl+Z takes them back", static_cast<long long>(made.size())),
 	                              made.size(), made.front()->definition().model.c_str())
 	                       : format(STR_P("%zu crossing panel bent along the tracks: inner %s, outer %s; Ctrl+Z takes them back",
@@ -1031,19 +1304,222 @@ std::string editor_mode::crossing_summary(level_crossing::design_result const &R
 // workarea <surroundings|tracks|roads|terrain>   the field of work chosen
 editor_mode::selftest_result editor_mode::selftest_crossing(std::string const &command, std::istringstream &words)
 {
-	if (command == "roadlay")
+	using enum editor_selftest_result;
+	if (selftest_crossing_command(command, words))
+		return handled;
+	if (command != "expect")
+		return unhandled;
+	auto const start{words.tellg()};
+	std::string what;
+	words >> what;
+	if (selftest_crossing_expected(what, words))
+		return handled;
+	words.clear();
+	words.seekg(start);
+	return unhandled;
+}
+
+namespace
+{
+
+// the place in the plan the next two words give, x and z
+glm::dvec2 point_of(std::istringstream &Words)
+{
+	glm::dvec2 place{0.0};
+	Words >> place.x >> place.y;
+	return place;
+}
+
+// the lowest and the highest corner of the square around the outline
+std::pair<glm::dvec2, glm::dvec2> extent_of(std::vector<glm::dvec2> const &Outline)
+{
+	glm::dvec2 low{1e9};
+	glm::dvec2 high{-1e9};
+	for (auto const &corner : Outline)
 	{
-		double x0{0.0}, z0{0.0}, x1{0.0}, z1{0.0}, height{0.0};
+		low = glm::min(low, corner);
+		high = glm::max(high, corner);
+	}
+	return {low, high};
+}
+
+// the pieces of the roads which are in the scenery, the ones the editor took away left out
+std::vector<road_node *> roads_laid()
+{
+	std::vector<road_node *> roads;
+	for (auto *road : simulation::Roads.sequence())
+		if (road != nullptr && false == road->m_editorremoved)
+			roads.push_back(road);
+	return roads;
+}
+
+// a crossing as it's built, 32 m around the place, and what road_crossing::check() finds in it
+class crossing_check
+{
+  public:
+	using triangle = std::array<glm::dvec3, 3>;
+
+	crossing_check(glm::dvec2 const &Place, std::vector<level_crossing::rail_track> Tracks) : m_place{Place}, m_low{Place - 32.0}, m_high{Place + 32.0}
+	{
+		m_built.tracks = std::move(Tracks);
+		take_roads();
+		take_panels();
+		take_rails();
+		m_defects = road_crossing::check(m_built, m_low, m_high, 0.02, 100000, &m_cracks);
+	}
+	int defects() const
+	{
+		return static_cast<int>(m_defects.size());
+	}
+
+	void tell() const
+	{
+		std::map<std::string, int, std::less<>> kinds;
+		for (auto const &entry : m_defects)
+			++kinds[entry.kind];
+		std::string summary;
+		for (auto const &[kind, count] : kinds)
+			summary += std::format(" {} {}", kind, count);
+		WriteLog(format("SELFTEST crossingholes %.1f %.1f: %zu defects%s; %zu rays through cracks under %.2f mm; %zu triangles of the road, %zu of the panels, %zu of the rails, %zu tracks", m_place.x,
+		                m_place.y, m_defects.size(), summary.c_str(), m_cracks, road_crossing::crack_width * 1000.0, m_built.road.size(), m_built.panels.size(), m_built.rails.size(), m_built.tracks.size()));
+		for (auto const &entry : m_defects | std::views::take(40))
+			WriteLog(format("SELFTEST crossingholes defect %s at %.3f %.3f %.3f", entry.kind.c_str(), entry.point.x, entry.point.y, entry.point.z));
+	}
+	// the triangles and what's found, for the map of the crossing
+	void write(std::filesystem::path const &File) const
+	{
+		std::ofstream out{File};
+		out.precision(12);
+		out << "low," << m_low.x << ',' << m_low.y << ",high," << m_high.x << ',' << m_high.y << '\n';
+		for (std::size_t i = 0; i < m_built.road.size(); ++i)
+		{
+			write(out, "road", m_built.road[i]);
+			out << ',' << (i < m_pieces.size() ? m_pieces[i] : std::string{}) << '\n';
+		}
+		for (auto const &panel : m_built.panels)
+		{
+			write(out, "panel", panel);
+			out << '\n';
+		}
+		for (auto const &rail : m_built.rails)
+		{
+			write(out, "rail", rail);
+			out << '\n';
+		}
+		for (auto const &entry : m_defects)
+			out << "D," << entry.kind << ',' << entry.point.x << ',' << entry.point.z << ',' << entry.point.y << '\n';
+	}
+
+  private:
+	// the stretch between the points lies past the area checked
+	bool far_off(glm::dvec3 const &A, glm::dvec3 const &B) const
+	{
+		return std::max(A.x, B.x) < m_low.x - 10.0 || std::min(A.x, B.x) > m_high.x + 10.0 || std::max(A.z, B.z) < m_low.y - 10.0 || std::min(A.z, B.z) > m_high.y + 10.0;
+	}
+	// the pieces of the roads around, their sides, their grooves and the strips beside the rails
+	void take_roads()
+	{
+		for (auto *piece : roads_laid())
+		{
+			auto const &axis{piece->definition().axis};
+			if (far_off(axis.points[segment_data::point::start], axis.points[segment_data::point::end]))
+				continue;
+			m_built.footprint.emplace_back(axis, editor_road::outer_width(*piece));
+			take(piece->create_shapes(), m_built.road);
+			// which piece each triangle of the road comes from, for the map
+			m_pieces.resize(m_built.road.size(), piece->name());
+		}
+	}
+	// the panels laid along the tracks
+	void take_panels()
+	{
+		for (auto *sweep : simulation::Sweeps.sequence())
+		{
+			if (sweep == nullptr || sweep->m_editorremoved)
+				continue;
+			auto name{sweep->definition().model};
+			std::ranges::transform(name, name.begin(), [](unsigned char const C) { return static_cast<char>(std::tolower(C)); });
+			if (name.starts_with("@cbp/") || name.find("przejazd") != std::string::npos)
+				take(sweep->create_shapes(), m_built.panels);
+		}
+	}
+	// the heads of the rails
+	void take_rails()
+	{
+		for (auto const &rail : m_built.tracks)
+			for (auto const &head : road_crossing::rail_heads(rail, -25.0, 25.0))
+				m_built.rails.push_back(head);
+	}
+	bool inside(triangle const &Triangle) const
+	{
+		return std::ranges::any_of(Triangle, [this](glm::dvec3 const &Corner) { return Corner.x >= m_low.x - 5.0 && Corner.x <= m_high.x + 5.0 && Corner.z >= m_low.y - 5.0 && Corner.z <= m_high.y + 5.0; });
+	}
+	// the triangles of the shapes near the place
+	void take(std::vector<scene::shape_node> const &Shapes, std::vector<triangle> &Into) const
+	{
+		for (auto const &shape : Shapes)
+		{
+			auto const &vertices{shape.data().vertices};
+			for (std::size_t i = 0; i + 2 < vertices.size(); i += 3)
+				if (triangle const corners{vertices[i].position, vertices[i + 1].position, vertices[i + 2].position}; inside(corners))
+					Into.push_back(corners);
+		}
+	}
+	static void write(std::ostream &Out, char const *Kind, triangle const &Triangle)
+	{
+		Out << "T," << Kind;
+		for (auto const &corner : Triangle)
+			Out << ',' << corner.x << ',' << corner.z;
+		for (auto const &corner : Triangle)
+			Out << ',' << corner.y;
+	}
+
+	glm::dvec2 m_place;
+	glm::dvec2 m_low;
+	glm::dvec2 m_high;
+	road_crossing::built_crossing m_built;
+	std::vector<std::string> m_pieces;
+	std::vector<road_crossing::defect> m_defects;
+	std::size_t m_cracks{0};
+};
+
+} // namespace
+
+// the commands of the self-tests of the crossings and what they may expect, a function each; the words after the name of the command
+struct editor_mode::crossing_selftest
+{
+	template <typename mode_type> using entry = std::pair<std::string_view, void (*)(mode_type &, std::istringstream &)>;
+	// one which works with the tools of the editor, and one which only reads them
+	using work = entry<editor_mode>;
+	using look = entry<editor_mode const>;
+
+	// the one of the name done, false where there's none
+	template <typename mode_type, std::size_t entry_count>
+	static bool done(std::array<entry<mode_type>, entry_count> const &Entries, std::string_view const Name, std::type_identity_t<mode_type> &Mode, std::istringstream &Words)
+	{
+		auto const found{std::ranges::find(Entries, Name, &entry<mode_type>::first)};
+		if (found == Entries.end())
+			return false;
+		found->second(Mode, Words);
+		return true;
+	}
+
+	static void lay_road(editor_mode &Mode, std::istringstream &Words)
+	{
+		auto const from{point_of(Words)};
+		auto const to{point_of(Words)};
+		double height{0.0};
 		int lanes{1};
 		float width{3.5f};
-		words >> x0 >> z0 >> x1 >> z1 >> height;
-		if (words >> lanes)
-			words >> width;
+		Words >> height;
+		if (Words >> lanes)
+			Words >> width;
 		road_node::state state;
-		state.forward = state.backward = std::max(1, lanes);
+		state.forward = std::max(1, lanes);
+		state.backward = state.forward;
 		state.lanewidth = width;
-		state.axis.points[segment_data::point::start] = {x0, height, z0};
-		state.axis.points[segment_data::point::end] = {x1, height, z1};
+		state.axis.points[segment_data::point::start] = {from.x, height, from.y};
+		state.axis.points[segment_data::point::end] = {to.x, height, to.y};
 		state.normalize();
 		std::vector<road_node::state> states;
 		for (auto const &piece : editor_road::refine({state.axis}, 50.0))
@@ -1054,11 +1530,10 @@ editor_mode::selftest_result editor_mode::selftest_crossing(std::string const &c
 		}
 		editor_road::record record;
 		record.roads_created = editor_road::create(states);
-		WriteLog(format("SELFTEST roadlay: %zu pieces from %.1f %.1f to %.1f %.1f at %.2f m", record.roads_created.size(), x0, z0, x1, z1, height));
-		push_road_snapshot(std::move(record));
-		return selftest_result::handled;
+		WriteLog(format("SELFTEST roadlay: %zu pieces from %.1f %.1f to %.1f %.1f at %.2f m", record.roads_created.size(), from.x, from.y, to.x, to.y, height));
+		Mode.push_road_snapshot(std::move(record));
 	}
-	if (command == "crossingprobe")
+	static void probe(editor_mode const &, std::istringstream &)
 	{
 		for (auto *road : simulation::Roads.sequence())
 		{
@@ -1069,34 +1544,30 @@ editor_mode::selftest_result editor_mode::selftest_crossing(std::string const &c
 			                state.axis.points[0].z, state.axis.points[3].x, state.axis.points[3].y, state.axis.points[3].z, state.axis.rolls[0], state.axis.rolls[1], road->gaps().size(),
 			                road->covers().size()));
 		}
-		return selftest_result::handled;
 	}
-	if (command == "crossinglaypanels")
+	static void lay_panels(editor_mode &Mode, std::istringstream &Words)
 	{
 		// the panels laid on the crossing of the road at the point, as its button lays them
-		double x{0.0}, z{0.0};
-		std::string inner{"cbp"}, outer;
-		words >> x >> z;
-		if (std::string model; words >> model)
+		auto const place{point_of(Words)};
+		std::string inner{"cbp"};
+		std::string outer;
+		if (std::string model; Words >> model)
 		{
 			inner = model;
-			if (words >> model)
+			if (Words >> model)
 				outer = model;
 		}
-		auto *road{editor_road::nearest({x, 0.0, z}, 0.0)};
-		auto const done{road != nullptr ? crossing_lay_panels(*road, inner, outer) : std::string{"no road there"}};
+		auto *road{editor_road::nearest({place.x, 0.0, place.y}, 0.0)};
+		auto const done{road != nullptr ? Mode.crossing_lay_panels(*road, inner, outer) : std::string{"no road there"}};
 		// as the button does: the offer of the panels taken
-		m_crossing.laid = nullptr;
+		Mode.m_crossing.laid = nullptr;
 		WriteLog("SELFTEST crossinglaypanels: " + done);
-		return selftest_result::handled;
 	}
-	if (command == "crossingreport")
+	static void report(editor_mode const &, std::istringstream &Words)
 	{
 		// crossingreport <x> <z>   what the piece of the road nearest the point makes of the crossing: the tracks under it and around it,
 		// whether it follows the surface of the crossing, the tracks it cuts along
-		double x{0.0}, z{0.0};
-		words >> x >> z;
-		if (auto *road{editor_road::nearest({x, 0.0, z}, 0.0)}; road != nullptr)
+		if (auto const place{point_of(Words)}; auto *road{editor_road::nearest({place.x, 0.0, place.y}, 0.0)})
 		{
 			WriteLog("SELFTEST crossingreport " + road->crossing_report());
 			// and the tracks as the editor laid the road over them
@@ -1107,16 +1578,14 @@ editor_mode::selftest_result editor_mode::selftest_crossing(std::string const &c
 			WriteLog(format("SELFTEST crossingreport   axis %.6f,%.6f,%.6f -> %.6f,%.6f,%.6f rolls %.6f %.6f", axis.points[0].x, axis.points[0].y, axis.points[0].z, axis.points[3].x, axis.points[3].y,
 			                axis.points[3].z, axis.rolls[0], axis.rolls[1]));
 		}
-		return selftest_result::handled;
 	}
-	if (command == "crossingcovers")
+	static void tell_covers(editor_mode const &, std::istringstream &Words)
 	{
 		// crossingcovers <x> <z>   the panels around the piece of the road at the point and whether it leaves its surface out under each
-		double x{0.0}, z{0.0};
-		words >> x >> z;
-		auto *road{editor_road::nearest({x, 0.0, z}, 0.0)};
+		auto const place{point_of(Words)};
+		auto const *road{editor_road::nearest({place.x, 0.0, place.y}, 0.0)};
 		if (road == nullptr)
-			return selftest_result::handled;
+			return;
 		auto const &axis{road->definition().axis};
 		auto const reach{editor_road::outer_width(*road)};
 		auto const &a{axis.points[segment_data::point::start]};
@@ -1124,13 +1593,10 @@ editor_mode::selftest_result editor_mode::selftest_crossing(std::string const &c
 		auto const panels{crossing_panels_near(glm::min(glm::dvec2{a.x, a.z}, glm::dvec2{b.x, b.z}) - glm::dvec2{reach + 12.0}, glm::max(glm::dvec2{a.x, a.z}, glm::dvec2{b.x, b.z}) + glm::dvec2{reach + 12.0})};
 		for (auto const &panel : panels)
 		{
-			glm::dvec2 low{1e9}, high{-1e9}, middle{0.0};
+			auto const [low, high]{extent_of(panel.outline)};
+			glm::dvec2 middle{0.0};
 			for (auto const &corner : panel.outline)
-			{
-				low = glm::min(low, corner);
-				high = glm::max(high, corner);
 				middle += corner;
-			}
 			middle /= static_cast<double>(std::max<std::size_t>(1, panel.outline.size()));
 			double height{0.0};
 			auto const on{road_crossing::surface_at(axis, reach, middle, height)};
@@ -1138,183 +1604,103 @@ editor_mode::selftest_result editor_mode::selftest_crossing(std::string const &c
 			WriteLog(format("SELFTEST crossingcovers %s: panel x %.3f..%.3f z %.3f..%.3f top %.3f, %zu faces, the middle %s at %.3f, covered %d", road->name().c_str(), low.x, high.x, low.y, high.y,
 			                panel.top, panel.faces.size(), on ? "on the piece" : "off it", height, covered ? 1 : 0));
 		}
-		return selftest_result::handled;
 	}
-	if (command == "nodebank")
+	static void show_nodebank(editor_mode const &Mode, std::istringstream &Words)
 	{
 		// the window of the node bank open or closed, as its item of the menu of the windows does
 		int open{1};
-		words >> open;
-		ui()->nodebank().is_open = open != 0;
-		return selftest_result::handled;
+		Words >> open;
+		Mode.ui()->nodebank().is_open = open != 0;
 	}
-	if (command == "crossingholes")
+	static void find_holes(editor_mode &Mode, std::istringstream &Words)
 	{
-		double x{0.0}, z{0.0};
+		auto const place{point_of(Words)};
 		std::string file;
-		words >> x >> z >> file;
-		m_crossing.defects = -1;
-		auto *road{editor_road::nearest({x, 0.0, z}, 0.0)};
+		Words >> file;
+		Mode.m_crossing.defects = -1;
+		auto *road{editor_road::nearest({place.x, 0.0, place.y}, 0.0)};
 		if (road == nullptr)
 		{
 			WriteLog("SELFTEST crossingholes: no road there");
-			return selftest_result::handled;
+			return;
 		}
-		road_crossing::built_crossing built;
-		std::vector<std::string> pieces;
-		built.tracks = editor_road::rails_under(*road);
-		glm::dvec2 low{x - 32.0, z - 32.0}, high{x + 32.0, z + 32.0};
-		auto const inside = [&](std::array<glm::dvec3, 3> const &T) {
-			for (auto const &corner : T)
-				if (corner.x >= low.x - 5.0 && corner.x <= high.x + 5.0 && corner.z >= low.y - 5.0 && corner.z <= high.y + 5.0)
-					return true;
-			return false;
-		};
-		auto const take = [&](std::vector<scene::shape_node> const &Shapes, std::vector<std::array<glm::dvec3, 3>> &Into) {
-			for (auto const &shape : Shapes)
-			{
-				auto const &vertices{shape.data().vertices};
-				for (std::size_t i = 0; i + 2 < vertices.size(); i += 3)
-				{
-					std::array<glm::dvec3, 3> const triangle{vertices[i].position, vertices[i + 1].position, vertices[i + 2].position};
-					if (inside(triangle))
-						Into.push_back(triangle);
-				}
-			}
-		};
-		// the road as built: the pieces of the roads around, their sides, their grooves and the strips beside the rails
-		for (auto *piece : simulation::Roads.sequence())
-		{
-			if (piece == nullptr || piece->m_editorremoved)
-				continue;
-			auto const &axis{piece->definition().axis};
-			auto const &a{axis.points[segment_data::point::start]};
-			auto const &b{axis.points[segment_data::point::end]};
-			if (std::max(a.x, b.x) < low.x - 10.0 || std::min(a.x, b.x) > high.x + 10.0 || std::max(a.z, b.z) < low.y - 10.0 || std::min(a.z, b.z) > high.y + 10.0)
-				continue;
-			built.footprint.emplace_back(piece->definition().axis, editor_road::outer_width(*piece));
-			take(piece->create_shapes(), built.road);
-			// which piece each triangle of the road comes from, for the map
-			pieces.resize(built.road.size(), piece->name());
-		}
-		// the panels laid along the tracks
-		for (auto *sweep : simulation::Sweeps.sequence())
-		{
-			if (sweep == nullptr || sweep->m_editorremoved)
-				continue;
-			auto name{sweep->definition().model};
-			std::transform(name.begin(), name.end(), name.begin(), [](unsigned char C) { return static_cast<char>(std::tolower(C)); });
-			if (name.rfind("@cbp/", 0) != 0 && name.find("przejazd") == std::string::npos)
-				continue;
-			take(sweep->create_shapes(), built.panels);
-		}
-		// the heads of the rails
-		for (auto const &rail : built.tracks)
-			for (auto const &triangle : road_crossing::rail_heads(rail, -25.0, 25.0))
-				built.rails.push_back(triangle);
-		std::size_t cracks{0};
-		auto const defects{road_crossing::check(built, low, high, 0.02, 100000, &cracks)};
-		m_crossing.defects = static_cast<int>(defects.size());
-		std::map<std::string, int> kinds;
-		for (auto const &entry : defects)
-			++kinds[entry.kind];
-		std::string summary;
-		for (auto const &[kind, count] : kinds)
-			summary += " " + kind + " " + std::to_string(count);
-		WriteLog(format("SELFTEST crossingholes %.1f %.1f: %zu defects%s; %zu rays through cracks under %.2f mm; %zu triangles of the road, %zu of the panels, %zu of the rails, %zu tracks", x, z,
-		                defects.size(), summary.c_str(), cracks, road_crossing::crack_width * 1000.0, built.road.size(), built.panels.size(), built.rails.size(), built.tracks.size()));
-		for (std::size_t i = 0; i < defects.size() && i < 40; ++i)
-			WriteLog(format("SELFTEST crossingholes defect %s at %.3f %.3f %.3f", defects[i].kind.c_str(), defects[i].point.x, defects[i].point.y, defects[i].point.z));
+		crossing_check const found{place, editor_road::rails_under(*road)};
+		Mode.m_crossing.defects = found.defects();
+		found.tell();
 		if (false == file.empty())
-		{
-			std::ofstream out{file};
-			out.precision(12);
-			out << "low," << low.x << ',' << low.y << ",high," << high.x << ',' << high.y << '\n';
-			auto const write = [&](char const *Kind, std::vector<std::array<glm::dvec3, 3>> const &Triangles) {
-				for (auto const &t : Triangles)
-					out << "T," << Kind << ',' << t[0].x << ',' << t[0].z << ',' << t[1].x << ',' << t[1].z << ',' << t[2].x << ',' << t[2].z << ',' << t[0].y << ',' << t[1].y << ',' << t[2].y << '\n';
-			};
-			for (std::size_t i = 0; i < built.road.size(); ++i)
-			{
-				auto const &t{built.road[i]};
-				out << "T,road," << t[0].x << ',' << t[0].z << ',' << t[1].x << ',' << t[1].z << ',' << t[2].x << ',' << t[2].z << ',' << t[0].y << ',' << t[1].y << ',' << t[2].y << ','
-				    << (i < pieces.size() ? pieces[i] : std::string{}) << '\n';
-			}
-			write("panel", built.panels);
-			write("rail", built.rails);
-			for (auto const &entry : defects)
-				out << "D," << entry.kind << ',' << entry.point.x << ',' << entry.point.z << ',' << entry.point.y << '\n';
-		}
-		return selftest_result::handled;
+			found.write(file);
 	}
-	if (command == "crossingfix")
+	static void fix(editor_mode &Mode, std::istringstream &Words)
 	{
 		// the fix of a crossing refused for the cant, as its button applies it; level, lower: the fixes of one refused for the break of
 		// the grade line at the heads of two tracks side by side
 		std::string which;
-		words >> which;
-		auto const done{which == "level" ? crossing_level_tracks() : which == "lower" ? crossing_lower_for_breaks() : crossing_lower_cant()};
+		Words >> which;
+		std::string done;
+		if (which == "level")
+			done = Mode.crossing_level_tracks();
+		else if (which == "lower")
+			done = Mode.crossing_lower_for_breaks();
+		else
+			done = Mode.crossing_lower_cant();
 		WriteLog("SELFTEST crossingfix: " + (done.empty() ? std::string{"nothing to fix"} : done));
 		if (false == done.empty())
-			ui()->set_status(done, false);
-		return selftest_result::handled;
+			Mode.ui()->set_status(done, false);
 	}
-	if (command == "workarea")
+	static void choose_area(editor_mode &Mode, std::istringstream &Words)
 	{
 		// the field of work, as the row of the fields over the toolbar chooses it
 		std::string name;
-		words >> name;
-		choose_work_area(name == "tracks" ? work_area::tracks : name == "roads" ? work_area::roads : name == "terrain" ? work_area::terrain : work_area::surroundings);
-		return selftest_result::handled;
+		Words >> name;
+		using enum work_area;
+		auto area{surroundings};
+		if (name == "tracks")
+			area = tracks;
+		else if (name == "roads")
+			area = roads;
+		else if (name == "terrain")
+			area = terrain;
+		Mode.choose_work_area(area);
 	}
-	if (command == "roadlanes")
+	static void show_lanes(editor_mode &Mode, std::istringstream &Words)
 	{
 		// the lanes of the roads drawn over the view, or not (the button of the road tool)
 		int shown{1};
-		words >> shown;
-		if (roadTool->LanesShown() != (shown != 0))
-			roadTool->ToggleLanes();
-		return selftest_result::handled;
+		Words >> shown;
+		if (Mode.roadTool->LanesShown() != (shown != 0))
+			Mode.roadTool->ToggleLanes();
 	}
-	if (command == "crossingpanels")
+	static void tell_panels(editor_mode const &, std::istringstream &)
 	{
 		// 100 km around: the region on the plane goes through every section of the square
 		for (auto const &panel : editor_road::crossing_panels(glm::dvec2{-1e5}, glm::dvec2{1e5}))
 		{
-			glm::dvec2 low{1e9}, high{-1e9};
-			for (auto const &corner : panel.outline)
-			{
-				low = glm::min(low, corner);
-				high = glm::max(high, corner);
-			}
+			auto const [low, high]{extent_of(panel.outline)};
 			WriteLog(format("SELFTEST crossingpanel: %zu corners, x %.3f..%.3f, z %.3f..%.3f, top %.3f", panel.outline.size(), low.x, high.x, low.y, high.y, panel.top));
 		}
-		return selftest_result::handled;
 	}
-	if (command != "expect")
-		return selftest_result::unhandled;
-	auto const start{words.tellg()};
-	std::string what;
-	words >> what;
-	if (what == "roadsurface")
+	static void expect_surface(editor_mode const &, std::istringstream &Words)
 	{
-		double x{0.0}, z{0.0}, height{0.0}, tolerance{0.001};
-		words >> x >> z >> height >> tolerance;
+		auto const place{point_of(Words)};
+		double height{0.0};
+		double tolerance{0.001};
+		Words >> height >> tolerance;
 		double got{0.0};
-		auto const found{road_surface_height({x, 0.0, z}, got)};
-		crossing_expectation(found && std::abs(got - height) <= tolerance, format("roadsurface %.2f %.2f", x, z), found ? format("%.4f", got) : std::string{"no road"}, format("%.4f +- %.4f", height, tolerance));
-		return selftest_result::handled;
+		auto const found{road_surface_height({place.x, 0.0, place.y}, got)};
+		crossing_expectation(found && std::abs(got - height) <= tolerance, format("roadsurface %.2f %.2f", place.x, place.y), found ? format("%.4f", got) : std::string{"no road"}, format("%.4f +- %.4f", height, tolerance));
 	}
-	if (what == "railhead")
+	static void expect_railhead(editor_mode const &, std::istringstream &Words)
 	{
-		std::string name, side;
-		double distance{0.0}, tolerance{0.001};
-		words >> name >> side >> distance >> tolerance;
+		std::string name;
+		std::string side;
+		double distance{0.0};
+		double tolerance{0.001};
+		Words >> name >> side >> distance >> tolerance;
 		auto const *track{simulation::Paths.find(name)};
 		if (track == nullptr)
 		{
 			crossing_expectation(false, "railhead " + name, "no track", "a track");
-			return selftest_result::handled;
+			return;
 		}
 		auto rail{level_crossing::track_at(*track->CurrentSegment(), distance)};
 		rail.gauge = std::abs(track->fTrackWidth);
@@ -1327,99 +1713,122 @@ editor_mode::selftest_result editor_mode::selftest_crossing(std::string const &c
 		auto const wanted{head.y};
 		crossing_expectation(found && std::abs(got - wanted) <= tolerance, format("railhead %s %s %.1f", name.c_str(), side.c_str(), distance), found ? format("%.4f", got) : std::string{"no road"},
 		                     format("%.4f +- %.4f", wanted, tolerance));
-		return selftest_result::handled;
 	}
-	if (what == "crossing")
+	static void expect_outcome(editor_mode const &Mode, std::istringstream &Words)
 	{
-		std::string mode, text;
-		words >> mode;
-		std::getline(words, text);
+		std::string mode;
+		std::string text;
+		Words >> mode;
+		std::getline(Words, text);
 		text.erase(0, text.find_first_not_of(' '));
-		auto const holds{m_crossing.last.find(text) != std::string::npos};
-		crossing_expectation(mode == "lacks" ? false == holds : holds, "crossing " + mode + " " + text, m_crossing.last, text);
-		return selftest_result::handled;
+		auto const holds{Mode.m_crossing.last.find(text) != std::string::npos};
+		crossing_expectation(holds != (mode == "lacks"), "crossing " + mode + " " + text, Mode.m_crossing.last, text);
 	}
-	if (what == "crossingrefused")
+	static void expect_refusal(editor_mode const &Mode, std::istringstream &Words)
 	{
 		int wanted{0};
 		std::string kind{"cant"};
-		words >> wanted >> kind;
-		auto const refused{kind == "ramp" ? m_crossing.ramp.has_value() : kind == "break" ? m_crossing.breaks.has_value() : m_crossing.fix.has_value()};
+		Words >> wanted >> kind;
+		auto refused{Mode.m_crossing.fix.has_value()};
+		if (kind == "ramp")
+			refused = Mode.m_crossing.ramp.has_value();
+		else if (kind == "break")
+			refused = Mode.m_crossing.breaks.has_value();
 		crossing_expectation(refused == (wanted != 0), "crossingrefused " + kind, refused ? "1" : "0", std::to_string(wanted));
-		return selftest_result::handled;
 	}
-	if (what == "crossingholes")
+	static void expect_holes(editor_mode const &Mode, std::istringstream &Words)
 	{
 		int wanted{0};
-		words >> wanted;
-		crossing_expectation(m_crossing.defects == wanted, "crossingholes", std::to_string(m_crossing.defects), std::to_string(wanted));
-		return selftest_result::handled;
+		Words >> wanted;
+		crossing_expectation(Mode.m_crossing.defects == wanted, "crossingholes", std::to_string(Mode.m_crossing.defects), std::to_string(wanted));
 	}
-	if (what == "roadcovered")
+	static void expect_cover(editor_mode const &, std::istringstream &Words)
 	{
-		double x{0.0}, z{0.0};
+		auto const place{point_of(Words)};
 		int wanted{0};
-		words >> x >> z >> wanted;
+		Words >> wanted;
 		auto inside{false};
-		for (auto const *road : simulation::Roads.sequence())
-			if (road != nullptr && false == road->m_editorremoved)
-				for (auto const &cover : road->covers())
-					inside |= level_crossing::touches(cover, {x, z}, {x, z});
-		crossing_expectation(inside == (wanted != 0), format("roadcovered %.3f %.3f", x, z), inside ? "1" : "0", std::to_string(wanted));
-		return selftest_result::handled;
+		for (auto const *road : roads_laid())
+			inside |= std::ranges::any_of(road->covers(), [&place](auto const &Cover) { return level_crossing::touches(Cover, place, place); });
+		crossing_expectation(inside == (wanted != 0), format("roadcovered %.3f %.3f", place.x, place.y), inside ? "1" : "0", std::to_string(wanted));
 	}
-	if (what == "cbprows")
+	static void expect_cbp_rows(editor_mode const &, std::istringstream &Words)
 	{
 		int wanted{0};
 		std::string model;
-		words >> wanted >> model;
+		Words >> wanted >> model;
 		int count{0};
 		for (auto const *sweep : simulation::Sweeps.sequence())
-			if (sweep != nullptr && false == sweep->m_editorremoved && sweep->definition().model.rfind("@cbp/", 0) == 0 && (model.empty() || sweep->definition().model == model))
+			if (sweep != nullptr && false == sweep->m_editorremoved && sweep->definition().model.starts_with("@cbp/") && (model.empty() || sweep->definition().model == model))
 				++count;
 		crossing_expectation(count == wanted, "cbprows " + model, std::to_string(count), std::to_string(wanted));
-		return selftest_result::handled;
 	}
-	if (what == "roadpieces")
+	static void expect_pieces(editor_mode const &, std::istringstream &Words)
 	{
 		int wanted{0};
-		words >> wanted;
-		int count{0};
-		for (auto const *road : simulation::Roads.sequence())
-			if (road != nullptr && false == road->m_editorremoved)
-				++count;
+		Words >> wanted;
+		auto const count{static_cast<int>(roads_laid().size())};
 		crossing_expectation(count == wanted, "roadpieces", std::to_string(count), std::to_string(wanted));
-		return selftest_result::handled;
 	}
-	if (what == "roadlength")
+	static void expect_length(editor_mode const &, std::istringstream &Words)
 	{
 		double wanted{0.0};
 		double tolerance{0.0};
-		words >> wanted >> tolerance;
+		Words >> wanted >> tolerance;
 		double length{0.0};
-		for (auto const *road : simulation::Roads.sequence())
-			if (road != nullptr && false == road->m_editorremoved)
-			{
-				auto const &points{road->definition().axis.points};
-				length += geometry::plan_distance(points[segment_data::point::start], points[segment_data::point::end]);
-			}
+		for (auto const *road : roads_laid())
+		{
+			auto const &points{road->definition().axis.points};
+			length += geometry::plan_distance(points[segment_data::point::start], points[segment_data::point::end]);
+		}
 		crossing_expectation(std::abs(length - wanted) <= tolerance, "roadlength", format("%.2f", length), format("%.2f within %.2f", wanted, tolerance));
-		return selftest_result::handled;
 	}
-	if (what == "roadgaps")
+	static void expect_gap(editor_mode const &, std::istringstream &Words)
 	{
-		double x{0.0}, z{0.0};
+		auto const place{point_of(Words)};
 		int wanted{0};
-		words >> x >> z >> wanted;
-		auto const *road{editor_road::nearest({x, 0.0, z}, 0.0)};
-		auto inside{false};
-		if (road != nullptr)
-			for (auto const &gap : road->gaps())
-				inside |= level_crossing::touches(gap, {x, z}, {x, z});
-		crossing_expectation(inside == (wanted != 0), format("roadgaps %.3f %.3f", x, z), inside ? "1" : "0", std::to_string(wanted));
-		return selftest_result::handled;
+		Words >> wanted;
+		auto const *road{editor_road::nearest({place.x, 0.0, place.y}, 0.0)};
+		auto const inside{road != nullptr && std::ranges::any_of(road->gaps(), [&place](auto const &Gap) { return level_crossing::touches(Gap, place, place); })};
+		crossing_expectation(inside == (wanted != 0), format("roadgaps %.3f %.3f", place.x, place.y), inside ? "1" : "0", std::to_string(wanted));
 	}
-	words.clear();
-	words.seekg(start);
-	return selftest_result::unhandled;
+};
+
+// the command of the crossings done; false: none of them
+bool editor_mode::selftest_crossing_command(std::string_view const Command, std::istringstream &Words)
+{
+	static constexpr std::array<crossing_selftest::work, 6> commands{{
+		{"roadlay", &crossing_selftest::lay_road},
+		{"crossinglaypanels", &crossing_selftest::lay_panels},
+		{"crossingholes", &crossing_selftest::find_holes},
+		{"crossingfix", &crossing_selftest::fix},
+		{"workarea", &crossing_selftest::choose_area},
+		{"roadlanes", &crossing_selftest::show_lanes},
+	}};
+	static constexpr std::array<crossing_selftest::look, 5> looks{{
+		{"crossingprobe", &crossing_selftest::probe},
+		{"crossingreport", &crossing_selftest::report},
+		{"crossingcovers", &crossing_selftest::tell_covers},
+		{"nodebank", &crossing_selftest::show_nodebank},
+		{"crossingpanels", &crossing_selftest::tell_panels},
+	}};
+	return crossing_selftest::done(commands, Command, *this, Words) || crossing_selftest::done(looks, Command, *this, Words);
+}
+
+// the expectation of the crossings checked; false: none of them
+bool editor_mode::selftest_crossing_expected(std::string_view const What, std::istringstream &Words) const
+{
+	static constexpr std::array<crossing_selftest::look, 10> expected{{
+		{"roadsurface", &crossing_selftest::expect_surface},
+		{"railhead", &crossing_selftest::expect_railhead},
+		{"crossing", &crossing_selftest::expect_outcome},
+		{"crossingrefused", &crossing_selftest::expect_refusal},
+		{"crossingholes", &crossing_selftest::expect_holes},
+		{"roadcovered", &crossing_selftest::expect_cover},
+		{"cbprows", &crossing_selftest::expect_cbp_rows},
+		{"roadpieces", &crossing_selftest::expect_pieces},
+		{"roadlength", &crossing_selftest::expect_length},
+		{"roadgaps", &crossing_selftest::expect_gap},
+	}};
+	return crossing_selftest::done(expected, What, *this, Words);
 }

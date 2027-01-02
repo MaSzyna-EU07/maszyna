@@ -15,37 +15,6 @@ using namespace track_rails;
 
 namespace {
 
-// a wing rail ending right beside a check rail of the rail it runs along goes on in its place up to the far end of it, past the end of the wing
-std::vector<glm::dvec2> wing_extension( TTrack const &Track, track_rails::check_rail_set const &Checks, track_rails::rail_crossing const &Crossing, double const Toward, double const Slope ) {
-
-    auto const &partner { *Crossing.track };
-    auto const partnerdirection { Crossing.aligned ? -Toward : Toward };
-    std::vector<glm::dvec2> knots;
-    auto const partnerchecks { &partner == &Track ? Checks : rail_checks( partner ) };
-    auto const wingend { Crossing.otherat + partnerdirection * wing_reach( Slope ) };
-    auto farend { 0.0 };
-    if( false == replaced_check( partnerchecks[ Crossing.otherpath ][ Crossing.otherside > 0 ], wingend, partnerdirection, farend ) ) {
-        return knots;
-    }
-    auto const theirs { make_gauge_line( path_segment( partner, Crossing.otherpath ), Crossing.otherside * ( 0.5 * std::abs( partner.fTrackWidth ) - flangeway ), 0.0 ) };
-    auto const ours { make_gauge_line( path_segment( Track, Crossing.path ), Crossing.side * ( 0.5f * std::abs( Track.fTrackWidth ) ), 0.0 ) };
-    auto s { Crossing.at - Toward * wing_reach( Slope ) };
-    auto const count { std::max( 1, static_cast<int>( std::ceil( std::abs( farend - wingend ) / 0.5 ) ) ) };
-    for( int i = 1; i <= count; ++i ) {
-        glm::dvec3 target;
-        glm::dvec3 tangent;
-        glm::dvec3 point;
-        theirs.at( glm::mix( wingend, farend, static_cast<double>( i ) / count ), target, tangent );
-        for( int step = 0; step < 4; ++step ) {
-            ours.at( s, point, tangent );
-            s += glm::dot( plan( target - point ), glm::normalize( plan( tangent ) ) );
-        }
-        ours.at( s, point, tangent );
-        knots.emplace_back( s, -glm::dot( plan( target - point ), plan( ours.normal( s, Crossing.side ) ) ) );
-    }
-    return knots;
-}
-
 // a wing rail bent out along the flangeway of the other rail of its frog, from where that closes in on ours on to Wingend
 knots::line flangeway_wing( TTrack const &Track, track_rails::rail_crossing const &Crossing, double const Throat, double const Wingend ) {
 
@@ -552,14 +521,12 @@ void TTrack::rail_planner::fill_guards() {
     }
 }
 
-// the spacers between the check rails beside a rail and the rail, but for the check rails a wing rail goes on in place of
+// the spacers between the check rails beside a rail and the rail
 void TTrack::rail_planner::fill_checks( int const Path, int const Side ) {
 
     for( auto const &check : m_layout.checks[ Path ][ Side ] ) {
-        if( false == replaced_by_wing( check, m_layout.wingends[ Path ][ Side ] ) ) {
-            auto const fills { check_fills( check, m_size ) };
-            m_layout.fills[ Path ][ Side ].insert( m_layout.fills[ Path ][ Side ].end(), fills.begin(), fills.end() );
-        }
+        auto const fills { check_fills( check, m_size ) };
+        m_layout.fills[ Path ][ Side ].insert( m_layout.fills[ Path ][ Side ].end(), fills.begin(), fills.end() );
     }
 }
 
@@ -627,9 +594,7 @@ void TTrack::rail_planner::acute_frog( rail_crossing const &Crossing, double con
 
     auto &plan { plan_of( Crossing ) };
     auto const slope { std::tan( Crossing.angle ) };
-    m_layout.wingends[ Crossing.path ][ Crossing.side > 0 ].emplace_back( Crossing.at - Toward * wing_reach( slope ), -Toward );
-    auto const extension { wing_extension( m_track, m_layout.checks, Crossing, Toward, slope ) };
-    designed_acute( plan, m_track, Crossing, Toward, slope, extension.empty() ? Crossing.at - Toward * wing_reach( slope ) : extension.back().x );
+    designed_acute( plan, m_track, Crossing, Toward, slope, Crossing.at - Toward * wing_reach( slope ) );
     // the nose is carved yet, it ends near where its legs get as wide as its tip
     auto const half { slope / ( 1.0 + std::sqrt( 1.0 + slope * slope ) ) };
     auto const nose { Crossing.at - Toward * ( 0.5 * nose_tip / half - 0.1 ) };
@@ -783,7 +748,7 @@ void TTrack::rail_planner::movable_frog( rail_crossing const &Crossing, double c
         auto const t { std::clamp( ( At - throat ) / length, 0.0, 1.0 ) };
         return flangeway * ( 1.0 - t * t * ( 3.0 - 2.0 * t ) ); };
     // the legs are carved as they lie with the first path set, the leg of the second one pushed over: the same whichever is set
-    auto const flare { std::max( Crossing.at + wing_reach( slope ), throat + length + 0.5 ) };
+    auto const flare { Crossing.at + movable_wing_reach( slope ) };
     auto const wing { flangeway_wing( m_track, Crossing, throat, flare ) };
     knots::line carved;
     knots::line offsets;
@@ -792,7 +757,6 @@ void TTrack::rail_planner::movable_frog( rail_crossing const &Crossing, double c
         carved.emplace_back( at, -pushed( at ) );
         offsets.emplace_back( at, -Push * pushed( at ) );
     }
-    m_layout.wingends[ Crossing.path ][ Crossing.side > 0 ].emplace_back( flare, 1.0 );
     track_rails::rail_cut cut;
     cut.at = Crossing.at;
     cut.carved = true;

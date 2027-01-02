@@ -92,6 +92,8 @@ std::vector<glm::dvec2> zones_of( sampled_path const &Path, std::vector<sampled_
             return beside( Other, Point, shared_spacing( Path, Other ), gap, otherdirection ) && gap < shared_spacing( Path, Other ); } ); } );
 }
 
+} // namespace
+
 // the stretches left of the first ones once the second ones are taken out, those shorter than the least length left out too
 std::vector<glm::dvec2> without( std::vector<glm::dvec2> const &Stretches, std::vector<glm::dvec2> const &Taken, double const Least ) {
 
@@ -115,6 +117,8 @@ std::vector<glm::dvec2> without( std::vector<glm::dvec2> const &Stretches, std::
     std::erase_if( result, [ Least ]( glm::dvec2 const &Stretch ) { return Stretch.y - Stretch.x < Least; } );
     return result;
 }
+
+namespace {
 
 // the stretches of the line the rails take: of the path laying it, of the paths it carries and of those it keeps clear of
 std::vector<band> bands_on( sampled_path const &Path, glm::dvec2 const &Forward, glm::dvec2 const &Along, std::vector<crossing> const &Members, std::vector<crossing> const &Others ) {
@@ -620,6 +624,48 @@ private:
         }
     }
 
+    // a beam under the rails of several paths out of one plane, as with the tracks uneven, on the line through the point: its height at the
+    // point and its slope along the line, the closest to the feet of all of them. none where they lie in the plane given by the top and
+    // the way across
+    static std::optional<glm::dvec2> levelled( piece const &Piece, sampled_path const &Path, double const Distance, std::vector<crossing> const &Members, glm::dvec3 const &Top, glm::dvec3 const &Across ) {
+
+        glm::dvec2 const flat { glm::normalize( plan( Across ) ) };
+        auto const slope { Across.y / glm::length( plan( Across ) ) };
+        std::vector<glm::dvec2> feet; // by the place along the line, over the plane
+        auto const add = [ &feet, &Piece, &Top, &flat, slope ]( sampled_path const &Carried, double const At ) {
+            glm::dvec3 middle;
+            glm::dvec3 across;
+            glm::dvec3 along;
+            rail_frame( Carried, At, middle, across, along );
+            for( auto const side : { -0.5, 0.5 } ) {
+                auto const foot { middle + across * ( side * Carried.gauge ) };
+                if( auto const place { glm::dot( plan( foot - Top ), flat ) }; place > Piece.from && place < Piece.to ) {
+                    feet.emplace_back( place, foot.y - Top.y - slope * place );
+                }
+            } };
+        add( Path, Distance );
+        for( auto const &crossing : Members ) {
+            if( crossing.carried ) {
+                add( *crossing.path, crossing.at );
+            }
+        }
+        if( feet.size() < 3 || std::ranges::all_of( feet, []( glm::dvec2 const &Foot ) { return std::abs( Foot.y ) < level_least; } ) ) {
+            return std::nullopt;
+        }
+        glm::dvec2 mean { 0.0 };
+        for( auto const &foot : feet ) {
+            mean += foot / static_cast<double>( feet.size() );
+        }
+        auto spread { 0.0 };
+        auto rise { 0.0 };
+        for( auto const &foot : feet ) {
+            spread += ( foot.x - mean.x ) * ( foot.x - mean.x );
+            rise += ( foot.x - mean.x ) * ( foot.y - mean.y );
+        }
+        auto const turned { spread > 0.0 ? rise / spread : 0.0 };
+        return glm::dvec2 { Top.y + mean.y - turned * mean.x, slope + turned };
+    }
+
     // the beams on the line through the point of the path at the distance: the timber of the line led along it, taking the rails of
     // the paths of the cluster it reaches, or the plain sleeper of the path alone
     void lay_line( std::size_t const Index, double const Distance, bool const Led, glm::dvec2 const &Along ) {
@@ -673,7 +719,13 @@ private:
             auto const &piece { pieces[ index ] };
             auto const &way { turned[ index ] };
             if( way == along ) {
-                beams.push_back( { path.track, { top + rolledacross * piece.from, top + rolledacross * piece.to, glm::dvec3 { along.x, 0.0, along.y }, plain, piece.corefrom - piece.from, piece.coreto - piece.from, panel } } );
+                auto from { top + rolledacross * piece.from };
+                auto to { top + rolledacross * piece.to };
+                if( auto const level { levelled( piece, path, Distance, members, top, rolledacross ) }; level.has_value() ) {
+                    from.y = level->x + level->y * piece.from;
+                    to.y = level->x + level->y * piece.to;
+                }
+                beams.push_back( { path.track, { from, to, glm::dvec3 { along.x, 0.0, along.y }, plain, piece.corefrom - piece.from, piece.coreto - piece.from, panel } } );
                 continue;
             }
             // turned about where the middle of its track crosses the line

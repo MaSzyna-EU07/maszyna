@@ -211,16 +211,12 @@ int terrain_materials::layer_index(gfx::terrain_layer const &Layer)
 
 	if (static_cast<int>(m_layers.size()) > m_capacity)
 	{
-		// more room: the arrays are made anew, and every layer copied again
-		auto const capacity{m_capacity * 2};
+		// more room: the arrays are made anew, with the layers they had (a few more at a time: a layer takes some 7 MiB in the
+		// arrays, used or not)
+		auto const capacity{m_capacity + initial_capacity};
 		for (auto const &array : m_arrays)
 			gpu_storage(array, capacity, true);
 		m_capacity = capacity;
-		for (auto &existing : m_layers)
-		{
-			existing.copied = false;
-			existing.attempts = 0;
-		}
 		gpu_changed();
 	}
 	return entry.index;
@@ -404,9 +400,10 @@ void terrain_materials::SetGrass(material_handle const Material, far_grass_paint
 void terrain_materials::updateGrass()
 {
 	far_grass_frame frame;
-	if (Global.gfx_grass && Global.gfx_grass_far)
+	if (Global.gfx_grass && (Global.gfx_grass_far || Global.grassNatural))
 	{
-		frame.light = Global.gfx_grass_light;
+		frame.natural = Global.grassNatural;
+		frame.light = Global.gfx_grass_light || Global.grassNatural;
 		frame.shade = Global.gfx_grass_shade;
 		frame.season = GrassSeason(simulation::Time.year_day());
 		frame.dormant = Global.grassWinter ? GrassDormancy(frame.season) : 0.f;

@@ -48,7 +48,7 @@ void locale::init()
 
 const char* locale::lookup_n(const char *singular, const char *plural, long long n)
 {
-	return translation_catalogue::lookup_n(singular, plural, n, Global.asLang);
+	return translation_catalogue::lookup_plural(singular, plural, n, Global.asLang);
 }
 
 std::string locale::label_cab_control(std::string const &Label)

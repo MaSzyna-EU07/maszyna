@@ -503,10 +503,12 @@ bool move_player(TTrain &Senderlocaltrain, TDynamicObject *Targetvehicle) {
 // a cab for the vehicle
 void make_train(TDynamicObject *Targetvehicle) {
 	auto train{std::make_unique<TTrain>()};
+	// setting up the cab puts the dimmer of the headlights to its default, also over the position a snapshot brought back
+	auto const dimmer{Targetvehicle->physics->DimmerPosition()};
 	if (train->Init(Targetvehicle)) {
 		auto &cab{*train};
 		Trains.insert(train.release());
-		snapshot::cab_made(cab);
+		snapshot::cab_made(cab, dimmer);
 		return;
 	}
 	train.reset();
@@ -530,6 +532,15 @@ void enter_vehicle(command_data const &Command) {
 	}
 	if (!targetvehicle)
 		return;
+
+	if( targetvehicle->MyTrack == nullptr ) {
+		// a car of the road traffic waiting at its spawn point, as the one the player sat in is after a saved game loads
+		if( targetvehicle->name() == Global.local_start_vehicle ) {
+			WriteLog( "The vehicle of the player, \"" + Global.local_start_vehicle + "\", isn't on the road now, the player starts outside" );
+			Global.local_start_vehicle = "ghostview";
+		}
+		return;
+	}
 
 	if( auto *senderlocaltrain { Trains.find_id( command_bounds::Train( Command.param2 ) ) };
 	    senderlocaltrain != nullptr && false == move_player( *senderlocaltrain, targetvehicle ) ) {

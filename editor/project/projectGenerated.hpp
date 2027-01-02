@@ -12,8 +12,10 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/layout/layoutGenerator.hpp"
 #include "editor/project/projectFile.hpp"
 
+#include <concepts>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -32,10 +34,10 @@ namespace project
 std::uint64_t checksum(std::string_view const Text);
 
 // the tracks of the line as the generator made them, written into the file, take the place of the ones the project had of the line
-void record_generated(document &Project, layout::generated_line const &Line, std::string const &File);
+void record_generated(document &Project, layout::generated_line const &Line, std::string_view const File);
 // the switch track of the turnout as the generator made it, written into the file, takes the place of the one the project had of it; it's
 // kept by the main track of the turnout (Project.network has the turnout), which a change of it by hand marks
-void record_generated(document &Project, layout::generated_turnout const &Turnout, std::string const &File);
+void record_generated(document &Project, layout::generated_turnout const &Turnout, std::string_view const File);
 
 struct hand_change
 {
@@ -44,9 +46,23 @@ struct hand_change
 	std::string file;
 	bool missing{false}; // the file has no node of the name any more, or the file can't be read
 };
-// the generated nodes against the text of the files now: Files gives the text of a file by its name in the project, none where it can't be
-// read. The ones whose text isn't the one written, in the order of the project
-std::vector<hand_change> find_hand_changes(document const &Project, std::function<std::optional<std::string>(std::string const &)> const &Files);
+// the texts of files by their names in the project, none where a file can't be read
+using file_texts = std::map<std::string, std::optional<std::string>, std::less<>>;
+// the generated nodes against the text of their files, all of them in Texts. The ones whose text isn't the one written, in the order of
+// the project
+std::vector<hand_change> find_hand_changes(document const &Project, file_texts const &Texts);
+// against the text of the files now: Files gives the text of a file by its name in the project, none where it can't be read, and is asked
+// for each file once
+template <class Reader>
+	requires std::invocable<Reader const &, std::string const &>
+std::vector<hand_change> find_hand_changes(document const &Project, Reader const &Files)
+{
+	file_texts texts;
+	for (auto const &node : Project.generated)
+		if (false == texts.contains(node.file))
+			texts.try_emplace(node.file, Files(node.file));
+	return find_hand_changes(Project, texts);
+}
 // their lines marked as changed by hand in the project; the lines newly marked
 std::set<layout::line_id> mark_hand_changes(document &Project, std::vector<hand_change> const &Changes);
 // the editor may write the tracks of the line again: none of them was changed by hand, or the author decided to write over them

@@ -324,3 +324,13 @@ TEST_CASE("a buckle is laid into its track away from the ends, out of a curve")
 	CHECK(track_buckle::natural(true).amplitude == 200.f);
 	CHECK(track_buckle::natural(false).length == 14.f);
 }
+
+TEST_CASE("a buckle fits a track it lies whole on")
+{
+	track_buckle::shape const buckled{.amplitude = 0.4, .length = 14.0, .centre = 21.0};
+	CHECK(track_buckle::fits(buckled, 42.0));
+	CHECK_FALSE(track_buckle::fits(buckled, 41.9));
+	CHECK_FALSE(track_buckle::fits({.amplitude = 0.4, .length = 14.0, .centre = 20.9}, 100.0));
+	CHECK_FALSE(track_buckle::fits({.amplitude = -1.1, .length = 14.0, .centre = 50.0}, 100.0));
+	CHECK_FALSE(track_buckle::fits({}, 100.0));
+}

@@ -99,9 +99,16 @@ double movable_nose_length( double const Slope ) {
     return 0.4 / Slope;
 }
 
+double movable_wing_reach( double const Slope ) {
+
+    return std::max( wing_reach( Slope ), movable_nose_length( Slope ) - flangeway / Slope + 0.5 );
+}
+
 double check_length( double const Slope ) {
 
-    return std::clamp( 0.5 / Slope, 3.6, 9.0 );
+    // from the throat to where the head of the nose is 40 mm wide, 0.3 m straight past both and the ends bent away (PKP PLK Id-4,
+    // the dimensions of the frogs): 3.2 m at 1:9
+    return ( flangeway + 0.04 ) / Slope + 2.0 * 0.3 + 1.8;
 }
 
 // the rails of the track are cut where they cross other rails: plain tracks and switches; frogs no in eu07.ini turns it off,
@@ -197,27 +204,6 @@ TSegment const &path_segment( TTrack const &Track, int const Path ) {
 double knuckle_bend( double const Into ) {
 
     return std::abs( Into ) / ( 1.0 + std::sqrt( std::max( 0.0, 1.0 - Into * Into ) ) );
-}
-
-// a check rail starting right beside the end of a wing rail running along the same rail, which the wing rail goes on in place of; the far end of it
-bool replaced_check( std::vector<check_rail> const &Checks, double const Wingend, double const Direction, double &Far ) {
-
-    for( auto const &check : Checks ) {
-        auto const nearend { Direction > 0.0 ? check.from : check.to };
-        auto const farend { Direction > 0.0 ? check.to : check.from };
-        auto const gap { ( nearend - Wingend ) * Direction };
-        if( gap > -0.5 && gap < 1.0 && ( farend - Wingend ) * Direction > 0.5 ) {
-            Far = farend;
-            return true;
-        }
-    }
-    return false;
-}
-
-bool replaced_by_wing( check_rail const &Check, knots::line const &Wingends ) {
-
-    auto farend { 0.0 };
-    return std::ranges::any_of( Wingends, [ &Check, &farend ]( glm::dvec2 const &Wing ) { return replaced_check( { Check }, Wing.x, Wing.y, farend ); } );
 }
 
 // gauge line of a rail of a track, along a path of a switch from past its blades when Blades
@@ -725,6 +711,31 @@ planned_check_set planned_checks( TTrack const &Track, std::vector<rail_crossing
     return plans;
 }
 
+// where a wing rail lies along the rail beside it, from the crossing of the two on, and the gap left at its end: a check rail of that rail
+// is a piece of its own and starts past it
+using wing_spans = std::array<std::array<knots::line, 2>, 2>; // path, right side
+
+wing_spans wings_beside( TTrack const &Track, std::vector<rail_crossing> const &Crossings ) {
+
+    wing_spans spans;
+    auto const add = [ &spans ]( int const Path, int const Side, double const At, double const Reach ) {
+        spans[ Path ][ Side > 0 ].emplace_back( std::min( At, At + Reach ), std::max( At, At + Reach ) ); };
+    for( auto const &crossing : Crossings ) {
+        if( crossing.facing < 0.0 && crossing.angle <= middle_angle && false == crossing.track->rail_dimensions().grooved ) {
+            add( crossing.path, crossing.side, crossing.at, std::copysign( wing_reach( std::tan( crossing.angle ) ) + wing_gap, -crossing.into ) );
+        }
+    }
+    if( Track.eType == tt_Switch ) {
+        if( auto const frog { Track.frog() }; frog.valid ) {
+            auto const slope { std::tan( frog.angle ) };
+            for( int path = 0; path < 2; ++path ) {
+                add( path, frog.side[ path ], frog.at[ path ], ( Track.SwitchExtension->m_movablenose ? movable_wing_reach( slope ) : wing_reach( slope ) ) + wing_gap );
+            }
+        }
+    }
+    return spans;
+}
+
 void merge_checks( std::vector<planned_check> &Checks ) {
 
     std::ranges::sort( Checks, []( planned_check const &A, planned_check const &B ) { return A.from < B.from; } );
@@ -1195,6 +1206,7 @@ track_rails::check_rail_set TTrack::check_rails( std::vector<rail_crossing> cons
             }
         }
     }
+    auto const wings { wings_beside( *this, Crossings ) };
     for( int path = 0; path < track_rails::path_count( *this ); ++path ) {
         for( int rightside = 0; rightside < 2; ++rightside ) {
             auto &checks { plans[ path ][ rightside ] };
@@ -1202,7 +1214,9 @@ track_rails::check_rail_set TTrack::check_rails( std::vector<rail_crossing> cons
                 continue;
             }
             merge_checks( checks );
-            auto const blocks { check_blocks( *this, path, rightside ? 1 : -1, checks, clearance, crossing ) };
+            auto blocks { check_blocks( *this, path, rightside ? 1 : -1, checks, clearance, crossing ) };
+            blocks.insert( blocks.end(), wings[ path ][ rightside ].begin(), wings[ path ][ rightside ].end() );
+            knots::sort( blocks );
             for( auto const &check : checks ) {
                 cut_check( check, blocks, result[ path ][ rightside ] );
             }
@@ -1319,12 +1333,12 @@ track_rails::switch_blade const &TTrack::blade( int const Path ) const {
         // the template of the switch says where its blades end; they bend stiff about the heel where the flangeway is too narrow for them to flex
         result.heel = std::clamp( given, result.tip + blade_spacing, bounds.limit );
         auto at { 0.0 };
-        result.rigid = ( blade_opening( result, size.head, bladethrow, result.heel, at ) < blade_clearance );
+        result.rigid = ( ::blade_opening( result, size.head, bladethrow, result.heel, at ) < blade_clearance );
     }
     else if( false == find_heel( result, bounds, size, bladethrow ) ) {
         return result;
     }
-    result.opening = blade_opening( result, size.head, bladethrow, result.heel, result.openingat );
+    result.opening = ::blade_opening( result, size.head, bladethrow, result.heel, result.openingat );
     if( false == opens_steadily( gauge, result.heel ) ) {
         return result;
     }

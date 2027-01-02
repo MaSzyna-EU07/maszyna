@@ -97,18 +97,6 @@ ui_layer uilayerstaticinitializer;
 
 namespace
 {
-// gfx.textures.streaming not set in eu07.ini: the textures are streamed with the vulkan renderer, which was measured with it, and
-// read whole with opengl as before
-void default_texture_streaming()
-{
-	if (Global.gfx_texture_streaming_set)
-		return;
-	Global.gfx_texture_streaming = (Global.GfxRenderer == "vulkan");
-	// the settings were logged before the renderer was chosen
-	if (Global.gfx_texture_streaming)
-		WriteLog("gfx.textures.streaming yes: the default of the vulkan renderer");
-}
-
 #ifdef _WIN32
 // a window nothing was drawn in yet shows white, and the first frame comes only once the renderer, the sound and the data are ready
 void paintWindowBlack(HWND const window)
@@ -1083,7 +1071,7 @@ void updateSurroundings()
 }
 
 // the geometry of the streamed scenery models (modelstreaming): asked for around the camera ahead of its drawing, handed to the
-// banks it was read for, and let go of where it's unused. the textures read ahead (gfx.textures.streaming) go by their own setting.
+// banks it was read for, and let go of where it's unused. the textures read ahead go by a pass of their own.
 // the shapes of the sections streamed (world.streaming) go the same way, asked for in a ring around the camera and along the route
 // of the player's train ahead of it, and the geometry of their tracks and traction is made between frames, a millisecond a frame
 void updateStreaming()
@@ -2350,7 +2338,6 @@ void eu07_application::select_gfx_backend()
 	{
 		m_gfxbackend = factory->backend("modern");
 	}
-	default_texture_streaming();
 
 	crashreport_add_info("gfxrenderer", Global.GfxRenderer);
 	WriteLog("renderer: " + (m_gfxbackend != nullptr ? m_gfxbackend->name : std::string("none")));
@@ -2454,7 +2441,6 @@ int eu07_application::fallback_to_opengl(std::string const &Reason)
 	crashreport_add_info("gfxrenderer_fallback", Reason);
 	Global.GfxRenderer = "default";
 	m_gfxbackend = gfx_renderer_factory::get_instance()->backend("modern");
-	default_texture_streaming();
 	crashreport_add_info("gfxrenderer", Global.GfxRenderer);
 	WriteLog("renderer: " + (m_gfxbackend != nullptr ? m_gfxbackend->name : std::string("none")));
 

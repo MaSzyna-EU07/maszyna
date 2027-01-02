@@ -7,7 +7,7 @@ obtain one at
 http://mozilla.org/MPL/2.0/.
 */
 
-// the release of the textures of far vehicles, and the read ahead of the textures around the camera (gfx.textures.streaming)
+// the read ahead of the textures around the camera, by which they stay on the card too
 
 #include "stdafx.h"
 #include "rendering/opengl46/opengl46renderer.h"
@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/DynObj.h"
 #include "world/Track.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <vector>
@@ -31,17 +32,7 @@ http://mozilla.org/MPL/2.0/.
 //   - Global.SleeperDistance == 0 (sleeper rendering globally disabled)
 //   - the track has no sleepermodel
 //   - the track is farther than Global.SleeperDistance meters from the camera
-// releases gl textures used only by vehicles farther than gfx.textures.releasedistance times the draw range
-void opengl46_renderer::Update_Texture_Release()
-{
-	if (m_colorpass.draw_range <= 0.f)
-	{
-		return;
-	}
-	modelTextures.ReleaseFar(m_textures, m_materials, m_colorpass.pass_camera.position(), m_colorpass.draw_range);
-}
-
-// with gfx.textures.streaming the data of a texture is read when it's going to be drawn, not with the scenery: the textures of the
+// the data of a texture is read when it's going to be drawn, not with the scenery: the textures of the
 // whole scenery don't fit in memory. the cells of the region within the draw range and a margin around the camera are gone through
 // a few in a frame, and the textures of what they hold which will be seen from there are read ahead, as are the ones of the vehicles
 // nearby. what is drawn without that waits for its data to be read
@@ -53,7 +44,8 @@ void opengl46_renderer::Update_Texture_Prefetch()
 	}
 	double const margin{500.0}; // m: the way the data has to arrive
 	std::size_t const cellsperframe{32};
-	auto const camera{m_colorpass.pass_camera.position()};
+	// not the camera drawn with last: after a jump the scene isn't drawn for a while (jump_loading)
+	glm::dvec3 const camera{Global.pCamera.Pos};
 	auto const cullRange{static_cast<double>(m_colorpass.draw_range) + margin};
 
 	// the sections around the camera, the same way Render(scene::basic_region *) picks them
@@ -107,6 +99,7 @@ void opengl46_renderer::Update_Texture_Prefetch()
 	{
 		m_prefetchvehicletime = now;
 		Prefetch_Vehicles(camera, cullRange);
+		modelTextures.KeepVehicles(m_textures, m_materials, camera, cullRange);
 	}
 	// the data read for what wasn't drawn after all goes: when the camera went away from where it was read for (the instances which
 	// wanted it are out of reach then), or after a while (the details of models seen only from close, a turn not taken)
@@ -127,13 +120,13 @@ void opengl46_renderer::Prefetch_Material(material_handle const Material, glm::d
 	auto const &material{m_materials.material(Material)};
 	for (auto const texture : material.textures)
 	{
-		m_textures.prefetch(texture, Camera);
+		Prefetch_Texture(texture, Camera);
 	}
 	for (auto const &variant : material.texture_variants)
 	{
 		for (auto const texture : variant)
 		{
-			m_textures.prefetch(texture, Camera);
+			Prefetch_Texture(texture, Camera);
 		}
 	}
 }
@@ -147,7 +140,7 @@ void opengl46_renderer::Prefetch_Model(TModel3d *Model, glm::dvec3 const &Camera
 	}
 	for (auto const texture : modelTextures.Of(Model, m_materials))
 	{
-		m_textures.prefetch(texture, Camera);
+		Prefetch_Texture(texture, Camera);
 	}
 }
 
@@ -188,26 +181,17 @@ void opengl46_renderer::Prefetch_Cell(scene::basic_section &Section, std::size_t
 	Prefetch_Instances(cell.m_instancetranslucent, Camera, Margin);
 }
 
-// the instances which will be seen from within the margin. the ones asked for once aren't gone through again until they're out of
-// reach, it's when their data could have been dropped
+// the instances which will be seen from within the margin, each asked for every while so that its textures stay
+// (texture_bank::mark_as_needed())
 void opengl46_renderer::Prefetch_Instances(scene::basic_cell::instance_sequence const &Instances, glm::dvec3 const &Camera, double const Margin)
 {
 	for (auto *instance : Instances)
 	{
 		auto const distance{glm::length(instance->location() - Camera)};
-		if (auto const reach{std::sqrt(instance->m_rangesquaredmax * Global.fDistanceFactor) + Margin}; (distance > reach) || (false == instance->visible()))
-		{
-			if (distance > reach + Margin)
-			{
-				instance->m_texturesprefetched = false;
-			}
-			continue;
-		}
-		if (true == instance->m_texturesprefetched)
+		if (auto const reach{std::sqrt(instance->m_rangesquaredmax * Global.fDistanceFactor) + Margin}; (distance > reach) || (false == instance->visible()) || (false == gfx::textures_due(*instance)))
 		{
 			continue;
 		}
-		instance->m_texturesprefetched = true;
 		Prefetch_Model(instance->Model(), Camera);
 		for (auto const skin : instance->Material()->replacable_skins)
 		{
@@ -237,4 +221,63 @@ void opengl46_renderer::Prefetch_Vehicles(glm::dvec3 const &Camera, double const
 			Prefetch_Material(skin, Camera);
 		}
 	}
+}
+
+void opengl46_renderer::Prefetch_Texture(texture_handle const Texture, glm::dvec3 const &Camera)
+{
+	if (false == m_collectstart)
+	{
+		m_textures.prefetch(Texture, Camera);
+	}
+	else if (Texture > 0)
+	{
+		// asked for by Make_Start_Textures(), some in each frame: there are hundreds
+		m_startorigin = Camera;
+		m_starttextures.push_back(Texture);
+	}
+}
+
+void opengl46_renderer::Collect_Start_Textures(bool const Collect)
+{
+	m_collectstart = Collect;
+	if (Collect)
+	{
+		m_starttextures.clear();
+		return;
+	}
+	// each once
+	std::ranges::sort(m_starttextures);
+	auto const [first, last]{std::ranges::unique(m_starttextures)};
+	m_starttextures.erase(first, last);
+}
+
+std::size_t opengl46_renderer::Make_Start_Textures()
+{
+	if (m_starttextures.empty())
+	{
+		return 0;
+	}
+	// asked for and waited for, for a part of the frame. what is read goes to the card once it's drawn
+	auto const end{std::chrono::steady_clock::now() + std::chrono::milliseconds(12)};
+	std::erase_if(m_starttextures, [this, end](texture_handle const Handle) {
+		if (std::chrono::steady_clock::now() > end)
+		{
+			return false;
+		}
+		m_textures.prefetch(Handle, m_startorigin);
+		return false == m_textures.texture(Handle).being_read();
+	});
+	return m_starttextures.size();
+}
+
+void opengl46_renderer::Prefetch_Surroundings(glm::dvec3 const &Camera)
+{
+	if ((false == Global.gfx_texture_streaming) || (simulation::Region == nullptr))
+	{
+		return;
+	}
+	// from the beginning: the whole range at once
+	m_prefetchcursor = 0;
+	m_prefetchvehicletime = std::chrono::steady_clock::time_point{};
+	Update_Texture_Prefetch();
 }

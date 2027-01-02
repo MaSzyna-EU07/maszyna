@@ -1,0 +1,6 @@
+// added by tests/scenarios/run.py to td.scn, whose own trainsets were removed: a road away from the tracks and a point which puts its
+// only car on it. the case changes the point between its two runs
+node -1 0 autotest_road road 900 0 0 0 0 0 0 0 0 0 900 0 600 0 0 lanes 1 1 width 3.5 velocity 50 surface asphaltdark1 texlength 4 markings white friction 0.85 environment flat endroad
+{{trainsets}}
+node -1 0 autotest_cars spawn 898.25 0 40 interval 1 variation 0 velocity 40 count 1 node -1 0 autotest_pool dynamic road\golf none golf none 0 headdriver 0 0 enddynamic endspawn
+FirstInit

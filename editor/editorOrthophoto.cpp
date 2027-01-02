@@ -307,6 +307,18 @@ bool decode(std::vector<std::uint8_t> const &Data, image &Out, std::string &Erro
 	return true;
 }
 
+// the luma of each pixel, for the axes of the tracks seen on the photo
+std::vector<std::uint8_t> grey_of(image const &Image)
+{
+	std::vector<std::uint8_t> grey(Image.rgba.size() / 4);
+	for (std::size_t i = 0; i < grey.size(); ++i)
+	{
+		auto const *rgba{Image.rgba.data() + 4 * i};
+		grey[i] = static_cast<std::uint8_t>((77u * rgba[0] + 150u * rgba[1] + 29u * rgba[2] + 128u) >> 8);
+	}
+	return grey;
+}
+
 // 2x2 box filter
 void halve(image &Image)
 {
@@ -1578,6 +1590,171 @@ std::size_t editor_orthophoto::apply(result &Result, double Now)
 	GfxRenderer->Texture(t.slot.texture).update_from_memory(Result.width, Result.height, Result.pixels.data());
 	++m_uploads;
 	return Result.pixels.size();
+}
+
+photo_snap::raster editor_orthophoto::grey_patch(glm::dvec2 const &Centre, double const Half)
+{
+	if (false == m_enabled && false == m_grey_override.has_value())
+		return {};
+	if (m_grey == nullptr || false == m_grey->reads(m_config))
+		m_grey = reader(9);
+	m_grey->fixed(m_grey_override);
+	return m_grey->patch(Centre, Half, false);
+}
+
+std::shared_ptr<editor_orthophoto::grey_reader> editor_orthophoto::reader(std::size_t const Tiles) const
+{
+	auto result{std::make_shared<grey_reader>(m_config, Tiles)};
+	result->fixed(m_grey_override);
+	return result;
+}
+
+editor_orthophoto::grey_reader::grey_reader(config const &Config, std::size_t const Tiles) : m_config{Config}, m_most{Tiles} {}
+
+editor_orthophoto::grey_reader::~grey_reader()
+{
+	m_stop = true;
+	m_loading.clear(); // waited for
+}
+
+bool editor_orthophoto::grey_reader::reads(config const &Config) const
+{
+	return m_config.north == Config.north && m_config.east == Config.east && m_config.year == Config.year && m_config.service == Config.service && m_config.layers == Config.layers && m_config.layer == Config.layer;
+}
+
+std::shared_ptr<editor_orthophoto::grey_reader::picture> editor_orthophoto::grey_reader::read(key const &Key) const
+{
+	stbi_set_flip_vertically_on_load_thread(0);
+	http_client client;
+	stop_check const stopping = [this]() { return m_stop.load(); };
+	image photo;
+	std::string error;
+	bool empty{false};
+	auto result{std::make_shared<picture>()};
+	tile_request const request{Key.first, Key.second, hires_pixels, m_config.year, true, {}, tile_size};
+	auto const ok{m_config.service.empty() ? load_tile(client, request, photo, empty, error, stopping, stopping) : load_service(client, m_config, request, photo, empty, error, stopping)};
+	if (ok && false == empty && photo.width > 0 && photo.width == photo.height)
+	{
+		result->grey = grey_of(photo);
+		result->size = photo.width;
+	}
+	return result;
+}
+
+void editor_orthophoto::grey_reader::keep(key const &Key, std::shared_ptr<picture> const &Picture)
+{
+	std::scoped_lock lock(m_mutex);
+	Picture->used = ++m_use;
+	m_pictures[Key] = Picture;
+	m_asked.erase(Key);
+	while (m_pictures.size() > m_most)
+		m_pictures.erase(std::ranges::min_element(m_pictures, {}, [](auto const &Entry) { return Entry.second->used; }));
+}
+
+std::shared_ptr<editor_orthophoto::grey_reader::picture const> editor_orthophoto::grey_reader::get(key const &Key, bool const Wait)
+{
+	std::promise<std::shared_ptr<picture const>> reading;
+	std::shared_future<std::shared_ptr<picture const>> read_by_another;
+	{
+		std::scoped_lock lock(m_mutex);
+		if (auto const found{m_pictures.find(Key)}; found != m_pictures.end())
+		{
+			found->second->used = ++m_use;
+			return found->second;
+		}
+		if (false == Wait)
+		{
+			// a tile or two at a time, each on a thread of its own
+			if (m_asked.size() < 2 && m_asked.insert(Key).second)
+			{
+				std::erase_if(m_loading, [](std::future<void> const &One) { return One.wait_for(std::chrono::seconds{0}) == std::future_status::ready; });
+				m_loading.push_back(std::async(std::launch::async, [this, Key]() { keep(Key, read(Key)); }));
+			}
+			return nullptr;
+		}
+		if (auto const found{m_reading.find(Key)}; found != m_reading.end())
+			read_by_another = found->second;
+		else
+			m_reading[Key] = reading.get_future().share();
+	}
+	if (read_by_another.valid())
+		return read_by_another.get();
+	auto const picture{read(Key)};
+	keep(Key, picture);
+	{
+		std::scoped_lock lock(m_mutex);
+		m_reading.erase(Key);
+	}
+	reading.set_value(picture);
+	return picture;
+}
+
+photo_snap::raster editor_orthophoto::grey_reader::patch(glm::dvec2 const &Centre, double const Half, bool const Wait)
+{
+	photo_snap::raster patch;
+	if (m_fixed.has_value())
+	{
+		// the photo of the self-test, cut to the patch asked for
+		auto const &photo{*m_fixed};
+		patch.step = photo.step;
+		auto const first{glm::max(glm::ivec2{0}, glm::ivec2{glm::floor((Centre - glm::dvec2{Half} - photo.origin) / photo.step)})};
+		auto const last{glm::min(glm::ivec2{photo.width - 1, photo.height - 1}, glm::ivec2{glm::ceil((Centre + glm::dvec2{Half} - photo.origin) / photo.step)})};
+		if (last.x <= first.x || last.y <= first.y)
+			return {};
+		patch.origin = photo.origin + glm::dvec2{first} * photo.step;
+		patch.width = last.x - first.x + 1;
+		patch.height = last.y - first.y + 1;
+		patch.values.resize(static_cast<std::size_t>(patch.width) * patch.height);
+		for (int row = 0; row < patch.height; ++row)
+			for (int column = 0; column < patch.width; ++column)
+				patch.at(column, row) = photo.values[static_cast<std::size_t>(first.y + row) * photo.width + first.x + column];
+		return patch;
+	}
+	glm::dvec2 const puwg{m_config.east - Centre.x, m_config.north + Centre.y};
+	auto const tile_of = [](double const Easting, double const Northing) { return key{static_cast<int>(std::floor(Easting / tile_size)), static_cast<int>(std::floor(Northing / tile_size))}; };
+	auto const middle{get(tile_of(puwg.x, puwg.y), Wait)};
+	if (middle == nullptr || middle->size <= 0)
+		return patch;
+	auto const pixel{tile_size / middle->size};
+	auto const reach{static_cast<long long>(std::ceil(Half / pixel))};
+	// the pixels of the world at that size counted from easting and northing 0, the patch around the one under the point: its columns
+	// to the west (the world's x), its rows to the north (the world's z)
+	auto const east0{static_cast<long long>(std::floor(puwg.x / pixel)) + reach};
+	auto const north0{static_cast<long long>(std::floor(puwg.y / pixel)) - reach};
+	patch.step = pixel;
+	patch.width = static_cast<int>(2 * reach + 1);
+	patch.height = patch.width;
+	patch.origin = {m_config.east - (static_cast<double>(east0) + 0.5) * pixel, (static_cast<double>(north0) + 0.5) * pixel - m_config.north};
+	patch.values.assign(static_cast<std::size_t>(patch.width) * patch.height, std::numeric_limits<float>::quiet_NaN());
+	// at most four tiles of the patch
+	std::map<key, std::shared_ptr<picture const>> pictures;
+	for (int row = 0; row < patch.height; ++row)
+	{
+		auto const northing{(static_cast<double>(north0 + row) + 0.5) * pixel};
+		key last_key{std::numeric_limits<int>::min(), 0};
+		picture const *last{nullptr};
+		for (int column = 0; column < patch.width; ++column)
+		{
+			auto const easting{(static_cast<double>(east0 - column) + 0.5) * pixel};
+			if (auto const at{tile_of(easting, northing)}; at != last_key)
+			{
+				last_key = at;
+				auto found{pictures.find(at)};
+				if (found == pictures.end())
+					found = pictures.try_emplace(at, get(at, Wait)).first;
+				last = found->second != nullptr && found->second->size > 0 ? found->second.get() : nullptr;
+			}
+			if (last == nullptr)
+				continue;
+			// the pixel of that tile's image under the point: at its own size, which may be another
+			auto const own{tile_size / last->size};
+			auto const c{static_cast<int>(std::floor((easting - last_key.first * tile_size) / own))};
+			auto const r{static_cast<int>(std::floor(((last_key.second + 1) * tile_size - northing) / own))};
+			if (c >= 0 && r >= 0 && c < last->size && r < last->size)
+				patch.at(column, row) = last->grey[static_cast<std::size_t>(r) * last->size + c];
+		}
+	}
+	return patch;
 }
 
 std::pair<std::size_t, std::size_t> editor_orthophoto::grounded() const

@@ -313,7 +313,7 @@ struct model_draw_s
         float fog_density;
         float alpha_mult;
         float shadow_tone;
-        // 1 for the parts of the occupied cab, 2 for the low poly interiors, -1 for buried rails, -2 for the outside of the vehicles, see
+        // 1 for the parts of the occupied cab, 2 for the low poly interiors, -1 for buried rails, -2 for the outside of the vehicles, 0.25 for sunk beds, see
         // gl::model_ubs
         float cab_interior;
         // the part of a numbered light the draw is of (gl::model_ubs::light_part)
@@ -362,7 +362,7 @@ layout(std140, binding = MODEL_UBO_BINDING) uniform model_ubo
         float fog_density;
         float alpha_mult;
         float shadow_tone;
-        // 1 for the parts of the occupied cab, 2 for the low poly interiors, -1 for buried rails, -2 for the outside of the vehicles, see
+        // 1 for the parts of the occupied cab, 2 for the low poly interiors, -1 for buried rails, -2 for the outside of the vehicles, 0.25 for sunk beds, see
         // gl::model_ubs
         float cab_interior;
         // the part of a numbered light the draw is of (gl::model_ubs::light_part)

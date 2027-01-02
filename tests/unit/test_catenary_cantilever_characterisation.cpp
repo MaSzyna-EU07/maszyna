@@ -116,7 +116,7 @@ void dumpNamed(catenary::cantilever_catalog const &Catalog, std::set<std::string
 }
 
 std::string dump(catenary::cantilever_catalog const &Catalog, std::set<std::string, std::less<>> const &Names, std::vector<std::string> const &Errors) {
-	auto const &rules{Catalog.rules};
+	auto const &rules{Catalog.rules()};
 	auto text{std::format("models {}\nrules stay_gap=[{} {} {}] clamp_margin={} cord_clamp_inset={} umbrella_spread={}\ncounts parts={} schemes={} registrations={}\n", Catalog.models(),
 	                      rules.stay_gap_min, rules.stay_gap, rules.stay_gap_max, rules.clamp_margin, rules.cord_clamp_inset, rules.umbrella_spread, Catalog.part_count(), Catalog.scheme_count(),
 	                      Catalog.registration_count())};

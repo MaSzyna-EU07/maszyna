@@ -56,6 +56,7 @@ http://mozilla.org/MPL/2.0/.
 #include "input/messaging.h"
 #include "application/application.h"
 #include "vehicle/dynamic/internal.h"
+#include "vehicle/dynamic/sceneryground.h"
 #include "world/worldgeometry.h"
 
 namespace
@@ -203,6 +204,10 @@ double compression_of( physics::Vehicle const &Vehicle, VehicleEnd const End ) {
 }
 
 } // namespace
+
+std::vector<derail_motion::mesh_ground::triangle> vehicle_dynamic::SceneryGround( glm::dvec2 const &Min, glm::dvec2 const &Max ) {
+    return scenery_ground( Min, Max );
+}
 
 double vehicle_dynamic::seconds_since( off_track_clock::time_point const Start ) {
     return std::chrono::duration<double>( off_track_clock::now() - Start ).count();

@@ -1058,6 +1058,50 @@ void vulkan14_renderer::copy_viewport_screenshot(std::uint64_t const value)
 	copyScreenshot(m_commands, ctx.memory, scene, output.handle(), {output.desc().extent.width, output.desc().extent.height}, value);
 }
 
+// the screenshot of a frame with no scene (the menu, the wizard of a new scenery): the user interface is all there is. it's
+// drawn once more into an image of its own, as those of the window can't be read (vk14::swapchain::Readable())
+void vulkan14_renderer::copyInterfaceScreenshot(vk14::swapchain const &Window, std::uint64_t const value)
+{
+	auto &ctx{*m_context};
+	auto &scene{ctx.scene};
+	if ((false == scene.screenshot_wanted) || scene.screenshot_pending)
+	{
+		return;
+	}
+	scene.screenshot_wanted = false;
+	auto const extent{Window.extent()};
+	vk14::image_desc desc;
+	// the colours blended as in the window
+	desc.format = Window.srgb() ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM;
+	desc.extent = {extent.width, extent.height, 1};
+	desc.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+	auto picture{std::make_shared<vk14::image>()};
+	if (false == picture->create(ctx.memory, desc, "screenshot of the interface"))
+	{
+		return;
+	}
+	ctx.passes.begin_pass("screenshot of the interface", {vk14::use_of(*picture, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, colour_stage, colour_access)});
+	VkClearValue clear{};
+	clear.color = {{0.f, 0.f, 0.f, 1.f}};
+	auto attachment{attachment_info(picture->view(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, true, clear)};
+	VkRenderingInfo rendering{};
+	rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
+	rendering.renderArea = {{0, 0}, extent};
+	rendering.layerCount = 1;
+	rendering.colorAttachmentCount = 1;
+	rendering.pColorAttachments = &attachment;
+	m_commands->begin_rendering(&rendering);
+	// kept for the window
+	ctx.imgui.record(m_commands, extent, desc.format, Window.srgb(), true);
+	m_commands->end_rendering();
+	ctx.passes.end_pass();
+	vk14::barriers(m_commands, {vk14::use_of(*picture, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT)});
+	scene.screenshotOfWindow = true;
+	scene.screenshotBgra = false;
+	copyScreenshot(m_commands, ctx.memory, scene, picture->handle(), extent, value);
+	ctx.deletions.push(value, [old = std::move(picture)]() { /* the image is released here */ });
+}
+
 // the images of the windows acquired, and the user interface of the frame
 void vulkan14_renderer::render_windows(bool const drawscene, std::uint64_t const value)
 {
@@ -1073,6 +1117,10 @@ void vulkan14_renderer::render_windows(bool const drawscene, std::uint64_t const
 			render_generation(viewport);
 			uidrawn = true;
 			continue;
+		}
+		if (ismain && (false == drawscene))
+		{
+			copyInterfaceScreenshot(*window, value);
 		}
 		render_window(*window, viewport, drawscene, value);
 		uidrawn = uidrawn || ismain;
@@ -1244,6 +1292,8 @@ bool vulkan14_renderer::Render()
 		ctx.windows.front()->latency_marker(ctx.framecount + 1, VK_LATENCY_MARKER_SIMULATION_END_NV);
 	}
 	sync_upscalers();
+	// here and not in Update(), which the menu and the loading don't call
+	update_screenshot();
 	if (ctx.frameSkipped.exchange(false) && scene.raytracing)
 	{
 		// the structures of a frame left out were never built, and mustn't be taken for built ones (or updated)
@@ -1382,6 +1432,17 @@ bool vulkan14_renderer::Render()
 	{
 		copy_viewport_screenshot(value);
 		copyVrImages();
+	}
+	else if (scene.screenshot_wanted && (false == ctx.windows.empty()))
+	{
+		// a request which can't be met isn't left waiting for the first frame of the scenery. a window which only had no image this
+		// once (made anew) gives it in the next frame
+		// (the loading screen is drawn by a thread of its own, which has the window)
+		if (auto const &window{*ctx.windows.front()}; window.Lent() || window.minimized())
+		{
+			WriteLog(window.Lent() ? "Screenshot not saved: the loading screen can't be copied" : "Screenshot not saved: the window is minimized");
+			scene.screenshot_wanted = false;
+		}
 	}
 	// nothing is left to the walkers when the frame is handed over
 	join_walks();
@@ -3496,7 +3557,7 @@ vk14::scene_program *vulkan14_renderer::grassProgram()
 			auto program{std::make_shared<vk14::scene_program>()};
 			program->vertex = ctx.shaders.get("grass.vert");
 			// gfx.grass.light: the blades lit as the pbr materials
-			std::string const fragment{Global.gfx_grass_light ? "grass_pbr.frag" : "grass.frag"};
+			std::string const fragment{(Global.gfx_grass_light || Global.grassNatural) ? "grass_pbr.frag" : "grass.frag"};
 			program->fragment = ctx.shaders.get(fragment);
 			program->fragment_name = fragment;
 			program->vertex_name = "grass.vert";
@@ -3742,7 +3803,7 @@ void vulkan14_renderer::renderInsects(gfx::FieldInsects const &insects)
 		for (auto i = chunk.first; i < chunk.first + chunk.count; ++i)
 		{
 			auto const &tile{tiles[i]};
-			if (tile.distance > insects.reach)
+			if ((false == tile.hosts) || (tile.distance > insects.reach))
 			{
 				continue;
 			}
@@ -5708,26 +5769,43 @@ void vulkan14_renderer::update_screenshot()
 	screenshot_manager::save(std::move(image), width, height);
 }
 
-// textures used only by vehicles farther than gfx.textures.releasedistance times the draw range give their images back
-// (opengl46_renderer::Update_Texture_Release())
-void vulkan14_renderer::update_texture_release()
+// the textures of the vehicles within reach stay, as those of the scenery do by the reading ahead (texture_bank::update())
+void vulkan14_renderer::keepVehicleTextures()
 {
-	if (!m_context || !m_context->textures || (m_colorpass.draw_range <= 0.f))
+	if (m_colorpass.draw_range > 0.f)
 	{
-		return;
+		modelTextures.KeepVehicles(*m_context->textures, m_materials, m_colorpass.pass_camera.position(), m_colorpass.draw_range + 500.0);
 	}
-	modelTextures.ReleaseFar(*m_context->textures, m_materials, m_colorpass.pass_camera.position(), m_colorpass.draw_range);
 }
 
-// the streaming of the textures (gfx.textures.streaming): the data of the textures of the models read ahead of their drawing by the
+// the streaming of the textures: the data of the textures of the models read ahead of their drawing by the
 // workers of the textures, as the opengl renderer has it read (Update_Texture_Prefetch()), and let go of when it isn't drawn
 bool vulkan14_renderer::Prefetches_Textures() const
 {
 	return Global.gfx_texture_streaming && m_context && m_context->textures;
 }
 
+namespace
+{
+// a texture of a material read ahead, and kept among those around the start while they are collected. after a jump of the camera they
+// are only collected: there are hundreds, and Make_Start_Textures() asks for some in each frame
+void prefetch_texture(texture_bank &Textures, texture_handle const Texture, glm::dvec3 const &Origin, bool const Collect,
+	std::vector<texture_handle> &Collected)
+{
+	if ((false == Collect) || (false == simulation::is_ready))
+	{
+		Textures.prefetch(Texture, Origin);
+	}
+	if (Collect && (Texture > 0))
+	{
+		Collected.push_back(Texture);
+	}
+}
+} // namespace
+
 void vulkan14_renderer::Prefetch_Textures(TModel3d *Model, material_data const *Skins, glm::dvec3 const &Origin)
 {
+	m_startorigin = Origin;
 	if (false == Prefetches_Textures())
 	{
 		return;
@@ -5737,11 +5815,7 @@ void vulkan14_renderer::Prefetch_Textures(TModel3d *Model, material_data const *
 	{
 		for (auto const texture : modelTextures.Of(Model, m_materials))
 		{
-			textures.prefetch(texture, Origin);
-			if (m_collectstart)
-			{
-				m_starttextures.push_back(texture);
-			}
+			prefetch_texture(textures, texture, Origin, m_collectstart, m_starttextures);
 		}
 	}
 	if (Skins == nullptr)
@@ -5754,19 +5828,6 @@ void vulkan14_renderer::Prefetch_Textures(TModel3d *Model, material_data const *
 	}
 }
 
-namespace
-{
-// a texture of a material read ahead, and kept among those around the start while they are collected
-void prefetch_texture(texture_bank &Textures, texture_handle const Texture, glm::dvec3 const &Origin, bool const Collect,
-	std::vector<texture_handle> &Collected)
-{
-	Textures.prefetch(Texture, Origin);
-	if (Collect && (Texture > 0))
-	{
-		Collected.push_back(Texture);
-	}
-}
-} // namespace
 
 void vulkan14_renderer::Prefetch_Material(material_handle const Material, glm::dvec3 const &Origin)
 {
@@ -5815,6 +5876,20 @@ std::size_t vulkan14_renderer::Make_Start_Textures()
 	{
 		return 0;
 	}
+	if (simulation::is_ready)
+	{
+		// asked for and waited for, for a part of the frame. what is read goes to the card once it's drawn
+		auto const end{std::chrono::steady_clock::now() + std::chrono::milliseconds(12)};
+		std::erase_if(m_starttextures, [this, end](texture_handle const Handle) {
+			if (std::chrono::steady_clock::now() > end)
+			{
+				return false;
+			}
+			m_context->textures->prefetch(Handle, m_startorigin);
+			return false == m_context->textures->texture(Handle).being_read();
+		});
+		return m_starttextures.size();
+	}
 	std::size_t left{0};
 	for (auto const handle : m_starttextures)
 	{
@@ -5831,6 +5906,11 @@ std::size_t vulkan14_renderer::Make_Start_Textures()
 		m_starttextures.clear();
 	}
 	return left;
+}
+
+std::size_t vulkan14_renderer::Textures_Drawn_Late() const
+{
+	return m_context->pending.late_count.load();
 }
 
 std::size_t vulkan14_renderer::Textures_Being_Read() const

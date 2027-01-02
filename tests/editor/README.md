@@ -72,6 +72,7 @@ The expectations (`expect <what> ...`), each logged as `SELFTEST PASS <what>` or
 | `expect cant <track> <start\|end> <mm> <tolerance mm>` | the cant at the end of the first path, as the inspector shows it (1500 mm between the rail axes) |
 | `expect joint <track> <start\|end> <gap m> <angle deg> <cant step mm>` | the end of the first path against the nearest end of another track (within 1 m): the gap, the kink and the step of the cant between them, each at most the value given |
 | `expect records <name> <count> [kind]` | the records of the switches (`//$r`) of the name, with the connections having the switch among theirs; only those of the kind (`switch`, `slip`, `crossing`, `double`, `connection`) when given |
+| `expect wings <m>` | no wing rail of any track is laid farther out from its own rail, and there is one |
 | `expect speed <track> <km/h> [tolerance]` | the speed of the track as the editor shows it (`editor_track::velocity`) |
 | `expect gauge <track> <m> [tolerance]` | the gauge of the track |
 | `expect track <name> <present\|removed>` | a track of the name is in the scenery, or isn't |
@@ -137,7 +138,9 @@ tool's `parallel <spacing> <side>` lay turnouts, crossovers and lines of the mod
 | `expect setup none`, `expect setup <key> <value>` | the assumptions of the project of the scenery: none said yet, or the value of a key as their record writes it (`norms`, `speed`, `traffic`, `track`, `gauge`, `rail`) |
 | `expect setupmark <present\|absent>` | the scenery holds the line of the assumptions (`//$j setup ...`), or not |
 | `expect layspeed <km/h>` | the speed the lay tool lays at |
-| `expect laid curves <count>`, `expect laid clicks <at most>`, `expect laid length <m> <tolerance>` | the line traced on the photo laid last: its curves, the points it was traced through, its length |
+| `expect laid curves <count>`, `expect laid clicks <at most>`, `expect laid length <m> <tolerance>`, `expect laid departure <m>` | the line traced on the photo laid last: its curves, the points it was traced through, its length, how far the points clicked are off it at most |
+| `expect photosnap <x> <z> <tolerance>`, `expect photosnap none` | the cursor of the laying traced on the photo snapped onto the axis of a track seen on it (`layhover`), there within the tolerance; or not snapped |
+| `expect photofollow end <lost\|laid\|edge\|closed\|stopped>`, `expect photofollow length <m> <tolerance>`, `expect photofollow clicks <at least>`, `expect photofollow runs <count>` | the run along the photo made last with Space: why it ended, its length, the points it added; the runs there are |
 | `expect laid radius <curve> <R>[/<R>...] <tolerance %>`, `expect laid speed <curve> <km/h>`, `expect laid nearly <curve> <0\|1>` | a curve of it: the radii of its arcs, the speed it's laid for, nearly straight (R 5 km and more) |
 | `expect laid slowtracks <km/h> <at least>`, `expect laid joined <0\|1>` | its tracks given the speed of a curve slowed down; its first track joined at its start to the one it goes on from |
 | `expect laykeys <tabs> <enters>`, `expect laycontinue <0\|1>` | the shapes switched with Tab and the lines laid with Enter so far; the lay tool goes on from the end of the line laid |
@@ -250,6 +253,24 @@ as on the photo):
 | `st_2_crossover` | from a click on a track to one on the track 4.75 m beside it, only the points along the crossover between them: the crossover of the solver, two turnouts Rz 60E1-300-1:9, one step |
 | `st_3_alongside` | a line clicked about 4.08 m off a straight track laid exactly alongside it at 4.0 m |
 | `st_4_head_moved` | a turnout traced 6.3 m past the end of the one before it on the main track moved on to keep the 7.5 m straight the norms ask between them at 50 km/h, told so |
+
+and the cursor snapped onto the axis of a track seen on the photo (`photosynth`: a photo of tracks drawn by the case in place of the
+tiles, the fixture having none; `layhover`: the cursor put there as the mouse puts it, Alt held or clicked):
+
+| case | checks |
+| --- | --- |
+| `sn_1_photo_snap` | of two tracks 5 m apart on the photo, at 25 cm a pixel and at 6 cm, the cursor beside one goes onto its axis, never onto the other; with Alt it stays where it is; half way between them it snaps onto neither; points clicked off the axis either way are laid as a straight on it |
+| `sn_2_photo_follow` | from a point clicked on one of two tracks 5 m apart, Space follows it on the photo the way of the cursor to the edge of the photo, never onto the other, its points added as clicks; Backspace takes the run back whole; Enter lays the line along the axis |
+| `pt_1_photo_tracks` | the two tracks of a photo at 6 cm a pixel found in a part of the map (`phototracks`) and laid through the model as one step; one undo takes both back; looked for again there's nothing to lay, both being in the scenery |
+
+the curves of any turn and the switches with little room for them:
+
+| case | checks |
+| --- | --- |
+| `ct_1_half_circle` | two free ends side by side joined with a half circle at once; a vertex of it dragged in the plan tool slides the whole curve, the ends still joined. Needs a window of 1600x900 (`--ini`) |
+| `ct_2_oval` | a closed oval: its half circle opened and laid again in the plan tool |
+| `ct_3_switch_finds_room` | a switch let go where it doesn't fit: the track lengthened at its free end, a shorter switch of the rail laid, refused where nothing fits, the tracks as they were |
+| `ct_4_closed_line` | the curves of a closed line laid again, taking over parts of the straights beside them, which lie in both orders of their ends |
 
 and the assumptions of the project and the norms enforced when laying (`editor-project-setup.md`):
 

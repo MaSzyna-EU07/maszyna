@@ -225,6 +225,18 @@ std::uint32_t own_draw_key(std::string_view const Name)
 	return key;
 }
 
+own_run_draws::own_run_draws(std::uint32_t const Seed, std::uint32_t const Key)
+{
+	m_run.engine = Global.random_engine;
+	std::seed_seq seed{Seed, Key};
+	Global.random_engine.seed(seed);
+}
+
+own_run_draws::~own_run_draws()
+{
+	Global.random_engine = *m_run.engine;
+}
+
 void set_thread_lazy_random_engine(lazy_random_engine *Engine)
 {
 	t_lazy_random_engine = Engine;
@@ -774,7 +786,7 @@ constexpr std::array written_kinds{std::string_view{".ng3d"}, std::string_view{"
 // or of a kind they write
 bool written(std::string_view const Name)
 {
-	if (auto const inFolder{[Name](std::string_view const Folder) { return Name.starts_with(Folder) || Name == Folder.substr(0, Folder.size() - 1); }};
+	if (auto const inFolder{[Name](std::string_view const Folder) { return Name.starts_with(Folder) || (Name.size() + 1 == Folder.size() && Folder.starts_with(Name)); }};
 	    std::ranges::any_of(written_folders, inFolder) || std::ranges::any_of(written_kinds, [Name](std::string_view const Kind) { return Name.ends_with(Kind); }))
 		return true;
 	// TModel3d::Init() writes the binary copy of a text model where convertmodels has its first bit
@@ -1596,7 +1608,7 @@ std::vector<std::string> deserialize_shuffled_set(cParser &Input, char const *Br
 	// we retrieve all entries, then put them in a random order
 	std::vector<std::string> tokens;
 	// the set counts as open until all of its entries are read
-	if (cParser::random_set_scope const set{Input}; set.taken())
+	if (auto const set{Input.openRandomSet()}; set.taken())
 	{
 		for (token = deserialize_random_set(Input, Break); false == token.empty() && token != "]"; token = deserialize_random_set(Input, Break))
 		{

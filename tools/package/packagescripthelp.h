@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "tools/package/packagenames.h"
 #include "tools/package/packagescript.h"
+#include "utilities/stringhash.h"
 
 // what helps to write a script: the words which can stand at a place, where a name is defined, what uses it, and the names nothing
 // has. a name is one of the script itself, of its package, or of the scenarios which use the file (ReadSceneryNames())
@@ -44,28 +45,30 @@ public:
 	void SetPackage(std::function<bool(std::string const &)> known) { m_package = std::move(known); }
 	std::shared_ptr<SceneryNames const> const &Names() const { return m_names; }
 
-	Completions Complete(Script const &script, std::size_t place) const;
+	Completions Complete(Script const &script, std::size_t place);
 	// the name at the place: the word there, without the quotes; empty for a keyword, a number or no word
 	std::string NameAt(Script const &script, std::size_t place) const;
 	// where the script itself defines the name
-	std::optional<std::size_t> DefinedAt(Script const &script, std::string_view name) const;
+	std::optional<std::size_t> DefinedAt(Script const &script, std::string_view name);
 	// the places of the script which refer to the name
 	std::vector<std::size_t> UsedAt(Script const &script, std::string_view name) const;
 	// the names the statements refer to which nothing has, and the events defined twice; none while the names aren't read, or where no
 	// scenario uses the file
-	std::vector<ScriptProblem> NameProblems(Script const &script) const;
+	std::vector<ScriptProblem> NameProblems(Script const &script);
 
 private:
+	using OwnNames = std::unordered_map<std::string, std::vector<std::size_t>, string_hash, std::equal_to<>>;
+
 	std::shared_ptr<SceneryNames const> m_names;
 	std::function<bool(std::string const &)> m_package;
 	// the names the script defines, in small letters, with their places; read anew when it changed
-	mutable std::unordered_map<std::string, std::vector<std::size_t>> m_own;
-	mutable std::uint64_t m_ownOf{0};
+	OwnNames m_own;
+	std::uint64_t m_ownOf{0};
 
-	std::unordered_map<std::string, std::vector<std::size_t>> const &own(Script const &script) const;
+	OwnNames const &own(Script const &script);
 	// the names the statements refer to which nothing has
-	void addUnknown(Script const &script, std::vector<ScriptProblem> &problems) const;
-	void addNames(Script const &script, std::string const &written, std::vector<Completion> &words) const;
+	void addUnknown(Script const &script, std::vector<ScriptProblem> &problems);
+	void addNames(Script const &script, std::string_view written, std::vector<Completion> &words);
 };
 
 } // namespace package_tool

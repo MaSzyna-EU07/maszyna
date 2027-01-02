@@ -288,18 +288,18 @@ void set_passages(record &Entry, track_snow const &Snow, track_wheels const &Whe
 }
 
 // the stretches one after another, three numbers each
-void set_drawn_snow(record &Entry, DrawnSnow const &Snow)
+void set_drawn_snow(record &Entry, DrawnSnow const &Snow, std::string_view const Key)
 {
 	std::vector<double> numbers;
 	for (auto const &stretch : Snow.Stretches())
 		numbers.insert(numbers.end(), {stretch.from, stretch.to, stretch.brought});
 	if (false == numbers.empty())
-		Entry.set("drawnsnow", numbers_text(numbers));
+		Entry.set(Key, numbers_text(numbers));
 }
 
-std::optional<DrawnSnow> read_drawn_snow(record const &Entry)
+std::optional<DrawnSnow> read_drawn_snow(record const &Entry, std::string_view const Key)
 {
-	auto const *text{Entry.find("drawnsnow")};
+	auto const *text{Entry.find(Key)};
 	if (text == nullptr)
 		return std::nullopt;
 	auto const numbers{text_numbers(*text)};
@@ -316,7 +316,7 @@ std::optional<DrawnSnow> read_drawn_snow(record const &Entry)
 	}
 	if (stretches.empty() || stretches.size() * 3 != numbers.size())
 	{
-		Entry.refuse("drawnsnow", "its numbers can't be read or are out of their range");
+		Entry.refuse(Key, "its numbers can't be read or are out of their range");
 		return std::nullopt;
 	}
 	DrawnSnow snow;

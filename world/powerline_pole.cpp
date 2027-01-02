@@ -481,7 +481,7 @@ void powerpole_node::Define(powerline::PoleEntry const &Pole)
 
 void powerpole_node::Show()
 {
-	if (editorRemoved || simulation::Region == nullptr)
+	if (EditorRemoved() || simulation::Region == nullptr)
 	{
 		return;
 	}
@@ -573,7 +573,7 @@ void powerpole_node::refitInstance()
 
 std::optional<glm::dvec3> powerpole_node::NearestFixing(glm::dvec3 const &Point) const
 {
-	if (model == nullptr || editorRemoved)
+	if (model == nullptr || EditorRemoved())
 	{
 		return std::nullopt;
 	}
@@ -583,7 +583,7 @@ std::optional<glm::dvec3> powerpole_node::NearestFixing(glm::dvec3 const &Point)
 std::vector<glm::dvec3> powerpole_node::Fixings() const
 {
 	std::vector<glm::dvec3> fixings;
-	if (model == nullptr || editorRemoved)
+	if (model == nullptr || EditorRemoved())
 	{
 		return fixings;
 	}

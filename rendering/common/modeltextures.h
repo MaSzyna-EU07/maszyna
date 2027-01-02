@@ -18,24 +18,28 @@ http://mozilla.org/MPL/2.0/.
 
 class material_manager;
 class texture_bank;
+class TAnimModel;
 class TModel3d;
 
 namespace gfx
 {
 
-// the textures of the models, for the reading ahead of textures (gfx.textures.streaming) and the release of those used only far away
+// whether an instance within reach of the camera is to have its textures asked for again, by which they stay on the card
+// (texture_bank::mark_as_needed()); the time of it is kept with the instance
+bool textures_due(TAnimModel &Instance);
+
+// the textures of the models, for the reading ahead of textures and for keeping those of what is within reach of the camera
 class ModelTextures
 {
   public:
 	// the textures used by the materials of the submodels of Model, its replaceable skins excluded. gathered the first time
 	std::vector<texture_handle> const &Of(TModel3d *Model, material_manager const &Materials);
-	// lets go of the textures of Textures used only by vehicles farther than gfx.textures.releasedistance times Range, the draw range,
-	// from Camera
-	void ReleaseFar(texture_bank &Textures, material_manager const &Materials, glm::dvec3 const &Camera, float Range);
+	// keeps the textures of the vehicles within Range of the camera, and of the cabs which are loaded
+	void KeepVehicles(texture_bank &Textures, material_manager const &Materials, glm::dvec3 const &Camera, double Range);
 
   private:
-	// keeps the textures of Model, which may be none, from the release, or with Needed false leaves them to it
-	void markModel(texture_bank &Textures, TModel3d *Model, material_manager const &Materials, bool Needed);
+	// keeps the textures of Model, which may be none
+	void keepModel(texture_bank &Textures, TModel3d *Model, material_manager const &Materials, glm::dvec3 const &Camera);
 
 	std::unordered_map<TModel3d const *, std::vector<texture_handle>> found;
 };

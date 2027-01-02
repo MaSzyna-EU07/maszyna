@@ -325,6 +325,7 @@ bool scenarioloader_mode::keep_screen() const {
 
 void scenarioloader_mode::fade_out() const {
 	loadingScreen().fade_out();
+	loadingScreen().cover_jump();
 }
 
 bool scenarioloader_mode::is_command_processor() const {

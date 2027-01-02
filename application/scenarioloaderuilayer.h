@@ -32,6 +32,8 @@ class scenarioloader_ui : public ui_layer {
 	int m_simulationframes{0}; // drawn without being shown
 	int m_quickframes{0}; // the last of them drawn quickly, in a row
 	float m_fade{0.f}; // the opacity of the loading screen, going down over the simulation
+	float m_jumpfade{0.f}; // the same, after a far jump of the camera
+	std::size_t m_latetextures{0}; // drawn late so far, as of the last frame
 public:
 	scenarioloader_ui();
 	~scenarioloader_ui() override;
@@ -53,7 +55,11 @@ public:
 	void hold_simulation() const;
 	// draws the loading screen over the interface of the simulation, a bit fainter in each frame. does nothing once it's gone
 	void fade_out();
+	// the same screen while the place the camera jumped to is loaded (jump_loading), fading once it is. the simulation goes on
+	void cover_jump();
 private:
+	// over the interface of the simulation
+	void draw_over( float Opacity ) const;
 	// List: nullptr for the one of the window of the loading screen
 	void draw( ImDrawList *List ) const;
 

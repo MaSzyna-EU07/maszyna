@@ -42,9 +42,9 @@ layout(location = 0) out vec4 out_color;
 vec2 parallax_coord(sampler2D heights, vec2 coord, vec3 viewdir, vec2 dcoorddx, vec2 dcoorddy)
 {
 	float pos_len = length(f_pos.xyz);
-	if (pos_len > 100.0)
+	if ((pos_len > 100.0) || (bed_relief(UserData.x, pos_len) <= 0.0))
 		return coord;
-	float fade = 1.0 - smoothstep(80.0, 100.0, pos_len);
+	float fade = (1.0 - smoothstep(80.0, 100.0, pos_len)) * bed_relief(UserData.x, pos_len);
 	if (EXTRAEFFECTS_ENABLED)
 	{
 		const float minLayers = 8.0;
@@ -85,6 +85,7 @@ vec2 parallax_coord(sampler2D heights, vec2 coord, vec3 viewdir, vec2 dcoorddx, 
 
 void main()
 {
+	bed_fade(UserData.x, f_coord);
 #ifdef TRACKBLEND_SPECGLOSS
 	vec3 along = vec3(UserData.yz, 10000.0);
 #else

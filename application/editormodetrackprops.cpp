@@ -660,6 +660,52 @@ void add_blending(std::vector<track_property> &list)
 	}
 }
 
+// how deep the track has sunk into the ground (world/SunkenTrackBed.h), a slider for each of its values
+void add_sunken(std::vector<track_property> &list)
+{
+	struct value
+	{
+		char const *key;
+		char const *label;
+		char const *tooltip;
+		float track_bed::Sunken::*member;
+		float most;
+	};
+	static std::array const values{
+	    value{"sunken", "Sunk into the ground", "How far the ground has come up: 0 not at all, about 0.25 the sleepers just show, 0.75 the heads of the rails stick out, 1 level with them, more covers them until a train goes over. The blades of a switch push it aside", &track_bed::Sunken::between, track_bed::mostSunken},
+	    value{"sunkenleft", "Sunk, left of the track", "The same outside the left rail, looking from the start of the track to its end", &track_bed::Sunken::left, track_bed::mostSunken},
+	    value{"sunkenright", "Sunk, right of the track", "The same outside the right rail, looking from the start of the track to its end", &track_bed::Sunken::right, track_bed::mostSunken},
+	    value{"sunkenpatches", "Patches", "How much the depth changes along the track, in waves of 10 to 30 m", &track_bed::Sunken::patches, 1.f},
+	    value{"sunkenrough", "Unevenness of the ground", "1: soil going up and down by a few centimetres, 0: flat, with a sharp edge, as for a paving", &track_bed::Sunken::rough, 1.f}};
+	for (auto const &entry : values)
+	{
+		auto &property{add(list, entry.key, field::slider, section::look_bed, group::trackbed_shape, entry.label, entry.tooltip)};
+		property.rebuild = true;
+		property.most = entry.most;
+		property.applies = [](TTrack const &Track) { return Track.m_visible && (Track.eType == tt_Normal || Track.eType == tt_Switch) && (Track.iCategoryFlag & 15) == kRailCategory; };
+		property.get = [member = entry.member](TTrack const &Track) { return decimal(Track.m_sunken.*member, 2); };
+		property.set = [member = entry.member, most = entry.most](TTrack &Track, std::string const &Text) {
+			double number;
+			if (false == parse_number(Text, number))
+				return false;
+			auto const clamped{std::clamp(static_cast<float>(number), 0.f, most)};
+			if (decimal(clamped, 2) == decimal(Track.m_sunken.*member, 2))
+				return false;
+			// the sides go along with the middle until they're set apart
+			auto const together{member == &track_bed::Sunken::between && Track.m_sunken.uniform()};
+			auto values{Track.m_sunken};
+			values.*member = clamped;
+			if (together)
+			{
+				values.left = clamped;
+				values.right = clamped;
+			}
+			Track.sunken(values);
+			return true;
+		};
+	}
+}
+
 void add_trackbed_shape(std::vector<track_property> &list)
 {
 	add_float(list, "texlength", section::look_bed, group::trackbed_shape, "Texture length (m)", "Length after which the texture of the rails and the trackbed repeats", &TTrack::fTexLength, 2, 0.01f, true);
@@ -677,7 +723,32 @@ void add_trackbed_shape(std::vector<track_property> &list)
 	}
 	add_float(list, "bedwidth", section::look_bed, group::trackbed_shape, "Trackbed width (m)", "Width of the trackbed outside of the rail", &TTrack::fTexWidth, 3, kLowest, true);
 	add_float(list, "bedslope", section::look_bed, group::trackbed_shape, "Trackbed slope (m)", "Horizontal reach of the slope at the outer edge of the trackbed", &TTrack::fTexSlope, 3, kLowest, true);
+	add_sunken(list);
 }
+
+// the ready shapes of the trackbed, their values as the rows of its shape have them
+struct bed_shape
+{
+	char const *label;
+	char const *height;
+	char const *width;
+	char const *slope;
+	std::array<char const *, 5> sunken; // between, left, right, patches, rough
+};
+std::array<bed_shape, 14> const kBedShapes{{{STRN("Full ballast"), "0.6", "0.9", "0.9", {"0", "0", "0", "0", "1"}},
+                                            {STRN("Low ballast"), "0.2", "0.5", "1.1", {"0", "0", "0", "0", "1"}},
+                                            {STRN("Fouled ballast"), "0.2", "0.5", "1.1", {"0.1", "0.1", "0.1", "0", "1"}},
+                                            {STRN("Sunk, the sleepers show"), "0.2", "0.6", "1.1", {"0.25", "0.25", "0.25", "0", "1"}},
+                                            {STRN("Sunk, the sleepers covered"), "0.2", "0.6", "1.1", {"0.5", "0.5", "0.5", "0", "1"}},
+                                            {STRN("Sunk, the heads stick out"), "0.2", "0.6", "1.1", {"0.75", "0.75", "0.75", "0", "1"}},
+                                            {STRN("Level with the heads, grooves"), "0.2", "0.6", "1.1", {"1", "1", "1", "0", "1"}},
+                                            {STRN("Covered, a train uncovers it"), "0.2", "0.6", "1.1", {"1.2", "1.2", "1.2", "0", "1"}},
+                                            {STRN("Covered in patches"), "0.2", "0.6", "1.1", {"0.9", "0.9", "0.9", "0.6", "1"}},
+                                            {STRN("Filled between the rails"), "0.2", "0.5", "1.1", {"0.4", "0", "0", "0", "1"}},
+                                            {STRN("Worn hollow"), "0.2", "0.6", "1.1", {"0.1", "0.4", "0.4", "0", "1"}},
+                                            {STRN("Path on the right"), "0.2", "1.2", "1.1", {"0.25", "0.25", "0.45", "0", "1"}},
+                                            {STRN("One rail gone"), "0.2", "0.6", "1.1", {"0.8", "1.2", "0.4", "0.2", "1"}},
+                                            {STRN("Paved, with grooves"), "0.2", "0.6", "0.1", {"1", "1", "1", "0", "0.05"}}}};
 
 void add_sleeper_model(std::vector<track_property> &list)
 {
@@ -1187,6 +1258,9 @@ std::size_t editor_mode::tracks_apply(std::vector<TTrack *> const &Tracks, funct
 			else
 				track->mark_dirty();
 		}
+		// the drives of the switches go by their timbers, which another model of them or none changes
+		if (Rebuild)
+			switch_drives_committed(changed);
 		++m_track_values.generation;
 	}
 	if (Tracks.size() > 1 || locked > 0)
@@ -1981,6 +2055,26 @@ void editor_mode::render_more_properties(std::vector<TTrack *> const &Tracks, ch
 	ImGui::PopID();
 }
 
+// a ready shape of the trackbed put on the tracks
+void editor_mode::render_bed_shapes(std::vector<TTrack *> const &Tracks)
+{
+	ImGui::SetNextItemWidth(-FLT_MIN);
+	auto const open{ImGui::BeginCombo("##bedshapes", STR_C("Ready shapes..."))};
+	if (false == open)
+	{
+		item_tooltip("Sets the height, the width, the slope and the sinking of the trackbed at once; the texture stays. Ctrl+Z takes it back");
+		return;
+	}
+	for (auto const &shape : kBedShapes)
+		if (ImGui::Selectable(STR_C(shape.label)))
+		{
+			track_groups groups{};
+			groups[group::trackbed_shape] = true;
+			apply_track_values({{"bedheight", shape.height}, {"bedwidth", shape.width}, {"bedslope", shape.slope}, {"sunken", shape.sunken[0]}, {"sunkenleft", shape.sunken[1]}, {"sunkenright", shape.sunken[2]}, {"sunkenpatches", shape.sunken[3]}, {"sunkenrough", shape.sunken[4]}}, groups, Tracks, "Changed the shape of the trackbed");
+		}
+	ImGui::EndCombo();
+}
+
 void editor_mode::render_look_properties(std::vector<TTrack *> const &Tracks)
 {
 	bool look_open{false};
@@ -2001,6 +2095,7 @@ void editor_mode::render_look_properties(std::vector<TTrack *> const &Tracks)
 		}
 		if (bed_open)
 		{
+			render_bed_shapes(Tracks);
 			render_property_rows(Tracks, section::look_bed, false);
 			ImGui::TreePop();
 		}

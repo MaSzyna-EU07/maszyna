@@ -10,11 +10,14 @@
 #include "editor/editorSwitchDesign.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <functional>
 #include <map>
 #include <string>
 #include <string_view>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -27,123 +30,150 @@ double constexpr kSecantAngle{25.0 / 60.0};
 double constexpr kSecantLead{0.6};
 
 // clang-format off
+// a switch as the tables have it
+struct ordinary
+{
+	char const *name;
+	char const *rail;
+	double radius;
+	double ratio; // at the end of the diverging track; of the two tracks parting, for a symmetric switch
+	double a; // 0: from the geometry
+	double b; // 0: the diverging track curved up to its end
+	double diverging{0.0}; // 0: the same as b
+	bool movable{false};
+	char const *type{"Rz"};
+	bool tangent{false}; // an S42 switch with blades lying tangent to the stock rails, its a too long for blades cutting into them at 25'
+};
+
+// a double switch: its two switches
+struct twofold
+{
+	char const *name;
+	char const *type;
+	char const *rail;
+	ordinary first;
+	ordinary second;
+	double stagger;
+	char const *note;
+};
+
+// the arc of the diverging track, by the angle between the tracks and the radius
+struct arc
+{
+	double angle{0.0};
+	double radius{0.0};
+
+	double across(double const Entry) const { return radius * (std::cos(Entry) - std::cos(angle)); }
+	// the centre nearer than the tangent of the arc: the blade meets the stock rail at an angle and the arc turns the rest of the way;
+	// further: the diverging track runs along the main one for a while
+	// within a couple of centimetres of the tangent the catalogue only rounds it
+	double centre(double const Entry) const { return radius * (std::sin(angle) - std::sin(Entry)) - across(Entry) / std::tan(angle); }
+	double fit(double const Centre) const
+	{
+		auto low{0.0};
+		auto high{angle};
+		for (int i = 0; i < 60; ++i)
+		{
+			auto const middle{(low + high) * 0.5};
+			(centre(middle) > Centre ? low : high) = middle;
+		}
+		return (low + high) * 0.5;
+	}
+};
+
+// the angle of the blade to the stock rail at its tip, with the stretch before it and the tip put in the design
+double lay_blade(design &Entry, ordinary const &Ordinary, arc const &Arc, bool const Symmetric)
+{
+	auto const tangent{Arc.radius * std::tan(Arc.angle * 0.5)};
+	Entry.a = Ordinary.a > 0.0 ? Ordinary.a : tangent;
+	Entry.lead = Entry.a > tangent + 0.02 ? Entry.a - tangent : 0.0;
+	if (Entry.rail == "S42" && false == Ordinary.tangent)
+	{
+		auto const entryangle{glm::radians(kSecantAngle) * (Symmetric ? 0.5 : 1.0)};
+		Entry.lead = Entry.a - Arc.centre(entryangle);
+		if (Entry.lead > 0.0)
+			return entryangle;
+		Entry.lead = kSecantLead;
+		return Arc.fit(Entry.a - Entry.lead);
+	}
+	if (Entry.a < tangent - 0.02)
+		return Arc.fit(Entry.a);
+	if (auto const cut{cut_tip(Entry.rail, Arc.radius)}; cut > 0.0 && false == Symmetric)
+		Entry.tip = Entry.lead + cut;
+	return 0.0;
+}
+
+design make(ordinary const &Ordinary)
+{
+	design entry;
+	entry.name = Ordinary.name;
+	entry.rail = Ordinary.rail;
+	entry.type = Ordinary.type;
+	entry.movable = Ordinary.movable;
+	auto const symmetric{symmetric_switch(entry.type)};
+	// each track of a symmetric switch turns by a half of the angle between them
+	arc const bent{std::atan(1.0 / Ordinary.ratio) * (symmetric ? 0.5 : 1.0), Ordinary.radius};
+	auto const entryangle{lay_blade(entry, Ordinary, bent, symmetric)};
+	entry.entry = glm::degrees(entryangle);
+	auto const arcend{bent.across(entryangle) / std::sin(bent.angle)};
+	entry.b = Ordinary.b > 0.0 ? Ordinary.b : arcend;
+	entry.parts.emplace_back(bent.radius * (bent.angle - entryangle), bent.radius, bent.radius);
+	if (auto const rest{(Ordinary.diverging > 0.0 ? Ordinary.diverging : entry.b) - arcend}; rest > 0.05)
+		entry.parts.emplace_back(rest, 0.0, 0.0);
+	if (false == symmetric)
+		entry.main = entry.a + entry.b;
+	if (Ordinary.a <= 0.0 || Ordinary.b <= 0.0)
+		entry.note = "(from the geometry)";
+	return entry;
+}
+
 std::vector<design> old_catalogue()
 {
 	// the switches of the instruction Id-4 of PKP PLK, tables 8-1 (60E1), 8-2 (49E1) and 8-3 (S42): a from the start of the switch
 	// to its centre, b on from there along the main track, and along the diverging track where the scheme gives it another length
-	struct ordinary
-	{
-		char const *name;
-		char const *rail;
-		double radius;
-		double ratio; // at the end of the diverging track; of the two tracks parting, for a symmetric switch
-		double a; // 0: from the geometry
-		double b; // 0: the diverging track curved up to its end
-		double diverging{0.0}; // 0: the same as b
-		bool movable{false};
-		char const *type{"Rz"};
-		bool tangent{false}; // an S42 switch with blades lying tangent to the stock rails, its a too long for blades cutting into them at 25'
-	};
-	ordinary const ordinaries[] = {
-		{"Rz 60E1-190-1:9", "60E1", 190.0, 9.0, 10.523, 16.615},
-		{"Rz 60E1-300-1:9", "60E1", 300.0, 9.0, 16.615, 16.615},
-		{"Rz 60E1-500-1:12", "60E1", 500.0, 12.0, 20.797, 20.797},
-		{"Rz 60E1-500-1:12 movable nose", "60E1", 500.0, 12.0, 20.797, 20.797, 0.0, true},
-		{"Rz 60E1-760-1:14", "60E1", 760.0, 14.0, 27.108, 27.108},
-		{"Rz 60E1-1200-1:18,5", "60E1", 1200.0, 18.5, 32.409, 32.409},
-		{"Rz 60E1-1200-1:18,5 movable nose", "60E1", 1200.0, 18.5, 32.409, 32.409, 0.0, true},
-		{"Rz 60E1-2500-1:26,5 movable nose", "60E1", 2500.0, 26.5, 47.153, 47.153, 0.0, true},
-		{"Rz 49E1-190-1:7,5", "49E1", 190.0, 7.5, 12.611, 12.611},
-		{"Rz 49E1-190-1:7,5 long", "49E1", 190.0, 7.5, 12.611, 17.428},
-		{"Rz 49E1-190-1:9", "49E1", 190.0, 9.0, 10.523, 16.615},
-		{"Rz 49E1-190-1:9 gauge 1524", "49E1", 190.0, 9.0, 10.523, 17.417},
-		{"Rz 49E1-190-1:7,5/1:6,6", "49E1", 190.0, 6.6, 14.312, 10.910, 14.312},
-		{"Rz 49E1-300-1:9", "49E1", 300.0, 9.0, 16.615, 16.615},
-		{"Rz 49E1-300-1:9,403", "49E1", 300.0, 9.403, 15.907, 17.343, 17.322},
-		{"Rz 49E1-500-1:12", "49E1", 500.0, 12.0, 20.797, 20.797},
-		{"Rz 49E1-500-1:14", "49E1", 500.0, 14.0, 17.834, 24.537},
-		{"Rz 49E1-1200-1:18,5", "49E1", 1200.0, 18.5, 32.409, 32.409},
+	std::array const ordinaries{
+		ordinary{"Rz 60E1-190-1:9", "60E1", 190.0, 9.0, 10.523, 16.615},
+		ordinary{"Rz 60E1-300-1:9", "60E1", 300.0, 9.0, 16.615, 16.615},
+		ordinary{"Rz 60E1-500-1:12", "60E1", 500.0, 12.0, 20.797, 20.797},
+		ordinary{"Rz 60E1-500-1:12 movable nose", "60E1", 500.0, 12.0, 20.797, 20.797, 0.0, true},
+		ordinary{"Rz 60E1-760-1:14", "60E1", 760.0, 14.0, 27.108, 27.108},
+		ordinary{"Rz 60E1-1200-1:18,5", "60E1", 1200.0, 18.5, 32.409, 32.409},
+		ordinary{"Rz 60E1-1200-1:18,5 movable nose", "60E1", 1200.0, 18.5, 32.409, 32.409, 0.0, true},
+		ordinary{"Rz 60E1-2500-1:26,5 movable nose", "60E1", 2500.0, 26.5, 47.153, 47.153, 0.0, true},
+		ordinary{"Rz 49E1-190-1:7,5", "49E1", 190.0, 7.5, 12.611, 12.611},
+		ordinary{"Rz 49E1-190-1:7,5 long", "49E1", 190.0, 7.5, 12.611, 17.428},
+		ordinary{"Rz 49E1-190-1:9", "49E1", 190.0, 9.0, 10.523, 16.615},
+		ordinary{"Rz 49E1-190-1:9 gauge 1524", "49E1", 190.0, 9.0, 10.523, 17.417},
+		ordinary{"Rz 49E1-190-1:7,5/1:6,6", "49E1", 190.0, 6.6, 14.312, 10.910, 14.312},
+		ordinary{"Rz 49E1-300-1:9", "49E1", 300.0, 9.0, 16.615, 16.615},
+		ordinary{"Rz 49E1-300-1:9,403", "49E1", 300.0, 9.403, 15.907, 17.343, 17.322},
+		ordinary{"Rz 49E1-500-1:12", "49E1", 500.0, 12.0, 20.797, 20.797},
+		ordinary{"Rz 49E1-500-1:14", "49E1", 500.0, 14.0, 17.834, 24.537},
+		ordinary{"Rz 49E1-1200-1:18,5", "49E1", 1200.0, 18.5, 32.409, 32.409},
 		// table 3-2, without a scheme
-		{"Rls 49E1-215-1:4,8", "49E1", 215.0, 4.8, 0.0, 0.0, 0.0, false, "Rls"},
-		{"Rz S42-190-1:6,6", "S42", 190.0, 6.6, 13.374, 12.560, 14.172},
-		{"Rz S42-190-1:7", "S42", 190.0, 7.0, 12.573, 13.361},
-		{"Rz S42-190-1:7,5", "S42", 190.0, 7.5, 11.691, 14.243, 14.235},
-		{"Rz S42-205-1:9 I", "S42", 205.0, 9.0, 10.517, 16.500},
-		{"Rz S42-205-1:9 II", "S42", 205.0, 9.0, 10.517, 17.591},
-		{"Rz S42-230-1:9,51 I", "S42", 230.0, 9.51, 11.046, 16.008, 16.308},
-		{"Rz S42-230-1:9,51 II", "S42", 230.0, 9.51, 11.046, 18.342, 18.642},
-		{"Rz S42-230-1:9,51 III", "S42", 230.0, 9.51, 11.046, 16.008, 18.642},
-		{"Rz S42-265-1:10 I", "S42", 265.0, 10.0, 11.9692, 18.1508},
-		{"Rz S42-265-1:10 II", "S42", 265.0, 10.0, 11.9692, 19.1918},
-		{"Rz S42-500-1:9", "S42", 500.0, 9.0, 25.055, 13.743, 27.513},
-		{"Rz S42-500-1:12", "S42", 500.0, 12.0, 18.21526, 20.58234, 20.58202},
-		{"Rz S42-500-1:14", "S42", 500.0, 14.0, 15.288, 26.323},
-		{"Rz S42-70-1:5 industrial", "S42", 70.0, 5.0, 7.112, 8.708},
-		{"Rz S42-140-1:7 industrial", "S42", 140.0, 7.0, 7.670, 12.932},
-		{"Rls S42-140-1:5 industrial", "S42", 140.0, 5.0, 7.131, 8.715, 0.0, false, "Rls"},
-		{"Rls S42-200-1:7 industrial", "S42", 200.0, 7.0, 6.493, 12.148, 0.0, false, "Rls"},
-		{"Rz S42-205-1:6,6 industrial", "S42", 205.0, 6.6, 14.588, 13.602, 15.352},
-		{"Rz S42-205-1:7 industrial", "S42", 205.0, 7.0, 13.710, 14.480},
-		{"Rz S42-205-1:7,5 industrial", "S42", 205.0, 7.5, 12.754, 15.436, 15.427},
-		{"Rz S42-300-1:9 industrial", "S42", 300.0, 9.0, 16.615, 16.615, 0.0, false, "Rz", true},
-		{"Rz S42-205-1:9 gauge 1524", "S42", 205.0, 9.0, 10.513, 18.394},
-	};
-	auto const make = [](ordinary const &Ordinary) {
-		design entry;
-		entry.name = Ordinary.name;
-		entry.rail = Ordinary.rail;
-		entry.type = Ordinary.type;
-		entry.movable = Ordinary.movable;
-		auto const symmetric{symmetric_switch(entry.type)};
-		// each track of a symmetric switch turns by a half of the angle between them
-		auto const angle{std::atan(1.0 / Ordinary.ratio) * (symmetric ? 0.5 : 1.0)};
-		auto const radius{Ordinary.radius};
-		auto const tangent{radius * std::tan(angle * 0.5)};
-		auto const a{Ordinary.a > 0.0 ? Ordinary.a : tangent};
-		auto const across = [&](double const Entry) { return radius * (std::cos(Entry) - std::cos(angle)); };
-		// the centre nearer than the tangent of the arc: the blade meets the stock rail at an angle and the arc turns the rest of the way;
-		// further: the diverging track runs along the main one for a while
-		// within a couple of centimetres of the tangent the catalogue only rounds it
-		auto const centre = [&](double const Entry) { return radius * (std::sin(angle) - std::sin(Entry)) - across(Entry) / std::tan(angle); };
-		auto const fit = [&](double const Centre) {
-			auto low{0.0};
-			auto high{angle};
-			for (int i = 0; i < 60; ++i)
-			{
-				auto const middle{(low + high) * 0.5};
-				(centre(middle) > Centre ? low : high) = middle;
-			}
-			return (low + high) * 0.5; };
-		auto entryangle{0.0};
-		auto lead{a > tangent + 0.02 ? a - tangent : 0.0};
-		if (entry.rail == "S42" && false == Ordinary.tangent)
-		{
-			entryangle = glm::radians(kSecantAngle) * (symmetric ? 0.5 : 1.0);
-			lead = a - centre(entryangle);
-			if (lead <= 0.0)
-			{
-				lead = kSecantLead;
-				entryangle = fit(a - lead);
-			}
-		}
-		else if (a < tangent - 0.02)
-			entryangle = fit(a);
-		else if (auto const cut{cut_tip(entry.rail, radius)}; cut > 0.0 && false == symmetric)
-			entry.tip = lead + cut;
-		entry.entry = glm::degrees(entryangle);
-		entry.lead = lead;
-		entry.a = a;
-		auto const arcend{across(entryangle) / std::sin(angle)};
-		entry.b = Ordinary.b > 0.0 ? Ordinary.b : arcend;
-		entry.parts.push_back({radius * (angle - entryangle), radius, radius});
-		auto const rest{(Ordinary.diverging > 0.0 ? Ordinary.diverging : entry.b) - arcend};
-		if (rest > 0.05)
-			entry.parts.push_back({rest, 0.0, 0.0});
-		if (false == symmetric)
-			entry.main = a + entry.b;
-		if (Ordinary.a <= 0.0 || Ordinary.b <= 0.0)
-			entry.note = "(from the geometry)";
-		return entry;
+		ordinary{"Rls 49E1-215-1:4,8", "49E1", 215.0, 4.8, 0.0, 0.0, 0.0, false, "Rls"},
+		ordinary{"Rz S42-190-1:6,6", "S42", 190.0, 6.6, 13.374, 12.560, 14.172},
+		ordinary{"Rz S42-190-1:7", "S42", 190.0, 7.0, 12.573, 13.361},
+		ordinary{"Rz S42-190-1:7,5", "S42", 190.0, 7.5, 11.691, 14.243, 14.235},
+		ordinary{"Rz S42-205-1:9 I", "S42", 205.0, 9.0, 10.517, 16.500},
+		ordinary{"Rz S42-205-1:9 II", "S42", 205.0, 9.0, 10.517, 17.591},
+		ordinary{"Rz S42-230-1:9,51 I", "S42", 230.0, 9.51, 11.046, 16.008, 16.308},
+		ordinary{"Rz S42-230-1:9,51 II", "S42", 230.0, 9.51, 11.046, 18.342, 18.642},
+		ordinary{"Rz S42-230-1:9,51 III", "S42", 230.0, 9.51, 11.046, 16.008, 18.642},
+		ordinary{"Rz S42-265-1:10 I", "S42", 265.0, 10.0, 11.9692, 18.1508},
+		ordinary{"Rz S42-265-1:10 II", "S42", 265.0, 10.0, 11.9692, 19.1918},
+		ordinary{"Rz S42-500-1:9", "S42", 500.0, 9.0, 25.055, 13.743, 27.513},
+		ordinary{"Rz S42-500-1:12", "S42", 500.0, 12.0, 18.21526, 20.58234, 20.58202},
+		ordinary{"Rz S42-500-1:14", "S42", 500.0, 14.0, 15.288, 26.323},
+		ordinary{"Rz S42-70-1:5 industrial", "S42", 70.0, 5.0, 7.112, 8.708},
+		ordinary{"Rz S42-140-1:7 industrial", "S42", 140.0, 7.0, 7.670, 12.932},
+		ordinary{"Rls S42-140-1:5 industrial", "S42", 140.0, 5.0, 7.131, 8.715, 0.0, false, "Rls"},
+		ordinary{"Rls S42-200-1:7 industrial", "S42", 200.0, 7.0, 6.493, 12.148, 0.0, false, "Rls"},
+		ordinary{"Rz S42-205-1:6,6 industrial", "S42", 205.0, 6.6, 14.588, 13.602, 15.352},
+		ordinary{"Rz S42-205-1:7 industrial", "S42", 205.0, 7.0, 13.710, 14.480},
+		ordinary{"Rz S42-205-1:7,5 industrial", "S42", 205.0, 7.5, 12.754, 15.436, 15.427},
+		ordinary{"Rz S42-300-1:9 industrial", "S42", 300.0, 9.0, 16.615, 16.615, 0.0, false, "Rz", true},
+		ordinary{"Rz S42-205-1:9 gauge 1524", "S42", 205.0, 9.0, 10.513, 18.394},
 	};
 	std::vector<design> result;
 	for (auto const &ordinary : ordinaries)
@@ -167,40 +197,31 @@ std::vector<design> old_catalogue()
 	ordinary const r190_66{"", "", 190.0, 6.6, 14.312, 10.910, 14.312};
 	ordinary const r300_9{"", "", 300.0, 9.0, 16.615, 16.615};
 	ordinary const r500_12{"", "", 500.0, 12.0, 20.797, 20.797};
-	struct twofold
-	{
-		char const *name;
-		char const *type;
-		char const *rail;
-		ordinary first;
-		ordinary second;
-		double stagger;
-		char const *note;
-	};
-	twofold const twofolds[] = {
-		{"Rpd 49E1-190-1:7,5/1:7,5", "Rpd", "49E1", r190_75long, r190_75, 10.523, ""},
-		{"Rpd 49E1-190-1:9/1:7,5", "Rpd", "49E1", r190_9, r190_75, 10.523, ""},
-		{"Rpd 49E1-190-1:9/1:9", "Rpd", "49E1", r190_9, r190_9, 10.523, ""},
-		{"Rpd 49E1-190-1:7,5/1:7,5/1:6,6", "Rpd", "49E1", r190_75, r190_66, 10.523, ""},
-		{"Rpd 49E1-190-1:7,5/1:6,6/1:7,5", "Rpd", "49E1", r190_66, r190_75, 10.523, ""},
-		{"Rpd 49E1-190-1:7,5/1:6,6/1:7,5/1:6,6", "Rpd", "49E1", r190_66, r190_66, 10.523, ""},
-		{"Rpd 49E1-190-1:9/1:7,5/1:6,6", "Rpd", "49E1", r190_9, r190_66, 10.523, ""},
-		{"Rpj 49E1-190-1:9", "Rpj", "49E1", r190_9, r190_9, 5.258, "(approx.)"},
-		{"Rpd S42-190-1:9", "Rpd", "S42", r190_9tangent, r190_9tangent, 10.523, ""},
-		{"Rpd S42-190-1:9 II", "Rpd", "S42", {"", "", 190.0, 9.0, 9.626, 15.500}, {"", "", 190.0, 9.0, 9.626, 17.591}, 9.5, ""},
-		{"Rpj S42-190/180-1:10", "Rpj", "S42", {"", "", 190.0, 10.0, 0.0, 19.192, 0.0, false, "Rz", true}, {"", "", 180.0, 10.0, 0.0, 19.192, 0.0, false, "Rz", true}, 5.504, "(approx.)"},
-		{"Rpj S42-140-1:9 industrial", "Rpj", "S42", {"", "", 140.0, 9.0, 9.274, 17.590, 0.0, false, "Rz", true}, {"", "", 140.0, 9.0, 9.274, 17.590, 0.0, false, "Rz", true}, 9.263, "(approx.)"},
-		{"Rpd S42-140-1:7 industrial", "Rpd", "S42", {"", "", 140.0, 7.0, 7.670, 12.932}, {"", "", 140.0, 7.0, 7.670, 12.932}, 6.9, ""},
+	std::array const twofolds{
+		twofold{"Rpd 49E1-190-1:7,5/1:7,5", "Rpd", "49E1", r190_75long, r190_75, 10.523, ""},
+		twofold{"Rpd 49E1-190-1:9/1:7,5", "Rpd", "49E1", r190_9, r190_75, 10.523, ""},
+		twofold{"Rpd 49E1-190-1:9/1:9", "Rpd", "49E1", r190_9, r190_9, 10.523, ""},
+		twofold{"Rpd 49E1-190-1:7,5/1:7,5/1:6,6", "Rpd", "49E1", r190_75, r190_66, 10.523, ""},
+		twofold{"Rpd 49E1-190-1:7,5/1:6,6/1:7,5", "Rpd", "49E1", r190_66, r190_75, 10.523, ""},
+		twofold{"Rpd 49E1-190-1:7,5/1:6,6/1:7,5/1:6,6", "Rpd", "49E1", r190_66, r190_66, 10.523, ""},
+		twofold{"Rpd 49E1-190-1:9/1:7,5/1:6,6", "Rpd", "49E1", r190_9, r190_66, 10.523, ""},
+		twofold{"Rpj 49E1-190-1:9", "Rpj", "49E1", r190_9, r190_9, 5.258, "(approx.)"},
+		twofold{"Rpd S42-190-1:9", "Rpd", "S42", r190_9tangent, r190_9tangent, 10.523, ""},
+		twofold{"Rpd S42-190-1:9 II", "Rpd", "S42", {"", "", 190.0, 9.0, 9.626, 15.500}, {"", "", 190.0, 9.0, 9.626, 17.591}, 9.5, ""},
+		twofold{"Rpj S42-190/180-1:10", "Rpj", "S42", {"", "", 190.0, 10.0, 0.0, 19.192, 0.0, false, "Rz", true}, {"", "", 180.0, 10.0, 0.0, 19.192, 0.0, false, "Rz", true}, 5.504, "(approx.)"},
+		twofold{"Rpj S42-140-1:9 industrial", "Rpj", "S42", {"", "", 140.0, 9.0, 9.274, 17.590, 0.0, false, "Rz", true}, {"", "", 140.0, 9.0, 9.274, 17.590, 0.0, false, "Rz", true}, 9.263, "(approx.)"},
+		twofold{"Rpd S42-140-1:7 industrial", "Rpd", "S42", {"", "", 140.0, 7.0, 7.670, 12.932}, {"", "", 140.0, 7.0, 7.670, 12.932}, 6.9, ""},
 		// symmetric double switches, not in Id-4 but for its scheme: the same switch to both sides, the second one starting as close behind
 		// the first one as their blades let them, past the heel of the blades of the first one and the short track between the two
-		{"Rps 60E1-300-1:9", "Rps", "60E1", r300_9, r300_9, 14.2, "(designed)"},
-		{"Rps 60E1-500-1:12", "Rps", "60E1", r500_12, r500_12, 18.0, "(designed)"},
+		twofold{"Rps 60E1-300-1:9", "Rps", "60E1", r300_9, r300_9, 14.2, "(designed)"},
+		twofold{"Rps 60E1-500-1:12", "Rps", "60E1", r500_12, r500_12, 18.0, "(designed)"},
 	};
 	for (auto const &entry : twofolds)
 	{
 		auto first{entry.first};
 		auto other{entry.second};
-		first.rail = other.rail = entry.rail;
+		first.rail = entry.rail;
+		other.rail = entry.rail;
 		auto made{make(first)};
 		auto const second{make(other)};
 		made.name = entry.name;
@@ -327,11 +348,135 @@ double table_11_2_spacing(double const Radius, double const Ratio) {
 TEST_CASE("turnout catalogue: the switches of the data file are the ones the editor had in its code, to the bit") {
 	auto const old{frozen::old_catalogue()};
 	auto const now{switch_design::catalogue()};
-	REQUIRE(now.size() == old.size());
-	for (std::size_t i = 0; i < old.size(); ++i) {
-		CAPTURE(old[i].name);
-		check_same(old[i], now[i]);
+	auto const &all{switch_design::catalogue_entries()};
+	std::size_t at{0};
+	std::size_t retired{0};
+	for (auto each : old) {
+		CAPTURE(each.name);
+		if (each.type == "Rpj" || each.type == "Rps") {
+			// no longer offered: the one-sided ones with the second switch on the main track, which Id-4 has on the diverging one, and Rps,
+			// of which it has no type. Known as they were, for the tracks laid of them
+			if (each.type == "Rpj") {
+				each.name += " old";
+			}
+			auto const kept{std::ranges::find_if(all, [&each](switch_design::design const &Entry) { return Entry.name == each.name; })};
+			REQUIRE(kept != all.end());
+			CHECK(kept->retired);
+			check_same(each, *kept);
+			++retired;
+			continue;
+		}
+		while (at < now.size() && now[at].branched) {
+			++at;
+		}
+		REQUIRE(at < now.size());
+		check_same(each, now[at]);
+		++at;
 	}
+	CHECK(retired == 5);
+	CHECK(std::ranges::count_if(now, [](switch_design::design const &Entry) { return Entry.branched; }) == 3);
+	CHECK(now.size() == old.size() - retired + 3);
+	CHECK(std::ranges::none_of(now, [](switch_design::design const &Entry) { return Entry.retired; }));
+}
+
+namespace {
+
+// where the path ends and which way
+std::pair<glm::dvec2, glm::dvec2> end_of(segment_data const &Path) {
+	auto const &last{Path.pieces.empty() ? Path : Path.pieces.back()};
+	auto const &to{last.points[segment_data::point::end]};
+	auto const &control{last.points[segment_data::point::control2]};
+	auto const way{glm::length(control) > 1e-9 ? -control : to - last.points[segment_data::point::start]};
+	return {{to.x, to.z}, glm::normalize(glm::dvec2{way.x, way.z})};
+}
+
+std::pair<glm::dvec2, glm::dvec2> start_of(segment_data const &Path) {
+	auto const &first{Path.pieces.empty() ? Path : Path.pieces.front()};
+	auto const &from{first.points[segment_data::point::start]};
+	auto const &control{first.points[segment_data::point::control1]};
+	auto const way{glm::length(control) > 1e-9 ? control : first.points[segment_data::point::end] - from};
+	return {{from.x, from.z}, glm::normalize(glm::dvec2{way.x, way.z})};
+}
+
+double cross_of(glm::dvec2 const &A, glm::dvec2 const &B) { return A.x * B.y - A.y * B.x; }
+
+// where the lines the two ends run along meet
+glm::dvec2 meeting(std::pair<glm::dvec2, glm::dvec2> const &A, std::pair<glm::dvec2, glm::dvec2> const &B) { return A.first + A.second * (cross_of(B.first - A.first, B.second) / cross_of(A.second, B.second)); }
+
+} // namespace
+
+TEST_CASE("turnout catalogue: a one-sided double switch has its second switch on the diverging track of the first, with the dimensions of Id-4") {
+	// tab. 8-2 no. 10, tab. 8-3 no. 25 and 17: to the centre of the first switch, from there to the one of the second, on to the ends of the
+	// diverging tracks, the main track, the angle of each switch
+	struct scheme {
+		char const *name;
+		double first;
+		double between;
+		double past;
+		double main;
+		double ratio;
+		double speed;
+	};
+	for (auto const &each : {scheme{"Rpj 49E1-190-1:9", 16.615, 8.936, 16.615, 33.230, 9.0, 190.0}, scheme{"Rpj S42-190/180-1:10", 13.111, 10.952, 19.192, 32.303, 10.0, 180.0},
+	                         scheme{"Rpj S42-140-1:9 industrial", 9.274, 9.263, 17.590, 26.864, 9.0, 140.0}}) {
+		CAPTURE(each.name);
+		auto const &all{switch_design::catalogue_entries()};
+		auto const found{std::ranges::find_if(all, [&each](switch_design::design const &Entry) { return Entry.name == each.name; })};
+		REQUIRE(found != all.end());
+		std::string error;
+		auto const shape{switch_design::build(*found, error)};
+		CAPTURE(error);
+		REQUIRE(shape.paths.size() == 5);
+		CHECK(shape.branched);
+		CHECK(shape.length == doctest::Approx(each.main));
+		CHECK(shape.a == doctest::Approx(each.first));
+		CHECK(shape.radius == doctest::Approx(each.speed));
+		CHECK(shape.ratio == doctest::Approx(each.ratio).epsilon(1e-5));
+		CHECK(found->speed == switch_curve::basic_speed(each.speed));
+		auto const &[main, common, inner, outer, link]{std::tie(shape.paths[0], shape.paths[1], shape.paths[2], shape.paths[3], shape.paths[4])};
+		// the main track straight and whole, the second switch going on from the diverging track with no break
+		CHECK(end_of(main).first.x == 0.0);
+		for (auto const &[before, after] : {std::pair{end_of(common), start_of(link)}, std::pair{end_of(link), start_of(inner)}, std::pair{end_of(link), start_of(outer)}}) {
+			CHECK(glm::distance(before.first, after.first) < 1e-6);
+			CHECK(std::abs(cross_of(before.second, after.second)) < 1e-6);
+		}
+		CHECK(glm::distance(start_of(common).first, glm::dvec2{0.0}) < 1e-9);
+		// the centres where the straights at the ends meet, as the schemes are drawn
+		auto const c1{meeting(end_of(inner), end_of(main))};
+		auto const c2{meeting(end_of(outer), end_of(inner))};
+		CHECK(std::abs(c1.x) < 1e-6);
+		CHECK(std::abs(c1.y - each.first) < 0.002);
+		CHECK(std::abs(glm::distance(c1, c2) - each.between) < 0.002);
+		CHECK(std::abs(glm::distance(c2, end_of(inner).first) - each.past) < 0.002);
+		CHECK(std::abs(glm::distance(c2, end_of(outer).first) - each.past) < 0.002);
+		CHECK(cross_of(end_of(outer).second, end_of(inner).second) == doctest::Approx(std::sin(std::atan(1.0 / each.ratio))).epsilon(1e-4));
+	}
+}
+
+TEST_CASE("turnout catalogue: a template of the user says where its second switch is, one written before has it on the main track") {
+	std::string const before{"switch Mine type Rpj rail 49E1 main 0.0000 stagger 5.2580 a 0.0000 b 0.0000 lead 0.0000 entry 0.0000 tip 0.0000 parts 2 21.0248 190.0000 190.0000 6.0920 0.0000 0.0000"};
+	auto const read{switch_design::read_designs(before)};
+	REQUIRE(read.size() == 1);
+	CHECK_FALSE(read.front().branched);
+	std::string error;
+	auto const shape{switch_design::build(read.front(), error)};
+	REQUIRE(shape.paths.size() == 5);
+	CHECK(shape.paths[2].points[segment_data::point::start] == glm::dvec3{0.0, 0.0, 5.258});
+	CHECK(switch_design::own_line(read.front()).find("second") == std::string::npos);
+	auto const &all{switch_design::catalogue_entries()};
+	auto copy{*std::ranges::find_if(all, [](switch_design::design const &Entry) { return Entry.name == "Rpj 49E1-190-1:9"; })};
+	auto const again{switch_design::read_designs(switch_design::own_line(copy))};
+	REQUIRE(again.size() == 1);
+	CHECK(again.front().branched);
+	check_same_parts(copy.parts2, again.front().parts2);
+	// the two diverging tracks have to run together up to the second switch, and the outer one to turn away further
+	copy.parts2.front().radius2 = 300.0;
+	copy.parts2.front().radius1 = 300.0;
+	CHECK(switch_design::build(copy, error).paths.empty());
+	CHECK_FALSE(error.empty());
+	copy.parts2 = copy.parts;
+	CHECK(switch_design::build(copy, error).paths.empty());
+	CHECK_FALSE(error.empty());
 }
 
 TEST_CASE("turnout catalogue: the slips and the crossings of the data file are the ones of the switch tool") {
@@ -371,7 +516,7 @@ TEST_CASE("turnout catalogue: every line of the data file is read, each type wit
 		CHECK(false);
 	}
 	CHECK(all.size() == switch_design::catalogue_entries().size());
-	CHECK(all.size() == switch_design::catalogue().size() + switch_design::slips().size());
+	CHECK(all.size() == switch_design::catalogue().size() + switch_design::slips().size() + static_cast<std::size_t>(std::ranges::count_if(all, &switch_design::design::retired)));
 	std::map<std::string, int, std::less<>> names;
 	for (auto const &entry : all) {
 		CAPTURE(entry.name);
@@ -383,6 +528,10 @@ TEST_CASE("turnout catalogue: every line of the data file is read, each type wit
 
 TEST_CASE("turnout catalogue: each switch against Id-4 and ST-T1-A6, a, b, R, the angle, the pre-blade stretch, the blade, the speed") {
 	for (auto const &entry : switch_design::catalogue()) {
+		// the one-sided double ones by their schemes above
+		if (entry.branched) {
+			continue;
+		}
 		CAPTURE(entry.name);
 		std::string error;
 		auto const shape{switch_design::build(entry, error)};

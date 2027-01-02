@@ -42,7 +42,7 @@ class include_graph
 	bool may_reach(scenery_text::source_folder const &Folder, std::string const &Root, std::string const &Map, bool const SkipTerrain)
 	{
 		std::vector<std::string> pending{Root};
-		std::set<std::string> seen;
+		std::set<std::string, std::less<>> seen;
 		while (false == pending.empty())
 		{
 			auto const name{pending.back()};
@@ -63,17 +63,16 @@ class include_graph
   private:
 	std::vector<std::string> const &includes(scenery_text::source_folder const &Folder, std::string const &Key, std::string const &Name)
 	{
-		auto found{m_includes.find(Key)};
-		if (found != m_includes.end())
+		if (auto const found{m_includes.find(Key)}; found != m_includes.end())
 			return found->second;
 		auto const text{Folder.text(Name)};
 		// a file neither the disk nor the packages of this scenario hold may be in those of another one
 		if (false == text.has_value())
 			return m_none;
-		return m_includes.emplace(Key, scenery_text::includes_in(*text)).first->second;
+		return m_includes.try_emplace(Key, scenery_text::includes_in(*text)).first->second;
 	}
 
-	std::map<std::string, std::vector<std::string>> m_includes;
+	std::map<std::string, std::vector<std::string>, std::less<>> m_includes;
 	std::vector<std::string> const m_none;
 };
 
@@ -87,17 +86,16 @@ bool event_keyword(std::string_view const Word)
 }
 
 // the targets of an event, | or , between them, none for none (basic_event::deserialize_targets())
-std::vector<std::string> targets_of(std::string const &Word)
+std::vector<std::string> targets_of(std::string_view const Word)
 {
 	std::vector<std::string> result;
 	std::size_t at{0};
 	while (at <= Word.size())
 	{
 		auto end{Word.find_first_of("|,", at)};
-		end = (end == std::string::npos ? Word.size() : end);
-		auto target{Word.substr(at, end - at)};
-		if (false == target.empty() && target != "none")
-			result.push_back(std::move(target));
+		end = (end == std::string_view::npos ? Word.size() : end);
+		if (auto const target{Word.substr(at, end - at)}; false == target.empty() && target != "none")
+			result.emplace_back(target);
 		at = end + 1;
 	}
 	return result;
@@ -120,11 +118,13 @@ class collector
 	{
 		if (Name.empty() || Name == "none")
 			return;
-		m_output.push_back({Kind, Name, Use, From, m_scenery.files[Statement.file].name, Statement.line});
+		m_output.emplace_back(Kind, Name, Use, From, m_scenery.files[Statement.file].name, Statement.line);
 	}
 
 	void event(statement const &Event)
 	{
+		using enum reference_kind;
+		using enum reference_use;
 		auto const name{Event.word(0)};
 		auto const type{Event.word(1)};
 		auto const targets{targets_of(Event.word(3))};
@@ -133,48 +133,18 @@ class collector
 		for (std::size_t i = 4; i < Event.words.size(); ++i)
 			parameters.push_back(Event.word(i));
 		if (type == "multiple")
-		{
-			bool tracks{false};
-			bool cells{false};
-			bool condition{false};
-			for (auto const &word : parameters)
-			{
-				if (condition)
-				{
-					tracks = tracks || word == "trackoccupied" || word == "trackfree";
-					cells = cells || word == "memcompare" || word == "memcompareex";
-					continue;
-				}
-				if (event_keyword(word))
-					break;
-				if (word == "condition")
-					condition = true;
-				else if (word != "else" && false == word.starts_with("none_"))
-					this->name(reference_kind::event, word, reference_use::event_child, name, Event);
-			}
-			for (auto const &target : targets)
-			{
-				if (tracks)
-					this->name(reference_kind::track, target, reference_use::condition, name, Event);
-				if (cells)
-					this->name(reference_kind::memcell, target, reference_use::condition, name, Event);
-			}
-		}
+			multiple(Event, name, targets, parameters);
 		else if (type == "addvalues" || type == "updatevalues" || type == "getvalues" || type == "whois" || type == "logvalues" || type == "copyvalues")
 		{
-			for (auto const &target : targets)
-				this->name(reference_kind::memcell, target, reference_use::event_target, name, Event);
+			names(memcell, targets, event_target, name, Event);
 			if (type == "copyvalues" && false == parameters.empty() && false == event_keyword(parameters.front()))
-				this->name(reference_kind::memcell, parameters.front(), reference_use::copy_source, name, Event);
+				this->name(memcell, parameters.front(), copy_source, name, Event);
 		}
 		else if (type == "switch" || type == "trackvel" || type == "trackbuckle")
-		{
-			for (auto const &target : targets)
-				this->name(reference_kind::track, target, reference_use::event_target, name, Event);
-		}
+			names(track, targets, event_target, name, Event);
 		// the event a track calls by its name
 		if (auto const colon{name.rfind(':')}; colon != std::string::npos && colon > 0 && std::ranges::find(named_sequences, std::string_view{name}.substr(colon + 1)) != named_sequences.end())
-			this->name(reference_kind::track, name.substr(0, colon), reference_use::named_event, name, Event);
+			this->name(track, name.substr(0, colon), named_event, name, Event);
 	}
 
 	void track(statement const &Track)
@@ -190,24 +160,142 @@ class collector
 
 	void launcher(statement const &Launcher)
 	{
+		using enum reference_kind;
+		using enum reference_use;
 		// <range> <range> <name> eventlauncher <x y z> <radius> <key> <delay> <event1> [<event2>] [condition <cell> <text> <value1> <value2>] ... end
 		auto const name{Launcher.word(2)};
-		this->name(reference_kind::event, Launcher.word(10), reference_use::launcher, name, Launcher);
+		this->name(event, Launcher.word(10), launcher, name, Launcher);
 		std::size_t next{11};
-		auto const second{Launcher.word(next)};
-		if (second != "end" && second != "condition" && second != "traintriggered")
+		if (auto const second{Launcher.word(next)}; second != "end" && second != "condition" && second != "traintriggered")
 		{
-			this->name(reference_kind::event, second, reference_use::launcher, name, Launcher);
+			this->name(event, second, launcher, name, Launcher);
 			++next;
 		}
 		if (Launcher.word(next) == "condition")
-			this->name(reference_kind::memcell, Launcher.word(next + 1), reference_use::launcher_condition, name, Launcher);
+			this->name(memcell, Launcher.word(next + 1), launcher_condition, name, Launcher);
 	}
 
   private:
+	// each of the names, used alike
+	void names(reference_kind const Kind, std::vector<std::string> const &Names, reference_use const Use, std::string const &From, statement const &Statement)
+	{
+		for (auto const &each : Names)
+			name(Kind, each, Use, From, Statement);
+	}
+
+	// a multiple event: the events it calls, then what its condition checks of its targets
+	void multiple(statement const &Event, std::string const &Name, std::vector<std::string> const &Targets, std::vector<std::string> const &Parameters)
+	{
+		using enum reference_kind;
+		using enum reference_use;
+		auto const called{std::ranges::find_if(Parameters, [](std::string const &Word) { return Word == "condition" || event_keyword(Word); })};
+		for (auto const &word : std::ranges::subrange{Parameters.begin(), called})
+			if (word != "else" && false == word.starts_with("none_"))
+				name(event, word, event_child, Name, Event);
+		if (called == Parameters.end() || *called != "condition")
+			return;
+		std::ranges::subrange const checked{called, Parameters.end()};
+		auto const tracks{std::ranges::any_of(checked, [](std::string_view const Word) { return Word == "trackoccupied" || Word == "trackfree"; })};
+		auto const cells{std::ranges::any_of(checked, [](std::string_view const Word) { return Word == "memcompare" || Word == "memcompareex"; })};
+		for (auto const &target : Targets)
+		{
+			if (tracks)
+				name(track, target, condition, Name, Event);
+			if (cells)
+				name(memcell, target, condition, Name, Event);
+		}
+	}
+
 	scenery_text::scenery const &m_scenery;
 	std::vector<reference> &m_output;
 };
+
+// the scenarios of the folder and those stored only, by their names, the size of the letters aside
+std::vector<std::string> scenarios_of(std::filesystem::path const &Folder, packaged_scenarios const &Packaged)
+{
+	std::vector<std::string> result;
+	std::error_code error;
+	std::filesystem::directory_iterator file{Folder, std::filesystem::directory_options::skip_permission_denied, error};
+	while (file != std::filesystem::directory_iterator{})
+	{
+		// the extension looked at before the name is made a string, which throws on Windows outside of the code page
+		if (auto name{scenery_text::has_extension(file->path(), u8".scn") && file->is_regular_file(error) ? scenery_text::name_of(file->path()) : std::nullopt}; name.has_value())
+			result.push_back(std::move(*name));
+		file.increment(error);
+	}
+	if (Packaged.stored)
+		std::ranges::copy(Packaged.stored(Folder), std::back_inserter(result));
+	std::ranges::sort(result, [](std::string const &A, std::string const &B) { return scenery_text::lowered(A) < scenery_text::lowered(B); });
+	return result;
+}
+
+// what the statement of the map, a node of the type, defines
+void define(scenario_index &Index, statement const &Statement, std::string_view const Type)
+{
+	if (Type == "track")
+		Index.tracks.insert(Statement.word(2));
+	else if (Type == "memcell")
+		Index.memcells.insert(Statement.word(2));
+	else if (Statement.keyword == "event")
+		Index.events.insert(Statement.word(0));
+}
+
+// what the statement of the rest of the scenario, a node of the type, names
+void name_used(collector &Names, statement const &Statement, std::string_view const Type)
+{
+	if (Statement.keyword == "event")
+		Names.event(Statement);
+	else if (Statement.keyword == "isolated")
+	{
+		for (std::size_t i = 1; i + 1 < Statement.words.size(); ++i)
+			Names.name(reference_kind::track, Statement.word(i), reference_use::isolated, Statement.word(0), Statement);
+	}
+	else if (Type == "track")
+		Names.track(Statement);
+	else if (Type == "memcell")
+		Names.name(reference_kind::track, Statement.word(10), reference_use::memcell_track, Statement.word(2), Statement);
+	else if (Type == "eventlauncher")
+		Names.launcher(Statement);
+}
+
+// what the scenario names, and into the index what the map in it defines
+std::vector<reference> references_of(scenery_text::scenery const &Scenery, scenario_index &Index)
+{
+	std::vector<reference> result;
+	collector names{Scenery, result};
+	bool trainset{false};
+	for (auto const &statement : Scenery.statements)
+	{
+		auto const &keyword{statement.keyword};
+		auto const type{keyword == "node" ? statement.word(3) : std::string{}};
+		// the trainsets wherever they are, a scenario which is its own map too
+		if (keyword == "trainset")
+		{
+			trainset = true;
+			names.name(reference_kind::track, statement.word(1), reference_use::trainset, statement.word(0), statement);
+		}
+		else if (keyword == "endtrainset")
+			trainset = false;
+		else if (type == "dynamic" && false == trainset)
+			names.name(reference_kind::track, statement.word(7), reference_use::vehicle, statement.word(2), statement);
+		if (statement.map)
+			define(Index, statement, type);
+		else
+			name_used(names, statement, type);
+	}
+	return result;
+}
+
+// what the map defines of the kind
+std::set<std::string, std::less<>> const &defined_of(scenario_index const &Index, reference_kind const Kind)
+{
+	switch (Kind)
+	{
+	case reference_kind::track: return Index.tracks;
+	case reference_kind::event: return Index.events;
+	default: return Index.memcells;
+	}
+}
 
 } // namespace
 
@@ -225,17 +313,18 @@ char const *use_name(reference_use const Use)
 {
 	switch (Use)
 	{
-	case reference_use::trainset: return "trainset";
-	case reference_use::vehicle: return "vehicle";
-	case reference_use::event_target: return "event target";
-	case reference_use::condition: return "condition";
-	case reference_use::copy_source: return "copy source";
-	case reference_use::event_child: return "multiple event";
-	case reference_use::launcher: return "event launcher";
-	case reference_use::launcher_condition: return "event launcher condition";
-	case reference_use::track_event: return "track event";
-	case reference_use::memcell_track: return "memory cell track";
-	case reference_use::isolated: return "isolated";
+		using enum reference_use;
+	case trainset: return "trainset";
+	case vehicle: return "vehicle";
+	case event_target: return "event target";
+	case condition: return "condition";
+	case copy_source: return "copy source";
+	case event_child: return "multiple event";
+	case launcher: return "event launcher";
+	case launcher_condition: return "event launcher condition";
+	case track_event: return "track event";
+	case memcell_track: return "memory cell track";
+	case isolated: return "isolated";
 	default: return "named event";
 	}
 }
@@ -244,18 +333,8 @@ scenario_index index_scenarios(std::filesystem::path const &Folder, std::string 
 {
 	scenario_index result;
 	result.map = Map;
-	std::vector<std::string> scenarios;
+	auto const scenarios{scenarios_of(Folder, Packaged)};
 	std::error_code error;
-	for (std::filesystem::directory_iterator file{Folder, std::filesystem::directory_options::skip_permission_denied, error}, end; file != end; file.increment(error))
-	{
-		if (false == scenery_text::has_extension(file->path(), u8".scn") || false == file->is_regular_file(error))
-			continue;
-		if (auto name{scenery_text::name_of(file->path())})
-			scenarios.push_back(std::move(*name));
-	}
-	if (Packaged.stored)
-		std::ranges::copy(Packaged.stored(Folder), std::back_inserter(scenarios));
-	std::ranges::sort(scenarios, [](std::string const &A, std::string const &B) { return scenery_text::lowered(A) < scenery_text::lowered(B); });
 
 	include_graph includes;
 	for (auto const &scenario : scenarios)
@@ -276,61 +355,13 @@ scenario_index index_scenarios(std::filesystem::path const &Folder, std::string 
 		for (auto const &problem : scenery.problems)
 			result.problems.push_back(scenario + ": " + problem);
 
-		scenario_use use;
-		use.scenario = scenario;
-		collector names{scenery, use.references};
-		bool trainset{false};
-		for (auto const &statement : scenery.statements)
-		{
-			auto const &keyword{statement.keyword};
-			auto const type{keyword == "node" ? statement.word(3) : std::string{}};
-			// what the map defines
-			if (statement.map)
-			{
-				if (type == "track")
-					result.tracks.insert(statement.word(2));
-				else if (type == "memcell")
-					result.memcells.insert(statement.word(2));
-				else if (keyword == "event")
-					result.events.insert(statement.word(0));
-			}
-			// the trainsets wherever they are, a scenario which is its own map too
-			if (keyword == "trainset")
-			{
-				trainset = true;
-				names.name(reference_kind::track, statement.word(1), reference_use::trainset, statement.word(0), statement);
-			}
-			else if (keyword == "endtrainset")
-				trainset = false;
-			else if (type == "dynamic" && false == trainset)
-				names.name(reference_kind::track, statement.word(7), reference_use::vehicle, statement.word(2), statement);
-			if (statement.map)
-				continue;
-			// what the rest of the scenario names
-			if (keyword == "event")
-				names.event(statement);
-			else if (keyword == "isolated")
-			{
-				for (std::size_t i = 1; i + 1 < statement.words.size(); ++i)
-					names.name(reference_kind::track, statement.word(i), reference_use::isolated, statement.word(0), statement);
-			}
-			else if (type == "track")
-				names.track(statement);
-			else if (type == "memcell")
-				names.name(reference_kind::track, statement.word(10), reference_use::memcell_track, statement.word(2), statement);
-			else if (type == "eventlauncher")
-				names.launcher(statement);
-		}
-		result.scenarios.push_back(std::move(use));
+		result.scenarios.emplace_back(scenario, references_of(scenery, result));
 	}
 
 	// of what the scenarios name, what the map defines
 	for (auto &use : result.scenarios)
 	{
-		std::erase_if(use.references, [&](reference const &Reference) {
-			auto const &defined{Reference.kind == reference_kind::track ? result.tracks : Reference.kind == reference_kind::event ? result.events : result.memcells};
-			return false == defined.contains(Reference.name);
-		});
+		std::erase_if(use.references, [&result](reference const &Reference) { return false == defined_of(result, Reference.kind).contains(Reference.name); });
 		std::ranges::sort(use.references);
 		auto const repeated{std::ranges::unique(use.references)};
 		use.references.erase(repeated.begin(), repeated.end());

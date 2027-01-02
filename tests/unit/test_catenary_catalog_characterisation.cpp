@@ -182,7 +182,7 @@ std::string picked(std::vector<Pick> const &Picks) {
 	cantilevers.parse(tokens, "schemes", errors);
 	auto text{std::format("errors={}\n", errors.size())};
 	for (auto const &pick : Picks) {
-		auto const result{catenary::pick_card(catalog, cantilevers, pick.group, pick.family, pick.card, pick.curve, pick.toward, pick.execution, pick.reach)};
+		auto const result{catenary::pick_card(catalog, cantilevers, {pick.group, pick.family, pick.card, pick.curve, pick.toward, pick.execution, pick.reach})};
 		text += std::format("[{}] [{}] card={} curve={} toward={} execution={} reach={} -> family=[{}] scheme=[{}] execution_changed={} problem=[{}]\n", pick.group, pick.family, pick.card,
 		                    pick.curve, pick.toward, pick.execution, pick.reach, (result.family != nullptr ? result.family->id : "-"),
 		                    (result.scheme != nullptr ? std::format("{}-{}", result.scheme->card, result.scheme->execution) : "-"), result.execution_changed, result.problem);
@@ -451,7 +451,7 @@ TEST_CASE("catenary catalogue: families of one card by its executions (0167 with
 	cantilevers.parse(tokens, "schemes", errors);
 	CHECK(errors.empty());
 	auto const execution = [&catalog, &cantilevers](std::string const &Family, bool const Curve, double const Reach) {
-		auto const pick{catenary::pick_card(catalog, cantilevers, "aux", Family, 0, Curve, true, 1, Reach)};
+		auto const pick{catenary::pick_card(catalog, cantilevers, {"aux", Family, 0, Curve, true, 1, Reach})};
 		return pick.scheme != nullptr ? pick.scheme->execution : 0;
 	};
 	CHECK(execution("card", false, 1.5) == 1); // the executions no other family has

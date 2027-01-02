@@ -11,6 +11,7 @@
 #include <iterator>
 #include <locale>
 #include <numeric>
+#include <ranges>
 #include <sstream>
 #include <stdexcept>
 #include <utility>
@@ -88,7 +89,7 @@ void type_registry::directory( std::string_view Path ) {
 void type_registry::report( std::string const &Message ) {
     if( m_reported[ Message ] ) { return; }
     m_reported[ Message ] = true;
-    if( on_error ) { on_error( Message ); }
+    if( m_receiver ) { m_receiver( Message ); }
 }
 
 void type_registry::load_tables() {
@@ -266,6 +267,30 @@ private:
 
 } // namespace
 
+namespace {
+
+// one messenger wire and one contact wire of a type with two of each, each at its own tension; without the Y, which such a type makes of its
+// lower messenger wire. A type with single wires stays as it is
+std::unique_ptr<network_definition> single_pair( network_definition const &Whole, std::string_view const Symbol ) {
+    auto pair { std::make_unique<network_definition>( Whole ) };
+    auto &type { pair->type };
+    type.symbol = Symbol;
+    type.code = 10;                 // the devices with the lever for one messenger wire and one contact wire
+    if( type.messenger_count > 1 ) {
+        type.messenger_tension /= type.messenger_count;
+        type.messenger_count = 1;
+        type.messenger_stack = 0.0;
+        type.y_tension = 0.0;
+    }
+    if( type.contact_count > 1 ) {
+        type.contact_tension /= type.contact_count;
+        type.contact_count = 1;
+    }
+    return pair;
+}
+
+} // namespace
+
 std::unique_ptr<network_definition> type_registry::load_type( std::string const &Symbol ) {
     auto const filename { m_directory + "traction_" + Symbol + ".txt" };
     std::ifstream file { filename };
@@ -282,10 +307,17 @@ std::unique_ptr<network_definition> type_registry::load_type( std::string const 
 
 network_definition const *type_registry::find( std::string const &Symbol ) {
     std::scoped_lock lock { m_mutex };
+    return find_loaded( Symbol );
+}
+
+network_definition const *type_registry::find_loaded( std::string const &Symbol ) {
     if( auto const lookup { m_types.find( Symbol ) }; lookup != m_types.end() ) { return lookup->second.get(); }
     load_tables();
+    std::unique_ptr<network_definition> loaded;
+    if( auto const mark { Symbol.find( '/' ) }; mark == std::string::npos ) { loaded = load_type( Symbol ); }
+    else if( auto const *whole { find_loaded( Symbol.substr( 0, mark ) ) }; whole != nullptr ) { loaded = single_pair( *whole, Symbol ); }
     auto &slot { m_types[ Symbol ] };
-    slot = load_type( Symbol );
+    slot = std::move( loaded );
     return slot.get();
 }
 
@@ -476,6 +508,7 @@ public:
         if( type.contact_count > 1 && length > 24.0 && false == result.hangers.empty() ) { add_spacers(); }
         // droppers, with two contact wires alternately
         for( std::size_t index = 0; index < result.hangers.size(); ++index ) { add_hanger( index ); }
+        for( auto const place : result.anchor_droppers ) { add_anchor_dropper( place ); }
     }
 
 private:
@@ -567,31 +600,37 @@ private:
         if( false == start.empty() ) { output.fittings.emplace_back( start.back(), along, fitting_kind::y_clamp ); }
         if( false == end.empty() ) { output.fittings.emplace_back( end.front(), along, fitting_kind::y_clamp ); }
     }
+    // point of the lower messenger wire under the point Point of the upper one; its ends given separately (anchoring): the shift
+    // spread as lower_shares() tells
+    vec3 lower_rope( point2 const &Point ) const {
+        auto at { rope( Point.x, Point.y - type.messenger_stack ) };
+        auto const [ start_share, end_share ] { lower_shares( Point.x ) };
+        if( points.messenger2_start_set ) {
+            at = at + ( points.messenger2_start - rope( result.messenger.front().x, result.messenger.front().y - type.messenger_stack ) ) * start_share;
+        }
+        if( points.messenger2_end_set ) {
+            at = at + ( points.messenger2_end - rope( result.messenger.back().x, result.messenger.back().y - type.messenger_stack ) ) * end_share;
+        }
+        return at;
+    }
     void add_lower_messenger( std::vector<vec3> const &start, std::vector<vec3> const &end ) {
         std::vector<vec3> middle;
         if( false == start.empty() ) { middle.push_back( start.back() ); }
-        // ends of the lower messenger wire given separately (anchoring): the shift spread linearly along the span
-        vec3 shiftstart { 0.0, 0.0, 0.0 };
-        vec3 shiftend { 0.0, 0.0, 0.0 };
-        if( points.messenger2_start_set && false == result.messenger.empty() ) {
-            auto const from { rope( result.messenger.front().x, result.messenger.front().y - type.messenger_stack ) };
-            shiftstart = vec3 { points.messenger2_start.x - from.x, points.messenger2_start.y - from.y, points.messenger2_start.z - from.z };
-        }
-        if( points.messenger2_end_set && false == result.messenger.empty() ) {
-            auto const to { rope( result.messenger.back().x, result.messenger.back().y - type.messenger_stack ) };
-            shiftend = vec3 { points.messenger2_end.x - to.x, points.messenger2_end.y - to.y, points.messenger2_end.z - to.z };
-        }
         for( auto const &point : result.messenger ) {
             if( at_support( point.x ) ) { continue; }
-            auto at { rope( point.x, point.y - type.messenger_stack ) };
-            auto const t { length > 1e-9 ? point.x / length : 0.0 };
-            at.x += shiftstart.x * ( 1.0 - t ) + shiftend.x * t;
-            at.y += shiftstart.y * ( 1.0 - t ) + shiftend.y * t;
-            at.z += shiftstart.z * ( 1.0 - t ) + shiftend.z * t;
-            middle.push_back( at );
+            middle.push_back( lower_rope( point ) );
         }
         if( false == end.empty() ) { middle.push_back( end.front() ); }
         polyline( middle, element_kind::messenger );
+    }
+    // how much of the shift of the lower messenger wire at the start and at the end is left at X: it goes away along the whole span, in a span with
+    // droppers by the first one, where the clamp holds both messenger wires together
+    std::pair<double, double> lower_shares( double const X ) const {
+        if( length <= 1e-9 ) { return { 1.0, 0.0 }; }
+        if( result.hangers.empty() ) { return { 1.0 - X / length, X / length }; }
+        auto const first { std::ranges::min( result.hangers, {}, &hanger::x ).x };
+        auto const last { length - std::ranges::max( result.hangers, {}, &hanger::x ).x };
+        return { first > 1e-9 ? std::max( 0.0, 1.0 - X / first ) : 0.0, last > 1e-9 ? std::max( 0.0, 1.0 - ( length - X ) / last ) : 0.0 };
     }
     // zone of the Y rope at either suspension
     bool at_support( double const X ) const {
@@ -614,6 +653,32 @@ private:
             output.fittings.emplace_back( contact( x, 0.0 ), along, fitting_kind::spacer, 2.0 * spread( x ) );
         }
     }
+    // height at the place X of a course computed from support to support
+    static double height_at( std::vector<point2> const &Line, double const X ) {
+        auto const next { std::ranges::lower_bound( Line, X, {}, &point2::x ) };
+        if( next == Line.begin() ) { return next->y; }
+        if( next == Line.end() ) { return Line.back().y; }
+        auto const &before { *std::prev( next ) };
+        return std::lerp( before.y, next->y, ( X - before.x ) / ( next->x - before.x ) );
+    }
+    // a dropper of a span to an anchoring, where the wires hang by themselves. One clamp on the (lower) messenger wire and a cord to each contact wire
+    // (the droppers in the shape of an inverted V on the cards 13-0060-36 and 13-0060-37)
+    void add_anchor_dropper( double const X ) {
+        if( result.messenger.size() < 2 ) { return; }
+        point2 const top { X, height_at( result.messenger, X ) };
+        auto const upper { type.messenger_count > 1 ? lower_rope( top ) : rope( top.x, top.y ) };
+        auto const sag { result.contact.size() > 1 ? height_at( result.contact, X ) : 0.0 };
+        if( upper.y - contact( X, 0.0 ).y - sag < 0.1 ) { return; }
+        output.fittings.emplace_back( upper, along, fitting_kind::rope_clamp );
+        for( int wire = 0; wire < type.contact_count; ++wire ) {
+            auto shift { 0.0 };
+            if( type.contact_count > 1 ) { shift = ( wire == 0 ? -1.0 : 1.0 ) * spread( X ); }
+            auto lower { contact( X, shift ) };
+            lower.y += sag;
+            output.elements.emplace_back( upper, lower, element_kind::hanger );
+            output.fittings.emplace_back( lower, along, fitting_kind::wire_clamp );
+        }
+    }
     void add_hanger( std::size_t const index ) {
         auto const &hanger { result.hangers[ index ] };
         auto const top { hanger.length + ( hanger.on_y ? type.y_hanger_drop : 0.0 ) };
@@ -623,7 +688,8 @@ private:
         auto const atstart { hanger.x < 0.5 * length };
         auto const &yplan { atstart ? ystart : yend };
         auto const upper { hanger.on_y ? yrope( hanger.x, top, yplan, false == atstart ) : rope( hanger.x, top ) };
-        auto const lower { contact( hanger.x, shift ) };
+        auto lower { contact( hanger.x, shift ) };
+        if( result.contact.size() > 1 ) { lower.y += height_at( result.contact, hanger.x ); }
         output.elements.emplace_back( upper, lower, element_kind::hanger );
         output.fittings.emplace_back( upper, along, fitting_kind::rope_clamp, 0.0, hanger.on_y );
         output.fittings.emplace_back( lower, along, fitting_kind::wire_clamp );

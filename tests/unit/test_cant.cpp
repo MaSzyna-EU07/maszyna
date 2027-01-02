@@ -76,9 +76,7 @@ TEST_CASE("cant: the paths of a curve roll by the cant designed on the gauge, mm
 				CAPTURE(chainage);
 				auto const station{alignment::evaluate(line, chainage)};
 				CHECK(cant_of(roll, gauge) == doctest::Approx(station.turn * station.cant).epsilon(1e-3).scale(1.0));
-				if (std::abs(roll) > std::abs(steepest)) {
-					steepest = roll;
-				}
+				steepest = std::abs(roll) > std::abs(steepest) ? roll : steepest;
 			}
 		}
 		// the arc rolls by the cant of the curve: 80 mm on the gauge, the sign of its turn

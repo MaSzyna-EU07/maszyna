@@ -316,7 +316,7 @@ std::optional<editor_mode::LayingCursor> editor_mode::laying_cursor() const
 
 bool editor_mode::laying_shown() const
 {
-	return current_work_area() != work_area::terrain && (ui()->mode() != nodebank_panel::TRACK || m_track_tab == track_tab::lay || m_track_tab == track_tab::path);
+	return current_work_area() != work_area::terrain && (ui()->mode() != nodebank_panel::TRACK || lay_tab() || m_track_tab == track_tab::path);
 }
 
 void editor_mode::terrain_after_tracks(std::function<void()> const &Change)
@@ -417,6 +417,7 @@ void editor_mode::render_track_terrain(std::vector<TTrack *> const &Tracks)
 	item_tooltip("The formations of the selected tracks taken out of the terrain: the ground goes back to how it was before them");
 	ImGui::EndDisabled();
 	terrainModel->RenderFollowSwitch();
+	render_catenary_follow();
 	ImGui::Separator();
 	ImGui::TextDisabled("%s", STR_C("All the tracks of the scenery"));
 	render_nmt_all_tracks(false);

@@ -119,16 +119,33 @@ private:
 		std::string const *scenario{nullptr};
 		// the layers kept as stored files, those not there yet included
 		std::map<std::string, std::string const *, std::less<>> files;
+		// the model of the tracks to store with them, if any; the stored file it goes to, the scenario held included (none: it goes to a
+		// package), and whether that is the scenario, with a model other than its own
+		std::optional<std::string> model{};
+		std::string modelFile{};
+		bool scenarioModel{false};
+		// the text of that file where it isn't among those saved, kept for its write
+		std::shared_ptr<std::string const> modelText{};
 	};
 	// takes the texts of the files into the packages which hold them. returns the empty string on success, the reason of the failure
 	// otherwise
 	std::string takeTexts(std::vector<std::pair<std::string, std::string>> const &texts, Edits &edits) const;
+	// the same for the text of one file: of a layer of its own, kept as a stored file, or made in the editor and written the first time
+	// (returns whether the file is one), and of a file the package at the place holds
+	bool takeFile(std::string const &name, std::string const &text, Edits &edits) const;
+	std::string takeLayer(std::size_t place, std::string const &name, std::string const &text, Edits &edits) const;
 	// where the model goes: a package by its place in m_packages, or a file kept as a stored one by its name, the scenario held included
 	struct ModelPlace {
 		std::size_t package{std::numeric_limits<std::size_t>::max()};
 		std::string file{};
 	};
 	std::optional<ModelPlace> modelPlace() const;
+	// takes the model (Edits::model) to its place, with the texts taken before. returns the empty string on success, the reason of the
+	// failure otherwise
+	std::string takeModel(ModelPlace const &place, Edits &edits) const;
+	// writes what was taken: the stored files, the packages (their folders into written) and the scenario, its stored text (storedAs)
+	// too, where it is to be written. returns the empty string on success, the reason of the failure otherwise
+	std::string store(Edits &edits, bool scenarioWritten, std::vector<std::string> &written, std::vector<Snapshot> &snapshots, std::string &storedAs);
 	// the file is a layer kept as a stored file, taken for one where it is one (not a template nor a terrain file, which are read alone)
 	bool keepsFile(std::string const &name) const;
 	// writes the stored file of a layer, its snapshot into snapshots first. returns the empty string on success, the reason of the

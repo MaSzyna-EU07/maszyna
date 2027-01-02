@@ -68,33 +68,36 @@ bool beyond(parameter const What, double const Value, bound const &Bound, double
 
 bool minimum(parameter const What)
 {
+	using enum parameter;
 	switch (What)
 	{
-	case parameter::element_length:
-	case parameter::transition_length:
-	case parameter::transition_shift:
-	case parameter::radius:
-	case parameter::cant_min:
-	case parameter::vertical_radius:
-	case parameter::intermediate_length:
-	case parameter::switch_straight: return true;
+	case element_length:
+	case transition_length:
+	case transition_shift:
+	case radius:
+	case cant_min:
+	case vertical_radius:
+	case intermediate_length:
+	case switch_straight: return true;
 	default: return false;
 	}
 }
 
 profile const &profile_of(profile_id const Id)
 {
-	static std::array<profile, static_cast<std::size_t>(profile_id::count)> const profiles{{
-	    {profile_id::plk, "PLK ST-T1-A6", "PLK", "ST-T1-A6"},
-	    {profile_id::tsi, "TSI INF", "TSI INF", "TSI INF"},
-	    {profile_id::en13803, "EN 13803", "EN 13803", "EN 13803-1"},
-	    {profile_id::ch, "CH AB-EBV", "AB-EBV", "AB-EBV"},
+	using enum profile_id;
+	static std::array<profile, static_cast<std::size_t>(count)> const profiles{{
+	    {plk, "PLK ST-T1-A6", "PLK", "ST-T1-A6"},
+	    {tsi, "TSI INF", "TSI INF", "TSI INF"},
+	    {en13803, "EN 13803", "EN 13803", "EN 13803-1"},
+	    {ch, "CH AB-EBV", "AB-EBV", "AB-EBV"},
 	}};
 	return profiles[std::min(static_cast<std::size_t>(Id), profiles.size() - 1)];
 }
 
 double slow_speed(traffic const Kind, double const Vmax)
 {
+	using enum traffic;
 	struct line_type
 	{
 		traffic kind;
@@ -103,18 +106,18 @@ double slow_speed(traffic const Kind, double const Vmax)
 	};
 	// ST-T1-A6 tab. 8.1: P250 P200 M200 P160 M160 P120 M120 T120 P80 M80 T80 T40
 	static std::array<line_type, 12> constexpr types{{
-	    {traffic::passenger, 80, 60},
-	    {traffic::passenger, 120, 80},
-	    {traffic::passenger, 160, 120},
-	    {traffic::passenger, 200, 120},
-	    {traffic::passenger, 250, 120},
-	    {traffic::mixed, 80, 40},
-	    {traffic::mixed, 120, 60},
-	    {traffic::mixed, 160, 80},
-	    {traffic::mixed, 200, 80},
-	    {traffic::freight, 40, 40},
-	    {traffic::freight, 80, 40},
-	    {traffic::freight, 120, 60},
+	    {passenger, 80, 60},
+	    {passenger, 120, 80},
+	    {passenger, 160, 120},
+	    {passenger, 200, 120},
+	    {passenger, 250, 120},
+	    {mixed, 80, 40},
+	    {mixed, 120, 60},
+	    {mixed, 160, 80},
+	    {mixed, 200, 80},
+	    {freight, 40, 40},
+	    {freight, 80, 40},
+	    {freight, 120, 60},
 	}};
 	double result{-1.0};
 	double fastest{-1.0};
@@ -149,13 +152,17 @@ assessment assess(parameter const What, double const Value, thresholds const &Pr
 	assessment result;
 	auto const passed = [What, Value, Precision](std::optional<bound> const &Bound) { return Bound.has_value() && beyond(What, Value, *Bound, Precision); };
 	// the extended limit of the profile when confirmed, the hard one in any case
-	auto const profile_block{passed(Profile.block) && Profile.block->confirmed};
-	auto const hard_block{passed(Hard.block)};
-	if (profile_block || hard_block)
+	if (passed(Profile.block) && Profile.block->confirmed)
 	{
 		result.level = tier::block;
-		result.passed = profile_block ? *Profile.block : *Hard.block;
-		result.hard = hard_block && false == profile_block;
+		result.passed = *Profile.block;
+		return result;
+	}
+	if (passed(Hard.block))
+	{
+		result.level = tier::block;
+		result.passed = *Hard.block;
+		result.hard = true;
 		return result;
 	}
 	// an extended limit not confirmed only warns

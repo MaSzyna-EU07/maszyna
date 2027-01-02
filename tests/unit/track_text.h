@@ -19,7 +19,7 @@ namespace test {
 // for as long as it lives the tracks can be read: a renderer to keep their materials, the buckling of the rails off
 class track_reading {
   public:
-	track_reading() : m_buckling{Global.track_buckling} {
+	track_reading() {
 		unit_tests_material_renderer(true);
 		Global.track_buckling = global_settings::track_buckling_mode::off;
 	}
@@ -32,7 +32,7 @@ class track_reading {
 	track_reading &operator=(track_reading const &) = delete;
 
   private:
-	global_settings::track_buckling_mode m_buckling;
+	global_settings::track_buckling_mode m_buckling{Global.track_buckling};
 };
 
 // the track of the node entry, read as the scenery loader reads it (state_serializer::deserialize_node and deserialize_path)

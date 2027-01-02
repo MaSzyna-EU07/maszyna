@@ -132,7 +132,32 @@ bool TTrack::buckle_now( track_buckle::declared const &Values, std::string const
         ErrorLog( std::format( "Bad track: \"{}\" too short for a buckle {:.0f} m long", m_name, 2.0 * track_buckle::reach_share * ( Values.length > 0.f ? Values.length : track_buckle::straight_length ) ) );
         return false;
     }
-    m_buckle = shape;
+    lay_buckle( shape, Cause );
+    return true;
+}
+
+bool TTrack::buckle_changed() const {
+
+    if( Global.track_buckling == GlobalSimulation::track_buckling_mode::off || ( false == is_buckled() && false == track_buckle::given( m_buckledeclared ) ) ) {
+        return false;
+    }
+    return m_buckle != resolve_buckle( m_buckledeclared, 0 );
+}
+
+bool TTrack::restore_buckle( track_buckle::shape const &Shape ) {
+
+    if( eType != tt_Normal || iCategoryFlag != 1 || Segment == nullptr || ( track_buckle::active( Shape ) && false == track_buckle::fits( Shape, Segment->GetLength() ) ) ) {
+        return false;
+    }
+    if( Global.track_buckling != GlobalSimulation::track_buckling_mode::off && m_buckle != Shape ) {
+        lay_buckle( Shape, "saved game" );
+    }
+    return true;
+}
+
+void TTrack::lay_buckle( track_buckle::shape const &Shape, std::string const &Cause ) {
+
+    m_buckle = Shape;
     m_buckle_armed = false;
     // made again with the buckle, which the rails, the sleepers and the axles on the track follow
     init_segments( false );
@@ -154,7 +179,6 @@ bool TTrack::buckle_now( track_buckle::declared const &Values, std::string const
     else {
         WriteLog( "Track \"" + m_name + "\" straightened (" + Cause + ")" );
     }
-    return true;
 }
 
 bool TTrack::buckles_by_heat() const {

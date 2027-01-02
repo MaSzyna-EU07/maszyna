@@ -1265,8 +1265,7 @@ double ray_hit(glm::dvec3 const &Origin, glm::dvec3 const &Direction, std::array
 	if (u < -1e-9 || u > 1.0 + 1e-9)
 		return -1.0;
 	auto const q{glm::cross(s, e1)};
-	auto const v{glm::dot(Direction, q) * inverse};
-	if (v < -1e-9 || u + v > 1.0 + 1e-9)
+	if (auto const v{glm::dot(Direction, q) * inverse}; v < -1e-9 || u + v > 1.0 + 1e-9)
 		return -1.0;
 	return glm::dot(e2, q) * inverse;
 }

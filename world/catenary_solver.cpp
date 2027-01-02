@@ -379,6 +379,18 @@ span_result solve_free_span( network_type const &Type, double const Length, doub
     return result;
 }
 
+std::vector<double> anchor_dropper_places( double const Length, bool const Atstart ) {
+
+    std::vector<double> places;
+    if( Length < kAnchorDropperFree ) { return places; }
+    auto const count { std::max( 1, static_cast<int>( std::floor( ( Length - kAnchorDropperFree ) / kAnchorDropperGap ) ) ) };
+    for( int index = 1; index <= count; ++index ) {
+        auto const from { index * kAnchorDropperGap };
+        places.push_back( Atstart ? Length - from : from );
+    }
+    return places;
+}
+
 void join_y( network_type const &Type, span_result &Span, double const Length, bool const Atend, y_half const &Neighbour ) {
 
     auto const &mine { Atend ? Span.y_half_end : Span.y_half_start };

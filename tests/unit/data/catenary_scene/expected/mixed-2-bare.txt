@@ -19,7 +19,8 @@ log Catenary: cantilever 1143-4: no hole of "4400-02" puts the stay_clamp 0.14-0
 log Catenary: 12 of 12 suspension(s) linked to supports and traction pieces
 log Catenary: 11 cantilever(s) assembled from 218 part(s)
 # # # :: 48 54983.516 1780.347 85183.871
-# # # # vis type KB70-C tension # # endtraction :: 3 1.2 8 9 0.12 1839 1287
+# # # # vis type KB70-C tension # # anchored start endtraction :: 1 0.4 0 3 0.04 613 429
+# # # # vis type KB70-C tension # # endtraction :: 2 0.8 8 6 0.08 1226 858
 # # # # vis type SKB70-C endtraction :: 1 0.4 4 3 0.04
 # # # # vis type SKB70-C gap contact # # gap messenger # # :: 6 2.4 0 18 0.24 -6 255.049 -6 255.049
 # # # # vis type SKB70-C noy end endtraction :: 1 0.4 4 3 0.04
@@ -342,7 +343,7 @@ steel # at # # # :: 3 7488 3462.846 123.157 5375.554
 suspension # b0 parts # swing # owner # dismantled # second false net chain # earthings guys :: 1 5 19 10.114 5 2 -1
 suspension # b1 parts # swing # owner # dismantled # second false net chain # earthings guys :: 1 6 25 -6.5 6 0 -1
 suspension # b2 parts # swing # owner # dismantled # second false net chain # earthings guys :: 1 7 18 6.737 7 2 -1
-kinds of lines gone 7
+kinds of lines gone 8
 ==== some removed
 # # # :: 40 45714.114 1402.015 70779.75
 # # # # vis type KB70-C gap contact # # gap messenger # # :: 2 0.8 0 6 0.08 -2 96.392 -2 96.392

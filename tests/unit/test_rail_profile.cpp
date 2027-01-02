@@ -4,10 +4,7 @@
 #include "world/GaugeLine.h"
 #include "world/Segment.h"
 #include "world/Track.h"
-
-// the files under test stand on the segments of the tracks alone. the tests link neither of them, so they're taken in here
-#include "../../world/GaugeLine.cpp" // NOSONAR(cpp:S5536) see above
-#include "../../world/RailProfile.cpp" // NOSONAR(cpp:S5536) see above
+#include "world/TrackRails.h"
 
 #include <algorithm>
 #include <cmath>

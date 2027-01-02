@@ -346,6 +346,7 @@ empty value. A **level** is `no`, `low`, `medium` or `high`, or a number 0 to 3;
 | `treegenx.season` | word | `auto` | – | `auto` (by the date), `spring`, `summer`, `autumn`, `winter` |
 | `treegenx.wind` | yes/no | yes | yes | They sway in the wind |
 | `treegenx.translucency` | yes/no | no | yes | The sun shines through their leaves |
+| `treegenx.leaflight` | yes/no | no | – | The leaves let the light from behind them through on every side, so the shaded side of a crown isn't black; needs `treegenx.translucency` |
 | `treegenx.classic` | yes/no | no | yes | The trees of `tree.inc` and the like are drawn as TreeGenX ones |
 | `treegenx.classicmodels` | yes/no | no | – | So are the trees placed as models |
 | `treegenx.shadowlod` | yes/no | no | yes | Shadows of near trees are made of a simpler model |
@@ -391,10 +392,6 @@ empty value. A **level** is `no`, `low`, `medium` or `high`, or a number 0 to 3;
 
 | Key | Value | Default | Starter | What it does |
 |---|---|---|---|---|
-| `gfx.resource.sweep` | yes/no | yes | yes | Unused textures and geometry are let go of |
-| `gfx.resource.move` | yes/no | no | yes | Data is moved to the card and not copied |
-| `gfx.textures.streaming` | yes/no | yes with Vulkan, no with OpenGL | yes | DDS textures are read by threads as the load goes on |
-| `gfx.textures.releasedistance` | multiplier | 0 | yes | Textures farther than this many draw ranges are let go of; 0: never, at least 1 otherwise |
 | `gfx.geometry.shared` | yes/no | yes | – | The geometry is kept in a few large buffers. OpenGL only |
 | `gfx.geometry.compact` | yes/no | yes | – | The shapes of the scenery take less memory, and less time on cards which share it with the processor |
 | `gfx.geometry.compact.cache` | yes/no | no | – | With `world.binary`: they are cached that way |
@@ -433,7 +430,6 @@ empty value. A **level** is `no`, `low`, `medium` or `high`, or a number 0 to 3;
 | `gfx.vulkan.renderthread` | yes/no | yes | yes | A thread of its own sends the frames |
 | `gfx.threads` | 0–64 | 0 | yes | Threads recording the frame; 0: the cores less two, 1: one |
 | `gfx.vulkan.asyncresources` | yes/no | yes | yes | Missing textures and pipelines are made in the background |
-| `gfx.vulkan.releasetextures` | yes/no | yes | – | When the memory of the card runs short, the textures unused the longest are let go of and read again when they are drawn; `no`: they stay till the resource sweep |
 | `gfx.vulkan.parallelpasses` | yes/no | yes | yes | The passes of the shadows by threads |
 | `gfx.vulkan.parallelmodels` | yes/no | yes | yes | The models by threads |
 | `gfx.vulkan.asynccompute` | yes/no | no | yes | The sky and the weather on the second queue of the card |
@@ -612,10 +608,12 @@ empty value. A **level** is `no`, `low`, `medium` or `high`, or a number 0 to 3;
 | `gfx.grass.fadedistance` | 5–600 m | 70 | yes | None from here on |
 | `gfx.grass.density` | 0–4 | 1 | yes | How dense |
 | `gfx.grass.crops` | 0–4 | 1 | – | Multiplier of the range of the crops; 0: none |
+| `gfx.ballast.scatter` | yes/no | no | – | The stones of the trackbeds thin out over the ground at their foot, rather than ending in a line; read as the tracks are made |
 | `gfx.grass.far` | yes/no | no | yes | The ground beyond has the colour of the grass |
 | `gfx.grass.light` | yes/no | no | yes | Blades are lit as blades |
 | `gfx.grass.shade` | yes/no | yes | – | Blades are darker lower down |
 | `gfx.grass.winter` | yes/no | yes | – | Brown and muddy green in winter, a fifth of the blades lush |
+| `gfx.grass.natural` | yes/no | no | – | Grass as a sward: thin blades in tufts, flowering stems, dead blades; brings `gfx.grass.light` and `gfx.grass.far` with it. Its cost goes with the number of blades, so mostly with `gfx.grass.density` and `gfx.grass.distance`; in a low view over an open meadow it took about a fifth longer than the grass without it, in most other views less |
 
 ### Screens of the vehicles
 
@@ -720,6 +718,7 @@ These are taken with their value, so they do no harm, and do nothing.
 | `shadows` | – | `gfx.shadowmap.enabled` |
 | `gfx.shadows.cab.range` | – | `shadowtune` |
 | `gfx.gpucull.reflections` | – | – |
+| `gfx.resource.sweep`, `gfx.resource.move`, `gfx.textures.streaming`, `gfx.textures.releasedistance`, `gfx.vulkan.releasetextures` | – | always on: the textures are read when they are needed and let go of when they are not |
 | `skyenabled` | – | the `sky` statement of the scenery |
 | `hideconsole` | – | `showsystemconsole` |
 | `slowmotion`, `smoothtraction` | – | – |
@@ -767,7 +766,6 @@ The keys which begin with `starter.` are the starter's own. The simulator passes
 |---|---|---|
 | `gfxrenderer` | `default` (OpenGL) | `vulkan` |
 | `gfx.gpucull` | no | yes |
-| `gfx.textures.streaming` | yes with Vulkan, no with OpenGL | yes |
 
 - For a key which isn't in the file it shows a default of its own. For two of them it is another one than the simulator goes by:
   `physics.derailment` is shown as `monitor` and is `new`, `deer` is shown as off and is on.

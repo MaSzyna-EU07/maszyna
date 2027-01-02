@@ -41,6 +41,16 @@ std::string valuesOf(Record const &record) {
 	return std::string{reader.Text()};
 }
 
+// the layout the record is written in
+std::uint32_t layoutOf(Record const &record) {
+	world_source_binary::FieldWriter fields;
+	world_source_record::Write(fields, record);
+	auto const &bytes{fields.Bytes()};
+	world_source_binary::FieldReader reader{bytes};
+	static_cast<void>(reader.U32());
+	return reader.U32();
+}
+
 // the parser of the statement of the record, past the head of its node as deserialize_node() reads it
 struct text_read {
 	explicit text_read(Record const &record) : parser{world_source_record::Statement(record), cParser::buffer_TEXT} {
@@ -121,14 +131,17 @@ TEST_CASE("a track read from its record is the track the game reads of its state
 	        " angle2 -0.5 fouling1 Fouling.t3d fouling2 none overhead 0.3 vradius 2000 railprofile S49 friction Cell_F"
 	        " timbermodel Rozjazdy/Timber.e3d None blendrails 1 10 blendballast 2 5.5 blend 3 0.25 uneven 3;A buckle 20 cwr 0"
 	        " bufferstop1 Hydraulic bufferstop2 none sleepermodel 0.6 Sleepers/S.e3d none 0.1 0.2 -0.1 -0.05 pieces1 2 " + path + ' ' + curve +
-	        " pieces2 1 " + curve + " endtrack"};
+	        " pieces2 1 " + curve + " endtrack",
+	    "node -1 0 t4 track normal 100 1.435 0.25 20 25 0 flat vis rail 4 ballast 0.2 0.5 1.1 " + path + " velocity 20 sunken 0.25 endtrack",
+	    "node -1 0 sw2 track switch 0 1.435 0.25 15 2 0 flat vis rail 4 ballast 0.2 0.5 1.1 " + path + ' ' + curve + " sunken 0.8;1.2;0.4;0.5 endtrack"};
 	for (auto const &statement : statements) {
 		auto const record{test::made(world_source_tracks::TrackType(), statement)};
 		auto const bytes{valuesOf(record)};
 		world_load::Fields fields{bytes};
 		auto const head{world_load::ReadNodeHead(fields)};
 		track_reading::Statement read;
-		REQUIRE(world_load::ReadTrack(fields, record.form, read));
+		// the layout the record is written in: the second where it holds sunken
+		REQUIRE(world_load::ReadTrack(fields, record.form, statement.find(" sunken ") == std::string::npos ? 1 : 2, read));
 		CHECK_FALSE(fields.Failed());
 		text_read text{record};
 		track_reading::Statement written;
@@ -264,16 +277,19 @@ TEST_CASE("an isolated circuit read from its record is the circuit the game read
 TEST_CASE("an entry of the catenary read from its record gives the words the reader of the catenary takes of its statement") {
 	for (std::string const entry :
 	     {"node -1 0 l_c1 chain power pwr voltage 3000 current 500 resistivity 0.01 material cu thickness 100 state 0 type C120-2C hangers 5.6 10 2 0.06 anchor_start l_k1 anchor_end l_k2 suspensions l_s1 l_s2 endchain",
+	      "node -1 0 l_c2 chain power pwr voltage 3000 current 500 resistivity 0.01 material cu thickness 100 state 0 type C120-2C hangers 5.6 10 2 0.06 anchor_start l_k1 free l_s1 messenger suspensions l_s1 l_s2 endchain",
+	      "node -1 0 l_c3 chain power pwr voltage 3000 current 500 resistivity 0.01 material cu thickness 100 state 0 type C120-2C hangers 5.6 10 2 0.06 section_break end l_s1 l_c1 suspensions l_s1 l_s2 l_s3 endchain",
 	      "node 1000 0 line_g1 gantry beam E100 level high side 1 skin siec_trakcyjna/bramki_new1 mast 3113 -4.900 0.000 60.000 mast 3113 4.900 0.000 60.000 endgantry",
 	      "node 1000 0 Line_S4 suspension scheme 1121 1 at 0.000 5.600 180.000 rope 0.000 7.300 180.000 pole 1611-11 3.000 0.000 180.000 endsuspension",
 	      "node 1000 0 l_k2 anchor device 0461 network C120-2C pole 1611-11 0.000 0.000 200.000 toward 0.000 5.600 120.000 distance 100.0 endanchor",
 	      "node -1 0 line_pt1 substation at 0.000 5.600 60.000 voltage 3400.0 internal 0.200 outlet o1 trip 2000.0 endsubstation",
-	      "node -1 0 d1 disconnector state open from a s1 to b s2 card 0662 from_at -1.25 to_at 2 other_side enddisconnector"}) {
+	      "node -1 0 d1 disconnector state open from a s1 to b s2 card 0662 from_at -1.25 to_at 2 other_side enddisconnector",
+	      "node -1 0 d2 disconnector state open from a s1 to b s2 card 0662 drive 7470 enddisconnector"}) {
 		auto const record{test::made(world_source_catenary::CatenaryType(), entry)};
 		auto const bytes{valuesOf(record)};
 		world_load::Fields fields{bytes};
 		std::vector<std::string> read;
-		REQUIRE(world_load::ReadCatenary(fields, record.form, read));
+		REQUIRE(world_load::ReadCatenary(fields, record.form, layoutOf(record), read));
 		CHECK_FALSE(fields.Failed());
 		// the words as catenary_scene_node() takes them of the statement of the record: the head as the loader read it, the rest with
 		// their case, the end word in lower case

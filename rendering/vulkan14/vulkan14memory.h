@@ -41,6 +41,7 @@ struct MemoryTally
 	std::string const group;
 	std::atomic<VkDeviceSize> bytes{0};
 	std::atomic<std::uint32_t> count{0};
+	std::atomic<VkDeviceSize> uploaded{0}; // copied to them by the uploader since the start
 };
 
 // what a buffer or an image counted to the tally of its use, given back when it goes
@@ -49,6 +50,7 @@ struct MemoryCount
 	MemoryTally *tally{nullptr}; // null where the memory isn't device local
 	VkDeviceSize bytes{0};
 	void Release() noexcept;
+	void CountUpload(VkDeviceSize Bytes) const noexcept;
 };
 
 // a use of the device local memory as allocator::Uses() gives it
@@ -57,6 +59,7 @@ struct MemoryUse
 	std::string group;
 	VkDeviceSize bytes{0};
 	std::uint32_t count{0};
+	VkDeviceSize uploaded{0};
 };
 
 // the heaps which are local to the device, summed up, bytes
@@ -182,6 +185,11 @@ class buffer
 	{
 		return m_address;
 	}
+	// Bytes were copied to it, for the statistics of the uploads
+	void CountUpload(VkDeviceSize const Bytes) const noexcept
+	{
+		counted.CountUpload(Bytes);
+	}
 	// makes the writes of the cpu seen by the gpu where the memory isn't coherent
 	void flush(VkDeviceSize Offset, VkDeviceSize Size) const;
 	// makes the writes of the gpu seen by the cpu where the memory isn't coherent (readback memory may be cached)
@@ -263,6 +271,11 @@ class image
 	VkDeviceSize bytes() const
 	{
 		return m_bytes;
+	}
+	// Bytes were copied to it, for the statistics of the uploads
+	void CountUpload(VkDeviceSize const Bytes) const noexcept
+	{
+		counted.CountUpload(Bytes);
 	}
 	// the state the next barrier starts from (the pass list and the uploads keep it)
 	image_state state{};

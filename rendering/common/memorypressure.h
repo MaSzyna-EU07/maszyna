@@ -113,4 +113,11 @@ inline std::vector<std::size_t> LongestUnused(std::vector<UnusedResource> Resour
 	return chosen;
 }
 
+// whether a texture of the scenery or of a vehicle was left behind by the camera: for a minute neither within its reach (Needed) nor
+// drawn (Drawn, blank for one never drawn). one never within reach (a blank Needed) isn't of the scenery, and the general sweep has it
+inline bool LeftBehind(std::chrono::steady_clock::time_point const Needed, std::chrono::steady_clock::time_point const Drawn, std::chrono::steady_clock::time_point const Now)
+{
+	return Needed != std::chrono::steady_clock::time_point{} && Now - std::max(Needed, Drawn) >= std::chrono::minutes{1};
+}
+
 } // namespace gfx

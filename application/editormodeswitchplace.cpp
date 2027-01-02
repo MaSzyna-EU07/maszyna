@@ -43,6 +43,7 @@ http:
 #include <iterator>
 #include <ranges>
 #include <set>
+#include <span>
 #include <array>
 #include "application/editormodetrackshared.h"
 
@@ -159,6 +160,8 @@ std::vector<segment_data> editor_mode::switch_preview_now() const
 			lines.insert(lines.end(), reaches.begin(), reaches.end());
 			return lines;
 		}
+		if (auto const spot{dragged_spot()}; spot.found())
+			return curved_switch_paths(tool.templates[spot.shape], tool.frame, spot.along, forward, side);
 		return curved_switch_paths(tool.templates[tool.armed], tool.frame, curved_switch_start(forward), forward, side);
 	}
 	if (tool.templates[tool.armed].double_slip)
@@ -180,6 +183,8 @@ std::vector<segment_data> editor_mode::switch_preview_now() const
 	glm::dvec2 const direction{line.direction * static_cast<double>(forward)};
 	auto const side{direction.x * offset.y - direction.y * offset.x >= 0.0 ? 1 : -1};
 	// where it's laid as it's let go: kept on the straight, drawn to the joints; on a straight too short for it, where it was pressed
+	if (auto const spot{dragged_spot()}; spot.found())
+		return editor_track::place_switch(tool.templates[spot.shape], line.start + glm::dvec3{line.direction.x, line.grade, line.direction.y} * spot.along, direction, side, line.grade * forward);
 	auto const &shape{tool.templates[tool.armed]};
 	if (shape.length > line.length - 0.02)
 		return editor_track::place_switch(shape, tool.point, direction, side, line.grade * forward);
@@ -243,6 +248,8 @@ std::optional<editor_mode::switch_problem> editor_mode::switch_drag_problem() co
 	auto const &tool{m_switch};
 	if (false == tool.placing || tool.free || tool.connection >= 0 || tool.armed < 0 || tool.armed >= static_cast<int>(tool.templates.size()) || tool.templates[tool.armed].double_slip)
 		return std::nullopt;
+	if (auto const spot{dragged_spot()}; spot.otherwise())
+		return switch_problem{spot_note(spot), {}, {}, true};
 	auto const length{tool.templates[tool.armed].length};
 	if (false == tool.curved)
 	{
@@ -311,7 +318,12 @@ bool editor_mode::start_curved_placement(TTrack *track, glm::dvec3 const &ground
 	editor_track::chain chain;
 	std::string error;
 	if (false == editor_track::find_curve(*track, m_straights.tolerance, m_route.design.norms.gauge, curve))
-		return refuse(STR_C("The selected track is neither a recognized straight nor a curve"));
+	{
+		// the plan tool makes one of it
+		refuse(STR_C("The selected track is neither a recognized straight nor a curve"));
+		tool.beside = track;
+		return false;
+	}
 	if (false == editor_track::find_chain(curve.from, curve.to, chain, error, true))
 		return refuse(error.empty() ? std::string{STR_C("The curve can't be followed")} : error);
 	for (auto const &part : editor_track::chain_parts(chain))
@@ -424,6 +436,7 @@ void editor_mode::finish_switch_placement()
 	auto const linked{plan_switch_link(plan)};
 	// what the drag ran into blinks a while after it's let go: the switch moved back onto the straight or into the curve, or none laid
 	auto const problem{switch_drag_problem()};
+	auto const spot{dragged_spot()};
 	tool.placing = false;
 	if (tool.armed < 0 || tool.armed >= static_cast<int>(tool.templates.size()))
 		return;
@@ -435,7 +448,7 @@ void editor_mode::finish_switch_placement()
 		insert_double_slip(tool.line, tool.point, tool.templates[tool.armed], lone_slip_side());
 		return;
 	}
-	if (problem.has_value())
+	if (problem.has_value() && false == problem->solved)
 		flash_switch_problem(*problem);
 	// the last step, not their number: a full history drops one for each it takes
 	auto const step{history_state().first};
@@ -444,7 +457,7 @@ void editor_mode::finish_switch_placement()
 		if (false == problem.has_value() || history_state().first == step)
 			return;
 		tool.status += (tool.status.empty() ? "" : "\n") + problem->text;
-		ui()->set_status(tool.status, true);
+		ui()->set_status(tool.status, false == problem->solved);
 	};
 	if (linked)
 	{
@@ -461,15 +474,14 @@ void editor_mode::finish_switch_placement()
 			insert_curved_slip(forward, side);
 			return;
 		}
-		tool.along = curved_switch_start(forward);
-		insert_curved_switch(forward, side);
+		lay_dragged_switch(spot, forward, side);
 		return moved();
 	}
 	glm::dvec2 const offset{tool.mouse.x - tool.point.x, tool.mouse.z - tool.point.z};
 	auto const forward{glm::dot(offset, tool.line.direction) >= 0.0 ? 1 : -1};
 	glm::dvec2 const direction{tool.line.direction * static_cast<double>(forward)};
 	auto const side{direction.x * offset.y - direction.y * offset.x >= 0.0 ? 1 : -1};
-	insert_switch(tool.line, tool.along, forward, side);
+	lay_dragged_switch(spot, forward, side);
 	moved();
 	// why the branch wasn't led into the free end: in the panel with the switch laid; with none laid by the cursor too, as the other
 	// refusals of the tool, not in the status line, where it stayed after the next switch was laid
@@ -481,7 +493,7 @@ void editor_mode::finish_switch_placement()
 	}
 }
 
-void editor_mode::insert_switch(editor_track::straight const &Line, double const Along, int const Direction, int const Side)
+void editor_mode::insert_switch(editor_track::straight const &Line, int const Shape, double const Along, int const Direction, int const Side, bool const Snap)
 {
 	// on a line of the model: a turnout of the model, laid or refused
 	if (model_switch_place(Line.tracks, Line.start + glm::dvec3{Line.direction.x, Line.grade, Line.direction.y} * Along, Line.direction * static_cast<double>(Direction), Side))
@@ -489,7 +501,7 @@ void editor_mode::insert_switch(editor_track::straight const &Line, double const
 	std::vector<std::pair<TTrack *, editor_track::state>> states;
 	std::vector<TTrack *> created;
 	std::vector<TTrack *> removed;
-	if (false == place_switch_on_straight(Line, m_switch.templates[m_switch.armed], nullptr, Along, Direction, Side, true, states, created, removed, switch_name_for_new()))
+	if (false == place_switch_on_straight(Line, m_switch.templates[Shape], nullptr, Along, Direction, Side, Snap, states, created, removed, switch_name_for_new()))
 		return;
 	auto const placed{created};
 	push_track_snapshot(std::move(states), std::move(created), std::move(removed));
@@ -588,6 +600,20 @@ std::vector<segment_data> editor_mode::free_switch_paths() const
 	return editor_track::place_switch(tool.templates[tool.armed], start, heading, side, grade);
 }
 
+namespace
+{
+
+// the notes, each in a line of its own under the text
+std::string under_text(std::span<std::string const> const Notes)
+{
+	std::string result;
+	for (auto const &note : Notes)
+		result += "\n" + note;
+	return result;
+}
+
+} // namespace
+
 void editor_mode::insert_free_switch()
 {
 	auto &tool{m_switch};
@@ -632,10 +658,8 @@ void editor_mode::insert_free_switch()
 	else if (bent && false == bend.problem.empty())
 		text += "\n" + bend.problem;
 	if (bent)
-		for (auto const &warning : bend.report.warnings)
-			text += "\n" + warning;
-	for (auto const &warning : free_switch_exits(paths))
-		text += "\n" + warning;
+		text += under_text(bend.report.warnings);
+	text += under_text(free_switch_exits(paths));
 	tool.status = text + (tool.status.empty() ? std::string{} : "\n" + tool.status);
 	ui()->set_status(tool.status, false);
 }
@@ -971,13 +995,17 @@ std::vector<TTrack *> editor_mode::create_switch_set(editor_track::switch_templa
 	};
 	// the speed on the diverging track written as laid, none kept from the track or the switch copied: the own limit of the plain track it
 	// goes into, or of the laying, stays for the main track where it's the lower
-	auto const main{Style != nullptr ? (Style->eType == tt_Normal ? speed_check::path_velocity(*Style, 0) : -1.0) : m_lay.style.velocity > 0.0 ? m_lay.style.velocity : -1.0};
+	auto main{-1.0};
+	if (Style == nullptr)
+		main = m_lay.style.velocity > 0.0 ? m_lay.style.velocity : -1.0;
+	else if (Style->eType == tt_Normal)
+		main = speed_check::path_velocity(*Style, 0);
 	if (Shape.twofold() && Paths.size() >= 5)
 	{
 		auto firstshape{Shape};
 		firstshape.length = glm::distance(Paths[0].points[segment_data::point::start], Paths[0].points[segment_data::point::end]);
 		auto secondshape{Shape};
-		secondshape.length = Shape.length - Shape.stagger;
+		secondshape.length = Shape.branched ? glm::distance(Paths[2].points[segment_data::point::start], Paths[2].points[segment_data::point::end]) : Shape.length - Shape.stagger;
 		auto *one{switch_of(firstshape, Paths, Name)};
 		auto *two{one != nullptr ? switch_of(secondshape, {Paths[2], Paths[3]}, Name + "b") : nullptr};
 		TTrack *link{nullptr};
@@ -1628,10 +1656,15 @@ bool editor_mode::plan_lone_slip(editor_track::straight const &Line, glm::dvec3 
 	auto const angle{std::atan(1.0 / (Shape.ratio > 0.0 ? Shape.ratio : 9.0))};
 	auto const first{Line.direction};
 	auto const direction{turned(first, static_cast<double>(Side) * angle)};
-	auto const alongfirst{std::clamp(glm::dot(plan_of(Point) - plan_of(Line.start), first), 0.0, Line.length)};
-	auto const crossingPoint{plan_of(Line.start) + first * alongfirst};
+	auto alongfirst{std::clamp(glm::dot(plan_of(Point) - plan_of(Line.start), first), 0.0, Line.length)};
 	if (false == shape_slip(Line, Shape, angle, std::min(alongfirst, Line.length - alongfirst) - 0.5, Plan))
-		return false;
+	{
+		// too near the end of the straight: as far in as it takes, where the straight is long enough
+		if (false == shape_slip(Line, Shape, angle, 0.5 * Line.length - 0.5, Plan))
+			return false;
+		alongfirst = std::clamp(alongfirst, Plan.half + 0.5, std::max(Plan.half + 0.5, Line.length - Plan.half - 0.5));
+	}
+	auto const crossingPoint{plan_of(Line.start) + first * alongfirst};
 	Plan.problem.clear();
 	auto const half{Plan.half};
 	auto const height = [&Line](double const Along) { return Line.start.y + Line.grade * Along; };
@@ -2358,7 +2391,9 @@ double editor_mode::branch_speed_of(TTrack const &Switch, double const Radius, d
 	// bent with the main track, one-sided where it turns the way the diverging track does, table 11.8: signed the way the diverging track
 	// turns off it, below 0 the other way
 	auto const bend{Radius > 0.5 ? bent_main_radius(main) : 0.0};
-	auto const main_radius{bend != 0.0 ? ((bend > 0.0) == (side > 0.0) ? std::abs(bend) : -std::abs(bend)) : 0.0};
+	auto main_radius{0.0};
+	if (bend != 0.0)
+		main_radius = (bend > 0.0) == (side > 0.0) ? std::abs(bend) : -std::abs(bend);
 	// the cant of the line under it with its sign, above 0 leaning to the side the diverging track leaves to. A roll above 0 leans the
 	// track to where the headings grow
 	auto const roll{0.5 * (static_cast<double>(diverging.rolls[0]) + static_cast<double>(diverging.rolls[1]))};
@@ -2552,13 +2587,11 @@ std::vector<switch_curve::track_point> plan_points(segment_data const &Path)
 
 } // namespace
 
-switch_curve::switch_report editor_mode::curved_switch_report(std::vector<segment_data> const &Paths, std::vector<curve_sample> const &Frame, double const Station, int const Direction, std::vector<TTrack *> const *Tracks) const
+switch_curve::switch_report editor_mode::curved_switch_report(editor_track::switch_template const &Shape, std::vector<segment_data> const &Paths, std::vector<curve_sample> const &Frame, double const Station, int const Direction, std::vector<TTrack *> const *Tracks) const
 {
-	auto const &tool{m_switch};
-	if (Paths.size() < 2 || tool.armed < 0 || tool.armed >= static_cast<int>(tool.templates.size()))
+	if (Paths.size() < 2)
 		return {};
-	auto const &shape{tool.templates[tool.armed]};
-	auto const frog{frog_zone(shape)};
+	auto const frog{frog_zone(Shape)};
 	// the line on past the ends of the curve too, for the ends of the cant ramps there
 	double offset{0.0};
 	auto line{Tracks != nullptr ? line_points(frame_chain(Frame, *Tracks), kRampReach, offset) : std::vector<switch_curve::track_point>{}};
@@ -2567,8 +2600,8 @@ switch_curve::switch_report editor_mode::curved_switch_report(std::vector<segmen
 		line = frame_points(Frame);
 		offset = 0.0;
 	}
-	return switch_curve::check(plan_points(Paths[0]), plan_points(Paths[1]), line, offset + Station, offset + Station + Direction * shape.length, shape.radius, shape.ratio, frog.has_value() ? shape.length - *frog : 0.0,
-	                           shape.twofold());
+	return switch_curve::check(plan_points(Paths[0]), plan_points(Paths[1]), line, offset + Station, offset + Station + Direction * Shape.length, Shape.radius, Shape.ratio, frog.has_value() ? Shape.length - *frog : 0.0,
+	                           Shape.twofold());
 }
 
 switch_curve::switch_report editor_mode::bent_switch_report(TTrack const &Switch, std::vector<curve_sample> const &Frame, std::vector<TTrack *> const &Tracks, std::vector<segment_data> const &Paths) const
@@ -2827,29 +2860,29 @@ struct editor_mode::curved_switch_laying
 	}
 };
 
-void editor_mode::insert_curved_switch(int const Direction, int const Side)
+void editor_mode::insert_curved_switch(int const Shape, double const Along, int const Direction, int const Side)
 {
 	auto &tool{m_switch};
 	// on a line of the model: a turnout of the model, laid or refused
 	if (tool.frame.size() >= 2)
 	{
-		auto const sample{sample_at(tool.frame, tool.along)};
+		auto const sample{sample_at(tool.frame, Along)};
 		if (model_switch_place(tool.frame_tracks, sample.position, sample.tangent * static_cast<double>(Direction), Side))
 			return;
 	}
-	auto const &shape{tool.templates[tool.armed]};
+	auto const &shape{tool.templates[Shape]};
 	auto const total{tool.frame.back().station};
 	if (shape.length > total - 0.02)
 	{
 		tool.status = switch_refused(format(STR_C("The curve is %.1f m long, too short for the %.1f m switch"), total, shape.length));
 		return;
 	}
-	auto const station{std::clamp(tool.along, Direction > 0 ? 0.0 : shape.length, Direction > 0 ? total - shape.length : total)};
+	auto const station{std::clamp(Along, Direction > 0 ? 0.0 : shape.length, Direction > 0 ? total - shape.length : total)};
 	auto const from{Direction > 0 ? station : station - shape.length};
 	auto const to{from + shape.length};
 	// the switch as it'll lie, judged by the norms before a track is cut: one breaking a hard rule isn't laid, the tracks as they were
 	auto const paths{curved_switch_paths(shape, tool.frame, station, Direction, Side)};
-	auto const report{curved_switch_report(paths, tool.frame, station, Direction, &tool.frame_tracks)};
+	auto const report{curved_switch_report(shape, paths, tool.frame, station, Direction, &tool.frame_tracks)};
 	if (false == report.refusals.empty())
 	{
 		tool.status = switch_refused(switch_refusal(report.refusals, true));
@@ -3063,7 +3096,7 @@ bool editor_mode::free_switch_bend_now(free_bend &Bend) const
 	Bend.paths = curved_switch_paths(shape, Bend.frame, 0.0, 1, Bend.side);
 	if (Bend.paths.size() < 2)
 		return false;
-	Bend.report = curved_switch_report(Bend.paths, Bend.frame, 0.0, 1);
+	Bend.report = curved_switch_report(shape, Bend.paths, Bend.frame, 0.0, 1);
 	if (Bend.target.track != nullptr)
 		lead_bend_on(Bend);
 	return true;

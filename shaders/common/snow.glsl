@@ -155,6 +155,11 @@ float snow_coverage(vec3 local, vec3 worldnormal, out float depth, out float exp
 	float depthsum = 0.0;
 	float exposuresum = 0.0;
 	float trackedsum = 0.0;
+	// the bed of a sunk track and the ground beside it (gl::model_ubs::SUNK_BED) aren't rails, however high they lie. the bed
+	// stands over what the track keeps the snow below, so the maps have next to none on it: it holds a layer of its own, enough
+	// to lie on the relief of the ground
+	bool bed = abs(cab_interior - 0.25) < 0.1;
+	float layer = bed ? min(snow_ground.x, 0.07) : 0.0;
 	int side = int(sky_occlusion_params.y + 0.5);
 	for (int i = 0; i < 4; ++i)
 	{
@@ -174,13 +179,13 @@ float snow_coverage(vec3 local, vec3 worldnormal, out float depth, out float exp
 		// under a roof, the deck of a bridge, the vault of a tunnel: none
 		bool roofed = (istracked < 0.5) && (cell.z < SNOW_NO_CEILING) && (height < cell.z - 0.1);
 		// the heads of the rails the wheels keep clean
-		bool railhead = (istracked > 0.5) && (height > cell.z + 0.01) && (height < cell.z + 0.06);
+		bool railhead = (false == bed) && (istracked > 0.5) && (height > cell.z + 0.01) && (height < cell.z + 0.06);
 		if ((false == roofed) && (false == railhead) && (height > ground - 0.5))
 		{
 			// in the snow (the foot of a pole, the rails of a buried track): all of it, with an edge a few centimetres high
 			float inside = 1.0 - smoothstep(cell.x - 0.05, cell.x + 0.005, height);
 			// on it: by the slope and the depth; well over it: what fell on the thing
-			float on = snow_lying(cell.y, worldnormal.y, spots);
+			float on = snow_lying(max(cell.y, istracked * layer), worldnormal.y, spots);
 			lying = max(inside, mix(on, open, smoothstep(0.3, 1.0, height - cell.x)));
 		}
 		cover += lying * w;

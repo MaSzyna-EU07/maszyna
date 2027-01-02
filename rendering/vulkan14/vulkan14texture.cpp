@@ -518,6 +518,7 @@ bool uploader::upload_buffer(std::shared_ptr<buffer> const &Target, void const *
 	std::memcpy(upload.staging->mapped(), Data, static_cast<std::size_t>(Size));
 	upload.staging->flush(0, Size);
 	m_uploaded += Size;
+	Target->CountUpload(Size);
 	std::scoped_lock lock(m_mutex);
 	if (m_commands != nullptr)
 	{
@@ -564,6 +565,10 @@ bool uploader::prepare(std::shared_ptr<image> const &Image, void const *Data, Vk
 	std::memcpy(Upload.staging->mapped(), Data, static_cast<std::size_t>(Size));
 	Upload.staging->flush(0, Size);
 	m_uploaded += Size;
+	if (Image != nullptr)
+	{
+		Image->CountUpload(Size);
+	}
 	return true;
 }
 
@@ -908,10 +913,6 @@ void RelieveMemory(texture_bank &Textures, resources const &Resources)
 {
 	auto &pending{*Resources.pending};
 	auto const missing{pending.missingBytes.exchange(0)};
-	if (false == Global.gfx_vulkan_releasetextures)
-	{
-		return;
-	}
 	// something isn't there for want of memory: what was drawn a few seconds ago goes too
 	std::chrono::seconds const idle{missing > 0 ? 3 : 10};
 	auto const now{std::chrono::steady_clock::now()};
@@ -1286,9 +1287,9 @@ vulkan14_texture::make_result vulkan14_texture::make_image(texture_format const 
 		m_made = true;
 	}
 
-	if ((true == Global.ResourceMove) || (false == Global.ResourceSweep) || (true == streamed()))
+	if (true == streamed())
 	{
-		// if garbage collection is disabled we don't expect having to upload the texture more than once
+		// read from the file again when it's needed after a release
 		data = std::vector<unsigned char>();
 		data_state = resource_state::none;
 	}
@@ -1367,7 +1368,7 @@ void vulkan14_texture::release()
 		}
 		else if (type != "internalsrc:")
 		{
-			// the data went after the upload (gfx.resource.move): read from the file again, instead of from the gpu
+			// the data went after the upload: read from the file again
 			reload_on_use = true;
 		}
 	}
