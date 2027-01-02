@@ -90,6 +90,14 @@ model_box TTrain::ElementBox(std::vector<TSubModel *> const &Parts) const
 	return box;
 }
 
+void control_mapper::insertPart(TSubModel &Submodel, std::string const &Label)
+{
+
+	m_controls.names.try_emplace(&Submodel, Label);
+	m_names.emplace(Label);
+	place(Label, &Submodel);
+}
+
 void control_mapper::insertNames(TGauge const &Gauge, std::string const &Label)
 {
 
@@ -177,6 +185,7 @@ void TCab::Load(cParser &Parser)
 	// NOTE: clearing control tables here is bit of a crutch, imposed by current scheme of loading compartments anew on each cab change
 	ggList.clear();
 	btList.clear();
+	blinds.clear();
 
 	std::string token;
 	Parser.getTokens();

@@ -21,6 +21,10 @@ cab_binding CabBindings(std::string const &Label)
         return {trainbrakeincrease, trainbrakedecrease};
     case independentbrakeset:
         return {independentbrakeincrease, independentbrakedecrease};
+    // the blinds are only for the mouse
+    case blindset:
+    case blindroll:
+        return {};
     default:
         return {first, second};
     }

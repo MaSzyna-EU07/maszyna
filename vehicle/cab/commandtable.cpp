@@ -178,6 +178,8 @@ TTrain::commandhandler_map const TTrain::m_commandhandlers = {
     {user_command::wiper2reducerset, &TTrain::OnCommand_wiperreducerset},
     {user_command::wiper3reducerset, &TTrain::OnCommand_wiperreducerset},
     {user_command::wiper4reducerset, &TTrain::OnCommand_wiperreducerset},
+    {user_command::blindset, &TTrain::OnCommand_blindset},
+    {user_command::blindroll, &TTrain::OnCommand_blindroll},
 
     {user_command::lightsset, &TTrain::OnCommand_lightsset},
 

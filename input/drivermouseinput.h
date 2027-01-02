@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "input/command.h"
 #include "input/knorrbrakedetent.h"
 #include "vehicle/universaldrag.h"
+#include "vehicle/cabblind.h"
 #include "utilities/transparenthash.h"
 
 class TSubModel;
@@ -35,6 +36,9 @@ public:
     // ends, posting Command with the position (the handles on the drives of the wipers, the knobs of their reducers)
     void
         BindDrag( user_command const Command, universal_drag::direction const Drag, float const Position );
+    // binds the slider to the blind of the cab with the number Blind, dragged along itself
+    void
+        BindBlind( int Blind, cab_blinds::Drag const &Drag );
     void
         release();
     // returns whether the value changed
@@ -47,6 +51,10 @@ public:
     double
         value() const {
             return m_value; }
+    // the number of the blind dragged, which goes with the command; 0 for any other control
+    int
+        blind() const {
+            return m_blind; }
     // the universal control the slider drags, if any, and whether letting it go now is a click rather than a drag
     std::optional<int>
         universal() const {
@@ -61,6 +69,8 @@ private:
     std::optional<int> m_universal; // the universal control dragged, if any
     std::optional<universal_drag::drag> m_universaldrag;
     std::optional<knorr_brake::MouseDetent> knorrBrakeDetent;
+    std::optional<cab_blinds::Drag> m_blinddrag;
+    int m_blind { 0 };
     double m_value { 0.0 };
     double m_valuerange { 0.0 };
     bool m_analogue { false };
@@ -143,6 +153,11 @@ private:
         dragWiperHandle( user_command &Mousecommand, bool const Pickwaiting );
     bool
         dragWiperReducer( user_command &Mousecommand, bool const Pickwaiting );
+    // the blind found under the cursor dragged, or rolled up for as long as its cord is held
+    bool
+        takeBlind( user_command &Mousecommand, bool Pickwaiting, TSubModel const *Control );
+    void
+        releaseBlindCord();
 
 // members
     [[no_unique_address]] command_relay m_relay;
@@ -161,6 +176,7 @@ private:
     glm::dvec2 m_varyingpollrateorigin; // helper, cursor position when the command was initiated
     std::array<int, GLFW_MOUSE_BUTTON_LAST + 1> m_buttons {}; // GLFW_RELEASE until pressed
     bool m_pickwaiting { false };
+    std::optional<int> m_blindcord; // the blind whose cord is held
 };
 
 //---------------------------------------------------------------------------

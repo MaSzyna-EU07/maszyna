@@ -518,6 +518,9 @@ enum class user_command
 	eventkey7,
 	eventkey8,
 	eventkey9,
+	// the blinds of the cab, by the mouse: param2 is the number of the blind in the cab, at the end as the commands above
+	blindset, // pulled to the position in param1, 0 rolled up .. 1 all the way down
+	blindroll, // its cord held, which rolls it up
 	none = -1
 };
 
