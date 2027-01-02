@@ -1204,7 +1204,9 @@ void physics::Vehicle::InductionMotorBrakeBlending(double const ActiveInverters,
 }
 
 // the electrodynamic brake of the induction motors on: with the doors open or permitted, by the train brake, the local
-// brake or its own controller; off without them
+// brake or its own controller; off without them. with ShuntModeAllow (nothing demanded of the unit) it goes off at once while the
+// position of the independent brake is at 0, and by anPos otherwise: the one place which brakes by that position in the vehicles
+// IndependentBrakeActs() is false for (the Elf). it was so before that function, and is left as it was
 void physics::Vehicle::InductionMotorDynamicBrakeFlag()
 {
 	using enum VehicleSide;

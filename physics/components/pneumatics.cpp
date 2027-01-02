@@ -130,6 +130,13 @@ double physics::Vehicle::LocalBrakeRatio(void) const
 	return LBR;
 }
 
+// where the position is read: UpdateLocalBrakeValve(), CheckEIMIC() and the emergency brake of EIMCtrlEmergency
+bool physics::Vehicle::IndependentBrakeActs() const
+{
+	auto const controllerbrakesalone{EngineType == TEngineType::ElectricInductionMotor && (EIMCtrlType == 1 || EIMCtrlType == 2)};
+	return false == controllerbrakesalone || brakes.config.independentTraxx || brakes.electrodynamic.splitFromPneumatic || eimCtrlEmergency;
+}
+
 // *****************************************************************************
 // Q: 20160714
 // Oblicza iloraz aktualnej pozycji do maksymalnej hamulca ręcznego

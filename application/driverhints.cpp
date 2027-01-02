@@ -181,6 +181,7 @@ struct HintCue {
     HintList takesBack{};
     bool ( *isMet )( CueContext const &, float ) { nullptr }; // the condition the hint waits for; none for a cue without a hint
     float ( *parameter )( CueContext const &, float ) { nullptr }; // the parameter of the hint, from that of the cue; none for 0
+    bool ( *isHintGiven )( CueContext const & ) { nullptr }; // whether the vehicle has what the hint is about; none for always
 };
 
 float
@@ -455,6 +456,13 @@ float
 appliedIndependentBrakePosition( CueContext const &cue, float ) {
 
     return static_cast<float>( LocalBrakePosNo - ( cue.occupied->EIMCtrlEmergency() ? 1 : 0 ) ) / LocalBrakePosNo;
+}
+
+// the driver of an Elf isn't told to use a brake which does nothing there and has no lever in the cab (eu07/maszyna#555)
+bool
+hasActingIndependentBrake( CueContext const &cue ) {
+
+    return cue.occupied->IndependentBrakeActs();
 }
 
 // doors
@@ -858,11 +866,13 @@ constexpr auto cues { std::to_array<HintCue>( {
       .act = applyIndependentBrake,
       .takesBack = listOf( independentbrakerelease ),
       .isMet = []( CueContext const &cue, float const position ) { return cue.occupied->brakes.IndependentPosition() >= position; },
-      .parameter = appliedIndependentBrakePosition },
+      .parameter = appliedIndependentBrakePosition,
+      .isHintGiven = hasActingIndependentBrake },
     { .hint = independentbrakerelease,
       .act = []( CueContext const &cue, float ) { cue.zeroLocalBrake(); },
       .takesBack = listOf( independentbrakeapply ),
-      .isMet = []( CueContext const &cue, float ) { return cue.occupied->brakes.IndependentPosition() < 0.05; } },
+      .isMet = []( CueContext const &cue, float ) { return cue.occupied->brakes.IndependentPosition() < 0.05; },
+      .isHintGiven = hasActingIndependentBrake },
     // reverser
     { .hint = directionforward,
       .act = []( CueContext const &cue, float ) { cue.orderDirectionChange( 1 ); },
@@ -1091,7 +1101,8 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
         remove_hint( takenBack );
     }
 
-    if( cue->isMet == nullptr ) { return; }
+    if( cue->isMet == nullptr
+     || ( cue->isHintGiven != nullptr && false == cue->isHintGiven( context() ) ) ) { return; }
     hint(
         Action,
         [context, isMet = cue->isMet]( float const Parameter ) {

@@ -43,6 +43,7 @@ struct input {
 	int scndctrlpos{0};
 	double brakectrlpos{0.0}; // the train brake handle
 	double localbrakepos{0.0}; // 0..1
+	bool localbrakeacts{true}; // physics::Vehicle::IndependentBrakeActs()
 	cab_controls cab;
 };
 
