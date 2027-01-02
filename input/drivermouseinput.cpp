@@ -169,18 +169,42 @@ mouse_slider::BindDrag( user_command const Command, universal_drag::direction co
 }
 
 void
+mouse_slider::BindBlind( int const Blind, cab_blinds::Drag const &Drag ) {
+
+    m_command = user_command::blindset;
+    m_universal.reset();
+    m_universaldrag.reset();
+    m_blind = Blind;
+    m_blinddrag = Drag;
+    m_value = Drag.Position();
+    // as for a universal: the cursor is hidden for the drag and put back where it was when the drag ends
+    m_cursorposition = glm::dvec2( Global.cursor_pos );
+    Application.set_cursor( GLFW_CURSOR_DISABLED );
+}
+
+void
 mouse_slider::release() {
 
     m_command = user_command::none;
     m_universal.reset();
     m_universaldrag.reset();
     knorrBrakeDetent.reset();
+    m_blinddrag.reset();
+    m_blind = 0;
     Application.set_cursor_pos( m_cursorposition.x, m_cursorposition.y );
     Application.set_cursor( GLFW_CURSOR_NORMAL );
 }
 
 bool
 mouse_slider::on_move( double const Mousex, double const Mousey ) {
+
+    if( m_blinddrag ) {
+        if( false == m_blinddrag->Move( { Mousex, Mousey } ) ) {
+            return false;
+        }
+        m_value = m_blinddrag->Position();
+        return true;
+    }
 
     auto const controlsize { Global.window_size.y * EU07_CONTROLLER_MOUSESLIDERSIZE };
 
@@ -308,7 +332,7 @@ drivermouse_input::move( double Mousex, double Mousey ) {
             m_relay.post(
                 m_slider.command(),
                 m_slider.value(),
-                0,
+                m_slider.blind(),
                 GLFW_PRESS,
 			    0 );
         }
@@ -394,6 +418,10 @@ drivermouse_input::button( int const Button, int const Action ) {
     // store key state
     if( Button >= 0 ) {
         m_buttons[ Button ] = Action;
+    }
+    // let go in whatever mode the mouse is by now, or the blind would go on rolling up
+    if( Button == GLFW_MOUSE_BUTTON_LEFT && Action == GLFW_RELEASE ) {
+        releaseBlindCord();
     }
 
     if( false == Global.ControlPicking ) { return; }
@@ -504,7 +532,8 @@ drivermouse_input::pickControl( int const Button, int const Action, user_command
     if( Button == GLFW_MOUSE_BUTTON_LEFT
      && ( dragUniversal( Mousecommand, pickwaiting )
        || dragWiperHandle( Mousecommand, pickwaiting )
-       || dragWiperReducer( Mousecommand, pickwaiting ) ) ) {
+       || dragWiperReducer( Mousecommand, pickwaiting )
+       || takeBlind( Mousecommand, pickwaiting, Control ) ) ) {
         return;
     }
 
@@ -622,6 +651,36 @@ drivermouse_input::dragWiperReducer( user_command &Mousecommand, bool const Pick
     return false;
 }
 
+bool
+drivermouse_input::takeBlind( user_command &Mousecommand, bool const Pickwaiting, TSubModel const *Control ) {
+
+    if( Mousecommand != user_command::blindset && Mousecommand != user_command::blindroll ) { return false; }
+
+    Mousecommand = user_command::none;
+    auto const grip { simulation::Train->BlindAt( Control ) };
+    if( false == Pickwaiting || false == grip.has_value() ) {
+        // the button was let go before the blind was found under the cursor: nothing to hold
+        return true;
+    }
+    if( grip->cord ) {
+        m_blindcord = grip->blind;
+        m_relay.post( user_command::blindroll, 0, grip->blind, GLFW_PRESS, 0 );
+    }
+    else {
+        m_slider.BindBlind( grip->blind, simulation::Train->DragBlind( grip->blind ) );
+    }
+    return true;
+}
+
+void
+drivermouse_input::releaseBlindCord() {
+
+    if( m_blindcord ) {
+        m_relay.post( user_command::blindroll, 0, *m_blindcord, GLFW_RELEASE, 0 );
+        m_blindcord.reset();
+    }
+}
+
 int
 drivermouse_input::button( int const Button ) const {
 
@@ -692,7 +751,9 @@ drivermouse_input::Click( std::string const &Control ) {
         case secondcontrollerset:
         case dynamicbrakecontrollerset:
         case trainbrakeset:
-        case independentbrakeset: {
+        case independentbrakeset:
+        case blindset:
+        case blindroll: {
             return false;
         }
         default: {
@@ -1444,6 +1505,12 @@ drivermouse_input::default_bindings() {
         { "wiper3reducer:",{
 			wiper3reducerincrease,
 			wiper3reducerdecrease } },
+        { "blind:", {
+            blindset,
+            none } },
+        { "blindcord:", {
+            blindroll,
+            none } },
         { "wiper4reducer:",{
 			wiper4reducerincrease,
 			wiper4reducerdecrease } },

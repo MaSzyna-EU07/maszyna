@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/cablever.h"
 #include "vehicle/controlparts.h"
 #include "vehicle/cabstate.h"
+#include "vehicle/cabblind.h"
 #include "physics/components/wipers.h"
 #include "vehicle/enginestart.h"
 #include "vehicle/linebreaker.h"
@@ -60,6 +61,8 @@ public:
     bool bLight { false }; // hunter-091012: czy swiatlo jest zapalone?
     bool bLightDim { false }; // hunter-091012: czy przyciemnienie kabiny jest zapalone?
     float LightLevel{ 0.f }; // last calculated interior light level
+    std::vector<cab_blinds::Blind> blinds; // of this cab, while it's the one loaded
+    std::vector<float> blindPositions; // of each of them, 0 rolled up .. 1 all the way down; kept while the player is in another cab
 
 private:
 // members
@@ -81,6 +84,9 @@ public:
         clear();
     void
         insert( TGauge const &Gauge, std::string const &Label );
+    // a submodel which is a control without a gauge
+    void
+        insertPart( TSubModel &Submodel, std::string const &Label );
     // the name of the control the submodel is, or is a part of
     std::string
         find( TSubModel const *Control ) const;
@@ -242,6 +248,15 @@ class TTrain {
     // turned while held; and its setting, 0 closed .. 1 its full outlet
     universal_drag::direction WiperReducerDragDirection( int const Wiper ) const;
     float WiperReducerSetting( int const Wiper ) const;
+    // a blind of the present cab and whether it's taken by its cord
+    struct BlindGrip {
+        int blind;
+        bool cord;
+    };
+    // the blind the submodel is, or is a part of
+    std::optional<BlindGrip> BlindAt( TSubModel const *Control ) const;
+    // the mouse starts to drag the blind, from where it is and along it as seen now
+    cab_blinds::Drag DragBlind( int Index ) const;
     void UpdateCab();
     bool Update( double const Deltatime );
     // the editor, where the train isn't updated (the lights of the model window, the keys of the game in the view of the cab): the
@@ -299,6 +314,11 @@ class TTrain {
     // the knobs of the reducers of the wipers turned for as long as they are held (wiperNreducerincrease / decrease)
     void turnWiperReducers(double dt);
     void stepWiperSwitch(int wiper, int delta);
+    void loadBlind( cParser &Parser );
+    // tells of the blinds which can't be used, once the model of the cab is ready
+    void checkBlinds() const;
+    // rolls up those whose cords are held, and shows all of them as far down as they are
+    void updateBlinds( double Deltatime );
     void updateHeatingAndInstrumentLights();
     void updateButtons();
     void updateAuxiliaryButtons( bool const lowvoltagepower );
@@ -445,6 +465,8 @@ class TTrain {
 	static void OnCommand_wiperreducerincrease(TTrain *Train, command_data const &Command);
 	static void OnCommand_wiperreducerdecrease(TTrain *Train, command_data const &Command);
 	static void OnCommand_wiperreducerset(TTrain *Train, command_data const &Command);
+	static void OnCommand_blindset(TTrain *Train, command_data const &Command);
+	static void OnCommand_blindroll(TTrain *Train, command_data const &Command);
     static void OnCommand_aidriverenable( TTrain *Train, command_data const &Command );
     static void OnCommand_aidriverdisable( TTrain *Train, command_data const &Command );
     static void OnCommand_jointcontrollerset( TTrain *Train, command_data const &Command );

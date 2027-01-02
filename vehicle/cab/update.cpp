@@ -405,6 +405,7 @@ bool TTrain::Update(double const Deltatime)
 	updateMasterControllers(lowvoltagepower);
 	updateBrakeControllers();
 	turnWiperReducers(Deltatime);
+	updateBlinds(Deltatime);
 	updateCabSwitches(lowvoltagepower);
 	updateHeatingAndInstrumentLights();
 	updateButtons();

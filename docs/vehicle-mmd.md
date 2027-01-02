@@ -461,6 +461,7 @@ A word in place of the first number of the box is reported and taken as 0. The r
 | --- | --- | --- |
 | `cab<N>model:` | model or `none` | The model of the cab. Has to come before the controls, as it clears them. With `none` in cab 1 the controls are looked for in the main model |
 | controls, gauges, lamps | | See the tables below |
+| `blind:` | `{ submodel axis length mode … }` | A roller blind, see "Blinds" |
 | `pyscreen:` | `{ script target: … }` | A screen drawn by a Python script, see "Screens" |
 | `luascreen:`, `wasmscreen:` | `{ script target: … }` | The same with a Lua or a WebAssembly script, see `docs/script_screens_doc.md` |
 | `pyscreenupdatetime:` | ms | How often the Python screens without an `updatetime:` are refreshed |
@@ -671,6 +672,36 @@ A control that the cab doesn't define can still be worked with the keyboard, unl
 | `wiper1drive:` … `wiper4drive:` | The handle on the drive, turning with the wiper |
 | `wiper1reducer:` … `wiper4reducer:` | The reducing valve of a pneumatic wiper |
 | `universal0:` … `universal29:` | Switches without a function. The first ten light `i-universal0:` … `i-universal9:` |
+
+### Blinds
+
+`vehicle/cab/blinds.cpp`: `loadBlind()`, `updateBlinds()`; `vehicle/cabblind.h`
+
+```
+blind: { roleta_lewa -z 0.85 manual }
+blind: { roleta_prawa -z 0.85 cord sznurek_prawy }
+```
+
+A blind which the mouse pulls down to any position. Each entry is one more blind of the cab, in any number. Commas between the values
+may be used as well.
+
+| Place | Values | Meaning |
+| --- | --- | --- |
+| 1 | submodel | The blind all the way down, with its origin at the roller |
+| 2 | `x`, `-x`, `y`, `-y`, `z`, `-z` | The way it is pulled down, along an axis of the submodel |
+| 3 | length | From the origin to its end all the way down, in the units of the submodel: metres, unless the submodel is scaled |
+| 4 | `manual` | Pulled down and up by hand |
+| 4 | `cord` and a submodel | Pulled down by hand. It rolls up at 0.3 m/s as long as the submodel given is held with the mouse |
+
+- The submodel is neither moved nor scaled. Of its triangles only the part no further from the origin than the position × the length
+  is drawn, in the shadows as well. The blind starts rolled up.
+- What is behind the origin (on the other side than the blind is pulled to) is never cut, and neither are the submodels hung on the
+  blind. **Something of that kind has to be there, a roller or a handle**: the blind rolled up is taken with the mouse by it. Without
+  it the log says `Bad model: blind "…" of the cab of "…" can't be taken with the mouse once rolled up…`.
+- The submodels are looked for only in the model of the cab. The blind is one mesh with one material.
+- A wrong entry is left out and reported as `Bad model: wrong blind: of the cab of "…"…`.
+- There are no keys for the blinds, and the hands of VR don't take them. A snapshot of the simulation keeps the positions in the
+  order of the entries.
 
 ## Gauges
 

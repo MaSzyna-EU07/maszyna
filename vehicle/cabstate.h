@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <array>
 #include <optional>
+#include <vector>
 
 // what the player set in the cab and the vehicle knows nothing of: a simulation snapshot keeps it (TTrain::CabState())
 struct cab_state {
@@ -22,6 +23,7 @@ struct cab_state {
 	};
 
 	std::array<light, 3> lights; // of the engine room, the front cab and the rear one
+	std::array<std::vector<float>, 3> blinds; // of the same cabs, in the order of the .mmd: 0 rolled up .. 1 all the way down
 	bool instruments{false};
 	bool desk{false};
 	bool timetable{false};

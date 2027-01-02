@@ -15,13 +15,44 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <format>
 #include <limits>
+#include <vector>
 
 namespace simulation::snapshot {
+
+namespace {
+
+void set_blinds(record &Entry, cab_state const &State)
+{
+	for (std::size_t cab{0}; cab < State.blinds.size(); ++cab)
+	{
+		std::vector<double> const positions(State.blinds[cab].begin(), State.blinds[cab].end());
+		if (false == positions.empty())
+			Entry.set_numbers(std::format("blinds{}", cab), positions);
+	}
+}
+
+void read_blinds(record const &Entry, cab_state &Now)
+{
+	for (std::size_t cab{0}; cab < Now.blinds.size(); ++cab)
+	{
+		auto const key{std::format("blinds{}", cab)};
+		auto const positions{Entry.numbers(key)};
+		if (positions.empty())
+			continue;
+		if (std::ranges::any_of(positions, [](double const Position) { return Position < 0.0 || Position > 1.0; }))
+			Entry.refuse(key, "a blind is between 0 and 1");
+		else
+			Now.blinds[cab].assign(positions.begin(), positions.end());
+	}
+}
+
+} // namespace
 
 void set_cab(record &Entry, cab_state const &State)
 {
 	for (std::size_t cab{0}; cab < State.lights.size(); ++cab)
 		Entry.set(std::format("light{}", cab), State.lights[cab].on).set(std::format("light{}dimmed", cab), State.lights[cab].dimmed);
+	set_blinds(Entry, State);
 	Entry.set("instrumentlight", State.instruments).set("desklight", State.desk).set("timetablelight", State.timetable);
 	Entry.set("radiovolume", State.radio_volume);
 	Entry.set("fmpower", State.fm_power).set("fmvolume", State.fm_volume);
@@ -40,6 +71,7 @@ cab_state read_cab(record const &Entry, cab_state Now)
 		Entry.get(std::format("light{}", cab), Now.lights[cab].on);
 		Entry.get(std::format("light{}dimmed", cab), Now.lights[cab].dimmed);
 	}
+	read_blinds(Entry, Now);
 	Entry.get("instrumentlight", Now.instruments);
 	Entry.get("desklight", Now.desk);
 	Entry.get("timetablelight", Now.timetable);

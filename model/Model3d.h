@@ -180,6 +180,13 @@ public:
     float3 v_TransVector { 0.0f, 0.0f, 0.0f };
     geometry_data m_geometry { /*this,*/ { 0, 0 }, 0, 0, 0, 0 };
     std::vector<gfx::MeshLevel> m_levels; // the simplified levels of the mesh, from the finest (gfx.models.simplify)
+    // the mesh ClipAlong() cuts: the whole one, with its levels while the part is drawn in its place
+    struct clipped_mesh {
+        gfx::geometry_handle whole;
+        gfx::geometry_handle part;
+        std::vector<gfx::MeshLevel> levels;
+    };
+    std::shared_ptr<clipped_mesh> m_clipped; // none for a mesh never cut
     gfx::vertex_array Vertices;
 	gfx::userdata_array Userdata;
     gfx::index_array Indices;
@@ -324,6 +331,15 @@ public:
 		std::vector<std::string>&,
 		std::vector<float4x4>&);
     void serialize_geometry( std::ostream &Output, bool const Packed, bool const Indexed, bool const UserData ) const;
+    // draws only the part of the mesh no further than Distance along Axis (a unit vector) from the origin of the submodel, in its
+    // space, in every pass and for the mouse. the mesh itself stays as it is. returns: false for a submodel without triangles in the
+    // renderer
+    bool ClipAlong( glm::vec3 const &Axis, float Distance );
+    // the whole mesh is drawn again
+    void Unclip();
+    // the whole mesh, whatever part of it is drawn
+    gfx::geometry_handle const & WholeGeometry() const {
+        return m_clipped ? m_clipped->whole : m_geometry.handle; }
     int index_size() const;
     void serialize_indices( std::ostream &Output, int const Size ) const;
     // the simplified levels of the mesh put in the bank of the model (gfx.models.simplify). once the submodel has its parent and its geometry
@@ -419,6 +435,8 @@ public:
         m_swayreach = Reach; }
 	inline TSubModel * GetSMRoot() { return Root; };
 	TSubModel * GetFromName(std::string const &Name) const;
+	// all the submodels drawn whole again (TSubModel::Unclip())
+	void Unclip();
     // returns submodels which scenery instances of the model refer to by name. the search for a name goes through the whole
     // submodel tree, so it's done once for the model instead of once for each of its instances
     instance_submodels const & instance_parts();

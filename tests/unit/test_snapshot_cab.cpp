@@ -3,6 +3,7 @@
 
 #include "simulation/simulationsnapshotcab.h"
 
+#include <algorithm>
 #include <string>
 #include <utility>
 
@@ -28,6 +29,8 @@ cab_state at_night()
 	cab_state state;
 	state.lights[1] = {true, true};
 	state.lights[2] = {false, true};
+	state.blinds[1] = {0.25f, 0.f, 1.f};
+	state.blinds[2] = {0.123456f};
 	state.instruments = true;
 	state.timetable = true;
 	state.radio_volume = 0.375f;
@@ -54,6 +57,26 @@ TEST_CASE("snapshot: the lights and the radio of the cab come back the same")
 	lit.radio_volume = 0.75f;
 	CHECK(snapshot::read_cab(entry, lit) == state);
 	CHECK(snapshot::take_refusals().empty());
+}
+
+TEST_CASE("snapshot: the blinds of a cab without them, of an older file and damaged ones")
+{
+	// a vehicle without blinds: its entry is the same as before there were any
+	auto const entry{through_text({})};
+	CHECK(std::ranges::none_of(entry.fields, [](auto const &Field) { return Field.first.starts_with("blinds"); }));
+	// without an entry the blinds stay as they are
+	cab_state now;
+	now.blinds[1] = {0.5f, 0.75f};
+	CHECK(snapshot::read_cab(entry, now).blinds == now.blinds);
+	CHECK(snapshot::take_refusals().empty());
+	for (std::string const damaged : {"0.5,1.5", "-0.1", "0.5,x", "nan"})
+	{
+		CAPTURE(damaged);
+		auto const read{snapshot::parse("snapshot 1 endsnapshot player ep07-424 blinds1 " + damaged + " endplayer")};
+		REQUIRE(read.records.size() == 2);
+		CHECK(snapshot::read_cab(read.records[1], now).blinds == now.blinds);
+		CHECK(snapshot::take_refusals().size() == 1);
+	}
 }
 
 TEST_CASE("snapshot: the AI goes on driving only the vehicle it drove")

@@ -14,7 +14,7 @@
 #include <utility>
 
 // raised when the numbers of the commands (input/command.h) or the layout of a message change
-std::uint32_t const EU07_NETWORK_VERSION = 3;
+std::uint32_t const EU07_NETWORK_VERSION = 4;
 
 namespace network {
 
