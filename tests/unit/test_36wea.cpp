@@ -212,18 +212,26 @@ TEST_CASE("36WEa: the service braking even down to the stop as the ED brake is h
 TEST_CASE("36WEa: the EP brake comes in first and lets go as the ED brake takes over") {
 	unit_36wea unit{false};
 	REQUIRE(unit.ready);
-	unit.set_speed(80.0);
-	unit.step(3.0); // the holding brake is off
-	REQUIRE(unit.cab().brakes.cylinderPressure < 0.15);
-	auto most{0.0};
-	for (auto count{0}; count < 50; ++count) {
-		unit.cab().brakes.SetIndependentPosition(std::min(0.5, 0.1 * (1 + count / 2)));
-		unit.step(0.1);
-		most = std::max(most, unit.cab().brakes.cylinderPressure);
-	}
-	CHECK(most > 0.4); // 0.56; 0.23 without the delays of the ED brake
-	CHECK(unit.cab().brakes.cylinderPressure < 0.15);
-	CHECK(unit.cab().Ft() < -25000.0);
+	// the most in the cylinders, braking by half from 80 km/h, the lever moved there in the given steps of 0.2 s
+	auto const peak = [&](int const Steps) {
+		unit.cab().brakes.SetIndependentPosition(0.0);
+		unit.set_speed(80.0);
+		unit.step(5.0); // the holding brake, and the braking before, are off
+		REQUIRE(unit.cab().brakes.cylinderPressure < 0.15);
+		auto most{0.0};
+		for (auto count{0}; count < 50; ++count) {
+			unit.cab().brakes.SetIndependentPosition(0.5 * std::min(1.0, (1.0 + count / 2) / Steps));
+			unit.step(0.1);
+			most = std::max(most, unit.cab().brakes.cylinderPressure);
+		}
+		CHECK(unit.cab().brakes.cylinderPressure < 0.15);
+		CHECK(unit.cab().Ft() < -25000.0);
+		return most;
+	};
+	// without the delays of the ED brake 0.24 for the lever moved in steps
+	CHECK(peak(1) == doctest::Approx(0.65).epsilon(0.05)); // asked for at once, the first braking isn't delayed
+	CHECK(peak(1) == doctest::Approx(1.03).epsilon(0.05));
+	CHECK(peak(5) == doctest::Approx(0.55).epsilon(0.05));
 }
 
 TEST_CASE("36WEa: the holding brake keeps 2 bar in the cylinders") {

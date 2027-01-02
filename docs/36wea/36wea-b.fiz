@@ -1,6 +1,6 @@
 // 36WEa Newag Impuls, czlon b: czlon toczny na wozkach Jacobsa. Fizyka z DTR NS/36WEa/2509/14 (02.2014).
 // Kody: A tekst DTR (strona), W wyliczone, L internet, Z zalozenie (opis w docs/36wea-physics.md).
-// Klucze EDLosses, EdFade*, Holding*, HaulSupply i Susp* sa opisane w docs/behaviour-changes.md; kod bez nich je pomija. Nic z plikow fizyki z gry.
+// Klucze EDLosses, EdFade*, Holding*, HaulSupply i Susp* sa opisane w docs/behaviour-changes.md; kod bez nich je pomija. Z plikow gry tylko sprezarki (Z-16).
 // Sekcje bez wplywu na fizyke (swiatla, tempomat, AI, dzwiek) dolacza sie z pliku danej odmiany.
 // masa: 107 t (A s.8) podzielona 28,8/49,4/28,8 t (Z-01); Mred = suma J/r^2 (Z-02); bez napedu
 Param. Category=train M=49400 Mred=2154 Vmax=160 PWR=0 SandCap=0 Type=ezt

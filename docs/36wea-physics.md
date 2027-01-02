@@ -5,7 +5,9 @@ a trailer between them on two shared bogies (Bo'2'2'Bo'), 4 x 400 kW, 3 kV, 160 
 operating documentation, DTR NS/36WEa/2509/14 (02.2014), given by the page. The place and
 the output of the compressors and the delays of the ED brake (Z-16, Z-32) are those of the files of the game; no other
 figure comes from them.
-The lights, the sounds, the speed control and the AI of each variant stay in its own file.
+The lights, the sounds, the doors, the speed control and the AI of each variant stay in its own file. So do there the lock
+of the brake pipe, the positions of the brake valve, the relays and the delays of the switches, and three figures which differ from these: the couplers between the
+cars (`AllowedFlag=-255`, here -1343 with the 24 V and the 3x400 V) and the pantograph (`MinH=0.38`, `CSW=1.4`, here 0.4 and 1.45).
 
 The comments of the files mark each figure: A the text of the DTR, W worked out of it, L the internet (the card of the
 motor by TSA), Z assumed. The assumed ones, by their numbers there:
@@ -16,7 +18,7 @@ motor by TSA), Z assumed. The assumed ones, by their numbers there:
 | Z-03 to Z-07 | The efficiencies of the gear (0.97) and the motor (0.94), the slip, the voltage drop, the full power from 2700 V up (`Imax`). The losses of the inverter aren't there | Typical; 400 kW has to be there at 160 km/h |
 | Z-08 | The ED brake: 100 kN and 1600 kW on the wheels of the unit | The power of the drive and an adhesion of 0.15 of the loaded driving cars (0.18 of the empty ones); the DTR has no figure |
 | Z-09 to Z-14 | The pressures and the forces of the friction brake; the 10 inch cylinders of the driving bogies, as the DTR gives them for the trailing ones only (p. 32) | The limits of the DTR: at most 1.2 m/s2 in an emergency (p. 9), taken as the average of the braking (1.18 from 160 km/h; up to 1.27 for a moment, with the resistance of the air), and 40 per mille at 135 t (p. 40) |
-| Z-15 | The parking brake 8% over what 40 per mille takes at 135 t (p. 40). The holding brake at 0.72 m/s2 (`SBD`): 2.0 bar in the cylinders of the empty unit, 2.5 with 345 people | 40 per mille takes 0.42, which is 1.3 bar; a user of the unit tells of at least 2 |
+| Z-15 | The parking brake 8% over what 40 per mille takes at 135 t (p. 40). The holding brake at 0.72 m/s2 (`SBD`): 2.0 bar in the cylinders of the empty unit, 2.5 with 345 people | 40 per mille takes 0.39, which is 1.2 bar; a user of the unit tells of at least 2 |
 | Z-16, Z-17, Z-22 | A compressor in each of the cars a and c (`CompressorSpeed` 0.00625, some 400 l/min, each), and half of the main reservoir (250 l). The one of the car driven from works from 7.7 to 8 bar, the other from 8.5 to 10. The reservoirs of the brakes | The DTR has one unit behind the cab, but on the same page (p. 36) a main compressor from 8.5 to 10 bar, an auxiliary one set to 7.7, and the two changing over. Users of the unit tell of two, both at work up to 8 bar and the one opposite to the active cab after it; the script of its screen doesn't work with one. The output is that of the files of the game |
 | Z-18 to Z-21, Z-23 to Z-26 | The fan, the pantographs, the vigilance device, the resistance, the couplers, the sand, the spring brake | Typical |
 | Z-27 | The opening the main pipe is fed through while hauled | The DTR has the cock D13 and the check valve D14 (p. 36-37), not their size. At ten times of it a locomotive can't charge the brake pipe of the unit empty of air |
@@ -24,7 +26,7 @@ motor by TSA), Z assumed. The assumed ones, by their numbers there:
 | Z-29 | The holding brake lets go at 1.1 times the pull of the grade | The DTR has it wait for a torque enough not to roll back (p. 39) |
 | Z-30 | The ED brake gives nothing under 2 km/h (`Vh0`) | The DTR has the 5 to 8 km/h the handing over starts at (p. 39), not where the ED brake ends; it's handed over by then |
 | Z-31 | The opening of the valve of the air springs, 0.1 (`SuspArea`) | The DTR has the pressure it opens over (p. 45), not its size |
-| Z-32 | The ED brake 0.5 s late, 0.25 s as it grows (`MED_FirstDelayED`, `MED_ScndDelayED`) | As in the other units of the family in the game: the EP brake comes in first and lets go as the ED one takes over. At half the braking from 80 km/h it gets to 0.56 bar before that, without them to 0.23 |
+| Z-32 | The delays of the ED brake, `MED_FirstDelayED=0.5` and `MED_ScndDelayED=0.25` | Those of the other units of the family in the game, asked for by a user of the unit. The DTR has the ED brake as the main one of the service braking and the friction one only where it isn't enough (p. 38), so the EP brake coming in for a moment is not from it. Measured braking by half from 80 km/h, the EP brake gets to 0.55 bar before the ED one takes over if the lever is moved there over 0.8 s (0.24 without the delays), and to 1.03 if it's asked for at once (0.66), but for the first braking since the start, which isn't delayed (0.65). Only `MED_ScndDelayED` does it: with the other key at 0 the figures are the same |
 
 ## The keys which came with these files
 
@@ -64,8 +66,9 @@ to 80 km/h and the service braking to the stop, where the EP brake takes over fr
 deceleration kept; and with 345 people a stop and a start on 40 per mille, without rolling back.
 
 Hauling another unit dead, with the mechanical coupler and the brake pipe: it stops and starts again on 20 per mille without
-rolling back, and on 40 per mille with 0.57 m of it (driven with `SBD=0.42`). `SBD` is for the unit's own weight, so on 40 per mille the holding brake
-doesn't hold two of them once the AI lets the train brake off. Coupled with the control wires too, the AI doesn't set off: it
+rolling back, on 40 per mille too: 10 km/h after 30 s. With `SBD=0.42` it rolled back 0.57 m there, as `SBD` is for the unit's
+own weight and the holding brake didn't hold two of them once the AI let the train brake off. With the doors of the variants
+(`DoorMaxShiftL`, `DoorMaxShiftR`) in the files of the dead unit the AI doesn't set off at all, with the files of the game as well. Coupled with the control wires too, the AI doesn't set off: it
 waits for the line breakers of the dead unit, with the files of the game as well.
 
 ## Not there
