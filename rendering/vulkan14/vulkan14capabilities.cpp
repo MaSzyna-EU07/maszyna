@@ -157,6 +157,18 @@ std::vector<feature_entry> const &feature_table()
 	return g_feature_table;
 }
 
+namespace
+{
+
+// the shaders can choose the map of a lamp from an array of images. 128 are left for the other images of the pass set and of the material set
+bool indexesImages(feature_chain const &Queried, VkPhysicalDeviceLimits const &Limits)
+{
+	auto const images{std::min({Limits.maxPerStageDescriptorSampledImages, Limits.maxPerStageDescriptorSamplers, Limits.maxDescriptorSetSampledImages, Limits.maxDescriptorSetSamplers, Limits.maxPerStageResources})};
+	return (Queried.v12.shaderSampledImageArrayNonUniformIndexing == VK_TRUE) && (images >= bindings::LAMP_MAP_IMAGES + 128);
+}
+
+} // namespace
+
 void query_capabilities(VkPhysicalDevice Physical, feature_chain &Queried, capabilities &Caps)
 {
 	Caps = capabilities();
@@ -251,12 +263,9 @@ void query_capabilities(VkPhysicalDevice Physical, feature_chain &Queried, capab
 	Caps.optional.sampler_filter_minmax = (Queried.v12.samplerFilterMinmax == VK_TRUE);
 	Caps.optional.shader_output_layer = (Queried.v12.shaderOutputLayer == VK_TRUE);
 
-	// the ray queries: the structures of the extensions are asked about only where the device has the extensions
-	// 128 are left for the other images of the pass set and of the material set
-	Caps.indexed_images = (Queried.v12.shaderSampledImageArrayNonUniformIndexing == VK_TRUE) &&
-	                      (std::min({Caps.limits.maxPerStageDescriptorSampledImages, Caps.limits.maxPerStageDescriptorSamplers, Caps.limits.maxDescriptorSetSampledImages, Caps.limits.maxDescriptorSetSamplers,
-	                                 Caps.limits.maxPerStageResources}) >= bindings::LAMP_MAP_IMAGES + 128);
+	Caps.indexed_images = indexesImages(Queried, Caps.limits);
 
+	// the ray queries: the structures of the extensions are asked about only where the device has the extensions
 	if (hasextension(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME) && hasextension(VK_KHR_RAY_QUERY_EXTENSION_NAME) && hasextension(VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME))
 	{
 		VkPhysicalDeviceAccelerationStructureFeaturesKHR acceleration{};
