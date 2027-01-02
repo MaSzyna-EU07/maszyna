@@ -247,6 +247,7 @@ set(SOURCES
 "vehicle/cab/auxiliarycommands.cpp"
 "vehicle/cab/etcsstate.cpp"
 "vehicle/cab/brakecommands.cpp"
+"vehicle/cab/blinds.cpp"
 "vehicle/cab/cab.cpp"
 "vehicle/cab/cabcommands.cpp"
 "vehicle/cab/commandtable.cpp"
@@ -1565,6 +1566,8 @@ set(CORE_SOURCES
 "scene/heightlayer.cpp"
 "model/skinning.cpp"
 "model/clip.cpp"
+# a mesh cut by a plane, for the blinds of the cab
+"model/meshclip.cpp"
 # the text of the T3D models as the editor of the models changes it
 "model/t3dedit.cpp"
 # which T3D files include which, for the editor to say how many models a change of a file included changes

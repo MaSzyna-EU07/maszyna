@@ -148,7 +148,7 @@ class raw_peer {
 	bool m_closed{false};
 };
 
-network::client_hello hello(std::int32_t const Version = 3) {
+network::client_hello hello(std::int32_t const Version = 4) {
 	network::client_hello message;
 	message.version = Version;
 	return message;

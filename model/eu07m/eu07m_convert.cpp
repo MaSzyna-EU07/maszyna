@@ -182,7 +182,7 @@ void converter::components(TSubModel const &Submodel, std::uint32_t const Node) 
 
 bool converter::has_geometry(TSubModel const &Submodel) {
 	auto const drawable{(Submodel.eType >= 0 && Submodel.eType <= gl_primitive_last) || Submodel.eType == TP_STARS};
-	return drawable && Submodel.m_geometry.handle != null_handle && Submodel.m_geometry.vertex_count > 0 && false == GfxRenderer->Vertices(Submodel.m_geometry.handle).empty();
+	return drawable && Submodel.m_geometry.handle != null_handle && Submodel.m_geometry.vertex_count > 0 && false == GfxRenderer->Vertices(Submodel.WholeGeometry()).empty();
 }
 
 std::uint32_t converter::material(TSubModel const &Submodel) {
@@ -253,7 +253,7 @@ void converter::stars(gfx::vertex_array const &Vertices, std::uint32_t const Nod
 void converter::geometry(TSubModel const &Submodel, std::uint32_t const Node) {
 	if (false == has_geometry(Submodel))
 		return;
-	auto const &vertexdata{GfxRenderer->Vertices(Submodel.m_geometry.handle)};
+	auto const &vertexdata{GfxRenderer->Vertices(Submodel.WholeGeometry())};
 	primitive_record primitive;
 	primitive.base_vertex = static_cast<std::uint32_t>(m_model.positions.size());
 	primitive.vertex_count = static_cast<std::uint32_t>(vertexdata.size());
@@ -262,8 +262,8 @@ void converter::geometry(TSubModel const &Submodel, std::uint32_t const Node) {
 	auto const kind{Submodel.eType == TP_STARS ? 0u : static_cast<std::uint32_t>(Submodel.eType)};
 	auto const flags{file_flags(Submodel)};
 	primitive.flags = kind | ((flags & 0x10) != 0 ? primitive_flags::opaque : 0u) | ((flags & 0x20) != 0 ? primitive_flags::translucent : 0u);
-	vertices(Submodel, vertexdata, GfxRenderer->UserData(Submodel.m_geometry.handle));
-	if (auto const &indexdata{GfxRenderer->Indices(Submodel.m_geometry.handle)}; false == indexdata.empty())
+	vertices(Submodel, vertexdata, GfxRenderer->UserData(Submodel.WholeGeometry()));
+	if (auto const &indexdata{GfxRenderer->Indices(Submodel.WholeGeometry())}; false == indexdata.empty())
 		indices(Submodel, indexdata, primitive);
 	else
 		primitive.index_count = primitive.vertex_count;

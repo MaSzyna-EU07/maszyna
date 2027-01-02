@@ -131,6 +131,63 @@ TEST_CASE("mouse in the cab: a controller can be dragged after a click too quick
 	CHECK(mouse.command() == user_command::none);
 }
 
+TEST_CASE("mouse in the cab: a blind is dragged by its number and stays where it's let go")
+{
+	MouseInCab mouse{"blind:"};
+	mouse.press();
+	test::answerPicks();
+	CHECK(mouse.command() == user_command::blindset);
+	// where the drag starts from
+	mouse.move(500.0, 300.0);
+	CHECK(test::journal().empty());
+	// half way down (fake_cab.cpp), 50 of its 200 pixels further, with something else under the cursor by then
+	test::controlUnderCursor() = "horn_bt:";
+	mouse.move(500.0, 350.0);
+	REQUIRE(test::journal().size() == 1);
+	CHECK(test::journal().front().starts_with("blindset "));
+	CHECK(test::journal().front().find("0.75") != std::string::npos);
+	mouse.release();
+	CHECK(mouse.command() == user_command::none);
+	test::takeJournal();
+	mouse.move(500.0, 700.0);
+	CHECK(test::journal().empty());
+}
+
+TEST_CASE("mouse in the cab: the cord of a blind is held till the button is let go, in whatever mode the mouse is then")
+{
+	for (auto const freefly : {false, true})
+	{
+		CAPTURE(freefly);
+		MouseInCab mouse{"blindcord:"};
+		mouse.press();
+		test::answerPicks();
+		REQUIRE(test::journal().size() == 1);
+		CHECK(test::journal().front().starts_with("blindroll "));
+		// not dragged
+		mouse.move(500.0, 300.0);
+		mouse.move(500.0, 700.0);
+		CHECK(test::journal().size() == 1);
+		FreeFlyModeFlag = freefly;
+		mouse.release();
+		REQUIRE(test::journal().size() == 2);
+		CHECK(test::journal().back().starts_with("blindroll "));
+	}
+}
+
+TEST_CASE("mouse in the cab: a blind or its cord let go before it was found under the cursor isn't taken")
+{
+	for (std::string_view const label : {"blind:", "blindcord:"})
+	{
+		MouseInCab mouse{label};
+		mouse.press();
+		mouse.release();
+		test::answerPicks();
+		mouse.move(500.0, 300.0);
+		mouse.move(500.0, 700.0);
+		CHECK(test::journal().empty());
+	}
+}
+
 TEST_CASE("mouse in the cab: no button is pressed before the first one is")
 {
 	// the memory the game gives it holds what was there before, here a 1 (GLFW_PRESS) everywhere

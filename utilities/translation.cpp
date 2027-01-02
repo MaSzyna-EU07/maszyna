@@ -266,6 +266,8 @@ std::string locale::label_cab_control(std::string const &Label)
 	    { "wiper2reducer:", STRN("wiper air reducer") },
 	    { "wiper3reducer:", STRN("wiper air reducer") },
 	    { "wiper4reducer:", STRN("wiper air reducer") },
+	    { "blind:", STRN("window blind") },
+	    { "blindcord:", STRN("window blind cord") },
 	};
 
 	auto const it = cabcontrols_labels.find( Label );
