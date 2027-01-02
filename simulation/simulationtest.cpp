@@ -205,13 +205,16 @@ void test_manager::update(double const Deltatime)
 	std::optional<test_verdict> verdict;
 	auto passrequested { false };
 	double time { 0.0 };
+	double before { 0.0 };
 	{
 		std::scoped_lock lock { m_lock };
 		auto const requestedbefore { m_progress.passrequested };
+		before = m_progress.time;
 		verdict = evaluate_frame(m_progress, frame, limits);
 		passrequested = m_progress.passrequested && false == requestedbefore;
 		time = m_progress.time;
 	}
+	handOver(before, time);
 	if (time >= m_nextsample)
 	{
 		logTrainSamples(time);
@@ -323,6 +326,25 @@ void test_manager::logTrainSamples(double const Time) const
 			continue;
 		auto const &physics { *vehicle->physics };
 		WriteLog(std::format("test: sample at {:.0f} s, {}, station {}, {:.3f} km run, {:.1f} km/h", Time, physics.Name, controller->StationIndex(), physics.DistCounter(), physics.Vel));
+	}
+}
+
+void test_manager::handOver(double const Before, double const Time)
+{
+	auto const comes { [Before, Time](double const Moment) { return Moment >= Before && Moment < Time; } };
+	for (auto const &handover : Global.test.handovers)
+	{
+		auto const toperson { comes(handover.from) };
+		if (false == toperson && false == comes(handover.to))
+			continue;
+		auto const *vehicle { simulation::Vehicles.find(handover.vehicle) };
+		if (vehicle == nullptr || vehicle->Mechanik == nullptr)
+		{
+			ErrorLog(std::format("test: no driver in {} to hand the controls over (test.handover)", handover.vehicle));
+			continue;
+		}
+		WriteLog(std::format("test: the controls of {} handed over to {} at {:.1f} s", handover.vehicle, toperson ? "a person" : "the AI", Time));
+		vehicle->Mechanik->TakeControl(false == toperson);
 	}
 }
 

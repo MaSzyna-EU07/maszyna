@@ -27,4 +27,9 @@ bool passed_now( bool const Elapsedbefore, bool const Elapsed, bool const Seenah
     return Elapsed && !Elapsedbefore && Seenahead;
 }
 
+bool turned_to_stop_behind( double const Distance, bool const Atstop, bool const Heldbysignal ) {
+
+    return Atstop && !Heldbysignal && Distance < -moving_tolerance;
+}
+
 } // namespace signal_passing

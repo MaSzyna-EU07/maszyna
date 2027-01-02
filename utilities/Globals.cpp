@@ -1354,6 +1354,18 @@ bool global_settings::ConfigParseTest(cParser& Parser, std::string_view const To
         return true;
     }
 
+    if (Token == "test.handover")
+    {
+        // the vehicle of a driver, and from when to when a person has its controls; given more than once, for each time
+        test_settings::handover handover;
+        ParseOne(Parser, handover.vehicle, 1, true);
+        ParseOne(Parser, handover.from);
+        ParseOne(Parser, handover.to);
+        if (false == handover.vehicle.empty() && handover.to > handover.from)
+            test.handovers.emplace_back(handover);
+        return true;
+    }
+
     if (Token == "test.step")
     {
         // the length of a frame of the test, see simulation::test_frame_step()
@@ -3273,6 +3285,9 @@ global_settings::export_picture_as_text( std::ostream &Output ) const {
     export_as_text( Output, "test.fail_on_derailment", test.fail_on_derailment );
     for( auto const &vehicle : test.vehicles ) {
         export_as_text( Output, "test.vehicle", vehicle );
+    }
+    for( auto const &handover : test.handovers ) {
+        export_as_text( Output, "test.handover", std::format( "{} {:g} {:g}", handover.vehicle, handover.from, handover.to ) );
     }
     export_as_text( Output, "gfx.envmap.enabled", gfx_envmap_enabled );
     export_as_text( Output, "gfx.lights.clustered", gfx_lights_clustered );

@@ -120,6 +120,17 @@ TEST_CASE("signal passing: a train that overruns a signal and stops past it pass
 	CHECK(traced_again.passes == 0);
 }
 
+TEST_CASE("signal passing: a signal passed at proceed and at stop behind the head doesn't hold the AI taking the controls over") {
+	auto const atstop{true};
+	auto const held{true};
+	CHECK(signal_passing::turned_to_stop_behind(-264.0, atstop, !held));
+	CHECK_FALSE(signal_passing::turned_to_stop_behind(-264.0, atstop, held)); // the person passed it at stop
+	CHECK_FALSE(signal_passing::turned_to_stop_behind(-264.0, !atstop, !held)); // it gives a speed still
+	CHECK_FALSE(signal_passing::turned_to_stop_behind(150.0, atstop, !held)); // ahead
+	CHECK_FALSE(signal_passing::turned_to_stop_behind(-signal_passing::moving_tolerance, atstop, !held)); // may be just being passed
+	CHECK(signal_passing::turned_to_stop_behind(-signal_passing::moving_tolerance - 0.5, atstop, !held));
+}
+
 TEST_CASE("signal passing: the report of a pass needs the point to become elapsed in this very update") {
 	CHECK(signal_passing::passed_now(false, true, true));
 	CHECK_FALSE(signal_passing::passed_now(true, true, true)); // elapsed before

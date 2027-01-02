@@ -111,6 +111,13 @@ struct GlobalSession {
         bool no_movement_before_pass{ true }; // a pass waits until the tested trains stand still; with false it ends the test at once
         bool fail_on_derailment{ false }; // a derailment of a vehicle of the tested trains ends the test; with false it's only logged
         std::vector<std::string> vehicles; // test.vehicle: the trains under test are the consists of these; none = every vehicle
+        // test.handover: a driver whose controls a person has from one time of the test to another [s], with nobody's hands on them
+        struct handover {
+            std::string vehicle;
+            double from{ 0.0 };
+            double to{ 0.0 };
+        };
+        std::vector<handover> handovers;
         bool timeout_from_command_line{ false }; // --test-timeout given, the scenery doesn't override it
         std::optional<double> wall_timeout; // [s] of real time since the start; none = test.timeout + time for the loading, 0 = no limit
         bool wall_timeout_from_command_line{ false }; // --test-wall-timeout given, the scenery doesn't override it
