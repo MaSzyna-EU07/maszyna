@@ -35,8 +35,8 @@ constexpr int kRoundsAlong{4};
 constexpr int kRoundsStraight{4};
 constexpr std::size_t kOpenLine{4}; // tracks at most in an area with no station: the two of the line and what lies between and beside
 constexpr int kUsualShape{1}; // of photo_lay::shapes()
-std::vector<int> const kLikelyShapes{0, 1, 4, 6, 8};
-std::vector<double> const kCrossoverRatios{8.8, 9.2, 11.7, 12.4};
+std::vector const kLikelyShapes{0, 1, 4, 6, 8};
+std::vector const kCrossoverRatios{8.8, 9.2, 11.7, 12.4};
 std::vector<photo_auto::slip_pattern> const kSlips{{9.0, 190.0, 17.0}, {6.6, 190.0, 17.0}, {4.444, 0.0, 11.0}};
 
 struct part
@@ -63,10 +63,10 @@ class search
 			m_stopped = true;
 		return false == m_stopped;
 	}
-	void on_threads(std::size_t Count, std::function<void(std::size_t)> const &Work);
-	template <typename Found> std::vector<Found> gathered(std::size_t Count, std::function<std::vector<Found>(std::size_t)> const &Work);
+	void on_threads(std::size_t Count, std::function<void(std::size_t)> const &Work) const;
+	template <typename Found> std::vector<Found> gathered(std::size_t Count, std::function<std::vector<Found>(std::size_t)> const &Work) const;
 	std::vector<part> parts(std::size_t First) const;
-	bool follow(std::vector<photo_auto::seed> Seeds);
+	bool follow(std::vector<photo_auto::seed> const &Seeds);
 	void across();
 	void around(std::size_t First = 0);
 	void beside();
@@ -76,7 +76,7 @@ class search
 	void main_of(photo_auto::slip &Slip) const;
 	std::vector<photo_auto::slip> slips();
 	void crossovers();
-	std::vector<photo_auto::turnout> turnouts(std::vector<photo_auto::slip> const &Slips);
+	std::vector<photo_auto::turnout> turnouts(std::vector<photo_auto::slip> const &Slips) const;
 
 	area m_area;
 	settings m_settings;
@@ -94,7 +94,7 @@ search::search(photo_follow::photo_source const &Photo, area const &Area, settin
 {
 }
 
-void search::on_threads(std::size_t const Count, std::function<void(std::size_t)> const &Work)
+void search::on_threads(std::size_t const Count, std::function<void(std::size_t)> const &Work) const
 {
 	std::atomic<std::size_t> next{0};
 	std::vector<std::jthread> threads;
@@ -106,7 +106,7 @@ void search::on_threads(std::size_t const Count, std::function<void(std::size_t)
 }
 
 // what the threads found, in the order of the work, whichever was done first
-template <typename Found> std::vector<Found> search::gathered(std::size_t const Count, std::function<std::vector<Found>(std::size_t)> const &Work)
+template <typename Found> std::vector<Found> search::gathered(std::size_t const Count, std::function<std::vector<Found>(std::size_t)> const &Work) const
 {
 	std::vector<std::vector<Found>> each(Count);
 	on_threads(Count, [&each, &Work](std::size_t const Index) { each[Index] = Work(Index); });
@@ -127,7 +127,7 @@ std::vector<part> search::parts(std::size_t const First) const
 	return result;
 }
 
-bool search::follow(std::vector<photo_auto::seed> Seeds)
+bool search::follow(std::vector<photo_auto::seed> const &Seeds)
 {
 	auto any{false};
 	for (auto const &seed : Seeds)
@@ -168,9 +168,11 @@ void search::across()
 void search::around(std::size_t const First)
 {
 	auto first{First};
-	for (auto round = 0; round < kRoundsAround && first < m_finder.tracks().size() && going_on(0.2 + 0.03 * round); ++round)
+	for (auto round = 0; round < kRoundsAround; ++round)
 	{
 		auto const count{m_finder.tracks().size()};
+		if (first >= count || false == going_on(0.2 + 0.03 * round))
+			break;
 		auto const own_parts{parts(first)};
 		auto const ends{count - first};
 		auto const from{first};
@@ -198,8 +200,10 @@ void search::beside()
 bool search::along_vehicles()
 {
 	auto ends{m_finder.open_ends()};
-	for (auto round = 0; round < kRoundsAlong && false == ends.empty(); ++round)
+	for (auto round = 0; round < kRoundsAlong; ++round)
 	{
+		if (ends.empty())
+			break;
 		std::vector<std::vector<photo_follow::point>> rows(ends.size());
 		on_threads(ends.size(), [this, &rows, &ends](std::size_t const Index) { rows[Index] = m_finder.vehicles_beyond(ends[Index].first, ends[Index].second); });
 		std::vector<std::pair<int, bool>> further;
@@ -213,7 +217,7 @@ bool search::along_vehicles()
 		if (auto const &axis{m_finder.tracks()[i].axis}; axis.front().vehicle || axis.back().vehicle)
 			std::ranges::copy(m_finder.seeds_beyond(i), std::back_inserter(seeds));
 	std::ranges::stable_sort(seeds, std::ranges::greater{}, &photo_auto::seed::strength);
-	return follow(std::move(seeds));
+	return follow(seeds);
 }
 
 // what's no track taken out, the pieces of one track put together, the tracks led straight on over their turnouts
@@ -294,7 +298,7 @@ void search::crossovers()
 			m_finder.add(*one);
 }
 
-std::vector<photo_auto::turnout> search::turnouts(std::vector<photo_auto::slip> const &Slips)
+std::vector<photo_auto::turnout> search::turnouts(std::vector<photo_auto::slip> const &Slips) const
 {
 	auto result{photo_auto::finder::off_slips(m_finder.turnouts(m_shapes, kUsualShape), Slips)};
 	on_threads(result.size(), [this, &result](std::size_t const Index) { result[Index] = m_finder.by_blades(result[Index], m_shapes, kLikelyShapes); });
@@ -321,9 +325,9 @@ photo_lay::found search::run()
 	}
 	if (going_on(0.45))
 		beside();
-	for (auto round = 0; round < 2 && going_on(0.55 + 0.1 * round) && along_vehicles(); ++round)
-	{
-	}
+	for (auto round = 0; round < 2; ++round)
+		if (false == going_on(0.55 + 0.1 * round) || false == along_vehicles())
+			break;
 	if (false == going_on(0.7))
 		return {};
 	m_finder.lean_back();

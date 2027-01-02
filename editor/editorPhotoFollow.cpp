@@ -201,8 +201,7 @@ std::optional<photo_snap::result> axis_near(photo_source const &Photo, glm::dvec
 	close.spread = Turn;
 	// where it runs is known: what isn't clear there is told by the places further on
 	close.quick = true;
-	auto const axis{photo_snap::find_axis(Photo(At, kPatch), At, close)};
-	if (axis.found && glm::distance(axis.point, At) <= Reach && degrees_between(axis.direction, Way) <= Turn)
+	if (auto const axis{photo_snap::find_axis(Photo(At, kPatch), At, close)}; axis.found && glm::distance(axis.point, At) <= Reach && degrees_between(axis.direction, Way) <= Turn)
 		return axis;
 	return std::nullopt;
 }
@@ -226,32 +225,35 @@ struct neighbour
 	double spacing{0.0}; // m from it to the track followed, to the right of the way
 };
 
+// a track parallel to the one followed, about that far to the right of it (to the left below 0): seen at three places, at one spacing
+std::optional<neighbour> neighbour_at(photo_source const &Photo, std::vector<point> const &Found, settings const &Settings, double const Off)
+{
+	neighbour result;
+	std::optional<double> before; // how far off it was at the place before
+	for (auto const back : {50.0, 25.0, 0.0})
+	{
+		auto const from{std::ranges::find_if(Found, [&Found, back](point const &P) { return P.along >= Found.back().along - back - 1e-6; })};
+		glm::dvec2 const right{from->direction.y, -from->direction.x};
+		auto const off{std::copysign(before.value_or(Off), Off)};
+		auto const axis{axis_near(Photo, from->position + right * off, from->direction, Settings.rails, before.has_value() ? 0.4 : 0.9, 2.0)};
+		if (false == axis.has_value())
+			return std::nullopt;
+		result.found.push_back(point_of(*axis, result.found.empty() ? point{axis->point} : result.found.back()));
+		auto const aside{glm::dot(axis->point - from->position, right)};
+		before = aside;
+		result.spacing = -aside;
+	}
+	return result;
+}
+
 // the track alongside the last point found, on either side: seen there and at two places further back, parallel, at one spacing
 std::optional<neighbour> neighbour_of(photo_source const &Photo, std::vector<point> const &Found, settings const &Settings)
 {
 	std::optional<neighbour> best;
-	auto const &last{Found.back()};
 	for (auto const side : {-1.0, 1.0})
 		for (auto const spacing : {4.1, 5.6, 7.2})
-		{
-			neighbour one;
-			std::vector<double> spacings;
-			for (auto const back : {50.0, 25.0, 0.0})
-			{
-				auto const from{std::ranges::find_if(Found, [&](point const &P) { return P.along >= last.along - back - 1e-6; })};
-				glm::dvec2 const right{from->direction.y, -from->direction.x};
-				auto const off{spacings.empty() ? spacing : std::abs(spacings.back())};
-				auto const axis{axis_near(Photo, from->position + right * (side * off), from->direction, Settings.rails, spacings.empty() ? 0.9 : 0.4, 2.0)};
-				if (false == axis.has_value())
-					break;
-				one.found.push_back(point_of(*axis, one.found.empty() ? point{axis->point} : one.found.back()));
-				spacings.push_back(glm::dot(axis->point - from->position, right));
-			}
-			if (spacings.size() < 3 || (best.has_value() && std::abs(best->spacing) <= std::abs(spacings.back())))
-				continue;
-			one.spacing = -spacings.back();
-			best = one;
-		}
+			if (auto one{neighbour_at(Photo, Found, Settings, side * spacing)}; one.has_value() && (false == best.has_value() || std::abs(best->spacing) > std::abs(one->spacing)))
+				best = std::move(one);
 	return best;
 }
 
@@ -362,14 +364,15 @@ struct follower
 	// a step ends the run
 	bool ends(glm::dvec2 const &Guess, glm::dvec2 const &Way, double const Along)
 	{
+		using enum photo_follow::end;
 		if (told && false == told(Along))
-			run.ending = end::stopped;
+			run.ending = stopped;
 		else if (Along > options.free && stop && stop(Guess, Way))
-			run.ending = end::laid;
+			run.ending = laid;
 		else if (back_on_itself(Guess, Way, Along))
-			run.ending = end::closed;
+			run.ending = closed;
 		else if (auto const seen{photo(Guess, 1.0)}; seen.values.empty())
-			run.ending = end::edge;
+			run.ending = edge;
 		else
 			return false;
 		return true;
@@ -452,10 +455,9 @@ struct follower
 		return false;
 	}
 
-	// where the track runs a step on, by what's seen instead of it: its place and its way
-	using guide = std::function<std::optional<std::pair<glm::dvec2, glm::dvec2>>(std::vector<point> const &Led)>;
-
-	// along what leads the track where it's hidden; true: caught again, false: the run ended; nothing: it doesn't lead that far
+	// along what leads the track where it's hidden; true: caught again, false: the run ended; nothing: it doesn't lead that far. The guide
+	// tells by the points led so far where the track runs a step on, by what's seen instead of it: its place and its way, or nothing
+	template <typename guide>
 	std::optional<bool> led_by(guide const &Guide, double const Edges, double const Farthest, bool const Pulled = false)
 	{
 		std::vector<point> led;
@@ -478,8 +480,8 @@ struct follower
 			if (ends(own, way, along))
 				return false;
 			++run.looked;
-			auto const told{train.places.size() >= kWagonsTold && train.standing() ? train.last().second : std::nullopt};
-			train.places.push_back(wagon_at(photo(own, kPatch), own, way, told.value_or(0.0), told.has_value() ? kNextBody : 1.3, Edges));
+			auto const usual{train.places.size() >= kWagonsTold && train.standing() ? train.last().second : std::nullopt};
+			train.places.push_back(wagon_at(photo(own, kPatch), own, way, usual.value_or(0.0), usual.has_value() ? kNextBody : 1.3, Edges));
 			if (along - from > kLedUnseen && false == train.standing())
 				return std::nullopt;
 			// what drifts apart over a hundred metres is no more than half a metre: two tracks at a platform draw together beyond it
@@ -555,6 +557,137 @@ struct follower
 			return std::pair{there + right * (body->middle - *usual), on};
 		}, kEdges, kFarthest);
 	}
+
+	void add(photo_snap::result const &Axis) { run.found.push_back(point_of(Axis, run.found.back())); }
+
+	// where it ran as it was led to over the last metres, twice as far at once; true: seen there
+	bool two_steps_on(lead const &Leading)
+	{
+		if (run.found.size() <= 12 || std::abs(Leading.bend) >= kStraight || false == std::ranges::none_of(run.found | std::views::reverse | std::views::take(6), &point::led))
+			return false;
+		auto const [far_on, on]{Leading.at(2.0 * options.step)};
+		if ((stop && stop(Leading.at(options.step).first, on)) || ends(far_on, on, run.found.back().along + 2.0 * options.step))
+		{
+			run.ending = end::lost;
+			return false;
+		}
+		++run.looked;
+		auto const axis{axis_near(photo, far_on, on, options.rails, 0.6 * options.lateral, 0.5 * options.turn)};
+		if (axis.has_value())
+			add(*axis);
+		return axis.has_value();
+	}
+
+	// the axis a step on, near where the track is led to
+	std::optional<photo_snap::result> next_axis(glm::dvec2 const &Guess, glm::dvec2 const &Way) const
+	{
+		if (auto const axis{axis_near(photo, Guess, Way, options.rails, options.lateral, options.turn)}; axis.has_value())
+			return axis;
+		if (run.found.size() < kTellBend)
+			return axis_near(photo, Guess, Way, options.rails, kUntold * options.lateral, kUntold * options.turn);
+		// into a sharp curve all at once, as a siding goes: told by the last points alone
+		auto const [into, there]{lead_of(run.found, kIntoCurve).at(options.step)};
+		return axis_near(photo, into, there, options.rails, options.lateral, kUntold * options.turn);
+	}
+
+	// not seen a step on: at the same azimuth a little further on first, then along the track beside, then on at the azimuth as far as it
+	// goes; false: the run ended
+	bool past_hidden(lead const &Leading)
+	{
+		if (auto const [there, on]{Leading.at(2.0 * options.step)}; false == ends(there, on, run.found.back().along + 2.0 * options.step))
+			if (auto const axis{caught(there, on, options.lateral + 0.1, 2.0 * options.step)}; axis.has_value())
+			{
+				add(*axis);
+				return true;
+			}
+		std::optional<bool> on_again;
+		if (auto const beside{neighbour_of(photo, run.found, options)}; beside.has_value())
+			on_again = along_neighbour(*beside);
+		if (false == on_again.has_value())
+			on_again = along_wagons();
+		return on_again.has_value() ? *on_again : straight_on(Leading);
+	}
+
+	// one more point of the track, or some; false: the run ended
+	bool goes_on()
+	{
+		auto const leading{lead_of(run.found, options.back)};
+		if (two_steps_on(leading))
+			return true;
+		auto const [guess, way]{leading.at(options.step)};
+		if (ends(guess, way, run.found.back().along + options.step))
+			return false;
+		++run.looked;
+		auto const axis{next_axis(guess, way)};
+		if (false == axis.has_value())
+			return past_hidden(leading);
+		add(*axis);
+		return true;
+	}
+};
+
+constexpr double kBodyAcross{0.06}; // m from point to point the photo is read at across a body
+constexpr double kBodyWidest{3.3};
+
+// how much lighter the photo gets at each point across the way, or darker, below 0: over a piece of it along the way
+std::vector<double> steps_across(photo_snap::raster const &Photo, glm::dvec2 const &At, glm::dvec2 const &Way, double const Reach, double const Half)
+{
+	auto const strip{photo_snap::profile(Photo, At, Way, Reach, kBodyAcross, Half, 0.3)};
+	std::vector result(strip.size(), 0.0);
+	for (std::size_t i = 4; i + 4 < strip.size(); ++i)
+		if (auto const over{(strip[i + 2] + strip[i + 3] + strip[i + 4] - strip[i - 2] - strip[i - 3] - strip[i - 4]) / 3.0}; false == std::isnan(over))
+			result[i] = std::clamp(over, -30.0, 30.0);
+	return result;
+}
+
+// the edges running along the way at each point across it, each looked for in three pieces along it: a line of a vehicle's length, not a speck
+std::vector<double> edges_across(photo_snap::raster const &Photo, glm::dvec2 const &At, glm::dvec2 const &Way, double const Reach)
+{
+	constexpr double half{1.5};
+	auto const step{Way * (2.0 * half)};
+	std::array const steps{steps_across(Photo, At - step, Way, Reach, half), steps_across(Photo, At, Way, Reach, half), steps_across(Photo, At + step, Way, Reach, half)};
+	std::vector result(steps[0].size(), 0.0);
+	for (std::size_t i = 0; i < result.size(); ++i)
+	{
+		// the middle one of the three, the same way lighter or darker
+		std::array of{steps[0][i], steps[1][i], steps[2][i]};
+		std::ranges::sort(of);
+		result[i] = of[1] * of[0] > 0.0 || of[1] * of[2] > 0.0 ? of[1] : 0.0;
+	}
+	return result;
+}
+
+// the best body of those seen at the ways looked along
+struct body_search
+{
+	glm::dvec2 at{0.0};
+	double reach{0.0};
+	double least{0.0};
+	double wide{0.0}; // m, of the ones before it; 0: not told
+	std::optional<body> best;
+	double highest{-1e9};
+
+	// the bodies between two of the edges across the way, turned by so many degrees off the one it's looked for at
+	void look_along(glm::dvec2 const &Way, double const Turned, std::vector<double> const &Edge)
+	{
+		constexpr double clear{16.0}; // grey levels: clearer than that isn't any surer
+		constexpr double narrowest{2.4};
+		auto const count{static_cast<int>(Edge.size())};
+		auto const middle{count / 2};
+		for (auto apart = static_cast<int>(narrowest / kBodyAcross); apart <= static_cast<int>(kBodyWidest / kBodyAcross); ++apart)
+			for (int left = 0; left + apart < count; ++left)
+			{
+				auto const strength{std::min(std::abs(Edge[left]), std::abs(Edge[left + apart]))};
+				auto const aside{(left + 0.5 * apart - middle) * kBodyAcross};
+				if (strength < least || std::abs(aside) > reach)
+					continue;
+				auto const score{std::min(strength, clear) - 6.0 * std::abs(aside) / reach - (wide > 0.0 ? 20.0 * std::abs(apart * kBodyAcross - wide) : 0.0) - 0.3 * std::abs(Turned)};
+				if (score <= highest)
+					continue;
+				highest = score;
+				best = body{at + glm::dvec2{Way.y, -Way.x} * aside, Way, apart * kBodyAcross, strength, Edge[left] < 0.0 && Edge[left + apart] > 0.0};
+			}
+	}
 };
 
 } // namespace
@@ -570,60 +703,9 @@ result follow(photo_source const &Photo, glm::dvec2 const &Start, glm::dvec2 con
 	first.direction = glm::normalize(Way);
 	first.sigma = 0.0;
 	run.found.push_back(first);
-	for (;;)
+	while (walk.goes_on())
 	{
-		auto const leading{lead_of(run.found, Settings.back)};
-		// where it ran as it was led to over the last metres, twice as far at once
-		if (run.found.size() > 12 && std::abs(leading.bend) < kStraight && std::ranges::none_of(run.found | std::views::reverse | std::views::take(6), &point::led))
-		{
-			auto const [far_on, on]{leading.at(2.0 * Settings.step)};
-			auto const there{run.found.back().along + 2.0 * Settings.step};
-			if (false == (Stop && Stop(leading.at(Settings.step).first, on)) && false == walk.ends(far_on, on, there))
-			{
-				++run.looked;
-				if (auto const axis{axis_near(Photo, far_on, on, Settings.rails, 0.6 * Settings.lateral, 0.5 * Settings.turn)}; axis.has_value())
-				{
-					run.found.push_back(point_of(*axis, run.found.back()));
-					continue;
-				}
-			}
-			else
-				run.ending = end::lost;
-		}
-		auto const [guess, way]{leading.at(Settings.step)};
-		if (walk.ends(guess, way, run.found.back().along + Settings.step))
-			break;
-		++run.looked;
-		auto axis{axis_near(Photo, guess, way, Settings.rails, Settings.lateral, Settings.turn)};
-		if (false == axis.has_value() && run.found.size() < kTellBend)
-			axis = axis_near(Photo, guess, way, Settings.rails, kUntold * Settings.lateral, kUntold * Settings.turn);
-		// into a sharp curve all at once, as a siding goes: told by the last points alone
-		if (false == axis.has_value() && run.found.size() >= kTellBend)
-		{
-			auto const [into, there]{lead_of(run.found, kIntoCurve).at(Settings.step)};
-			axis = axis_near(Photo, into, there, Settings.rails, Settings.lateral, kUntold * Settings.turn);
-		}
-		if (axis.has_value())
-		{
-			run.found.push_back(point_of(*axis, run.found.back()));
-			continue;
-		}
-		// not seen there: at the same azimuth a little further on first, then along the track beside, then on at the azimuth as far as it goes
-		if (auto const [there, on]{leading.at(2.0 * Settings.step)}; false == walk.ends(there, on, run.found.back().along + 2.0 * Settings.step))
-			if (auto const axis{walk.caught(there, on, Settings.lateral + 0.1, 2.0 * Settings.step)}; axis.has_value())
-			{
-				run.found.push_back(point_of(*axis, run.found.back()));
-				continue;
-			}
-		std::optional<bool> on_again;
-		if (auto const beside{neighbour_of(Photo, run.found, Settings)}; beside.has_value())
-			on_again = walk.along_neighbour(*beside);
-		if (false == on_again.has_value())
-			on_again = walk.along_wagons();
-		if (false == on_again.has_value())
-			on_again = walk.straight_on(leading);
-		if (false == *on_again)
-			break;
+		// till the track ends, or isn't seen any more
 	}
 	run.length = run.found.back().along;
 	run.stopped = run.found.back().position;
@@ -633,62 +715,35 @@ result follow(photo_source const &Photo, glm::dvec2 const &Start, glm::dvec2 con
 
 std::optional<body> body_near(photo_source const &Photo, glm::dvec2 const &At, glm::dvec2 const &Way, double const Reach, double const Turn, double const Least, double const Wide)
 {
-	constexpr double across{0.06};
-	constexpr double half{1.5};
-	constexpr double clear{16.0}; // grey levels: clearer than that isn't any surer
-	constexpr double narrowest{2.4};
-	constexpr double widest{3.3};
 	auto const photo{Photo(At, 6.5)};
 	if (photo.values.empty())
 		return std::nullopt;
 	auto const azimuth{angle_of(Way)};
-	std::optional<body> best;
-	auto highest{-1e9};
+	body_search search{At, Reach, Least, Wide, {}};
 	for (auto const turn : stepped(-Turn, Turn + 1e-9, 2.0))
 	{
 		auto const angle{azimuth + turn * pi / 180.0};
 		glm::dvec2 const way{std::sin(angle), std::cos(angle)};
-		// each edge in three pieces along it: a line of a vehicle's length, not a speck
-		std::array<std::vector<double>, 3> steps;
-		auto const reach{Reach + 0.5 * widest + 0.4};
-		for (std::size_t k = 0; k < steps.size(); ++k)
-		{
-			auto const strip{photo_snap::profile(photo, At + way * (2.0 * half * (static_cast<double>(k) - 1.0)), way, reach, across, half, 0.3)};
-			auto &step{steps[k]};
-			step.assign(strip.size(), 0.0);
-			for (std::size_t i = 4; i + 4 < strip.size(); ++i)
-				if (auto const over{(strip[i + 2] + strip[i + 3] + strip[i + 4] - strip[i - 2] - strip[i - 3] - strip[i - 4]) / 3.0}; false == std::isnan(over))
-					step[i] = std::clamp(over, -30.0, 30.0);
-		}
-		auto const count{static_cast<int>(steps[0].size())};
-		std::vector<double> edge(steps[0].size(), 0.0);
-		for (int i = 0; i < count; ++i)
-		{
-			// the middle one of the three, the same way lighter or darker
-			std::array of{steps[0][i], steps[1][i], steps[2][i]};
-			std::ranges::sort(of);
-			edge[i] = of[1] * of[0] > 0.0 || of[1] * of[2] > 0.0 ? of[1] : 0.0;
-		}
-		auto const middle{count / 2};
-		for (auto wide = static_cast<int>(narrowest / across); wide <= static_cast<int>(widest / across); ++wide)
-			for (int left = 0; left + wide < count; ++left)
-			{
-				auto const strength{std::min(std::abs(edge[left]), std::abs(edge[left + wide]))};
-				auto const aside{(left + 0.5 * wide - middle) * across};
-				if (strength < Least || std::abs(aside) > Reach)
-					continue;
-				auto const score{std::min(strength, clear) - 6.0 * std::abs(aside) / Reach - (Wide > 0.0 ? 20.0 * std::abs(wide * across - Wide) : 0.0) - 0.3 * std::abs(turn)};
-				if (score <= highest)
-					continue;
-				highest = score;
-				best = body{At + glm::dvec2{way.y, -way.x} * aside, way, wide * across, strength, edge[left] < 0.0 && edge[left + wide] > 0.0};
-			}
+		search.look_along(way, turn, edges_across(photo, At, way, Reach + 0.5 * kBodyWidest + 0.4));
 	}
-	return best;
+	return search.best;
 }
 
 namespace
 {
+
+// the grey of the photo about the point: the mean of three across the way
+double grey_about(photo_snap::raster const &Photo, glm::dvec2 const &At, glm::dvec2 const &Right, double const Off)
+{
+	auto sum{0.0};
+	for (auto const more : {-0.2, 0.0, 0.2})
+	{
+		float grey{0.0F};
+		Photo.sample(At + Right * (Off + more), grey);
+		sum += grey / 3.0;
+	}
+	return sum;
+}
 
 // along the axis, where a line lies all across a body: the ends of the vehicles, m along
 std::vector<double> ends_of(photo_source const &Photo, std::vector<point> const &Axis)
@@ -705,16 +760,7 @@ std::vector<double> ends_of(photo_source const &Photo, std::vector<point> const 
 		auto const photo{Photo(from.position + way * (0.5 * run), 0.5 * run + 2.0)};
 		for (auto const on : stepped_below(std::ceil(from.along / along) * along - from.along, run, along))
 			for (std::size_t lane = 0; lane < lanes.size(); ++lane)
-			{
-				auto sum{0.0};
-				for (auto const more : {-0.2, 0.0, 0.2})
-				{
-					float grey{0.0F};
-					photo.sample(from.position + way * on + right * ((static_cast<double>(lane) - 1.0) * 0.85 + more), grey);
-					sum += grey / 3.0;
-				}
-				lanes[lane].push_back(sum);
-			}
+				lanes[lane].push_back(grey_about(photo, from.position + way * on, right, (static_cast<double>(lane) - 1.0) * 0.85));
 	}
 	for (std::size_t i = 3; i + 3 < lanes[0].size(); ++i)
 	{
@@ -732,74 +778,107 @@ std::vector<double> ends_of(photo_source const &Photo, std::vector<point> const 
 	return found;
 }
 
+// the vehicles standing one after another, from the first one on to one side of it
+class row_follower
+{
+  public:
+	row_follower(photo_source const &Photo, double const Rails, body const &First, double const Side) : m_photo{Photo}, m_rails{Rails}
+	{
+		m_found.push_back(point_at(First));
+		m_found.back().direction *= Side;
+	}
+	std::vector<point> run()
+	{
+		while (m_found.back().along < kRowLongest && next())
+		{
+			// till no body is seen any further on
+		}
+		return std::move(m_found);
+	}
+
+  private:
+	static point point_at(body const &Body)
+	{
+		point result;
+		result.position = Body.point;
+		result.direction = Body.direction;
+		result.sigma = kLedSigma;
+		result.led = true;
+		result.vehicle = true;
+		result.edges = Body.strength;
+		result.wide = Body.wide;
+		result.darker = Body.darker;
+		return result;
+	}
+	bool bare(body const &Body) const;
+	double usual() const;
+	std::optional<body> body_on(double Ahead) const;
+	bool next();
+
+	photo_source const &m_photo;
+	double m_rails;
+	std::vector<point> m_found;
+	std::vector<double> m_wides;
+};
+
+// the rails seen there, their sleepers under them: no vehicle
+bool row_follower::bare(body const &Body) const
+{
+	if (Body.wide > kSleepersWide)
+		return false;
+	auto const axis{axis_near(m_photo, Body.point, Body.direction, m_rails, 0.7, 5.0)};
+	return axis.has_value() && axis->sleepers;
+}
+
+// how wide the last ones are, once some tell it: the front of the first one is narrower
+double row_follower::usual() const
+{
+	if (m_wides.size() < 4)
+		return 0.0;
+	return median_of({m_wides.end() - static_cast<std::ptrdiff_t>(std::min<std::size_t>(m_wides.size(), 15)), m_wides.end()}).value_or(0.0);
+}
+
+// the body so many metres on: by the last vehicles; or by the last one alone, where a curve begins or ends
+std::optional<body> row_follower::body_on(double const Ahead) const
+{
+	auto const past_gap{Ahead > 2.0 * kRowStep};
+	for (auto const back : {kRowBack, kRowNear})
+	{
+		auto const [there, way]{lead_of(m_found, back).at(Ahead)};
+		auto const seen{body_near(m_photo, there, way, kRowReach + 0.01 * Ahead, past_gap ? kRowTurnFar : kRowTurn, kRowEdges, usual())};
+		if (false == seen.has_value() || bare(*seen))
+			continue;
+		// past a gap a vehicle, not a speck: seen once more a step on
+		if (false == past_gap || body_near(m_photo, seen->point + seen->direction * kRowStep, seen->direction, kRowReach, kRowTurnFar, kRowEdges).has_value())
+			return seen;
+	}
+	return std::nullopt;
+}
+
+// the next body of the row, past a gap too
+bool row_follower::next()
+{
+	for (auto const ahead : stepped(kRowStep, kRowGap, kRowStep))
+	{
+		auto const seen{body_on(ahead)};
+		if (false == seen.has_value())
+			continue;
+		auto here{point_at(*seen)};
+		here.along = m_found.back().along + glm::distance(here.position, m_found.back().position);
+		here.vehicle = ahead <= 2.0 * kRowStep;
+		m_found.push_back(here);
+		m_wides.push_back(seen->wide);
+		return true;
+	}
+	return false;
+}
+
 } // namespace
 
 row follow_row(photo_source const &Photo, body const &First, double const Rails)
 {
-	// the rails seen there, their sleepers under them: no vehicle
-	auto const bare = [&Photo, Rails](body const &Body) {
-		if (Body.wide > kSleepersWide)
-			return false;
-		auto const axis{axis_near(Photo, Body.point, Body.direction, Rails, 0.7, 5.0)};
-		return axis.has_value() && axis->sleepers;
-	};
-	auto const run = [&Photo, &First, &bare](double const Side) {
-		std::vector<double> wides;
-		// how wide the last ones are, once some tell it: the front of the first one is narrower
-		auto const usual = [&wides] { return wides.size() < 4 ? 0.0 : median_of({wides.end() - static_cast<std::ptrdiff_t>(std::min<std::size_t>(wides.size(), 15)), wides.end()}).value_or(0.0); };
-		std::vector<point> found;
-		point first;
-		first.position = First.point;
-		first.direction = First.direction * Side;
-		first.sigma = kLedSigma;
-		first.led = true;
-		first.vehicle = true;
-		first.edges = First.strength;
-		first.wide = First.wide;
-		first.darker = First.darker;
-		found.push_back(first);
-		for (auto caught = true; caught && found.back().along < kRowLongest;)
-		{
-			caught = false;
-			for (auto const ahead : stepped(kRowStep, kRowGap, kRowStep))
-			{
-				if (caught)
-					continue;
-				auto const reach{kRowReach + 0.01 * ahead};
-				auto const past_gap{ahead > 2.0 * kRowStep};
-				std::optional<body> seen;
-				// by the last vehicles; or by the last one alone, where a curve begins or ends
-				for (auto const back : {kRowBack, kRowNear})
-				{
-					auto const [there, way]{lead_of(found, back).at(ahead)};
-					seen = body_near(Photo, there, way, reach, past_gap ? kRowTurnFar : kRowTurn, kRowEdges, usual());
-					if (seen.has_value() && bare(*seen))
-						seen.reset();
-					// past a gap a vehicle, not a speck: seen once more a step on
-					if (seen.has_value() && past_gap && false == body_near(Photo, seen->point + seen->direction * kRowStep, seen->direction, kRowReach, kRowTurnFar, kRowEdges).has_value())
-						seen.reset();
-					if (seen.has_value())
-						break;
-				}
-				if (false == seen.has_value())
-					continue;
-				auto here{first};
-				here.position = seen->point;
-				here.direction = seen->direction;
-				here.along = found.back().along + glm::distance(here.position, found.back().position);
-				here.vehicle = false == past_gap;
-				here.edges = seen->strength;
-				here.wide = seen->wide;
-				here.darker = seen->darker;
-				found.push_back(here);
-				wides.push_back(seen->wide);
-				caught = true;
-			}
-		}
-		return found;
-	};
-	auto const ahead{run(1.0)};
-	auto const back{run(-1.0)};
+	auto const ahead{row_follower{Photo, Rails, First, 1.0}.run()};
+	auto const back{row_follower{Photo, Rails, First, -1.0}.run()};
 	row result;
 	result.axis.assign(back.rbegin(), back.rend());
 	auto const behind{back.back().along};

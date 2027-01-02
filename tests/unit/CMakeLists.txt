@@ -58,6 +58,7 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/network/backend/asio.cpp"
 	# the geometry of the lines the track editor designs, standing on its own, with the elements they are made of
 	"${CMAKE_SOURCE_DIR}/editor/editorAlignment.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/editorWideTurn.cpp"
 	"${CMAKE_SOURCE_DIR}/editor/layout/layoutElements.cpp"
 	# the structures under the tracks: one model of parts, and the crossing of a road with a track (test_structure.cpp, test_crossing.cpp)
 	"${CMAKE_SOURCE_DIR}/editor/editorStructure.cpp"
@@ -85,6 +86,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/editor/editorSwitchCurve.cpp"
 	# the connections of the switches of a station (test_connection_plan_characterisation.cpp), with the switches they are made of
 	"${CMAKE_SOURCE_DIR}/editor/editorConnections.cpp"
+	# and where one goes which has no room where it was dragged (test_switch_place.cpp)
+	"${CMAKE_SOURCE_DIR}/editor/editorSwitchPlace.cpp"
 	# the sources of terrain and imagery beyond geoportal.gov.pl (test_foreign_geotiff_characterisation.cpp)
 	"${CMAKE_SOURCE_DIR}/editor/editorForeign.cpp"
 	"${CMAKE_SOURCE_DIR}/editor/editorSwitchDesign.cpp"
@@ -240,6 +243,7 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/rendering/common/passprojection.cpp"
 	"${CMAKE_SOURCE_DIR}/rendering/common/passcamera.cpp"
 	"${CMAKE_SOURCE_DIR}/rendering/common/suncascades.cpp"
+	"${CMAKE_SOURCE_DIR}/rendering/common/cascadevehicles.cpp"
 	# and the sun, the moon and the colour of the shadows (test_celestial.cpp)
 	"${CMAKE_SOURCE_DIR}/rendering/common/celestial.cpp"
 	# and the point of the scene under the cursor of the editor (test_cursor_point.cpp)
@@ -263,6 +267,7 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/world/catenary_tensioner.cpp"
 	# the catalogue of the cantilevers of the catenary and the cantilevers put together from it
 	"${CMAKE_SOURCE_DIR}/world/catenary_cantilever.cpp"
+	"${CMAKE_SOURCE_DIR}/world/catenary_disconnector_set.cpp"
 	# and the catalogue of the structures of the catenary, with the choice of a card from it
 	"${CMAKE_SOURCE_DIR}/world/catenary_catalog.cpp"
 	# and the solver of the spans of the catenary
@@ -281,6 +286,7 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/world/catenary_power.cpp"
 	# and the scene of the catenary put together from its files, in the world of catenary_scene_world.cpp (test_catenary_scene_*.cpp)
 	"${CMAKE_SOURCE_DIR}/world/catenary_scene.cpp"
+	"${CMAKE_SOURCE_DIR}/world/catenary_follow.cpp"
 	# and the shader files made ready to compile: their includes, the directives of the materials
 	"${CMAKE_SOURCE_DIR}/rendering/common/shadersource.cpp"
 	# and the cadastral parcels of ULDK read and joined
@@ -299,6 +305,15 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/world/JunctionSignals.cpp"
 	"${CMAKE_SOURCE_DIR}/world/JunctionLightsModel.cpp"
 	"${CMAKE_SOURCE_DIR}/world/JunctionWays.cpp"
+	# the profile of a rail and the gauge lines of the rails (test_rail_profile.cpp)
+	"${CMAKE_SOURCE_DIR}/world/RailProfile.cpp"
+	"${CMAKE_SOURCE_DIR}/world/GaugeLine.cpp"
+	# and where the sleepers go under the tracks, and the clips of their fastenings (test_sleeper_layout.cpp, test_sleeper_clips.cpp)
+	"${CMAKE_SOURCE_DIR}/world/SleeperPaths.cpp"
+	"${CMAKE_SOURCE_DIR}/world/SleeperFeatures.cpp"
+	"${CMAKE_SOURCE_DIR}/world/SleeperLines.cpp"
+	"${CMAKE_SOURCE_DIR}/world/SleeperLayout.cpp"
+	"${CMAKE_SOURCE_DIR}/world/SleeperClips.cpp"
 	# and how finely an uneven road and the stripes of its median are put down
 	"${CMAKE_SOURCE_DIR}/world/RoadRough.cpp"
 	# the geometry banks whose data is streamed, and the streamer with its threads and the jobs it runs (world.streaming)

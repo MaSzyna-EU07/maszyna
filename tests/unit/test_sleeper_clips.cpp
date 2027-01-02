@@ -5,9 +5,6 @@
 #include "world/SleeperGeometry.h"
 #include "world/SleeperRules.h"
 
-// the file under test needs nothing of the tracks. the tests don't link it, so it's taken in here
-#include "../../world/SleeperClips.cpp" // NOSONAR(cpp:S5536) see above
-
 #include <algorithm>
 #include <vector>
 
@@ -69,7 +66,7 @@ std::vector<double> clips_in(std::vector<fastening> const &Fastenings) {
 
 TEST_CASE("fastenings: a rail with room around it keeps its plate") {
 	auto const model{model_of(true, true)};
-	std::vector<fastening> fastenings{plate_at(1.0)};
+	std::vector fastenings{plate_at(1.0)};
 	part_clips(fastenings, {rail_at(1.0), rail_at(1.5)}, timber(), model);
 	REQUIRE(fastenings.size() == 1);
 	CHECK(fastenings.front().part == part_plate);
@@ -79,7 +76,7 @@ TEST_CASE("fastenings: a rail with room around it keeps its plate") {
 TEST_CASE("fastenings: a plate narrowed between rails is a plain one as wide, the clips where there's room") {
 	auto const model{model_of(true, true)};
 	// two rails whose feet nearly meet: one plate squeezed from 0.835 to 1.33 under both
-	std::vector<fastening> fastenings{plate_at(1.0, 1.5f)};
+	std::vector fastenings{plate_at(1.0, 1.5f)};
 	fastenings.front().shift = 0.0825f;
 	std::vector const rails{rail_at(1.0), rail_at(1.165)};
 	auto const before{fastening_reach(fastenings.front(), {0.0, 0.0}, {1.0, 0.0}, model)};
@@ -137,7 +134,7 @@ TEST_CASE("fastenings: a fastening of two rails apart otherwise than its seats h
 
 TEST_CASE("fastenings: a check rail is held on its outer side, a stock rail by its chair") {
 	auto model{model_of(true, true)};
-	std::vector<fastening> fastenings{plate_at(1.0, 2.f)};
+	std::vector fastenings{plate_at(1.0, 2.f)};
 	// the check rail lies on the side the rail faces, to the right, 113 mm from it: no clip between the two
 	part_clips(fastenings, {rail_at(1.0, role::checked)}, timber(), model);
 	auto const clips{clips_in(fastenings)};
@@ -153,7 +150,7 @@ TEST_CASE("fastenings: a check rail is held on its outer side, a stock rail by i
 
 TEST_CASE("fastenings: a model with no clips of their own goes without them there, one with no slide plate is as before") {
 	std::vector const rails{rail_at(1.0), rail_at(1.165)};
-	std::vector<fastening> fastenings{plate_at(1.0, 0.5f)};
+	std::vector fastenings{plate_at(1.0, 0.5f)};
 	part_clips(fastenings, rails, timber(), model_of(true, false));
 	REQUIRE(fastenings.size() == 1);
 	CHECK(fastenings.front().part == part_slide);
@@ -174,7 +171,7 @@ TEST_CASE("fastenings: a rail with room beside it and no clip there is told") {
 	CHECK(told({}, close) == 2);
 	// the ones put in the place of squeezed plates hold all there's room for, the check rail too
 	for (auto const &rails : {close, std::vector{rail_at(1.0, role::checked)}, std::vector{rail_at(1.0), rail_at(1.07), rail_at(1.2)}}) {
-		std::vector<fastening> fastenings{plate_at(1.0, 0.5f)};
+		std::vector fastenings{plate_at(1.0, 0.5f)};
 		fastenings.push_back(plate_at(1.1, 0.8f));
 		fastenings.push_back(plate_at(1.2, 0.5f));
 		fastenings.resize(rails.size() == 1 ? 1 : 3, plate_at(1.0));

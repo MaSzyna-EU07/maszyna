@@ -687,10 +687,11 @@ void sky_occlusion_worker::stamp_track(int const Slot, glm::vec4 const &Point, t
 			auto &cap{m_maps.cap[row + x]};
 			cap = std::min(cap, level + std::max(0.f, distance - flat) * slope);
 			// between the rails and just outside them: the place on the track whose snow lies there
-			if ((Ref != nullptr) && (Ref->track != nullptr) && (distance <= flat) && (distance < m_maps.refdistance[row + x]))
+			if ((Ref != nullptr) && (Ref->track != nullptr) && ((distance <= flat) || Ref->sunk) && (distance < m_maps.refdistance[row + x]))
 			{
 				m_maps.refdistance[row + x] = distance;
 				m_maps.refs[row + x] = *Ref;
+				m_maps.refs[row + x].aside = distance > flat;
 			}
 		}
 	}

@@ -34,6 +34,10 @@ struct traction_tail {
     std::array<bool, 2> gapped { false, false };
     std::array<bool, 2> no_y { false, false }; // "noy start|end": słup bez Y na końcu przęsła
 
+    // "anchored start|end": the end of the span at an anchoring; a long one has a few droppers by its other end. Only the chains of the
+    // catenary give it to the spans they make, no file has it
+    std::array<bool, 2> anchored { false, false };
+
     bool operator==( traction_tail const & ) const = default;
 };
 
@@ -114,6 +118,9 @@ readEntry( cParser &Parser, glm::dvec3 const &Origin, traction_tail &Tail, std::
     else if( Token == "gap" ) {
         readGap( Parser, Tail );
     }
+    else if( Token == "anchored" ) {
+        Tail.anchored[ Parser.getToken<std::string>() == "end" ? 1 : 0 ] = true;
+    }
     return false;
 }
 
@@ -162,6 +169,9 @@ write_traction_tail( std::ostream &Output, traction_tail const &Tail ) {
     }
     for( int end = 0; end < 2; ++end ) {
         if( Tail.no_y[ end ] ) { Output << "noy " << ( end == 0 ? "start" : "end" ) << ' '; }
+    }
+    for( int end = 0; end < 2; ++end ) {
+        if( Tail.anchored[ end ] ) { Output << "anchored " << ( end == 0 ? "start" : "end" ) << ' '; }
     }
     for( int which = 0; which < 2; ++which ) {
         if( Tail.gapped[ which ] ) { Output << "gap " << ( which == 0 ? "contact" : "messenger" ) << ' ' << Tail.gap[ which ][ 0 ] << ' ' << Tail.gap[ which ][ 1 ] << ' '; }

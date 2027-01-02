@@ -181,7 +181,7 @@ TEST_CASE("traction cut: the keys reach the vehicle, and only an induction motor
 
 TEST_CASE("traction cut: the drive gives no force over the speed and gives it again as its keys say") {
 	bool atzero{false};
-	SUBCASE("on its own") {}
+	SUBCASE("on its own") { /* the controller needn't go to zero */ }
 	SUBCASE("after the controller at zero") { atzero = true; }
 	vehicle loco{locomotive().set("Engine", "TractionCutSpeed", 30).set("Engine", "TractionCutReset", 25).set("Engine", "TractionCutZero", atzero ? "Yes" : "No"), 0.0, "test", 1};
 	ready(loco);
@@ -234,7 +234,7 @@ TEST_CASE("traction cut: the shunting mode is set by the switch along the train 
 		// with the coupler for the multiple unit control, which the E6ACT itself has not
 		auto const multiple{definition{shunting}.set("BuffCoupl", "AllowedFlag", 47)};
 		auto &first{train.add(multiple, 1).physics()};
-		auto &second{train.add(multiple).physics()};
+		auto const &second{train.add(multiple).physics()};
 		vehicle plain{locomotive(), 0.0, "plain", 1};
 		CHECK_FALSE(first.ShuntDriveOn());
 		CHECK_FALSE(first.CurrentSwitchOn());
@@ -262,13 +262,12 @@ TEST_CASE("traction cut: the shunting mode is set by the switch along the train 
 	}
 	SUBCASE("the snapshot") {
 		namespace snapshot = simulation::snapshot;
-		auto const both{shunting};
-		vehicle loco{definition{both}.set("Engine", "TractionCutSpeed", 30), 0.0, "test", 1};
+		vehicle loco{definition{shunting}.set("Engine", "TractionCutSpeed", 30), 0.0, "test", 1};
 		loco->CurrentSwitch(true);
 		loco->tractionCut.Restore(true);
 		snapshot::record saved{"vehicle", "test"};
 		snapshot::capture_mover(saved, loco.physics());
-		vehicle again{definition{both}.set("Engine", "TractionCutSpeed", 30), 0.0, "test", 1};
+		vehicle again{definition{shunting}.set("Engine", "TractionCutSpeed", 30), 0.0, "test", 1};
 		snapshot::apply_mover(again.physics(), saved);
 		CHECK(again->ShuntDriveOn());
 		CHECK(again->CurrentSwitchOn());

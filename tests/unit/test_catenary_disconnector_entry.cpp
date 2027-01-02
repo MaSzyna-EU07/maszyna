@@ -49,6 +49,15 @@ TEST_CASE("catenary disconnector: the places of the leads and the other side sur
 	CHECK(again.disconnectors.front().other_side);
 }
 
+TEST_CASE("catenary disconnector: the chosen drive survives a load and a save") {
+	std::vector<std::string> errors;
+	auto const file{parse("node -1 0 d1 disconnector state closed from a s1 to b s2 card 0661 drive 7470 enddisconnector", errors)};
+	CHECK(errors.empty());
+	REQUIRE(file.disconnectors.size() == 1);
+	CHECK(file.disconnectors.front().drive == "7470");
+	CHECK(catenary::write_disconnector(file.disconnectors.front()).find(" drive 7470 enddisconnector") != std::string::npos);
+}
+
 TEST_CASE("catenary disconnector: without the new entries, 1.5 m on the usual side and written as before") {
 	std::vector<std::string> errors;
 	auto const text{"node -1 0 d1 disconnector state closed from a s1 to cable - card 0661 enddisconnector"};

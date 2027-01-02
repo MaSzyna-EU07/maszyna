@@ -300,7 +300,7 @@ bool removedInEditor(Node_ const &Node)
 
 bool removedInEditor(powerline_entry const &Line)
 {
-	return Line.editorRemoved;
+	return Line.EditorRemoved();
 }
 
 // true if the node is one the save writes. the lanes of the roads aren't saved, they're generated from the definition of the road

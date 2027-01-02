@@ -860,11 +860,20 @@ existing data.
   the moment it took to see the train again, so the cars standing at it could move up a little, and one closed for the last seconds
   after a train opened at once, while its memory cell went on telling the scenery it was closed, until the next train. Games saved
   before load as they did. Notices: whoever loads a game at such a crossing. Needs: nothing.
+- **A saved game keeps the disconnectors of the catenary and the tracks buckled during the game.** A disconnector switched by an event
+  or a click comes back in the state it had, and so does a track an event (`trackbuckle`) or the heat buckled, or straightened. Before,
+  both were as at the start of the scenery: a section of the wire was live or dead against the saved game, and a buckled track straight.
+  With `world.regions yes` a region with such a track also stays loaded, as the track came back straight with it. Saved games made before
+  load as they did. Notices: whoever saves a game on a scenery with either. Needs: nothing.
 - **A saved game keeps the turntables and the traversers.** Where the bridge stands or how it moves, whether it's locked, and the
   tracks it joins come back. Before, it stood as at the start of the scenery: a vehicle on it was put back where the scenery had it at
   the start, without its state, or was left on the bridge turned the wrong way, and the controls of the turntable took it for standing at
   the track chosen last. Saved games made before load as they did. Notices: whoever saves a game at a turntable (`linia61`, sceneries with
   one placed in the editor). Needs: nothing.
+- **A car a spawn point sends again no longer collides with one far ahead.** A car taken off the road waits for its next turn. As it
+  was put back at the point, the distance to the car ahead was measured once from where it had been taken off. With another car
+  there by then the two collided, tens of metres apart, and both were wrecks. Notices: scenery authors and players with road
+  traffic of spawn points (`zmigrodtd`). Needs: nothing.
 - **A game saved with cars of a spawn point on the road loads every time** (#1638). A point with vehicles of several types draws
   anew, as the scenery loads, which of its cars is of which type, and the saved game was refused when a car on the road was of
   another type than its name has now ("the vehicle ... was a ..., it's a ... now"). A scenery with a few such points hardly ever
@@ -903,6 +912,11 @@ existing data.
 - **A saved game keeps the adapters of the couplers.** An adapter the player put on to couple a locomotive to a unit with
   automatic couplers was gone after loading: the pair stood its length further apart than its coupler allows, and jerked. One
   the scenery put on and the player took off came back. Games saved before load as they did.
+  Notices: players who load saved games. Needs: nothing.
+- **A saved game keeps an AI driver who isn't where the scenery puts one.** A driver who went over to the other locomotive or unit of the
+  train before the two were uncoupled, or whom a crew event (`Crew:`) put in a vehicle, was gone after loading: the vehicle braked to a
+  stop with nobody in it. Now the driver goes on with the orders and the timetable of the save, also from games saved before. An entry
+  of such a driver which is damaged is left out, with a line in the log, and the rest loads.
   Notices: players who load saved games. Needs: nothing.
 - **Welded track buckles in the heat** (#378) when the scenery or an event sets it; no effect otherwise.
 - **A vehicle off the track (`physics.derailment new`) slides less far and no longer falls through the ground**
@@ -1082,6 +1096,9 @@ existing data.
 - **A saved game keeps the dimmer of the headlights** of a vehicle with a switch of its own for it (`moderndimmer_sw:`, the
   Vectron). Before, it went back to its default position as the cab was made after loading. The games saved before hold the
   position too, and get it back as well. Notices: players who load saved games. Needs: nothing.
+- **A saved game keeps the measurement of the length of the train** started with the button in the cab (`distancecounter_sw:`):
+  the distance gone so far, and the first press where two are needed. Before, it was off after loading, and the signal that
+  the whole train has passed never came. Older saves load as before. Notices: players who load saved games. Needs: nothing.
 - **A saved game keeps how the cars of the AI drive** (#1600; `physics.roadsimple`, on by default). Which cars go by the light model,
   what their drivers asked for last and the acceleration weren't kept, so after a load the cars went by the forces of the
   train model until their drivers decided again, and drove otherwise than in the game which was saved. Trains weren't
@@ -1364,6 +1381,39 @@ existing data.
   own side. The two can be in different files of the catenary. An entry with a name of no such disconnector is logged and gives no current;
   `to cable -` is the cable of a feeder as before. Notices: scenery authors of the new catenary. Older builds take the cable for that of the power source of
   the chain. Needs: nothing.
+- **The wires of the catenary each on its own way** (this branch, `drut-jako-drut`). A suspension can let go of the messenger wire or of
+  the contact wires (`free <suspension> messenger|contact` in a chain, "Holds the messenger wire" / "Holds the contact wires" in the
+  editor): they go past it to the next one, the droppers counted over the whole length. A `suspension` with `clamp_only` holds the wires at
+  its points with no pole and no cantilever, under a bridge or in a tunnel ("Clamp the contact wires here" at a selected span). A catenary with two
+  messenger and two contact wires can be anchored in pairs (`pair <1|2> start|end <suspension>`): from there on the chain has one
+  messenger and one contact wire, the other two are a chain of their own. A card of a tension overlap says it with `pair_anchor`. An anchor with
+  pulleys in series can have the safety device 4600 of two arms (`limiter messenger|contact|both`). A cantilever with
+  `messenger_clamp_low` (120x of the CMK line) holds the lower messenger wire on a clamp of its own, with no Y there. Notices: scenery authors
+  of the new catenary; what is there already stays as it was. Older builds report the new entries as unexpected tokens. Needs, for the
+  parts of it which are data: `traction_overlaps.txt`, `traction_tensioners.txt`, `traction_cantilevers.txt`, `traction_catalog.txt`.
+- **Old gantries and disconnectors of the catenary put together from parts** (this branch, `siec-stare-bramki-i-odlaczniki`). The gantries
+  from before 1968 (ESN-834 to ESN-842) get a beam of repeated bays for each span from a few models, and keep to the textures of their own.
+  A disconnector on a mast which has the supports for it in the data stands on the bracket 4750, with its rod, its box and a lever which
+  goes with the state; `drive <box>` in its entry picks the box. There it stands as on the cards 23-0541/0542, across the track on a side of the mast
+  and along the track behind it, so one in an existing scenery moves once the data has the supports. Cantilevers spread on the bracket 4890 take
+  the mountings -16 where the data has them. In the editor every list of the catenary opens at the item chosen, and only the textures which fit the
+  model are offered. Notices: everyone, in sceneries with disconnectors of the new catenary, once the data is there; scenery authors. Without
+  the data nothing changes. Older builds don't read `drive`. Needs: the entries `girder`, `socket`, `skins`, `named`, `gap`,
+  `disconnector_mounting`, `disconnector_drive` and `disconnector` in `traction_supports.txt`, `traction_catalog.txt`, and their models and
+  textures; they go in after this build, as an older one refuses a pole with an unknown word.
+- **Section breaks of the catenary, and the older tension overlaps of Kolprojekt** (this branch, `siec-przerwy-sekcyjne`). The section breaks
+  of the cards 0071, 0073 and 0075 are placed with one click, like the tension overlaps: two poles, one messenger wire with an insulator past the
+  first of them, the contact wires of the two sections side by side between them. Each is lifted at one of the poles, has an insulator there and goes
+  on as a single wire to a clamp on the wires of the other section; there are no anchorings. The two chains name each other
+  (`section_break start|end <pole> <chain>`), the droppers, the insulators in them and the jumpers come from the cards of the fittings (0431-0433,
+  0435), and the clamped ends follow the wires they are clamped to. A card in `traction_overlaps.txt` is a section break when it has `break <m>`, how
+  far past the poles the clamps are. New cards there: 0061, 0065, 0066, 0068 with SKB70-C, 0077, 0079 and the breaks. The second network of the
+  crossing cantilevers 0181, 0182, 0184 and 0192-0194 goes into their second clamps, not beside them; a scenery which has one gets its wires there.
+  The editor puts the messenger wire of the cantilevers 011x, 013x and 015x over the axis of the track, with the two contact wires on the two sides of
+  it. Notices: scenery authors of the new catenary. Older builds report `section_break` and a card with `break` in the log, and draw the chain without
+  its droppers and insulators there. The editor puts no pole and no clamp among the points of a section break, as the break would be gone.
+  Needs, for the parts of it which are data: `traction_overlaps.txt`, and `traction_catalog.txt` for the right names
+  of 0181-0184 and 0192-0194.
 - **The catenary's Y rope at a low suspension, and a suspension without one** (this branch, `siec-y-niskie-hk`). Where
   the system height at a suspension (the messenger over the contact wires) is under 1 m, the Y rope there takes the
   shortest length of the table of its type (`y_length` of `traction_*.txt`: 7 m for YwsC120-2C, after card 23-0587,
@@ -1391,6 +1441,20 @@ existing data.
   the vehicle made the load coefficient of the distributor divide by 0: the brake never applied. Such a valve now
   weighs nothing and gives the whole of `MaxBP`. Notices: drivers of vehicles with such a `.fiz`, which brake now.
   Needs: nothing; other values give the same coefficient as before.
+- **Tension overlaps from a template as on the cards** (this branch, `siec-przesla-naprezenia`). The template of the Wires page of the
+  catenary tool put the wrong network on the cantilevers of the crossing poles of the four-pole cards, none on the anchor poles, and a
+  single anchor where the card has a split one (0482); on tracks laid the other way round the poles went over to the other side of
+  the line. Now each pole has what its card draws for each network: the family of the cantilever, the system height, the stagger and
+  its side, on a bend from the tables 0027, the messenger anchored a pole before the wires (0060-20, 0062-35). A button takes the
+  overlap just placed to the other side of the track. Another one, by a selected
+  pole, does the same with the pole and all that is on it, the wires staying where they are. Going on with a chain keeps the Wires page open. Notices: scenery authors using the templates; overlaps already in a scenery stay as they are. Needs:
+  `data/traction_overlaps.txt` of this repository, which goes with the build, with the settings of the networks behind the poles (older
+  versions of the game don't read them); with the old file the poles stay as it has them.
+- **The clamps of the catenaries with two messenger wires** (this branch). The clamp 5430 by the hangers stood turned by 90 degrees and inside
+  the clip of the hanger; it now holds both wires, 4 cm beside the clip. Where the lower wire leaves the upper one and goes on as the Y
+  there is the parallel clamp 5500 instead of a box. The mount of the horizontal tube of the cards 100x and 101x follows the height of the
+  messenger wire. Notices: everyone, by the catenaries `2C120-2C` and `2C95-2C`. Needs: `catenary_stack: 0.05` and `y_junction_drop: 0.03`
+  in the six `data/traction_2C*.txt` of the SVN, for the wires to lie in the seats; any version of the game reads them.
 - **`world.planet`: a scenery goes to its place on the planet, the sun of the planet is that of the place** (#981).
   Before, every scenery went onto the fictional planet with its zero at latitude 0, longitude 0, so the sky over the
   camera (`sky.cameraplace`) was that of the equator: days of 12 hours all year, a high sun, local time about 1 h 16 min
@@ -1767,6 +1831,11 @@ existing data.
 - **`gfx.catenary.far_supports`** (#1050, new, `no` by default): with `yes` the poles, gantries and beams of the new catenary
   whose models have phases of detail (`_LOD<n>`) change them twice as far, and the last one is seen to 2000 m rather than 500 m.
   Read as the scenery loads. Models without phases keep their range.
+- **Fixed: a long span of the new catenary from its last suspension to the anchoring had no droppers.** The long ones have
+  the few their cards draw there (13-0078-30, 13-0078-35, 13-0060-36): every 12.25 m from the suspension, while 18 m of the wires are left, a cord
+  to each contact wire, so a span of 59 m has three. A shorter one, from 18 m on, has one, so also the usual 22 to 24 m, where the cards draw
+  none: that one is added on purpose. The wires hang as they did. Notices: everyone, in sceneries with the new catenary
+  and tension overlaps. Needs: nothing.
 - **`gfx.catenary.pole_numbers`** (#1050, new, `yes` by default): the number plates of the supports with a `number` in their
   entry; no existing scenery has any.
 - **A texture used with other traits (`name:st`) is a texture of its own** (eu07/maszyna#605). Whoever asked for it first
@@ -1793,6 +1862,20 @@ existing data.
   or tracks of other measures joined end to end. The ballast of each goes half of the way over a ramp of 30 degrees, so the
   two meet at the joint; a step of 8 cm takes 7 cm on each side. Ballast which met before is as it was. Notices: everyone,
   at such joints, e.g. at the ends of the switches of `td.scn`. Needs: nothing.
+- **Tracks sunk into the ground** (feat/sunken-track), with the new optional word `sunken` of a plain track or a switch
+  (`docs/scenery-nodes.md`): the ground comes up over the sleepers and along the rails, uneven, and the edge of the ballast breaks up
+  into the ground under it. Set in the editor, "Shape of the trackbed", with a list of ready shapes. In the binary form such a track is in a
+  new layout, and the builds before refuse a package with one, so sceneries should use it only once a release reads it. In a text
+  scenery they log an unknown property and draw the ballast as usual. Its sides go on to where they meet the ground beside. The blades
+  of a switch push the ground aside as they move, and one sunk over 0.75 is covered till they and the wheels break it open. With
+  `gfx.ballast.scatter yes` (new, `no` by default) the stones of any other ballast thin out over the ground at its foot. The snow lies
+  level over a sunk track until wheels go over it, then in a trench with ragged edges and a low ridge beside (`gfx.snow drifts`,
+  `physics.snow`); in snow about 30 cm deep the blades moving under it aren't seen, as at any other switch. A saved game keeps what the
+  wheels and the blades uncovered. The ground is drawn in three grades of
+  detail by the distance from the camera. What it costs is mostly its material over the screen it takes: with one with parallax mapping
+  (`ground02`), 20 such tracks abreast filling the lower half of the screen take about 1.4 times the time of the graphics card of plain
+  ones, 12 ms instead of 9 on a GeForce RTX 5060 Laptop at 1920x1080 with 4x MSAA, and without the parallax mapping about 1 ms more.
+  Sceneries without any cost the same as before. Notices: nobody until a scenery uses it. Needs: nothing.
 - **The ballast of the `pbr_parallax` materials can be blended** (feat/ballast-joints) by `blendballast` and `blend` of the
   track, which left it sharp before. Where a track is joined to one other `pbr_parallax` material, all of its textures are
   blended in; to several, or to a ballast of the older shaders, their colours alone, over the relief of the track. The
@@ -1837,6 +1920,10 @@ existing data.
   leaves it out of new switches, which the releases before this one draw without a frog.
   Notices: everyone, all switches and crossings of tracks look different; where a scenery has a model of its own of a frog,
   the two overlap. Needs: nothing.
+- **A car taken off the road takes its lights and its shadow with it** (#1541). The red trace of its tail lamps at night
+  and its shadow by day stayed where a `despawn` point took it off, until a `spawn` point put it on the road again. The
+  shadows in the light of the lamps and the light of the arcs at the pantographs of vehicles taken off go with them too.
+  Notices: players of sceneries with road traffic. Needs: nothing.
 - **Puddles on the ploughed and the harrowed fields in a downpour** (#1562). A rain of an intensity over 0.55 leaves dark puddles a
   few metres across in random places of the bare soil, which reflect the sky and soak in over a few hours after it; before,
   the fields had none. By the texture: `uprawy/zaorane`, `uprawy/zbronowane`, `farm02`, `farm03`, `farm08` and
@@ -1891,6 +1978,11 @@ existing data.
   and roads came out up to twice as bright as they are. Under `param_specular: 0.5` this reflection now fades with the parameter,
   and with 0 there is none. Metals darker than any real one fade the same way. From 0.5 up nothing changes, nor do the
   materials of the other shaders. Notices: makers of `pbr` materials; the SVN has none yet. Needs: nothing.
+- **The blades of grass no longer stand in rows** (#1475). Each blade of the grass of the heightmap terrain has another place
+  than before. They stood in straight rows, seen best on lawns from some 20 m on; now they are scattered. The crops of the
+  fields take their places the same way. How many blades are drawn, how far, and their shapes and colours are as they were.
+  With `gfx.grass.light yes` the furrows 25 cm apart stay, as its tufts make them; the sward of `gfx.grass.natural` has places
+  of its own and is as it was. Notices: everyone, in the look of the grass. Needs: nothing; there is no switch, as it's a fix.
 
 ## Editor
 
@@ -2038,6 +2130,11 @@ existing data.
   without that letter, or was saved by the editor so.
 - **Fixed: catenary chains lost their fittings in the editor** (#1365). A chain joined, cut or moved to another file
   keeps its disconnectors, section insulators and connections. Notices: authors of the new catenary. Needs: nothing.
+- **The catenary goes up and down with the tracks edited.** Poles, gantries, pull-offs and anchorings follow the height of
+  the rails under them once the change of the tracks is over, and Ctrl+Z on the tracks brings them back. What stands over
+  many tracks goes as a whole, by the track which rose the most; where the tracks went apart, the Catenary tab lists it.
+  Moving a track sideways doesn't move the poles. Can be turned off by "The catenary follows the tracks edited" in the
+  Catenary tab and with the terrain of the tracks. Notices: authors of the new catenary. Needs: nothing.
 - **A catenary file typed in another case is the file the scenery has already** (#1467), also with other slashes or
   with `./`: in "Target file" of a chain moved and in "Catenary file" of new poles. `NET.txt` beside `net.txt` counted
   as a second file, and on Windows the save wrote one over the other, so the entries of one of them were lost.
@@ -2107,6 +2204,11 @@ existing data.
 - **Splitting a track (K) keeps its heights** (#1050): the point of the split took the height of the ground and the ballast, a
   break of the grade; that is an entry of the menu of the track now ("Split here, a break of the grade"). Notices: authors
   laying tracks; nothing already in a scenery changes. Needs: nothing.
+- **Fixed: a disconnector stayed on the list and in the file after its pole was removed.** The disconnectors standing on the pole, or joined to
+  the wires at its suspension, go with it, and Ctrl+Z brings all of it back at once. One which only stands there stays while another
+  cantilever of the pole does. Notices: scenery authors of the new catenary. Needs: nothing.
+- **C (continue the chain) keeps the pages of the gantries and semi-gantries open** rather than going over to the poles. Notices: scenery
+  authors of the new catenary. Needs: nothing.
 - **The catenary editor writes entries the current release can't read** (#1050), only where their features are used: in a
   suspension `number`, `sign2`, `foundation_lift`; in an anchor `file`, `shift`, `number`, `foundation_lift`, `safety`; in a
   gantry `reversed`, `number`, the beam `none`. The release logs an error for them. A catenary saved without these features is

@@ -384,6 +384,10 @@ struct tensioner_input {
     bool beam { false };
     double beam_reach { 0.0 };
     bool safety_up { false };               // arms of the safety device 4600 upwards (a stay on the side of the wires, two anchorings on a mast)
+    // pulleys in series: the safety device of two arms (entry "safety" of the device) in place of the one with a bar; a device of all the wires
+    // takes it when both are set
+    bool two_arms_messenger { false };
+    bool two_arms_contact { false };
     bool old_guide { false };               // old guide of the rings 5060 and the rods 5050 (card 23-0454) in place of the tube 5070
     // points at which the chains to the messenger wire and to the contact wires aim (the last suspension, axes of the device);
     // without them the chains are horizontal along +X

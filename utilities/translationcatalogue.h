@@ -25,7 +25,7 @@ public:
 	const char* lookup_c(const char *msg, bool constant = false);
 	const std::string& lookup_s(const std::string &msg, bool constant = false);
 	// the form of the text for the number, by the rule of the language ("pl", any other as english)
-	const char* lookup_n(const char *singular, const char *plural, long long n, std::string_view language);
+	const char* lookup_plural(const char *singular, const char *plural, long long n, std::string_view language);
 
 	// all the translated texts in one, e.g. for the glyphs a font has to have
 	std::string translated_texts() const;

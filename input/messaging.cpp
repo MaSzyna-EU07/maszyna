@@ -68,12 +68,12 @@ put_field( char *Destination, std::size_t const Room, std::string const &Text ) 
 #endif
 
 void
-Navigate([[maybe_unused]] std::string const &ClassName, [[maybe_unused]] UINT Msg, [[maybe_unused]] WPARAM wParam, [[maybe_unused]] LPARAM lParam) {
+Navigate([[maybe_unused]] char const *ClassName, [[maybe_unused]] UINT Msg, [[maybe_unused]] WPARAM wParam, [[maybe_unused]] LPARAM lParam) {
 #ifdef _WIN32
     // send a message to the controlling program
-    HWND h = FindWindow(ClassName.c_str(), 0); // could be remembered
+    HWND h = FindWindow(ClassName, 0); // could be remembered
     if (h == 0)
-        h = FindWindow(0, ClassName.c_str()); // could be remembered
+        h = FindWindow(0, ClassName); // could be remembered
     SendMessage(h, Msg, wParam, lParam);
 #endif
 }

@@ -71,7 +71,8 @@ struct result
 		no_photo,
 		nothing,
 		ambiguous
-	} why{miss::none};
+	};
+	miss why{miss::none};
 };
 
 // the axis of the track nearest the cursor on the photo, within the reach

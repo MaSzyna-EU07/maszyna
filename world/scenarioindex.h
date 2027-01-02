@@ -17,6 +17,8 @@ http://mozilla.org/MPL/2.0/.
 #include <string_view>
 #include <vector>
 
+#include "utilities/functionref.h"
+
 // the index of a scenario for the starters (docs/world-format-eu07.md, section 13, "The index of a scenario"): what the built-in
 // launcher and StarterNG read of a scenario, written beside the packages of its maps, so that a starter lists the trainsets of the
 // scenario when the files of its maps aren't there. a file of its own, with a version: a reader skips the keys it doesn't know and
@@ -121,7 +123,9 @@ struct Index {
 	bool operator==(Index const &) const = default;
 };
 
-// gives the bytes of the file of the name, relative to the folder of the sceneries; false if it can't be read
+// gives the bytes of the file of the name, relative to the folder of the sceneries; false if it can't be read. FileReading: the one a
+// function is given, only called before it returns
+using FileReading = function_ref<bool(std::string const &name, std::string &bytes)>;
 using FileReader = std::function<bool(std::string const &name, std::string &bytes)>;
 // the reader of the files of the folder of the sceneries: a file from the disk (onDisk: where a file of the folder is on it), or from its
 // stored file or stored scenario where it isn't there (world_source::ScenarioText())
@@ -131,7 +135,7 @@ FileReader SceneryFiles(std::string sceneryFolder, std::function<std::string(std
 FileContents ReadText(std::string const &bytes, std::string_view file);
 // the index of the scenario, read through the reader. held: the files the packages of its maps hold. earlier: the index written
 // before, which gives the trainsets of a file that can't be read any more. returns the empty string on success, the reason otherwise
-std::string Make(std::string const &scenario, FileReader const &read, std::vector<std::string> held, Index const *earlier, Index &result);
+std::string Make(std::string const &scenario, FileReading read, std::vector<std::string> held, Index const *earlier, Index &result);
 // the file of the index of the scenario: source/<scenario without .scn>.scenario.eu07 in the folder of the sceneries
 std::string FileName(std::string_view sceneryFolder, std::string_view scenario);
 // the index in the text form, and back. Text(): its fields only, as eu07-package edits them. StarterText(): what a starter reads
@@ -140,7 +144,7 @@ std::string FileName(std::string_view sceneryFolder, std::string_view scenario);
 // gives the text without their lines in fields where asked (what Text() of the index is to equal), and returns the empty string on
 // success, the reason otherwise
 std::string Text(Index const &index);
-std::string StarterText(Index const &index, FileReader const &read);
+std::string StarterText(Index const &index, FileReading read);
 std::string Parse(std::string_view text, Index &result, std::string *fields = nullptr);
 // the index as the file of the binary form holds it (world/worldsourcebinary.h, the kind ESIX), and back from the bytes of a file of either
 // form. Decode() returns the empty string on success, the reason otherwise (a newer layout or version refused); layoutRead: where asked, the

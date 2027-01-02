@@ -2300,7 +2300,10 @@ of files of their own:
   event, an isolated circuit, a memory cell or a profile of the rails. A word the loop of the attributes doesn't know is left out,
   as the game reads past it. The values the game reads whole with `;` in them (`uneven 1;2;3`, `buckle`, `cwr`, `bufferstop1`,
   `bufferstop2`) are one word of the record, written in quotes; a statement whose reader splits its words at `;` is read as
-  before (the words split without `;` are tried only where those split at it aren't the game's). A number the game reads through a
+  before (the words split without `;` are tried only where those split at it aren't the game's). How deep the track has sunk
+  (`sunken`) is an optional group of the look, of the second layout of the type: a track without it is written in the first one, as
+  before. It is the last word of the statement; a statement with it elsewhere, or of an invisible track, stays text. A build
+  before the second layout refuses a package with such a record as newer than it reads. A number the game reads through a
   stream (`undefined` as a width, which it reads as 0) is kept as the number it reads.
 - **A span of the catenary** (`TRAC`, `node ... traction ... endtraction`): the power source (a name), the voltage, the current, the
   resistivity, the material, the thickness of the wire, the damage, the two ends of the contact wire and of the messenger, the least
@@ -2392,7 +2395,11 @@ Three types:
   `scheme`, `hangers`), a list of the names up to the next key (`messenger`, `contact`, `suspensions`, `poles`), a list of groups of
   a key which comes again (`guy`, `override`, `mast` / `tip`, `messenger_from`, `shared`), and of a key followed by its own keys
   (`isolated ... at ... hidden`, `insulator ... at ... skin ... name`, `connection ... at`, the `holder` of an earthing with its
-  settings, the `outlet` of a substation with its breaker) a list of groups with optional members. The fields go in the order
+  settings, the `outlet` of a substation with its breaker) a list of groups
+  with optional members. The layout 2 has the `free` and `pair` of a chain and the `clamp_only` of a suspension,
+  the layout 3 the `section_break` of a chain, the layout 4 the `drive` of a disconnector; a record of an older layout is
+  read without them
+  (`Field::since`). The fields go in the order
   `catenary::write_suspension()` and the others write their keys, which is the order of the files the editor writes; an entry whose
   keys are in another order stays text (`its keys aren't in the order the editor writes them`), as its record would write them
   otherwise. An entry the reader reports a fault of stays text, the game reading it as before. A record is made only where

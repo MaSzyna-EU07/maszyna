@@ -358,6 +358,8 @@ bool editorSettings::readTools(std::string_view const Key, std::string const &Va
 	}
 	else if (Key == "terrain_while_laying")
 		m_terrain_while_laying = (Value == "1");
+	else if (Key == "catenary_follow")
+		m_catenary_follows_tracks = (Value == "1");
 	else if (Key == "catenary_view")
 		m_catenary_view = Value;
 	else if (Key == "nmt_shallower")
@@ -497,6 +499,7 @@ void editorSettings::writeTools(std::ostream &Stream) const
 	for (auto const &[tool, brush] : m_terrain_brushes)
 		Stream << "terrain_brush_" << tool << " " << brush.first << ";" << brush.second << "\n";
 	Stream << "terrain_while_laying " << (m_terrain_while_laying ? 1 : 0) << "\n";
+	Stream << "catenary_follow " << (m_catenary_follows_tracks ? 1 : 0) << "\n";
 }
 
 void editorSettings::writeTopView(std::ostream &Stream) const

@@ -18,6 +18,7 @@ http:
 #include <vector>
 #include <glm/glm.hpp>
 
+#include "world/SunkenTrackBed.h"
 #include "world/Segment.h"
 #include "world/TrackSleepers.h"
 #include "editor/editorAlignment.hpp"
@@ -75,6 +76,7 @@ class editor_track
 		std::string sleeper_skin;
 		glm::vec3 sleeper_offset{0.f};
 		float sleeper_ballast{0.f};
+		track_bed::Sunken sunken;
 		std::string timber_model;
 		std::string timber_skin;
 		std::array<std::array<float, 3>, 2> blend{{{track_blend::default_length, track_blend::default_length, track_blend::default_length},
@@ -322,8 +324,9 @@ class editor_track
 		};
 		std::vector<passage> switches;
 	};
-	// with Switches the chain may run through the switches along their main tracks; its ends are regular paths
-	static bool find_chain(TTrack *From, TTrack const *To, chain &Chain, std::string &Error, bool const Switches = false);
+	// with Switches the chain may run through the switches along their main tracks; its ends are regular paths. Through: a track of the
+	// fragment, telling which way round a closed line it goes; without it on past the end of From, where that leads there
+	static bool find_chain(TTrack *From, TTrack const *To, chain &Chain, std::string &Error, bool const Switches = false, TTrack const *Through = nullptr);
 	// the regular parts of a chain between its switches, empty ones skipped
 	static std::vector<chain> chain_parts(chain const &Chain);
 	// moves the track as a whole, From going to To, turned by Angle in the plan

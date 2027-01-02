@@ -53,7 +53,7 @@ cord_tops topsOf(double const Own, std::string_view const Order) {
 	auto const catalogue{std::string{EU07_UNIT_TESTS_DATA} + "/catenary_scene/catalogue/"};
 	catenary_scene_data(catalogue);
 	catenary::types().directory(catalogue);
-	catenary::types().on_error = [](std::string const &message) { ErrorLog(message); };
+	catenary::types().report_to([](std::string const &message) { ErrorLog(message); });
 	auto const traction{Global.bLoadTraction};
 	Global.bLoadTraction = true;
 	test::catenary_world::session const session{test::catenary_world::fittings::none};

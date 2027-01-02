@@ -6,6 +6,7 @@
 #include "doctest.h"
 #include "editor/editorPhotoSnap.hpp"
 #include "photo_noise.h"
+#include "photo_read.h"
 #include "utilities/stepped.h"
 
 #include <algorithm>
@@ -15,12 +16,13 @@
 #include <cmath>
 #include <functional>
 #include <limits>
+#include <numbers>
 #include <string>
 #include <vector>
 
 namespace {
 
-constexpr double pi{3.14159265358979323846};
+constexpr double pi{std::numbers::pi};
 
 glm::dvec2 way_of(double const Degrees) { return {std::sin(Degrees * pi / 180.0), std::cos(Degrees * pi / 180.0)}; }
 glm::dvec2 side_of(glm::dvec2 const &Way) { return {Way.y, -Way.x}; }
@@ -109,21 +111,136 @@ photo_snap::raster photographed(scene const &Scene, glm::dvec2 const &Around, do
 	photo.height = photo.width;
 	photo.values.resize(static_cast<std::size_t>(photo.width) * photo.height);
 	photo_noise noise{Seed, Noise};
-	constexpr int sub{4};
+	auto const grey = [&Scene](glm::dvec2 const &Point) { return Scene.grey(Point); };
+	// the grey of a jpeg: whole levels
 	for (int row = 0; row < photo.height; ++row)
-		for (int column = 0; column < photo.width; ++column) {
-			double sum{0.0};
-			for (int a = 0; a < sub; ++a)
-				for (int b = 0; b < sub; ++b)
-					sum += Scene.grey(photo.origin + glm::dvec2{column + (a + 0.5) / sub - 0.5, row + (b + 0.5) / sub - 0.5} * Pixel);
-			// the grey of a jpeg: whole levels
-			photo.at(column, row) = static_cast<float>(std::clamp(std::round(sum / (sub * sub) + noise()), 0.0, 255.0));
-		}
+		for (int column = 0; column < photo.width; ++column)
+			photo.at(column, row) = static_cast<float>(std::clamp(std::round(averaged(grey, photo.origin, column, row, Pixel, 4) + noise()), 0.0, 255.0));
 	return photo;
 }
 
 double degrees_between(glm::dvec2 const &A, glm::dvec2 const &B) {
 	return std::acos(std::clamp(std::abs(glm::dot(glm::normalize(A), glm::normalize(B))), 0.0, 1.0)) * 180.0 / pi;
+}
+
+// how far the snaps onto a track were off it, the worst ones
+struct worst_snap {
+	double off{0.0};
+	double turn{0.0};
+};
+
+// the cursor so far beside a straight track running at the angle snaps onto its axis, whatever is told of the way
+void check_snaps(photo_snap::raster const &Photo, track_line const &Track, double const Angle, double const Pixel, double const Across, worst_snap &Worst) {
+	auto const cursor{Track.origin + Track.way * 1.7 + side_of(Track.way) * Across};
+	for (auto const heading : {0, 1, 2}) {
+		photo_snap::settings settings;
+		// none, the way of the track, or 6 degrees off it as a click beside the track gives the way of the line
+		if (heading == 1)
+			settings.heading = Track.way;
+		else if (heading == 2)
+			settings.heading = way_of(Angle + 6.0);
+		auto const found{photo_snap::find_axis(Photo, cursor, settings)};
+		INFO(Pixel << " m/px, " << Angle << " deg, cursor " << Across << " m off, heading " << heading);
+		REQUIRE(found.found);
+		auto const error{glm::length(found.point - Track.nearest(found.point))};
+		Worst.off = std::max(Worst.off, error);
+		Worst.turn = std::max(Worst.turn, degrees_between(found.direction, Track.way));
+		// at 25 cm a rail and its shadow are a fraction of a pixel: seen as one line, up to half a pixel off the head
+		CHECK(error < (Pixel > 0.1 ? 0.17 : 0.03));
+		CHECK(degrees_between(found.direction, Track.way) < 1.0);
+		// the snap is square to the axis from the cursor
+		CHECK(std::abs(glm::length(found.point - cursor) - std::abs(Across)) < (Pixel > 0.1 ? 0.17 : 0.08));
+		// it's known as well as it's found
+		CHECK(found.sigma >= 0.03);
+		CHECK(error < 3.0 * found.sigma);
+	}
+}
+
+// how many times the cursor snaps: with no way told, and with that one
+int snaps_at(photo_snap::raster const &Photo, glm::dvec2 const &Cursor, glm::dvec2 const &Way) {
+	photo_snap::settings along;
+	along.heading = Way;
+	return static_cast<int>(photo_snap::find_axis(Photo, Cursor, {}).found) + static_cast<int>(photo_snap::find_axis(Photo, Cursor, along).found);
+}
+
+// the time a cursor beside the track takes, the mean of several
+double milliseconds_each(photo_snap::raster const &Photo, track_line const &Track, photo_snap::settings const &Settings) {
+	auto const start{std::chrono::steady_clock::now()};
+	constexpr int runs{10};
+	for (int i = 0; i < runs; ++i)
+		CHECK(photo_snap::find_axis(Photo, Track.origin + side_of(Track.way) * (0.1 * i), Settings).found);
+	return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() / runs;
+}
+
+// a track of the real photo as read by eye, and the t the reading is compared over
+struct track_read {
+	char const *name;
+	photo_read::axis l;
+	double from;
+	double to;
+};
+
+// how far the points lie off a line fitted through them, one sigma
+double about_line(photo_read::axis const &Points) {
+	double st{0.0};
+	double sl{0.0};
+	double stt{0.0};
+	double stl{0.0};
+	for (auto const &[t, l] : Points) {
+		st += t;
+		sl += l;
+		stt += t * t;
+		stl += t * l;
+	}
+	auto const n{static_cast<double>(Points.size())};
+	auto const slope{n > 1 ? (n * stl - st * sl) / (n * stt - st * st) : 0.0};
+	auto const icept{n > 0 ? (sl - slope * st) / n : 0.0};
+	double scatter{0.0};
+	for (auto const &[t, l] : Points)
+		scatter += std::pow(l - (icept + slope * t), 2.0);
+	return n > 2 ? std::sqrt(scatter / (n - 2)) : 0.0;
+}
+
+// the cursor along a track of the real photo, a little to either side of it, against the axis read by eye
+void compare_with_eye(photo_snap::raster const &Photo, track_read const &Track, bool const Heading) {
+	photo_snap::settings settings;
+	if (Heading)
+		settings.heading = photo_read::way();
+	int tried{0};
+	int found{0};
+	int wrong{0};
+	double sum{0.0};
+	double squares{0.0};
+	double worst{0.0};
+	double slowest{0.0};
+	photo_read::axis snapped; // the axis found
+	for (auto const t : stepped(Track.from, Track.to, 20.0))
+		for (auto const off : {-0.8, -0.3, 0.4, 0.9}) {
+			++tried;
+			auto const truth{photo_read::between(Track.l, t)};
+			auto const start{std::chrono::steady_clock::now()};
+			auto const result{photo_snap::find_axis(Photo, photo_read::at(t, truth + off), settings)};
+			slowest = std::max(slowest, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+			if (false == result.found)
+				continue;
+			auto const got{photo_read::read(result.point)};
+			auto const error{got.y - truth};
+			if (std::abs(error) > 1.0) {
+				++wrong;
+				MESSAGE("track " << Track.name << " t " << t << " cursor " << off << ": snapped " << error << " m off");
+				continue;
+			}
+			++found;
+			sum += error;
+			squares += error * error;
+			worst = std::max(worst, std::abs(error));
+			snapped.emplace_back(got.x, got.y);
+		}
+	// about a line: how straight the axes found lie, apart from the reading by eye
+	MESSAGE("track " << Track.name << (Heading ? ", heading given" : ", all round") << ": " << found << " of " << tried << " snapped, " << wrong << " onto another; against the eye mean "
+	                 << (found ? sum / found * 100.0 : 0.0) << " cm, rms " << (found ? std::sqrt(squares / found) * 100.0 : 0.0) << " cm, worst " << worst * 100.0 << " cm; about a line "
+	                 << about_line(snapped) * 100.0 << " cm; slowest " << slowest << " ms");
+	CHECK(wrong == 0);
 }
 
 } // namespace
@@ -137,33 +254,10 @@ TEST_CASE("photo snap: a straight track at any angle, at 25 and 6 cm a pixel, th
 			track.way = way_of(angle);
 			world.tracks.push_back(track);
 			auto const photo{photographed(world, track.origin, 12.0, pixel, 4.0, static_cast<unsigned>(angle * 10.0 + pixel * 1000.0))};
-			double worst{0.0};
-			double worst_turn{0.0};
+			worst_snap worst;
 			for (auto const across : {0.0, 0.55, -1.1, 1.8})
-				for (auto const heading : {0, 1, 2}) {
-					auto const cursor{track.origin + track.way * 1.7 + side_of(track.way) * across};
-					photo_snap::settings settings;
-					// none, the way of the track, or 6 degrees off it as a click beside the track gives the way of the line
-					if (heading == 1)
-						settings.heading = track.way;
-					else if (heading == 2)
-						settings.heading = way_of(angle + 6.0);
-					auto const found{photo_snap::find_axis(photo, cursor, settings)};
-					INFO(pixel << " m/px, " << angle << " deg, cursor " << across << " m off, heading " << heading);
-					REQUIRE(found.found);
-					auto const error{glm::length(found.point - track.nearest(found.point))};
-					worst = std::max(worst, error);
-					worst_turn = std::max(worst_turn, degrees_between(found.direction, track.way));
-					// at 25 cm a rail and its shadow are a fraction of a pixel: seen as one line, up to half a pixel off the head
-					CHECK(error < (pixel > 0.1 ? 0.17 : 0.03));
-					CHECK(degrees_between(found.direction, track.way) < 1.0);
-					// the snap is square to the axis from the cursor
-					CHECK(std::abs(glm::length(found.point - cursor) - std::abs(across)) < (pixel > 0.1 ? 0.17 : 0.08));
-					// it's known as well as it's found
-					CHECK(found.sigma >= 0.03);
-					CHECK(error < 3.0 * found.sigma);
-				}
-			MESSAGE(pixel << " m/px, " << angle << " deg: the axis within " << worst * 100.0 << " cm, the way within " << worst_turn << " deg");
+				check_snaps(photo, track, angle, pixel, across, worst);
+			MESSAGE(pixel << " m/px, " << angle << " deg: the axis within " << worst.off * 100.0 << " cm, the way within " << worst.turn << " deg");
 		}
 }
 
@@ -225,13 +319,7 @@ TEST_CASE("photo snap: a field, a road along it and the shadow of a tree have no
 		for (auto const x : stepped(-6.0, 6.0, 1.5))
 			for (auto const z : stepped(-6.0, 6.0, 1.5)) {
 				++tried;
-				for (auto const heading : {false, true}) {
-					photo_snap::settings settings;
-					if (heading)
-						settings.heading = way_of(20.0);
-					if (photo_snap::find_axis(photo, {x, z}, settings).found)
-						++snapped;
-				}
+				snapped += snaps_at(photo, {x, z}, way_of(20.0));
 			}
 		INFO(pixel << " m/px");
 		CHECK(snapped == 0);
@@ -278,7 +366,8 @@ TEST_CASE("photo snap: a track half in the shadow of a tree is still found") {
 TEST_CASE("photo snap: no photo under the cursor, no snap") {
 	photo_snap::raster photo;
 	photo.step = 0.25;
-	photo.width = photo.height = 8;
+	photo.width = 8;
+	photo.height = 8;
 	photo.values.assign(64, std::numeric_limits<float>::quiet_NaN());
 	auto const found{photo_snap::find_axis(photo, {0.5, 0.5}, {})};
 	CHECK_FALSE(found.found);
@@ -298,13 +387,8 @@ TEST_CASE("photo snap: a cursor moved is answered in a few milliseconds") {
 				settings.heading = track.way;
 			// the fastest of a few rounds: the others tell how busy the machine is, with the tests running side by side on it
 			auto each{std::numeric_limits<double>::max()};
-			for (int round = 0; round < 5; ++round) {
-				auto const start{std::chrono::steady_clock::now()};
-				constexpr int runs{10};
-				for (int i = 0; i < runs; ++i)
-					CHECK(photo_snap::find_axis(photo, track.origin + side_of(track.way) * (0.1 * i), settings).found);
-				each = std::min(each, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() / runs);
-			}
+			for (int round = 0; round < 5; ++round)
+				each = std::min(each, milliseconds_each(photo, track, settings));
 			MESSAGE(pixel << " m/px, " << (heading ? "along the line" : "all round") << ": " << each << " ms a cursor");
 			// leniently: 8 to 25 ms alone, but some 60 with the tests of a build side by side on a few threads, and the build may be a debug one
 			CHECK(each < 200.0);
@@ -329,75 +413,13 @@ TEST_CASE("photo snap: the real photo of Mostówka, by hand" * doctest::skip()) 
 	photo_snap::raster photo;
 	photo.step = 0.25;
 	photo.origin = {665344.125, 519424.125}; // easting, northing: the plan of the photo itself
-	photo.width = photo.height = side;
+	photo.width = side;
+	photo.height = side;
 	photo.values.assign(bytes.begin(), bytes.end());
-	constexpr double mn{519143.0}, me{665400.95}, cb{0.94202}, sb{0.33557};
-	auto const at = [&](double const T, double const L) { return glm::dvec2{me + T * sb + L * cb, mn + T * cb - L * sb}; };
-	auto const frame = [&](glm::dvec2 const &P) { auto const dn{P.y - mn}; auto const de{P.x - me}; return glm::dvec2{dn * cb + de * sb, -dn * sb + de * cb}; };
-	glm::dvec2 const way{sb, cb};
-	auto const between = [](std::vector<std::pair<double, double>> const &Read, double const T) {
-		if (T <= Read.front().first)
-			return Read.front().second;
-		for (std::size_t i = 0; i + 1 < Read.size(); ++i)
-			if (T <= Read[i + 1].first)
-				return Read[i].second + (Read[i + 1].second - Read[i].second) * (T - Read[i].first) / (Read[i + 1].first - Read[i].first);
-		return Read.back().second;
-	};
-	struct track_read {
-		char const *name;
-		std::vector<std::pair<double, double>> l;
-		double from, to;
-	};
 	std::vector<track_read> const tracks{{"main", {{-40.0, -0.67}, {1140.0, -0.15}}, 320.0, 1100.0},
 	                                     {"2", {{220.0, -5.60}, {320.0, -5.55}, {420.0, -5.50}, {520.0, -5.52}, {620.0, -5.47}, {720.0, -5.45}, {820.0, -5.37}, {900.0, -5.45}}, 320.0, 890.0},
 	                                     {"4", {{220.0, -10.55}, {420.0, -10.45}, {620.0, -10.32}, {820.0, -10.25}}, 320.0, 820.0}};
 	for (auto const &track : tracks)
-		for (auto const heading : {false, true}) {
-			int tried{0}, found{0}, wrong{0};
-			double sum{0.0}, squares{0.0}, worst{0.0}, slowest{0.0};
-			std::vector<std::pair<double, double>> snapped; // t, l of the axis found
-			for (auto const t : stepped(track.from, track.to, 20.0))
-				for (auto const off : {-0.8, -0.3, 0.4, 0.9}) {
-					++tried;
-					auto const truth{between(track.l, t)};
-					photo_snap::settings settings;
-					if (heading)
-						settings.heading = way;
-					auto const start{std::chrono::steady_clock::now()};
-					auto const result{photo_snap::find_axis(photo, at(t, truth + off), settings)};
-					slowest = std::max(slowest, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
-					if (false == result.found)
-						continue;
-					auto const got{frame(result.point)};
-					auto const error{got.y - truth};
-					if (std::abs(error) > 1.0) {
-						++wrong;
-						MESSAGE("track " << track.name << " t " << t << " cursor " << off << ": snapped " << error << " m off");
-						continue;
-					}
-					++found;
-					sum += error;
-					squares += error * error;
-					worst = std::max(worst, std::abs(error));
-					snapped.emplace_back(got.x, got.y);
-				}
-			// how straight the axes found lie, apart from the reading by eye: a line fitted through them
-			double st{0.0}, sl{0.0}, stt{0.0}, stl{0.0};
-			for (auto const &[t, l] : snapped) {
-				st += t;
-				sl += l;
-				stt += t * t;
-				stl += t * l;
-			}
-			auto const n{static_cast<double>(snapped.size())};
-			auto const slope{n > 1 ? (n * stl - st * sl) / (n * stt - st * st) : 0.0};
-			auto const icept{n > 0 ? (sl - slope * st) / n : 0.0};
-			double scatter{0.0};
-			for (auto const &[t, l] : snapped)
-				scatter += std::pow(l - (icept + slope * t), 2.0);
-			MESSAGE("track " << track.name << (heading ? ", heading given" : ", all round") << ": " << found << " of " << tried << " snapped, " << wrong << " onto another; against the eye mean "
-			                 << (found ? sum / found * 100.0 : 0.0) << " cm, rms " << (found ? std::sqrt(squares / found) * 100.0 : 0.0) << " cm, worst " << worst * 100.0 << " cm; about a line "
-			                 << (n > 2 ? std::sqrt(scatter / (n - 2)) * 100.0 : 0.0) << " cm; slowest " << slowest << " ms");
-			CHECK(wrong == 0);
-		}
+		for (auto const heading : {false, true})
+			compare_with_eye(photo, track, heading);
 }

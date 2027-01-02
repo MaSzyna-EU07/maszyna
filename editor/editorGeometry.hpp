@@ -236,16 +236,22 @@ inline segment_data part_of(segment_data const &Piece, double const From, double
 	return result;
 }
 
+// degrees, the widest turn a single arc is laid with
+constexpr double kWidestArc{330.0};
+
 inline std::vector<segment_data> arc_through(glm::dvec3 const &Point, glm::dvec2 const &Direction, double const Grade, glm::dvec2 const &Offset)
 {
 	auto const along{glm::dot(Offset, Direction)};
 	auto const lateral{cross(Direction, Offset)};
 	auto const chord{glm::length(Offset)};
-	if (along <= 0.0 || chord < 0.5)
+	if (chord < 0.5)
 		return {};
-	if (std::abs(lateral) < 0.005 * chord + 0.05)
+	if (along > 0.0 && std::abs(lateral) < 0.005 * chord + 0.05)
 		return straight_piece(Point, Direction, Grade, along);
+	// a point beside or behind is reached going round, short of a loop closing on itself
 	auto const angle{2.0 * std::atan2(std::abs(lateral), along)};
+	if (angle > glm::radians(kWidestArc))
+		return {};
 	return arc_pieces(Point, Direction, Grade, chord / (2.0 * std::sin(angle * 0.5)), angle, lateral > 0.0 ? 1 : -1);
 }
 

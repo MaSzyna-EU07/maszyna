@@ -326,6 +326,9 @@ void catenary_span_gaps(TTraction const &Traction, double const *Contact, double
 	}
 }
 
+void catenary_span_undropped(TTraction &) { /* nothing of the drawing here */ }
+void catenary_span_bends(TTraction &, double, double) { /* nothing of the drawing here */ }
+void catenary_span_keep_clear(TTraction &, double, double) { /* nothing of the drawing here */ }
 void catenary_span_no_y(TTraction const &, bool, bool) { /* in the text of the span already */ }
 
 std::string catenary_span_symbol(TTraction const &Traction) {

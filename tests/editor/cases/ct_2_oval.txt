@@ -1,0 +1,21 @@
+# Curves: the plan of a curve on a closed line. The two straights of an oval, joined at both their ends, then one of its half circles
+# opened in the plan tool and laid with a smaller radius: the way from the straight before it to the one after it is through the curve,
+# not the long way round, which was told as ends missed by hundreds of metres
+#> append node -1 0 ua track normal 100 1.435 0.15 25.0 20 0 flat vis rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1 2000 0 2000 0 0 0 0 0 0 0 2000 0 2300 0 0 endtrack
+#> append node -1 0 ub track normal 100 1.435 0.15 25.0 20 0 flat vis rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1 2400 0 2000 0 0 0 0 0 0 0 2400 0 2300 0 0 endtrack
+wait 5
+join 2000 2300 2400 2300
+wait 2
+join 2000 2000 2400 2000
+wait 2
+expect joint ua end 0.01 0.1 1
+expect joint ua start 0.01 0.1 1
+expect steps 2
+route 2200 2500 1
+routevertex 0 150 0 0 0
+routeapply
+wait 2
+expect steps 3
+expect joint ub start 0.01 0.1 1
+expect joint ua start 0.01 0.1 1
+quit

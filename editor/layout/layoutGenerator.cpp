@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include <iterator>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 
 namespace layout
@@ -100,7 +101,7 @@ class cutter
 	std::vector<generated_piece> pieces(double const From, double const To, std::vector<std::string> &Errors)
 	{
 		auto cuts{breaks()};
-		std::erase_if(cuts, [&](double const Chainage) { return Chainage <= From + kShortestPiece * 0.5 || Chainage >= To - kShortestPiece * 0.5; });
+		std::erase_if(cuts, [From, To](double const Chainage) { return Chainage <= From + kShortestPiece * 0.5 || Chainage >= To - kShortestPiece * 0.5; });
 		cuts.insert(cuts.begin(), From);
 		cuts.push_back(To);
 		std::vector<generated_piece> result;
@@ -149,7 +150,7 @@ class cutter
 	// where the pieces have to end: the elements, the vertical curves, the stretches of the cant; none closer than the shortest piece
 	std::vector<double> breaks() const
 	{
-		std::vector<double> result{0.0, m_solved.length};
+		std::vector result{0.0, m_solved.length};
 		for (auto const &e : m_solved.elements)
 			result.push_back(e.chainage);
 		for (std::size_t i = 1; i + 1 < m_solved.profile.size(); ++i)
@@ -166,9 +167,9 @@ class cutter
 		auto const hard{hard_points()};
 		result.insert(result.end(), hard.begin(), hard.end());
 		std::ranges::sort(result);
-		std::erase_if(result, [&](double const Chainage) { return Chainage < 0.0 || Chainage > m_solved.length; });
-		auto const last{std::unique(result.begin(), result.end(), [](double const A, double const B) { return std::abs(A - B) < 1e-9; })};
-		result.erase(last, result.end());
+		std::erase_if(result, [length = m_solved.length](double const Chainage) { return Chainage < 0.0 || Chainage > length; });
+		auto const [last, end]{std::ranges::unique(result, [](double const A, double const B) { return std::abs(A - B) < 1e-9; })};
+		result.erase(last, end);
 		result.front() = 0.0;
 		result.back() = m_solved.length;
 		auto const is_hard = [&result, &hard](std::size_t const At) { return At == 0 || At + 1 == result.size() || std::ranges::find(hard, result[At]) != hard.end(); };
@@ -394,10 +395,11 @@ class cutter
 		std::string key;
 		switch (e.role)
 		{
-		case element_role::straight: key = e.vertex != 0 ? std::format("s{}", e.vertex) : "se"; break;
-		case element_role::transition_in: key = std::format("v{}i", e.vertex); break;
-		case element_role::arc: key = std::format("v{}a", e.vertex); break;
-		case element_role::transition_out: key = std::format("v{}o", e.vertex); break;
+			using enum element_role;
+		case straight: key = e.vertex != 0 ? std::format("s{}", e.vertex) : "se"; break;
+		case transition_in: key = std::format("v{}i", e.vertex); break;
+		case arc: key = std::format("v{}a", e.vertex); break;
+		case transition_out: key = std::format("v{}o", e.vertex); break;
 		}
 		auto const count{++m_counts[key]};
 		return std::format("{}{}_{}{}", m_options.prefix, number(m_line.id), key, count);
@@ -430,7 +432,7 @@ class cutter
 		Into.push_back(std::move(piece));
 	}
 
-	std::map<std::string, int> m_counts;
+	std::map<std::string, int, std::less<>> m_counts;
 };
 
 // which of the events of an old track a piece of its stretch takes (TTrack::m_events*, TrkFoll.cpp): event0 and eventall0, of a vehicle
@@ -485,9 +487,6 @@ std::string without_events(std::string_view const Attributes)
 	return attributes_of_piece(Attributes, {});
 }
 
-// the pieces of the stretches of the old tracks named and written as each old track was: its name on the piece it ran into first, with
-// its events, <name>_2... on the others, its surface and its attributes, the path the way it ran; a piece out of any stretch as the generator
-// names and writes it
 // the letters made small, as the simulator makes the names
 std::string small_letters(std::string_view const Text)
 {
@@ -498,7 +497,7 @@ std::string small_letters(std::string_view const Text)
 
 // the name of a piece of an old track after its first one, <name>_<number>, the number on past the names taken: by an old track of the
 // line called so, or by a piece named before
-std::string piece_name(std::string const &Name, std::size_t Number, std::set<std::string> &Taken)
+std::string piece_name(std::string const &Name, std::size_t Number, std::set<std::string, std::less<>> &Taken)
 {
 	auto name{std::format("{}_{}", Name, Number)};
 	while (Taken.contains(small_letters(name)))
@@ -507,43 +506,56 @@ std::string piece_name(std::string const &Name, std::size_t Number, std::set<std
 	return name;
 }
 
+// the place among the old tracks of the one the piece lies in, their number where it lies ahead of them all
+std::size_t stretch_of(std::vector<hard_split> const &Splits, generated_piece const &Piece)
+{
+	auto const after{std::ranges::upper_bound(Splits, Piece.from + 1e-6, {}, &hard_split::chainage)};
+	return after == Splits.begin() ? Splits.size() : static_cast<std::size_t>(after - Splits.begin()) - 1;
+}
+
+// the attributes a piece of the old track takes; Order: the place of the piece from the Point1 of the old track, Count: of all its pieces
+std::string attributes_of(old_track const &Old, std::size_t const Order, std::size_t const Count, double const Speed)
+{
+	if (Old.attributes.empty())
+		return std::format("velocity {}", number_text(Speed));
+	return Old.continued ? without_events(Old.attributes) : attributes_of_piece(Old.attributes, {true, Order == 0, Order + 1 == Count});
+}
+
+// the pieces of one old track, see keep_old_tracks()
+void keep_old_track(old_track const &Old, std::span<generated_piece> const Pieces, double const Speed, generator_options const &Options, std::set<std::string, std::less<>> &Taken)
+{
+	for (std::size_t i = 0; i < Pieces.size(); ++i)
+	{
+		auto &piece{Pieces[i]};
+		// 0 at the Point1 of the old track
+		auto const order{Old.reversed ? Pieces.size() - 1 - i : i};
+		if (false == Old.name.empty() && false == Old.continued)
+			piece.name = order == 0 ? Old.name : piece_name(Old.name, order + 1, Taken);
+		if (Old.reversed)
+			piece.path = geometry::reversed(piece.path);
+		piece.text = entry_text(piece, Old.surface.empty() ? Options.surface : Old.surface, attributes_of(Old, order, Pieces.size(), Speed));
+	}
+}
+
+// the pieces of the stretches of the old tracks named and written as each old track was: its name on the piece it ran into first, with
+// its events, <name>_2... on the others, its surface and its attributes, the path the way it ran; a piece out of any stretch as the generator
+// names and writes it
 void keep_old_tracks(line const &Line, std::vector<generated_piece> &Pieces, generator_options const &Options)
 {
 	auto const &splits{Line.hard_splits};
-	std::set<std::string> taken;
+	std::set<std::string, std::less<>> taken;
 	for (auto const &split : splits)
 		if (false == split.track.name.empty())
 			taken.insert(small_letters(split.track.name));
-	auto const stretch_of = [&splits](generated_piece const &Piece) {
-		auto const after{std::ranges::upper_bound(splits, Piece.from + 1e-6, {}, &hard_split::chainage)};
-		return after == splits.begin() ? splits.size() : static_cast<std::size_t>(after - splits.begin()) - 1;
-	};
 	std::size_t first{0};
 	while (first < Pieces.size())
 	{
-		auto const stretch{stretch_of(Pieces[first])};
+		auto const stretch{stretch_of(splits, Pieces[first])};
 		auto last{first + 1};
-		while (last < Pieces.size() && stretch_of(Pieces[last]) == stretch)
+		while (last < Pieces.size() && stretch_of(splits, Pieces[last]) == stretch)
 			++last;
 		if (stretch < splits.size())
-		{
-			auto const &old{splits[stretch].track};
-			auto const count{last - first};
-			for (auto i = first; i < last; ++i)
-			{
-				auto &piece{Pieces[i]};
-				// 0 at the Point1 of the old track
-				auto const order{old.reversed ? last - 1 - i : i - first};
-				if (false == old.name.empty() && false == old.continued)
-					piece.name = order == 0 ? old.name : piece_name(old.name, order + 1, taken);
-				if (old.reversed)
-					piece.path = geometry::reversed(piece.path);
-				auto attributes{old.continued ? without_events(old.attributes) : attributes_of_piece(old.attributes, {true, order == 0, order + 1 == count})};
-				if (old.attributes.empty())
-					attributes = std::format("velocity {}", number_text(Line.category.vmax));
-				piece.text = entry_text(piece, old.surface.empty() ? Options.surface : old.surface, attributes);
-			}
-		}
+			keep_old_track(splits[stretch].track, std::span{Pieces}.subspan(first, last - first), Line.category.vmax, Options, taken);
 		first = last;
 	}
 }
@@ -612,12 +624,10 @@ drawn_curve drawn(segment_data const &Path)
 	{
 		result.p1 = glm::mix(result.p0, result.p3, 1.0 / 3.0);
 		result.p2 = glm::mix(result.p0, result.p3, 2.0 / 3.0);
+		return result;
 	}
-	else
-	{
-		result.p1 = result.p0 + control1;
-		result.p2 = result.p3 + control2;
-	}
+	result.p1 = result.p0 + control1;
+	result.p2 = result.p3 + control2;
 	return result;
 }
 

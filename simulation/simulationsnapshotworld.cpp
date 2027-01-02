@@ -37,6 +37,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/DynObj.h"
 #include "vehicle/dynamic/flankzones.h"
 #include "vehicle/Train.h"
+#include "world/catenary_scene.h"
 #include "world/EvLaunch.h"
 #include "world/Event.h"
 #include "world/MemCell.h"
@@ -577,11 +578,15 @@ void capture_passages(document &Document)
 {
 	for (auto const *track : Paths.sequence())
 	{
-		if (track == nullptr || (track->snow_passages() == track_snow{} && track->wheel_passages() == track_wheels{} && track->drawn_snow().Stretches().empty()))
+		if (track == nullptr || (track->snow_passages() == track_snow{} && track->wheel_passages() == track_wheels{} && track->drawn_snow().Stretches().empty() && track->uncovered().Stretches().empty() && track->swept_ground().Stretches().empty()))
 			continue;
 		auto &entry{Document.add("trackweather", track_reference(track))};
 		set_passages(entry, track->snow_passages(), track->wheel_passages());
 		set_drawn_snow(entry, track->drawn_snow());
+		// the ground of a sunk track the wheels took off its rails
+		set_drawn_snow(entry, track->uncovered(), "uncovered");
+		// and that the blades of a sunk switch pushed aside
+		set_drawn_snow(entry, track->swept_ground(), "sweptground");
 	}
 }
 
@@ -594,6 +599,10 @@ bool apply_passages(record const &Entry)
 		track->snow_passages(*snow);
 	if (auto const drawn{read_drawn_snow(Entry)}; drawn.has_value())
 		track->drawn_snow(*drawn);
+	if (auto const uncovered{read_drawn_snow(Entry, "uncovered")}; uncovered.has_value())
+		track->uncovered(*uncovered);
+	if (auto const swept{read_drawn_snow(Entry, "sweptground")}; swept.has_value())
+		track->swept_ground(*swept);
 	if (auto const wheels{read_track_wheels(Entry)}; wheels.has_value())
 		track->wheel_passages(*wheels);
 	return true;
@@ -631,6 +640,46 @@ bool apply_power(document const &Document, record const &Entry)
 	}
 	source->state(state);
 	return true;
+}
+
+// the disconnectors of the catenary by their names, as the events switch them: all the ones of a name together, whatever their files.
+// those of one name in different states weren't switched since the start, and stay as the scenery has them
+void capture_disconnectors(document &Document)
+{
+	std::map<std::string, std::optional<int>, std::less<>> states;
+	for (std::size_t index{0}; index < catenary_disconnector_size(); ++index)
+	{
+		auto const *disconnector{catenary_disconnector_get(index)};
+		if (disconnector == nullptr || disconnector->name.empty())
+			continue;
+		if (auto const [known, added]{states.try_emplace(ToLower(disconnector->name), disconnector->state)}; false == added && known->second != disconnector->state)
+			known->second.reset();
+	}
+	for (auto const &[name, state] : states)
+	{
+		if (state.has_value())
+			Document.add("disconnector", name).set("state", *state);
+	}
+}
+
+bool apply_disconnector(record const &Entry)
+{
+	auto found{false};
+	auto differs{false};
+	auto state{0};
+	auto const given{Entry.get("state", state, 0, 2)};
+	for (std::size_t index{0}; index < catenary_disconnector_size(); ++index)
+	{
+		auto const *disconnector{catenary_disconnector_get(index)};
+		if (disconnector == nullptr || ToLower(disconnector->name) != Entry.name)
+			continue;
+		found = true;
+		differs = differs || disconnector->state != state;
+	}
+	// one which is as saved already isn't switched, for its blade would move
+	if (found && given && differs)
+		catenary_disconnector_switch(Entry.name, state);
+	return found && given;
 }
 
 // the engine the simulation draws its random numbers from, as the numbers of its state, eight to a line
@@ -771,6 +820,22 @@ void capture_tracks(document &Document)
 		if (track != nullptr && track->eType != tt_Switch && (track->iAction & changedbyevents) != 0)
 			Document.add("track", track_reference(track)).set("velocity", track->velocity_limit()).set("damage", track->iDamageFlag);
 	}
+}
+
+void capture_buckles(document &Document)
+{
+	for (auto const *track : Paths.sequence())
+	{
+		if (track != nullptr && track->buckle_changed())
+			set_buckle(Document.add("trackbuckle", track_reference(track)), track->buckle());
+	}
+}
+
+bool apply_buckle(record const &Entry)
+{
+	auto *track{find_track(Entry.name)};
+	auto const shape{read_buckle(Entry)};
+	return track != nullptr && shape.has_value() && track->restore_buckle(*shape);
 }
 
 // the buffer stops a vehicle met (physics.bufferstops): an entry for the track, with a key for each end whose stop was
@@ -2086,12 +2151,37 @@ TController *spare_driver(TDynamicObject *Vehicle, std::unordered_set<TDynamicOb
 	return found;
 }
 
-// the drivers of the snapshot, in the vehicles it has them in. the vehicles Left keep the drivers the scenery gave them
-// the drivers of the snapshot, one by one, in the vehicles Taken; returns the number of those which had no vehicle or no driver to become
+// a driver for the vehicle, which the scenery has nobody in and the snapshot does, for the state of the Entry to be put in. none if the
+// entry is too damaged to make one from. returns: whether the driver was made anew
+bool give_driver(TDynamicObject &Vehicle, record const &Entry, std::unordered_set<TDynamicObject const *> const &Taken, TDynamicObject const *Player)
+{
+	if (auto *spare{spare_driver(&Vehicle, Taken)}; spare != nullptr)
+	{
+		spare->MoveTo(&Vehicle);
+		return false;
+	}
+	// no driver of the scenery is in the train: one who went over to another vehicle of theirs before the two were parted, or whom an event put
+	// there (vehicle/crewchange.cpp). made as for a vehicle of a trainset, with no order of its own; the driver the scenery has elsewhere
+	// is let go of with the rest the snapshot doesn't have (delete_forgotten_drivers())
+	if (Vehicle.bEnabled && makes_ai_driver(Entry))
+	{
+		Vehicle.create_controller("1", true);
+		return true;
+	}
+	// the player may be in a cab the scenery has nobody in, with the AI driving from another one. made only as they get in, their
+	// driver would take the train over from it
+	if (&Vehicle == Player)
+		Vehicle.create_controller("p", true);
+	return false;
+}
+
+// the drivers of the snapshot, one by one, in the vehicles Taken, which it has them in. the vehicles Left keep the drivers the scenery gave
+// them. returns: the number of those which had no vehicle or no driver to become
 int load_driver_entries(std::vector<record const *> const &Entries, vehicle_set const &Left, apply_summary &Summary, std::unordered_set<TDynamicObject const *> const &Taken,
                         TDynamicObject const *Player)
 {
 	auto missing{0};
+	auto made{0};
 	for (auto const *entry : Entries)
 	{
 		auto *vehicle{find_vehicle(entry->name)};
@@ -2106,15 +2196,8 @@ int load_driver_entries(std::vector<record const *> const &Entries, vehicle_set 
 			++missing;
 			continue;
 		}
-		if (vehicle->Mechanik == nullptr)
-		{
-			if (auto *spare{spare_driver(vehicle, Taken)}; spare != nullptr)
-				spare->MoveTo(vehicle);
-			// the player may be in a cab the scenery has nobody in, with the AI driving from another one. made only as they get in, their
-			// driver would take the train over from it
-			else if (vehicle == Player)
-				vehicle->create_controller("p", true);
-		}
+		if (vehicle->Mechanik == nullptr && give_driver(*vehicle, *entry, Taken, Player))
+			++made;
 		if (vehicle->Mechanik == nullptr)
 		{
 			++Summary.skipped;
@@ -2124,6 +2207,8 @@ int load_driver_entries(std::vector<record const *> const &Entries, vehicle_set 
 		vehicle->Mechanik->snapshot_load(*entry, [&Left](TDynamicObject const *Vehicle) { return Left.contains(Vehicle); });
 		++Summary.entries;
 	}
+	if (made != 0)
+		Summary.remarks.emplace_back(std::format("{} drivers of the snapshot are in vehicles the scenery has nobody in, they're made anew", made));
 	return missing;
 }
 
@@ -2159,7 +2244,7 @@ void apply_drivers(document const &Document, vehicle_set const &Left, apply_summ
 	auto const players{Document.of("player")};
 	auto const *player{players.empty() ? nullptr : find_vehicle(players.front()->name)};
 	if (auto const missing{load_driver_entries(entries, Left, Summary, taken, player)}; missing != 0)
-		Summary.notes.emplace_back(std::format("{} drivers of the snapshot have no driver in the scenery to become", missing));
+		Summary.notes.emplace_back(std::format("{} drivers of the snapshot aren't put back: their vehicle isn't in the scenery, or it has nobody in it and the entry doesn't make a driver", missing));
 	auto const deleted{delete_forgotten_drivers(Document, Left, taken)};
 	// the other vehicles of their consists had them in charge: those the snapshot has get their owners anew
 	// (apply_owners()), but no vehicle is left pointing at a driver who's no more
@@ -2781,6 +2866,7 @@ document capture()
 	gather("memcells", result, capture_memcells);
 	gather("signals", result, capture_signals);
 	gather("tracks", result, capture_tracks);
+	gather("buckles", result, capture_buckles);
 	gather("turntables", result, capture_turntables);
 	gather("passages", result, capture_passages);
 	gather("buffer stops", result, capture_buffer_stops);
@@ -2791,6 +2877,7 @@ document capture()
 	gather("bus stops", result, capture_bus_stops);
 	gather("made tracks", result, capture_made_tracks);
 	gather("power", result, capture_power);
+	gather("disconnectors", result, capture_disconnectors);
 	gather("events", result, capture_events);
 	gather("launchers", result, capture_launchers);
 	gather("lights", result, capture_lights);
@@ -2856,11 +2943,13 @@ apply_summary apply(document const &Document, bool const Force)
 	// before the speed limits of the tracks: a turntable locked lets the vehicles onto the tracks it joins
 	apply_each(Document, "turntable", summary, apply_turntable);
 	apply_each(Document, "track", summary, apply_track);
+	apply_each(Document, "trackbuckle", summary, apply_buckle);
 	apply_each(Document, "trackweather", summary, apply_passages);
 	apply_each(Document, "bufferstop", summary, apply_buffer_stop);
 	apply_each(Document, "crossing", summary, apply_crossing);
 	apply_each(Document, "madetrack", summary, apply_made_track);
 	apply_each(Document, "powersource", summary, [&Document](record const &Entry) { return apply_power(Document, Entry); });
+	apply_each(Document, "disconnector", summary, apply_disconnector);
 	auto const left{apply_vehicles(Document, summary)};
 	apply_flank_contacts(Document, left, summary);
 	// the sections the vehicles were counted in and out of as they were put on their tracks
