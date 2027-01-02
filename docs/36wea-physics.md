@@ -5,20 +5,17 @@ a trailer between them on two shared bogies (Bo'2'2'Bo'), 4 x 400 kW, 3 kV, 160 
 operating documentation, DTR NS/36WEa/2509/14 (02.2014), given by the page. The place and the output of the compressors and
 the delays of the ED brake (Z-16, Z-32) are those of the files of the game; no other figure comes from them.
 
-What these files don't have stays in the file of each variant, as it is in the game:
+The files of the variants for the game take every figure of these files but three: the couplers between the cars stay as they
+were (`AllowedFlag=-255`, here -1343 with the 24 V and the 3x400 V), and so does the pantograph (`MinH=0.38` and `CSW=1.4`,
+here 0.4 and 1.45). A key these files don't have stays in the file of the variant with the value it has in the game: the
+lights, the sounds, the doors, the speed control, the AI, the lock of the brake pipe, the positions of the brake valve in cars
+a and c, the relays, what brakes in an emergency, and the rest of them. Only these are left out:
 
-- the lights, the sounds, the doors, the mirrors, the speed control, the AI, the magnet of the vigilance device and how long
-  its button may be held, the work of the motor blowers (`MotorBlowersSpeed` and the like), the largest currents (`ImaxHi`,
-  `LMaxCurrent`);
-- in cars a and c the lock of the brake pipe, the positions of the brake valve, the overcharge (`HAO`, `OMP`), what brakes in an
-  emergency and without an active cab (`EIMCtrlEmergency`, `EmergencyCutsOffHandle`, `InactivaCabEmergencyBrake`,
-  `InactiveCabFlag`), what the spring brake does to the drive (`SpringBrakeCutsOffDrive`, `SpringBrakeDriveEmergencyVel`), and
-  how the relays, the converter and the pantographs switch.
-
-Car b has no cab and no pantograph: it takes its brake valve from these files, and the overcharge and the `Power:` section of
-the files of the game are left out of it. Three figures of the variants stay though these files have others: the couplers
-between the cars (`AllowedFlag=-255`, here -1343 with the 24 V and the 3x400 V) and the pantograph (`MinH=0.38` and `CSW=1.4`,
-here 0.4 and 1.45).
+- in cars a and c `eimclf=Yes`: with it half of the setting gives 68% of the force, without it 50%. The DTR doesn't tell of
+  such a curve. And `fcfuH`, which is `fcfu` without it;
+- in car b, which has no pantograph and no cab, the `Power:` section, `HAO` and `OMP`; its brake valve is that of these files;
+- in all of them `ValvePNBArea` (Z-26), `MaxCurrent`, `MED_EPVC=No` and `MED_Ncor=No` (the defaults), and the `MBF` of the hand
+  brake, which the unit doesn't have.
 
 The comments of the files mark each figure: A the text of the DTR, W worked out of it, L the internet (the card of the
 motor by TSA), Z assumed. The assumed ones, by their numbers there:
@@ -75,7 +72,7 @@ The DTR has at least 1.0 m/s2 on average from 0 to 50 km/h (p. 9), without the l
 ## Driven in the game
 
 The files were driven on `td.scn` by the AI, in the test mode, with the models of a variant of the game: from a stop
-to 80 km/h and the service braking to the stop, where the EP brake takes over from the ED one at 8 km/h with the
+to some 60 km/h and the service braking to the next stop, where the EP brake takes over from the ED one at 8 km/h with the
 deceleration kept; and with 345 people a stop and a start on 40 per mille, without rolling back.
 
 Hauling another unit dead, with the mechanical coupler and the brake pipe: it stops and starts again on 20 per mille without
