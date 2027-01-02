@@ -1603,25 +1603,19 @@ void vulkan14_renderer::Update(double const Deltatime)
 		updateEnvironment();
 	}
 
-	if (m_context && m_context->textures && (true == Global.ResourceSweep) && (true == simulation::is_ready))
+	if (m_context && m_context->textures && (true == simulation::is_ready))
 	{
 		// garbage collection
 		m_geometry.update();
+		keepVehicleTextures();
 		m_context->textures->update();
-	}
-	if ((Global.gfx_texture_releasedistance > 0.f) && (true == simulation::is_ready))
-	{
-		update_texture_release();
-	}
-	if (m_context && m_context->textures && (true == simulation::is_ready))
-	{
 		vk14::RelieveMemory(*m_context->textures, m_context->resources);
 	}
 	if (Prefetches_Textures() && (true == simulation::is_ready) && (m_colorpass.draw_range > 0.f))
 	{
 		// the data read ahead for textures nothing drew since, or ahead of the camera which went far from there, let go of
 		auto const cullRange{static_cast<double>(m_colorpass.draw_range) + 500.0};
-		m_context->textures->drop_read_ahead(std::chrono::minutes(5), m_colorpass.pass_camera.position(), 2.0 * cullRange);
+		m_context->textures->drop_read_ahead(std::chrono::minutes(5), Global.pCamera.Pos, 2.0 * cullRange);
 	}
 	save_pipeline_cache();
 	update_info();

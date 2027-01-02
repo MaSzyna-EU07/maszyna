@@ -100,3 +100,20 @@ TEST_CASE("memory pressure: what was used a moment ago stays, however much is as
 	CHECK(gfx::LongestUnused(textures(), 10000 * mib, std::chrono::seconds{10}) == indices{3, 1, 4});
 	CHECK(gfx::LongestUnused(textures(), 10000 * mib, std::chrono::seconds{400}).empty());
 }
+
+TEST_CASE("textures left behind: a minute after they were last within reach or drawn")
+{
+	using std::chrono::seconds;
+	using time_point = std::chrono::steady_clock::time_point;
+	auto const start{time_point{} + seconds{1000}};
+	// loaded at the start and never drawn
+	CHECK_FALSE(gfx::LeftBehind(start, time_point{}, start + seconds{59}));
+	CHECK(gfx::LeftBehind(start, time_point{}, start + seconds{60}));
+	// within reach, out of view for ten minutes
+	CHECK_FALSE(gfx::LeftBehind(start + seconds{595}, start, start + seconds{600}));
+	// out of reach, and still drawn by something else
+	CHECK_FALSE(gfx::LeftBehind(start, start + seconds{590}, start + seconds{600}));
+	// never of the scenery, as the pictures of the panels: not for this rule
+	CHECK_FALSE(gfx::LeftBehind(time_point{}, start, start + seconds{600}));
+	CHECK_FALSE(gfx::LeftBehind(time_point{}, time_point{}, start));
+}

@@ -737,6 +737,13 @@ VkImageAspectFlags image::aspect() const
 	return VK_IMAGE_ASPECT_COLOR_BIT;
 }
 
+namespace
+{
+// a texture of so many texels gets memory of its own: once it is released the card has it back at once, where in a block shared with
+// others it stays taken as long as one of them lives. a few hundred of them at most, of the 4096 allocations any device allows
+constexpr std::uint64_t ownMemoryTexels{2048 * 2048};
+} // namespace
+
 bool image::create(allocator const &Allocator, image_desc const &Desc, std::string const &Name, std::string_view const Group)
 {
 	destroy();
@@ -767,6 +774,10 @@ bool image::create(allocator const &Allocator, image_desc const &Desc, std::stri
 
 	VmaAllocationCreateInfo allocation{};
 	allocation.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
+	if ((Group == "textures") && (static_cast<std::uint64_t>(Desc.extent.width) * Desc.extent.height >= ownMemoryTexels))
+	{
+		allocation.flags |= VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT;
+	}
 	VmaAllocationInfo allocated{};
 	result = vmaCreateImage(Allocator.handle(), &info, &allocation, &m_image, &m_allocation, &allocated);
 	if (false == verify_result(result, "vmaCreateImage"))

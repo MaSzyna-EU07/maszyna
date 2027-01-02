@@ -5769,26 +5769,43 @@ void vulkan14_renderer::update_screenshot()
 	screenshot_manager::save(std::move(image), width, height);
 }
 
-// textures used only by vehicles farther than gfx.textures.releasedistance times the draw range give their images back
-// (opengl46_renderer::Update_Texture_Release())
-void vulkan14_renderer::update_texture_release()
+// the textures of the vehicles within reach stay, as those of the scenery do by the reading ahead (texture_bank::update())
+void vulkan14_renderer::keepVehicleTextures()
 {
-	if (!m_context || !m_context->textures || (m_colorpass.draw_range <= 0.f))
+	if (m_colorpass.draw_range > 0.f)
 	{
-		return;
+		modelTextures.KeepVehicles(*m_context->textures, m_materials, m_colorpass.pass_camera.position(), m_colorpass.draw_range + 500.0);
 	}
-	modelTextures.ReleaseFar(*m_context->textures, m_materials, m_colorpass.pass_camera.position(), m_colorpass.draw_range);
 }
 
-// the streaming of the textures (gfx.textures.streaming): the data of the textures of the models read ahead of their drawing by the
+// the streaming of the textures: the data of the textures of the models read ahead of their drawing by the
 // workers of the textures, as the opengl renderer has it read (Update_Texture_Prefetch()), and let go of when it isn't drawn
 bool vulkan14_renderer::Prefetches_Textures() const
 {
 	return Global.gfx_texture_streaming && m_context && m_context->textures;
 }
 
+namespace
+{
+// a texture of a material read ahead, and kept among those around the start while they are collected. after a jump of the camera they
+// are only collected: there are hundreds, and Make_Start_Textures() asks for some in each frame
+void prefetch_texture(texture_bank &Textures, texture_handle const Texture, glm::dvec3 const &Origin, bool const Collect,
+	std::vector<texture_handle> &Collected)
+{
+	if ((false == Collect) || (false == simulation::is_ready))
+	{
+		Textures.prefetch(Texture, Origin);
+	}
+	if (Collect && (Texture > 0))
+	{
+		Collected.push_back(Texture);
+	}
+}
+} // namespace
+
 void vulkan14_renderer::Prefetch_Textures(TModel3d *Model, material_data const *Skins, glm::dvec3 const &Origin)
 {
+	m_startorigin = Origin;
 	if (false == Prefetches_Textures())
 	{
 		return;
@@ -5798,11 +5815,7 @@ void vulkan14_renderer::Prefetch_Textures(TModel3d *Model, material_data const *
 	{
 		for (auto const texture : modelTextures.Of(Model, m_materials))
 		{
-			textures.prefetch(texture, Origin);
-			if (m_collectstart)
-			{
-				m_starttextures.push_back(texture);
-			}
+			prefetch_texture(textures, texture, Origin, m_collectstart, m_starttextures);
 		}
 	}
 	if (Skins == nullptr)
@@ -5815,19 +5828,6 @@ void vulkan14_renderer::Prefetch_Textures(TModel3d *Model, material_data const *
 	}
 }
 
-namespace
-{
-// a texture of a material read ahead, and kept among those around the start while they are collected
-void prefetch_texture(texture_bank &Textures, texture_handle const Texture, glm::dvec3 const &Origin, bool const Collect,
-	std::vector<texture_handle> &Collected)
-{
-	Textures.prefetch(Texture, Origin);
-	if (Collect && (Texture > 0))
-	{
-		Collected.push_back(Texture);
-	}
-}
-} // namespace
 
 void vulkan14_renderer::Prefetch_Material(material_handle const Material, glm::dvec3 const &Origin)
 {
@@ -5876,6 +5876,20 @@ std::size_t vulkan14_renderer::Make_Start_Textures()
 	{
 		return 0;
 	}
+	if (simulation::is_ready)
+	{
+		// asked for and waited for, for a part of the frame. what is read goes to the card once it's drawn
+		auto const end{std::chrono::steady_clock::now() + std::chrono::milliseconds(12)};
+		std::erase_if(m_starttextures, [this, end](texture_handle const Handle) {
+			if (std::chrono::steady_clock::now() > end)
+			{
+				return false;
+			}
+			m_context->textures->prefetch(Handle, m_startorigin);
+			return false == m_context->textures->texture(Handle).being_read();
+		});
+		return m_starttextures.size();
+	}
 	std::size_t left{0};
 	for (auto const handle : m_starttextures)
 	{
@@ -5892,6 +5906,11 @@ std::size_t vulkan14_renderer::Make_Start_Textures()
 		m_starttextures.clear();
 	}
 	return left;
+}
+
+std::size_t vulkan14_renderer::Textures_Drawn_Late() const
+{
+	return m_context->pending.late_count.load();
 }
 
 std::size_t vulkan14_renderer::Textures_Being_Read() const

@@ -913,10 +913,6 @@ void RelieveMemory(texture_bank &Textures, resources const &Resources)
 {
 	auto &pending{*Resources.pending};
 	auto const missing{pending.missingBytes.exchange(0)};
-	if (false == Global.gfx_vulkan_releasetextures)
-	{
-		return;
-	}
 	// something isn't there for want of memory: what was drawn a few seconds ago goes too
 	std::chrono::seconds const idle{missing > 0 ? 3 : 10};
 	auto const now{std::chrono::steady_clock::now()};
@@ -1291,9 +1287,9 @@ vulkan14_texture::make_result vulkan14_texture::make_image(texture_format const 
 		m_made = true;
 	}
 
-	if ((true == Global.ResourceMove) || (false == Global.ResourceSweep) || (true == streamed()))
+	if (true == streamed())
 	{
-		// if garbage collection is disabled we don't expect having to upload the texture more than once
+		// read from the file again when it's needed after a release
 		data = std::vector<unsigned char>();
 		data_state = resource_state::none;
 	}
@@ -1372,7 +1368,7 @@ void vulkan14_texture::release()
 		}
 		else if (type != "internalsrc:")
 		{
-			// the data went after the upload (gfx.resource.move): read from the file again, instead of from the gpu
+			// the data went after the upload: read from the file again
 			reload_on_use = true;
 		}
 	}

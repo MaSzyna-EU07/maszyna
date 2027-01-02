@@ -152,7 +152,6 @@ bool StartRenderer(bool const Software, bool const Shadows)
 	Global.gfx_framebuffer_width = 64;
 	Global.gfx_framebuffer_height = 64;
 	Global.gfx_texture_streaming = false;
-	Global.gfx_texture_releasedistance = 0.f;
 	// summer daylight, which picks the seasonal variants of models and materials and keeps the lamps off
 	Global.Season = "summer:";
 	Global.Overcast = 0.f;

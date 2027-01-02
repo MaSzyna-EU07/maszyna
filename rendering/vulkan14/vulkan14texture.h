@@ -216,7 +216,7 @@ struct resources
 };
 
 // lets go of the textures unused the longest when the device memory comes near its budget, or when something couldn't be allocated; they
-// are made again when they're drawn (gfx.vulkan.releasetextures). called about once a second by the thread of the renderer, between the
+// are made again when they're drawn. called about once a second by the thread of the renderer, between the
 // frames
 void RelieveMemory(texture_bank &Textures, resources const &Resources);
 

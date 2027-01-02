@@ -11,8 +11,8 @@ http://mozilla.org/MPL/2.0/.
 
 // the geometry of the streamed scenery models around the camera asked of the streamer ahead of their drawing, and kept while they're
 // near (modelstreaming, rendering/geometrystreamer.h): the cells within the draw range and a margin are gone through, a part of them
-// at a frame, and every model whose instance would be drawn from within the margin is asked for, the nearer the sooner. with
-// gfx.textures.streaming the data of the textures of the instances is read ahead too, where the renderer has it read so
+// at a frame, and every model whose instance would be drawn from within the margin is asked for, the nearer the sooner. the
+// textures of the instances are read ahead and kept too, where the renderer has it done so
 // (gfx_renderer::Prefetches_Textures())
 
 #include <cstddef>
