@@ -40,13 +40,13 @@ struct BrakeBlending
 	double edForceFactor = 1; // MED_FrEDFactor: the factor of the force of the ED brake, to correct the blending
 	double edFirstDelay = 0; // MED_FirstDelayED: the delay of the ED brake coming in, the first time [s]
 	double edNextDelay = 0; // MED_ScndDelayED: the delay of the ED brake growing, the times after [s]
+	bool edDelayEachBraking = false; // MED_DelayEachBraking: edFirstDelay before the ED brake of every braking; without it not at the first one after loading, nor after one the unit has coasted since
 	// the ED brake handed over to the EP one before a stop, once under the speed its full force ends at (Vh1)
 	double edFadeRate = 0; // EdFadeRate: the deceleration the ED brake gives up in a second and the EP brake takes over [m/s3]; 0: it fades with the speed (Vh0, Vh1)
 	double edFadeDelay = 0; // EdFadeDelay: how long before the ED brake the EP one starts, for its cylinders to fill [s]
 	// the state
 	double epCorrectionTimer = 0; // how long the force of the EP brake has been corrected [s]
 	double edDelayTimer = 0; // the count of the delay of the ED brake [s]
-	bool edDelayEachBraking = false; // MED_DelayEachBraking: edFirstDelay before the ED brake of every braking; without it not at the first one after loading, nor after one the unit has coasted since
 	double edFadeTime = -1; // how long the ED brake has been handed over [s], negative when it isn't
 	double edFadeForce = 0; // the force of the ED brake of the consist as the handing over started [N]
 	bool edFading = false; // the ED brake of the vehicle fades with the time and not with the speed, as the lead vehicle has it

@@ -1725,7 +1725,7 @@ class Vehicle
 	void InductionMotorSpeedControl(double dt);
 	void SpeedControlByTime(double dt);
 	void SpeedControlByPosition(double dt);
-	void InductionMotorBrakeBlending(double ActiveInverters, double &PosRatio, double &tmp);
+	bool InductionMotorBrakeBlending(double ActiveInverters, double &PosRatio, double &tmp);
 	double EDShare(double Demand, double SpeedRamp) const;
 	bool ElectrodynamicLosses() const;
 	double GearEfficiency() const;

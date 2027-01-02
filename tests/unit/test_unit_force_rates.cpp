@@ -6,6 +6,7 @@
 #include "physics/brakes.h"
 #include "physics/consistbraking.h"
 
+#include <algorithm>
 #include <cmath>
 #include <string>
 #include <utility>
@@ -161,6 +162,29 @@ TEST_CASE("force times: a share of the electrodynamic brake has the built-in rat
 	CHECK(traction.ChangeTime(1.0, 0.0) == 2.0);
 	CHECK(traction.ChangeTime(-0.5, 0.0) == 0.0);
 	CHECK(traction.ChangeTime(-0.5, 1.0) == 0.0);
+}
+
+TEST_CASE("force times: a short time takes the force to the demand and no further") {
+	for (auto const time : {0.1, 0.25}) {
+		CAPTURE(time);
+		emu unit{{{"ForceRiseTime", time}, {"ForceFallTime", time}}};
+		REQUIRE(unit.ready);
+		unit.hold(30.0, 1.0);
+		for (auto const demand : {1.0, 0.0}) {
+			CAPTURE(demand);
+			unit.power(demand > 0.0 ? unit.cab().MainCtrlPosNo : 0);
+			unit.hold(30.0, 1.0);
+			CHECK(unit.share() == doctest::Approx(demand));
+			// and stays there
+			auto const reached{unit.share()};
+			auto swing{0.0};
+			for (auto count{0}; count < 100; ++count) {
+				unit.hold(30.0, step_time);
+				swing = std::max(swing, std::abs(unit.share() - reached));
+			}
+			CHECK(swing == 0.0);
+		}
+	}
 }
 
 TEST_CASE("FD1 valve: an EMU has it 3.5 times as fast as the others, unless the .fiz says otherwise") {
