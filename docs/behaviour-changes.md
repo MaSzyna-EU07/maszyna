@@ -1561,8 +1561,9 @@ existing data.
   supply goes off: the battery of the vehicle switched off changes nothing while another one feeds its circuit. A
   pipe with `LPOff` or more in it as the 24 V comes on counts as filled. The AI holds the button as it stands,
   before its first start too. The hints for the driver don't tell of the button. In a snapshot saved before this
-  change a pipe not locked, with the 24 V on, counts as filled. Without `LPOff` or the button the key is ignored,
-  with a line in the log. Notices: nobody without the key. Needs: the key in the .fiz of the vehicles.
+  change a pipe not locked, with the 24 V on, counts as filled. Without the button, or an `LPOff` over 0 and under
+  `HiPP`, the key is ignored, with a line in the log. Notices: nobody without the key. Needs: the key in the .fiz of
+  the vehicles.
 - **Files for the Newag Impuls 36WEa by its documentation** (#1480). `docs/36wea/` has the physics of its
   three cars, with the figures of its technical and operating documentation and the assumed ones marked, see
   `docs/36wea-physics.md`. Notices: nobody until the files of the variants in `dynamic/` take them. Needs: a merge of

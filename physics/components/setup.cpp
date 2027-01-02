@@ -253,16 +253,18 @@ void physics::Vehicle::FindUniversalNoPowerPosition()
 	}
 }
 
-// the first filling of the brake pipe takes a button which unlocks it: without one nothing would ever fill the pipe
+// the first filling of the brake pipe takes a button which unlocks it, and a pressure the pipe gets to: without them nothing
+// would ever unlock it
 void physics::Vehicle::CheckFirstPipeFill()
 {
 	if (false == brakes.pipeLock.firstFillByButton)
 	{
 		return;
 	}
-	if (false == brakes.config.HasUniversalButton(TUniversalBrake::ub_UnlockPipe) || brakes.pipeLock.offPressure <= 0.0)
+	auto const reachable{brakes.pipeLock.offPressure > 0.0 && brakes.pipeLock.offPressure < brakes.config.pipeHighPressure};
+	if (false == brakes.config.HasUniversalButton(TUniversalBrake::ub_UnlockPipe) || false == reachable)
 	{
-		ErrorLog(std::format("Bad fiz: FirstPipeFillByButton ignored in {}, it works only with LPOff and a button of UBB1..UBB3 with 2", TypeName));
+		ErrorLog(std::format("Bad fiz: FirstPipeFillByButton ignored in {}, it works only with LPOff over 0 and under HiPP, and a button of UBB1..UBB3 with 2", TypeName));
 		brakes.pipeLock.firstFillByButton = false;
 	}
 }

@@ -12,8 +12,9 @@ of them, here five). A key these files don't have stays in the file of the varia
 lights, the sounds, the doors, the speed control, the AI, the lock of the brake pipe, the relays, what brakes in an
 emergency, and the rest of them. Only these are left out:
 
-- in cars a and c `eimclf=Yes`: with it half of the setting gives 68% of the force, without it 50%. The DTR doesn't tell of
-  such a curve. And `fcfuH`, which is `fcfu` without it;
+- in cars a and c `eimclf=Yes`: with it half of the demand gives 68% of the force, without it 50% (the position 5 of 10 of the
+  variants asks for 0.44: 63% and 44%). The DTR doesn't tell of such a curve. And `fcfuH`, which is `fcfu` without
+  it;
 - in car b, which has no pantograph and no cab, the `Power:` section, `HAO` and `OMP`; its brake valve is that of these files;
 - in all of them `ValvePNBArea` (Z-26), `MaxCurrent`, `MED_EPVC=No` and `MED_Ncor=No` (the defaults), and the `MBF` of the hand
   brake, which the unit doesn't have.

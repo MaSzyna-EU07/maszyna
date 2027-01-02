@@ -147,17 +147,20 @@ TEST_CASE("first fill of the brake pipe: some air left in the pipe, between LPOn
 	}
 }
 
-TEST_CASE("first fill of the brake pipe: the key is ignored without the button or LPOff, and the log says so") {
-	for (auto const *missing : {"", "UBB1", "LPOff"}) {
-		CAPTURE(missing);
+TEST_CASE("first fill of the brake pipe: the key is ignored without the button or an LPOff the pipe gets to, and the log says so") {
+	struct setting {
+		char const *key;
+		double value;
+		bool taken;
+	};
+	for (auto const &[key, value, taken] : {setting{"LPOff", 4.3, true}, setting{"LPOff", 4.9, true}, setting{"LPOff", 5.0, false}, setting{"LPOff", 43.0, false},
+	                                        setting{"LPOff", 0.0, false}, setting{"LPOff", -1.0, false}, setting{"UBB1", 0.0, false}}) {
+		CAPTURE(key);
+		CAPTURE(value);
 		test::log_capture const log;
-		auto car{definition::fiz("impuls_v1/31we-a_pr").set("Brake", "FirstPipeFillByButton", "Yes")};
-		if (*missing != 0) {
-			car.set("Brake", missing, *missing == 'U' ? 0 : -1);
-		}
-		vehicle loco{car};
-		CHECK(test::Logged(log, "FirstPipeFillByButton ignored in") == (*missing != 0));
-		CHECK(loco->brakes.pipeLock.firstFillByButton == (*missing == 0));
+		vehicle loco{definition::fiz("impuls_v1/31we-a_pr").set("Brake", "FirstPipeFillByButton", "Yes").set("Brake", "HiPP", 5).set("Brake", key, value)};
+		CHECK(test::Logged(log, "FirstPipeFillByButton ignored in") != taken);
+		CHECK(loco->brakes.pipeLock.firstFillByButton == taken);
 	}
 }
 
