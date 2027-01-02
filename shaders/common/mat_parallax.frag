@@ -87,11 +87,11 @@ vec2 ParallaxMapping(vec2 f_coord, vec3 viewDir)
 	vec2 dcoorddx = dFdx(f_coord);
 	vec2 dcoorddy = dFdy(f_coord);
 
-	if (pos_len > 100.0) {
+	if ((pos_len > 100.0) || (bed_relief(UserData.x, pos_len) <= 0.0)) {
 		return f_coord;
 	}
 	// the shift fades out before the distance it stops at, so it doesn't switch off at once there
-	float fade = 1.0 - smoothstep(80.0, 100.0, pos_len);
+	float fade = (1.0 - smoothstep(80.0, 100.0, pos_len)) * bed_relief(UserData.x, pos_len);
 
 	if (EXTRAEFFECTS_ENABLED)
 	{

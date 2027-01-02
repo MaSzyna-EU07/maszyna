@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include <string>
 #include <string_view>
 #include "utilities/Classes.h"
+#include "utilities/functionref.h"
 #include "utilities/utilities.h"
 #include "physics/vehicletypes.h"
 #include "physics/components/fieldshuntbutton.h"
@@ -358,7 +359,7 @@ public:
     // what the driver goes by on the route, for the screens of the cab and the events
     double DesiredVelocity() const { return VelDesired; }
     // a bus is to stand where it is, in a bay (world/RoadBusStop.h). it's told so again and again, and goes on once it no longer is
-    void HoldAtBusStop() { busStopHoldEnd = ElapsedTime + 1.0; }
+    void HoldAtBusStop() { busStopHoldEnd = ElapsedTime + bus_stop_hold; }
     // the resultant acceleration the driver wants, gravity included, as it compares it with AbsAccS [m/s2]
     double DesiredAcceleration() const { return AccDesired + fAccDesiredGravity; }
     double RoadVelocity() const { return VelRoad; }
@@ -378,7 +379,7 @@ public:
     // timetable and what it has made up its mind about, written to an entry of the snapshot and set from one. Left tells
     // the vehicles the load left as the scenery made them, which can't be the ends of the consist
     void snapshot_save( simulation::snapshot::record &Entry ) const;
-    void snapshot_load( simulation::snapshot::record const &Entry, std::function<bool( TDynamicObject const * )> const &Left );
+    void snapshot_load( simulation::snapshot::record const &Entry, function_ref<bool( TDynamicObject const * )> Left );
 private:
     void snapshot_save_table( simulation::snapshot::record &Entry ) const;
     bool snapshot_load_table( simulation::snapshot::record const &Entry );
@@ -631,6 +632,7 @@ private:
     ByEnd<int> m_lighthints = { -1, -1 }; // suggested light patterns
     double AccPreferred = 0.0; // preferowane przyspieszenie (wg psychiki kierującego, zmniejszana przy wykryciu kolizji)
     double AccDesired = 0.0; // przyspieszenie, jakie ma utrzymywać (<0:nie przyspieszaj,<-0.1:hamuj)
+    static constexpr double bus_stop_hold{1.0}; // [s] how long a bus is held for by one call of the stop
     double busStopHoldEnd = -1.0; // the time until which a bus is to stand in a bay [s]
     double VelDesired = 0.0; // predkość, z jaką ma jechać, wynikająca z analizy tableki; <=VelSignal
     double fAccDesiredAv = 0.0; // uśrednione przyspieszenie z kolejnych przebłysków świadomości, żeby ograniczyć migotanie

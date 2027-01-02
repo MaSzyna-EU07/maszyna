@@ -63,13 +63,15 @@ struct Progress {
 	std::atomic<bool> stop{false};
 };
 
+// lets go of a scene where only its name is known
+struct SceneRelease {
+	void operator()(Scene *scene) const noexcept;
+};
+
 // a scenery read for a merge
 class Scenery {
 public:
 	Scenery();
-	~Scenery();
-	Scenery(Scenery &&) noexcept;
-	Scenery &operator=(Scenery &&) noexcept;
 
 	// reads the stored scenario (relative to the folder of the sceneries) with its packages. returns the empty string on success, the
 	// reason why it can't be merged otherwise. on any thread
@@ -86,7 +88,7 @@ public:
 	Scene const &Content() const { return *m_scene; }
 
 private:
-	std::unique_ptr<Scene> m_scene;
+	std::unique_ptr<Scene, SceneRelease> m_scene;
 };
 
 // how a placement was found

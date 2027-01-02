@@ -45,7 +45,7 @@ struct index_fingerprint
 
 	bool operator==(index_fingerprint const &) const = default;
 };
-index_fingerprint fingerprint_of(std::filesystem::path const &Folder, std::string const &Map);
+index_fingerprint fingerprint_of(std::filesystem::path const &Folder, std::string_view const Map);
 
 // the index written as text with its fingerprint, and read back; none from a text which isn't one, or of another version
 std::string write_index(scenario_index const &Index, index_fingerprint const &Fingerprint);

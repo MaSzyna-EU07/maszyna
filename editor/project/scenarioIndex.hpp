@@ -79,9 +79,9 @@ struct scenario_index
 {
 	std::string map;
 	// what the files of the map define, the names made small
-	std::set<std::string> tracks;
-	std::set<std::string> events;
-	std::set<std::string> memcells;
+	std::set<std::string, std::less<>> tracks;
+	std::set<std::string, std::less<>> events;
+	std::set<std::string, std::less<>> memcells;
 	std::vector<scenario_use> scenarios; // the ones using the map, in the order of their files
 	std::vector<std::string> problems; // includes which can't be read and the like, by scenario
 };

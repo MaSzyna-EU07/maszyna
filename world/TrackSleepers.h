@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -29,7 +30,8 @@ class TSubModel;
 // parts is drawn whole, stretched. The sleepers of plain tracks are a whole model of their own, set with sleepers3dplain, drawn
 // at their own length. A track can have models of its own: of its sleepers with sleepermodel, of its timbers with timbermodel.
 // A model of timbers put together from parts can have the fastenings of the rails among its submodels too: plate, chair and
-// check, put on the timbers where the rails lie on them, and the rails sit on the plate.
+// check, put on the timbers where the rails lie on them, and the rails sit on the plate. With clip the rails of a frog, too close for the
+// plates with their clips, lie on a plain plate and are held on the sides with the room for it.
 namespace track_sleepers {
 
 // the parts of the model a beam is put together from, by the names of the submodels, as the indices of what's kept of each
@@ -43,9 +45,11 @@ int constexpr part_check { 5 }; // the fastening of a rail with another one clos
                                 // origin under the rail, the other one on its +x side
 int constexpr part_slide { 6 }; // the slide plate of the chair, apart from it on its -x side, from the edge of the foot of the stock rail
                                 // on, shortened toward it where another rail lies close
-int constexpr part_count { 7 };
+int constexpr part_clip { 7 }; // a clip by itself with its bolt, its origin under the middle of the foot of the rail it holds, on its +x side: put
+                               // on a plain plate where a plate with its clips doesn't fit among the rails close beside
+int constexpr part_count { 8 };
 // the names of the submodels of the parts
-inline constexpr std::array<char const *, part_count> part_names { "begin", "main", "end", "plate", "chair", "check", "slide" };
+inline constexpr std::array<char const *, part_count> part_names { "begin", "main", "end", "plate", "chair", "check", "slide", "clip" };
 // the parts a timber is put together from, the fastenings after them
 int constexpr timber_parts { part_end + 1 };
 
@@ -134,6 +138,8 @@ beam_model const *timber_model( TTrack const &Track );
 beam_model const *plain_model( TTrack const &Track );
 // the model of timbers set for the track itself or in eu07.ini, not looking at the tracks about it
 beam_model const *own_timber_model( TTrack const &Track );
+// how high over the points of the track the tops of its timbers lie, by the plates under the feet of its rails; none where it lays none
+std::optional<double> timber_top( TTrack const &Track );
 // the model the track lays the timbers of the beams of: its own, else that of the tracks most of its timbers carry with one of their
 // own, as a switch it shares its timbers with, else the one of eu07.ini
 beam_model const *timber_model( TTrack const &Track, std::vector<beam> const &Beams );
@@ -223,5 +229,7 @@ layout_check check();
 // across all of their rails turned to the bisectors of frogs and crossings, and the plain sleepers square to each track where no
 // timber carries it, in step with the timbers. every beam is laid with one track of the cluster
 std::vector<beam> place( TTrack const &Track );
+// the beams laid with all the tracks of its cluster, those under the track among them whichever of the tracks they're laid with
+std::vector<beam> place_around( TTrack const &Track );
 
 } // namespace track_sleepers

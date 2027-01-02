@@ -662,7 +662,8 @@ std::vector<TDynamicObject *> const &lamp_shadows::lamp_vehicles(glm::dvec3 cons
 	{
 		for (auto *vehicle : simulation::Vehicles.sequence())
 		{
-			if (glm::length(vehicle->GetPosition() - Camera) <= vehiclesrange + vehicle->radius())
+			// one taken off the road stays in the table where it was
+			if (vehicle->bEnabled && (glm::length(vehicle->GetPosition() - Camera) <= vehiclesrange + vehicle->radius()))
 				m_lamps.vehicles.emplace_back(vehicle);
 		}
 	}

@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorInfra.hpp"
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
@@ -78,10 +79,13 @@ struct anchor
 	bool doubtful() const { return confidence < doubtful_below; }
 };
 
+// the lines the old tracks became, by the names of the tracks made small
+using lines_by_name = std::map<std::string, line_id, std::less<>>;
+
 // the anchors of the objects to the lines of the network, numbered from First: each to the line it stands by, as near as it is and as its
 // events and memory cells name its tracks (Tracks: the lines the old tracks of the names, made small, became); the objects standing by no
 // line left out. In the order of the objects
-std::vector<anchor> infer_anchors(network const &Network, std::vector<lineside_object> const &Objects, std::map<std::string, line_id> const &Tracks, std::uint32_t const First = 1);
+std::vector<anchor> infer_anchors(network const &Network, std::vector<lineside_object> const &Objects, lines_by_name const &Tracks, std::uint32_t const First = 1);
 
 // where the anchored object stands along its line now: its location, yaw and points; none where its line is gone
 struct placement

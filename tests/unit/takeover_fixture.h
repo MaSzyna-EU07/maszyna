@@ -79,8 +79,8 @@ inline old_line cut(layout::solved_line const &Line, unsigned const Seed, double
 	old_line result;
 	result.line = Line;
 	std::mt19937 random{Seed}; // NOSONAR: seeded for repeatable tests, nothing secret is drawn
-	std::uniform_real_distribution<double> length{Shortest, Longest};
-	std::uniform_real_distribution<double> shake{-1.0, 1.0};
+	std::uniform_real_distribution length{Shortest, Longest};
+	std::uniform_real_distribution shake{-1.0, 1.0};
 	std::bernoulli_distribution backwards{0.3};
 	result.cuts.push_back(0.0);
 	while (result.cuts.back() + Longest < Line.length) {
@@ -104,10 +104,10 @@ inline old_line cut(layout::solved_line const &Line, unsigned const Seed, double
 	for (std::size_t i = 0; i + 1 < result.cuts.size(); ++i) {
 		auto const path{path_between(Line, joints[i], joints[i + 1], result.cuts[i], result.cuts[i + 1], Noise.round_rolls)};
 		if (backwards(random)) {
-			result.chain.push_back({geometry::reversed(path), false});
+			result.chain.emplace_back(geometry::reversed(path), false);
 		}
 		else {
-			result.chain.push_back({path, true});
+			result.chain.emplace_back(path, true);
 		}
 	}
 	return result;

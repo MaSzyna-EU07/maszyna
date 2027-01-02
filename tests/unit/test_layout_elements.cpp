@@ -7,12 +7,13 @@
 #include "editor/layout/layoutLine.hpp"
 
 #include <cmath>
+#include <numbers>
 
 namespace {
 
 using layout::element_kind;
 
-double constexpr kPi{3.14159265358979323846};
+double constexpr kPi{std::numbers::pi};
 
 glm::dvec2 const kOrigin{0.0, 0.0};
 glm::dvec2 const kAlong{1.0, 0.0};

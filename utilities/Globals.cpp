@@ -55,7 +55,7 @@ void global_settings::LoadIniFile(std::string const &asFileName)
 	// initialize season data in case the main config file doesn't. a file read on top of it (-ini) leaves the day it gave
 	if (fMoveLight == 0.f)
 	{
-		std::tm const tm = local_tm(std::time(nullptr));
+		std::tm const tm = local_tm(std::chrono::system_clock::to_time_t(std::chrono::system_clock::now()));
 
 		fMoveLight = static_cast<float>(tm.tm_yday + 1); // numer bieżącego dnia w roku
 		simulation::Environment.compute_season(static_cast<int>(fMoveLight));
@@ -785,6 +785,7 @@ constexpr auto gfxSettings{std::to_array<plain_setting>({
     {"treegenx.season", &readSetting<&global_settings::treegenx_season>},
     {"treegenx.wind", &readSetting<&global_settings::treegenx_wind>},
     {"treegenx.translucency", &readSetting<&global_settings::treegenx_translucency>},
+    {"treegenx.leaflight", &readSetting<&global_settings::treegenxLeafLight>},
     {"treegenx.generate", &readSetting<&global_settings::treegenx_generate>},
     {"treegenx.classic", &readSetting<&global_settings::treegenx_classic>},
     {"treegenx.classicmodels", &readSetting<&global_settings::treegenxClassicModels>},
@@ -800,12 +801,12 @@ constexpr auto gfxSettings{std::to_array<plain_setting>({
     {"gfx.depthprepass.scene", &readSetting<&global_settings::gfx_depthprepass_scene>},
     {"gfx.depthprepass.replay", &readSetting<&global_settings::gfx_depthprepass_replay>},
     {"gfx.grass", &readSetting<&global_settings::gfx_grass>},
-    {"gfx.grass.classic", &readSetting<&global_settings::gfx_grass_classic>},
-    {"gfx.grass.ground", &readSetting<&global_settings::grassGround>},
+    {"gfx.ballast.scatter", &readSetting<&global_settings::ballastScatter>},
     {"gfx.grass.far", &readSetting<&global_settings::gfx_grass_far>},
     {"gfx.grass.light", &readSetting<&global_settings::gfx_grass_light>},
     {"gfx.grass.shade", &readSetting<&global_settings::gfx_grass_shade>},
     {"gfx.grass.winter", &readSetting<&global_settings::grassWinter>},
+    {"gfx.grass.natural", &readSetting<&global_settings::grassNatural>},
     {"catenary.arcing", &readSetting<&global_settings::CatenaryArcing>},
     {"gfx.smoke.gpu", &readSetting<&global_settings::gfx_smoke_gpu>},
     {"gfx.smoke.lighting", &readSetting<&global_settings::gfx_smoke_lighting>},
@@ -846,6 +847,7 @@ constexpr auto gfxSettings{std::to_array<plain_setting>({
     {"gfx.water.fog", &readSetting<&global_settings::gfx_water_fog>},
     {"gfx.skyvisibility.sun", &readSetting<&global_settings::gfx_skyvisibility_sun>},
     {"gfx.wetsurfaces", &readSetting<&global_settings::gfx_wetsurfaces>},
+    {"gfx.puddles", &readSetting<&global_settings::fieldPuddles>},
     {"gfx.skyvisibility.fog", &readSetting<&global_settings::gfx_skyvisibility_fog>},
     {"gfx.skyvisibility.tunnels", &readSetting<&global_settings::gfx_skyvisibility_tunnels>},
     {"gfx.tunnelflags", &readSetting<&global_settings::gfx_tunnelflags>},
@@ -1033,6 +1035,9 @@ constexpr auto removedSettings{std::to_array<removed_setting>({
     // the size of the image is a part of the size of the window now
     {"gfx.framebuffer.width", ", use gfx.buffer.percent"},
     {"gfx.framebuffer.height", ", use gfx.buffer.percent"},
+    // grass grown by the game where the author of the scenery put none, or other than the author put
+    {"gfx.grass.classic", ", the grass is painted in the editor"},
+    {"gfx.grass.ground", ", the grass is painted in the editor"},
 })};
 
 // the readers of the tables: false for a key which isn't in theirs
@@ -3305,6 +3310,7 @@ global_settings::export_picture_as_text( std::ostream &Output ) const {
     export_as_text( Output, "treegenx.share", treegenx_share );
     export_as_text( Output, "treegenx.wind", treegenx_wind );
     export_as_text( Output, "treegenx.translucency", treegenx_translucency );
+    export_as_text( Output, "treegenx.leaflight", treegenxLeafLight );
     export_as_text( Output, "treegenx.season", treegenx_season );
     export_as_text( Output, "treegenx.generate", treegenx_generate );
     export_as_text( Output, "treegenx.classic", treegenx_classic );
@@ -3322,12 +3328,12 @@ global_settings::export_picture_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.depthprepass.scene", gfx_depthprepass_scene );
     export_as_text( Output, "gfx.depthprepass.replay", gfx_depthprepass_replay );
     export_as_text( Output, "gfx.grass", gfx_grass );
-    export_as_text( Output, "gfx.grass.classic", gfx_grass_classic );
-    export_as_text( Output, "gfx.grass.ground", grassGround );
+    export_as_text( Output, "gfx.ballast.scatter", ballastScatter );
     export_as_text( Output, "gfx.grass.far", gfx_grass_far );
     export_as_text( Output, "gfx.grass.light", gfx_grass_light );
     export_as_text( Output, "gfx.grass.shade", gfx_grass_shade );
     export_as_text( Output, "gfx.grass.winter", grassWinter );
+    export_as_text( Output, "gfx.grass.natural", grassNatural );
     export_as_text( Output, "gfx.grass.distance", gfx_grass_distance );
     export_as_text( Output, "gfx.grass.fadedistance", gfx_grass_fadedistance );
     export_as_text( Output, "gfx.grass.density", gfx_grass_density );
@@ -3441,6 +3447,7 @@ global_settings::export_picture_as_text( std::ostream &Output ) const {
         export_as_text( Output, "gfx.snow", std::string{ snowlevels[ static_cast<std::size_t>( std::clamp( gfx_snow, 0, 2 ) ) ] } );
     }
     export_as_text( Output, "gfx.wetsurfaces", gfx_wetsurfaces );
+    export_as_text( Output, "gfx.puddles", fieldPuddles );
     {
         std::array<std::string_view, 3> const wakelevels { "no", "medium", "max" };
         export_as_text( Output, "gfx.snow.wake", std::string{ wakelevels[ static_cast<std::size_t>( std::clamp( gfx_snow_wake, 0, 2 ) ) ] } );

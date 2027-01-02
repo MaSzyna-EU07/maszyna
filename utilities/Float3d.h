@@ -328,33 +328,21 @@ inline float Det2x2(float a, float b, float c, float d)
     return a * d - b * c;
 };
 
-inline float Det3x3(float a1, float a2, float a3, float b1, float b2, float b3, float c1, float c2,
-                    float c3)
+inline float Det3x3(float3 const &a, float3 const &b, float3 const &c)
 { // obliczenie wyznacznika macierzy 3×3
-    return +a1 * Det2x2(b2, b3, c2, c3) - b1 * Det2x2(a2, a3, c2, c3) + c1 * Det2x2(a2, a3, b2, b3);
+    return +a.x * Det2x2(b.y, b.z, c.y, c.z) - b.x * Det2x2(a.y, a.z, c.y, c.z) + c.x * Det2x2(a.y, a.z, b.y, b.z);
 };
 
 inline
 float Det(const float4x4 &m)
 { // obliczenie wyznacznika macierzy 4×4
-    float a1 = m[0][0];
-    float a2 = m[1][0];
-    float a3 = m[2][0];
-    float a4 = m[3][0];
-    float b1 = m[0][1];
-    float b2 = m[1][1];
-    float b3 = m[2][1];
-    float b4 = m[3][1];
-    float c1 = m[0][2];
-    float c2 = m[1][2];
-    float c3 = m[2][2];
-    float c4 = m[3][2];
-    float d1 = m[0][3];
-    float d2 = m[1][3];
-    float d3 = m[2][3];
-    float d4 = m[3][3];
-    return +a1 * Det3x3(b2, b3, b4, c2, c3, c4, d2, d3, d4) -
-           b1 * Det3x3(a2, a3, a4, c2, c3, c4, d2, d3, d4) +
-           c1 * Det3x3(a2, a3, a4, b2, b3, b4, d2, d3, d4) -
-           d1 * Det3x3(a2, a3, a4, b2, b3, b4, c2, c3, c4);
+    float const a1 = m[0][0];
+    float const b1 = m[0][1];
+    float const c1 = m[0][2];
+    float const d1 = m[0][3];
+    float3 const a{ m[1][0], m[2][0], m[3][0] };
+    float3 const b{ m[1][1], m[2][1], m[3][1] };
+    float3 const c{ m[1][2], m[2][2], m[3][2] };
+    float3 const d{ m[1][3], m[2][3], m[3][3] };
+    return +a1 * Det3x3(b, c, d) - b1 * Det3x3(a, c, d) + c1 * Det3x3(a, b, d) - d1 * Det3x3(a, b, c);
 };

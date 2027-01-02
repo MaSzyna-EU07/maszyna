@@ -611,7 +611,7 @@ void put_section(std::string &Output, std::uint32_t const Sectionindex, basic_se
 }
 
 // gives up on the file being written. returns: false, for the caller to pass on
-bool discard(std::ofstream &Output, std::string const &Filename)
+bool discard(std::ofstream &Output, std::filesystem::path const &Filename)
 {
 	Output.close();
 	std::error_code error;
@@ -620,12 +620,12 @@ bool discard(std::ofstream &Output, std::string const &Filename)
 }
 
 // stores what was taken in from the text in specified file. returns: true on success, false otherwise
-bool write_content(conversion &Conversion, std::vector<std::string> const &Materials, std::string const &Filename, std::string &Message)
+bool write_content(conversion &Conversion, std::vector<std::string> const &Materials, std::filesystem::path const &Filename, std::string &Message)
 {
 	std::ofstream output{Filename, std::ios::binary | std::ios::trunc};
 	if (output.fail())
 	{
-		Message = "can't write to file \"" + Filename + "\"";
+		Message = "can't write to file \"" + Filename.string() + "\"";
 		return false;
 	}
 
@@ -689,7 +689,7 @@ bool write_content(conversion &Conversion, std::vector<std::string> const &Mater
 	output.flush();
 	if (output.fail())
 	{
-		Message = "can't write to file \"" + Filename + "\"";
+		Message = "can't write to file \"" + Filename.string() + "\"";
 		return discard(output, Filename);
 	}
 	return true;
@@ -708,7 +708,7 @@ bool terrain_file::write(std::string const &Text, std::string const &Binaryfile,
 		return false;
 	}
 
-	auto const temporaryfile{Binaryfile + ".tmp"};
+	std::filesystem::path const temporaryfile{Binaryfile + ".tmp"};
 	if (false == write_content(terrain, scope.materials(), temporaryfile, Message))
 	{
 		return false;

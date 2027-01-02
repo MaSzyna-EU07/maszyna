@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/transparenthash.h"
 #include "world/whoismode.h"
 #include "world/eventnames.h"
+#include "world/eventqueue.h"
 
 #include <algorithm>
 #include <functional>
@@ -181,7 +182,6 @@ public:
     scene::group_handle group() const;
 	std::string const &name() const { return m_name; }
 // members
-    basic_event *m_next { nullptr }; // następny w kolejce // GE#674: replace with event list in the manager
     basic_event *m_sibling { nullptr }; // kolejny event z tą samą nazwą - od wersji 378
     std::string m_name;
     bool m_ignored { false }; // replacement for tp_ignored
@@ -1050,11 +1050,10 @@ public:
     inline void purge (TEventLauncher *Launcher) {
 		m_radiodrivenlaunchers.purge(Launcher);
 		m_inputdrivenlaunchers.purge(Launcher); }
-    // returns first event in the queue
-    inline
-    basic_event *
-        begin() {
-            return QueryRootEvent; }
+    // the events in the queue, in the order they run in
+    event_queue<basic_event> const &
+        queued() const {
+            return m_queue; }
 
 	basic_event*
 	    FindEventById(uint32_t id);
@@ -1201,8 +1200,6 @@ private:
         log_lost_call( basic_event &Event, TDynamicObject const *Owner );
     static double
         departure_delay( basic_event const &Event, TDynamicObject const &Owner );
-    void
-        insert_queued( basic_event *Event );
 // types
     using event_sequence = std::deque<basic_event *>;
     using event_map = std::unordered_map<std::string, std::size_t, transparent_string_hash, std::equal_to<>>;
@@ -1228,8 +1225,7 @@ private:
     // name of the event and of the vehicle which launched it
     deferred_events m_deferred;
     std::map<std::uint64_t, std::vector<std::pair<std::string, std::string>>> m_deferredlaunches;
-    // legacy version of the above
-    basic_event *QueryRootEvent { nullptr };
+    event_queue<basic_event> m_queue;
     basic_event *m_workevent { nullptr };
     event_map m_eventmap;
     basic_table<TEventLauncher> m_inputdrivenlaunchers;

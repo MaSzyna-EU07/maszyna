@@ -208,7 +208,7 @@ bool TooCloseToStop(double const Distance, double const Speed)
 
 void Watch::NewVehicle()
 {
-	passing = false;
+	state.passing = false;
 }
 
 void Watch::Look(Aspect const Shown, double const Elapsed, double const Distance, double const Speed, bool const Waited)
@@ -220,16 +220,16 @@ void Watch::Look(Aspect const Shown, double const Elapsed, double const Distance
 		return;
 	}
 	// the first look may come under the red light already: a game just loaded, a junction made anew
-	if (false == decided)
+	if (false == state.decided)
 	{
-		decided = true;
-		passing = Waited || TooCloseToStop(Distance, Speed);
+		state.decided = true;
+		state.passing = Waited || TooCloseToStop(Distance, Speed);
 	}
-	redTime = (Shown == Aspect::red ? redTime + Elapsed : 0.0);
+	state.redTime = (Shown == Aspect::red ? state.redTime + Elapsed : 0.0);
 	// one let go on which hasn't set off by the time the other roads are let in stays
-	auto const late{(Shown == redYellow || redTime >= clearanceTime) && Speed < 0.5};
-	passing = passing && false == late;
-	closed = false == passing;
+	auto const late{(Shown == redYellow || state.redTime >= clearanceTime) && Speed < 0.5};
+	state.passing = state.passing && false == late;
+	state.closed = false == state.passing;
 }
 
 std::vector<bool> MainArms(std::span<Arm const> const Arms)

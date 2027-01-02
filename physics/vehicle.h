@@ -527,6 +527,7 @@ struct TCoupling
 	double adapter_length{0.0}; // meters, value added on the given end to standard vehicle (half)length
 	double adapter_height{0.0}; // meters, distance from rail level
 	TCouplerType adapter_type = TCouplerType::NoCoupler; // CouplerType override if other than NoCoupler
+	bool adapter_handled{false}; // an adapter was put on or taken off this end since the vehicle was made: a simulation snapshot keeps which
 
 	power_coupling power_high;
 	power_coupling power_110v;

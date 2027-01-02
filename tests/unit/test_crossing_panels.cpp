@@ -27,7 +27,8 @@ extent extent_of(std::vector<world_vertex> const &Vertices) {
 
 // the widest the top of the piece is across, at a distance along it: the corners of its top faces there
 double top_width(std::vector<world_vertex> const &Vertices, double const Along) {
-	double low{1e9}, high{-1e9};
+	double low{1e9};
+	double high{-1e9};
 	for (std::size_t i = 0; i + 2 < Vertices.size(); i += 3)
 		for (int k = 0; k < 3; ++k) {
 			auto const &p{Vertices[i + k].position};
@@ -131,7 +132,8 @@ TEST_CASE("crossing panels: the rows, a PWS at either end with the cut outwards,
 	CHECK(extent_of(outer).high.z == doctest::Approx(9.0));
 	CHECK(volume(outer) == doctest::Approx(3.0 * volume(crossing_panels::geometry({crossing_panels::piece::pz, 180, 1435, 1}))).epsilon(1e-6));
 	// the texture: the steel of the angles along the edges, the concrete of the top between them
-	int steel{0}, concrete{0};
+	int steel{0};
+	int concrete{0};
 	for (auto const &vertex : row) {
 		if (vertex.texture.y >= 0.93f - 1e-4f && vertex.texture.y <= 0.98f + 1e-4f)
 			++steel;

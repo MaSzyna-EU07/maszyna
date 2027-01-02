@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <format>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -190,13 +191,23 @@ constexpr std::array path_members{
 constexpr auto first_path{Grouping("path", path_members, "the path vehicles run along: of a switch the straight one, of a crossing the first road")};
 constexpr auto second_path{Grouping("path 2", path_members, "of a switch the diverging path, of a crossing the second road, of a tributary the path kept to be written back")};
 
+// how deep the track has sunk into the ground (sunken), its values one word of the statement, the last one before its end
+constexpr std::array sunken_members{
+    MakeField("between", FieldKind::real, "between the rails: 0 not at all, 1 up to the top of the rails, up to 1.3 over them"),
+    Optional(MakeField("left", FieldKind::real, "outside the left rail; as between the rails where it's left out")),
+    Optional(MakeField("right", FieldKind::real, "outside the right rail; as between the rails where it's left out")),
+    Optional(MakeField("patches", FieldKind::real, "how much the depth changes along the track, 0 to 1")),
+    Optional(MakeField("rough", FieldKind::real, "how uneven the ground is, 0 to 1; 1 where it's left out"))};
+// the words of the look, and after them what came in later, which isn't among them in the statement
+constexpr std::size_t visual_words{6};
 constexpr std::array visual_members{
     MakeField("rail material", FieldKind::text, "the material of the rails, of a road its surface; none for none"),
     Measured(MakeField("texture length", FieldKind::real, "how long a stretch the texture covers"), "m"),
     MakeField("bed material", FieldKind::text, "the material of the bed (the ballast, the sides of a road); none for none"),
     Measured(MakeField("bed height", FieldKind::real, "the height of the bed below the path"), "m"),
     Measured(MakeField("bed width", FieldKind::real, "the width of the side of the bed"), "m"),
-    Measured(MakeField("bed slope", FieldKind::real, "the width of the slope of the bed"), "m")};
+    Measured(MakeField("bed slope", FieldKind::real, "the width of the slope of the bed"), "m"),
+    Since(Grouping("sunken", sunken_members, "how deep the track has sunk into the ground; none for not at all"), 2)};
 constexpr auto visual{Optional(Grouping("visible", visual_members, "the look of a visible track (vis); none for an invisible one (unvis)"))};
 
 // the attributes after the paths, in their order, and the members of the group of an attribute each takes, by their indices (as
@@ -280,6 +291,64 @@ std::string readAttribute(Words &words, std::size_t const attribute, Group &grou
 	return {};
 }
 
+// the values of sunken: numbers with ';' between them, one, three, four or five
+std::string readSunken(std::string const &word, Value &sunken) {
+	if (holdsParameter(word) && word.find(';') != std::string::npos)
+		return "a parameter of a prefab among the values of sunken";
+	Group group;
+	for (auto const part : word | std::views::split(';')) {
+		std::string const number{part.begin(), part.end()};
+		if (double value{0.}; false == holdsParameter(number) && false == world_source_record::PlainNumber(number, value))
+			return "a value of sunken which isn't a plain number";
+		group.push_back(real(number));
+	}
+	if (group.size() != 1 && (group.size() < 3 || group.size() > 5))
+		return "sunken with a number of values the game doesn't know";
+	group.resize(sunken_members.size(), AbsentValue());
+	sunken = groupOf(std::move(group));
+	return {};
+}
+
+std::string sunkenWord(Group const &group) {
+	std::string word;
+	for (auto const &value : group)
+		if (value.present)
+			word += (word.empty() ? "" : ";") + wordOf(value);
+	return word;
+}
+
+// the attributes after the paths of a track, up to its end; the values of sunken go to those of its look
+std::string readAttributes(Words &reader, Value &look, std::vector<Group> &found) {
+	std::string word;
+	while (reader.More()) {
+		if (world_source_record::Lowered(reader.Peek()) == "sunken") {
+			reader.Take(word);
+			if (false == reader.Take(word))
+				return missing;
+			if (reader.More())
+				return "sunken before another attribute, its record gives it back after them";
+			if (false == look.present)
+				return "sunken of an invisible track, which its record has no place for";
+			if (auto failure{readSunken(word, look.groups.front().back())}; false == failure.empty())
+				return failure;
+			break;
+		}
+		auto const attribute{choiceOf(attribute_words, reader.Peek())};
+		if (false == attribute.has_value()) {
+			// the game passes over it with an error in the log
+			reader.Drop();
+			continue;
+		}
+		reader.Take(word);
+		Group group(attribute_members.size(), AbsentValue());
+		group[0] = WholeValue(*attribute);
+		if (auto failure{readAttribute(reader, static_cast<std::size_t>(*attribute), group)}; false == failure.empty())
+			return failure;
+		found.push_back(std::move(group));
+	}
+	return {};
+}
+
 std::string readTrack(std::vector<std::string> const &words, Record &record, std::vector<std::size_t> &dropped) {
 	if (words.size() < 15 || world_source_record::Lowered(words[0]) != "node" || world_source_record::Lowered(words[4]) != "track"
 	    || world_source_record::Lowered(words.back()) != "endtrack")
@@ -310,8 +379,9 @@ std::string readTrack(std::vector<std::string> const &words, Record &record, std
 		return visibleParameter;
 	if (world_source_record::Lowered(word) == "vis") {
 		Group look;
-		if (false == readGroup(reader, visual_members, look))
+		if (false == readGroup(reader, std::span{visual_members}.first(visual_words), look))
 			return missing;
+		look.push_back(AbsentValue());
 		values.push_back(groupOf(std::move(look)));
 	}
 	else
@@ -323,20 +393,8 @@ std::string readTrack(std::vector<std::string> const &words, Record &record, std
 		values.push_back(groupOf(std::move(points)));
 	}
 	Value found{true, {}, {}};
-	while (reader.More()) {
-		auto const attribute{choiceOf(attribute_words, reader.Peek())};
-		if (false == attribute.has_value()) {
-			// the game passes over it with an error in the log
-			reader.Drop();
-			continue;
-		}
-		reader.Take(word);
-		Group group(attribute_members.size(), AbsentValue());
-		group[0] = WholeValue(*attribute);
-		if (auto failure{readAttribute(reader, static_cast<std::size_t>(*attribute), group)}; false == failure.empty())
-			return failure;
-		found.groups.push_back(std::move(group));
-	}
+	if (auto failure{readAttributes(reader, values[visual_field], found.groups)}; false == failure.empty())
+		return failure;
 	values.push_back(std::move(found));
 	return droppedParameter(words, dropped);
 }
@@ -357,7 +415,7 @@ std::vector<std::string> trackWords(Record const &record) {
 	words.emplace_back(choiceWord(environment_words, values[9]));
 	if (values[visual_field].present) {
 		words.emplace_back("vis");
-		groupWords(values[visual_field].groups.front(), words);
+		groupWords(Group(values[visual_field].groups.front().begin(), values[visual_field].groups.front().begin() + visual_words), words);
 	}
 	else
 		words.emplace_back("unvis");
@@ -374,6 +432,12 @@ std::vector<std::string> trackWords(Record const &record) {
 				continue;
 			}
 			words.push_back(value.present ? wordOf(value) : std::string{"none"});
+		}
+	}
+	if (values[visual_field].present) {
+		if (auto const &look{values[visual_field].groups.front()}; look.size() > visual_words && look[visual_words].present) {
+			words.emplace_back("sunken");
+			words.push_back(sunkenWord(look[visual_words].groups.front()));
 		}
 	}
 	words.emplace_back("endtrack");
@@ -1303,7 +1367,7 @@ std::string roadPointCanonical(Record const &record, std::size_t const place, st
 template <std::size_t Count> constexpr std::array<std::string_view, Count> propertyWords(std::array<node_entries::Property, Count> const &properties) {
 	std::array<std::string_view, Count> words{};
 	for (std::size_t property = 0; property < Count; ++property)
-		words[property] = properties[property].word;
+		words[property] = properties[property].key;
 	return words;
 }
 
@@ -1531,7 +1595,7 @@ std::optional<world_source_record::MemberUse> MemberUse(Field const &group, Grou
 }
 
 world_source_record::Type const &TrackType() {
-	static world_source_record::Type const type{track_tag, 1, "track", "node", "track", track_forms, &readTrack, &trackWords, &trackCanonical, &trackConsistent};
+	static world_source_record::Type const type{track_tag, 2, "track", "node", "track", track_forms, &readTrack, &trackWords, &trackCanonical, &trackConsistent};
 	return type;
 }
 

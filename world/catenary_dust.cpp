@@ -131,7 +131,7 @@ void setup_scene( gl::scene_ubs &Scene, glm::dvec3 const &Camera ) {
 }
 
 bool snowing() {
-    return Global.gfx_catenary_snow && Global.Season == "winter:" && parameters().snow_strength > 0.f;
+    return Global.gfx_catenary_snow && Global.SeasonShown() == "winter:" && parameters().snow_strength > 0.f;
 }
 
 } // namespace catenary_dust

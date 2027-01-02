@@ -34,22 +34,8 @@ double constexpr kJumpGrade{0.0005};
 double constexpr kGradeTolerance{0.0002};
 double constexpr kPrecision{0.002}; // of the values measured on a line read from its samples
 
-using value_of = double (*)(sample const &);
-
-double curvature_of(sample const &Sample)
-{
-	return Sample.curvature;
-}
-
-double cant_of(sample const &Sample)
-{
-	return Sample.cant;
-}
-
-double grade_of(sample const &Sample)
-{
-	return Sample.grade;
-}
+// which value of the samples a line is read by
+using value_of = double sample::*;
 
 // the runs of samples with no jump between them: [first, last] each
 std::vector<std::pair<std::size_t, std::size_t>> runs(std::vector<sample> const &Samples, value_of const Value, double const Jump, bool const Features)
@@ -62,7 +48,7 @@ std::vector<std::pair<std::size_t, std::size_t>> runs(std::vector<sample> const 
 		auto const &after{Samples[i]};
 		if (after.chainage - before.chainage > kSame)
 			continue;
-		if (auto const jump{std::abs(Value(after) - Value(before)) > Jump || (Features && after.features != before.features)}; false == jump)
+		if (auto const jump{std::abs(after.*Value - before.*Value) > Jump || (Features && after.features != before.features)}; false == jump)
 			continue;
 		result.emplace_back(first, i - 1);
 		first = i;
@@ -71,10 +57,18 @@ std::vector<std::pair<std::size_t, std::size_t>> runs(std::vector<sample> const 
 	return result;
 }
 
+// how far off the line between the samples A and B the value of the one between them is
+double missed(sample const &Sample, sample const &A, sample const &B, value_of const Value)
+{
+	auto const run{B.chainage - A.chainage};
+	auto const share{run > kSame ? (Sample.chainage - A.chainage) / run : 0.5};
+	return std::abs(Sample.*Value - std::lerp(A.*Value, B.*Value, share));
+}
+
 // the samples kept of the run: the ones the line between the kept ones would miss by more than the tolerance
 std::vector<std::size_t> simplified(std::vector<sample> const &Samples, std::pair<std::size_t, std::size_t> const Run, value_of const Value, double const Tolerance)
 {
-	std::vector<std::size_t> kept{Run.first, Run.second};
+	std::vector kept{Run.first, Run.second};
 	std::vector<std::pair<std::size_t, std::size_t>> pending{Run};
 	while (false == pending.empty())
 	{
@@ -84,14 +78,11 @@ std::vector<std::size_t> simplified(std::vector<sample> const &Samples, std::pai
 			continue;
 		auto const &a{Samples[first]};
 		auto const &b{Samples[last]};
-		auto const run{b.chainage - a.chainage};
 		double furthest{0.0};
 		std::size_t at{first};
 		for (auto i = first + 1; i < last; ++i)
 		{
-			auto const share{run > kSame ? (Samples[i].chainage - a.chainage) / run : 0.5};
-			auto const miss{std::abs(Value(Samples[i]) - std::lerp(Value(a), Value(b), share))};
-			if (miss > furthest)
+			if (auto const miss{missed(Samples[i], a, b, Value)}; miss > furthest)
 			{
 				furthest = miss;
 				at = i;
@@ -117,10 +108,10 @@ double mean(std::vector<sample> const &Samples, std::size_t const First, std::si
 	for (auto i = First + 1; i <= Last; ++i)
 	{
 		auto const run{Samples[i].chainage - Samples[i - 1].chainage};
-		sum += (Value(Samples[i]) + Value(Samples[i - 1])) * 0.5 * run;
+		sum += (Samples[i].*Value + Samples[i - 1].*Value) * 0.5 * run;
 		length += run;
 	}
-	return length > kSame ? sum / length : Value(Samples[First]);
+	return length > kSame ? sum / length : Samples[First].*Value;
 }
 
 struct piece
@@ -152,7 +143,7 @@ element element_of(std::vector<sample> const &Samples, piece const &Piece)
 	else if (std::abs(b.curvature - a.curvature) <= tolerance && a.curvature * b.curvature > 0.0)
 	{
 		result.kind = element_kind::arc;
-		result.curvature_start = mean(Samples, Piece.first, Piece.last, &curvature_of);
+		result.curvature_start = mean(Samples, Piece.first, Piece.last, &sample::curvature);
 		result.curvature_end = result.curvature_start;
 	}
 	else
@@ -193,11 +184,12 @@ void merge(element &Into, element const &Next)
 // where two elements meet with no jump the curvature goes on: the transition ends at the curvature of the arc or the straight
 void join(element &Before, element &After)
 {
-	if (Before.kind == element_kind::transition && After.kind != element_kind::transition)
+	using enum element_kind;
+	if (Before.kind == transition && After.kind != transition)
 		Before.curvature_end = After.curvature_start;
-	else if (After.kind == element_kind::transition && Before.kind != element_kind::transition)
+	else if (After.kind == transition && Before.kind != transition)
 		After.curvature_start = Before.curvature_end;
-	else if (Before.kind == element_kind::transition)
+	else if (Before.kind == transition)
 	{
 		auto const middle{(Before.curvature_end + After.curvature_start) * 0.5};
 		Before.curvature_end = middle;
@@ -209,13 +201,13 @@ std::vector<element> plan(std::vector<sample> const &Samples)
 {
 	std::vector<element> result;
 	std::vector<std::size_t> run_of;
-	auto const all{runs(Samples, &curvature_of, kJumpCurvature, true)};
+	auto const all{runs(Samples, &sample::curvature, kJumpCurvature, true)};
 	for (std::size_t r = 0; r < all.size(); ++r)
 	{
 		double sharpest{0.0};
 		for (auto i = all[r].first; i <= all[r].second; ++i)
 			sharpest = std::max(sharpest, std::abs(Samples[i].curvature));
-		auto const kept{simplified(Samples, all[r], &curvature_of, std::max(kCurvatureTolerance, kCurvatureShare * sharpest))};
+		auto const kept{simplified(Samples, all[r], &sample::curvature, std::max(kCurvatureTolerance, kCurvatureShare * sharpest))};
 		for (std::size_t k = 1; k < kept.size(); ++k)
 		{
 			if (Samples[kept[k]].chainage - Samples[kept[k - 1]].chainage <= kSame)
@@ -251,8 +243,8 @@ std::vector<element> plan(std::vector<sample> const &Samples)
 std::vector<cant_point> cant(std::vector<sample> const &Samples)
 {
 	std::vector<cant_point> result;
-	for (auto const &run : runs(Samples, &cant_of, kJumpCant, false))
-		for (auto const index : simplified(Samples, run, &cant_of, kCantTolerance))
+	for (auto const &run : runs(Samples, &sample::cant, kJumpCant, false))
+		for (auto const index : simplified(Samples, run, &sample::cant, kCantTolerance))
 			result.push_back({Samples[index].chainage, Samples[index].cant});
 	return result;
 }
@@ -260,9 +252,9 @@ std::vector<cant_point> cant(std::vector<sample> const &Samples)
 std::vector<grade_element> grades(std::vector<sample> const &Samples)
 {
 	std::vector<grade_element> result;
-	for (auto const &run : runs(Samples, &grade_of, kJumpGrade, false))
+	for (auto const &run : runs(Samples, &sample::grade, kJumpGrade, false))
 	{
-		auto const kept{simplified(Samples, run, &grade_of, kGradeTolerance)};
+		auto const kept{simplified(Samples, run, &sample::grade, kGradeTolerance)};
 		for (std::size_t k = 1; k < kept.size(); ++k)
 		{
 			auto const &a{Samples[kept[k - 1]]};
@@ -272,7 +264,7 @@ std::vector<grade_element> grades(std::vector<sample> const &Samples)
 			grade_element next{a.chainage, b.chainage - a.chainage, a.grade, b.grade};
 			if (std::abs(b.grade - a.grade) <= kGradeTolerance)
 			{
-				auto const held{mean(Samples, kept[k - 1], kept[k], &grade_of)};
+				auto const held{mean(Samples, kept[k - 1], kept[k], &sample::grade)};
 				next.grade_start = held;
 				next.grade_end = held;
 			}

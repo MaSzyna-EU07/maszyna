@@ -30,6 +30,9 @@ struct cab_state {
 	bool fm_power{false};
 	float fm_volume{0.f}; // 0 to 1
 	std::optional<float> fm_dial; // 0 to 100, over the whole band; none until its knob is set for the first time
+	// the measurement of the length of the train, by the distance it goes
+	std::optional<float> measured_distance; // [m] since it was started; none when it's off
+	std::optional<float> measurement_press; // [s] left for the second press of its button; none when the first one isn't waiting for it
 
 	bool operator==(cab_state const &) const = default;
 };

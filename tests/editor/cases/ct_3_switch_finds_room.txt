@@ -1,0 +1,23 @@
+# Switches: one let go where it doesn't fit finds a place itself. sa: a straight of 20 m with free ends, lengthened for the switch.
+# sb: 29 m between two straights turning at its ends, too short for Rz 60E1-300-1:9, a shorter one of its rail laid. sc: 8 m between
+# two such, nothing fits: refused, the tracks as they were. s2: 100 m, let go past its end, laid back on it
+#> append node -1 0 sa track normal 100 1.435 0.15 25.0 20 0 flat vis rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1 2000 0 0 0 0 0 0 0 0 0 2000 0 20 0 0 endtrack
+#> append node -1 0 sb0 track normal 100 1.435 0.15 25.0 20 0 flat vis rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1 2065.8 0 -93.9693 0 0 0 0 0 0 0 2100 0 0 0 0 endtrack
+#> append node -1 0 sb track normal 100 1.435 0.15 25.0 20 0 flat vis rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1 2100 0 0 0 0 0 0 0 0 0 2100 0 29 0 0 endtrack
+#> append node -1 0 sb1 track normal 100 1.435 0.15 25.0 20 0 flat vis rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1 2100 0 29 0 0 0 0 0 0 0 2134.2 0 122.969 0 0 endtrack
+#> append node -1 0 sc0 track normal 100 1.435 0.15 25.0 20 0 flat vis rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1 2165.8 0 -93.9693 0 0 0 0 0 0 0 2200 0 0 0 0 endtrack
+#> append node -1 0 sc track normal 100 1.435 0.15 25.0 20 0 flat vis rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1 2200 0 0 0 0 0 0 0 0 0 2200 0 8 0 0 endtrack
+#> append node -1 0 sc1 track normal 100 1.435 0.15 25.0 20 0 flat vis rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1 2200 0 8 0 0 0 0 0 0 0 2234.2 0 101.969 0 0 endtrack
+wait 5
+curvedswitch sa 2000 5 2003 18 Rz_60E1-300-1:9
+expect track z1 present
+expect steps 1
+curvedswitch sb 2100 3 2103 20 Rz_60E1-300-1:9
+expect track z2 present
+expect steps 2
+curvedswitch sc 2200 1 2202 7 Rz_60E1-300-1:9
+expect track z3 removed
+expect track sc present
+expect steps 2
+expect status 8.0 m
+quit

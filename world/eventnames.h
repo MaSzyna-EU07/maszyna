@@ -45,32 +45,6 @@ event_to_queue( Event_ *Event, Run_ const &Run ) {
     }
     return ( Event != nullptr && false == Event->Ignored() ) ? Event : nullptr; }
 
-// the head of the queue once Event, its first one, is taken out of it (event_manager::CheckQuery()): the next event of the same name,
-// which takes over the time and the vehicle of Event rather than any delay of its own, or else the next one in the queue
-template <class Event_>
-Event_ *
-queue_past( Event_ &Event ) {
-    auto *const follower { Event.m_sibling };
-    if( follower == nullptr ) {
-        return Event.m_next;
-    }
-    if( follower->m_inqueue > 0 ) {
-        // another call of the name has queued it already (event_to_queue()). it leaves its place, as it would link the queue into a ring
-        auto *previous { &Event };
-        while( previous->m_next != nullptr && previous->m_next != follower ) {
-            previous = previous->m_next;
-        }
-        if( previous->m_next == follower ) {
-            previous->m_next = follower->m_next;
-        }
-    }
-    follower->m_next = Event.m_next;
-    follower->m_launchtime = Event.m_launchtime; // the time has to be the same, as it isn't updated
-    follower->m_activator = Event.m_activator; // the vehicle which launched it
-    follower->m_inqueue = 1;
-    follower->m_lostcalllogged = false;
-    return follower; }
-
 // the events of a repeated name (event_manager::insert()): they follow in the order of their statements in the scenery file, whatever
 // order the regions of the logic load in and are let go of (world.regions). the first of them in the file leads: it doesn't run, the
 // events appended to it do, unless the events are joined (doczepka, taki wirtualny multiple bez warunków). while it isn't loaded, none

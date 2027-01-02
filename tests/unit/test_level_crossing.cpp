@@ -10,7 +10,9 @@
 #include "track_text.h"
 #include "utilities/stepped.h"
 
+#include <algorithm>
 #include <cmath>
+#include <format>
 #include <string>
 #include <vector>
 
@@ -21,13 +23,12 @@ double roll_of(double const Cant) {
 	return glm::degrees(std::asin(Cant / 1500.0));
 }
 
-// a straight track along z at X from Z0 to Z1, the heights at its ends, rolled by the cant at both
-std::string straight_track(std::string const &Name, double const X, double const Z0, double const Z1, double const Y0, double const Y1, double const Cant, double const Gauge = 1.435) {
-	auto const roll{roll_of(Cant)};
-	return "node -1 0 " + Name + " track normal " + std::to_string(Z1 - Z0) + " " + std::to_string(Gauge) + " 0.15 25.0 20 0 flat vis\n"
-	       " rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1\n" +
-	       std::to_string(X) + " " + std::to_string(Y0) + " " + std::to_string(Z0) + " " + std::to_string(roll) + "\n0 0 0\n0 0 0\n" + std::to_string(X) + " " + std::to_string(Y1) + " " +
-	       std::to_string(Z1) + " " + std::to_string(roll) + "\n0\nendtrack";
+// a straight track along z at X from 0 to 100 m, the heights at its ends, rolled by the cant at both
+std::string straight_track(std::string const &Name, double const X, double const Y0, double const Y1, double const Cant, double const Gauge = 1.435) {
+	return std::format("node -1 0 {0} track normal 100.000000 {1:f} 0.15 25.0 20 0 flat vis\n"
+	                   " rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1\n"
+	                   "{2:f} {3:f} 0.000000 {5:f}\n0 0 0\n0 0 0\n{2:f} {4:f} 100.000000 {5:f}\n0\nendtrack",
+	                   Name, Gauge, X, Y0, Y1, roll_of(Cant));
 }
 
 // the track where the road crosses it, as the editor takes it (editor_road, rails_crossing())
@@ -42,7 +43,8 @@ level_crossing::rail_track crossed(TTrack const &Track, double const Distance, d
 // the top of the head of a rail at a distance along the path, Out from the gauge face: the profile turned by the roll about the axis
 glm::dvec3 rail_head(TTrack const &Track, int const Side, double const Distance, double const Out) {
 	auto const &segment{*Track.CurrentSegment()};
-	glm::dvec3 point, across;
+	glm::dvec3 point;
+	glm::dvec3 across;
 	segment.plan_frame(Distance, point, across);
 	auto const roll{static_cast<double>(segment.GetRoll(Distance))};
 	auto const lateral{0.5 * std::abs(Track.fTrackWidth) + Out};
@@ -67,11 +69,32 @@ std::vector<level_crossing::road_piece> relaid(level_crossing::road_piece const 
 	auto const &to{Original.axis.points[segment_data::point::end]};
 	if (first.from > 0.0)
 		pieces.push_back(road(from, glm::mix(from, to, first.from), Original.halfwidth));
-	for (auto const &piece : Result.pieces)
-		pieces.push_back({piece.axis, Original.halfwidth});
+	for (auto const &piece : Result.pieces) {
+		auto &laid{pieces.emplace_back()};
+		laid.axis = piece.axis;
+		laid.halfwidth = Original.halfwidth;
+	}
 	if (last.to < 1.0)
 		pieces.push_back(road(glm::mix(from, to, last.to), to, Original.halfwidth));
 	return pieces;
+}
+
+// the top of the head of the rail on the side, at its middle and across its whole tread, on the surface of the road for 6 m either way of
+// S along the track. How many of the places the road lies over
+int tread_on_surface(TTrack const &Track, level_crossing::design_result const &Result, double const S, int const Side) {
+	CAPTURE(Side);
+	int checked{0};
+	for (auto const along : stepped(-6.0, 6.0, 0.25))
+		for (auto const out : {0.016, 0.036, 0.057}) {
+			auto const head{rail_head(Track, Side, S + along, out)};
+			double height{0.0};
+			if (false == level_crossing::surface_height(Result.pieces, 3.5, {head.x, head.z}, height))
+				continue;
+			CAPTURE(along);
+			CHECK(std::abs(height - head.y) <= 0.001);
+			++checked;
+		}
+	return checked;
 }
 
 } // namespace
@@ -83,11 +106,12 @@ TEST_CASE("level crossing: the surface lies in the plane of the heads within 1 m
 			CAPTURE(cant);
 			CAPTURE(angle);
 			// 100 m rising by 0.5 m
-			auto const track{test::read_track(straight_track("t1", 0.0, 0.0, 100.0, 10.0, 10.5, cant))};
+			auto const track{test::read_track(straight_track("t1", 0.0, 10.0, 10.5, cant))};
 			REQUIRE(track != nullptr);
 			// the road crosses at the middle at the angle given, laid 0.3 m under the rails
 			auto const s{50.0};
-			glm::dvec3 middle, across;
+			glm::dvec3 middle;
+			glm::dvec3 across;
 			track->CurrentSegment()->plan_frame(s, middle, across);
 			glm::dvec2 const direction{std::sin(glm::radians(angle)), std::cos(glm::radians(angle))};
 			auto const from{glm::dvec3{middle.x - direction.x * 60.0, middle.y - 0.3, middle.z - direction.y * 60.0}};
@@ -102,27 +126,14 @@ TEST_CASE("level crossing: the surface lies in the plane of the heads within 1 m
 			CHECK(result.tracks == 1);
 			CHECK(result.cant == doctest::Approx(std::abs(cant)).epsilon(0.001));
 			// the tops of both heads, at their middle and across their whole tread, along the rails where the road lies over them
-			auto checked{0};
-			for (auto const side : {-1, 1})
-				for (auto const along : stepped(-6.0, 6.0, 0.25))
-					for (auto const out : {0.016, 0.036, 0.057}) {
-						auto const head{rail_head(*track, side, s + along, out)};
-						double height{0.0};
-						if (false == level_crossing::surface_height(result.pieces, 3.5, {head.x, head.z}, height))
-							continue;
-						CAPTURE(along);
-						CAPTURE(side);
-						CHECK(std::abs(height - head.y) <= 0.001);
-						++checked;
-					}
-			CHECK(checked > 20);
+			CHECK(tread_on_surface(*track, result, s, -1) + tread_on_surface(*track, result, s, 1) > 20);
 		}
 	}
 }
 
 TEST_CASE("level crossing: the plane of the heads of a track goes through the tops of both rails, turned about the axis by the roll") {
 	test::track_reading reading;
-	auto const track{test::read_track(straight_track("t1", 5.0, 0.0, 100.0, 0.0, 0.5, 60.0))};
+	auto const track{test::read_track(straight_track("t1", 5.0, 0.0, 0.5, 60.0))};
 	auto const rail{crossed(*track, 40.0)};
 	auto const plane{level_crossing::plane_of(rail)};
 	for (auto const side : {-1, 1})
@@ -180,7 +191,7 @@ TEST_CASE("level crossing: the gaps along the rails, the flangeway on the gauge 
 TEST_CASE("level crossing: the approaches no steeper than 3% within 20 m of the outer rails (Dz.U. 2025 poz. 1105, annex 5), the road led back to where it was") {
 	CHECK(level_crossing::approach_grade == doctest::Approx(0.03));
 	test::track_reading reading;
-	auto const track{test::read_track(straight_track("t1", 0.0, 0.0, 100.0, 0.0, 0.0, 0.0))};
+	auto const track{test::read_track(straight_track("t1", 0.0, 0.0, 0.0, 0.0))};
 	for (auto const drop : {0.3, -0.3, 0.0, 0.45}) {
 		CAPTURE(drop);
 		auto const original{road({-60.0, -drop, 50.0}, {60.0, -drop, 50.0})};
@@ -220,8 +231,8 @@ TEST_CASE("level crossing: the approaches no steeper than 3% within 20 m of the 
 
 TEST_CASE("level crossing: two tracks of different cant side by side, each in its plane, the road straight from the head of one to the head of the other") {
 	test::track_reading reading;
-	auto const flat{test::read_track(straight_track("p", 120.0, 0.0, 100.0, 0.0, 0.0, 0.0))};
-	auto const canted{test::read_track(straight_track("q", 124.5, 0.0, 100.0, 0.0, 0.0, 60.0))};
+	auto const flat{test::read_track(straight_track("p", 120.0, 0.0, 0.0, 0.0))};
+	auto const canted{test::read_track(straight_track("q", 124.5, 0.0, 0.0, 60.0))};
 	level_crossing::design_input input;
 	input.pieces = {road({100.0, -0.2, 50.0}, {145.0, -0.2, 50.0})};
 	input.tracks = {crossed(*flat, 50.0), crossed(*canted, 50.0)};
@@ -242,11 +253,16 @@ TEST_CASE("level crossing: two tracks of different cant side by side, each in it
 	// between the tracks the road goes straight from the field side of the head of the one to the head of the other: no hump, no curve
 	// between the outer rails (Dz.U. 2025 poz. 1105, § 30 ust. 3)
 	// the field sides of the heads of the rails facing each other: of p the one to +x, of q the one to -x
-	auto const p1{rail_head(*flat, 1, 50.0, 0.072)}, p2{rail_head(*flat, -1, 50.0, 0.072)};
-	auto const q1{rail_head(*canted, 1, 50.0, 0.072)}, q2{rail_head(*canted, -1, 50.0, 0.072)};
-	auto const from{p1.x > p2.x ? p1 : p2}, to{q1.x < q2.x ? q1 : q2};
-	auto const a{from.x}, b{to.x};
-	auto const ha{from.y}, hb{to.y};
+	auto const p1{rail_head(*flat, 1, 50.0, 0.072)};
+	auto const p2{rail_head(*flat, -1, 50.0, 0.072)};
+	auto const q1{rail_head(*canted, 1, 50.0, 0.072)};
+	auto const q2{rail_head(*canted, -1, 50.0, 0.072)};
+	auto const from{p1.x > p2.x ? p1 : p2};
+	auto const to{q1.x < q2.x ? q1 : q2};
+	auto const a{from.x};
+	auto const b{to.x};
+	auto const ha{from.y};
+	auto const hb{to.y};
 	CHECK(b - a > 2.5);
 	for (auto const x : stepped(a + 0.01, b - 0.01, 0.05)) {
 		CAPTURE(x);
@@ -258,7 +274,7 @@ TEST_CASE("level crossing: two tracks of different cant side by side, each in it
 
 TEST_CASE("level crossing: laid again on what it laid, the road comes out the same") {
 	test::track_reading reading;
-	auto const track{test::read_track(straight_track("t1", 0.0, 0.0, 100.0, 0.0, 0.3, 60.0))};
+	auto const track{test::read_track(straight_track("t1", 0.0, 0.0, 0.3, 60.0))};
 	auto const original{road({-60.0, -0.25, 47.0}, {60.0, -0.25, 47.0})};
 	level_crossing::design_input input;
 	input.pieces = {original};
@@ -283,7 +299,7 @@ TEST_CASE("level crossing: laid again on what it laid, the road comes out the sa
 
 TEST_CASE("level crossing: a crossing panel lying on the track is counted, the road stays at the heads under it and leaves its surface out there") {
 	test::track_reading reading;
-	auto const track{test::read_track(straight_track("t1", 0.0, 0.0, 100.0, 0.0, 0.0, 0.0))};
+	auto const track{test::read_track(straight_track("t1", 0.0, 0.0, 0.0, 0.0))};
 	level_crossing::design_input input;
 	input.pieces = {road({-60.0, -0.3, 50.0}, {60.0, -0.3, 50.0})};
 	input.tracks = {crossed(*track, 50.0)};
@@ -300,7 +316,8 @@ TEST_CASE("level crossing: a crossing panel lying on the track is counted, the r
 	// the road isn't lowered under it: the lanes, which the vehicles go along, stay at the top of the panel
 	for (auto const x : {-5.0, -2.0, -1.2, -0.6, 0.0, 0.6, 1.2, 2.0, 5.0}) {
 		CAPTURE(x);
-		double height{0.0}, before{0.0};
+		double height{0.0};
+		double before{0.0};
 		REQUIRE(level_crossing::surface_height(covered.pieces, 3.5, {x, 50.0}, height));
 		REQUIRE(level_crossing::surface_height(bare.pieces, 3.5, {x, 50.0}, before));
 		// the deck reaches over the whole panel: the road past it a little different
@@ -313,10 +330,8 @@ TEST_CASE("level crossing: a crossing panel lying on the track is counted, the r
 	int under{0};
 	for (auto const &piece : covered.pieces) {
 		auto const covers{road_crossing::covers(piece.axis, 3.5, {panel})};
-		auto const a{piece.axis.points[segment_data::point::start].x};
-		auto const b{piece.axis.points[segment_data::point::end].x};
-		auto const over{std::min(a, b) < 1.3 + 3.5 && std::max(a, b) > -1.3 - 3.5};
-		if (false == over)
+		auto const [low, high]{std::minmax(piece.axis.points[segment_data::point::start].x, piece.axis.points[segment_data::point::end].x)};
+		if (auto const over{low < 1.3 + 3.5 && high > -1.3 - 3.5}; false == over)
 			CHECK(covers.empty());
 		under += covers.empty() ? 0 : 1;
 	}
@@ -337,7 +352,7 @@ TEST_CASE("level crossing: a crossing panel lying on the track is counted, the r
 
 TEST_CASE("level crossing: none within a turnout, and none for a road along the track") {
 	test::track_reading reading;
-	auto const track{test::read_track(straight_track("t1", 0.0, 0.0, 100.0, 0.0, 0.0, 0.0))};
+	auto const track{test::read_track(straight_track("t1", 0.0, 0.0, 0.0, 0.0))};
 	level_crossing::design_input input;
 	input.pieces = {road({-60.0, -0.3, 50.0}, {60.0, -0.3, 50.0})};
 	auto rail{crossed(*track, 50.0)};
@@ -365,7 +380,7 @@ TEST_CASE("level crossing: the cant a crossing allows, the road over it at no mo
 	test::track_reading reading;
 	for (auto const [cant, laid] : {std::pair{150.0, false}, std::pair{120.0, false}, std::pair{119.0, true}, std::pair{60.0, true}, std::pair{-150.0, false}}) {
 		CAPTURE(cant);
-		auto const track{test::read_track(straight_track("t1", 0.0, 0.0, 100.0, 0.0, 0.0, cant))};
+		auto const track{test::read_track(straight_track("t1", 0.0, 0.0, 0.0, cant))};
 		level_crossing::design_input input;
 		input.pieces = {road({-60.0, -0.3, 50.0}, {60.0, -0.3, 50.0})};
 		input.tracks = {crossed(*track, 50.0)};
@@ -386,10 +401,10 @@ TEST_CASE("level crossing: the cant a crossing allows, the road over it at no mo
 TEST_CASE("level crossing: none on a cant ramp (Dz.U. 2025 poz. 1105, § 31 ust. 3), a hard limit") {
 	test::track_reading reading;
 	// a straight taking a cant of 60 mm on over its 100 m, and one keeping it all the way
-	auto const ramp_text{"node -1 0 r1 track normal 100 1.435 0.15 25.0 20 0 flat vis\n rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1\n0 0 0 0\n0 0 0\n0 0 0\n0 0 100 " +
-	                     std::to_string(roll_of(60.0)) + "\n0\nendtrack"};
+	auto const ramp_text{std::format("node -1 0 r1 track normal 100 1.435 0.15 25.0 20 0 flat vis\n rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1\n0 0 0 0\n0 0 0\n0 0 0\n0 0 100 {:f}\n0\nendtrack",
+	                                 roll_of(60.0))};
 	auto const ramp{test::read_track(ramp_text)};
-	auto const canted{test::read_track(straight_track("c1", 0.0, 0.0, 100.0, 0.0, 0.0, 60.0))};
+	auto const canted{test::read_track(straight_track("c1", 0.0, 0.0, 0.0, 60.0))};
 	level_crossing::design_input input;
 	input.pieces = {road({-60.0, -0.3, 50.0}, {60.0, -0.3, 50.0})};
 	input.tracks = {crossed(*ramp, 50.0)};
@@ -411,7 +426,7 @@ TEST_CASE("level crossing: none on a cant ramp (Dz.U. 2025 poz. 1105, § 31 ust.
 
 TEST_CASE("level crossing: the approach of a road ending near the rails within 3% to its end, or the crossing refused (Dz.U. 2025 poz. 1105, annex 5)") {
 	test::track_reading reading;
-	auto const track{test::read_track(straight_track("t1", 0.0, 0.0, 100.0, 0.0, 0.0, 119.0))};
+	auto const track{test::read_track(straight_track("t1", 0.0, 0.0, 0.0, 119.0))};
 	for (auto const [drop, laid] : {std::pair{0.2, true}, std::pair{0.0, true}, std::pair{1.5, false}}) {
 		CAPTURE(drop);
 		// the road ends 12 m from the axis of the track on the one side, at the heads less the drop
@@ -433,7 +448,7 @@ TEST_CASE("level crossing: the approach of a road ending near the rails within 3
 
 TEST_CASE("level crossing: the panels CBP lying on a canted track: the road at their tops over all of their footprints, meeting their edges, and none of it left under them") {
 	test::track_reading reading;
-	auto const track{test::read_track(straight_track("t1", 0.0, 0.0, 100.0, 0.0, 0.005 * 100.0, 100.0))};
+	auto const track{test::read_track(straight_track("t1", 0.0, 0.0, 0.005 * 100.0, 100.0))};
 	auto const rail{crossed(*track, 50.0)};
 	auto const plane{level_crossing::plane_of(rail)};
 	// the rows as a sweep lays them: across the track its right, along it its direction, the top in the plane of the heads
@@ -452,8 +467,8 @@ TEST_CASE("level crossing: the panels CBP lying on a canted track: the road at t
 		return panel;
 	};
 	auto const outside{0.5 * rail.gauge + rail.head + crossing_panels::outer_gap};
-	std::vector<level_crossing::panel> panels{lay({crossing_panels::piece::inner_row, 180, 1435, 3}, 0.0, 1), lay({crossing_panels::piece::outer_row, 180, 1435, 3}, outside, 1),
-	                                          lay({crossing_panels::piece::outer_row, 180, 1435, 3}, -outside, -1)};
+	std::vector panels{lay({crossing_panels::piece::inner_row, 180, 1435, 3}, 0.0, 1), lay({crossing_panels::piece::outer_row, 180, 1435, 3}, outside, 1),
+	                   lay({crossing_panels::piece::outer_row, 180, 1435, 3}, -outside, -1)};
 	level_crossing::design_input input;
 	input.pieces = {road({-60.0, -0.3, 50.0}, {60.0, -0.3, 50.0})};
 	input.tracks = {rail};
@@ -476,7 +491,7 @@ TEST_CASE("level crossing: the panels CBP lying on a canted track: the road at t
 	for (auto const x : stepped(-1.6, 1.6, 0.02))
 		for (auto const z : stepped(47.0, 53.0, 0.02)) {
 			glm::dvec2 const point{x, z};
-			auto const under{std::any_of(panels.begin(), panels.end(), [&](auto const &Panel) { return inside(Panel.outline, point); })};
+			auto const under{std::ranges::any_of(panels, [&](auto const &Panel) { return inside(Panel.outline, point); })};
 			double height{0.0};
 			if (false == under || false == level_crossing::surface_height(result.pieces, 3.5, point, height))
 				continue;
@@ -500,7 +515,10 @@ TEST_CASE("level crossing: the panels CBP lying on a canted track: the road at t
 	};
 	for (auto const x : stepped(-3.0, 3.0 - 1e-9, 0.1))
 		for (auto const z : stepped(46.6, 53.4 - 1e-9, 0.1)) {
-			auto const a{at(x, z)}, b{at(x, z + 0.1)}, c{at(x + 0.1, z + 0.1)}, d{at(x + 0.1, z)};
+			auto const a{at(x, z)};
+			auto const b{at(x, z + 0.1)};
+			auto const c{at(x + 0.1, z + 0.1)};
+			auto const d{at(x + 0.1, z)};
 			mesh.insert(mesh.end(), {a, b, c, a, c, d});
 		}
 	std::vector<std::vector<glm::dvec2>> covers;
@@ -522,8 +540,8 @@ TEST_CASE("level crossing: the panels CBP lying on a canted track: the road at t
 
 TEST_CASE("level crossing: two crossings on one piece of the road leave its parts before, between and past them, none lying over a crossing") {
 	test::track_reading reading;
-	auto const first{test::read_track(straight_track("t1", 75.0, 0.0, 100.0, 10.0, 10.0, 0.0))};
-	auto const second{test::read_track(straight_track("t2", 225.0, 0.0, 100.0, 10.0, 10.0, 0.0))};
+	auto const first{test::read_track(straight_track("t1", 75.0, 10.0, 10.0, 0.0))};
+	auto const second{test::read_track(straight_track("t2", 225.0, 10.0, 10.0, 0.0))};
 	REQUIRE(first != nullptr);
 	REQUIRE(second != nullptr);
 	level_crossing::design_input input;

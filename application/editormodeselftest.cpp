@@ -181,8 +181,8 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //                                        angles at the joints, loops, the turning wasted and the sharpest curve logged; case: that one alone
 //   layspeed <km/h> <own 0|1>            the speed set for the laying, and whether it goes also on from a track with its own
 //   laymode <traced|straights|curve|default>, laytrace <radii 0..3> <straights between 0|1>   as the panel of the laying sets them, not counted as
-//                                        Tab; curve: a curve traced between bends, the shape of before, reached by the self-test alone; default:
-//                                        as the user who hasn't chosen, traced where the photo is on
+//                                        Tab: traced in the digitizing tool, the bends and the curve in the one of laying; default: as the
+//                                        tool open starts
 //   laysigma <m>                         the noise of the clicks from now on; 0: two pixels of the view at each
 //   laysettings <0|1>                    the settings of the lay tool opened under the line of their summary, or folded into it, as a
 //                                        click on that line does while the points are clicked
@@ -194,6 +194,12 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //                                        the points along it clicked traced on the photo, from the end or towards it (see the command)
 //   laybends <x> <z> <distance> <degrees> ... <distance>   the bends of straights clicked from the free end nearest the point
 //   layp <x> <z>...                      the points clicked in the mode set, on the ground, a free end within 3 m reached
+//   photosynth <m a pixel> <half> <x> <z> <degrees> <offset>... | off   a photo drawn in place of the tiles of the orthophoto: tracks
+//                                        running so many degrees from north at the offsets across a line through the point
+//   phototracks <x> <z> <x> <z> [accept]   the tracks seen on the photo between the two corners found and laid beside; accept: into the scenery
+//   layhover <x> <z> [alt] [click] [follow]   the cursor of the lay tool there, as the mouse puts it (alt: Alt held), the frame worked
+//                                        out: traced on the photo, snapped onto the axis of the track seen on it; click: clicked there then;
+//                                        follow: Space pressed with the cursor there, the track followed on the photo from the last point
 //   layreport <label>                    logs the line the points clicked make, as Enter would lay it: its bends and curves, warnings, traces
 //   layenter, layback, laycancel         as Enter, Backspace and Esc while laying
 //   laysample <x> <z> <heading> <lead> <straight> <spacing> <noise> <deflection> <R[/R2]> <after> [<deflection> <R> <after>]...
@@ -284,6 +290,7 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //                                        nearest to it within 1 m: the gap, the kink and the step of the cant between them, each at most
 //   expect records <name> <count> [kind] the records of the switch store of the name, with the connections having the switch among theirs
 //   expect shaped <switch> <yes|no>      the switch keeps the shape its record says, or was bent out of it
+//   expect wings <m>                    no wing rail of any track is laid farther out from its own rail
 //   expect speed <track> <km/h> [tolerance], expect gauge <track> <m> [tolerance]   as editor_track::velocity gives it / the gauge
 //   expect track <name> <present|removed>
 //   expect route <track> <in|out>        the track is a part of the line open in the route tool, or not
@@ -347,7 +354,6 @@ void editor_mode::selftest_step()
 				test.lines.push_back(line.substr(first));
 		WriteLog(std::format("SELFTEST: {} steps from {}", test.lines.size(), file));
 		// the lay tool lays the bends whatever the orthophoto of the settings of the player: a case traces the photo by laymode traced
-		m_lay.shape_chosen = true;
 		m_lay.mode = lay_mode::straights;
 	}
 	++editor_selftest::frames();

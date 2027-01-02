@@ -45,7 +45,7 @@ Adopt( std::vector<Node_> &Nodes, std::uint32_t const From, std::uint32_t const 
     }
     if( false == any ) { return; }
     std::size_t kept { 0 };
-    for( std::size_t index = 0; index < Nodes.size(); ++index ) {
+    for( std::size_t index = 0; index < merged.size(); ++index ) {
         if( merged[ index ] ) { continue; }
         if( kept != index ) {
             Nodes[ kept ] = std::move( Nodes[ index ] );

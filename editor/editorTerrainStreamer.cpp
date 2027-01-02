@@ -15,8 +15,6 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/renderer.h"
 #include "rendering/common/fargrass.h"
 #include "scene/scene.h"
-#include "scene/grassclumps.h"
-#include "scene/grassground.h"
 #include "simulation/simulation.h"
 #include "utilities/globalgraphics.h"
 #include "utilities/Logs.h"
@@ -1133,7 +1131,7 @@ void terrain_streamer::remesh(chunk_key const &Here, chunk_key const &There, int
 	std::size_t meshing{meshing_jobs()};
 	std::vector<std::pair<double, editor_terrain *>> wanted;
 	int materials{0};
-	if (auto const fargrass{Global.gfx_grass && Global.gfx_grass_far}; fargrass != m_fargrass)
+	if (auto const fargrass{Global.gfx_grass && (Global.gfx_grass_far || Global.grassNatural)}; fargrass != m_fargrass)
 	{
 		m_fargrass = fargrass;
 		forgetFarGrass();
@@ -1195,12 +1193,6 @@ void terrain_streamer::publish_grass(glm::dvec3 const &Camera) const
 			chunks.push_back(chunk_grass(chunkKey, chunk));
 		}
 	}
-	// and the clumps of grass of the classic scenery around (gfx.grass.classic)
-	if (scene::ClassicGrassClumps::Wanted())
-		scene::GrassClumps().Publish(Camera, scene::ClassicGrassClumps::Reach(), kinds, chunks);
-	// and the grass of its ground (gfx.grass.ground)
-	if (scene::ClassicGrassGround::Wanted())
-		scene::GrassGround().Publish(Camera, scene::ClassicGrassClumps::Reach(), kinds, chunks);
 	GfxRenderer->Terrain_Grass(kinds, chunks);
 }
 

@@ -23,6 +23,8 @@ layout(std140, binding = CAB_PROBE_UBO_BINDING) uniform cab_probe_ubo
 #include "envmapping.glsl"
 #include "ssr.glsl"
 #include "conversion.glsl"
+layout(location = 7) in vec4 UserData;
+#include "bed_fade.glsl"
 #include "screen_display.glsl"
 #include "weather_common.glsl"
 #include "sky_occlusion.glsl"
@@ -53,7 +55,6 @@ const float COAT_F0 = 0.04;
 #else
 #define HIGHLIGHT_SCALE param[1].y
 #endif
-layout(location = 7) in vec4 UserData;
 #pragma param(weathering, 2, 3, 1, zero)
 
 // ---------------------------------------------------------------------
@@ -319,10 +320,29 @@ bool matte = false;
 
 // the share of the sun a leaf lets through (mat_leaves): seen against the sun, it glows with the light coming through it
 float translucency = 0.0;
+// treegenx.leaflight (gl::scene_ubs::vegetation y): what a leaf lets through of the light which falls on its other side, against
+// what it reflects of the light on this one
+// and what of the colours of the textures of the trees, made for being darkened twice, the leaves and the bark reflect
+const vec3 LEAF_REFLECTANCE = vec3(0.40, 0.36, 0.24);
+const float BARK_REFLECTANCE = 0.6;
+const float LEAF_TRANSMITTANCE = 0.5;
 // how narrow the glow is round the direction of the sun: a power of the cosine of the angle from it
 const float LEAF_TRANSLUCENCY_FOCUS = 2.0;
 // the share of the light through the leaves the shadow of the crown holds back
 const float LEAF_TRANSLUCENCY_SHADOW = 0.5;
+
+// what a surface of the reflectance F0 at normal incidence reflects at a grazing angle. everything, unless the material sets the
+// reflectance below the 2% no real surface goes under: then it fades out with F0, so specular: 0 switches the reflection off at
+// every angle (Lagarde and de Rousiers 2014). the older materials keep the full reflection, they were made with it, and so does
+// the grass (PBR_FULL_GRAZING), whose reflectance is low only by the occlusion of the blade
+float grazing_reflectance(vec3 f0)
+{
+#if defined(PBR_SURFACE) && !defined(PBR_FULL_GRAZING)
+    return clamp(50.0 * max(f0.r, max(f0.g, f0.b)), 0.0, 1.0);
+#else
+    return 1.0;
+#endif
+}
 
 // light of a light from Light_dir reflected by the surface, in the units of the diffuse shading (a white lambertian surface
 // facing the light reflects 1 of it): pi times the cook-torrance brdf with schlick's fresnel of F0, times n.l. Limit caps the
@@ -338,7 +358,7 @@ vec3 specular_light(vec3 light_dir, vec3 fragnormal, vec3 f0, float roughness, f
     float NdotH = max(dot(fragnormal, H), 0.0);
     float VdotH = max(dot(V, H), 0.0);
     float brdf = D_GGX(NdotH, roughness) * G_Smith(NdotV, NdotL, roughness) / (4.0 * NdotL * NdotV);
-    vec3 fresnel = f0 + (1.0 - f0) * pow(max(1.0 - VdotH, 0.0), 5.0); // the dot of two unit vectors can come out a little over 1
+    vec3 fresnel = f0 + (grazing_reflectance(f0) - f0) * pow(max(1.0 - VdotH, 0.0), 5.0); // the dot of two unit vectors can come out a little over 1
     return fresnel * (min(brdf, limit) * NdotL * BRDF_PI);
 }
 
@@ -755,7 +775,7 @@ vec3 EnvBRDFApprox(vec3 F0, float roughness, float NoV)
     vec4 r = roughness * c0 + c1;
     float a004 = min(r.x * r.x, exp2(-9.28 * NoV)) * r.x + r.y;
     vec2 AB = vec2(-1.04, 1.04) * a004 + r.zw;
-    return F0 * AB.x + AB.y;
+    return F0 * AB.x + grazing_reflectance(F0) * AB.y;
 }
 
 // Diffuse colour of the submodel (t3d/e3d) or shape, used as the albedo multiplier:
@@ -1091,6 +1111,8 @@ void apply_wet(vec3 fragnormal, float snow, inout vec3 texturecolor, inout float
     reflectivity = mix(reflectivity, max(reflectivity, 0.25), covered * 0.8);
 }
 
+#include "puddles.glsl"
+
 // the snow on the leaves of an alpha tested material at Uv of Tex: their normals lie flat on planes standing upright, the snow
 // can't be laid on them by the slope. it lies on the upper edges of the clumps of leaves instead, where the texture is clear a
 // little above the fragment (up in the world, as the texture runs across the plane), and in flakes over the rest
@@ -1138,7 +1160,12 @@ void snow_foliage_from(sampler2D tex, vec2 uv)
 vec3 shade_surface(vec3 fragcolor, vec3 fragnormal, vec3 texturecolor, float reflectivity, float specularity, float shadowtone, bool sunless)
 {
     // Diffuse colour is applied once, to the albedo; the light terms below are not scaled by it again
-    texturecolor *= material_diffuse();
+    // the models of the trees of TreeGenX give the colour of their textures as that of the material too: with treegenx.leaflight
+    // it's taken once, or the dark species turn black and the light ones garish
+    if ((vegetation.y < 0.5) || (swaying < 0.5))
+        texturecolor *= material_diffuse();
+    else
+        texturecolor *= (translucency > 0.0) ? LEAF_REFLECTANCE : vec3(BARK_REFLECTANCE);
     // a lit script screen drawn as a display shows the image of its script, whatever light falls on it
     if (display_surface)
         return screen_display_color(texturecolor * emission);
@@ -1156,6 +1183,16 @@ vec3 shade_surface(vec3 fragcolor, vec3 fragnormal, vec3 texturecolor, float ref
     // and the vehicles, which take no snow
     if ((false == sunless) && snow_receiver && (cab_interior < 0.5) && (surface_state.x + surface_state.y > 0.01))
         apply_wet(fragnormal, snowcover, texturecolor, reflectivity, specularity);
+#ifdef FIELD_SOIL
+    field_soil = (param[2].x == FIELD_MARK) ? 1.0 : 0.0;
+#endif
+    if (sky_model.z > 0.001)
+    {
+        // read before the branches which differ between the pixels
+        float across = min(length(dFdx(f_pos.xyz)), length(dFdy(f_pos.xyz)));
+        if ((false == sunless) && (field_soil > 0.0) && (cab_interior < 0.5))
+            apply_puddles(snowcover, across, fragnormal, texturecolor, reflectivity, specularity);
+    }
 #ifdef PBR_SURFACE
     pbr_roughness = 1.0 - glossiness / max(abs(param[1].w), 1.0);
 #endif
@@ -1179,7 +1216,10 @@ vec3 shade_surface(vec3 fragcolor, vec3 fragnormal, vec3 texturecolor, float ref
         // more than the rest, the cab around (its probe) lights them instead
         if (cab_interior < 0.5)
 #endif
-        fragcolor = add_sky_ambient(fragcolor, fragnormal);
+        {
+            vec3 behind = (vegetation.y > 0.5 && translucency > 0.0) ? add_sky_ambient(fragcolor, -fragnormal) * LEAF_TRANSMITTANCE : vec3(0.0);
+            fragcolor = add_sky_ambient(fragcolor, fragnormal) + behind;
+        }
 #ifndef NO_WEATHERING
         float weathered = (param[2].w > 0.0 ? clamp(param[2].w * UserData.x, 0.0, 1.0) : 0.0);
         float tinted = (param[2].w < 0.0 ? clamp(-param[2].w * UserData.x, 0.0, 1.0) : 0.0);
@@ -1432,6 +1472,9 @@ vec3 shade_surface(vec3 fragcolor, vec3 fragnormal, vec3 texturecolor, float ref
         fragcolor += sunlight * (sun_NdotL * (1.0 - (1.0 - shadowtone) * shadow));
     // the sun through a leaf, the more the nearer the sun is behind it as seen. the leaves seen against the sun are on the far
     // side of the crown, in its shadow, which the light still comes through: the shadow holds back only a share of it
+    // and spread evenly over the side away from it, as it comes out of a leaf whichever way it is seen
+    if (!sunless && translucency > 0.0 && vegetation.y > 0.5)
+        fragcolor += sunlight * (LEAF_TRANSMITTANCE * max(dot(-fragnormal, light_dir), 0.0) * (1.0 - shadow));
     if (!sunless && translucency > 0.0)
         fragcolor += sunlight * (translucency * pow(max(dot(-view_dir, light_dir), 0.0), LEAF_TRANSLUCENCY_FOCUS)
                                  * (1.0 - LEAF_TRANSLUCENCY_SHADOW * shadow));

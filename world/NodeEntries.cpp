@@ -59,7 +59,7 @@ std::vector<Entry> Read(cParser &Input, std::span<Property const> const Properti
 }
 
 Property const *Find(std::span<Property const> const Properties, std::string_view const Word) {
-	auto const found{std::ranges::find(Properties, Word, &Property::word)};
+	auto const found{std::ranges::find(Properties, Word, &Property::key)};
 	return found == Properties.end() ? nullptr : std::to_address(found);
 }
 

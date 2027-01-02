@@ -30,14 +30,14 @@ public:
 	heightmap::manifest const &Description() const { return m_manifest; }
 	std::map<heightmap::chunk_key, std::size_t> const &Chunks() const { return m_chunks; }
 	// none where there is no chunk, or it can't be read
-	heightmap::chunk_ptr Chunk(heightmap::chunk_key const &key) const;
+	heightmap::chunk_ptr Chunk(heightmap::chunk_key const &key);
 
 private:
 	heightmap::manifest m_manifest;
 	std::vector<heightmap::pack_file> m_packs;
 	std::map<heightmap::chunk_key, std::size_t> m_chunks;
 	// the chunks read last: the ones of the added terrain are asked for by each chunk made over them
-	mutable std::map<heightmap::chunk_key, heightmap::chunk_ptr> m_read;
+	std::map<heightmap::chunk_key, heightmap::chunk_ptr> m_read;
 };
 
 // what goes where in the terrain made, in the coordinates of the base
@@ -49,6 +49,6 @@ struct GroundRule {
 };
 // the terrain of the two written into the folder; either may be none. returns the empty string on success, the reason of the failure
 // otherwise
-std::string JoinGround(Ground const *base, Ground const *added, Placement const &placement, GroundRule const &rule, std::string const &folder);
+std::string JoinGround(Ground *base, Ground *added, Placement const &placement, GroundRule const &rule, std::string const &folder);
 
 } // namespace scenery_merge

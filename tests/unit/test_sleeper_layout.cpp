@@ -4,18 +4,13 @@
 
 #include "utilities/Globals.h"
 #include "world/Segment.h"
+#include "world/SleeperFeatures.h"
 #include "world/SleeperGeometry.h"
 #include "world/SleeperLayout.h"
 #include "world/SleeperLines.h"
 #include "world/SleeperPaths.h"
 #include "world/SleeperRules.h"
 #include "world/Track.h"
-
-// the files under test need of the tracks little but their paths. the tests link none of them, so they're taken in here
-#include "../../world/SleeperPaths.cpp" // NOSONAR(cpp:S5536) see above
-#include "../../world/SleeperFeatures.cpp" // NOSONAR(cpp:S5536) see above
-#include "../../world/SleeperLines.cpp" // NOSONAR(cpp:S5536) see above
-#include "../../world/SleeperLayout.cpp" // NOSONAR(cpp:S5536) see above
 
 #include <array>
 #include <cmath>
@@ -407,6 +402,9 @@ TEST_CASE("sleepers: a line takes the rails of the paths whose sleepers would me
 	// out of the plane only the ones too close to be parted, which is a fault
 	check({{2.4, 1.1, false}}, false, 0);
 	check({{2.1, 1.1, true}}, false, 1);
+	// too close to one the line takes, however far from the one laying it, as the main track of a scissors crossing past the diverging ones
+	check({{2.1, 1.0, true}, {4.2, 1.1, true}}, false, 1);
+	check({{2.1, 1.0, true}, {4.5, 1.1, false}}, false, 0);
 	// not one past a track the line doesn't take, on the same side
 	check({{2.3, 1.1, false}, {2.4, 1.0, false}}, false, 0);
 	check({{2.3, 1.1, false}, {-2.4, 1.0, true}}, false, 0);

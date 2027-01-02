@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <format>
 #include <string>
 #include <vector>
 
@@ -18,10 +19,10 @@ namespace {
 // a straight track along z at X from Z0 to Z1, the heights at its ends, rolled by the cant at both (1500 mm between the rail axes)
 std::string straight_track(std::string const &Name, double const X, double const Z0, double const Z1, double const Y0, double const Y1, double const Cant) {
 	auto const roll{glm::degrees(std::asin(Cant / 1500.0))};
-	return "node -1 0 " + Name + " track normal " + std::to_string(Z1 - Z0) + " 1.435 0.15 25.0 20 0 flat vis\n"
-	       " rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1\n" +
-	       std::to_string(X) + " " + std::to_string(Y0) + " " + std::to_string(Z0) + " " + std::to_string(roll) + "\n0 0 0\n0 0 0\n" + std::to_string(X) + " " + std::to_string(Y1) + " " +
-	       std::to_string(Z1) + " " + std::to_string(roll) + "\n0\nendtrack";
+	return std::format("node -1 0 {0} track normal {1:f} 1.435 0.15 25.0 20 0 flat vis\n"
+	                   " rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1\n"
+	                   "{2:f} {3:f} {4:f} {7:f}\n0 0 0\n0 0 0\n{2:f} {5:f} {6:f} {7:f}\n0\nendtrack",
+	                   Name, Z1 - Z0, X, Y0, Z0, Y1, Z1, roll);
 }
 
 road_crossing::rail_track crossed(TTrack const &Track, double const Distance) {
@@ -50,7 +51,8 @@ segment_data road_in(road_crossing::head_plane const &Plane, double const X0, do
 
 // true if the point lies within the convex outline
 bool road_crossing_inside(std::vector<glm::dvec2> const &Outline, glm::dvec2 const &Point) {
-	bool positive{false}, negative{false};
+	bool positive{false};
+	bool negative{false};
 	for (std::size_t i = 0; i < Outline.size(); ++i) {
 		auto const &a{Outline[i]};
 		auto const &b{Outline[(i + 1) % Outline.size()]};
@@ -107,9 +109,13 @@ TEST_CASE("road crossing: the gaps along the rails, the flangeway inside the gau
 	auto const level{crossed(*flat, 50.0)};
 	auto const gaps{road_crossing::gaps(road_in(road_crossing::plane_of(level), 0.0, 20.0, 50.0), 3.5, {level})};
 	REQUIRE(gaps.size() == 2);
-	std::vector<double> lows, highs;
+	std::vector<double> lows;
+	std::vector<double> highs;
 	for (auto const &gap : gaps) {
-		double low{1e9}, high{-1e9}, south{1e9}, north{-1e9};
+		double low{1e9};
+		double high{-1e9};
+		double south{1e9};
+		double north{-1e9};
 		for (auto const &corner : gap) {
 			low = std::min(low, corner.x);
 			high = std::max(high, corner.x);
@@ -124,8 +130,8 @@ TEST_CASE("road crossing: the gaps along the rails, the flangeway inside the gau
 		lows.push_back(low);
 		highs.push_back(high);
 	}
-	std::sort(lows.begin(), lows.end());
-	std::sort(highs.begin(), highs.end());
+	std::ranges::sort(lows);
+	std::ranges::sort(highs);
 	// the right rail of a track going along +z lies at -x: its head out to the field side, its flangeway in to the axis
 	CHECK(lows[0] == doctest::Approx(10.0 - 0.7175 - level.head + 0.0005).epsilon(1e-6));
 	CHECK(highs[0] == doctest::Approx(10.0 - 0.7175 + road_crossing::groove_top_width(0.067)).epsilon(1e-6));
@@ -136,7 +142,8 @@ TEST_CASE("road crossing: the gaps along the rails, the flangeway inside the gau
 	tight.radius = 200.0;
 	auto const wide{road_crossing::gaps(road_in(road_crossing::plane_of(tight), 0.0, 20.0, 50.0), 3.5, {tight})};
 	REQUIRE(wide.size() == 2);
-	double low{1e9}, high{-1e9};
+	double low{1e9};
+	double high{-1e9};
 	for (auto const &corner : wide.front()) {
 		low = std::min(low, corner.x);
 		high = std::max(high, corner.x);
@@ -207,9 +214,9 @@ TEST_CASE("road crossing: the gaps along the rails of a curve follow the rails, 
 	auto const control{4.0 / 3.0 * std::tan(angle / 4.0) * radius};
 	glm::dvec3 const end{-radius + radius * std::cos(angle), 0.0, radius * std::sin(angle)};
 	glm::dvec3 const direction{-std::sin(angle), 0.0, std::cos(angle)};
-	auto const text{"node -1 0 arc track normal 30 1.435 0.15 25.0 20 0 flat vis\n rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1\n0 0 0 0\n0 0 " + std::to_string(control) +
-	                "\n" + std::to_string(-direction.x * control) + " 0 " + std::to_string(-direction.z * control) + "\n" + std::to_string(end.x) + " 0 " + std::to_string(end.z) +
-	                " 0\n" + std::to_string(radius) + "\nendtrack"};
+	auto const text{std::format("node -1 0 arc track normal 30 1.435 0.15 25.0 20 0 flat vis\n rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1\n"
+	                            "0 0 0 0\n0 0 {:f}\n{:f} 0 {:f}\n{:f} 0 {:f} 0\n{:f}\nendtrack",
+	                            control, -direction.x * control, -direction.z * control, end.x, end.z, radius)};
 	auto const arc{test::read_track(text)};
 	auto const length{arc->CurrentSegment()->GetLength()};
 	auto rail{crossed(*arc, 0.5 * length)};
@@ -227,10 +234,11 @@ TEST_CASE("road crossing: the gaps along the rails of a curve follow the rails, 
 	auto const &segment{*arc->CurrentSegment()};
 	for (auto const along : stepped(-3.9, 3.9, 0.3))
 		for (auto const side : {-1.0, 1.0}) {
-			glm::dvec3 point, right;
+			glm::dvec3 point;
+			glm::dvec3 right;
 			segment.plan_frame(0.5 * length + along, point, right);
 			auto const head{glm::dvec2{point.x, point.z} + glm::dvec2{right.x, right.z} * (side * (0.7175 + 0.036))};
-			auto const inside{std::any_of(gaps.begin(), gaps.end(), [&](auto const &Gap) { return road_crossing_inside(Gap, head); })};
+			auto const inside{std::ranges::any_of(gaps, [&](auto const &Gap) { return road_crossing_inside(Gap, head); })};
 			CAPTURE(along);
 			CAPTURE(side);
 			CHECK(inside);
@@ -247,7 +255,8 @@ TEST_CASE("road crossing: the flangeway a groove, its wall sloping down from the
 	REQUIRE(false == result.grooves.empty());
 	REQUIRE(result.grooves.size() % 3 == 0);
 	// at least 38 mm deep (PLK, STWiORB D.11.01.01), the bottom flat
-	double lowest{1e9}, highest{-1e9};
+	double lowest{1e9};
+	double highest{-1e9};
 	for (auto const &vertex : result.grooves) {
 		lowest = std::min(lowest, vertex.position.y);
 		highest = std::max(highest, vertex.position.y);
@@ -257,7 +266,9 @@ TEST_CASE("road crossing: the flangeway a groove, its wall sloping down from the
 	CHECK(highest == doctest::Approx(top).epsilon(1e-9));
 	// across the right rail (x 9.2825 its gauge face, the axis of the track at x 10): the edge at the surface, the foot of the wall, the
 	// bottom running under the head
-	std::vector<double> edges, feet, unders;
+	std::vector<double> edges;
+	std::vector<double> feet;
+	std::vector<double> unders;
 	// the ends closed, the faces across the groove at either end
 	int ends{0};
 	for (std::size_t i = 0; i < result.grooves.size(); i += 3) {
@@ -267,9 +278,9 @@ TEST_CASE("road crossing: the flangeway a groove, its wall sloping down from the
 	}
 	CHECK(ends >= 4);
 	for (std::size_t i = 0; i + 2 < result.grooves.size(); i += 3) {
-		auto const normal{glm::cross(result.grooves[i + 1].position - result.grooves[i].position, result.grooves[i + 2].position - result.grooves[i].position)};
 		// the ends aside
-		if (std::abs(normal.y) < 1e-9 && std::abs(normal.x) < 1e-9)
+		if (auto const normal{glm::cross(result.grooves[i + 1].position - result.grooves[i].position, result.grooves[i + 2].position - result.grooves[i].position)};
+		    std::abs(normal.y) < 1e-9 && std::abs(normal.x) < 1e-9)
 			continue;
 		for (int k = 0; k < 3; ++k) {
 			auto const &vertex{result.grooves[i + k]};
@@ -303,7 +314,8 @@ TEST_CASE("road crossing: the flangeway a groove, its wall sloping down from the
 		CHECK(glm::cross(b - a, c - a).y > -1e-9);
 	}
 	// along the rail as far as the road reaches over it, 3.5 m either way
-	double south{1e9}, north{-1e9};
+	double south{1e9};
+	double north{-1e9};
 	for (auto const &vertex : result.grooves) {
 		south = std::min(south, vertex.position.z);
 		north = std::max(north, vertex.position.z);
@@ -329,8 +341,7 @@ bool highest_at(std::vector<world_vertex> const &Vertices, double const X, doubl
 		auto const w{1.0 - u - v};
 		if (u < -1e-9 || v < -1e-9 || w < -1e-9)
 			continue;
-		auto const y{u * a.y + v * b.y + w * c.y};
-		if (false == found || y > Height)
+		if (auto const y{u * a.y + v * b.y + w * c.y}; false == found || y > Height)
 			Height = y;
 		found = true;
 	}
@@ -356,8 +367,7 @@ TEST_CASE("road crossing: the height a wheel or a foot gets across the rails has
 	for (double const offset : {-1.75, 0.0, 1.75}) {
 		// the left of a road going along +x is -z
 		auto const z{50.0 - offset};
-		auto const text{"node -1 0 lane track road 20 3.5 0.2 25 20 0 flat unvis 0 " + std::to_string(plane.at({0.0, z})) + " " + std::to_string(z) + " 0 0 0 0 0 0 0 20 " +
-		                std::to_string(plane.at({20.0, z})) + " " + std::to_string(z) + " 0 0 endtrack"};
+		auto const text{std::format("node -1 0 lane track road 20 3.5 0.2 25 20 0 flat unvis 0 {0:f} {1:f} 0 0 0 0 0 0 0 20 {2:f} {1:f} 0 0 endtrack", plane.at({0.0, z}), z, plane.at({20.0, z}))};
 		auto const lane{test::read_track(text)};
 		auto const path{lane->CurrentSegment()};
 		REQUIRE(path != nullptr);
@@ -365,7 +375,8 @@ TEST_CASE("road crossing: the height a wheel or a foot gets across the rails has
 		auto const rise{plane.at({20.0, z}) - plane.at({0.0, z})};
 		auto const stretch{std::sqrt(1.0 + rise * rise / 400.0)};
 		for (auto const x : across) {
-			glm::dvec3 point, sideways;
+			glm::dvec3 point;
+			glm::dvec3 sideways;
 			path->plan_frame(x * stretch, point, sideways);
 			CHECK(point.x == doctest::Approx(x).epsilon(1e-4));
 			// on the plane of the heads within 1 mm: on the head over the rail, over the groove as high as the surface by it
@@ -387,7 +398,8 @@ TEST_CASE("road crossing: the height a wheel or a foot gets across the rails has
 	drawn.insert(drawn.end(), cut.grooves.begin(), cut.grooves.end());
 	auto ground{drawn};
 	ground.insert(ground.end(), bridges.begin(), bridges.end());
-	double deepest{0.0}, dip{0.0};
+	double deepest{0.0};
+	double dip{0.0};
 	for (double const z : {47.0, 50.0, 53.0})
 		for (auto const x : across) {
 			auto const top{plane.at({x, z})};

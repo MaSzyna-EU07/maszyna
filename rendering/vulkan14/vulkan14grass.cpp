@@ -144,7 +144,9 @@ grass_field::chunk_images const *grass_field::images(chunk_draw const &Draw)
 		bound.x = std::max(bound.x, Draw.lods[i].x);
 		bound.y = std::max(bound.y, Draw.lods[i].y);
 		bound.z = std::max(bound.z, Draw.lods[i].z);
-		if (Draw.share[static_cast<glm::length_t>(i)] > 0.f && (Draw.head[i].a != 0.f || Draw.lods[i].w != 0.5f))
+		// the sward of gfx.grass.natural has its shares, its stems and their heads in the rows of the plants
+		auto const sward{Draw.light[i].z > 0.f || Draw.light[i].w > 0.f};
+		if (sward || (Draw.share[static_cast<glm::length_t>(i)] > 0.f && (Draw.head[i].a != 0.f || Draw.lods[i].w != 0.5f)))
 			bound.w = 1.f;
 	}
 	table[4 * 4 + 2] = bound;

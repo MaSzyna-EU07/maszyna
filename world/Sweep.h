@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Classes.h"
 #include "utilities/Names.h"
 #include "scene/scenenode.h"
+#include "world/EditorRemovable.h"
 #include "world/Road.h"
 #include "world/Segment.h"
 #include "model/materialdata.h"
@@ -52,7 +53,7 @@ struct scratch_data;
 // anchor sides: origin, near, far, centre, point; heights: origin, bottom, top, edge (the top of the side facing the curve), point,
 // tilt (bent copies lean with the cant of the curve; otherwise they stay upright, as the platforms and the walls by a track do,
 // at the height the plane of the cant has at their sideways offset)
-class sweep_node : public scene::basic_node
+class sweep_node : public scene::basic_node, public editor_removable
 {
 
   public:
@@ -164,8 +165,6 @@ class sweep_node : public scene::basic_node
 	{
 		return m_merged;
 	}
-
-	bool m_editorremoved{false};
 
   private:
 	void rebuild_samples();

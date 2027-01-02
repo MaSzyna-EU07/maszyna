@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 
 namespace {
 
@@ -18,7 +19,7 @@ using namespace test::layout_fixture;
 layout::create_line bend(double const Radius, double const Transition) {
 	layout::create_line result;
 	result.start = {0.0, 100.0, 0.0};
-	auto const turn{3.14159265358979323846 / 6.0};
+	auto const turn{std::numbers::pi / 6.0};
 	glm::dvec2 const corner{800.0, 0.0};
 	auto const end{corner + glm::dvec2{std::cos(turn), std::sin(turn)} * 800.0};
 	result.end = {end.x, 100.0, end.y};
@@ -26,7 +27,8 @@ layout::create_line bend(double const Radius, double const Transition) {
 	curve.point = corner;
 	curve.radius = Radius;
 	curve.cant = 0.0;
-	curve.transition_in = curve.transition_out = Transition;
+	curve.transition_in = Transition;
+	curve.transition_out = Transition;
 	result.vertices = {curve};
 	result.category = line_class();
 	result.category.vmax = 60.0;

@@ -6,6 +6,7 @@
 #include "editor/editorProjectSetup.hpp"
 #include "editor/project/projectFile.hpp"
 
+#include <format>
 #include <string>
 #include <vector>
 
@@ -92,7 +93,7 @@ TEST_CASE("project setup: a gauge the model can't keep is left out of the record
 		CHECK(read->gauge == 1435);
 	}
 	for (auto const gauge : project_setup::gauges) {
-		auto const read{project_setup::read(std::string_view{"setup gauge " + std::to_string(gauge)})};
+		auto const read{project_setup::read(std::string_view{std::format("setup gauge {}", gauge)})};
 		REQUIRE(read.has_value());
 		CHECK(read->gauge == gauge);
 	}

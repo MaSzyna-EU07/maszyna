@@ -1,0 +1,16 @@
+// added by tests/scenarios/run.py to td.scn, whose own trainsets were removed.
+// two locomotives coupled with multiple control stand on track 1 of Stacja1 (tdo_n1734), with no timetable and an AI driver in the
+// front one; the other has nobody in it, neither here nor in the scenery as it's loaded again.
+trainset none tdo_n1734 0.0 0.1
+node -1 0 {{vehicle}} dynamic pkp\4e_v1 4e-004 4e 0 headdriver 7 0 enddynamic
+node -1 0 {{vehicle}}_b dynamic pkp\4e_v1 4e-004 4e 0 nobody 0 0 enddynamic
+endtrainset
+
+// event0 of the track (the track_events of the case) runs while a vehicle with a driver in charge stands there. the first time it
+// tells the driver to turn round, which moves the driver to the rear locomotive, and {{uncoupling}} s later to leave the one behind
+// (Shunt 0 0): the driver uncouples it and goes on by shunting, back the way the two were put there from.
+node -1 0 autotest_ordered memcell 0 0 0 ordered 0 0 none endmemcell
+event autotest_wake multiple 0 autotest_ordered autotest_turn_order autotest_uncouple_order autotest_given condition memcompare * 0 * endevent
+event autotest_turn_order PutValues 0 none 0 0 0 Change_direction 0 0 endevent
+event autotest_uncouple_order PutValues {{uncoupling}} none 0 0 0 Shunt 0 0 endevent
+event autotest_given UpdateValues 0 autotest_ordered * 1 * endevent

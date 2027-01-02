@@ -87,6 +87,8 @@ void logFastenDetails(track_sleepers::fastening_row const &Row)
 {
 	for (auto const &at : Row.bares)
 		WriteLog(format("SELFTEST fastencheck bare %s at %.3f %.3f", Row.track.c_str(), at.x, at.y));
+	for (auto const &at : Row.loose)
+		WriteLog(format("SELFTEST fastencheck loose %s at %.3f %.3f", Row.track.c_str(), at.x, at.y));
 	for (auto const &overlap : Row.cases)
 		WriteLog(format("SELFTEST fastencheck overlap %s %d %d apart %.3f over %.3f at %.2f %.2f", Row.track.c_str(), overlap.parts[0], overlap.parts[1], overlap.apart, overlap.over, overlap.at.x, overlap.at.z));
 }
@@ -271,23 +273,27 @@ void selftestFastenCheck(std::istringstream &words)
 	std::size_t overlaps{0};
 	std::size_t tracks{0};
 	std::size_t bare{0};
+	std::size_t sunk{0};
+	std::size_t loose{0};
 	std::array<std::size_t, track_sleepers::part_count> parts{};
 	for (auto const &row : rows)
 	{
 		beams += row.beams;
 		overlaps += row.overlaps;
 		bare += row.bares.size();
+		sunk += row.sunk;
+		loose += row.loose.size();
 		tracks += (row.overlaps > 0 ? 1 : 0);
 		for (int part = 0; part < track_sleepers::part_count; ++part)
 			parts[part] += row.parts[part];
-		WriteLog(format("SELFTEST fastencheck %s: %zu timbers, %zu plates, %zu chairs, %zu checks, %zu bare rails, %zu overlaps%s",
-		    row.track.c_str(), row.beams, row.parts[track_sleepers::part_plate], row.parts[track_sleepers::part_chair], row.parts[track_sleepers::part_check], row.bares.size(), row.overlaps,
+		WriteLog(format("SELFTEST fastencheck %s: %zu timbers, %zu plates, %zu chairs, %zu checks, %zu bare rails, %zu with clips in a rail, %zu clips missing, %zu overlaps%s",
+		    row.track.c_str(), row.beams, row.parts[track_sleepers::part_plate], row.parts[track_sleepers::part_chair], row.parts[track_sleepers::part_check], row.bares.size(), row.sunk, row.loose.size(), row.overlaps,
 		    row.overlaps > 0 ? format(", worst %.3f m %s at %.2f %.2f", row.worst, row.worstparts.c_str(), row.worstat.x, row.worstat.z).c_str() : ""));
 		if (verbose)
 			logFastenDetails(row);
 	}
-	WriteLog(format("SELFTEST fastencheck: %zu tracks, %zu timbers, %zu plates, %zu chairs, %zu checks, %zu bare rails, %zu overlaps on %zu tracks; in %.1f ms",
-	    rows.size(), beams, parts[track_sleepers::part_plate], parts[track_sleepers::part_chair], parts[track_sleepers::part_check], bare, overlaps, tracks,
+	WriteLog(format("SELFTEST fastencheck: %zu tracks, %zu timbers, %zu plates, %zu chairs, %zu checks, %zu bare rails, %zu with clips in a rail, %zu clips missing, %zu overlaps on %zu tracks; in %.1f ms",
+	    rows.size(), beams, parts[track_sleepers::part_plate], parts[track_sleepers::part_chair], parts[track_sleepers::part_check], bare, sunk, loose, overlaps, tracks,
 	    std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count()));
 	return;
 }

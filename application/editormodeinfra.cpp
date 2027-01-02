@@ -8,6 +8,7 @@ http://mozilla.org/MPL/2.0/.
 */
 
 #include "stdafx.h"
+#include "application/editormodecatenaryfollow.h"
 #include "application/editormode.h"
 #include "editor/editorRecords.hpp"
 #include "application/editorprojection.h"
@@ -477,16 +478,17 @@ class event_links
 	std::vector<TMemCell *> cells_of(infra::binding const &Binding) const
 	{
 		std::vector<TMemCell *> result;
+		using enum infra::kind;
 		switch (Binding.type)
 		{
-		case infra::kind::memcell: result.push_back(static_cast<TMemCell *>(Binding.node)); break;
-		case infra::kind::include:
+		case memcell: result.push_back(static_cast<TMemCell *>(Binding.node)); break;
+		case include:
 		{
 			if (auto const found{m_included.find(Binding.include)}; found != m_included.end())
 				result = found->second;
 			break;
 		}
-		case infra::kind::model:
+		case model:
 		{
 			if (auto const found{m_cells.find(Binding.node)}; found != m_cells.end())
 				result = found->second;
@@ -1588,6 +1590,7 @@ void editor_mode::track_captured(TTrack const &Track)
 	switch_drive_captured(Track);
 	grade_line_captured(Track);
 	nmt_track_captured(Track);
+	m_catenary_follow->track_captured(Track);
 	if (m_infra_suspended || false == m_infra.follow)
 		return;
 	infra_load();
@@ -1745,6 +1748,7 @@ void editor_mode::tracks_committed(std::vector<TTrack *> const &Tracks)
 	simulation::Vehicles.tracks_changed();
 	crossings_changed(Tracks);
 	nmt_track_changed(Tracks);
+	m_catenary_follow->tracks_committed(Tracks);
 	m_joints.tracks_committed(Tracks);
 	sweeps_committed(Tracks);
 	switch_drives_committed(Tracks);
@@ -1791,6 +1795,7 @@ void editor_mode::track_retired(TTrack &Track)
 	nmt_track_gone(Track);
 	// the roads cut along its rails close their gaps
 	crossings_changed({&Track});
+	m_catenary_follow->track_captured(Track);
 	tracks_committed({});
 }
 
@@ -1805,6 +1810,7 @@ void editor_mode::track_split(TTrack &Original, TTrack &Created, segment_data co
 	sweeps_split(Original, Created);
 	grade_line_split(Original, Created);
 	signal_split(Original, Created);
+	model_split(Original, Created);
 	if (m_infra_suspended || Created.m_paths.empty())
 		return;
 	auto const length{infra::plan_length(First)};

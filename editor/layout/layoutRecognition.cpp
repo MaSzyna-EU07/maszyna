@@ -80,7 +80,7 @@ class path_curve
 			return 0.0;
 		if (S >= length())
 			return 1.0;
-		auto const next{std::upper_bound(m_table.begin(), m_table.end(), S)};
+		auto const next{std::ranges::upper_bound(m_table, S)};
 		auto const i{static_cast<std::size_t>(std::max<std::ptrdiff_t>(1, next - m_table.begin()))};
 		auto const span{m_table[i] - m_table[i - 1]};
 		auto t{(static_cast<double>(i - 1) + (span > 0.0 ? (S - m_table[i - 1]) / span : 0.0)) / kTable};
@@ -154,7 +154,7 @@ double project(solved_line const &Line, glm::dvec2 const &Point, double const Gu
 // the unwrapped headings of the samples, the turns at the joints included
 std::vector<double> headings(std::vector<chain_sample> const &Samples)
 {
-	std::vector<double> result(Samples.size(), 0.0);
+	std::vector result(Samples.size(), 0.0);
 	if (Samples.empty())
 		return result;
 	result[0] = std::atan2(Samples[0].heading.y, Samples[0].heading.x);
@@ -170,7 +170,7 @@ double at_length(std::vector<chain_sample> const &Samples, std::vector<double> c
 		return Values.front();
 	if (S >= Samples.back().s)
 		return Values.back();
-	auto const next{std::upper_bound(Samples.begin(), Samples.end(), S, [](double const Value, chain_sample const &Sample) { return Value < Sample.s; })};
+	auto const next{std::ranges::upper_bound(Samples, S, {}, &chain_sample::s)};
 	auto const i{static_cast<std::size_t>(next - Samples.begin())};
 	auto const span{Samples[i].s - Samples[i - 1].s};
 	auto const t{span > 0.0 ? (S - Samples[i - 1].s) / span : 1.0};
@@ -179,7 +179,7 @@ double at_length(std::vector<chain_sample> const &Samples, std::vector<double> c
 
 std::size_t sample_at(std::vector<chain_sample> const &Samples, double const S)
 {
-	auto const next{std::lower_bound(Samples.begin(), Samples.end(), S, [](chain_sample const &Sample, double const Value) { return Sample.s < Value; })};
+	auto const next{std::ranges::lower_bound(Samples, S, {}, &chain_sample::s)};
 	return std::min(static_cast<std::size_t>(next - Samples.begin()), Samples.size() - 1);
 }
 
@@ -187,7 +187,7 @@ std::size_t sample_at(std::vector<chain_sample> const &Samples, double const S)
 // Bezier curves and the noise of their ends evened out
 std::vector<double> read_curvature(std::vector<chain_sample> const &Samples, std::vector<double> const &Headings, double const Reach)
 {
-	std::vector<double> result(Samples.size(), 0.0);
+	std::vector result(Samples.size(), 0.0);
 	auto const total{Samples.back().s};
 	for (std::size_t i = 0; i < Samples.size(); ++i)
 	{
@@ -255,110 +255,158 @@ double square_sum(std::vector<double> const &Values)
 }
 
 // Levenberg-Marquardt, the Jacobian by forward differences over the residuals each parameter moves; the parameters kept within their bounds
-void minimize(least_squares const &Problem, std::vector<double> &Parameters, int const Iterations)
+class least_squares_search
 {
-	auto const n{Parameters.size()};
-	if (n == 0 || Problem.count == 0)
-		return;
-	std::vector<double> residuals(Problem.count, 0.0);
-	if (false == Problem.residuals(Parameters, residuals, 0, Problem.count))
-		return;
-	auto cost{square_sum(residuals)};
-	double lambda{1e-3};
-	std::vector<double> jacobian(n * Problem.count, 0.0);
-	std::vector<double> moved(Problem.count, 0.0);
-	for (int iteration = 0; iteration < Iterations; ++iteration)
+  public:
+	least_squares_search(least_squares const &Problem, std::vector<double> &Parameters)
+	    : m_problem{Problem}, m_parameters{Parameters}, m_size{Parameters.size()}, m_residuals(Problem.count, 0.0), m_moved(Problem.count, 0.0), m_jacobian(m_size * Problem.count, 0.0)
 	{
-		std::ranges::fill(jacobian, 0.0);
-		for (std::size_t j = 0; j < n; ++j)
-		{
-			// a parameter held where it is: no column
-			if (Problem.lower[j] == Problem.upper[j])
-				continue;
-			auto probe{Parameters};
-			auto step{Problem.steps[j]};
-			if (probe[j] + step > Problem.upper[j])
-				step = -step;
-			probe[j] += step;
-			auto const [from, to]{Problem.reach[j]};
-			if (false == Problem.residuals(probe, moved, from, to))
-				continue;
-			for (auto i = from; i < to; ++i)
-				jacobian[j * Problem.count + i] = (moved[i] - residuals[i]) / step;
-		}
-		std::vector<double> normal(n * n, 0.0);
-		std::vector<double> gradient(n, 0.0);
-		for (std::size_t a = 0; a < n; ++a)
-		{
-			auto const [from, to]{Problem.reach[a]};
-			for (auto i = from; i < to; ++i)
-				gradient[a] += jacobian[a * Problem.count + i] * residuals[i];
-			for (std::size_t b = a; b < n; ++b)
-			{
-				auto const low{std::max(from, Problem.reach[b].first)};
-				auto const high{std::min(to, Problem.reach[b].second)};
-				double sum{0.0};
-				for (auto i = low; i < high; ++i)
-					sum += jacobian[a * Problem.count + i] * jacobian[b * Problem.count + i];
-				normal[a * n + b] = sum;
-				normal[b * n + a] = sum;
-			}
-		}
-		bool improved{false};
-		for (int attempt = 0; attempt < 8 && false == improved; ++attempt)
-		{
-			auto system{normal};
-			for (std::size_t a = 0; a < n; ++a)
-				system[a * n + a] += lambda * std::max(normal[a * n + a], 1e-12);
-			auto delta{gradient};
-			for (auto &value : delta)
-				value = -value;
-			if (false == solve_system(system, delta, n))
-			{
-				lambda *= 10.0;
-				continue;
-			}
-			double shorten{1.0};
-			for (std::size_t a = 0; a < n; ++a)
-				if (std::abs(delta[a]) * shorten > Problem.stride[a])
-					shorten = Problem.stride[a] / std::abs(delta[a]);
-			auto candidate{Parameters};
-			for (std::size_t a = 0; a < n; ++a)
-				candidate[a] = std::clamp(candidate[a] + delta[a] * shorten, Problem.lower[a], Problem.upper[a]);
-			std::vector<double> next(Problem.count, 0.0);
-			if (Problem.residuals(candidate, next, 0, Problem.count))
-			{
-				auto const value{square_sum(next)};
-				if (value < cost)
-				{
-					auto const gain{cost - value};
-					Parameters = std::move(candidate);
-					residuals = std::move(next);
-					cost = value;
-					lambda = std::max(lambda / 3.0, 1e-9);
-					improved = true;
-					if (gain < 1e-12 * (cost + 1e-12))
-						return;
-					continue;
-				}
-			}
-			lambda *= 4.0;
-		}
-		if (false == improved)
-			return;
 	}
-}
+
+	void run(int const Iterations)
+	{
+		if (m_size == 0 || m_problem.count == 0 || false == m_problem.residuals(m_parameters, m_residuals, 0, m_problem.count))
+			return;
+		m_cost = square_sum(m_residuals);
+		int iteration{0};
+		while (iteration < Iterations && improve())
+			++iteration;
+	}
+
+  private:
+	least_squares const &m_problem;
+	std::vector<double> &m_parameters;
+	std::size_t m_size;
+	std::vector<double> m_residuals;
+	std::vector<double> m_moved;
+	std::vector<double> m_jacobian; // a row of all the residuals for each parameter
+	std::vector<double> m_normal;
+	std::vector<double> m_gradient;
+	double m_cost{0.0};
+	double m_lambda{1e-3};
+
+	// a step to a lower cost, damped until there's one; false where there's none or where it hardly lowers it
+	bool improve()
+	{
+		std::ranges::fill(m_jacobian, 0.0);
+		for (std::size_t j = 0; j < m_size; ++j)
+			differentiate(j);
+		make_normal();
+		for (int attempt = 0; attempt < 8; ++attempt)
+		{
+			auto const delta{damped_step()};
+			if (false == delta.has_value())
+			{
+				m_lambda *= 10.0;
+				continue;
+			}
+			if (auto const gain{take(*delta)}; gain.has_value())
+				return *gain >= 1e-12 * (m_cost + 1e-12);
+			m_lambda *= 4.0;
+		}
+		return false;
+	}
+
+	// the row of the Jacobian of the parameter; none for a parameter held where it is
+	void differentiate(std::size_t const J)
+	{
+		if (m_problem.lower[J] == m_problem.upper[J])
+			return;
+		auto probe{m_parameters};
+		auto step{m_problem.steps[J]};
+		if (probe[J] + step > m_problem.upper[J])
+			step = -step;
+		probe[J] += step;
+		auto const [from, to]{m_problem.reach[J]};
+		if (false == m_problem.residuals(probe, m_moved, from, to))
+			return;
+		for (auto i = from; i < to; ++i)
+			m_jacobian[J * m_problem.count + i] = (m_moved[i] - m_residuals[i]) / step;
+	}
+
+	void make_normal()
+	{
+		m_normal.assign(m_size * m_size, 0.0);
+		m_gradient.assign(m_size, 0.0);
+		for (std::size_t a = 0; a < m_size; ++a)
+		{
+			auto const [from, to]{m_problem.reach[a]};
+			for (auto i = from; i < to; ++i)
+				m_gradient[a] += m_jacobian[a * m_problem.count + i] * m_residuals[i];
+			for (std::size_t b = a; b < m_size; ++b)
+			{
+				auto const sum{row_product(a, b)};
+				m_normal[a * m_size + b] = sum;
+				m_normal[b * m_size + a] = sum;
+			}
+		}
+	}
+
+	// the product of the rows of two parameters, over the residuals both of them move
+	double row_product(std::size_t const A, std::size_t const B) const
+	{
+		auto const low{std::max(m_problem.reach[A].first, m_problem.reach[B].first)};
+		auto const high{std::min(m_problem.reach[A].second, m_problem.reach[B].second)};
+		double sum{0.0};
+		for (auto i = low; i < high; ++i)
+			sum += m_jacobian[A * m_problem.count + i] * m_jacobian[B * m_problem.count + i];
+		return sum;
+	}
+
+	// how the parameters should move by the damping as it is; none where the system is singular
+	std::optional<std::vector<double>> damped_step() const
+	{
+		auto system{m_normal};
+		for (std::size_t a = 0; a < m_size; ++a)
+			system[a * m_size + a] += m_lambda * std::max(m_normal[a * m_size + a], 1e-12);
+		auto delta{m_gradient};
+		for (auto &value : delta)
+			value = -value;
+		if (false == solve_system(system, delta, m_size))
+			return std::nullopt;
+		return delta;
+	}
+
+	// the parameters moved, the step shortened as a whole to keep within the stride of each of them
+	std::vector<double> moved_by(std::vector<double> const &Delta) const
+	{
+		double shorten{1.0};
+		for (std::size_t a = 0; a < m_size; ++a)
+			if (std::abs(Delta[a]) * shorten > m_problem.stride[a])
+				shorten = m_problem.stride[a] / std::abs(Delta[a]);
+		auto result{m_parameters};
+		for (std::size_t a = 0; a < m_size; ++a)
+			result[a] = std::clamp(result[a] + Delta[a] * shorten, m_problem.lower[a], m_problem.upper[a]);
+		return result;
+	}
+
+	// the step taken where it lowers the cost: by how much; none where it doesn't
+	std::optional<double> take(std::vector<double> const &Delta)
+	{
+		auto candidate{moved_by(Delta)};
+		std::vector next(m_problem.count, 0.0);
+		if (false == m_problem.residuals(candidate, next, 0, m_problem.count))
+			return std::nullopt;
+		auto const value{square_sum(next)};
+		if (false == (value < m_cost))
+			return std::nullopt;
+		auto const gain{m_cost - value};
+		m_parameters = std::move(candidate);
+		m_residuals = std::move(next);
+		m_cost = value;
+		m_lambda = std::max(m_lambda / 3.0, 1e-9);
+		return gain;
+	}
+};
 
 // the plan of the line fitted to the points of the chain: each vertex its point (or the distance along the heading an end is held in),
 // the curvature of its arc and the lengths of its transitions
 class plan_fit
 {
   public:
-	plan_fit(std::vector<chain_sample> const &Samples, recognition_options const &Options) : m_samples{Samples}, m_options{Options}
+	plan_fit(std::vector<chain_sample> const &Samples, recognition_options const &Options)
+	    : m_samples{Samples}, m_options{Options}, m_start{Samples.front().point}, m_end{Samples.back().point}, m_total{Samples.back().s}
 	{
-		m_start = Samples.front().point;
-		m_end = Samples.back().point;
-		m_total = Samples.back().s;
 		m_guess.resize(Samples.size());
 		for (std::size_t i = 0; i < Samples.size(); ++i)
 			m_guess[i] = Samples[i].s;
@@ -415,7 +463,7 @@ class plan_fit
 			problem.count = m_samples.size();
 			problem.residuals = [this](std::vector<double> const &Parameters, std::vector<double> &Out, std::size_t From, std::size_t To) { return residuals(Parameters, Out, From, To); };
 			bounds(problem, held);
-			minimize(problem, parameters, Iterations);
+			least_squares_search{problem, parameters}.run(Iterations);
 			m_vertices = unpack(parameters);
 		}
 	}
@@ -423,14 +471,14 @@ class plan_fit
   private:
 	std::vector<chain_sample> const &m_samples;
 	recognition_options const &m_options;
-	glm::dvec3 m_start{0.0};
-	glm::dvec3 m_end{0.0};
-	double m_total{0.0};
+	glm::dvec3 m_start;
+	glm::dvec3 m_end;
+	double m_total;
 	std::vector<vertex> m_vertices;
 	std::vector<found_curve> m_spans;
 	std::vector<double> m_lowest_in;
 	std::vector<double> m_lowest_out;
-	mutable std::vector<double> m_guess;
+	std::vector<double> m_guess; // the chainage of each sample along the line laid last
 
 	// curves as found which can't be laid (their transitions overlapping, a curve reaching past an end): the transitions taken out, the
 	// radii made smaller until they can
@@ -460,7 +508,7 @@ class plan_fit
 	// the vertex whose tangents turn least
 	std::size_t least_turning() const
 	{
-		std::vector<glm::dvec2> polygon{start_plan()};
+		std::vector polygon{start_plan()};
 		for (auto const &v : m_vertices)
 			polygon.push_back(v.point);
 		polygon.push_back(end_plan());
@@ -586,7 +634,7 @@ class plan_fit
 		}
 	}
 
-	bool residuals(std::vector<double> const &Parameters, std::vector<double> &Out, std::size_t const From, std::size_t const To) const
+	bool residuals(std::vector<double> const &Parameters, std::vector<double> &Out, std::size_t const From, std::size_t const To)
 	{
 		auto const line{lay(unpack(Parameters))};
 		if (false == line.valid())
@@ -606,105 +654,137 @@ class plan_fit
 	}
 };
 
-// the curve of a run of the curvature: its turn over the run and around it, its arc where the curvature is half of the arc's or more (the
-// area of the curvature over the width between those points is the turn), its transitions where the curvature rises from a tenth of
-// the arc's to nine tenths, the window it was read over taken off; a turn at a joint the run is no wider than the window around is a kink
-std::optional<found_curve> read_curve(std::vector<chain_sample> const &Samples, std::vector<double> const &Headings, std::vector<double> const &Curvature,
-                                      std::pair<std::size_t, std::size_t> const &Run, std::pair<double, double> const &Room)
+// the samples of a run of the curvature, the first and the last one
+using sample_run = std::pair<std::size_t, std::size_t>;
+
+double peak_of(std::vector<double> const &Curvature, sample_run const &Run)
+{
+	double peak{0.0};
+	for (auto k = Run.first; k <= Run.second; ++k)
+		peak = std::max(peak, std::abs(Curvature[k]));
+	return peak;
+}
+
+// the arc of a run: from where to where the curvature is half of the arc's or more, and the curvature of the arc
+struct read_arc
+{
+	double from{0.0};
+	double to{0.0};
+	double plateau{0.0};
+};
+
+// the area of the curvature over the width between those points is the turn
+read_arc arc_of(std::vector<chain_sample> const &Samples, std::vector<double> const &Curvature, sample_run const &Run, double const Deflection)
 {
 	auto const [first, last]{Run};
-	found_curve curve;
-	auto const before{std::max(Room.first, Samples[first].s - kWindow * 0.5)};
-	auto const after{std::min(Room.second, Samples[last].s + kWindow * 0.5)};
-	curve.deflection = at_length(Samples, Headings, after) - at_length(Samples, Headings, before);
-	if (std::abs(curve.deflection) < kSmallestTurn)
-		return std::nullopt;
-	double peak{0.0};
-	for (auto k = first; k <= last; ++k)
-		peak = std::max(peak, std::abs(Curvature[k]));
-	auto plateau{peak};
-	double half_in{Samples[first].s};
-	double half_out{Samples[last].s};
+	read_arc arc{Samples[first].s, Samples[last].s, peak_of(Curvature, Run)};
 	for (int pass = 0; pass < 4; ++pass)
 	{
 		auto k{first};
-		while (k < last && std::abs(Curvature[k]) < plateau * 0.5)
+		while (k < last && std::abs(Curvature[k]) < arc.plateau * 0.5)
 			++k;
-		half_in = Samples[k].s;
+		arc.from = Samples[k].s;
 		k = last;
-		while (k > first && std::abs(Curvature[k]) < plateau * 0.5)
+		while (k > first && std::abs(Curvature[k]) < arc.plateau * 0.5)
 			--k;
-		half_out = Samples[k].s;
-		if (half_out < half_in)
-			std::swap(half_in, half_out);
-		plateau = std::abs(curve.deflection) / std::max(half_out - half_in, 0.5);
+		arc.to = Samples[k].s;
+		if (arc.to < arc.from)
+			std::swap(arc.from, arc.to);
+		arc.plateau = std::abs(Deflection) / std::max(arc.to - arc.from, 0.5);
 	}
-	auto const ramp = [&Samples, &Curvature, first, last, plateau](bool const In) {
-		auto k{In ? first : last};
-		auto const next = [In](std::size_t const At) { return In ? At + 1 : At - 1; };
-		auto const inside = [In, first, last](std::size_t const At) { return In ? At < last : At > first; };
-		while (inside(k) && std::abs(Curvature[k]) < plateau * 0.1)
-			k = next(k);
-		auto const low{Samples[k].s};
-		while (inside(k) && std::abs(Curvature[k]) < plateau * 0.9)
-			k = next(k);
-		auto const raw{std::abs(Samples[k].s - low) / 0.8};
-		return std::sqrt(std::max(0.0, raw * raw - kWindow * kWindow));
-	};
-	curve.radius = 1.0 / std::max(plateau, 1e-6);
-	curve.transition_in = std::min(ramp(true), std::max(0.0, half_out - half_in));
-	curve.transition_out = std::min(ramp(false), std::max(0.0, half_out - half_in));
-	curve.from = std::max(before, half_in - curve.transition_in * 0.5);
-	curve.to = std::min(after, half_out + curve.transition_out * 0.5);
-	// a turn at one joint making up most of the curve, no wider than the window: a kink
-	if (Samples[last].s - Samples[first].s <= kWindow + 2.0)
-		for (auto k = first; k <= last; ++k)
-			if (std::abs(Samples[k].joint_turn) > kKink && std::abs(Samples[k].joint_turn) > 0.5 * std::abs(curve.deflection))
-			{
-				curve.kink = true;
-				curve.from = std::max(0.0, Samples[k].s - 1.0);
-				curve.to = std::min(Samples.back().s, Samples[k].s + 1.0);
-				curve.radius = std::max(1.0, 2.0 / std::abs(curve.deflection));
-				curve.transition_in = 0.0;
-				curve.transition_out = 0.0;
-				return curve;
-			}
-	// arcs of different radii: the mean curvature of the halves of the arc, clear of the window around its ends, differing by more than a
-	// share of it
-	auto const middle_in{half_in + curve.transition_in * 0.5 + kWindow * 0.5};
-	auto const middle_out{half_out - curve.transition_out * 0.5 - kWindow * 0.5};
-	if (middle_out - middle_in > 40.0)
-	{
-		auto const middle{0.5 * (middle_in + middle_out)};
-		std::array<double, 2> sums{0.0, 0.0};
-		std::array<double, 2> counts{0.0, 0.0};
-		for (auto k = first; k <= last; ++k)
-			if (Samples[k].s >= middle_in && Samples[k].s <= middle_out)
-			{
-				auto const half{Samples[k].s < middle ? 0u : 1u};
-				sums[half] += std::abs(Curvature[k]);
-				counts[half] += 1.0;
-			}
-		if (counts[0] > 0.0 && counts[1] > 0.0)
+	return arc;
+}
+
+// the length of the transition into the arc (In) or out of it: where the curvature rises from a tenth of the arc's to nine tenths, the window
+// it was read over taken off
+double read_transition(std::vector<chain_sample> const &Samples, std::vector<double> const &Curvature, sample_run const &Run, double const Plateau, bool const In)
+{
+	auto const [first, last]{Run};
+	auto k{In ? first : last};
+	auto const next = [In](std::size_t const At) { return In ? At + 1 : At - 1; };
+	auto const inside = [In, &Run](std::size_t const At) { return In ? At < Run.second : At > Run.first; };
+	while (inside(k) && std::abs(Curvature[k]) < Plateau * 0.1)
+		k = next(k);
+	auto const low{Samples[k].s};
+	while (inside(k) && std::abs(Curvature[k]) < Plateau * 0.9)
+		k = next(k);
+	auto const raw{std::abs(Samples[k].s - low) / 0.8};
+	return std::sqrt(std::max(0.0, raw * raw - kWindow * kWindow));
+}
+
+// the joint of a run no wider than the window which makes up most of its turn: a kink there
+std::optional<std::size_t> kink_of(std::vector<chain_sample> const &Samples, sample_run const &Run, double const Deflection)
+{
+	auto const [first, last]{Run};
+	if (Samples[last].s - Samples[first].s > kWindow + 2.0)
+		return std::nullopt;
+	for (auto k = first; k <= last; ++k)
+		if (std::abs(Samples[k].joint_turn) > kKink && std::abs(Samples[k].joint_turn) > 0.5 * std::abs(Deflection))
+			return k;
+	return std::nullopt;
+}
+
+// arcs of different radii: the mean curvature of the halves of the arc between From and To, clear of the window around its ends, differing
+// by more than a share of it
+bool is_compound(std::vector<chain_sample> const &Samples, std::vector<double> const &Curvature, sample_run const &Run, double const From, double const To)
+{
+	if (To - From <= 40.0)
+		return false;
+	auto const middle{0.5 * (From + To)};
+	std::array<double, 2> sums{0.0, 0.0};
+	std::array<double, 2> counts{0.0, 0.0};
+	for (auto k = Run.first; k <= Run.second; ++k)
+		if (Samples[k].s >= From && Samples[k].s <= To)
 		{
-			auto const a{sums[0] / counts[0]};
-			auto const b{sums[1] / counts[1]};
-			curve.compound = std::abs(a - b) > kCompound * std::max(a, b);
+			auto const half{Samples[k].s < middle ? 0u : 1u};
+			sums[half] += std::abs(Curvature[k]);
+			counts[half] += 1.0;
 		}
+	if (counts[0] <= 0.0 || counts[1] <= 0.0)
+		return false;
+	auto const a{sums[0] / counts[0]};
+	auto const b{sums[1] / counts[1]};
+	return std::abs(a - b) > kCompound * std::max(a, b);
+}
+
+// the curve of a run of the curvature: its turn over the run and around it, its arc and its transitions, a kink at a joint or a curve of
+// arcs of different radii
+std::optional<found_curve> read_curve(std::vector<chain_sample> const &Samples, std::vector<double> const &Headings, std::vector<double> const &Curvature, sample_run const &Run,
+                                      std::pair<double, double> const &Room)
+{
+	found_curve curve;
+	auto const before{std::max(Room.first, Samples[Run.first].s - kWindow * 0.5)};
+	auto const after{std::min(Room.second, Samples[Run.second].s + kWindow * 0.5)};
+	curve.deflection = at_length(Samples, Headings, after) - at_length(Samples, Headings, before);
+	if (std::abs(curve.deflection) < kSmallestTurn)
+		return std::nullopt;
+	if (auto const kink{kink_of(Samples, Run, curve.deflection)}; kink.has_value())
+	{
+		curve.kink = true;
+		curve.from = std::max(0.0, Samples[*kink].s - 1.0);
+		curve.to = std::min(Samples.back().s, Samples[*kink].s + 1.0);
+		curve.radius = std::max(1.0, 2.0 / std::abs(curve.deflection));
+		return curve;
 	}
+	auto const arc{arc_of(Samples, Curvature, Run, curve.deflection)};
+	auto const longest{std::max(0.0, arc.to - arc.from)};
+	curve.radius = 1.0 / std::max(arc.plateau, 1e-6);
+	curve.transition_in = std::min(read_transition(Samples, Curvature, Run, arc.plateau, true), longest);
+	curve.transition_out = std::min(read_transition(Samples, Curvature, Run, arc.plateau, false), longest);
+	curve.from = std::max(before, arc.from - curve.transition_in * 0.5);
+	curve.to = std::min(after, arc.to + curve.transition_out * 0.5);
+	curve.compound = is_compound(Samples, Curvature, Run, arc.from + curve.transition_in * 0.5 + kWindow * 0.5, arc.to - curve.transition_out * 0.5 - kWindow * 0.5);
 	return curve;
 }
 
 // a run of the curvature of one sign cut where it falls to a third of what it is on both sides of there: two curves turning alike with a
 // short straight between them, which the window of the reading runs together
-void split_run(std::vector<double> const &Curvature, std::pair<std::size_t, std::size_t> const &Run, std::vector<std::pair<std::size_t, std::size_t>> &Into)
+void split_run(std::vector<double> const &Curvature, sample_run const &Run, std::vector<sample_run> &Into)
 {
 	auto const [first, last]{Run};
-	double peak{0.0};
-	for (auto k = first; k <= last; ++k)
-		peak = std::max(peak, std::abs(Curvature[k]));
+	auto const peak{peak_of(Curvature, Run)};
 	// the highest curvature from each point on to the end of the run
-	std::vector<double> ahead(last - first + 2, 0.0);
+	std::vector ahead(last - first + 2, 0.0);
 	for (auto k = last + 1; k-- > first;)
 		ahead[k - first] = std::max(ahead[k - first + 1], std::abs(Curvature[k]));
 	// the lowest point inside the run with as much as 0.6 of the peak on both sides of it
@@ -791,8 +871,7 @@ std::optional<std::pair<glm::dvec2, glm::dvec2>> straight_through(std::vector<ch
 	}
 	auto const angle{0.5 * std::atan2(2.0 * xy, xx - yy)};
 	glm::dvec2 direction{std::cos(angle), std::sin(angle)};
-	auto const along{geometry::plan_of(Samples[sample_at(Samples, To)].point - Samples[sample_at(Samples, From)].point)};
-	if (glm::dot(direction, along) < 0.0)
+	if (auto const along{geometry::plan_of(Samples[sample_at(Samples, To)].point - Samples[sample_at(Samples, From)].point)}; glm::dot(direction, along) < 0.0)
 		direction = -direction;
 	return std::make_pair(mean, direction);
 }
@@ -818,8 +897,7 @@ std::optional<vertex> vertex_of(std::vector<chain_sample> const &Samples, found_
 		return std::nullopt;
 	// the tangents crossing ahead of the one before the curve and behind the one after it, no farther off than the stretch of the chain
 	// they're read over, turning the way the curve does: else they tell nothing of a curve (it turns the long way, they run alike)
-	auto const reach{After.second - Before.first};
-	if (along < -kReach || back > kReach || along > reach || -back > reach || geometry::cross(in, out) * Curve.deflection < 0.0)
+	if (auto const reach{After.second - Before.first}; along < -kReach || back > kReach || along > reach || -back > reach || geometry::cross(in, out) * Curve.deflection < 0.0)
 		return std::nullopt;
 	vertex result;
 	result.point = a + in * along;
@@ -870,23 +948,24 @@ std::vector<vertex> initial_vertices(std::vector<chain_sample> const &Samples, s
 // the cant of each vertex fitted to the rolls along its curve: held over the arc, ramped over the transitions
 void fit_cant(solved_line const &Line, std::vector<chain_sample> const &Samples, std::vector<vertex> &Vertices, ramp_shape const Ramp, std::vector<std::string> &Findings)
 {
+	using enum element_role;
 	auto const count{Vertices.size()};
-	std::vector<double> weighted(count, 0.0);
-	std::vector<double> squares(count, 0.0);
-	std::vector<double> sides(count, 1.0);
+	std::vector weighted(count, 0.0);
+	std::vector squares(count, 0.0);
+	std::vector sides(count, 1.0);
 	auto const scale{Samples.back().s > 0.0 ? Line.length / Samples.back().s : 1.0};
 	for (auto const &sample : Samples)
 	{
 		auto const s{project(Line, geometry::plan_of(sample.point), sample.s * scale)};
 		auto const &e{Line.elements[Line.element_at(s)]};
-		if (e.role == element_role::straight || e.vertex == 0 || e.vertex > count)
+		if (e.role == straight || e.vertex == 0 || e.vertex > count)
 			continue;
 		auto const k{e.vertex - 1};
 		auto const t{e.length > 0.0 ? std::clamp((s - e.chainage) / e.length, 0.0, 1.0) : 1.0};
 		double weight{1.0};
-		if (e.role == element_role::transition_in)
+		if (e.role == transition_in)
 			weight = Ramp == ramp_shape::bloss ? bloss_share(t) : t;
-		else if (e.role == element_role::transition_out)
+		else if (e.role == transition_out)
 			weight = Ramp == ramp_shape::bloss ? bloss_share(1.0 - t) : 1.0 - t;
 		sides[k] = sign_of(e.curvature(e.length * 0.5));
 		weighted[k] += weight * sample.cant;
@@ -907,123 +986,191 @@ void fit_cant(solved_line const &Line, std::vector<chain_sample> const &Samples,
 	}
 }
 
-// the breaks of the grade line: the heights of the chain as straight grades within half the tolerance (Douglas and Peucker), the
-// heights of the breaks by least squares, each vertical curve the largest of the usual radii which keeps within it
-std::vector<grade_break> fit_grades(std::vector<std::pair<double, double>> const &Heights, double const Length, double const Tolerance)
+// a height along the line: the chainage and the height
+using line_height = std::pair<double, double>;
+using line_heights = std::vector<line_height>;
+
+// how far the height lies off the straight grade between two others
+double off_grade(line_height const &Height, line_height const &From, line_height const &To)
 {
-	std::vector<grade_break> result;
-	auto const count{Heights.size()};
-	if (count < 3)
-		return result;
-	std::vector<bool> kept(count, false);
+	auto const t{To.first > From.first ? (Height.first - From.first) / (To.first - From.first) : 0.0};
+	return std::abs(Height.second - std::lerp(From.second, To.second, t));
+}
+
+// the height between A and B farthest off the straight grade between them where it's off by more than the tolerance; none where all keep to it
+std::optional<std::size_t> farthest_height(line_heights const &Heights, std::size_t const A, std::size_t const B, double const Tolerance)
+{
+	double worst{0.0};
+	std::size_t at{A};
+	for (auto i = A + 1; i < B; ++i)
+	{
+		if (auto const off{off_grade(Heights[i], Heights[A], Heights[B])}; off > worst)
+		{
+			worst = off;
+			at = i;
+		}
+	}
+	if (worst > Tolerance && at > A && at < B)
+		return at;
+	return std::nullopt;
+}
+
+// the heights the straight grades within the tolerance break at (Douglas and Peucker), the first and the last one with them
+std::vector<bool> breaking_heights(line_heights const &Heights, double const Tolerance)
+{
+	std::vector<bool> kept(Heights.size(), false);
 	kept.front() = true;
 	kept.back() = true;
-	std::vector<std::pair<std::size_t, std::size_t>> open{{0, count - 1}};
+	std::vector<std::pair<std::size_t, std::size_t>> open{{0, Heights.size() - 1}};
 	while (false == open.empty())
 	{
 		auto const [a, b]{open.back()};
 		open.pop_back();
-		auto const &pa{Heights[a]};
-		auto const &pb{Heights[b]};
-		double worst{0.0};
-		std::size_t at{a};
-		for (auto i = a + 1; i < b; ++i)
+		if (auto const at{farthest_height(Heights, a, b, Tolerance)}; at.has_value())
 		{
-			auto const t{pb.first > pa.first ? (Heights[i].first - pa.first) / (pb.first - pa.first) : 0.0};
-			auto const off{std::abs(Heights[i].second - std::lerp(pa.second, pb.second, t))};
-			if (off > worst)
-			{
-				worst = off;
-				at = i;
-			}
-		}
-		if (worst > Tolerance * 0.5 && at > a && at < b)
-		{
-			kept[at] = true;
-			open.emplace_back(a, at);
-			open.emplace_back(at, b);
+			kept[*at] = true;
+			open.emplace_back(a, *at);
+			open.emplace_back(*at, b);
 		}
 	}
-	// the knots: the ends at the ends of the line, the breaks between them no closer than a metre to each other or to the ends
-	std::vector<double> knots{0.0};
-	for (std::size_t i = 1; i + 1 < count; ++i)
+	return kept;
+}
+
+// the ends at the ends of the line, the breaks between them no closer than a metre to each other or to the ends
+std::vector<double> knots_of(line_heights const &Heights, double const Length, double const Tolerance)
+{
+	auto const kept{breaking_heights(Heights, Tolerance)};
+	std::vector knots{0.0};
+	for (std::size_t i = 1; i + 1 < Heights.size(); ++i)
 		if (kept[i] && Heights[i].first > knots.back() + 1.0 && Heights[i].first < Length - 1.0)
 			knots.push_back(Heights[i].first);
 	knots.push_back(Length);
-	auto const inner{knots.size() - 2};
-	if (inner == 0)
-		return result;
-	// the heights of the inner knots by least squares, the ends as the nodes have them
+	return knots;
+}
+
+// the heights of the knots by least squares, the first and the last one as the nodes have them; none where the system is singular
+std::optional<std::vector<double>> knot_heights(line_heights const &Heights, std::vector<double> const &Knots)
+{
+	auto const inner{Knots.size() - 2};
+	auto const end{Knots.size() - 1};
 	auto const first_height{Heights.front().second};
 	auto const last_height{Heights.back().second};
-	std::vector<double> normal(inner * inner, 0.0);
-	std::vector<double> right(inner, 0.0);
+	std::vector normal(inner * inner, 0.0);
+	std::vector right(inner, 0.0);
 	for (auto const &[s, y] : Heights)
 	{
-		auto const next{std::upper_bound(knots.begin(), knots.end(), s)};
-		auto const j{std::clamp<std::size_t>(static_cast<std::size_t>(next - knots.begin()), 1, knots.size() - 1)};
-		auto const t{(std::clamp(s, knots[j - 1], knots[j]) - knots[j - 1]) / (knots[j] - knots[j - 1])};
+		auto const next{std::ranges::upper_bound(Knots, s)};
+		auto const j{std::clamp<std::size_t>(static_cast<std::size_t>(next - Knots.begin()), 1, end)};
+		auto const t{(std::clamp(s, Knots[j - 1], Knots[j]) - Knots[j - 1]) / (Knots[j] - Knots[j - 1])};
 		// y = (1 - t) h[j - 1] + t h[j]; the knots 0 and the last fixed
-		std::array<std::pair<std::size_t, double>, 2> const terms{std::pair{j - 1, 1.0 - t}, std::pair{j, t}};
+		auto const before{1.0 - t};
+		auto const from_first{j == 1};
+		auto const to_last{j == end};
 		auto value{y};
-		for (auto const &[knot, weight] : terms)
+		if (from_first)
+			value -= before * first_height;
+		if (to_last)
+			value -= t * last_height;
+		if (false == from_first)
 		{
-			if (knot == 0)
-				value -= weight * first_height;
-			else if (knot == knots.size() - 1)
-				value -= weight * last_height;
+			right[j - 2] += before * value;
+			normal[(j - 2) * inner + (j - 2)] += before * before;
 		}
-		for (auto const &[a, wa] : terms)
+		if (false == to_last)
 		{
-			if (a == 0 || a == knots.size() - 1)
-				continue;
-			right[a - 1] += wa * value;
-			for (auto const &[b, wb] : terms)
-				if (b != 0 && b != knots.size() - 1)
-					normal[(a - 1) * inner + (b - 1)] += wa * wb;
+			right[j - 1] += t * value;
+			normal[(j - 1) * inner + (j - 1)] += t * t;
+		}
+		if (false == from_first && false == to_last)
+		{
+			normal[(j - 2) * inner + (j - 1)] += before * t;
+			normal[(j - 1) * inner + (j - 2)] += t * before;
 		}
 	}
 	for (std::size_t i = 0; i < inner; ++i)
 		normal[i * inner + i] += 1e-9;
 	if (false == solve_system(normal, right, inner))
-		return result;
-	std::vector<double> elevation{first_height};
+		return std::nullopt;
+	std::vector elevation{first_height};
 	elevation.insert(elevation.end(), right.begin(), right.end());
 	elevation.push_back(last_height);
-	// the vertical curves: the largest radius of these which keeps the curve within half the tolerance of the heights and clear of the
-	// curves of the breaks next to it
+	return elevation;
+}
+
+// a break of the grade line: where it is, the grades before and after it and the most the tangent of its vertical curve may take of them
+struct bend
+{
+	double s{0.0};
+	double height{0.0};
+	double before{0.0};
+	double after{0.0};
+	double taken{0.0}; // m, the tangent of the curve of the break before it
+	double room_before{0.0}; // m, for that tangent and this one
+	double room_after{0.0};
+	double change() const { return std::abs(after - before); }
+};
+
+// how far the heights lie off the vertical curve of the radius, at most, over the curve
+double off_vertical_curve(line_heights const &Heights, bend const &Bend, double const Radius, double const Tangent)
+{
+	double worst{0.0};
+	for (auto const &[s, y] : Heights)
+	{
+		auto const distance{std::abs(s - Bend.s)};
+		if (distance >= Tangent)
+			continue;
+		auto const line{Bend.height + (s < Bend.s ? Bend.before : Bend.after) * (s - Bend.s)};
+		auto const offset{(Tangent - distance) * (Tangent - distance) / (2.0 * Radius)};
+		worst = std::max(worst, std::abs(y - (line + (Bend.after > Bend.before ? offset : -offset))));
+	}
+	return worst;
+}
+
+// the largest of the usual radii which keeps the vertical curve within the tolerance of the heights and clear of the curves of the breaks
+// next to it; the least of them where none does
+double vertical_radius(line_heights const &Heights, bend const &Bend, double const Tolerance)
+{
 	static constexpr std::array<double, 24> radii{20000.0, 15000.0, 10000.0, 8000.0, 6000.0, 5000.0, 4000.0, 3000.0, 2500.0, 2000.0, 1500.0, 1000.0,
 	                                              800.0,   600.0,   500.0,   400.0,  300.0,  200.0,  100.0,  50.0,   20.0,   10.0,   5.0,    2.0};
-	std::vector<double> tangents(knots.size(), 0.0);
+	for (auto const radius : radii)
+	{
+		auto const tangent{radius * Bend.change() * 0.5};
+		if (tangent + Bend.taken > Bend.room_before || tangent > Bend.room_after)
+			continue;
+		if (off_vertical_curve(Heights, Bend, radius, tangent) <= Tolerance)
+			return radius;
+	}
+	return radii.back();
+}
+
+// the breaks of the grade line: the heights of the chain as straight grades within half the tolerance, the heights of the breaks by least
+// squares, each vertical curve the largest of the usual radii which keeps within it
+std::vector<grade_break> fit_grades(line_heights const &Heights, double const Length, double const Tolerance)
+{
+	std::vector<grade_break> result;
+	if (Heights.size() < 3)
+		return result;
+	auto const knots{knots_of(Heights, Length, Tolerance * 0.5)};
+	if (knots.size() == 2)
+		return result;
+	auto const heights{knot_heights(Heights, knots)};
+	if (false == heights.has_value())
+		return result;
+	auto const &elevation{*heights};
+	double taken{0.0};
 	for (std::size_t j = 1; j + 1 < knots.size(); ++j)
 	{
-		auto const before{(elevation[j] - elevation[j - 1]) / (knots[j] - knots[j - 1])};
-		auto const after{(elevation[j + 1] - elevation[j]) / (knots[j + 1] - knots[j])};
-		auto const change{std::abs(after - before)};
-		double chosen{radii.back()};
-		for (auto const radius : radii)
-		{
-			auto const tangent{radius * change * 0.5};
-			if (tangent + tangents[j - 1] > knots[j] - knots[j - 1] - 1e-6 || tangent > (knots[j + 1] - knots[j]) * 0.5)
-				continue;
-			double worst{0.0};
-			for (auto const &[s, y] : Heights)
-			{
-				auto const distance{std::abs(s - knots[j])};
-				if (distance >= tangent)
-					continue;
-				auto const line{elevation[j] + (s < knots[j] ? before : after) * (s - knots[j])};
-				auto const offset{(tangent - distance) * (tangent - distance) / (2.0 * radius)};
-				worst = std::max(worst, std::abs(y - (line + (after > before ? offset : -offset))));
-			}
-			if (worst <= Tolerance * 0.5)
-			{
-				chosen = radius;
-				break;
-			}
-		}
-		tangents[j] = chosen * change * 0.5;
-		result.push_back({knots[j], elevation[j], chosen});
+		bend one;
+		one.s = knots[j];
+		one.height = elevation[j];
+		one.before = (elevation[j] - elevation[j - 1]) / (knots[j] - knots[j - 1]);
+		one.after = (elevation[j + 1] - elevation[j]) / (knots[j + 1] - knots[j]);
+		one.taken = taken;
+		one.room_before = knots[j] - knots[j - 1] - 1e-6;
+		one.room_after = (knots[j + 1] - knots[j]) * 0.5;
+		auto const radius{vertical_radius(Heights, one, Tolerance * 0.5)};
+		taken = radius * one.change() * 0.5;
+		result.emplace_back(one.s, one.height, radius);
 	}
 	return result;
 }
@@ -1086,6 +1233,32 @@ struct fitted_plan
 	double off{std::numeric_limits<double>::max()}; // the farthest a point lies off the line
 };
 
+// a curve added to the plan where the line keeps off the points, the plan fitted again with it; false where none is missing or where the line
+// doesn't keep nearer with it: the plan and its line stay as they were
+bool add_missing_curve(plan_fit &Fit, solved_line &Line, std::vector<chain_sample> const &Samples, recognition_options const &Options)
+{
+	auto const missing{missing_curve(Line, Samples, Fit.spans(), Options.tolerance.plan)};
+	if (false == missing.has_value())
+		return false;
+	auto const made{vertex_of(Samples, *missing, {missing->from, missing->from}, {missing->to, missing->to})};
+	if (false == made.has_value())
+		return false;
+	auto spans{Fit.spans()};
+	auto more{Fit.vertices()};
+	auto const at{std::ranges::upper_bound(spans, missing->from, {}, &found_curve::from) - spans.begin()};
+	spans.insert(spans.begin() + at, *missing);
+	more.insert(more.begin() + at, *made);
+	plan_fit refit{Samples, Options};
+	refit.start_from(more, spans);
+	refit.fit(60);
+	auto const relaid{refit.lay(refit.vertices())};
+	if (false == relaid.valid() || measure(relaid, Samples).plan >= measure(Line, Samples).plan)
+		return false;
+	Fit.start_from(refit.vertices(), refit.spans());
+	Line = relaid;
+	return true;
+}
+
 fitted_plan fit_plan(std::vector<chain_sample> const &Samples, std::vector<found_curve> Curves, recognition_options const &Options)
 {
 	plan_fit fit{Samples, Options};
@@ -1093,28 +1266,9 @@ fitted_plan fit_plan(std::vector<chain_sample> const &Samples, std::vector<found
 	fit.start_from(std::move(vertices), Curves);
 	fit.fit(60);
 	auto line{fit.lay(fit.vertices())};
-	for (int round = 0; round < kRefits && line.valid(); ++round)
-	{
-		auto missing{missing_curve(line, Samples, fit.spans(), Options.tolerance.plan)};
-		if (false == missing.has_value())
-			break;
-		auto spans{fit.spans()};
-		auto more{fit.vertices()};
-		auto const at{static_cast<std::size_t>(std::ranges::upper_bound(spans, missing->from, {}, &found_curve::from) - spans.begin())};
-		auto const made{vertex_of(Samples, *missing, {missing->from, missing->from}, {missing->to, missing->to})};
-		if (false == made.has_value())
-			break;
-		spans.insert(spans.begin() + static_cast<std::ptrdiff_t>(at), *missing);
-		more.insert(more.begin() + static_cast<std::ptrdiff_t>(at), *made);
-		plan_fit refit{Samples, Options};
-		refit.start_from(more, spans);
-		refit.fit(60);
-		auto const relaid{refit.lay(refit.vertices())};
-		if (false == relaid.valid() || measure(relaid, Samples).plan >= measure(line, Samples).plan)
-			break;
-		fit.start_from(refit.vertices(), refit.spans());
-		line = relaid;
-	}
+	int round{0};
+	while (round < kRefits && line.valid() && add_missing_curve(fit, line, Samples, Options))
+		++round;
 	fitted_plan result{fit.vertices(), fit.spans(), line};
 	if (line.valid())
 		result.off = measure(line, Samples).plan;
@@ -1151,7 +1305,7 @@ void complete(recognized_line &Result, std::vector<vertex> Vertices, chain_sampl
 		return;
 	}
 	fit_cant(line, samples, Result.shape.vertices, Result.shape.ramp, Result.findings);
-	std::vector<std::pair<double, double>> heights;
+	line_heights heights;
 	auto const scale{samples.back().s > 0.0 ? line.length / samples.back().s : 1.0};
 	for (auto const &sample : samples)
 		heights.emplace_back(project(line, geometry::plan_of(sample.point), sample.s * scale), sample.point.y);
@@ -1241,6 +1395,21 @@ std::vector<cant_ramp> cant_ramps(solved_line const &Line, std::vector<chain_sam
 	return result;
 }
 
+// the kinks and the compound curves among the curves found: what the domain lays otherwise than the paths run
+std::vector<std::string> findings_of(std::vector<found_curve> const &Curves)
+{
+	std::vector<std::string> result;
+	for (auto const &curve : Curves)
+	{
+		auto const where{std::format("{:.1f} m along", curve.from)};
+		if (curve.kink)
+			result.push_back(std::format("the paths turn by {:.3f} degree at a joint {}, with no curve", glm::degrees(std::abs(curve.deflection)), where));
+		if (curve.compound)
+			result.push_back(std::format("a compound curve {}: arcs of more than one radius laid as one", where));
+	}
+	return result;
+}
+
 } // namespace
 
 double cant_of(double const Roll)
@@ -1287,7 +1456,7 @@ double measured_deviation::share(takeover_tolerance const &Tolerance) const
 void measured_deviation::add(measured_deviation const &Other)
 {
 	auto const total{samples + Other.samples};
-	auto const mean = [this, &Other, total](double const A, double const B) { return total > 0 ? std::sqrt((A * A * samples + B * B * Other.samples) / total) : 0.0; };
+	auto const mean = [this, &Other, total](double const A, double const B) { return total > 0 ? std::sqrt((A * A * static_cast<double>(samples) + B * B * static_cast<double>(Other.samples)) / static_cast<double>(total)) : 0.0; };
 	plan_rms = mean(plan_rms, Other.plan_rms);
 	height_rms = mean(height_rms, Other.height_rms);
 	cant_rms = mean(cant_rms, Other.cant_rms);
@@ -1361,7 +1530,7 @@ std::vector<found_curve> find_curves(std::vector<chain_sample> const &Samples)
 	auto const curvature{read_curvature(Samples, turned, kWindow * 0.5)};
 	auto const total{Samples.back().s};
 	// the runs of the curvature of one sign, past what the noise of the paths turns them by
-	std::vector<std::pair<std::size_t, std::size_t>> runs;
+	std::vector<sample_run> runs;
 	std::size_t i{0};
 	while (i < Samples.size())
 	{
@@ -1417,15 +1586,8 @@ recognized_line recognize(std::vector<chain_path> const &Chain, recognition_opti
 		result.error = "the paths have no length";
 		return result;
 	}
-	auto curves{find_curves(samples)};
-	for (auto const &curve : curves)
-	{
-		auto const where{std::format("{:.1f} m along", curve.from)};
-		if (curve.kink)
-			result.findings.push_back(std::format("the paths turn by {:.3f} degree at a joint {}, with no curve", glm::degrees(std::abs(curve.deflection)), where));
-		if (curve.compound)
-			result.findings.push_back(std::format("a compound curve {}: arcs of more than one radius laid as one", where));
-	}
+	auto const curves{find_curves(samples)};
+	result.findings = findings_of(curves);
 	auto plan{fit_plan(samples, curves, Options)};
 	if (plan.off > Options.tolerance.plan)
 	{
@@ -1459,8 +1621,7 @@ recognized_line recognize(std::vector<chain_path> const &Chain, recognition_opti
 	complete(result, plan.vertices, both, Chain, Options);
 	// the curves whose rolls ramp a cant up with no transition curve under it: fitted again with transitions as long as the ramps, kept
 	// where the line keeps nearer the old tracks so (the arc moved in by them, the cant ramped where the rolls ramp it)
-	auto const ramps{cant_ramps(line, samples, plan.vertices, Options.tolerance.cant)};
-	if (result.valid() && false == ramps.empty())
+	if (auto const ramps{cant_ramps(line, samples, plan.vertices, Options.tolerance.cant)}; result.valid() && false == ramps.empty())
 	{
 		plan_fit again{samples, Options};
 		again.start_from(plan.vertices, plan.spans);

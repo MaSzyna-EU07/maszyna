@@ -88,7 +88,7 @@ std::vector<segment_data> arc_then_straight(glm::dvec3 const &Point, glm::dvec2 
 			angle = turn;
 		}
 	}
-	if (rest < 0.0 || angle > glm::pi<double>())
+	if (rest < 0.0 || angle > glm::radians(geometry::kWidestArc))
 		return {};
 	auto pieces{arc_pieces(Point, Direction, Grade, Radius, angle, Side)};
 	if (rest < 0.01)
@@ -109,7 +109,7 @@ std::vector<segment_data> straight_then_arc(glm::dvec3 const &Point, glm::dvec2 
 	if (lead < 0.5)
 		return arc_through(Point, Direction, Grade, Offset);
 	auto const angle{2.0 * std::atan2(lateral, along - lead)};
-	if (angle > glm::pi<double>())
+	if (angle > glm::radians(geometry::kWidestArc))
 		return {};
 	auto pieces{straight_piece(Point, Direction, Grade, lead)};
 	auto const arc{arc_pieces(pieces.back().points[segment_data::point::end], Direction, Grade, Radius, angle, Side)};
@@ -321,14 +321,58 @@ double editor_track::blade_tip_of(TTrack const &Switch)
 
 std::optional<editor_track::drive_spot> editor_track::drive_spot_of(TTrack const &Switch)
 {
+	return drive_spot_of(Switch, drive_model{});
+}
+
+std::optional<double> editor_track::timber_bay(TTrack const &Switch, std::vector<track_sleepers::beam> const &Timbers, double const Across)
+{
+	if (Switch.eType != tt_Switch || Switch.m_paths.size() < 2)
+		return std::nullopt;
+	auto const along{plan_of(bezier{Switch.m_paths[0]}.first(0.0))};
+	if (glm::length(along) < 1e-9)
+		return std::nullopt;
+	auto const heading{glm::normalize(along)};
+	// the line the plates of the drive lie along, on its side of the track
+	auto const plates{plan_of(Switch.m_paths[0].points[segment_data::point::start]) + glm::dvec2{-heading.y, heading.x} * Across};
+	std::vector<double> stations;
+	for (auto const &timber : Timbers)
+	{
+		auto const from{plan_of(timber.from) - plates};
+		auto const axis{plan_of(timber.to - timber.from)};
+		auto const turn{cross(heading, axis)};
+		if (std::abs(turn) < 1e-6)
+			continue;
+		// a timber which ends before the plates holds none
+		if (auto const share{cross(from, heading) / turn}; share >= 0.0 && share <= 1.0)
+			stations.push_back(cross(from, axis) / turn);
+	}
+	std::ranges::sort(stations);
+	// no closer than two timbers are laid, no wider than one is left out
+	auto constexpr closest{0.45};
+	auto constexpr widest{0.75};
+	auto const least{blade_tip_of(Switch) + rods_least};
+	for (std::size_t index{1}; index < stations.size(); ++index)
+	{
+		auto const gap{stations[index] - stations[index - 1]};
+		auto const middle{0.5 * (stations[index] + stations[index - 1])};
+		if (middle >= least && middle <= least + widest && gap >= closest && gap <= widest)
+			return middle;
+	}
+	return std::nullopt;
+}
+
+std::optional<editor_track::drive_spot> editor_track::drive_spot_of(TTrack const &Switch, drive_model const &Model, std::optional<double> const Bay)
+{
 	if (Switch.eType != tt_Switch || Switch.m_paths.size() < 2)
 		return std::nullopt;
 	auto const &main{Switch.m_paths[0]};
 	auto const &diverging{Switch.m_paths[1]};
 	auto const start{main.points[segment_data::point::start]};
-	// by the tips of the blades, not at the joint before them
+	// by the tips of the blades, not at the joint before them; before the joint the line goes on as the switch starts
 	bezier const curve{main};
-	auto const at{curve.parameter(blade_tip_of(Switch))};
+	auto const tip{blade_tip_of(Switch)};
+	auto const zero{Model.bay.has_value() ? Bay.value_or(tip + rods_plain) - *Model.bay : tip};
+	auto const at{curve.parameter(std::max(0.0, zero))};
 	auto const along{curve.first(at)};
 	auto heading{plan_of(along)};
 	if (glm::length(heading) < 1e-9)
@@ -337,7 +381,8 @@ std::optional<editor_track::drive_spot> editor_track::drive_spot_of(TTrack const
 	glm::dvec2 const right{-heading.y, heading.x};
 	drive_spot spot;
 	spot.rightswitch = glm::dot(plan_of(diverging.points[segment_data::point::end] - start), right) > 0.0;
-	spot.location = curve.point(at);
+	spot.location = curve.point(at) + along * (std::min(0.0, zero) / glm::length(plan_of(along)));
+	spot.location.y += Model.height;
 	auto const yaw{glm::degrees(std::atan2(heading.x, heading.y))};
 	spot.yaw = yaw < 0.0 ? yaw + 360.0 : yaw;
 	auto const run{glm::length(plan_of(along))};

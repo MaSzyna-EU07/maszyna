@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include <optional>
 #include <ranges>
 #include <span>
+#include "application/editormodecatenaryfollow.h"
 #include "application/editormode.h"
 #include "application/editormodemerge.h"
 #include "application/editormodeterrainmodel.h"
@@ -692,6 +693,7 @@ editor_mode::editor_mode() {
 	modelViewer = std::make_unique<ModelViewer>(workspace);
 	terrainModel = std::make_unique<TerrainModelTool>(static_cast<editor_services &>(*this), static_cast<editor_terrain_host &>(*this), static_cast<editor_terrain_model_host &>(*this), m_orthophoto);
 	terrainTool = std::make_unique<TerrainTool>(static_cast<editor_services &>(*this), static_cast<editor_terrain_host &>(*this), *terrainChunks);
+	m_catenary_follow = std::make_shared<catenary_track_follower>();
 	roadTool = std::make_unique<RoadTool>(static_cast<editor_services &>(*this), static_cast<editor_road_history &>(*this));
 	m_userinterface = std::make_shared<editor_ui>();
 	// the area fill settings live in the node bank window, in the tab of the fill mode
@@ -1216,6 +1218,7 @@ std::string editor_mode::switch_refused(std::string Text)
     // not in the status line as well: told there, it stayed after the next switch was laid
     ui()->set_refusal(Text);
     m_switch.refusal = Text;
+    m_switch.beside = nullptr; // whoever knows what leaves no room for it tells it after
     return Text;
 }
 
@@ -1232,6 +1235,10 @@ void editor_mode::drop_step(std::size_t const Step)
 bool editor_mode::restore_whole_step(EditorSnapshot &snap, bool const Undone)
 {
     using enum EditorSnapshot::Action;
+    // a change of the model of the tracks alone: nothing of the scene to put back, the step is kept for the other way
+    if (snap.action == Other && snap.model_token != 0)
+        return true;
+
     if (snap.action == Terrain)
     {
         if (snap.verge.has_value())
@@ -1763,6 +1770,7 @@ void editor_mode::draw_track_aids()
         draw_track_lines();
         draw_track_labels();
         draw_track_legend();
+        draw_photo_tracks();
     }
     else if (Global.EditorOrtho && Global.EditorOrthoTracks > 1)
         draw_track_lines();
@@ -1978,6 +1986,7 @@ bool editor_mode::update()
     update_wms_layers();
     steps.step("wms");
     terrainModel->Update();
+    catenary_follow_tracks();
     keep_nmt_settings();
     steps.step("nmt");
     // what's drawn over the 3d view stays in it, the docks around it are see-through a little
@@ -2134,6 +2143,7 @@ bool editor_mode::update()
     setup_update();
     render_setup_window();
     model_update();
+    photo_tracks_update();
     render_model_windows();
     steps.step("windows");
 
@@ -3515,6 +3525,7 @@ bool editor_mode::save()
 
     // what can refuse the save is checked before anything is written, and the catenary files go first, all of them or none:
     // a save refused there leaves the files on the disk as they were
+    catenary_follow_now();
     if (false == catenary_names_valid())
         return false;
     save_pass pass;
@@ -3898,10 +3909,15 @@ void editor_mode::export_scenery()
     for (auto const layer : hiddenlayers)
         scene::Layers.visible(layer, true);
 
-    simulation::State.export_as_text(Global.SceneryFile);
+    auto const failed{simulation::State.export_as_text(Global.SceneryFile)};
 
     for (auto const layer : hiddenlayers)
         scene::Layers.visible(layer, false);
+
+    if (failed.empty())
+        ui()->set_status(STR("Scenery exported"));
+    else
+        ui()->set_status(format(STR_C("The scenery isn't exported: the file %s can't be written. Is the disk full, or the file read-only?"), failed.c_str()), true);
 }
 
 bool editor_mode::exportScn()
@@ -4201,6 +4217,19 @@ bool described_menu(char const *Title, char const *Description)
     ui::rest_description(Description);
     return open;
 }
+// the items of the menu for the colours of the editor
+void render_palette_choice()
+{
+    std::array const palettes{STR_C("Green, as the rest of the simulator"), STR_C("Amber, of the editor"), STR_C("Light, in the colour of the work mode"), STR_C("Dark, in the colour of the work mode")};
+    auto const current{std::clamp(EditorSettings.palette(), 0, 3)};
+    for (int palette = 0; palette < 4; ++palette)
+        if (ImGui::MenuItem(palettes[static_cast<std::size_t>(palette)], nullptr, palette == current) && palette != current)
+        {
+            EditorSettings.palette(palette);
+            EditorSettings.save();
+        }
+}
+
 } // namespace
 
 FieldPhotosTool::Host editor_mode::field_photos_host()
@@ -4619,10 +4648,7 @@ void editor_mode::render_view_menu()
         command_menu_item(track_labels);
         if (ui::command_submenu(track_colours, "Track colours", STR_C("Track colours")))
         {
-            constexpr std::array<char const *, 4> names{"Plain", "By the radius", "By the speed", "By the grade"};
-            for (std::size_t i = 0; i < names.size(); ++i)
-                if (ImGui::MenuItem(STR_C(names[i]), nullptr, static_cast<std::size_t>(m_track_colouring) == i))
-                    m_track_colouring = static_cast<track_colouring>(i);
+            render_track_colour_choice();
             ImGui::EndMenu();
         }
         // the choices in a submenu; the key goes round them
@@ -4658,14 +4684,7 @@ void editor_mode::render_view_menu()
     {
         if (ImGui::BeginMenu(STR_C("Colours of the editor")))
         {
-            std::array const palettes{STR_C("Green, as the rest of the simulator"), STR_C("Amber, of the editor"), STR_C("Light, in the colour of the work mode"), STR_C("Dark, in the colour of the work mode")};
-            auto const current{std::clamp(EditorSettings.palette(), 0, 3)};
-            for (int palette = 0; palette < 4; ++palette)
-                if (ImGui::MenuItem(palettes[static_cast<std::size_t>(palette)], nullptr, palette == current) && palette != current)
-                {
-                    EditorSettings.palette(palette);
-                    EditorSettings.save();
-                }
+            render_palette_choice();
             ImGui::EndMenu();
         }
         command_menu_item(context_card);
@@ -6371,21 +6390,18 @@ void editor_mode::swapProperties(EditorSnapshot &Snapshot)
 	{
 		return;
 	}
-	auto const name{model->name()};
-	auto const position{model->location()};
-	auto const rotation{model->Angles()};
-	auto const scale{model->Scale()};
-	if (name != Snapshot.node_name)
+	// the step gets what the model has now, the model what the step kept
+	auto const name{std::exchange(Snapshot.node_name, model->name())};
+	auto const position{std::exchange(Snapshot.position, model->location())};
+	auto const rotation{std::exchange(Snapshot.rotation, model->Angles())};
+	auto const scale{std::exchange(Snapshot.scale, model->Scale())};
+	if (name != model->name())
 	{
-		simulation::State.rename_model(model, Snapshot.node_name);
+		simulation::State.rename_model(model, name);
 	}
-	scene::basic_editor::place(model, Snapshot.position);
-	model->Angles(Snapshot.rotation);
-	scene::basic_editor::scale(model, Snapshot.scale);
-	Snapshot.node_name = name;
-	Snapshot.position = position;
-	Snapshot.rotation = rotation;
-	Snapshot.scale = scale;
+	scene::basic_editor::place(model, position);
+	model->Angles(rotation);
+	scene::basic_editor::scale(model, scale);
 	m_node = model;
 	ui()->set_node(m_node);
 }
@@ -6517,8 +6533,8 @@ void editor_mode::render_workspaces()
 	auto const &style{ImGui::GetStyle()};
 	auto *list{ImGui::GetWindowDrawList()};
 	// bigger and bold, with the font made for it if there's one, or drawn twice a pixel apart
-	auto *font{ui_layer::font_bold != nullptr ? ui_layer::font_bold : ImGui::GetFont()};
-	auto const fontsize{ui_layer::font_bold != nullptr ? ui_layer::font_bold->FontSize * ui_layer::font_bold->Scale * ImGui::GetIO().FontGlobalScale : ImGui::GetFontSize() * 1.25f};
+	auto *font{ui_look::font_bold != nullptr ? ui_look::font_bold : ImGui::GetFont()};
+	auto const fontsize{ui_look::font_bold != nullptr ? ui_look::font_bold->FontSize * ui_look::font_bold->Scale * ImGui::GetIO().FontGlobalScale : ImGui::GetFontSize() * 1.25f};
 	auto const height{ImGui::GetWindowHeight()};
 	auto const padding{style.FramePadding.x * 3.0f};
 	// the icon of the field of work before its name
@@ -6545,7 +6561,7 @@ void editor_mode::render_workspaces()
 		auto const color{ImGui::GetColorU32(chosen ? ImGuiCol_Text : ImGuiCol_TextDisabled)};
 		editor_icons::draw(list, entry.picture, ImVec2(position.x + padding + iconside * 0.5f, position.y + height * 0.5f), color);
 		list->AddText(font, fontsize, textposition, color, entry.label);
-		if (ui_layer::font_bold == nullptr)
+		if (ui_look::font_bold == nullptr)
 			list->AddText(font, fontsize, ImVec2(textposition.x + 1.0f, textposition.y), color, entry.label);
 		if (entry.which == work_area::geotools)
 			draw_download_mark(position, end);
@@ -7035,7 +7051,7 @@ void tutorial_terrain_sketch(ImDrawList &List, ImVec2 const Low, ImVec2 const Hi
 struct editor_mode::tutorial_lesson
 {
 	// what the button under a lesson does: opens the tool the lesson is about, or switches the view
-	enum class trial { reading, top, lay, turnout, select, profile, terrain, plan, trainset, signals, station };
+	enum class trial { reading, top, lay, trace, turnout, select, profile, terrain, plan, trainset, signals, station };
 	struct input
 	{
 		char const *keys;
@@ -7084,15 +7100,17 @@ std::vector<editor_mode::tutorial_lesson> const &editor_mode::tutorial_lessons()
 	    {"Laying from the photo",
 	     // the clip of the curves showed Tab: none till one of the photo traced is recorded
 	     nullptr,
-	     {{"LMB", "With the photo on, the lay tool traces it: click points along the middle of the track you see, on the straights every 100-300 m, on the curves closer. The first point turns the view from above on"},
+	     {{"LMB", "Turn Digitize on, on the toolbar, and click points along the middle of the track you see, on the straights every 100-300 m, on the curves closer. The first point turns the view from above on"},
 	      {"LMB", "Straights and curves are recognised by themselves, very gentle ones and compound ones too. The labels tell what was understood: a straight and its length, a curve and its radius"},
 	      {"LMB", "An orange label: the curve is sharper than the rules allow at the speed of the line, so it is laid slower there, as the label says"},
-	      {"Backspace", "Takes back the last point. A point gone yellow is one the line could not follow: take it back and click again"},
+	      {"LMB", "The cursor holds to the middle of the track seen on the photo: a cyan diamond and the rails found, the label tells how well it's known. Where no track shows, the point is where you click"},
+	      {"Alt", "Holds the point where the cursor is, not on the track seen on the photo"},
+	      {"Space", "Follows the track on the photo from the last point, the way of the cursor, straight on through the turnouts and under trains, till it can't be seen or a track laid: its points are added as clicks. Esc stops it"},
+	      {"Backspace", "Takes back the last point, or the whole run of Space. A point gone yellow is one the line could not follow: take it back and click again"},
 	      {"Enter", "Lays the track. The next clicks carry it on from its end; Esc ends it"},
-	      {"Tab", "Switches to the bends: each point a corner of straights, rounded with a curve. Without the photo laying starts with the bends"},
 	      {"wheel", "The wheel alone zooms, as everywhere; a click near the edge of the view moves the view on"}},
 	     {{first_step::trace_points, "Click a few points along the track on the photo"}, {first_step::trace, "Press Enter to lay them"}},
-	     trial::lay},
+	     trial::trace},
 	    {"Radius of the curves at the bends",
 	     nullptr,
 	     {{"LMB", "Where the line turns, two straight pieces meet at a corner no train could take, so the editor rounds it off with a curve"},
@@ -7419,7 +7437,7 @@ void editor_mode::render_tutorial_goals(tutorial_lesson const &Lesson)
 			ImGui::TextWrapped("%s", text.c_str());
 	}
 	// its room kept while there is ground under the mouse: the window fits its contents, and would jump with each move of the mouse
-	if (Lesson.action == tutorial_lesson::trial::lay && ui()->mode() == nodebank_panel::TRACK)
+	if ((Lesson.action == tutorial_lesson::trial::lay || Lesson.action == tutorial_lesson::trial::trace) && ui()->mode() == nodebank_panel::TRACK)
 		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.7f, 0.2f, GfxRenderer->Mouse_Hit() ? 0.0f : 1.0f)), "%s", format(STR_C("There is no ground under the mouse: the track will lie flat at height 0. Real ground: %s"), editor_commands::key_text(editor_commands::command::area_geotools)).c_str());
 }
 
@@ -7452,6 +7470,9 @@ void editor_mode::render_tutorial_trial(tutorial_lesson const &Lesson)
 	{
 	case trial::lay:
 		button = {ui::with_key(STR_C("Lay track"), editor_commands::command::tracks_lay), track_tab::lay, track_tab::lay};
+		break;
+	case trial::trace:
+		button = {STR_C("Digitize"), track_tab::trace, track_tab::trace};
 		break;
 	case trial::turnout:
 		button = {ui::with_key(STR_C("The switch tool"), editor_commands::command::tracks_switch), track_tab::turnout, track_tab::turnout};
@@ -8394,6 +8415,8 @@ void editor_mode::exit()
     if (Global.EditorOrtho)
         toggle_ortho();
 
+    catenary_follow_now();
+    m_catenary_follow->forget();
     g_redo.clear();
     m_history.clear();
     m_orphans.clear();
@@ -8567,6 +8590,12 @@ bool editor_mode::models_key(int const Key, int const Action)
 
 bool editor_mode::tool_key(int const Key, int const Action, int const Mods)
 {
+    // Space laying with the photo on: the track followed on it from the last point, the way of the cursor; told why not where it can't
+    if (ui()->mode() == nodebank_panel::TRACK && Key == GLFW_KEY_SPACE && Action == GLFW_PRESS && (Mods & (GLFW_MOD_SHIFT | GLFW_MOD_CONTROL | GLFW_MOD_ALT)) == 0 && m_lay.active && m_typed.empty() && m_orthophoto.enabled())
+    {
+        lay_follow();
+        return true;
+    }
     if (ui()->mode() == nodebank_panel::TRACK && is_press(Action) && (Mods & (GLFW_MOD_CONTROL | GLFW_MOD_ALT)) == 0 && typed_key(Key))
         return true;
 
@@ -8626,7 +8655,7 @@ void editor_mode::escape_track_mode()
         m_tape = {};
     else if (m_route.trace.active && route_active())
         route_trace_end(false);
-    else if (m_lay.active && false == m_lay.points.empty())
+    else if (m_lay.active && (false == m_lay.points.empty() || m_photo_tracks != nullptr))
         lay_escape();
     else if (m_track_style.picking)
         m_track_style.picking = false;
@@ -9454,6 +9483,14 @@ void editor_mode::starter_trainset(std::vector<std::string> &Trailing)
         WriteLog("Editor: the scenery has no trainset, a WMB10 is put on " + track->name() + " to drive");
         return;
     }
+}
+
+void editor_mode::render_track_colour_choice()
+{
+	constexpr std::array<char const *, 4> names{"Plain", "By the radius", "By the speed", "By the grade"};
+	for (std::size_t i = 0; i < names.size(); ++i)
+		if (ImGui::MenuItem(STR_C(names[i]), nullptr, static_cast<std::size_t>(m_track_colouring) == i))
+			m_track_colouring = static_cast<track_colouring>(i);
 }
 
 void editor_mode::render_top_tracks_choice(bool const Combo)
