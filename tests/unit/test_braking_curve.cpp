@@ -149,6 +149,22 @@ TEST_CASE("braking curve: with the brake on, the run doesn't shrink as it slows 
 	CHECK(braking_curve::fill_run(20.0, true, 4.0) == doctest::Approx(braking_curve::fill_run(20.0, false, 4.0)));
 }
 
+TEST_CASE("braking curve: more of a brake worked by time is asked for only once it acts, while there is room") {
+	// an EP01 372 m before a signal at stop needs 0.1 m/s2
+	CHECK(braking_curve::waits_for_fill(31.6, 0.0, 372.0, 5.37));
+	// an ET21 at 30 km/h with 70 m left: by the time the brake acts it needs 0.95 m/s2
+	CHECK_FALSE(braking_curve::waits_for_fill(30.0, 0.0, 70.0, 4.0));
+	// 0.5 m/s2 after the run: 69.4 + 33.3 m
+	CHECK(braking_curve::waits_for_fill(30.0, 0.0, 103.0, 4.0));
+	CHECK_FALSE(braking_curve::waits_for_fill(30.0, 0.0, 102.0, 4.0));
+	// the point is reached before the brake acts, or is behind already
+	CHECK_FALSE(braking_curve::waits_for_fill(10.0, 0.0, 5.0, 4.0));
+	CHECK_FALSE(braking_curve::waits_for_fill(10.0, 0.0, -3.0, 4.0));
+	// to a lower limit ahead there is less to brake off, and with none nothing to be late for
+	CHECK(braking_curve::waits_for_fill(30.0, 20.0, 80.0, 4.0));
+	CHECK(braking_curve::waits_for_fill(30.0, -1.0, 0.0, 4.0));
+}
+
 TEST_CASE("braking curve: a train with a worked out brake table plans along the shape of its brake") {
 	flat_table const train;
 	auto const table{train.table()};

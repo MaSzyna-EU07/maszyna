@@ -1429,6 +1429,7 @@ set(CORE_SOURCES
 "vehicle/handover.cpp"
 "vehicle/universalpositions.cpp"
 "vehicle/uphillstart.cpp"
+"vehicle/timebrakevalve.cpp"
 "vehicle/crew.cpp"
 "vehicle/brakecharge.cpp"
 "vehicle/horn.cpp"

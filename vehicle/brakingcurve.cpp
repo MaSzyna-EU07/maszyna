@@ -101,6 +101,13 @@ double fill_run(double const Velocity, bool const Braking, double const Filltime
 	return (Braking ? std::max(Velocity, shunting_pace) : Velocity) / 3.6 * Filltime;
 }
 
+bool waits_for_fill(double const Velocity, double const Target, double const Distance, double const Filltime) {
+
+	constexpr double hard_braking{0.5}; // [m/s2] the demand from which the AI doesn't wait for the train brake either
+	auto const room{Distance - fill_run(Velocity, false, Filltime)};
+	return (Target < 0.0) || (Velocity * Velocity - Target * Target < 25.92 * hard_braking * room);
+}
+
 bool stops_where_it_is(double const Velocity, double const Room, double const Gravity) {
 
 	constexpr double walking_pace{5.0}; // [km/h]
