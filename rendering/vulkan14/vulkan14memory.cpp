@@ -437,7 +437,10 @@ bool allocator::create(instance const &Instance, device const &Device, std::stri
 		return false;
 	}
 	m_device = Device.handle();
-	makeBriefPool();
+	if (Device.raytracing_enabled())
+	{
+		makeBriefPool();
+	}
 
 	VkPhysicalDeviceMemoryProperties memory{};
 	vkGetPhysicalDeviceMemoryProperties(Device.physical(), &memory);
@@ -479,7 +482,9 @@ void allocator::makeBriefPool()
 	VkBufferCreateInfo sample{};
 	sample.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
 	sample.size = 65536;
-	sample.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+	// the usage of the buffers of the structures: the types of memory a buffer may be in are the same for the same usage only, and
+	// the allocator doesn't compare them with the type of the pool
+	sample.usage = VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
 	VmaAllocationCreateInfo allocation{};
 	allocation.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
 	VmaPoolCreateInfo pool{};
@@ -669,7 +674,7 @@ bool buffer::create(allocator const &Allocator, VkDeviceSize Size, VkBufferUsage
 	result = vmaCreateBuffer(Allocator.handle(), &info, &allocation, &m_buffer, &m_allocation, &allocated);
 	if ((result != VK_SUCCESS) && (allocation.pool != VK_NULL_HANDLE))
 	{
-		// larger than the blocks of the pool, or not for their memory
+		// larger than the blocks of the pool
 		allocation.pool = VK_NULL_HANDLE;
 		result = vmaCreateBuffer(Allocator.handle(), &info, &allocation, &m_buffer, &m_allocation, &allocated);
 	}

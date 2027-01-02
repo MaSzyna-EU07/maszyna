@@ -111,7 +111,7 @@ class allocator
 	void share_between(std::uint32_t First, std::uint32_t Second);
 	// the sharing of a buffer or an image made shared: the mode, and the families of the concurrent one (two of them)
 	VkSharingMode sharing(bool Shared, std::uint32_t &Count, std::uint32_t const *&Families) const;
-	// the blocks of memory_kind::brief; VK_NULL_HANDLE: none of their own
+	// the blocks of memory_kind::brief, for the ray tracing structures; VK_NULL_HANDLE: none of their own
 	VmaPool BriefPool() const
 	{
 		return briefPool;
