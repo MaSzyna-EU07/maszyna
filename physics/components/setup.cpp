@@ -260,8 +260,7 @@ void physics::Vehicle::CheckFirstPipeFill()
 	{
 		return;
 	}
-	auto const hasbutton{std::ranges::any_of(brakes.config.universalButtonActions, [](int const Actions) { return (Actions & TUniversalBrake::ub_UnlockPipe) != 0; })};
-	if (false == hasbutton || brakes.pipeLock.offPressure <= 0.0)
+	if (false == brakes.config.HasUniversalButton(TUniversalBrake::ub_UnlockPipe) || brakes.pipeLock.offPressure <= 0.0)
 	{
 		ErrorLog(std::format("Bad fiz: FirstPipeFillByButton ignored in {}, it works only with LPOff and a button of UBB1..UBB3 with 2", TypeName));
 		brakes.pipeLock.firstFillByButton = false;

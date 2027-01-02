@@ -270,6 +270,11 @@ struct Braking
 		bool hasHandBrake = false;
 		int availableDelays = 0; // the delays it can be set to
 		int availableOperatingModes = 0;
+		// whether one of the universal brake buttons does the given thing (TUniversalBrake)
+		bool HasUniversalButton(int const Action) const
+		{
+			return std::ranges::any_of(universalButtonActions, [Action](int const Actions) { return (Actions & Action) != 0; });
+		}
 	};
 	Config config;
 

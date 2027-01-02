@@ -183,3 +183,29 @@ TEST_CASE("first fill of the brake pipe: a snapshot of the simulation keeps it")
 	simulation::snapshot::apply_mover(second.physics(), entry);
 	CHECK(second->brakes.pipeLock.filled);
 }
+
+TEST_CASE("first fill of the brake pipe: a snapshot from before it was kept counts a pipe not locked as filled") {
+	struct entry_case {
+		bool locked;
+		bool power;
+		bool filled;
+	};
+	for (auto const &[locked, power, filled] : {entry_case{false, true, true}, entry_case{true, true, false}, entry_case{false, false, false}}) {
+		CAPTURE(locked);
+		CAPTURE(power);
+		vehicle car{definition::fiz("impuls_v1/31we-a_pr").set("Brake", "FirstPipeFillByButton", "Yes")};
+		simulation::snapshot::record entry{"vehicle", car->Name};
+		entry.set("lockpipe", locked).set("power24v", power);
+		simulation::snapshot::apply_mover(car.physics(), entry);
+		CHECK(car->brakes.pipeLock.filled == filled);
+		// with the air a service braking leaves, between LPOn and LPOff, the pipe stays as it was saved
+		car->brakes.pipeLock.Update(3.5, power);
+		CHECK(car->brakes.pipeLock.locked == !filled);
+	}
+	// an entry which has it is taken as it is
+	vehicle car{definition::fiz("impuls_v1/31we-a_pr").set("Brake", "FirstPipeFillByButton", "Yes")};
+	simulation::snapshot::record entry{"vehicle", car->Name};
+	entry.set("lockpipe", false).set("power24v", true).set("pipefilled", false);
+	simulation::snapshot::apply_mover(car.physics(), entry);
+	CHECK_FALSE(car->brakes.pipeLock.filled);
+}

@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "vehicle/brakecharge.h"
+#include "physics/components/braking.h"
 
 namespace brake_charge {
 
@@ -67,9 +68,9 @@ bool holds_unlocking(bool const Locked, bool const Button, double const Position
 	return Locked && (false == Button) && (Position <= Unlockposition) && (Unlockposition < Running);
 }
 
-bool presses_unlocking(bool const Locked, double const Acceleration, bool const Standing, bool const Filling) {
+bool presses_unlocking(physics::PipeLock const &Lock, double const Acceleration, bool const Standing, bool const Charging) {
 
-	return Locked && ((Acceleration > -0.03) || (Standing && Filling));
+	return Lock.locked && ((Acceleration > -0.03) || (Standing && (Charging || Lock.AwaitsFirstFill())));
 }
 
 } // namespace brake_charge
