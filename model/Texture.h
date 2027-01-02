@@ -164,6 +164,10 @@ struct texture_source : public ITexture {
     virtual int
         made_width() const {
             return 0; }
+    // is the texture as it's made without some of the largest levels, or is one with more of them on its way
+    bool
+        lacks_levels() const {
+            return ( made_width() > 0 ) && ( made_width() < full_width ); }
     // the file described anew, and read for the object which comes in the place of the one it has
     void describe_again();
 
@@ -180,7 +184,7 @@ struct texture_source : public ITexture {
     int maxsize { 0 };
     int max_size() const;
     int leftout { 0 }; // the largest levels of the file, of those within maxtexturesize, which aren't read (ChangeLevels())
-    // the size of the texture with none of them left out, 0 until the file was described
+    // the size of the texture with none of them left out, 0 until the file was described and for one which is always made whole
     int full_width { 0 };
     int full_height { 0 };
 

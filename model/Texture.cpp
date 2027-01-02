@@ -1377,8 +1377,8 @@ texture_source::load_DDS() {
         WriteLog( "Texture pixelcount exceeds specified limits, skipping mipmap level" );
     }
 
-    full_width = static_cast<int>( data_width );
-    full_height = static_cast<int>( data_height );
+    full_width = ( data_mapcount > 1 ? static_cast<int>( data_width ) : 0 );
+    full_height = ( data_mapcount > 1 ? static_cast<int>( data_height ) : 0 );
     for( auto level = 0; ( level < leftout ) && ( data_mapcount > 1 ); ++level ) {
         offset += std::size_t( ( data_width + 3 ) / 4 ) * ( ( data_height + 3 ) / 4 ) * blockSize;
         data_width = std::max( data_width / 2, 1u );
@@ -1467,10 +1467,12 @@ texture_source::load_KTX2() {
         WriteLog( std::format( "Texture pixelcount exceeds specified limits, skipping {} mipmap level(s) of \"{}\"", first, name ), logtype::texture );
     }
 
-    full_width = static_cast<int>( ktx2::LevelExtent( image->width, first ) );
-    full_height = static_cast<int>( ktx2::LevelExtent( image->height, first ) );
-    if( ktx2::IsCompressed( image->format ) ) {
+    full_width = 0;
+    full_height = 0;
+    if( ktx2::IsCompressed( image->format ) && ( first + 1 < image->levels.size() ) ) {
         // of plain texels the largest level is the one the others are made of
+        full_width = static_cast<int>( ktx2::LevelExtent( image->width, first ) );
+        full_height = static_cast<int>( ktx2::LevelExtent( image->height, first ) );
         first = std::min( first + static_cast<std::size_t>( leftout ), image->levels.size() - 1 );
     }
 
