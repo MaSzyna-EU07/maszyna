@@ -19,6 +19,22 @@ doesn't need the whole procedure.
 - When nobody can answer (a CI or cloud run without a person), don't stop: state the assumption in the PR and go on with the most
   conservative reading.
 
+### Before a larger change: ask who knows the area, write the plan down
+
+- A larger change to an area (a subsystem, a directory, a file format) is agreed first with the person who has contributed to
+  it most: one that alters how the area works or is built, not a local fix. Find them with
+  `git shortlog -sn --no-merges --since="2 years ago" HEAD -- <paths>`; count one person's several names together and leave out
+  bulk clean-ups (formatting, Sonar). When the history is thin, drop `--since`.
+- Tell the user who that is and what to ask them, and wait for the outcome before writing the code. Don't write to that person
+  yourself unless the user says so. When the user is that person, their word is enough.
+- A big change (a new subsystem, a rewrite of an existing one, a new or changed file format, work that takes several pull
+  requests) also starts with a plan in `docs/<topic>.md`, before any code: the goal, how it works now, the proposed design, what
+  changes for the game data and compatibility, the steps with how each is checked, and the open questions. The consultation is
+  about this plan. Keep it up to date as the work goes on, so that in the end it describes what was built.
+- In doubt about the size, treat the change as the larger kind. The pull request says who was consulted and links the plan.
+- In a run without a person (the exception to "don't stop" above), a larger or big change stops at the plan: open it as a draft
+  pull request that names whom to consult, without the code.
+
 ### Keep it small
 
 Write the least code that solves the task:
