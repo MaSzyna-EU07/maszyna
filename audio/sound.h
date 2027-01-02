@@ -210,6 +210,7 @@ private:
         float fadein; // actual activation point for the given chunk
         float fadeout; // actual end point of activation range for the given chunk
         float pitch; // base pitch of the chunk
+        std::vector<audio::buffer_handle> recordings {}; // the chunk was given as a set: all recordings of it which were found
     };
 
     using soundchunk_pair = std::pair<sound_data, chunk_data>;
@@ -239,7 +240,7 @@ private:
         dropRepeatedParts();
     // imports member data pair from the provided data stream
     bool
-        deserialize_mapping( cParser &Input, int const Chunkrange );
+        deserialize_mapping( cParser &Input, int const Chunkrange, std::string &Insidekeys );
     // puts the loaded sound chunks in order of their thresholds, with the ranges they're heard in
     void
         arrange_chunks( int const Chunkrange );
@@ -249,6 +250,9 @@ private:
     // reads the block of the inside variant and adds the variant, if it's usable
     void
         deserialize_variant( cParser &Input, int const Chunkrange );
+    // adds the inside variant defined by the Block, if it's usable
+    void
+        add_variant( cParser const &Input, std::string const &Block, int const Chunkrange );
     // imports custom soundproofing in format [ p1, p2, p3, p4, p5, p6 ]
     void
         deserialize_soundproofing( cParser &Input );
@@ -296,6 +300,9 @@ private:
         play_basic();
     void
         play_combined();
+    // draws the recording for a new playing of the chunk from its set, by the number drawn for all chunks of the playing
+    void
+        draw_chunk_recording( std::uint32_t const Index, std::optional<double> &Drawn );
     // plays the chunk of the combined sound, the first one with the opening bookend before it if there's one
     void
         play_chunk( std::uint32_t const Index );

@@ -72,8 +72,12 @@ sound_source::deserialize( cParser &Input, sound_type const Legacytype, int cons
     m_recordings.clear();
     if( Input.peek() == "{" ) {
         // block type config
-        while( true == deserialize_mapping( Input, Chunkrange ) ) {
+        std::string insidekeys; // the inside variant given by keys with a prefix instead of a block
+        while( true == deserialize_mapping( Input, Chunkrange, insidekeys ) ) {
             // all work done by while()
+        }
+        if( false == insidekeys.empty() ) {
+            add_variant( Input, "{ " + insidekeys + "}", Chunkrange );
         }
 
         if( false == m_soundchunks.empty() ) {
@@ -205,24 +209,32 @@ std::optional<int> chunk_threshold( std::string const &Key, cParser const &Input
     return number.value;
 }
 
-// a chunk of the sound read from Files at the Threshold, none for a key without a number
+// a chunk of the sound with the set of Files, the one drawn for the load first, at the Threshold; none for a key without a number
 template<typename Chunks_>
-void add_chunk( Chunks_ &Chunks, std::optional<int> const Threshold, std::string const &Files ) {
+void add_chunk( Chunks_ &Chunks, std::optional<int> const Threshold, std::vector<std::string> const &Files ) {
     if( false == Threshold.has_value() ) {
         return;
     }
+    std::vector<audio::buffer_handle> recordings;
+    recordings.reserve( Files.size() );
+    for( auto const &file : Files ) {
+        recordings.emplace_back( audio::renderer.fetch_buffer( file ) );
+    }
+    // a file which isn't there would silence the chunk
+    std::erase( recordings, null_handle );
+    auto const buffer { recordings.empty() ? audio::buffer_handle { null_handle } : recordings.front() };
     Chunks.emplace_back( typename Chunks_::value_type {
         // sound data
-        { audio::renderer.fetch_buffer( Files ), {} },
+        { buffer, {} },
         // chunk data
-        { *Threshold, 0, 0, 1.f } } );
+        { *Threshold, 0, 0, 1.f, sound_recordings::to_draw_from( std::move( recordings ), audio::buffer_handle { null_handle } ) } } );
 }
 
 } // namespace
 
 // imports member data pair from the config file
 bool
-sound_source::deserialize_mapping( cParser &Input, int const Chunkrange ) {
+sound_source::deserialize_mapping( cParser &Input, int const Chunkrange, std::string &Insidekeys ) {
     // token can be a key or block end
     std::string const key { Input.getToken<std::string>( true, "\n\r\t  ,;[]" ) };
 
@@ -248,13 +260,17 @@ sound_source::deserialize_mapping( cParser &Input, int const Chunkrange ) {
         // optional variant heard instead of this definition by a listener enclosed in the vehicle carrying it
         deserialize_variant( Input, Chunkrange );
     }
+    else if( key.starts_with( sound_variants::inside_prefix ) ) {
+        // the same variant, a key at a time
+        sound_variants::capture_value( Input, std::string_view { key }.substr( sound_variants::inside_prefix.size() ), Insidekeys );
+    }
     else if( key.starts_with("sound") ) {
         // sound chunks, defined with key soundX where X = activation threshold
         auto const indexstart { key.find_first_of( "-1234567890" ) };
         if( indexstart != std::string::npos ) {
             // NOTE: we'll sort the chunks at the end of deserialization
             auto const threshold { chunk_threshold( key, Input ) };
-            add_chunk( m_soundchunks, threshold, deserialize_random_set( Input, "\n\r\t ,;" ) );
+            add_chunk( m_soundchunks, threshold, deserialize_shuffled_set( Input, "\n\r\t ,;" ) );
         }
     }
     else if( key == "pitchvariation:" ) {
@@ -379,11 +395,18 @@ void
 sound_source::deserialize_variant( cParser &Input, int const Chunkrange ) {
 
     auto const block { sound_variants::capture_block( Input ) };
-    auto const location { std::format( "{} (line {})", Input.Name(), Input.Line() ) };
     if( true == block.empty() ) {
-        ErrorLog( "Bad sound: inside variant isn't a { } block, ignored (" + location + ")" );
+        ErrorLog( std::format( "Bad sound: inside variant isn't a {{ }} block, ignored ({} (line {}))", Input.Name(), Input.Line() ) );
         return;
     }
+    add_variant( Input, block, Chunkrange );
+}
+
+// adds the inside variant defined by the Block, if it's usable
+void
+sound_source::add_variant( cParser const &Input, std::string const &Block, int const Chunkrange ) {
+
+    auto const location { std::format( "{} (line {})", Input.Name(), Input.Line() ) };
     if( true == m_isvariant ) {
         ErrorLog( "Bad sound: inside variant inside of an inside variant, ignored (" + location + ")" );
         return;
@@ -395,7 +418,7 @@ sound_source::deserialize_variant( cParser &Input, int const Chunkrange ) {
     sound_source variant { m_placement, m_range };
     variant.m_isvariant = true;
     variant.m_variantchosen = false;
-    cParser blockparser { block };
+    cParser blockparser { Block };
     variant.deserialize( blockparser, sound_type::single, 0, Chunkrange );
     if( true == variant.is_definition_empty() ) {
         ErrorLog( "Bad sound: inside variant without a sound, ignored (" + location + ")" );
@@ -686,6 +709,7 @@ sound_source::play_combined() {
     // combined sound consists of table od samples, each sample associated with certain range of values of controlling variable
     // current value of the controlling variable is passed to the source with pitch() call
     auto const soundpoint { compute_combined_point() };
+    std::optional<double> drawn; // the number the recordings of this playing are drawn by
     for( std::uint32_t idx = 0; idx < m_soundchunks.size(); ++idx ) {
 
         auto const &[chunkbuffer, chunkdata]{ m_soundchunks[ idx ] };
@@ -700,8 +724,28 @@ sound_source::play_combined() {
             continue;
         }
 
+        draw_chunk_recording( idx, drawn );
         play_chunk( idx );
     }
+}
+
+// draws the recording for a new playing of the chunk from its set
+void
+sound_source::draw_chunk_recording( std::uint32_t const Index, std::optional<double> &Drawn ) {
+
+    auto &[chunkbuffer, chunkdata]{ m_soundchunks[ Index ] };
+    if( false == sound_recordings::drawn_anew(
+            chunkdata.recordings.size(),
+            TestFlag( m_flags, sound_flags::looping ),
+            sound( sound_id::begin ).buffer != null_handle ) ) {
+        return;
+    }
+    if( false == Drawn.has_value() ) {
+        // one number for the whole playing: two chunks crossfaded at this value and given the same set play the same recording.
+        // not the shared run seed, see draw_recording()
+        Drawn = LocalRandom();
+    }
+    chunkbuffer.buffer = chunkdata.recordings[ sound_recordings::index( chunkdata.recordings.size(), *Drawn ) ];
 }
 
 void
