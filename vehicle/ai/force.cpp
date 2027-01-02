@@ -766,7 +766,8 @@ void TController::control_main_pipe() {
     // unlocking main pipe
 	// also standing to charge before the first start, as in control_releaser()
 	if( brake_charge::presses_unlocking(
-	        occupied->brakes.pipeLock, AccDesired, occupied->Vel < EU07_AI_NOMOVEMENT, bBrakeChargeStart ) ) {
+	        occupied->brakes.pipeLock,
+	        { .acceleration = AccDesired, .standing = occupied->Vel < EU07_AI_NOMOVEMENT, .charging = bBrakeChargeStart } ) ) {
 		UniversalBrakeButtons |= TUniversalBrake::ub_UnlockPipe;
 	}
 	else if (false == occupied->brakes.pipeLock.locked ) {

@@ -83,8 +83,14 @@ bool release_waits(bool Charged, bool Standing, bool Trainbrakeapplied);
 // unlocks the pipe (HandlePipeUnlockPos)
 bool holds_unlocking(bool Locked, bool Button, double Position, double Unlockposition, double Running);
 
-// whether the driver presses the button which unlocks the brake pipe (Lock), once it's locked: asking for an acceleration
-// (Acceleration [m/s2]), or standing (Standing) to charge before the start (Charging) or with a pipe only the button fills
-bool presses_unlocking(physics::PipeLock const &Lock, double Acceleration, bool Standing, bool Charging);
+// what the driver does as the brake pipe is locked
+struct intent {
+	double acceleration{0.0}; // asked for [m/s2]
+	bool standing{false};
+	bool charging{false}; // the train charges before its start
+};
+// whether the driver presses the button which unlocks the brake pipe (Lock), once it's locked: asking for an acceleration,
+// or standing to charge before the start or with a pipe only the button fills
+bool presses_unlocking(physics::PipeLock const &Lock, intent const &Intent);
 
 } // namespace brake_charge

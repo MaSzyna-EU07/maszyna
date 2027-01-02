@@ -5,9 +5,10 @@ a trailer between them on two shared bogies (Bo'2'2'Bo'), 4 x 400 kW, 3 kV, 160 
 operating documentation, DTR NS/36WEa/2509/14 (02.2014), given by the page. The place and
 the output of the compressors and the delays of the ED brake (Z-16, Z-32) are those of the files of the game; no other
 figure comes from them.
-The lights, the sounds, the doors, the speed control and the AI of each variant stay in its own file. So do there the lock
-of the brake pipe, the positions of the brake valve, the relays and the delays of the switches, and three figures which differ from these: the couplers between the
-cars (`AllowedFlag=-255`, here -1343 with the 24 V and the 3x400 V) and the pantograph (`MinH=0.38`, `CSW=1.4`, here 0.4 and 1.45).
+The lights, the sounds, the doors, the speed control and the AI of each variant stay in its own file, and so do the lock of
+the brake pipe, the positions of the brake valve, the relays and the delays of the switches. Three figures of the variants
+stay as they are and differ from these: the couplers between the cars (`AllowedFlag=-255`, here -1343 with the 24 V and the
+3x400 V) and the pantograph (`MinH=0.38` and `CSW=1.4`, here 0.4 and 1.45).
 
 The comments of the files mark each figure: A the text of the DTR, W worked out of it, L the internet (the card of the
 motor by TSA), Z assumed. The assumed ones, by their numbers there:
@@ -20,7 +21,8 @@ motor by TSA), Z assumed. The assumed ones, by their numbers there:
 | Z-09 to Z-14 | The pressures and the forces of the friction brake; the 10 inch cylinders of the driving bogies, as the DTR gives them for the trailing ones only (p. 32) | The limits of the DTR: at most 1.2 m/s2 in an emergency (p. 9), taken as the average of the braking (1.18 from 160 km/h; up to 1.27 for a moment, with the resistance of the air), and 40 per mille at 135 t (p. 40) |
 | Z-15 | The parking brake 8% over what 40 per mille takes at 135 t (p. 40). The holding brake at 0.72 m/s2 (`SBD`): 2.0 bar in the cylinders of the empty unit, 2.5 with 345 people | 40 per mille takes 0.39, which is 1.2 bar; a user of the unit tells of at least 2 |
 | Z-16, Z-17, Z-22 | A compressor in each of the cars a and c (`CompressorSpeed` 0.00625, some 400 l/min, each), and half of the main reservoir (250 l). The one of the car driven from works from 7.7 to 8 bar, the other from 8.5 to 10. The reservoirs of the brakes | The DTR has one unit behind the cab, but on the same page (p. 36) a main compressor from 8.5 to 10 bar, an auxiliary one set to 7.7, and the two changing over. Users of the unit tell of two, both at work up to 8 bar and the one opposite to the active cab after it; the script of its screen doesn't work with one. The output is that of the files of the game |
-| Z-18 to Z-21, Z-23 to Z-26 | The fan, the pantographs, the vigilance device, the resistance, the couplers, the sand, the spring brake | Typical |
+| Z-18 to Z-21, Z-23 to Z-25 | The fan, the pantographs, the vigilance device, the resistance, the couplers, the sand | Typical |
+| Z-26 | The spring brake: its volume, its pressures but the 4.3 bar of the DTR (p. 41), its valves. It isn't joined with the cylinders of the air brake, as the files of the game have it (`ValvePNBArea`), so with both applied their forces add up | Typical. The DTR doesn't tell of the joining, but it has the spring brake hold the full unit on 40 per mille for any time (p. 40): with the key the unit creeps down there, 9 cm in 20 s, without it it stands |
 | Z-27 | The opening the main pipe is fed through while hauled | The DTR has the cock D13 and the check valve D14 (p. 36-37), not their size. At ten times of it a locomotive can't charge the brake pipe of the unit empty of air |
 | Z-28 | The ED brake handed over at 0.7 m/s3, the EP one 0.2 s ahead | The DTR has one gradient for both, a limited jerk and the dead time of the friction brake (p. 39), not their figures. The time is what the cylinders of this simulator take, for the deceleration to stay even |
 | Z-29 | The holding brake lets go at 1.1 times the pull of the grade | The DTR has it wait for a torque enough not to roll back (p. 39) |
@@ -54,7 +56,8 @@ has their defaults.
 `tests/unit/test_36wea.cpp` runs the unit with these files: the tractive force on the wheels (155.7 kN from 3073 Nm of
 the gear and its ratio, then 1600 kW less the gear), the ED brake, the time to 50 km/h, the service braking to the stop,
 a start with 345 people on 40 per mille from both cabs and with another unit hauled, the emergency braking from 160 km/h,
-the spring brakes alone on that grade, and the unit empty of air hauled by a locomotive.
+the spring brakes alone on that grade, the unit empty of air hauled by a locomotive, the EP brake coming in before the ED
+one, the 2 bar of the holding brake, and the work of the two compressors.
 
 The DTR has at least 1.0 m/s2 on average from 0 to 50 km/h (p. 9), without the load. The unit gives 1.20 empty (107 t,
 11.6 s) and 0.97 with 345 people (135 t, 14.35 s): with all the seats and the standing places taken it's 3% short.

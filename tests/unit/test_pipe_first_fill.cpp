@@ -155,8 +155,9 @@ TEST_CASE("first fill of the brake pipe: the key is ignored without the button o
 		if (*missing != 0) {
 			car.set("Brake", missing, *missing == 'U' ? 0 : -1);
 		}
-		vehicle const loco{car};
+		vehicle loco{car};
 		CHECK(test::Logged(log, "FirstPipeFillByButton ignored in") == (*missing != 0));
+		CHECK(loco->brakes.pipeLock.firstFillByButton == (*missing == 0));
 	}
 }
 

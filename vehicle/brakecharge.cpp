@@ -68,9 +68,9 @@ bool holds_unlocking(bool const Locked, bool const Button, double const Position
 	return Locked && (false == Button) && (Position <= Unlockposition) && (Unlockposition < Running);
 }
 
-bool presses_unlocking(physics::PipeLock const &Lock, double const Acceleration, bool const Standing, bool const Charging) {
+bool presses_unlocking(physics::PipeLock const &Lock, intent const &Intent) {
 
-	return Lock.locked && ((Acceleration > -0.03) || (Standing && (Charging || Lock.AwaitsFirstFill())));
+	return Lock.locked && ((Intent.acceleration > -0.03) || (Intent.standing && (Intent.charging || Lock.AwaitsFirstFill())));
 }
 
 } // namespace brake_charge
