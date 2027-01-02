@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include <sstream>
 #include <utility>
 
+#include "utilities/functionref.h"
 #include "utilities/parser.h"
 #include "utilities/parsertape.h"
 #include "world/worldsourceevents.h"
@@ -176,7 +177,7 @@ void splitWords(std::string_view const text, std::vector<std::string> &words) {
 	}
 }
 
-GameReading readByGame(Checker const checker, std::string const &statement) {
+GameReading readByGame(function_ref<bool(cParser &)> const checker, std::string const &statement) {
 	using enum parser_tape::entry_kind;
 	GameReading reading;
 	parser_tape::writer tape;
@@ -1453,7 +1454,8 @@ bool Spell(std::string_view const statement, Spelling &result, char const *const
 	cParser parser{std::string{statement}, cParser::buffer_TEXT};
 	parser.expandIncludes = false;
 	std::size_t previous{0};
-	for (auto word{parser.getToken<std::string>(false, breaks)}; false == word.empty(); word = parser.getToken<std::string>(false, breaks)) {
+	auto word{parser.getToken<std::string>(false, breaks)};
+	while (false == word.empty()) {
 		auto const begin{static_cast<std::size_t>(parser.TokenBegin())};
 		auto end{static_cast<std::size_t>(parser.TokenEnd())};
 		if (begin < previous || end > statement.size() || end < begin)
@@ -1480,6 +1482,7 @@ bool Spell(std::string_view const statement, Spelling &result, char const *const
 		result.gaps.emplace_back(gap);
 		previous = end;
 		result.words.push_back(std::move(word));
+		word = parser.getToken<std::string>(false, breaks);
 	}
 	result.tail = statement.substr(std::min(previous, statement.size()));
 	return true;
@@ -1526,8 +1529,8 @@ std::string refused(Type const &type, std::string_view const statement, Written 
 		if (false == laidOut && (false == Spell(statement, spelling, breaks) || false == keptLineEnds(spelling, *lineEnds)))
 			return "a comment on a line of its words";
 	}
-	auto const endsIt{[&type](std::string const &word) { return beginsStatement(word) && std::ranges::find(type.innerWords, lowered(word)) == type.innerWords.end(); }};
-	if (false == type.nestsStatements && std::ranges::any_of(written.words | std::views::drop(headWords(written.words)), endsIt))
+	if (auto const endsIt{[&type](std::string const &word) { return beginsStatement(word) && std::ranges::find(type.innerWords, lowered(word)) == type.innerWords.end(); }};
+	    false == type.nestsStatements && std::ranges::any_of(written.words | std::views::drop(headWords(written.words)), endsIt))
 		return "a word which begins or ends another statement inside it: its end word is missing";
 	return {};
 }

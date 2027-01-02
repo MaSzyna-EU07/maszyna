@@ -61,13 +61,13 @@ std::string const gone{"trainset Gone1 Track_D 1 0\nnode -1 0 Gone dynamic pkp/w
 std::map<std::string, std::string, std::less<>> const files{
     {"test.scn", testScenario}, {"maps/track.scm", "node -1 0 rail track normal 100 1.435 0.2 10 20 0 1 flat vis none\n"}, {"maps/consists.scm", consists}, {"maps/nothing.scm", "// nothing\n"}};
 
-bool readFile(std::string const &name, std::string &bytes) {
+auto const readFile{[](std::string const &name, std::string &bytes) {
 	if (auto const found{files.find(name == "maps/Consists.scm" ? std::string{"maps/consists.scm"} : name)}; found != files.end()) {
 		bytes = found->second;
 		return true;
 	}
 	return false;
-}
+}};
 
 // the working folder of the test, and back to the one before
 class WorkingFolder {

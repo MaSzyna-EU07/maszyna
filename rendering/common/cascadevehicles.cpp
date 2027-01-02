@@ -23,7 +23,8 @@ namespace gfx
 std::vector<TDynamicObject *> MovingVehicles()
 {
 	std::vector<TDynamicObject *> moving;
-	std::ranges::copy_if(simulation::Vehicles.sequence(), std::back_inserter(moving), [](TDynamicObject const *Vehicle) { return Vehicle->GetVelocity() != 0.0; });
+	// one taken off the road stays in the table where it was, at the speed it had
+	std::ranges::copy_if(simulation::Vehicles.sequence(), std::back_inserter(moving), [](TDynamicObject const *Vehicle) { return Vehicle->bEnabled && Vehicle->GetVelocity() != 0.0; });
 	std::ranges::sort(moving);
 	return moving;
 }

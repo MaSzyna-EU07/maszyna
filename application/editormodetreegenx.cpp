@@ -1176,7 +1176,7 @@ void editor_mode::render_treegenx_actions()
 	                   "their place, saved as model nodes in the layer of each include, one step of the history. A release without TreeGenX doesn't read them"));
 	ImGui::EndDisabled();
 	if (false == m_treegenx_status.empty())
-		ImGui::TextColored(ImVec4(1.0f, 0.82f, 0.24f, 1.0f), "%s", m_treegenx_status.c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.82f, 0.24f, 1.0f)), "%s", m_treegenx_status.c_str());
 }
 
 void editor_mode::treegenx_survey_finish()

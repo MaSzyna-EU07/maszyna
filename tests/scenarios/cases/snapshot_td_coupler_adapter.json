@@ -1,0 +1,20 @@
+{
+  "description": "An SM42 and an EN57-2000 unit coupled through the adapter of the unit roll along td.scn. The scenery changes after the snapshot is taken: the unit stands free behind the locomotive, so the scenery puts no adapter on, as when the player did it in the game. The snapshot has to bring the adapter back: without it the ends of the pair were its length further apart, and the coupler between them stretched at once.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_coupler_adapter.scn",
+  "test_config": [
+    "test.standstill 0"
+  ],
+  "snapshot": {
+    "at": 10,
+    "until": 40,
+    "changes": [
+      {
+        "replace": "6D-468 6D 0 nobody 3 0 enddynamic",
+        "with": "6D-468 6D 0 nobody 0 0 enddynamic\nendtrainset\ntrainset none tdo_n1725 30.0 0.0"
+      }
+    ]
+  },
+  "timeout": 600
+}

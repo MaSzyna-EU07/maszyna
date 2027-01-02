@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editormodeshared.h"
 #include "application/editormodetrackshared.h"
 #include "application/editorprojection.h"
+#include "application/uistyle.h"
 #include "editor/editorFormat.hpp"
 #include "editor/editorGeometry.hpp"
 #include "editor/editorGroundFollow.hpp"
@@ -531,7 +532,7 @@ void RailMapTool::layTracks()
 	WriteLog("Editor: " + status);
 }
 
-void RailMapTool::drawPlan(LinePen const &Line, LinePlan const &Plan) const
+void RailMapTool::drawPlan(LinePen const Line, LinePlan const &Plan) const
 {
 	auto const &line{mapLines[Plan.line]};
 	if (false == Plan.design.shape.valid)
@@ -566,7 +567,7 @@ void RailMapTool::draw_overlay() const
 		EditorTerrain.height_at(Place.x, Place.y, ground);
 		return projection.project(glm::dvec3{Place.x, ground + Above, Place.y}, Screen);
 	};
-	LinePen const pen{[drawlist, &seen](std::vector<glm::dvec2> const &Points, unsigned int const Colour, float const Thickness) {
+	auto const pen{[drawlist, &seen](std::vector<glm::dvec2> const &Points, unsigned int const Colour, float const Thickness) {
 		ImVec2 before;
 		auto drawn{false};
 		for (auto const &point : Points)
@@ -657,7 +658,7 @@ void RailMapTool::renderPlans()
 		ImGui::TableNextColumn();
 		if (false == shape.valid)
 		{
-			ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "%s", plan.design.error.c_str());
+			ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.4f, 0.4f, 1.0f)), "%s", plan.design.error.c_str());
 			continue;
 		}
 		ImGui::Text("%.0f", shape.length);

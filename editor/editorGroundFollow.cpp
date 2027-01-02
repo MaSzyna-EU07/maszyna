@@ -224,7 +224,7 @@ void lay_on(std::vector<segment_data> &Pieces, std::vector<double> const &Length
 }
 
 // the lengths of the pieces in plan and the ground sampled along them; returns the length of them all
-double measure(std::vector<segment_data> const &Pieces, ends const &Ends, bed_query const &Bed, grading const &Grading, std::vector<double> &Lengths, request &Asked)
+double measure(std::vector<segment_data> const &Pieces, ends const &Ends, function_ref<std::vector<double>(std::vector<glm::dvec3> const &, std::vector<glm::dvec2> const &)> const Bed, grading const &Grading, std::vector<double> &Lengths, request &Asked)
 {
 	double total{0.0};
 	for (auto const &piece : Pieces)
@@ -455,19 +455,19 @@ void follow(std::vector<segment_data> &Pieces, ends const &Ends, bed_query const
 	lay_on(Pieces, lengths, total, Ends, found ? &graded : nullptr, 1.0);
 }
 
-void follow_meanwhile(std::vector<segment_data> &Pieces, ends const &Ends, bed_query const &Bed, grading const &Grading, fitter &Fitter)
+bool follow_meanwhile(std::vector<segment_data> &Pieces, ends const &Ends, bed_query const &Bed, grading const &Grading, fitter &Fitter)
 {
 	std::vector<double> lengths;
 	request asked;
 	auto const total{measure(Pieces, Ends, Bed, Grading, lengths, asked)};
 	if (total < 1e-3)
-		return;
+		return true;
 	profile::line graded;
 	bool found{false};
 	if (Fitter.done(asked, graded, found))
 	{
 		lay_on(Pieces, lengths, total, Ends, found ? &graded : nullptr, 1.0);
-		return;
+		return true;
 	}
 	// the cursor moves on a little from frame to frame: the line fitted for where it was a moment ago is near enough, as long
 	// as the track goes on from the same end
@@ -475,6 +475,7 @@ void follow_meanwhile(std::vector<segment_data> &Pieces, ends const &Ends, bed_q
 	auto const stretched{Fitter.latest(last, graded, found) && found && last.total > 1e-3 && same(last.heights.height0, Ends.height0) && same(last.heights.grade0, Ends.grade0)};
 	Fitter.ask(std::move(asked));
 	lay_on(Pieces, lengths, total, Ends, stretched ? &graded : nullptr, stretched ? last.total / total : 1.0);
+	return false;
 }
 
 void follow_points(std::vector<segment_data> &Pieces, std::vector<glm::dvec3> const &Points, ends const &Ends)

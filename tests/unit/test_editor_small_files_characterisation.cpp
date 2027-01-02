@@ -161,11 +161,14 @@ nodebank_previews 0
 nodebank_card 96
 colours 1
 first_steps 0
+download_photos 0
+download_terrain 0
 terrain_offer 0
 terrain_buried_ask 0
 track_tools_all 1
 turn_step 7.5
 terrain_while_laying 0
+catenary_follow 0
 catenary_view all
 nmt_shallower 0.3
 terrain_brush_2 14.5;3
@@ -199,6 +202,7 @@ nmt_sheets@my_line.scn 1;-0.15;D:/sheets|of|mine
 nmt_sheets@other.scn 1;2
 catenary_file@my_line.scn wires|of|mine.scm
 nmt_offset@my_line.scn -1.25;1
+nmt_year@my_line.scn 2021_1.00_photo
 nmt_offset@other.scn 4
 wms_layer 1;0.5;http://wms.test/a%3Bb;one,two;A%20title%25;No%2;more
 wms_layer 0;0.75;http://wms.test/c;three
@@ -252,7 +256,6 @@ ortho_4k 1
 ortho_drape 0
 ortho_lift 0.2
 ortho_in_scene 1
-ortho_on 1
 platform_edge 1.725
 signal_offset 2.5
 signal_plate_look 3
@@ -260,6 +263,9 @@ nodebank_previews 0
 nodebank_card 96
 colours 1
 first_steps 0
+model_editing 0
+download_photos 0
+download_terrain 0
 terrain_offer 0
 terrain_buried_ask 0
 track_tools_all 1
@@ -268,6 +274,7 @@ catenary_view all
 nmt_shallower 0.3
 terrain_brush_2 14.5;3
 terrain_while_laying 0
+catenary_follow 0
 nmt_band 35
 nmt_around 2
 nmt_shape 0
@@ -284,6 +291,7 @@ camera_fast 1
 camera_zoomed 1
 ortho_origin@my_line.scn 480000.500;560000.250
 nmt_offset@my_line.scn -1.250;1
+nmt_year@my_line.scn 2021_1.00_photo
 nmt_sheets@my_line.scn 1;-0.150;D:/sheets|of|mine
 catenary_file@my_line.scn wires|of|mine.scm
 )");
@@ -292,6 +300,24 @@ catenary_file@my_line.scn wires|of|mine.scm
 	REQUIRE(again.load());
 	REQUIRE(again.save());
 	CHECK(folder.read("eu07_editor.ini") == written);
+}
+
+TEST_CASE("editor settings: whoever turned the photos off has none downloaded ahead until they choose so")
+{
+	config_folder const folder;
+	auto const read = [&folder](char const *Text) {
+		folder.write("eu07_editor.ini", Text);
+		editorSettings fresh;
+		REQUIRE(fresh.load());
+		return fresh.downloads();
+	};
+	CHECK(read("camera_speed 1\n").photos);
+	CHECK(read("camera_speed 1\n").terrain);
+	CHECK_FALSE(read("ortho_on 0\n").photos);
+	CHECK(read("ortho_on 0\n").terrain);
+	CHECK(read("download_photos 1\northo_on 0\n").photos);
+	CHECK_FALSE(read("ortho_on 1\ndownload_photos 0\n").photos);
+	CHECK_FALSE(read("download_terrain 0\n").terrain);
 }
 
 TEST_CASE("editor settings: the step of the turn is 5 degrees unless set, from 0 to 180")
@@ -331,7 +357,7 @@ TEST_CASE("switch design: the catalogue is whole")
 		values[3] += built.offset;
 		values[4] += built.a + built.b;
 	}
-	check_values(values, std::array{59.0, 2064.7383, 20065.0, 109.069406, 1914.94903});
+	check_values(values, std::array{57.0, 1948.39077, 19265.0, 108.606894, 1850.32774});
 }
 
 TEST_CASE("switch design: tangents fitted in every way")
@@ -427,10 +453,11 @@ switch Bare
 			for (auto const &part : *parts)
 				values.insert(values.end(), {part.length, part.radius1, part.radius2});
 	}
-	CHECK(names == "My own|Rz|60E1;Double|Rpd|49E1;Bare|Rz|-;");
+	// one with a name alone has nothing to lay
+	CHECK(names == "My own|Rz|60E1;Double|Rpd|49E1;");
 	check_values(values, std::array{
 	                     27.1, 0.0, 1.2, 0.1, -1.0, -1.0, 0.5, -1.0, 6.0, 0.15, 16.6, 16.7, 5.5, 0.0, 0.0, 21.6, 300.0, 300.0, 40.0, 12.0, 0.0, 0.0, 1.3, 0.2, 0.0, 0.6, 0.0,
-	                     0.0, 0.0, 0.0, 20.0, 200.0, 200.0, 21.0, 190.0, 190.0, 0.0, 0.0, 0.0, 0.0, -1.0, -1.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0});
+	                     0.0, 0.0, 0.0, 20.0, 200.0, 200.0, 21.0, 190.0, 190.0});
 	std::string error;
 	REQUIRE(switch_design::save_own(all, error));
 	CHECK(switch_design::own().size() == all.size());
@@ -454,7 +481,7 @@ TEST_CASE("switch curve: switches laid on curves both ways")
 			}
 			auto const report{switch_curve::check(main, diverging, way, 30.0, 57.0, 300.0, 9.0, 0.0)};
 			values.insert(values.end(), {report.main_start, report.main_end, report.branch_start, report.branch_end, report.cant_start, report.cant_end, report.curved ? 1.0 : 0.0, report.transition ? 1.0 : 0.0,
-			                             static_cast<double>(report.notes.size()), static_cast<double>(report.warnings.size())});
+			                             static_cast<double>(report.notes.size()), static_cast<double>(report.warnings.size() + report.refusals.size())});
 		}
 	check_values(values, std::array{
 	                     0.0, 0.0, 0.00333333333, 0.00333333333, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.00333333333, 0.00333333333, 15.0, 28.5, 0.0, 0.0, 1.0, 1.0,

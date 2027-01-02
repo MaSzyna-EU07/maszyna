@@ -125,19 +125,24 @@ struct tensioner_type {
     double messenger_clamp_length { 0.0 }; // its length from the entry "part <clamp> length"; 0 = as the clamp of the device
 };
 
-struct tensioner_device {
-    std::string name;                   // card, e.g. 0461
-    std::string table;
-    std::string pulley;
-    std::string lever;
-    std::string rod;
-    std::string rope;
-    std::string lever2;                 // second lever (in series), when other than the first one
-    double rope_diameter { 0.010 };
-    std::string rope_eye;               // eye (thimble) at both ends of the rope, not scaled; empty = a rope without eyes
-    double rope_eye_length { 0.0 };     // from the zero of the eye (where it meets the rope) to the point "eye" (attachment), along +Z of the model
-    std::string rope_spacer;            // spacer on the pin of the eye at the rod (6411, its axis in +Z of the model); empty = none
-    double rope_spacer_length { 0.0 };
+// levers of a device
+struct tensioner_levers {
+    std::string first;
+    std::string second;                 // second lever (in series), when other than the first one
+};
+
+// rope between the pulleys
+struct tensioner_rope {
+    std::string name;
+    double diameter { 0.010 };
+    std::string eye;                    // eye (thimble) at both ends of the rope, not scaled; empty = a rope without eyes
+    double eye_length { 0.0 };          // from the zero of the eye (where it meets the rope) to the point "eye" (attachment), along +Z of the model
+    std::string spacer;                 // spacer on the pin of the eye at the rod (6411, its axis in +Z of the model); empty = none
+    double spacer_length { 0.0 };
+};
+
+// chains of parts of a device
+struct tensioner_chains {
     std::vector<tensioner_link> mount;  // from the face of the support to the axis of the fixed pulley
     std::vector<tensioner_link> holder; // from the axis of the moving pulley to the axis of the lever
     std::vector<tensioner_link> hanger; // from the fixed pulley down to the rod (without the rope)
@@ -147,124 +152,175 @@ struct tensioner_device {
     // messenger wire; the contact wires ("contact") go from the second lever then
     std::vector<tensioner_link> cascade;
     std::vector<tensioner_link> messenger2;
-    // fixed anchoring (kind fixed): without pulleys and weights; two pivoting holders of the anchoring on the support (the first part of "mount",
-    // 4430) - of the messenger wire at its height, of the contact wires at theirs, each in a pair of the holders item 1 (card 43-0453).
-    // Beyond the equalizer a chain of each wire separately (…_each), two messenger wires through messenger_equalizer (catenary 32, 35)
-    bool fixed { false };
-    // fixed anchoring under the beam of a portal (card 43-0463, Jan, 2026-12-05): the holder beam_clamp at the bottom of the beam (zero of the model
-    // at the bottom, Y of the model towards the wires), from its eye (beam_reach in Y of the model) the chains of the messenger and the contact wires, each on the shackle beam_shackle
-    // in place of the joint 4430; entry "beam <holder> <eye> <shackle> <length>", without the entry as below
-    std::string beam_clamp { "4590-02" };
-    double beam_reach { 0.385 };
-    tensioner_link beam_shackle { "4720-01", 0.10 };
-    // pulleys in series (cards 0421, 0471, 0480): at the support the large pulley (pulley) and beyond it the small one (small_pulley) by small_spacing
-    // on the holder fixed_holder (4440-6), on the carriage the small one and the large one (holder 4440-5 = holder); the rope from its attachment on the fixed holder
-    // (dead_end from the axis of the large one) over the small moving, the small fixed, the large moving and the large fixed one down. b of the table = the axis of the large moving one.
-    // Empty small_pulley = parallel pulleys (double ones)
-    std::string small_pulley;
-    std::string fixed_holder;
-    // split anchoring: a device of the messenger wire alone or of the contact wires alone (only), without a lever - the chain right from the holder of the moving
-    // pulley; two of them are put together by the device "kind split" (split <of the messenger wire> <of the contact wires>). Guide on the frames 5090 (frame <frame>
-    // <from the face to the axis of the guides> <guide in Y> <side of the stack: -1 at the support, +1 further> [owner]): the stack under the rope (Y 0),
-    // the ring turned so that its shackle meets the guide; owner puts the frames and their holders
-    std::string only;
-    bool split { false };
-    std::string split_messenger;
-    std::string split_contact;
-    std::string frame;
-    double frame_length { 0.0 };
-    double frame_y { 0.0 };
-    int frame_side { -1 };
-    bool frame_owner { false };
-    double messenger_spread { 0.08 };   // spacing of the two messenger wires beyond messenger_equalizer
-    bool messenger_equalizer_z { false }; // holes of messenger_equalizer in Z of the model (lever 6403) and not in Y (equalizer 4410)
-    double small_spacing { 0.336 };
-    double dead_end { 0.703 };
+    // fixed anchoring: beyond the equalizer a chain of each wire separately
     std::vector<tensioner_link> messenger_each;
     std::vector<tensioner_link> contact_each;
-    tensioner_link messenger_equalizer;
     // old assemblies: the roller insulator ESN-2025 in place of 7150 (Jan, 2026-10-24: ESN-2025 - 4420 - [equalizer] - clamp);
     // empty = as the new ones
     std::vector<tensioner_link> messenger_old;
     std::vector<tensioner_link> contact_old;
+};
+
+// fixed anchoring under the beam of a portal (card 43-0463, Jan, 2026-12-05): the holder clamp at the bottom of the beam (zero of the model
+// at the bottom, Y of the model towards the wires), from its eye (reach in Y of the model) the chains of the messenger and the contact wires, each on the shackle
+// in place of the joint 4430; entry "beam <holder> <eye> <shackle> <length>", without the entry as below
+struct tensioner_beam {
+    std::string clamp { "4590-02" };
+    double reach { 0.385 };
+    tensioner_link shackle { "4720-01", 0.10 };
+};
+
+// pulleys in series (cards 0421, 0471, 0480): at the support the large pulley (pulley of the device) and beyond it the small one (pulley) by spacing
+// on the fixed holder (4440-6), on the carriage the small one and the large one (holder 4440-5 = the chain holder); the rope from its attachment on the fixed holder
+// (dead_end from the axis of the large one) over the small moving, the small fixed, the large moving and the large fixed one down. b of the table = the axis of the large moving one.
+// Empty pulley = parallel pulleys (double ones)
+struct tensioner_series {
+    std::string pulley;
+    std::string holder;
+    double spacing { 0.336 };
+    double dead_end { 0.703 };
+    // safety device 4600 version 2 (pulleys in series, card 13-0421 item 10): arms from the axes of the small pulleys (fixed and moving) down,
+    // a bar at their ends; empty = none. safety_series <arm at the fixed one> <arm at the moving one> <bar> <arm> <bar> <to the side>
+    std::string arm_fixed;
+    std::string arm_moving;
+    std::string bar;
+    double arm { 0.46268 };
+    double bar_length { 1.30 };
+};
+
+// split anchoring: a device of the messenger wire alone or of the contact wires alone (only), without a lever - the chain right from the holder of the moving
+// pulley; two of them are put together by the device "kind split" (joined; split <of the messenger wire> <of the contact wires>)
+struct tensioner_split {
+    std::string only;
+    bool joined { false };
+    std::string messenger;
+    std::string contact;
+};
+
+// guide on the frames 5090 (frame <frame> <from the face to the axis of the guides> <guide in Y> <side of the stack: -1 at the support, +1 further> [owner]):
+// the stack under the rope (Y 0), the ring turned so that its shackle meets the guide; owner puts the frames and their holders
+struct tensioner_frame {
+    std::string part;
+    double length { 0.0 };
+    double y { 0.0 };
+    int side { -1 };
+    bool owner { false };
+};
+
+// ends of the chains at the wires: equalizers and end clamps
+struct tensioner_fittings {
+    tensioner_link messenger_equalizer;
+    bool messenger_equalizer_z { false }; // holes of messenger_equalizer in Z of the model (lever 6403) and not in Y (equalizer 4410)
+    double messenger_spread { 0.08 };   // spacing of the two messenger wires beyond messenger_equalizer
+    tensioner_link equalizer;           // equalizer of the contact wires (only with two of them)
+    double equalizer_spread { 0.08 };   // spacing of the contact wires beyond the equalizer
     tensioner_link messenger_clamp;
     tensioner_link contact_clamp;
     tensioner_link contact_clamp_old;   // end clamp of the contact wires in old assemblies (5110, the old card 33-0401); empty = as the new ones
-    tensioner_link equalizer;           // equalizer of the contact wires (only with two of them)
-    double equalizer_spread { 0.08 };   // spacing of the contact wires beyond the equalizer
-    // safety device 4600 version 1: two arms from the axes of the pulleys (fixed and moving) which meet on the lower screw, a pair on both sides of the pulleys
-    std::string safety_fixed;
-    std::string safety_moving;
-    double safety_arm { 1.0 };          // spacing of the holes of an arm
-    double safety_offset { 0.06 };      // distance of each pair from the middle of the pulley to the side
-    // safety device 4600 version 2 (pulleys in series, card 13-0421 item 10): arms from the axes of the small pulleys (fixed and moving) down,
-    // a bar at their ends; empty = none. safety_series <arm at the fixed one> <arm at the moving one> <bar> <arm> <bar> <to the side>
-    std::string series_arm_fixed;
-    std::string series_arm_moving;
-    std::string series_bar;
-    double series_arm { 0.46268 };
-    double series_bar_length { 1.30 };
-    // title to choose from in the editor (a card with a variant shown on the list in spite of "-" in its name); empty = none
-    std::string title;
-    // guide of the weights (5070, card 33-0455) and guide ring on the stack (5080). Model of the guide: zero on the axis
-    // of the slide of the ring at the bottom, in +Z (length), points "mount"/"end" of the mountings to the brackets by guide_mount in -X (towards
-    // the support). Ring: zero on the axis of the stack, horizontal, "mount" by ring_arm in -X (on the axis of the slide on the guide); empty = without them
-    std::string guide;
+};
+
+// safety device 4600 version 1: two arms from the axes of the pulleys (fixed and moving) which meet on the lower screw, a pair on both sides of the pulleys
+struct tensioner_safety {
+    std::string arm_fixed;
+    std::string arm_moving;
+    double arm { 1.0 };                 // spacing of the holes of an arm
+    double offset { 0.06 };             // distance of each pair from the middle of the pulley to the side (of the version 2 too)
+};
+
+// guide of the weights (5070, card 33-0455) and guide ring on the stack (5080). Model of the guide: zero on the axis
+// of the slide of the ring at the bottom, in +Z (length), points "mount"/"end" of the mountings to the brackets by mount in -X (towards
+// the support). Ring: zero on the axis of the stack, horizontal, "mount" by ring_arm in -X (on the axis of the slide on the guide); empty = without them
+struct tensioner_guide {
+    std::string part;
     std::string ring;
-    double guide_length { 4.50 };
-    double guide_mount { 0.07 };
-    double guide_bottom { 0.80 };       // bottom of the guide over the rail head (card 23-0018-2: 0.80, a guide of 4.50 up to 5.30)
+    double length { 4.50 };
+    double mount { 0.07 };
+    double bottom { 0.80 };             // bottom of the guide over the rail head (card 23-0018-2: 0.80, a guide of 4.50 up to 5.30)
     double ring_arm { 0.200 };          // from the axis of the stack to the axis of the shackle which slides on the guide (card 23-5080 version 1: 200)
     double ring_turn { 0.0 };           // degrees about the axis of the stack: 0 = the guide towards the support, 90 = to the side (+Y)
     double ring_at { 1.00 };            // height of the ring over the bottom of the stack (card 23-0018-2: 1.00 m); negative = on the top of the stack
-    // holders on the support (card 33-0455): a pair front + back clamped with screws through the mast, on its walls along the wires (turned
-    // by 90 degrees relative to a cantilever; the spacing of the screws embraces the mast across). Front: zero on the face of the support, the screws in +X of the model
-    // (into the depth), hole_1 by hole_out before the face and hole_drop under the zero. Back: the same axes, on the other side.
-    // The pivoting holder 4450 (the first part of "mount") is held by two: the upper one straight behind mount_top, the lower one reversed by 180 degrees behind
-    // mount_bottom (pivot_top / pivot_bottom over / under the zero of 4450)
-    struct bracket_set {
-        std::vector<std::string> poles; // prefixes of the names of the masts, e.g. 1611-11 (the longest one which fits wins)
-        double hole_out { 0.04 };
-        double hole_drop { 0.04 };
-        double bolt { 0.217 };
-        std::string top_front;
-        std::string top_back;
-        std::string bottom_front;
-        std::string bottom_back;
-    };
-    std::vector<bracket_set> brackets;
-    // old guide of the weights (card 23-0454, chosen in the anchoring with "guide old"): in place of the tube 5070 with the ring 5080
-    // on the stack two fixed rings 5060 on the brackets 4550, the rods 5050 in each of them (flat bars of 1.2 m with their ends bent
-    // outwards); the stack goes through the rings. Ring: zero on the axis of the stack, horizontal, the point "mount" by old_ring_mount in -X
-    // (towards the support), in the hole of the bracket. Rod: zero in the middle, position old_rod_at in the axes of the ring, copies
-    // turned about the axis of the stack every 360/old_rods degrees from old_rod_turn. Heights of the middles of the rings over the rail head: old_rings
-    std::string old_ring;
-    std::string old_rod;
-    double old_ring_mount { 0.20322 };
-    std::vector<double> old_rings;
-    std::array<double, 3> old_rod_at { -0.1775, 0.0, 0.03 };
-    double old_rod_turn { 45.0 };
-    int old_rods { 4 };
-    // brackets of the rings (card 23-0454 items 2 and 3): the front on the face as the holders 0455 (-X of the model before the face), hole_1 by hole_out
-    // before the face and hole_drop under the zero; the lower and the upper ring, the back is optional ("-" = none)
-    struct ring_bracket_set {
-        std::vector<std::string> poles;
-        double hole_out { 0.04 };
-        double hole_drop { 0.029 };
-        std::string low_front;
-        std::string low_back;
-        std::string high_front;
-        std::string high_back;
-    };
-    std::vector<ring_bracket_set> ring_brackets;
-    ring_bracket_set const *ring_brackets_for( std::string const &Pole ) const;
-    double pivot_top { 0.0 };
-    double pivot_bottom { 0.0 };
+};
+
+// holders on the support (card 33-0455): a pair front + back clamped with screws through the mast, on its walls along the wires (turned
+// by 90 degrees relative to a cantilever; the spacing of the screws embraces the mast across). Front: zero on the face of the support, the screws in +X of the model
+// (into the depth), hole_1 by hole_out before the face and hole_drop under the zero. Back: the same axes, on the other side.
+// The pivoting holder 4450 (the first part of "mount") is held by two: the upper one straight behind mount_top, the lower one reversed by 180 degrees behind
+// mount_bottom (pivot top / bottom over / under the zero of 4450)
+struct tensioner_brackets {
+    std::vector<std::string> poles;     // prefixes of the names of the masts, e.g. 1611-11 (the longest one which fits wins)
+    double hole_out { 0.04 };
+    double hole_drop { 0.04 };
+    double bolt { 0.217 };
+    std::string top_front;
+    std::string top_back;
+    std::string bottom_front;
+    std::string bottom_back;
+};
+
+// brackets of the rings of the old guide (card 23-0454 items 2 and 3): the front on the face as the holders 0455 (-X of the model before the face), hole_1 by hole_out
+// before the face and hole_drop under the zero; the lower and the upper ring, the back is optional ("-" = none)
+struct tensioner_ring_brackets {
+    std::vector<std::string> poles;
+    double hole_out { 0.04 };
+    double hole_drop { 0.029 };
+    std::string low_front;
+    std::string low_back;
+    std::string high_front;
+    std::string high_back;
+};
+
+// old guide of the weights (card 23-0454, chosen in the anchoring with "guide old"): in place of the tube 5070 with the ring 5080
+// on the stack two fixed rings 5060 on the brackets 4550, the rods 5050 in each of them (flat bars of 1.2 m with their ends bent
+// outwards); the stack goes through the rings. Ring: zero on the axis of the stack, horizontal, the point "mount" by ring_mount in -X
+// (towards the support), in the hole of the bracket. Rod: zero in the middle, position rod_at in the axes of the ring, copies
+// turned about the axis of the stack every 360/rods degrees from rod_turn. Heights of the middles of the rings over the rail head: rings
+struct tensioner_old_guide {
+    std::string ring;
+    std::string rod;
+    double ring_mount { 0.20322 };
+    std::vector<double> rings;
+    std::array<double, 3> rod_at { -0.1775, 0.0, 0.03 };
+    double rod_turn { 45.0 };
+    int rods { 4 };
+    std::vector<tensioner_ring_brackets> brackets;
+};
+
+// pivoting holder 4450 between the two holders of the support
+struct tensioner_pivot {
+    double top { 0.0 };
+    double bottom { 0.0 };
     // the hole at the end of the holder (axis of the fixed pulley) over its zero: the holder goes down by this much, so that the pulley stays at its height
     // (5040: hole_1 0.03 over mount_bottom; entry "pivot <top> <bottom> [rise <m>]")
-    double mount_rise { 0.0 };
-    bracket_set const *brackets_for( std::string const &Pole ) const;
+    double rise { 0.0 };
+};
+
+struct tensioner_device {
+    std::string name;                   // card, e.g. 0461
+    // title to choose from in the editor (a card with a variant shown on the list in spite of "-" in its name); empty = none
+    std::string title;
+    std::string table;
+    std::string pulley;
+    tensioner_levers levers;
+    std::string rod;
+    tensioner_rope rope;
+    tensioner_chains chains;
+    // fixed anchoring (kind fixed): without pulleys and weights; two pivoting holders of the anchoring on the support (the first part of "mount",
+    // 4430) - of the messenger wire at its height, of the contact wires at theirs, each in a pair of the holders item 1 (card 43-0453).
+    // Beyond the equalizer a chain of each wire separately (…_each), two messenger wires through messenger_equalizer (catenary 32, 35)
+    bool fixed { false };
+    tensioner_beam beam;
+    tensioner_series series;
+    tensioner_split split;
+    tensioner_frame frame;
+    tensioner_fittings fittings;
+    tensioner_safety safety;
+    tensioner_guide guide;
+    tensioner_old_guide old_guide;
+    std::vector<tensioner_brackets> brackets;
+    tensioner_pivot pivot;
     std::vector<tensioner_type> types;
+    tensioner_brackets const *brackets_for( std::string const &Pole ) const;
+    tensioner_ring_brackets const *ring_brackets_for( std::string const &Pole ) const;
     tensioner_type const *type( int Code ) const;
 };
 
@@ -328,6 +384,10 @@ struct tensioner_input {
     bool beam { false };
     double beam_reach { 0.0 };
     bool safety_up { false };               // arms of the safety device 4600 upwards (a stay on the side of the wires, two anchorings on a mast)
+    // pulleys in series: the safety device of two arms (entry "safety" of the device) in place of the one with a bar; a device of all the wires
+    // takes it when both are set
+    bool two_arms_messenger { false };
+    bool two_arms_contact { false };
     bool old_guide { false };               // old guide of the rings 5060 and the rods 5050 (card 23-0454) in place of the tube 5070
     // points at which the chains to the messenger wire and to the contact wires aim (the last suspension, axes of the device);
     // without them the chains are horizontal along +X
@@ -343,7 +403,7 @@ struct tensioner_input {
     bool slack { false };
     // messenger wire alone (Jan, 2026-12-06): there are no contact wires, the lever tilted by 45 degrees towards the messenger wire (its hole nearer to the wires)
     bool messenger_only { false };
-    double gravity { 0.981 };           // daN/kg
+    double weight_of_kilogram { 0.981 }; // daN/kg
     // support: name of the mast (choice of the holders) and its thickness from the face to the back (along the wires; mast 161x - the width along the track,
     // the screws of the holders go through it) at the height over the rail head; empty = without holders
     std::string pole;
@@ -417,11 +477,16 @@ struct tensioner_vertex {
     std::array<double, 3> normal;
 };
 
+// what the ends of a rope have
+struct rope_ends {
+    std::string eye;                    // an eye (zero where it meets the rope, the point "eye" in +Z at the attachment) at both ends; empty = none
+    double eye_length { 0.0 };
+    std::string spacer;                 // sliding spacer (6411) on the pin of the eye at the rod of the weights (the end of the rope), its axis along the pin; empty = none
+    double spacer_length { 0.0 };
+};
+
 // the rope as a single procedural solid: a tube of the radius Radius with Sides walls along the whole path Result.rope (the arcs on the
-// pulleys every 5°), without joints. Eye (when not empty): an eye of the length EyeLength (zero where it meets the rope, the point "eye" in +Z at the
-// attachment) at both ends, added to Result.parts; the tube is shorter by the eyes
-// Spacer: sliding spacer (6411) on the pin of the eye at the rod of the weights (the end of the rope), its axis along the pin; empty = none
-void tensioner_rope_solid( tensioner_result &Result, double Radius, int Sides, std::string const &Eye, double EyeLength, std::vector<tensioner_vertex> &Triangles,
-    std::string const &Spacer = {}, double SpacerLength = 0.0 );
+// pulleys every 5°), without joints. The eyes of Ends are added to Result.parts; the tube is shorter by them
+void tensioner_rope_solid( tensioner_result &Result, double Radius, int Sides, rope_ends const &Ends, std::vector<tensioner_vertex> &Triangles );
 
 } // namespace catenary

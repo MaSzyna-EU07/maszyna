@@ -136,6 +136,14 @@ track_uneven::amounts TTrack::uneven_at(double const, int const) { return {}; } 
 double TTrack::uneven_bed_share(double const) const { return 0.0; }
 double TTrack::joint_dip(double const) { return 0.0; } // NOSONAR(cpp:S5817) signature from world/Track.h
 void TTrack::MovedUp1(float const) { /* no track to move */ } // NOSONAR(cpp:S5817) signature from world/Track.h
+// a switch with nothing beside it, its paths given by the test
+TSwitchExtension::TSwitchExtension(TTrack *, int const) : pNexts{}, pPrevs{}, iNextDirection{}, iPrevDirection{}
+{
+	fOffset1 = 0.f;
+	fOffset2 = 0.f;
+	RightSwitch = false;
+}
+TSwitchExtension::~TSwitchExtension() = default;
 path_table::~path_table() = default;
 
 road_node::road_node(scene::node_data const &Nodedata) : basic_node(Nodedata) {}
@@ -405,14 +413,9 @@ std::vector<group_handle> node_groups::rewritten() const
 	return {std::begin(m_rewrite), std::end(m_rewrite)};
 }
 
-std::vector<basic_node *> node_groups::loose() const
+std::vector<basic_node const *> node_groups::loose() const
 {
-	std::vector<basic_node *> nodes;
-	for (auto const *node : m_loose)
-	{
-		nodes.emplace_back(const_cast<basic_node *>(node)); // NOSONAR(cpp:S859): as in scene/scenenodegroups.cpp
-	}
-	return nodes;
+	return {std::begin(m_loose), std::end(m_loose)};
 }
 
 void node_groups::saved()

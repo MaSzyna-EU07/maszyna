@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/discordpresence.h"
 #include "application/drivermode.h"
 #include "application/framebuffersize.h"
+#include "application/windowsize.h"
 #include "application/editormode.h"
 #include "application/scenarioloadermode.h"
 #include "launcher/launchermode.h"
@@ -28,8 +29,6 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/dictionary.h"
 #include "scene/sceneeditor.h"
 #include "scene/farterrain.h"
-#include "scene/grassclumps.h"
-#include "scene/grassground.h"
 #include "rendering/renderer.h"
 #include "rendering/geometrystreamer.h"
 #include "rendering/common/modelprefetch.h"
@@ -1063,19 +1062,6 @@ bool eu07_application::update_mode()
 namespace
 {
 
-// the clumps of grass of the classic scenery (gfx.grass.classic) and the grass of its ground (gfx.grass.ground), which
-// the heightmap terrain hands over with its own
-void publishClassicGrass()
-{
-	std::vector<gfx::grass_kind> kinds;
-	std::vector<gfx::grass_chunk> chunks;
-	if (scene::ClassicGrassClumps::Wanted())
-		scene::GrassClumps().Publish(Global.pCamera.Pos, scene::ClassicGrassClumps::Reach(), kinds, chunks);
-	if (scene::ClassicGrassGround::Wanted())
-		scene::GrassGround().Publish(Global.pCamera.Pos, scene::ClassicGrassClumps::Reach(), kinds, chunks);
-	GfxRenderer->Terrain_Grass(kinds, chunks);
-}
-
 // keep streamed terrain loaded around the active camera in every mode (editor + driver),
 // once the simulation is live (avoid streaming while the scenery is still loading)
 void updateSurroundings()
@@ -1086,10 +1072,6 @@ void updateSurroundings()
 		EditorTerrain.update(Global.pCamera.Pos);
 		// the spans of the power lines over the chunks just loaded hang as the air is now
 		simulation::PowerLines.Update();
-	}
-	else if (simulation::is_ready && (scene::ClassicGrassClumps::Wanted() || scene::ClassicGrassGround::Wanted()) && (GfxRenderer != nullptr))
-	{
-		publishClassicGrass();
 	}
 	// the tiles of the far terrain the walk of the scene asked for (gfx.terrain.far)
 	if (simulation::is_ready && scene::FarTerrain().Active())
@@ -2259,6 +2241,20 @@ void setFramebufferScale(GLFWmonitor *monitor, bool const fullScreen)
 }
 #endif
 
+// settings without the size of the window (no eu07.ini), or with one no window can have: a size is picked, else none is made. called once
+// the full screen modes which take the size of the screen themselves are settled, as a width of 0 means that size there
+void pick_window_size(GLFWmonitor *Monitor, bool const Fullscreen)
+{
+	auto const *mode{Monitor != nullptr ? glfwGetVideoMode(Monitor) : nullptr};
+	auto const picked{MainWindowSize(Global.window_size, mode != nullptr ? glm::ivec2{mode->width, mode->height} : glm::ivec2{0}, Fullscreen)};
+	if (picked == Global.window_size)
+	{
+		return;
+	}
+	WriteLog(std::format("main window: {}x{} (width and height of eu07.ini) is no size of a window, {}x{} taken", Global.window_size.x, Global.window_size.y, picked.x, picked.y));
+	Global.window_size = picked;
+}
+
 } // namespace
 
 void eu07_application::apply_gpu_policy()
@@ -2397,6 +2393,7 @@ int eu07_application::create_main_window()
 	fullscreenmonitor = nullptr;
 	setFramebufferScale(monitor, systemfullscreen);
 #endif
+	pick_window_size(monitor, fullscreenmonitor != nullptr);
 	auto *mainwindow = window(-1, shown, Global.window_size.x, Global.window_size.y, fullscreenmonitor, true, false);
 
 	if (mainwindow == nullptr)

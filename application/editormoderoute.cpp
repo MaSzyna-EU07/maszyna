@@ -10,6 +10,7 @@ http:
 
 #include "stdafx.h"
 #include "application/editormode.h"
+#include "application/editorflow.h"
 #include "application/editoruilayer.h"
 #include "application/editorprojection.h"
 #include "application/editormodeshared.h"
@@ -211,10 +212,14 @@ void editor_mode::route_reset()
 	route.old_line.clear();
 	route.click_states.clear();
 	route.measured = -1;
+	route.turn.reset();
+	route.laid.reset();
+	auto const *through{std::exchange(route.through, nullptr)};
 	if (route.from == nullptr || route.to == nullptr)
 		return;
-	if (false == editor_track::find_chain(route.from, route.to, route.chain, route.error, true))
+	if (false == editor_track::find_chain(route.from, route.to, route.chain, route.error, true, through))
 		return;
+	route.through = route.chain.tracks[route.chain.tracks.size() / 2];
 	if (false == route.chain.switches.empty())
 		route.status = format(STR_C("The fragment runs through %zu switches along their main tracks. They move as a whole with the line, "
 		                      "so they have to fall on its straights"),
@@ -225,7 +230,7 @@ void editor_mode::route_reset()
 	design.norms = route.design.norms;
 	design.shape = route.design.shape;
 	design.transition_pieces = route.design.transition_pieces;
-	design.speed = chain.velocity > 0.0 ? chain.velocity : 100.0;
+	design.speed = chain.velocity > 0.0 ? chain.velocity : setup_now().speed;
 	route.design = design;
 	route_bind_ends();
 	design = route.design;
@@ -251,6 +256,16 @@ void editor_mode::route_reset()
 	route_update();
 }
 
+// the last design which could be laid taken again in place of one which can't
+void editor_mode::route_back_to_laid()
+{
+	if (m_route.result.valid)
+		return;
+	auto &route{m_route};
+	if (route.laid.restore(route.design))
+		route.result = alignment::compute(route.design);
+}
+
 bool editor_mode::route_from_curve(TTrack &Track)
 {
 	editor_track::curve curve;
@@ -265,6 +280,7 @@ bool editor_mode::route_from_curve(TTrack &Track)
 	}
 	m_route.from = curve.from;
 	m_route.to = curve.to;
+	m_route.through = &Track;
 	route_reset();
 	if (m_route.chain.tracks.empty())
 		return false;
@@ -274,6 +290,7 @@ bool editor_mode::route_from_curve(TTrack &Track)
 	if (curve.reversals == 0)
 	{
 		design.vertices = {vertex};
+		m_route.turn.take(design, curve.turn, m_route.chain.length);
 		route_curved_ends();
 	}
 	else
@@ -378,6 +395,10 @@ alignment::vertex editor_mode::route_vertex_of(editor_track::curve const &Curve)
 bool editor_mode::route_load(TTrack &Track)
 {
 	m_route.designed = 0;
+	// a line of the model: its curves as the model has them, applied as its commands
+	if (auto const *managed{model_track(&Track)})
+		return route_from_model(managed->line);
+	model_plan_drop();
 	if (false == (m_route.single ? route_from_curve(Track) : route_from_line(Track)))
 		return false;
 	route_read_stored(Track);
@@ -501,7 +522,7 @@ void editor_mode::render_route_stored()
 		return;
 	auto const &layer{scene::Layers.layer(records[route.departed].layer).name};
 	ImGui::PushTextWrapPos(0.0f);
-	ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), STR_C("The design kept in %s for this fragment departs from its paths by up to %.2f m"), layer.c_str(), route.departure);
+	ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.7f, 0.2f, 1.0f)), STR_C("The design kept in %s for this fragment departs from its paths by up to %.2f m"), layer.c_str(), route.departure);
 	ImGui::PopTextWrapPos();
 	if (ImGui::SmallButton(STR_C("Take the kept design")))
 	{
@@ -794,6 +815,7 @@ bool editor_mode::route_from_line(TTrack &Track)
 		return false;
 	route.from = run.tracks.front();
 	route.to = run.tracks.back();
+	route.through = &Track;
 	route_reset();
 	if (route.chain.tracks.empty())
 		return false;
@@ -825,7 +847,10 @@ bool editor_mode::route_from_line(TTrack &Track)
 			design.vertices.front().offset = std::max(0.0, glm::dot(design.vertices.front().position - plan_of(design.start), design.start_direction));
 			design.vertices.back().offset = std::max(0.0, glm::dot(plan_of(design.end) - design.vertices.back().position, design.end_direction));
 		}
+		auto const halved{found.size() == 1 && false == found.front().kink && route.turn.take(design, found.front().shape.turn, route.chain.length)};
 		route_curved_ends();
+		if (false == halved)
+			route.turn.recognise(design, route.result);
 	}
 	route.status = format(STR_P("Line of %zu path, %.0f m, %zu vertices", "Line of %zu paths, %.0f m, %zu vertices", route.chain.tracks.size()), route.chain.tracks.size(), route.chain.length, design.vertices.size());
 	return true;
@@ -834,7 +859,15 @@ bool editor_mode::route_from_line(TTrack &Track)
 void editor_mode::route_apply()
 {
 	m_route.error.clear();
+	if (model_plan_apply())
+		return;
+	// old tracks made a line of the model, with the editing on the model
+	std::string oldway;
+	if (model_plan_convert(oldway))
+		return;
 	route_lay();
+	if (false == oldway.empty())
+		m_route.status += (m_route.status.empty() ? "" : "\n") + oldway;
 	if (false == m_route.error.empty())
 		refused(m_route.error);
 }
@@ -1059,7 +1092,7 @@ void editor_mode::route_cut_failed(editor_track::chain const &before, editor_tra
 	WriteLog(format("editor: cutting the straights failed: found %d, start %.2f m off (extension %.2f, run %zu paths %.2f m), end %.2f m off (extension %.2f, run %zu paths %.2f m), chain %zu paths, from %s, to %s, error '%s'", found ? 1 : 0, startoff,
 	                startextension, startrun.tracks.size(), startrun.length, endoff, endextension, endrun.tracks.size(), endrun.length, chain.tracks.size(), from != nullptr ? from->name().c_str() : "-", to != nullptr ? to->name().c_str() : "-", error.c_str()));
 	step.undo();
-	route.error = error.empty() ? format(STR_C("The adjoining straights can't be cut at the ends of the curve: the start misses by %.1f m, the end by %.1f m"), startoff, endoff) : error;
+	route.error = error.empty() ? std::string{STR_C("The straight beside the curve can't be shortened there: make the radius smaller, or move the curve away from the end of that straight")} : error;
 }
 
 // the straights beyond the ends cut where the curves of the design take them over. returns: false, all of it taken back, when they can't be
@@ -1075,7 +1108,7 @@ bool editor_mode::route_cut_straights(editor_track::chain &chain, route_relay &s
 		if (endextension > 0.0)
 			to = editor_track::take_straight(editor_track::straight_beyond(before, true, m_straights.tolerance), to, before.end, route.result.end, states, created);
 		std::string error;
-		auto const found{editor_track::find_chain(from, to, chain, error, true)};
+		auto const found{editor_track::find_chain(from, to, chain, error, true, before.tracks[before.tracks.size() / 2])};
 		auto const startoff{found && startextension > 0.0 ? plan_distance(chain.start, route.result.start) : 0.0};
 		if (auto const endoff{found && endextension > 0.0 ? plan_distance(chain.end, route.result.end) : 0.0}; false == found || startoff > 5.0 || endoff > 5.0)
 		{
@@ -1127,7 +1160,7 @@ void editor_mode::route_take_ends(route_relay const &step)
 	auto &route{m_route};
 	route.from = step.from;
 	route.to = step.to;
-	editor_track::find_chain(route.from, route.to, route.chain, route.error, true);
+	editor_track::find_chain(route.from, route.to, route.chain, route.error, true, route.through);
 	if (step.startextension > 0.0 || step.endextension > 0.0)
 	{
 		route_bind_ends();
@@ -1175,6 +1208,29 @@ void editor_mode::route_retry_crossovers()
 	}
 }
 
+// the straights beside the fragment can't be cut: its curves made smaller, to fit between its own ends
+void editor_mode::route_lay_within()
+{
+	auto &route{m_route};
+	auto const kept{route.design};
+	if (kept.start_reserve <= 0.0 && kept.end_reserve <= 0.0)
+		return;
+	auto const error{std::exchange(route.error, {})};
+	route.design.start_reserve = 0.0;
+	route.design.end_reserve = 0.0;
+	route_update();
+	if (route.result.valid)
+		route_lay();
+	if (false == route.result.valid || false == route.error.empty())
+	{
+		route.design = kept;
+		route_update();
+		route.error = error;
+		return;
+	}
+	route.status += STR_C("\nThe curve is laid smaller: the straight beside it can't be shortened there");
+}
+
 void editor_mode::route_lay()
 {
 	auto &route{m_route};
@@ -1183,7 +1239,7 @@ void editor_mode::route_lay()
 	if (false == route.result.valid || route.chain.tracks.empty())
 		return;
 	editor_track::chain chain;
-	if (false == editor_track::find_chain(route.from, route.to, chain, route.error, true))
+	if (false == editor_track::find_chain(route.from, route.to, chain, route.error, true, route.through))
 		return;
 	if (glm::distance(chain.start, route.chain.start) > 1e-3 || glm::distance(chain.end, route.chain.end) > 1e-3)
 	{
@@ -1210,7 +1266,10 @@ void editor_mode::route_lay()
 	step.startextension = route.result.start_extension;
 	step.endextension = route.result.end_extension;
 	if (false == route_cut_straights(chain, step))
+	{
+		route_lay_within();
 		return;
+	}
 	std::vector<TTrack *> relaid;
 	if (false == route_relay_paths(chain, step, relaid))
 		return;
@@ -1874,6 +1933,9 @@ void editor_mode::route_pen::draw_kept_points() const
 {
 	auto const &kept{mode.route_kept_points()};
 	auto const clicked{false == route.clicks.empty()};
+	// a line moved off the old track on purpose: how far the rest of it is tells nothing
+	if (false == clicked && std::ranges::any_of(route.click_states, [](route_design::click_state const &State) { return std::abs(State.offset) > 3.0; }))
+		return;
 	for (std::size_t i = 0; i < kept.size() && i < route.click_states.size(); ++i)
 	{
 		auto const &state{route.click_states[i]};
@@ -1936,6 +1998,8 @@ void editor_mode::draw_route_overlay() const
 
 	pen.draw_ends(start, end);
 	pen.draw_vertices();
+	// a handle of a line of the model dragged: the line as the model lays it, its norms by the mouse
+	draw_model_plan_preview();
 	pen.draw_kept_points();
 	pen.draw_trace();
 }
@@ -1943,7 +2007,7 @@ void editor_mode::draw_route_overlay() const
 void editor_mode::render_route_trace()
 {
 	auto &trace{m_route.trace};
-	// the curve is traced on the photo with the laying (Tab), the plan has no button of its own for it
+	// the line is traced on the photo with the laying (From the photo), the plan has no button of its own for it
 	if (false == trace.active)
 		return;
 	ImGui::SeparatorText(STR_C("Tracing the curve"));
@@ -2073,6 +2137,27 @@ int editor_mode::route_trace_hit() const
 	return hit;
 }
 
+namespace
+{
+
+// the radius the curve of the vertex has with its middle the distance given from the vertex
+void dragRadius(alignment::vertex &Vertex, int const Index, double const Distance, std::vector<alignment::curve_report> const &Curves)
+{
+	for (auto const &curve : Curves)
+	{
+		if (curve.vertex != Index || Vertex.reverse_turn)
+			continue;
+		if (auto const secant{1.0 / std::cos(curve.deflection * 0.5) - 1.0}; secant > 1e-6)
+		{
+			Vertex.radius = std::max(10.0, std::round(Distance / secant));
+			// the speed a trace laid the curve slower for was of the radius it fitted
+			Vertex.speed = 0.0;
+		}
+	}
+}
+
+} // namespace
+
 void editor_mode::render_route_gizmo()
 {
 	auto &route{m_route};
@@ -2100,23 +2185,18 @@ void editor_mode::render_route_gizmo()
 	m_route_dragging = true;
 	if (grip)
 	{
-		auto &vertex{route.design.vertices[route.grip]};
-		auto const corner{route_vertex_position(route.grip)};
-		auto const distance{plan_distance(moved, corner)};
-		for (auto const &curve : route.result.curves)
-		{
-			if (curve.vertex != route.grip || vertex.reverse_turn)
-				continue;
-			auto const secant{1.0 / std::cos(curve.deflection * 0.5) - 1.0};
-			if (secant > 1e-6)
-				vertex.radius = std::max(10.0, std::round(distance / secant));
-		}
+		dragRadius(route.design.vertices[route.grip], route.grip, plan_distance(moved, route_vertex_position(route.grip)), route.result.curves);
+		route.turn.follow(route.design, route.grip);
 		route_update();
+		route_back_to_laid();
+		model_plan_preview();
 		return;
 	}
 	auto &vertex{route.design.vertices[route.vertex]};
 	glm::dvec2 const point{moved.x, moved.z};
-	if (count >= 2)
+	if (route.turn.joined(route.design))
+		route.turn.slide(route.design, m_route_drag_from, route.vertex == 1, point, false == route.result.curves.empty() && route.result.curves.front().curvature_out > 0.0);
+	else if (count >= 2)
 	{
 		if (route.vertex == 0)
 			vertex.offset = std::max(0.1, glm::dot(point - plan_of(route.design.start), glm::normalize(route.design.start_direction)));
@@ -2126,13 +2206,15 @@ void editor_mode::render_route_gizmo()
 			vertex.position = point;
 	}
 	route_update();
+	route_back_to_laid();
+	model_plan_preview();
 }
 
 void editor_mode::render_route_ui()
 {
 	auto &route{m_route};
 	if (false == route.error.empty())
-		ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.3f, 1.0f), "%s", route.error.c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.35f, 0.3f, 1.0f)), "%s", route.error.c_str());
 	if (route.chain.tracks.empty())
 		return;
 
@@ -2148,6 +2230,13 @@ void editor_mode::render_route_ui()
 		return;
 	}
 	item_tooltip("Reads the curves of the line from the scenery again, dropping the changes not applied");
+	// a line of the model: what its last command came to, its split, join and delete
+	if (model_plan_line() != layout::line_id::none)
+	{
+		render_model_plan();
+		if (route.chain.tracks.empty())
+			return;
+	}
 	auto changed{render_route_band()};
 	render_route_trace();
 	render_route_stored();
@@ -2161,28 +2250,6 @@ void editor_mode::render_route_ui()
 
 	ImGui::Separator();
 	render_route_result();
-
-	auto const digitize{ImGui::CollapsingHeader(STR_C("Digitize the whole scenery"))};
-	item_tooltip("Keeps the plan of all the lines of the scenery as straights, arcs and transition curves, so the tools can edit them");
-	if (digitize)
-	{
-		ImGui::PushTextWrapPos(0.0f);
-		ImGui::TextDisabled("%s", STR_C("Keeps the plan of the lines in the scenery as straights, arcs and transitions, so the tools can edit them; the paths stay as they are"));
-		ImGui::PopTextWrapPos();
-		if (ImGui::Button(STR_C("Digitize all the tracks")))
-		{
-			digitize_all();
-			return;
-		}
-		item_tooltip("Every line of the scenery not digitized yet is kept in it with its straights, arcs and transition curves, the way the drawn tracks are kept; the paths stay as they are");
-		ImGui::SameLine();
-		if (ImGui::Button(STR_C("Digitize the scenery")))
-		{
-			digitize_scenery(true);
-			return;
-		}
-		item_tooltip("All at once: the lines, the switches with their types out of the catalogue (or the size measured from their shape), the crossovers as connections of switches and the signals, signs, poles and catenary bound to the tracks. The paths and the objects stay as they are, the scenery keeps it on save");
-	}
 }
 
 // the band of the curvature as it's drawn in this frame: where it lies in the panel, its scale, what of its vertex each element is, and
@@ -2842,7 +2909,7 @@ void editor_mode::route_vertex_fields::render_heading() const
 	// the vertex picked in the view stands out
 	auto const picked{route.vertex == index || route.grip == index};
 	if (picked)
-		ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(overlay_color::highlight));
+		ImGui::PushStyleColor(ImGuiCol_Text, ui_style::Ink(ImGui::ColorConvertU32ToFloat4(overlay_color::highlight)));
 	ImGui::SeparatorText(title.c_str());
 	if (picked)
 		ImGui::PopStyleColor();
@@ -2895,12 +2962,12 @@ void editor_mode::route_vertex_fields::render_clicked()
 		// with no points clicked kept, the points are the ones of the old track
 		if (false == route.clicks.empty())
 		{
-			ImGui::TextColored(colour, STR_C("points clicked %zu: %.0f cm on average, at most %.0f cm"), clicked, average, worst * 100.0);
+			ImGui::TextColored(ui_style::Ink(colour), STR_C("points clicked %zu: %.0f cm on average, at most %.0f cm"), clicked, average, worst * 100.0);
 			item_tooltip("The points clicked along the curve when it was laid, kept in the scenery, and how far the curve is from them now");
 		}
 		else
 		{
-			ImGui::TextColored(colour, STR_C("off the old track: %.0f cm on average, at most %.0f cm"), average, worst * 100.0);
+			ImGui::TextColored(ui_style::Ink(colour), STR_C("off the old track: %.0f cm on average, at most %.0f cm"), average, worst * 100.0);
 			item_tooltip("How far the curve is from the paths as they were when the fragment was selected");
 		}
 		mark(part::whole, 0);
@@ -2942,15 +3009,26 @@ void editor_mode::route_vertex_fields::render_adjoining()
 void editor_mode::route_vertex_fields::render_sizes()
 {
 	ImU32 const transition{IM_COL32(255, 140, 30, 255)};
-	changed |= field("##radius", vertex.radius, 5.0f, vertex.compound ? STR_C("R1 %.0f m") : STR_C("R %.0f m"), overlay_color::grip, "Radius of the arc: drag sideways, or a double click to type it", part::bend);
+	// a curve a trace laid slower than the line: told, and laid at the speed of the line once its radius is changed, made wider say
+	if (vertex.speed > 0.0)
+		ImGui::TextDisabled("%s", format(STR_C("Laid for %.0f km/h, slower than the line: a change of its radius lays it at the speed of the line"), vertex.speed).c_str());
+	auto const inner{mode.m_route.turn.joined(mode.m_route.design) ? index : -1}; // the end of the curve where it goes on into its other half
+	if (field("##radius", vertex.radius, 5.0f, vertex.compound ? STR_C("R1 %.0f m") : STR_C("R %.0f m"), overlay_color::grip, "Radius of the arc: drag sideways, or a double click to type it", part::bend))
+	{
+		changed = true;
+		vertex.speed = 0.0;
+	}
 	ImGui::SameLine();
 	changed |= field("##cant", vertex.cant, 1.0f, STR_C("cant %.0f mm"), IM_COL32(240, 170, 60, 255),
 	                 vertex.compound ? "Height of the outer rail above the inner one on the sharpest arc; the arcs with no cant of their own get it in proportion to their curvature"
 	                                 : "Height of the outer rail above the inner one",
 	                 part::whole);
-	changed |= field("##entry", vertex.transition_in, 1.0f, STR_C("entry %.0f m"), transition, "Length of the transition curve leading into the arc", part::entry);
-	ImGui::SameLine();
-	changed |= field("##exit", vertex.transition_out, 1.0f, STR_C("exit %.0f m"), transition, "Length of the transition curve leading out of the arc", part::exit);
+	if (inner != 1)
+		changed |= field("##entry", vertex.transition_in, 1.0f, STR_C("entry %.0f m"), transition, "Length of the transition curve leading into the arc", part::entry);
+	if (inner < 0)
+		ImGui::SameLine();
+	if (inner != 0)
+		changed |= field("##exit", vertex.transition_out, 1.0f, STR_C("exit %.0f m"), transition, "Length of the transition curve leading out of the arc", part::exit);
 }
 
 void editor_mode::route_vertex_fields::render_kinds()
@@ -2965,6 +3043,8 @@ void editor_mode::route_vertex_fields::render_kinds()
 	if (false == vertex.spirals && ImGui::Checkbox(STR_C("Compound curve (several radii)"), &vertex.compound))
 	{
 		changed = true;
+		// the radii change: the speed a trace laid the curve slower for was of the ones it fitted
+		vertex.speed = 0.0;
 		if (vertex.compound && vertex.arcs.empty())
 			vertex.arcs.emplace_back(std::max(10.0, std::round(vertex.radius * 0.6 / 10.0) * 10.0), 0.0, 1.0);
 	}
@@ -3006,7 +3086,12 @@ bool editor_mode::route_vertex_fields::render_arc(int const k)
 	auto &arc{vertex.arcs[k]};
 	ImGui::PushID(k);
 	ImGui::Separator();
-	changed |= ImGui::DragScalar(format(STR_C("Radius R%d (m)"), k + 2).c_str(), ImGuiDataType_Double, &arc.radius, 5.0f, nullptr, nullptr, "%.0f");
+	// any of the radii changed, as R1: the curve laid at the speed of the line again
+	if (ImGui::DragScalar(format(STR_C("Radius R%d (m)"), k + 2).c_str(), ImGuiDataType_Double, &arc.radius, 5.0f, nullptr, nullptr, "%.0f"))
+	{
+		changed = true;
+		vertex.speed = 0.0;
+	}
 	item_tooltip("Radius of this arc of the compound curve, in m");
 	mark(part::bend, k + 1);
 	ImGui::SameLine();
@@ -3053,12 +3138,14 @@ void editor_mode::route_vertex_fields::render_compound()
 		if (vertex.arcs.empty())
 			vertex.compound = false;
 		changed = true;
+		vertex.speed = 0.0;
 	}
 	if (ImGui::SmallButton(STR_C("Add a radius")))
 	{
 		auto const last{vertex.arcs.empty() ? vertex.radius : vertex.arcs.back().radius};
 		vertex.arcs.emplace_back(std::max(10.0, std::round(last * 0.8 / 10.0) * 10.0), 0.0, 1.0);
 		changed = true;
+		vertex.speed = 0.0;
 	}
 	item_tooltip("Another arc after the last one, the angle of the curve is shared out by the shares");
 	ImGui::Separator();
@@ -3184,8 +3271,10 @@ bool editor_mode::render_route_vertex(int const Index)
 	ImGui::EndGroup();
 	if (route.focus.vertex != Index && false == route.focus.held && ImGui::IsItemHovered())
 		route.focus = {Index, part::whole, 0, false};
-	if (fields.settled && route.hold)
+	if (fields.settled && route.hold && false == route.turn.joined(route.design))
 		fields.changed |= route_hold_clicks(Index);
+	if (fields.changed)
+		route.turn.follow(route.design, Index);
 	return fields.changed;
 }
 
@@ -3197,9 +3286,9 @@ void editor_mode::render_route_result()
 	if (result.length > 0.0 && (result.start_extension > 0.0 || result.end_extension > 0.0))
 		ImGui::Text(STR_C("Takes over %.2f m of the straight at the start, %.2f m at the end"), result.start_extension, result.end_extension);
 	for (auto const &error : result.errors)
-		ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.3f, 1.0f), "%s", error.c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.35f, 0.3f, 1.0f)), "%s", error.c_str());
 	for (auto const &warning : result.warnings)
-		ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), "%s", warning.c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.7f, 0.2f, 1.0f)), "%s", warning.c_str());
 
 	ImGui::PushID("routeresult");
 	auto const details{result.length > 0.0 && ImGui::TreeNode(STR_C("Details"))};
@@ -3236,8 +3325,13 @@ void editor_mode::render_route_result()
 	}
 	else
 	{
-		ImGui::TextDisabled("%s", STR_C("Correct the errors to apply the design"));
+		if (false == route.laid.kept())
+			ImGui::TextDisabled("%s", STR_C("Correct the errors to apply the design"));
+		else if (ImGui::Button(STR_C("Back to the last one which fits")))
+			route_back_to_laid();
 	}
+	if (route.laid.restored())
+		editor_flow::message_line(STR_C("It goes no further: there's no room for the curve there"), editor_flow::kRefused);
 	if (false == route.status.empty())
 		ImGui::TextUnformatted(route.status.c_str());
 }

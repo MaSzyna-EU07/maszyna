@@ -81,14 +81,14 @@ struct suspension {
     bool   has_at { false };
     bool   has_attach { false };
     bool   has_rope { false };
-    double at[ 3 ] { 0.0, 0.0, 0.0 };
-    double attach[ 3 ] { 0.0, 0.0, 0.0 };
-    double rope[ 3 ] { 0.0, 0.0, 0.0 };
+    std::array<double, 3> at { 0.0, 0.0, 0.0 };
+    std::array<double, 3> attach { 0.0, 0.0, 0.0 };
+    std::array<double, 3> rope { 0.0, 0.0, 0.0 };
     // a mast from the catalogue of cantilevers in place of "attach": type and a point on the axis of the mast at the height of the rail head.
     // the attachments of the insulators, the mountings and the mast itself are computed by the exe then
     bool   has_pole { false };
     std::string pole_type;
-    double pole[ 3 ] { 0.0, 0.0, 0.0 };
+    std::array<double, 3> pole { 0.0, 0.0, 0.0 };
     // umbrella: two entries with a mast and the same name of the umbrella are two cantilevers on one mast, on its opposite sides.
     // the first of them puts the mast; adjustable mountings (with a half with nuts) go to a common height
     std::string umbrella;
@@ -97,6 +97,7 @@ struct suspension {
     // the mast is put by another entry in the same place (the third cantilever among spread ones, on the axis of the mast): this one only uses it
     bool   shared_pole { false };
     bool   above_pole { false };         // the mountings may go above the highest position on the mast (a higher clamp of the messenger wire; masts too low - temporarily)
+    bool   clamp_only { false };         // holds the wires at its points with no cantilever of the catalogue: under a bridge, in a tunnel, at any model ("clamp_only")
     bool   no_y { false };               // no Y suspension at this mast, although the type of the catenary has it ("no_y"; user 2026-12-13)
     // the upper mounting (of the stay) moved vertically relative to the card, ±2.5 m (Jan, 2026-10-26, ±0.5 → ±2.5 m 2026-11-18, tubular cantilevers): the solver
     // chooses a shorter or a longer tube / rod of the stay from the same family of parts for it; entry "stay_shift <m>"
@@ -279,6 +280,27 @@ struct chain {
     // a pull-off of the contact wires): at the point <suspension of the list> of the chain the contact wires go through its "at", the messenger wire through "rope" of the suspension
     // <holding the messenger wire>. Entry "messenger_from <of the list> <holding the messenger wire>", before "suspensions"
     std::vector<std::pair<std::string, std::string>> messenger_from;
+    // a suspension of the list lets go of the messenger wire (true) or of the contact wires (false): they go past it, to the next point which
+    // holds them. Entry "free <suspension> messenger|contact", before "suspensions"
+    std::vector<std::pair<std::string, bool>> free_wires;
+    // catenary with two messenger and two contact wires, anchored in pairs: from the suspension to the start / the end of the chain only
+    // one pair goes on, the messenger wire and the contact wire of the number (1 - the upper messenger wire, 2 - the lower one). The other pair is a
+    // chain of its own, from that suspension to its anchoring. Entry "pair <number> start|end <suspension>", before "suspensions"
+    struct wire_pair {
+        int number { 1 };
+        bool end { true };      // to the end of the chain; false - to its start
+        std::string from;
+    };
+    std::vector<wire_pair> pairs;
+    // section break (cards 0071 / 0073 / 0075 of the old Kolprojekt): two chains meet between the masts P1 and P2 with no anchorings. The messenger
+    // wire is one, with an insulator behind P1; the contact wires run side by side, each lifted at one of the masts with an insulator there and
+    // clamped past it to the contact wires of the other chain. The incoming chain ends ... P1, a point between them, P2, the clamp; the outgoing
+    // one begins with the clamp, P1, a point between them, P2 ... Entry "section_break start|end <P1> <other chain>", before "suspensions"
+    struct break_end {
+        std::string pole;       // P1: the messenger wire of this chain ends (end) or begins (start) on it
+        std::string other;      // the chain it meets there
+    };
+    std::array<break_end, 2> section_break;     // at the start, at the end; without a mast - none
     // section insulators: in the span behind the suspension "after", of the kind "resin" (for one or two wires by the type of the catenary) or
     // "ceramic"; the spans behind it are fed by "power" (empty - the power supply of the chain). By default in the middle of the span, "at" - the distance from the suspension
     // "after" along the span in metres (Jan, 2026-10-30: to move it). Entry "insulator <suspension> <kind> <power supply|-> [at <m>]
@@ -359,7 +381,7 @@ struct anchor {
     std::string device { "0461" };
     std::string network;                    // symbol of the type of the catenary (traction_<symbol>.txt): number of the type and number of the contact wires
     std::string pole_type;
-    double      pole[ 3 ] { 0.0, 0.0, 0.0 };
+    std::array<double, 3> pole { 0.0, 0.0, 0.0 };
     std::string on;                         // anchoring on an existing mast: the name of the suspension (of this file or of "file") whose mast it
                                             // is; doesn't put a mast, takes the type and the point from that entry (pole only as a fallback)
     std::string gantry;                     // anchoring on a leg of a portal (entry "gantry <portal> <1|2>"): a portal of this file and its mast
@@ -387,6 +409,9 @@ struct anchor {
     // anti-break device 4600 turned with its arms up (Jan, 2026-12-21: two anchorings on a mast with stays on both
     // sides, the arms went into the stay when down); entry "safety up"
     bool        safety_up { false };
+    // the devices of a split anchoring with the safety device 4600 of two arms (a "V") in place of the two arms and the bar of the card;
+    // entry "limiter messenger|contact|both", empty - as in the card
+    std::string limiter;
     // dismantling (Jan, 2026-11-24), only when the chain with this anchoring is dismantled ("dismantled" > 0): "dismantled intact|cut|looted|gone|
     // construction" - 0 whole (the weights hang, the wires cut right behind the clamps), 1 cut (the stack of weights on the ground, ends of the wires),
     // 2 looted (only what is screwed right to the mast), 3 nothing, 4 under construction (holders, rollers and the lever, without weights and the chains
@@ -427,7 +452,7 @@ struct gantry {
     bool        reversed { false };
     int         side { 1 };
     std::array<std::string, 2> masts;
-    double      points[ 2 ][ 3 ] { { 0.0, 0.0, 0.0 }, { 0.0, 0.0, 0.0 } };
+    std::array<std::array<double, 3>, 2> points {};
     std::string skin;
     // rod stays of the legs of a portal to the ground (Jan, 2026-12-03; "guy <mast 1|2> <six numbers as in a suspension>", up to kGuysMax for a mast):
     // by hand only, on the clamp 1550 (masts of portals have no holes in their data); without the entry the portal as before
@@ -542,9 +567,10 @@ struct disconnector {
     // Entries "from_at <m>" / "to_at <m>", without them 1.5 m as before
     double from_at { 1.5 };
     double to_at { 1.5 };
-    // set parallel to the track (even cards) on the other side of the mast ("other_side"; user 2026-12-13: the transverse ones stand behind the
-    // mast, the parallel ones at its side, hardly ever in front)
+    // the set on the opposite face of the mast ("other_side"): by the cards 23-0541/0542 one across the track is on a side of the mast, one along
+    // the track behind it
     bool other_side { false };
+    std::string drive;                      // box of the drive (entry "disconnector_drive"); empty - the usual one of the card
 };
 char const *disconnector_state_name( int State );
 
@@ -569,7 +595,7 @@ struct substation {
     double range_max { -1.0 };
     double range_min { 0.0 };
     bool cabin { false };                   // sectioning cabin: without a rectifier
-    double at[ 3 ] { 0.0, 0.0, 0.0 };       // place (a cable without connections goes to the nearest span)
+    std::array<double, 3> at { 0.0, 0.0, 0.0 }; // place (a cable without connections goes to the nearest span)
     double voltage { 3300.0 };              // V, on the busbars of the substation (Szeląg, Maciołek 2013)
     double internal { 0.2 };                // Ω, internal resistance (as the old code)
     bool recuperation { false };            // inverter / intake of the recuperated energy

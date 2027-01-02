@@ -14,7 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/derailmotion.h"
 
 // the collisions of road vehicles (physics.collisions.road, with physics.collisions new): a train and a car at a level crossing,
-// two cars at a junction (found by vehicle_table::updateRoadContacts() in the zones of vehicle/dynamic/roadzones.h), and a car
+// two cars at a junction (found by vehicle_contacts::updateRoad() in the zones of vehicle/dynamic/roadzones.h), and a car
 // running into the one ahead of it on its lane (physics::Vehicle::CollisionDetect()). the bodies meet as the footprints of
 // derail_motion::collide() do.
 //

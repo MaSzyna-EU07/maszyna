@@ -385,8 +385,9 @@ void draw_dimensions(schematic_canvas const &Canvas, switch_design::design const
 		Canvas.dimension(0.0, Entry.heel, row++, format(STR_C("blade heel %.3f"), Entry.heel), value::heel);
 	if (Shape.stagger > 0.0)
 	{
-		Canvas.drawlist->AddCircleFilled(Canvas.screen({0.0, 0.0, Shape.stagger}), 4.0f, IM_COL32(255, 170, 60, 255));
-		Canvas.dimension(0.0, Shape.stagger, row++, format(STR_C("second switch %.3f"), Shape.stagger), value::stagger);
+		auto const second{Shape.paths.size() > 2 ? Shape.paths[2].points[segment_data::point::start] : glm::dvec3{0.0, 0.0, Shape.stagger}};
+		Canvas.drawlist->AddCircleFilled(Canvas.screen(second), 4.0f, IM_COL32(255, 170, 60, 255));
+		Canvas.dimension(0.0, second.z, row++, format(STR_C("second switch %.3f"), Shape.stagger), value::stagger);
 	}
 	Canvas.dimension(0.0, Shape.length, row++, format(STR_C("main track %.3f"), Shape.length), value::main_track);
 }
@@ -758,6 +759,7 @@ bool editNameAndType(switch_design::design &Entry, bool &Named)
 		Entry.type = codes[type];
 		if (type > 0 && Entry.stagger <= 0.0)
 			Entry.stagger = 5.0;
+		Entry.branched = Entry.branched && Entry.type == "Rpj";
 		changed = true;
 	}
 	item_tooltip("A double switch is laid as two switches: the first one with its diverging track and the main track up to the second one, which starts there with the other diverging track");
@@ -804,6 +806,21 @@ bool editSecondSwitch(switch_design::design &Entry, bool const Editable, int &Po
 		mark(Pointing, value::stagger);
 		item_tooltip("Distance from the start of the first switch to the start of the second one, along the main track");
 		ImGui::EndTable();
+	}
+	if (Entry.type == "Rpj")
+	{
+		if (ImGui::Checkbox(STR_C("The second switch is on the diverging track"), &Entry.branched))
+		{
+			if (Entry.branched && Entry.parts2.empty())
+				Entry.parts2 = Entry.parts;
+			changed = true;
+		}
+		item_tooltip("As Id-4 has the one-sided double switches: the parts above are the outer one of the two diverging tracks, the ones below the inner one, both from the start of the switch and the same up to the second switch");
+	}
+	if (Entry.branched)
+	{
+		int unused{-1};
+		return edit_parts(Entry.parts2, "##parts2", Editable, unused, value::part) || changed;
 	}
 	bool own{false == Entry.parts2.empty() && Entry.type != "Rps"};
 	if (Entry.type == "Rps")
@@ -888,7 +905,7 @@ bool editMainTrack(switch_design::design &Entry, int &Pointing)
 void showOutcome(switch_design::design const &Entry, switch_design::shape const &Shape, std::string const &Error)
 {
 	if (false == Error.empty())
-		ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", STR(Error).c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.45f, 0.35f, 1.0f)), "%s", STR(Error).c_str());
 	else
 	{
 		ImGui::Text(STR_C("Angle 1:%.3f (%.4f deg), sharpest R %.1f m, a %.3f m, b %.3f m"), Shape.ratio, glm::degrees(std::atan(1.0 / Shape.ratio)), Shape.radius, Shape.a, Shape.b);
@@ -909,7 +926,7 @@ void listClickSteps(std::size_t const Clicks)
 	auto const at{std::min<std::size_t>(Clicks, 4)};
 	for (std::size_t i = 0; i < 5; ++i)
 		if (i == at)
-			ImGui::TextColored(ImVec4(1.0f, 0.88f, 0.25f, 1.0f), "%s", steps[i]);
+			ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.88f, 0.25f, 1.0f)), "%s", steps[i]);
 		else
 			ImGui::TextDisabled("%s", steps[i]);
 	if (at == 4)
@@ -1024,8 +1041,8 @@ void editor_mode::renderTemplateClicking()
 	ImGui::TextDisabled("%s", STR_C("Backspace: back, Esc: stop"));
 	if (false == m_orthophoto.enabled())
 	{
-		if (ImGui::SmallButton(STR_C("Orthophoto...")))
-			m_orthophoto_window = true;
+		if (ImGui::SmallButton(STR_C("Show the orthophoto")))
+			choose_orthophoto(true);
 		item_tooltip("The photo to click the switch off isn't turned on");
 	}
 	auto const back{ImGui::SmallButton(STR_C("Back"))};

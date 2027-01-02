@@ -15,7 +15,9 @@ http://mozilla.org/MPL/2.0/.
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <future>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <set>
@@ -25,9 +27,12 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 #include <glm/glm.hpp>
 
+#include "editor/editorDownload.hpp"
+#include "editor/editorHttp.hpp"
 #include "interfaces/ITexture.h"    // texture_handle
 #include "utilities/Classes.h"      // material_handle
 #include "rendering/geometrybank.h" // gfx::geometry_handle
+#include "editor/editorPhotoSnap.hpp"   // photo_snap::raster
 
 namespace editor_http
 {
@@ -61,6 +66,7 @@ class editor_orthophoto
 	{
 		double north{0.0};      // PUWG 1992 X (northing) of the scenery origin
 		double east{0.0};       // PUWG 1992 Y (easting) of the scenery origin
+		bool aligned{false};    // the origin aligned by hand in the editor: //$o says so, and //$g of the scenery file doesn't override it
 		int radius{2};          // tiles loaded around the camera tile (Chebyshev distance)
 		float height{0.0f};     // world Y of the layer (with drape: only where no ground was found)
 		float opacity{0.6f};    // 0..1
@@ -88,10 +94,9 @@ class editor_orthophoto
 		int resident{0}; // tiles with imagery on screen
 		int loading{0};  // tiles waiting for or being processed by a worker
 		int failed{0};   // tiles whose last attempt failed
-		// the download area: its tiles, the ones in the disk cache in every product the settings ask for, the ones which failed
-		int area_tiles{0};
-		int area_cached{0};
-		int area_failed{0};
+		// the download area: how far its download ahead got, in every product the settings ask for, and its tiles
+		editor_download::progress area;
+		int area_tiles{0}; // whether it's downloaded ahead or not
 		bool area_paused{false};
 		int requests{0}; // asked of the services since the start, the disk cache left out
 		int uploads{0};  // images of tiles sent to the graphics card
@@ -125,27 +130,30 @@ class editor_orthophoto
 	void ground_source(ground_query Query) { m_ground = std::move(Query); }
 	void height_source(height_query Query) { m_height = std::move(Query); }
 	// the heights the ground will have where there's none yet, as of the terrain model on its way: a tile laid out before its
-	// ground comes lies there, or level with the tiles beside, rather than at the height of the layer far below or above
+	// ground comes lies there, or level with the tiles beside, rather than at the height of the layer far below or above. A tile
+	// doesn't wait for its ground: with nothing to go by it lies flat at the height of the ground last found, and goes onto the
+	// ground once it comes
 	void guess_source(height_query Query) { m_guess = std::move(Query); }
-	// true while the ground under an XZ rectangle (Min/Max are x,z) is still to come. A new tile there waits for it, rather than
-	// being laid out at the height of the layer; elsewhere it lies on whatever ground there is, or on the guess, as without it
-	using coming_query = std::function<bool(glm::dvec2 const &Min, glm::dvec2 const &Max)>;
-	void coming_source(coming_query Query) { m_coming = std::move(Query); }
+	// the 4K photos asked for around the camera by themselves, the view zoomed in (see photo_rules::hires_wanted), besides the setting
+	// for them; the download area is put into the cache in the products of the setting alone
+	void zoom_hires(bool const Hires) { m_zoom_hires = Hires; }
+	bool zoom_hires() const { return m_zoom_hires; }
+	// the tiles around the camera, and the ones of the area, which failed and wait to be tried again: their rectangles (x, z)
+	std::vector<std::pair<glm::dvec2, glm::dvec2>> failed() const;
+	// why the last download that failed did, in plain words (an English message, see photo_rules::failure_reason); empty: none failed
+	std::string last_failure() const;
 	// the area the imagery is downloaded in, a polygon of PUWG 1992 (easting, northing): its tiles go to the disk cache in the
-	// background, the products the settings ask for, and no tile outside it is asked for around the camera. Empty: no area, the
-	// tiles around the camera as before
+	// background, the products the settings ask for, whether the layer is shown or not, and no tile outside it is asked for around
+	// the camera. Empty: no area, the tiles around the camera as before
 	void area(std::vector<glm::dvec2> Polygon);
 	std::vector<glm::dvec2> const &area() const { return m_area; }
 	// the download in the background held, or going on
 	void area_paused(bool const Paused);
-	// the squares of the tiles of the area in the world (x, z): 0 waiting, 1 in the disk cache, 2 failed
-	struct area_square
-	{
-		glm::dvec2 low{0.0};
-		glm::dvec2 high{0.0};
-		int state{0};
-	};
-	std::vector<area_square> area_squares() const;
+	// whether the area is downloaded ahead at all; the tiles around the camera are, whenever the layer is shown
+	void area_download(bool const On);
+	// the squares (x, z) in the world of the tiles of the area the service didn't give
+	using area_square = std::pair<glm::dvec2, glm::dvec2>;
+	std::vector<area_square> area_failed() const;
 	// world (x, z) and PUWG 1992 (easting, northing), by the origin of the scenery
 	glm::dvec2 to_puwg(glm::dvec2 const &World) const { return {m_config.east - World.x, m_config.north + World.y}; }
 	glm::dvec2 to_world(glm::dvec2 const &Puwg) const { return {m_config.east - Puwg.x, Puwg.y - m_config.north}; }
@@ -164,6 +172,53 @@ class editor_orthophoto
 	void detach_scene();
 	// true for geometry created by the layer, so ground queries can skip it
 	static bool owns(gfx::geometry_handle const &Geometry);
+	// the photo read for the tracks seen on it (editor/editorPhotoSnap), grey, apart from the tiles shown and whatever they're shown at:
+	// the 4K image of a tile where the service has one, else the standard one, from the disk cache or downloaded. For any thread
+	class grey_reader
+	{
+	  public:
+		// Tiles: the images kept in the memory at most, 16 MB each
+		grey_reader(config const &Config, std::size_t Tiles);
+		~grey_reader();
+		grey_reader(grey_reader const &) = delete;
+		grey_reader &operator=(grey_reader const &) = delete;
+		// the photo around a point of the world (x, z), Half m every way, in the pixels of the image where the point is. Empty where there's
+		// none; Wait: read or downloaded first, else asked for in the background and empty till it comes
+		photo_snap::raster patch(glm::dvec2 const &Centre, double Half, bool Wait);
+		// what is read or downloaded for a patch waited for is given up: the reader answers with no photo from then on
+		void stop() { m_stop = true; }
+		// a photo of the self-test in place of the tiles
+		void fixed(std::optional<photo_snap::raster> Photo) { m_fixed = std::move(Photo); }
+		bool reads(config const &Config) const;
+
+	  private:
+		using key = std::pair<int, int>;
+		struct picture
+		{
+			int size{0}; // pixels a side, 0: no photo there
+			std::vector<std::uint8_t> grey;
+			std::uint64_t used{0};
+		};
+		std::shared_ptr<picture const> get(key const &Key, bool Wait);
+		std::shared_ptr<picture> read(key const &Key) const;
+		void keep(key const &Key, std::shared_ptr<picture> const &Picture);
+		config m_config;
+		std::size_t m_most;
+		std::optional<photo_snap::raster> m_fixed;
+		std::mutex m_mutex;
+		std::map<key, std::shared_ptr<picture>> m_pictures;
+		std::set<key> m_asked;
+		// the images read now for a patch waited for: the other threads which need one wait for it rather than read it again
+		std::map<key, std::shared_future<std::shared_ptr<picture const>>> m_reading;
+		std::uint64_t m_use{0};
+		std::atomic<bool> m_stop{false};
+		std::vector<std::future<void>> m_loading;
+	};
+	// the reader of the photo as it's set now, for the cursor; and one of its own for a search over a long way
+	photo_snap::raster grey_patch(glm::dvec2 const &Centre, double Half);
+	std::shared_ptr<grey_reader> reader(std::size_t Tiles) const;
+	// a photo of the world in place of the tiles, for the self-test
+	void grey_override(std::optional<photo_snap::raster> Photo) { m_grey_override = std::move(Photo); }
 
 	// main thread, once per frame: schedules tiles around the camera and uploads finished ones
 	void update(glm::dvec3 const &Camera);
@@ -205,6 +260,8 @@ class editor_orthophoto
 		double tile{tile_size};
 		std::string service;
 		std::string layers;
+
+		bool operator==(source const &) const = default;
 	};
 
 	struct job
@@ -214,14 +271,7 @@ class editor_orthophoto
 		std::uint8_t alpha{255}; // baked into the texture, for translucency in the scene
 		source src;
 		std::uint32_t generation{0};
-	};
-
-	// a tile of the area to put into the disk cache
-	struct prefetch_job
-	{
-		tile_key key;
-		source src;
-		std::uint32_t generation{0};
+		bool fine{false}; // the 4K image of the tile is wanted as well, now or for the download area: what's shown first is made of it
 	};
 
 	struct result
@@ -261,6 +311,7 @@ class editor_orthophoto
 		float height_max{0.0f};
 		std::vector<glm::dvec3> surface;  // upward facing ground triangles clipped to the tile (3 vertices each)
 		bool guessed{false};              // no ground under it when sampled: the heights guessed, from the terrain model or the tiles beside
+		std::optional<float> flat;        // nothing at all to go by when sampled: flat at the height of the ground found last
 		// the points of the grid of the heights the ground didn't answer when sampled (rows north->south, as heights): filled from
 		// the points beside or guessed, and sampled again once the ground comes under one of them
 		std::vector<std::uint16_t> unanswered;
@@ -272,7 +323,10 @@ class editor_orthophoto
 		bool scene_dirty{true};                 // the shape needs to be rebuilt
 	};
 
-	static int level_for(int Distance, bool Hires);
+	static int level_for(int Distance, int HiresReach);
+	// how many tiles away from the camera the 4K photos reach: 1 with the setting for them, the 3 x 3 tiles around it; 0 by the zoom
+	// alone, the tile under the camera, about 85 MB of the memory of the graphics card rather than 0.75 GB; -1 none
+	int hires_reach() const;
 	// the level a tile is asked for at first: a tile showing nothing yet takes the standard image before the 4K one
 	static int first_level(tile const &Tile, int Level);
 	// the tile is outside the download area set, which then has no imagery asked for it
@@ -289,17 +343,17 @@ class editor_orthophoto
 	void request_tile(tile_key const &Key, double const Now);
 	std::map<tile_key, tile>::iterator nearest_ungrounded();
 	void schedule(tile_key const &Key, tile &Tile, int Level, std::uint8_t Alpha);
+	// the 4K image of the tile is to be downloaded anyway
+	bool wants_fine(tile_key const &Key) const;
 	std::uint8_t texture_alpha() const; // alpha the textures should carry with the current settings
 	std::size_t apply(result &Result, double Now); // returns bytes uploaded
 	void release_tile(tile &Tile);
 	texture_slot acquire_slot();
-	void sample_ground(tile_key const &Key, tile &Tile) const;
+	void sample_ground(tile_key const &Key, tile &Tile);
 	std::vector<std::uint16_t> unanswered_points(std::vector<float> const &Heights, glm::dvec2 const &Corner, bool Surface) const;
 	void borrow_heights(tile_key const &Key, glm::dvec2 const &Corner, std::vector<float> &Heights) const;
 	// the ground has come under a point of the tile which had none when it was sampled
 	bool ground_came(tile_key const &Key, tile const &Tile) const;
-	// a new tile isn't asked for yet: the ground under it is still to come
-	bool waits_for_ground(tile_key const &Key) const;
 	// the height of the ground sampled under a tile beside Own at the point, the tiles with guessed heights left out
 	bool sampled_height(tile_key const &Own, double const X, double const Z, float &Height) const;
 	void build_shape(tile_key const &Key, tile &Tile);
@@ -310,11 +364,13 @@ class editor_orthophoto
 	void start_workers();
 	void worker();
 	std::deque<job>::iterator nearest_job();
-	bool next_job(job &Current, std::optional<prefetch_job> &Prefetch);
-	// a tile put into the disk cache, or read and handed over to the main thread
-	void prefetch(editor_http::client &Client, prefetch_job const &Job, std::function<bool()> const &Stopping);
+	bool area_ready() const;
+	bool next_job(job &Current, editor_download::ticket &Area, source &AreaSource);
+	// tiles of the area put into the disk cache
+	void fetch_area(editor_http::client &Client, editor_download::ticket const &Ticket, source const &Source);
+	// a tile read and handed over to the main thread
 	void load(editor_http::client &Client, job const &Current, std::function<bool()> const &Stopping);
-	// the tiles of the area queued for the download in the background again, nearest to the camera first
+	// the tiles of the area queued for the download in the background again
 	void restart_prefetch();
 
 	config m_config;
@@ -326,7 +382,9 @@ class editor_orthophoto
 	ground_query m_ground;
 	height_query m_height;
 	height_query m_guess;
-	coming_query m_coming;
+	bool m_zoom_hires{false};
+	// the height of the ground found last under a tile: a tile with no ground under it yet lies there
+	std::optional<float> m_known_height;
 	scene::basic_region *m_region{nullptr};                  // region the scene geometry was put into
 	std::multimap<std::size_t, gfx::geometry_handle> m_free_chunks; // geometry chunks by capacity, reused between tiles
 	// the scene opacity is baked into the textures, which means reading the tiles again; applied once the value settles
@@ -334,8 +392,12 @@ class editor_orthophoto
 	std::uint8_t m_alpha_pending{255}; // latest requested
 	double m_alpha_changed{0.0};       // when the requested value last changed
 
+	std::optional<photo_snap::raster> m_grey_override;
+	std::shared_ptr<grey_reader> m_grey;
+
 	std::vector<glm::dvec2> m_area;  // PUWG, empty: no area
 	std::set<tile_key> m_area_tiles; // the tiles it touches
+	bool m_area_download{true};
 	int m_uploads{0};
 	int m_stale{0};
 
@@ -348,13 +410,12 @@ class editor_orthophoto
 	std::set<tile_key> m_running; // tiles a worker is on: another job of one waits till that one is done
 	std::size_t m_running_hires{0}; // of them, the ones of a 4K image
 	// the download of the area in the background: the tiles nearest to the camera first, taken when no tile around the camera waits
-	std::vector<tile_key> m_prefetch;
-	std::size_t m_prefetch_next{0};
-	std::set<tile_key> m_prefetch_failed;
-	std::set<tile_key> m_prefetch_cached;
+	editor_download::queue m_prefetch;
+	tile_key m_area_focus{0, 0};
+	int m_prefetch_workers{0}; // the workers on them now
+	std::string m_last_error; // the last failure of a tile around the camera, as the service or the connection told it
 	bool m_prefetch_paused{false};
 	source m_prefetch_source;
-	std::uint32_t m_prefetch_generation{0};
 	std::set<tile_key> m_urgent; // asked for by hurry(): workers take these first; guarded by m_mutex
 
 	std::atomic<bool> m_stop{false};

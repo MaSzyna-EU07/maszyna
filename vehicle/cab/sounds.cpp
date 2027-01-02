@@ -27,6 +27,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/blackboxrecorder.h"
 #include "world/Event.h"
 #include "world/Track.h"
+#include "world/tracknoise.h"
 #include "simulation/simulationtime.h"
 #include "vehicle/Camera.h"
 #include "utilities/Logs.h"
@@ -447,8 +448,7 @@ void TTrain::update_sounds_runningnoise(sound_source &Sound)
 		volume *= 1 + 0.125 * brakeforceratio;
 	}
 	// scale volume by track quality
-	// GE#685: track quality and/or environment factors as separate subroutine
-	volume *= std::lerp(0.8, 1.2, std::clamp(DynamicObject->MyTrack->iQualityFlag / 20.0, 0.0, 1.0));
+	volume *= track_noise::Quality(DynamicObject->MyTrack->iQualityFlag);
 	// for single sample sounds muffle the playback at low speeds
 	if (false == Sound.is_combined())
 	{
@@ -465,33 +465,72 @@ void TTrain::update_sounds_runningnoise(sound_source &Sound)
 	}
 }
 
+bool TTrain::radioHeard(int const channel) const
+{
+	return occupied->RadioPowered() && Dynamic()->Mechanik != nullptr && channel == RadioChannel();
+}
+
+bool TTrain::radioElsewhere() const
+{
+	return std::chrono::steady_clock::now() < radioElsewhereUntil;
+}
+
+float TTrain::radioVolumeHere(RadioMessage const &message, float const volume) const
+{
+	return radioHeard(message.channel) && (false == radioElsewhere() || message.sound->PlayedFiles().empty()) ? volume : 0.f;
+}
+
+void TTrain::PlayRadioElsewhere()
+{
+	radioElsewhereUntil = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+}
+
+std::vector<TTrain::RadioSound> TTrain::RadioSounds() const
+{
+	std::vector<RadioSound> sounds;
+	auto const add = [&sounds](std::uint64_t const id, sound_source const &sound, bool const loop, double const started, float const volume) {
+		if (auto files{sound.PlayedFiles()}; false == files.empty())
+			sounds.emplace_back(id, std::move(files), loop, audio::renderer.time() - started, volume);
+	};
+	for (auto const &message : m_radiomessages)
+		if (radioHeard(message.channel) && message.sound->is_playing())
+			add(message.id, *message.sound, false, message.started, m_radiovolume);
+	if (m_radiostop && radioStopId != 0)
+		add(radioStopId, *m_radiostop, true, radioStopStarted, m_radiostop->gain());
+	return sounds;
+}
+
 void TTrain::update_sounds_radio()
 {
 
 	radio_message_played = false;
-	if (false == m_radiomessages.empty())
-	{
-		// erase completed radio messages from the list
-		std::erase_if(m_radiomessages, [](auto const &source) { return false == source.second->is_playing(); });
-	}
+	// erase completed radio messages from the list
+	std::erase_if(m_radiomessages, [](RadioMessage const &message) { return false == message.sound->is_playing(); });
 	// adjust audibility of remaining messages based on current radio conditions
-	auto const radioenabled{occupied->RadioPowered()};
-	for (auto const &[messagechannel, messagesound] : m_radiomessages)
+	for (auto const &message : m_radiomessages)
 	{
-		auto const volume{true == radioenabled && Dynamic()->Mechanik != nullptr && messagechannel == RadioChannel() ? m_radiovolume : 0.0};
-		messagesound->gain(static_cast<float>(volume));
-		radio_message_played |= true == radioenabled && Dynamic()->Mechanik != nullptr && messagechannel == RadioChannel();
+		message.sound->gain(radioVolumeHere(message, m_radiovolume));
+		radio_message_played |= radioHeard(message.channel);
 	}
 	// radiostop
 	if (m_radiostop)
 	{
-		if (true == radioenabled && true == occupied->RadioStopFlag())
+		if (occupied->RadioPowered() && occupied->RadioStopFlag())
 		{
-			m_radiostop->play(sound_flags::exclusive | sound_flags::looping);
+			if (radioStopId == 0)
+			{
+				radioStopId = ++radioSoundId;
+				radioStopStarted = audio::renderer.time();
+			}
+			if (radioElsewhere() && false == m_radiostop->PlayedFiles().empty())
+				m_radiostop->stop(true);
+			else
+				m_radiostop->play(sound_flags::exclusive | sound_flags::looping);
 			radio_message_played |= true;
 		}
 		else
 		{
+			radioStopId = 0;
 			m_radiostop->stop();
 		}
 	}

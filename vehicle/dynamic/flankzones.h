@@ -25,7 +25,7 @@ class TTrack;
 class TDynamicObject;
 class path_table;
 
-// the fouling zones of the switches, for the flank contacts of vehicle_table::update_flank_contacts() (vehicle/flankcontact.h):
+// the fouling zones of the switches, for the flank contacts of vehicle_contacts::update_flank() (vehicle/flankcontact.h):
 // for each switch of the rail tracks, the tracks along each of its ways from its points on, up to its fouling point (where the
 // axes of the two ways are 3.50 m apart, world/Fouling.h) and a vehicle length past it, over both ways of the switches of a
 // ladder beyond it (flank::ZoneReach()). made once, from the scenery, the first time the contacts are looked for, and again

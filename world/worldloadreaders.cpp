@@ -38,14 +38,12 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <array>
 #include <functional>
-#include <format>
 #include <condition_variable>
 #include <deque>
 #include <fstream>
 #include <mutex>
 #include <thread>
 #include <unordered_set>
-#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -153,11 +151,11 @@ public:
 };
 
 std::unique_ptr<Statement> readTrack(std::uint32_t const Form, std::uint32_t const Version, Fields &Values, Origin const &Where) {
-	if (Version != 1)
+	if (Version < 1 || Version > 2)
 		return nullptr;
 	auto head{ReadNodeHead(Values)};
 	track_reading::Statement read;
-	if (false == ReadTrack(Values, Form, read))
+	if (false == ReadTrack(Values, Form, Version, read))
 		return nullptr;
 	// where the text way's parser is, for the log
 	read.file = Where.package;
@@ -422,10 +420,8 @@ private:
 };
 
 std::unique_ptr<Statement> readCatenary(std::uint32_t const Form, std::uint32_t const Version, Fields &Values, Origin const &Where) {
-	if (Version != 1)
-		return nullptr;
 	std::vector<std::string> tokens;
-	if (false == ReadCatenary(Values, Form, tokens))
+	if (false == ReadCatenary(Values, Form, Version, tokens))
 		return nullptr;
 	return std::make_unique<catenary_statement>(Where, std::move(tokens));
 }
@@ -545,7 +541,7 @@ void makeFollowup(simulation::terrain_followup const &Followup, Context &Load, O
 	if (statement == nullptr && Followup.file.empty())
 		statement = TextStatement(Where, Followup.text, world_source_scenery::terrain_tag, "the editor data of its binary terrain file");
 	else if (statement == nullptr)
-		statement = TextStatement(Where, std::format("include \"{}{}\" end", Global.asCurrentSceneryPath, Followup.file), world_source_scenery::terrain_tag, reason);
+		statement = TextStatement(Where, IncludeDirective(Followup.file, {}), world_source_scenery::terrain_tag, reason); // from the scenery folder, which the text way adds
 	statement->Make(Load);
 	Count(*statement);
 }
@@ -603,16 +599,6 @@ public:
 private:
 	simulation::state_serializer::model_record model;
 };
-
-// the three numbers of an optional group read as floats, or none
-std::optional<glm::vec3> readFloats(Fields &values) {
-	if (false == values.Present())
-		return std::nullopt;
-	auto const x{values.Float()};
-	auto const y{values.Float()};
-	auto const z{values.Float()};
-	return glm::vec3{x, y, z};
-}
 
 // the files of the models the records name, read by threads of their own as the region files are read, so that the main thread finds
 // them in the cache of the system when it loads them one after the other: on a cold start most of the load is waiting for the disk
@@ -700,7 +686,7 @@ model_files_ahead &modelFilesAhead() {
 }
 
 std::unique_ptr<Statement> readModel(std::uint32_t const Form, std::uint32_t const Version, Fields &Values, Origin const &Where) {
-	if (Version != 1 || Form != 0)
+	if (Form != 0)
 		return nullptr;
 	simulation::state_serializer::model_record model;
 	model.node.range_max = Values.Real();
@@ -718,20 +704,9 @@ std::unique_ptr<Statement> readModel(std::uint32_t const Form, std::uint32_t con
 	auto const z{Values.Real()};
 	model.location = {x, y, z};
 	model.angle = Values.Float();
-	model.values.model = Values.Lowered();
+	if (false == world_source_scenery::ReadModelSource(Values, Version, model.values))
+		return nullptr;
 	modelFilesAhead().Name(model.values.model);
-	model.values.skin = Values.Text();
-	if (Values.Present()) {
-		for (auto count{Values.Count()}; count > 0 && false == Values.Failed(); --count)
-			model.values.lights.push_back(world_source_record::Word(Values.Real()));
-	}
-	if (Values.Present()) {
-		for (auto count{Values.Count()}; count > 0 && false == Values.Failed(); --count)
-			model.values.colours.emplace_back(Values.Lowered());
-	}
-	model.values.angles = readFloats(Values);
-	model.values.scale = readFloats(Values);
-	model.values.transition = false == Values.Flag();
 	return std::make_unique<model_statement>(Where, std::move(model));
 }
 

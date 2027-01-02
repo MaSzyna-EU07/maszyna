@@ -41,7 +41,7 @@ http://mozilla.org/MPL/2.0/.
 #include <unordered_set>
 #include <utility>
 #include <vector>
-#include "utilities/globalsession.h"
+#include "utilities/Globals.h"
 #include "utilities/Timer.h"
 
 #include "utilities/workerpool.h"
@@ -1307,6 +1307,9 @@ bool TDynamicObject::loadSoundsEngineKeyword( cParser &parser, std::string &toke
                         axle.clatter.deserialize( parser, sound_type::single );
                         axle.clatter.owner( this );
                         axle.clatter.offset( { 0, 0, axle.offset } );
+                        if( Global.clatterInside ) {
+                            axle.clatter.RolloffInside( clatterRolloffInside, 1.f );
+                        }
                         m_axlesounds.emplace_back( axle );
                     }
                     // arrange the axles in case they're listed out of order
@@ -1758,36 +1761,7 @@ bool TDynamicObject::loadSoundsOtherKeyword( cParser &parser, std::string_view t
 
                     noisetemplate.m_amplitudefactor = static_cast<float>( noisetemplate.m_amplitudefactor / ( 1 + physics->Vmax() ) );
                     noisetemplate.m_frequencyfactor = static_cast<float>( noisetemplate.m_frequencyfactor / ( 1 + physics->Vmax() ) );
-#ifdef EU07_SOUND_BOGIESOUNDS
-                    if( true == m_bogiesounds.empty() ) {
-                        // fallback for cases without specified noise locations, convert sound template to a single sound source
-                        m_bogiesounds.emplace_back( noisetemplate );
-                    }
-                    else {
-                        // apply configuration to all defined bogies
-                        for( auto &bogie : m_bogiesounds ) {
-                            // combine potential x- and y-axis offsets of the sound template with z-axis offsets of individual motors
-                            auto bogieoffset{ noisetemplate.offset() };
-                            bogieoffset.z = bogie.offset().z;
-                            bogie = noisetemplate;
-                            bogie.offset( bogieoffset );
-                        }
-                    }
-                    // apply randomized playback start offset for each bogie, to reduce potential reverb with identical nearby sources
-                    auto bogieidx( 0 );
-                    for( auto &bogie : m_bogiesounds ) {
-                        bogie.start( static_cast<float>( (
-                            bogieidx % 2 ?
-                                LocalRandom(  0.0, 30.0 ) :
-                                LocalRandom( 50.0, 80.0 ) )
-                            * 0.01 ) );
-                        ++bogieidx;
-                    }
-#else
-                    m_outernoise = noisetemplate;
-                    // apply randomized playback start offset, to reduce potential reverb with identical nearby sources
-                    m_outernoise.start( Random( 0.0, 80.0 ) * 0.01 );
-#endif
+                    m_bogiesounds.SetNoise( noisetemplate );
                 }
 
                 else if( token == "wheelflat:" ) {
@@ -1947,13 +1921,7 @@ void TDynamicObject::loadBogieLocations( cParser &parser, std::string &token ) {
         // vehicle faces +Z in 'its' space, for bogie locations negative value means ahead of centre
         auto const offset { std::atof( token.c_str() ) * -1.f };
         // NOTE: we skip setting owner of the sounds, it'll be done during individual sound deserialization
-        sound_source bogienoise { sound_placement::external, EU07_SOUND_RUNNINGNOISECUTOFFRANGE };
-        // add entry to the list
-        auto const location { glm::vec3 { 0.f, 0.f, offset } };
-        bogienoise.offset( location );
-#ifdef EU07_SOUND_BOGIESOUNDS
-        m_bogiesounds.emplace_back( bogienoise );
-#endif
+        m_bogiesounds.AddBogie( static_cast<float>( offset ) );
     }
 }
 

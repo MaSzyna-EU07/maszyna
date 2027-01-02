@@ -170,22 +170,9 @@ public:
                 static_cast<float>( Aspect ),
                 static_cast<float>( Znear ),
                 static_cast<float>( Zfar ) ); }
-    template <typename Type_>
     void
-        look_at( Type_ const Eyex, Type_ const Eyey, Type_ const Eyez, Type_ const Centerx, Type_ const Centery, Type_ const Centerz, Type_ const Upx, Type_ const Upy, Type_ const Upz ) {
-            m_stacks[ m_mode ].look_at(
-                glm::vec3(
-                    static_cast<float>( Eyex ),
-                    static_cast<float>( Eyey ),
-                    static_cast<float>( Eyez ) ),
-                glm::vec3(
-                    static_cast<float>( Centerx ),
-                    static_cast<float>( Centery ),
-                    static_cast<float>( Centerz ) ),
-                glm::vec3(
-                    static_cast<float>( Upx ),
-                    static_cast<float>( Upy ),
-                    static_cast<float>( Upz ) ) ); }
+        look_at( glm::vec3 const &Eye, glm::vec3 const &Center, glm::vec3 const &Up ) {
+            m_stacks[ m_mode ].look_at( Eye, Center, Up ); }
 
 private:
 // members:

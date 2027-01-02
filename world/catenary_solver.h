@@ -77,6 +77,8 @@ struct span_result {
     y_half              y_half_end;
     // contact wire relative to the straight line between its ends (y <= 0), computed only in a span without droppers; empty = straight
     std::vector<point2> contact;
+    // in a span to an anchoring: the places of the droppers by the last suspension (anchor_dropper_places())
+    std::vector<double> anchor_droppers;
 };
 
 // computes the geometry of a span. Throws std::invalid_argument when the data contradict each other
@@ -94,6 +96,14 @@ span_result SolveSpanAbove( network_type const &Type, span_input const &Input, d
 // span without droppers (section to an anchoring or a tensioning device): the wires hang only under their own weight.
 // Heightstart, Heightend: height of the messenger over the contact wire at the ends
 span_result solve_free_span( network_type const &Type, double Length, double Heightstart, double Heightend, double Samplestep = 2.0 );
+
+// the droppers of a span of the length Length to an anchoring (Atstart: at its start): every kAnchorDropperGap from the suspension while at least
+// kAnchorDropperFree is left to the end of the wires. By the cards 13-0078-30 and 13-0078-35 (59 m from K1 to the mast of the anchoring: three,
+// the first 12 m from K1). A shorter one, of kAnchorDropperFree at least, has the first of them: the spans of 22-24 m of the usual tension
+// overlaps, where the cards draw none (Jan 2027-01-01)
+inline constexpr double kAnchorDropperGap { 12.25 };
+inline constexpr double kAnchorDropperFree { 18.0 };
+std::vector<double> anchor_dropper_places( double Length, bool Atstart );
 
 // computes the Y rope at one suspension as a single rope from the clamp in this span to the clamp in the neighbouring one
 // (the rope passes freely under the suspension). Corrects the course of the rope and the lengths of its droppers in Span.

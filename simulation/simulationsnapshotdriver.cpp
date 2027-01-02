@@ -300,6 +300,7 @@ struct TController::snapshot_members {
 		Visit("elapsedtime", D.ElapsedTime);
 		// when the power was last taken down a step for a slip while starting (#494)
 		Visit("sandedstarttime", D.sandedStart.decreaseTime);
+		Visit("busstopholdend", D.busStopHoldEnd);
 	}
 
 	template <typename Driver_, typename Converted_, typename Visit_> static void levels(Driver_ &D, Converted_ &, Visit_ const &Visit)
@@ -379,6 +380,8 @@ struct TController::snapshot_members {
 		Visit("sandedstart", D.sandedStart.active);
 		// drives a bank engine in the train of another driver (eu07/maszyna#49)
 		Visit("banks", D.banks);
+		// the driver of a road vehicle handed it what it asks for, so the light model may take the vehicle (physics.roadsimple)
+		Visit("roaddemandhanded", D.roadDemandHanded);
 	}
 
 	template <typename Driver_, typename Converted_, typename Visit_> static void texts(Driver_ &D, Converted_ &, Visit_ const &Visit)
@@ -456,6 +459,8 @@ void TController::snapshot_save(simulation::snapshot::record &Entry) const
 	members::timers(*this, converted, save);
 	members::levels(*this, converted, save);
 	Entry.set("exchangetime", ExchangeTime);
+	// the driver of a dual-mode vehicle took the genset by itself, so it's the one to go back to the wire
+	genset_takeover::save(Entry, m_gensettakeover);
 	// what the brake of the consist gives at each speed, as worked out when the consist was last looked over
 	Entry.set_numbers("brakea0", fBrake_a0);
 	Entry.set_numbers("brakea1", fBrake_a1);
@@ -642,7 +647,7 @@ std::optional<std::pair<TDynamicObject *, int>> load_coupling_vehicle(simulation
 
 } // namespace
 
-void TController::snapshot_load(simulation::snapshot::record const &Entry, std::function<bool(TDynamicObject const *)> const &Left)
+void TController::snapshot_load(simulation::snapshot::record const &Entry, function_ref<bool(TDynamicObject const *)> const Left)
 {
 	using members = snapshot_members;
 	auto converted{members::take(*this)};
@@ -693,7 +698,10 @@ void TController::snapshot_load(simulation::snapshot::record const &Entry, std::
 	members::timers(*this, converted, load);
 	members::levels(*this, converted, load_visit{Entry, most_level});
 	members::put(*this, converted);
+	// the stop in a bay asks for it anew with each step, never for longer: a damaged time doesn't hold the driver for good
+	busStopHoldEnd = std::min(busStopHoldEnd, ElapsedTime + bus_stop_hold);
 	load("exchangetime", ExchangeTime);
+	genset_takeover::load(Entry, m_gensettakeover);
 	load_numbers(fBrake_a0, Entry, "brakea0");
 	load_numbers(fBrake_a1, Entry, "brakea1");
 	Entry.get("brakesystem", BrakeSystem, TBrakeSystem::Individual, TBrakeSystem::ElectroPneumatic);

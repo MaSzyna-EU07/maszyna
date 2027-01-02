@@ -1,0 +1,72 @@
+{
+  "description": "The bay of golf_td_bus_bay_slowed saved while the bus, its doors closed, waits for a gap in the traffic, which is slowed down for it. After the load it has to come back to the lane when it would have.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_bus_bay_slowed.scn",
+  "vars": {
+    "trainsets": [
+      "trainset none autotest_road1:f1 1500 40",
+      "node -1 0 bus_{{vehicle}} dynamic road\\berliet pr110_mpk_bezowy pr110 0 headdriver 0 0 enddynamic",
+      "endtrainset",
+      "trainset none autotest_road1:f1 690 40",
+      "node -1 0 car0_{{vehicle}} dynamic road\\golf none golf 0 headdriver 0 0 enddynamic",
+      "endtrainset",
+      "trainset none autotest_road1:f1 650 40",
+      "node -1 0 car1_{{vehicle}} dynamic road\\golf none golf 0 headdriver 0 0 enddynamic",
+      "endtrainset",
+      "trainset none autotest_road1:f1 610 40",
+      "node -1 0 car2_{{vehicle}} dynamic road\\golf none golf 0 headdriver 0 0 enddynamic",
+      "endtrainset",
+      "trainset none autotest_road1:f1 570 40",
+      "node -1 0 car3_{{vehicle}} dynamic road\\golf none golf 0 headdriver 0 0 enddynamic",
+      "endtrainset",
+      "trainset none autotest_road1:f1 530 40",
+      "node -1 0 car4_{{vehicle}} dynamic road\\golf none golf 0 headdriver 0 0 enddynamic",
+      "endtrainset",
+      "trainset none autotest_road1:f1 490 40",
+      "node -1 0 car5_{{vehicle}} dynamic road\\golf none golf 0 headdriver 0 0 enddynamic",
+      "endtrainset",
+      "trainset none autotest_road1:f1 450 40",
+      "node -1 0 car6_{{vehicle}} dynamic road\\golf none golf 0 headdriver 0 0 enddynamic",
+      "endtrainset",
+      "trainset none autotest_road1:f1 410 40",
+      "node -1 0 car7_{{vehicle}} dynamic road\\golf none golf 0 headdriver 0 0 enddynamic",
+      "endtrainset",
+      "trainset none autotest_road1:f1 370 40",
+      "node -1 0 {{vehicle}} dynamic road\\golf none golf 0 headdriver 0 0 enddynamic",
+      "endtrainset",
+      "trainset none autotest_road1:f1 330 40",
+      "node -1 0 car9_{{vehicle}} dynamic road\\golf none golf 0 headdriver 0 0 enddynamic",
+      "endtrainset",
+      "trainset none autotest_road1:f1 290 40",
+      "node -1 0 car10_{{vehicle}} dynamic road\\golf none golf 0 headdriver 0 0 enddynamic",
+      "endtrainset",
+      "trainset none autotest_road1:f1 250 40",
+      "node -1 0 car11_{{vehicle}} dynamic road\\golf none golf 0 headdriver 0 0 enddynamic",
+      "endtrainset",
+      "trainset none autotest_road1:f1 210 40",
+      "node -1 0 car12_{{vehicle}} dynamic road\\golf none golf 0 headdriver 0 0 enddynamic",
+      "endtrainset",
+      "trainset none autotest_road1:f1 170 40",
+      "node -1 0 car13_{{vehicle}} dynamic road\\golf none golf 0 headdriver 0 0 enddynamic",
+      "endtrainset",
+      "trainset none autotest_road1:f1 130 40",
+      "node -1 0 car14_{{vehicle}} dynamic road\\golf none golf 0 headdriver 0 0 enddynamic",
+      "endtrainset",
+      "trainset none autotest_road1:f1 90 40",
+      "node -1 0 car15_{{vehicle}} dynamic road\\golf none golf 0 headdriver 0 0 enddynamic",
+      "endtrainset"
+    ]
+  },
+  "timeout": 600,
+  "snapshot": {
+    "at": 95,
+    "until": 155
+  },
+  "ini": [
+    "test.roadtraffic yes"
+  ],
+  "test_config": [
+    "test.standstill 0"
+  ]
+}

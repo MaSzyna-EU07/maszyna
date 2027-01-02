@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/SleeperPaths.h"
 #include "world/SleeperRules.h"
 #include "world/SleeperWorker.h"
+#include "world/SunkenTrackBed.h"
 #include "world/Track.h"
 #include "world/TrackRails.h"
 #include "rendering/renderer.h"
@@ -70,6 +71,32 @@ bool lays( TTrack const &Track ) {
     // a renderer which doesn't draw them leaves the tracks their ballast, as they have it without the sleepers; the model of the track
     // itself (timbermodel) is enough, without sleepers3d in eu07.ini
     return GfxRenderer != nullptr && GfxRenderer->Draws_Timbers() && bedded( Track ) && timber_model( Track ) != nullptr;
+}
+
+std::optional<double> timber_top( TTrack const &Track ) {
+
+    auto const *model { lays( Track ) ? timber_model( Track ) : nullptr };
+    if( model == nullptr ) {
+        return std::nullopt;
+    }
+    // the heads of the rails lie so high over the points
+    auto constexpr railhead { 0.18 };
+    return railhead - Track.rail_height() - ( model->seat - model->bed );
+}
+
+double bed_lowering( TTrack const &Track ) {
+
+    if( false == lays( Track ) ) {
+        return 0.0;
+    }
+    if( false == Track.m_sleeper_enabled || Track.m_sleeper_model_name.empty() ) {
+        return bed_drop;
+    }
+    if( timber_model( Track ) == timber_model() ) {
+        return 0.0;
+    }
+    // the shift set for its sleepers moves the ballast of a plain track; that of a switch isn't moved by it
+    return lowering_left( Track.eType == tt_Switch ? 0.0 : Track.m_sleeper_ballast_z, Track.m_sleeper_ballast_z );
 }
 
 double blade_rise( TTrack const &Track ) {
@@ -388,6 +415,60 @@ void instance( TTrack &Track, std::vector<beam> &&Beams, bool const Fastened ) {
     }
 }
 
+// the geometry of the track made again, for what its timbers ask of its rails and its ballast
+void remake( TTrack &Track ) {
+
+    if( auto &section { simulation::Region->section( Track.location() ) }; section.GeometryMadeFor( Track ) ) {
+        Track.rebuild_geometry( section.m_geometrybank );
+    }
+}
+
+// whether the ballast lies elsewhere than the timbers the track has now need it: those taken from a switch by it came or went since
+bool bed_outdated( TTrack const &Track ) {
+
+    return std::abs( bed_lowering( Track ) - Track.m_sleepers3d.lowered ) > 1e-4;
+}
+
+// takes out the timbers the ground of the sunk tracks covers whole: nothing of them shows but their ends, where the edge of the ground
+// breaks up. one which also carries a track not sunk that deep stays
+void drop_buried( TTrack const &Track, std::vector<beam> &Beams ) {
+
+    if( false == Track.is_sunken() || Beams.empty() ) {
+        return;
+    }
+    struct ground {
+        sampled_path path;
+        track_bed::Sinking how;
+        float depth; // m from the top of its rails to the top of the timbers
+        bool own;
+    };
+    std::vector<ground> grounds;
+    auto const add = [ &grounds ]( TTrack const &Other, bool const Own ) {
+        for( int path = 0; path < path_count( Other ); ++path ) {
+            auto how { Other.is_sunken() ? Other.sinking( path ) : track_bed::Sinking {} };
+            grounds.emplace_back( sample( Other, path ), std::move( how ), Other.rail_height(), Own );
+        }
+    };
+    add( Track, true );
+    for( auto const *other : near_tracks( Track ) ) {
+        if( other != &Track && other->iCategoryFlag == 1 ) {
+            add( *other, false );
+        }
+    }
+    std::erase_if( Beams, [ &grounds ]( beam const &Beam ) {
+        auto const middle { 0.5 * ( Beam.from + Beam.to ) };
+        auto const reach { 0.5 * glm::length( Beam.to - Beam.from ) + 0.75 }; // a rail of a track that far may lie on its end
+        return std::ranges::all_of( grounds, [ &middle, reach ]( ground const &Ground ) {
+            auto gap { 0.0 };
+            glm::dvec2 position;
+            glm::dvec2 direction;
+            if( false == Ground.own && false == beside( Ground.path, middle, reach, gap, direction ) ) {
+                return true;
+            }
+            auto const distance { nearest_on( Ground.path, plan( middle ), position, direction ) };
+            return track_bed::Buries( Ground.how, static_cast<float>( Ground.path.length ), static_cast<float>( distance ), Ground.depth ); } ); } );
+}
+
 } // namespace
 
 void lay( TTrack &Track, bool const Fastened ) {
@@ -410,6 +491,9 @@ void lay( TTrack &Track, bool const Fastened ) {
     laid.plains = plain_model( Track );
     if( false == laid.active || laid.timbers == nullptr ) {
         instance( Track, {}, true );
+        if( bed_outdated( Track ) ) {
+            remake( Track );
+        }
         return;
     }
     if( auto const [ off, at ] { panel_off_plane( Track ) }; off > coplanar_tolerance ) {
@@ -421,16 +505,14 @@ void lay( TTrack &Track, bool const Fastened ) {
     auto beams { in_background() ? std::move( placed ) : place( Track ) };
     laid.laying = false;
     laid.timbers = timber_model( Track, beams );
+    drop_buried( Track, beams );
     // the layout of the cluster isn't needed by this track any more, the instances below are what's drawn
     forget_layout( Track );
     instance( Track, std::move( beams ), Fastened );
     // the rails were made with the blades and the wing rails raised for the chairs of the model the track had then: where the model
     // of the panel raises them otherwise, they're made again, with it. Made again, they keep that model, so this happens once
-    if( std::abs( wing_rise( Track ) - rise ) > 1e-4 ) {
-        auto &section { simulation::Region->section( Track.location() ) };
-        if( section.GeometryMadeFor( Track ) ) {
-            Track.rebuild_geometry( section.m_geometrybank );
-        }
+    if( std::abs( wing_rise( Track ) - rise ) > 1e-4 || bed_outdated( Track ) ) {
+        remake( Track );
     }
 }
 
@@ -651,6 +733,7 @@ void unsettle_around( TTrack const &Track ) {
     }
     outdate_layouts();
     tracks_near( Track, []( TTrack *Other ) {
+        Other->settle_sleepers();
         if( Other->m_sleepers3d.active ) {
             Other->m_sleepers3d.dirty = true;
         } } );

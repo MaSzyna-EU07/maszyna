@@ -1,0 +1,15 @@
+{
+  "description": "An EN57-2000 unit rolls into a standing one on td.scn too fast for their automatic couplers to catch (as in en57_2000_automatic_coupler_crash). The couplers are locked until the two part, and at 5 s they still touch, moving almost alike. The snapshot taken then has to keep the lock: without it they caught as soon as it was loaded, and ran on together.",
+  "base_scenery": "td.scn",
+  "ini": ["crashdamage yes"],
+  "fragment": "td_automatic_coupler_hit.scn",
+  "vars": {
+    "velocity": "20",
+    "offset": "30"
+  },
+  "test_config": [
+    "test.standstill 0"
+  ],
+  "snapshot": { "at": 5, "until": 15 },
+  "timeout": 300
+}

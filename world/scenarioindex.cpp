@@ -474,7 +474,7 @@ FileContents ReadText(std::string const &bytes, std::string_view const file) {
 	return result;
 }
 
-std::string Make(std::string const &scenario, FileReader const &read, std::vector<std::string> held, Index const *earlier, Index &result) {
+std::string Make(std::string const &scenario, FileReading const read, std::vector<std::string> held, Index const *earlier, Index &result) {
 	result = {};
 	result.scenario = scenario;
 	std::string bytes;
@@ -516,7 +516,7 @@ std::string Text(Index const &index) {
 	return textOf(index, {}, {}, true);
 }
 
-std::string StarterText(Index const &index, FileReader const &read) {
+std::string StarterText(Index const &index, FileReading const read) {
 	std::string statementLines;
 	if (std::string scenario; read(index.scenario, scenario)) {
 		for (auto const &statement : statements(scenario))
@@ -629,6 +629,26 @@ std::string Write(std::filesystem::path const &path, Index const &index) {
 	if (auto const bytes{Bytes(index)}; bytes.empty() || false == WriteFileWhole(path, bytes))
 		return std::format(R"("{}" couldn't be written)", path.generic_string());
 	return {};
+}
+
+std::string StoreNew(std::string const &sceneryFolder, std::string const &scenario, std::string_view const text, std::string_view const model) {
+	auto const stored{world_source::StoredFileName(sceneryFolder, sceneryFolder + scenario)};
+	if (stored.empty())
+		return std::format(R"(the scenario "{}" is outside of the folder of the sceneries)", scenario);
+	Index index;
+	auto const reader{[&scenario, text](std::string_view const name, std::string &bytes) {
+		if (name != scenario)
+			return false;
+		bytes = text;
+		return true;
+	}};
+	if (auto const failure{Make(scenario, reader, {}, nullptr, index)}; false == failure.empty())
+		return failure;
+	index.stored.emplace();
+	world_source::write_counts counts;
+	if (auto const failure{world_source::StoreScenario(stored, scenario, text, {}, counts, world_source::StoredRecords::newest, model)}; false == failure.empty())
+		return failure;
+	return Write(FileName(sceneryFolder, scenario), index);
 }
 
 std::string Read(std::filesystem::path const &path, Index &result) {

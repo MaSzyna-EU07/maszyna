@@ -67,6 +67,10 @@ glm::dvec2 pack_corner(pack_key const &Key);
 // name of the file of specified pack
 std::string pack_file_name(pack_key const &Key);
 
+// what the ground of a chunk came from when it wasn't the sheets of a year (chunk_data::origin)
+inline std::string const origin_service{"service"}; // the model of the service, of no year
+inline std::string const origin_folder{"folder"}; // the sheets the user had in a folder
+
 struct chunk_data
 {
 	chunk_key key{0, 0};
@@ -78,6 +82,10 @@ struct chunk_data
 	std::vector<float> adjust;
 	int paint{0}; // paint samples along a side, less one. 0: the chunk is covered with its first layer alone
 	std::array<std::uint16_t, max_chunk_layers> layers; // indices of the materials in the terrain palette, no_layer for unused
+	// where the ground came from: the year of the terrain model it was made of (editor_sheets::survey::name), origin_service or
+	// origin_folder; empty: not known, as of the terrain made before it was kept. By_hand: its shape was changed since
+	std::string origin;
+	bool by_hand{false};
 	std::vector<std::uint8_t> weights; // planar, (paint + 1)^2 per used layer, rows like the heights; weights of a sample add up to 255
 	// holes cut in the ground, for the portals of tunnels and the like: (holes + 1)^2 samples, rows like the heights, 255 where
 	// the ground is cut and 0 where it stays. the surface is cut where the value led between the samples is over the half.
@@ -328,11 +336,15 @@ struct grass_def
 	glm::vec3 head{0.f}; // colour of the ear, the panicle, the flowers or the cut end, sRGB 0..1
 	float head_length{0.f}; // metres, of the ear (the panicle, the cap of flowers)
 	float head_width{0.f}; // metres, of the ear (a flower, a spikelet)
-	float head_droop{0.f}; // how the ear bows: 0 upright .. 1 hanging down
+	float head_droop{-1.f}; // how the ear bows: 0 upright .. 1 hanging down; below 0: not given, worked out for a grass and upright for a crop
 	float awns{0.f}; // metres, of the awns over the ear
 	float translucency{0.f}; // 0..1, how much the light of the sun comes through the leaves seen against it
 	float sheen{0.f}; // 0..1, the sheen of the wax and the awns at grazing angles
 	float reach{0.f}; // metres the kind is drawn up to (times gfx.grass.crops); 0: as far as the grass is
+	// a blade with gfx.grass.natural: the flowering stems over the sward, with the head above. below 0: worked out of the rest
+	float stems{-1.f}; // per square metre where the kind is painted fully
+	float stemHeight{-1.f}; // metres, of an average stem
+	float dead{-1.f}; // share of the blades which are dead
 };
 
 // a few kinds to start the palette with
@@ -408,6 +420,7 @@ bool save_manifest(std::filesystem::path const &Path, manifest const &Manifest, 
 //          1: float32), then the values
 //   'HBAS' heights before the modifiers, as 'HGHT'
 //   'HADJ' touch-ups over the modifiers, as 'HGHT' (only with 'HBAS'; older versions skip it and keep the heights)
+//   'ORGN' where the ground came from: uint8 changed by hand, then the name (only where known; older versions skip it)
 //   'SPLT' paint weights: uint8 per sample per used layer, planar
 //   'HOLE' holes: uint16 samples less one, then uint8 per sample (255: cut)
 //   'GRAS' grass: uint16 samples less one, uint16 kinds[4], then uint8 density per sample per used kind, planar

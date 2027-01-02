@@ -9,7 +9,10 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <chrono>
+#include <cstdint>
 #include <string>
+#include <vector>
 #include "vehicle/DynObj.h"
 #include "vehicle/Button.h"
 #include "vehicle/Gauge.h"
@@ -176,6 +179,17 @@ class TTrain {
 		// the model of the cab and the material on it which shows the image
 		TModel3d const *model{nullptr};
 		int material{0};
+		// the display of a radiotelephone
+		bool radio{false};
+	};
+
+	// what is heard from the radio of the cab now: a message, or the signal of the radio-stop
+	struct RadioSound {
+		std::uint64_t id{0}; // of this playing of it
+		std::vector<std::string> files; // played one after another
+		bool loop{false}; // the last one goes round
+		double played{0.0}; // s, since it began
+		float volume{1.f};
 	};
 
     // a screen of the cab drawn by a script (luascreen:, wasmscreen: in the .mmd)
@@ -304,6 +318,8 @@ class TTrain {
     // the lights and the radio of the cab as the player set them, and set at once, with their controls: for a simulation snapshot
     cab_state CabState() const;
     void CabState( cab_state const &State );
+    // the dimmer of the headlights put to the position, with its switch
+    void Dimmer( int Position );
 	inline float get_radiovolume() const { return m_radiovolume; }
     // basic_table interface
     inline
@@ -314,6 +330,12 @@ class TTrain {
 // types
     using command_handler = void (*)( TTrain *Train, command_data const &Command );
     using commandhandler_map = std::unordered_map<user_command, command_handler>;
+    struct RadioMessage {
+        int channel{0};
+        std::shared_ptr<sound_source> sound;
+        std::uint64_t id{0};
+        double started{0.0}; // the time of the audio renderer
+    };
 // methods
     // clears state of all cabin controls
     void clear_cab_controls();
@@ -389,6 +411,11 @@ class TTrain {
     void update_sounds_runningnoise( sound_source &Sound );
     void update_sounds_resonancenoise( sound_source &Sound ) const;
     void update_sounds_radio();
+    // the radio is on and tuned to the channel
+    bool radioHeard( int const channel ) const;
+    bool radioElsewhere() const;
+    // the volume of a message on the channel in this cab now
+    float radioVolumeHere( RadioMessage const &message, float volume ) const;
     void update_sounds_fmradio( double const Deltatime );
     // the sounds of the ETCS on board, for the state of its supervision and its messages
     void updateEtcsSounds();
@@ -1104,7 +1131,14 @@ public: // reszta może by?publiczna
     std::optional<sound_source> rsHuntingNoise;
     std::optional<sound_source> m_rainsound;
     sound_source m_radiosound { sound_placement::internal, 2 * EU07_SOUND_CABCONTROLSCUTOFFRANGE }; // cached template for radio messages
-    std::vector<std::pair<int, std::shared_ptr<sound_source>>> m_radiomessages; // list of currently played radio messages
+    std::vector<RadioMessage> m_radiomessages; // list of currently played radio messages
+    // of the last message or signal of the radio-stop
+    std::uint64_t radioSoundId{0};
+    // the signal of the radio-stop as it is heard now, its id 0 when it isn't
+    std::uint64_t radioStopId{0};
+    double radioStopStarted{0.0};
+    // until then the radio is heard on a phone and is silent here
+    std::chrono::steady_clock::time_point radioElsewhereUntil{};
 	std::vector<std::pair<std::reference_wrapper<std::optional<sound_source>>, glm::vec3>> CabSoundLocations; // list of offsets for manually located sounds;
     float m_lastlocalbrakepressure { -1.f }; // helper, cached level of pressure in local brake cylinder
     float m_localbrakepressurechange { 0.f }; // recent change of pressure in local brake cylinder
@@ -1230,6 +1264,10 @@ private:
     const screenentry_sequence & get_screens();
 	// the screens of the occupied cab which draw something, in the order of the .mmd: the python ones first
 	std::vector<SharedScreen> SharedScreens() const;
+	// what is heard from the radio of the cab now, whether here or on a phone. without the sounds made of chunks, which only play here
+	std::vector<RadioSound> RadioSounds() const;
+	// the radio is heard on a phone: silent here for a second from now. to be called all the time, so that it comes back by itself
+	void PlayRadioElsewhere();
 
 	uint16_t id();
 	bool pending_delete = false;

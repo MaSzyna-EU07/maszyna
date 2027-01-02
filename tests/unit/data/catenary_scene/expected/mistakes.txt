@@ -49,11 +49,13 @@ log Catenary: 19 of 20 suspension(s) linked to supports and traction pieces
 log Catenary: 16 cantilever(s) assembled from 412 part(s)
 # # # :: 72 -549.582 458.512 9859.742
 # # # # vis endtraction with l1_6 :: 1 0.4 4 3 0.04
-# # # # vis type YC120-2C endtraction :: 8 3.2 28 24 0.32
+# # # # vis type YC120-2C anchored end endtraction with l5_1 :: 1 0.4 0 3 0.04
+# # # # vis type YC120-2C anchored start endtraction :: 1 0.4 0 3 0.04
+# # # # vis type YC120-2C endtraction :: 7 2.8 28 21 0.28
 # # # # vis type YC120-2C endtraction with l1_3 :: 1 0.4 4 3 0.04
 # # # # vis type YC120-2C endtraction with l1_4 :: 1 0.4 4 3 0.04
 # # # # vis type YC120-2C endtraction with l4_1 :: 1 0.4 4 3 0.04
-# # # # vis type YC120-2C endtraction with l5_1 :: 2 0.8 4 6 0.08
+# # # # vis type YC120-2C endtraction with l5_1 :: 1 0.4 4 3 0.04
 # # # # vis type YC120-2C endtraction with l6_1 :: 2 0.8 8 6 0.08
 # # # # vis type YC120-2C endtraction with l6_2 :: 1 0.4 4 3 0.04
 # # # # vis type nonetwork endtraction with l1_5 :: 1 0.4 4 3 0.04
@@ -281,7 +283,8 @@ log Catenary: earthing "e2" goes over "m2": no LPN "nomodel" in the data
 # # # # vis type YC120-2C parallel l1_3 endtraction with l1_3 :: 1 0.4 4 3 0.04
 # # # # vis type YC120-2C parallel l1_4 endtraction with l1_4 :: 1 0.4 4 3 0.04
 # # # # vis type YC120-2C parallel l4_1 endtraction with l4_1 :: 1 0.4 4 3 0.04
-# # # # vis type YC120-2C parallel l5_1 endtraction with l5_1 :: 2 0.8 4 6 0.08
+# # # # vis type YC120-2C parallel l5_1 anchored end endtraction with l5_1 :: 1 0.4 0 3 0.04
+# # # # vis type YC120-2C parallel l5_1 endtraction with l5_1 :: 1 0.4 4 3 0.04
 # # # # vis type YC120-2C parallel l6_1 endtraction with l6_1 :: 2 0.8 8 6 0.08
 # # # # vis type YC120-2C parallel l6_2 endtraction with l6_2 :: 1 0.4 4 3 0.04
 # # # # vis type nonetwork parallel l1_5 endtraction with l1_5 :: 1 0.4 4 3 0.04
@@ -362,12 +365,11 @@ shape # # # :: 12 34.761 60.885 1235.278
 steel # at # # # :: 5 17928 9.371 28.538 642.037
 suspension # m0 parts # swing # owner # dismantled # second false net chain # earthings # # # # guys :: 1 0 16 18.781 0 2 -1 0 1 2 4
 suspension # m3 parts # swing # owner # dismantled # second false net chain # earthings # # # # guys :: 1 3 29 0 3 0 -1 0 1 2 4
-kinds of lines gone 9
+kinds of lines gone 10
 ==== chains changed
 log Bad scenario: chain "l1" has its middle anchor at an end of the chain; it needs a pole on each side
 log Bad scenario: chain "l1" has its middle anchor at an end of the chain; it needs a pole on each side
-# # # # vis type YC120-2C endtraction :: 7 2.8 28 21 0.28
-# # # # vis type YC120-2C gap contact # # gap messenger # # endtraction :: 1 0.4 0 3 0.04 41.263 42.211 41.263 42.211
+# # # # vis type YC120-2C anchored start gap contact # # gap messenger # # endtraction :: 1 0.4 0 3 0.04 41.263 42.211 41.263 42.211
 # # # # vis type YC120-2C parallel l6_1 endtraction with l6_1 :: 1 0.4 4 3 0.04
 # # # # vis type YC120-2C parallel l6_1 gap contact # # gap messenger # # endtraction with l6_1 :: 1 0.4 4 3 0.04 23.088 25.994 24.067 25.015
 alu0 # at # # # :: 14 46476 -159.951 114.82 1806.373
@@ -394,7 +396,7 @@ span l1_7 # # linked | zz # # # cu # # :: 1 -1 0 3000 2500 0.01 3 0
 span l3_1 # # linked | zas1 # # # cu # # :: 1 -1 0 3000 2500 0.01 3 0
 span l3_2 # # linked | zas1 # # # cu # # :: 1 -1 0 3000 2500 0.01 3 0
 steel # at # # # :: 6 20232 9.547 34.769 667.538
-kinds of lines gone 10
+kinds of lines gone 11
 ==== anchors changed
 log Bad scenario: anchor "k2" uses device "nodevice" which isn't in traction_tensioners.txt
 log Bad scenario: anchor "k3" uses pole "nopole" which isn't in the supports catalogue
@@ -404,7 +406,7 @@ log Bad scenario: anchor "k3" uses pole "nopole" which isn't in the supports cat
 log Bad scenario: anchor "k6" uses network type "nonetwork" which has no file
 log Bad scenario: anchor "k7" has its "toward" point less than 1 m from the pole
 # # # :: 72 -547.807 458.93 9862.652
-# # # # vis type YC120-2C tension # # gap contact # # gap messenger # # endtraction :: 1 0.4 0 3 0.04 1162 1213 41.151 42.099 41.151 42.099
+# # # # vis type YC120-2C tension # # anchored start gap contact # # gap messenger # # endtraction :: 1 0.4 0 3 0.04 1162 1213 41.151 42.099 41.151 42.099
 # # # # vis type YC120-2C tension # # parallel l6_1 endtraction with l6_1 :: 1 0.4 4 3 0.04 1162 1213
 # # # # vis type YC120-2C tension # # parallel l6_1 gap contact # # gap messenger # # endtraction with l6_1 :: 1 0.4 4 3 0.04 1162 1213 23.088 25.994 24.067 25.015
 # # # # vis type YC120-2C tension # # parallel l6_2 endtraction with l6_2 :: 1 0.4 4 3 0.04 1162 1213
@@ -439,7 +441,7 @@ log Bad scenario: anchor "k5" is on mast 1 of gantry "nogantry", which isn't in 
 log Bad scenario: anchor "k6" uses network type "nonetwork" which has no file
 log Bad scenario: anchor "k7" has its "toward" point less than 1 m from the pole
 # # # :: 72 -547.748 458.928 9863.714
-# # # # vis type YC120-2C tension # # gap contact # # gap messenger # # endtraction :: 1 0.4 0 3 0.04 1162 1213 41.448 42.397 41.448 42.397
+# # # # vis type YC120-2C tension # # anchored start gap contact # # gap messenger # # endtraction :: 1 0.4 0 3 0.04 1162 1213 41.448 42.397 41.448 42.397
 # # # # vis type YC120-2C tension # # parallel l6_1 gap contact # # gap messenger # # endtraction with l6_1 :: 1 0.4 4 3 0.04 1162 1213 23.078 25.984 24.056 25.005
 chain # l6 members # # # middle true # # connectors # connections # solids # :: 1 4 1 2 3 8 1680 0 0 2880
 copper # at # # # :: 15 21168 -168.023 96.753 1938.387
@@ -555,7 +557,7 @@ log Catenary: earthing "e1" goes over "m2": no feeder arm "noarm" in the data
 log Catenary: earthing "e2" goes over "m2": no LPN "nomodel" in the data
 log Catenary: earthing "e4": no way along the chains from "m0_2" to "nobody"
 # # # :: 72 -547.004 458.928 9865.43
-# # # # vis type YC120-2C tension # # gap contact # # gap messenger # # endtraction :: 1 0.4 0 3 0.04 1162 1213 41.011 41.959 41.011 41.959
+# # # # vis type YC120-2C tension # # anchored start gap contact # # gap messenger # # endtraction :: 1 0.4 0 3 0.04 1162 1213 41.011 41.959 41.011 41.959
 # # # # vis type YC120-2C tension # # parallel l6_1 gap contact # # gap messenger # # endtraction with l6_1 :: 1 0.4 4 3 0.04 1162 1213 22.863 25.769 23.842 24.79
 insulator # # m0_2 resin # # # zas1 zz :: 1 0 1 0.268 5.5 25.663
 moved # # # # # renamed # :: 1 6 4 2 0 5 1
@@ -686,7 +688,7 @@ suspension # m5 parts # swing # owner # dismantled # second false net chain # ea
 suspension # u2 parts # swing # owner # dismantled # second false net chain # earthings guys :: 1 8 0 0 8 2 -1
 suspension # u3 parts # swing # owner # dismantled # second false net chain # earthings guys :: 1 9 14 -0.895 9 2 -1
 suspension # u4 parts # swing # owner # dismantled # second false net chain # earthings guys :: 1 10 8 0 10 2 -1
-kinds of lines gone 32
+kinds of lines gone 33
 ==== some removed
 log Bad scenario: chain "l6" has its middle anchor at "m2", which isn't in the chain
 # # # :: 60 -213.727 90.468 7909.966

@@ -489,14 +489,13 @@ bool opengl46_renderer::followWindowSize()
 
 	gl46::SwitchContext(m_window);
 	// the targets of the ambient occlusion as at the start, wherever the debug window has it switched now
-	auto const occlusion{vp.ssao_tex != nullptr};
-	auto const make = [this, &vp, occlusion](glm::ivec2 const &Size) {
-		releaseViewportTargets(vp);
-		vp.width = Size.x;
-		vp.height = Size.y;
-		return makeViewportTargets(vp, occlusion);
-	};
-	if (false == make(size))
+	if (auto const make{[this, &vp, occlusion = vp.ssao_tex != nullptr](glm::ivec2 const &Size) {
+		    releaseViewportTargets(vp);
+		    vp.width = Size.x;
+		    vp.height = Size.y;
+		    return makeViewportTargets(vp, occlusion);
+	    }};
+	    false == make(size))
 	{
 		ErrorLog(std::format("the image of the main window can't be made {}x{}, it stays {}x{}", size.x, size.y, before.x, before.y));
 		// tried once only, another size of the window is tried again

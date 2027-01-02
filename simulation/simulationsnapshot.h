@@ -29,8 +29,17 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/functionref.h"
 
 class cParser;
+namespace junction_signals {
+struct LaneMemory;
+}
 namespace bufferstop {
 struct state;
+}
+namespace road_busstop {
+struct service_memory;
+}
+namespace track_buckle {
+struct shape;
 }
 
 // snapshot of a running simulation (stage A of the saved game): a text file in the syntax of the scenery files, which
@@ -319,6 +328,14 @@ void set_buffer_stop(record &Entry, int End, bufferstop::state const &State);
 // the state the entry gives for the stop at the end (0 or 1) into State. returns: false, State as it was, without the
 // key or for one refused (not eleven numbers, a negative depth)
 bool read_buffer_stop(record const &Entry, int End, bufferstop::state &State);
+// what a junction of roads keeps of a lane leading in (junction_node::gates(), world/Road.h): the entry "junction" of the junction has "lane1"
+// for the first one, the numbers of the order its drivers have and of what its first vehicle was told: the speed, the sign shown, whether
+// that vehicle goes on alone, whether it's told to wait, was let through, made its stop at the stop sign, how long it waited [s] and
+// stands since it was let through [s], and what the traffic lights are to it: closed, decided, passing, the time of the red light [s]
+void set_junction_lane(record &Entry, std::size_t Lane, junction_signals::LaneMemory const &Memory);
+// what the entry gives for the lane (from 0) into Memory. returns: false, Memory as it was, without the key or for one refused (not
+// twelve numbers, a sign there's none of, a time below zero, a speed no driver is told)
+bool read_junction_lane(record const &Entry, std::size_t Lane, junction_signals::LaneMemory &Memory);
 // the hit of an end of a vehicle on a buffer stop under way (track_end_contact of physics/vehicle.h): the vehicle entry
 // has "bufferstop0" / "bufferstop1" for its front / rear end, the track of the stop, and "bufferstop0hit" with the
 // end of the track, the speed at the first touch [km/h], the worst outcome so far (its code), the crush of the end of
@@ -354,6 +371,43 @@ struct switch_damage {
 void set_switch_damage(record &Entry, switch_damage const &Damage);
 // the damage the entry gives; a refusal told of a switch which wasn't run through can't be, and is left out
 switch_damage read_switch_damage(record const &Entry);
+// the buckle of a track buckled or straightened during the game (world/TrackBuckle.h): the entry "trackbuckle" of the track has "amplitude",
+// "length" and "centre" [m], a straightened one "amplitude 0" alone. the other tracks have no entry, as has every one of the snapshots
+// taken before: those come back as the scenery has them
+void set_buckle(record &Entry, track_buckle::shape const &Shape);
+// the buckle the entry gives. returns: empty without a value or for one refused (larger or longer than a buckle can be)
+std::optional<track_buckle::shape> read_buckle(record const &Entry);
+// how far the stop in a bay for the buses got with its bus (road_busstop::service, world/RoadBusService.h): the entry "busstop" of the piece
+// of road has "phase", what the bus is at (0: getting to its place, 1: standing its time, 2: waiting for a gap, 3: let out), and the times
+// "settled", "stood", "waited", "idle" and "pause" [s]. a stop with no bus has no entry. the snapshots taken before have none, and a bus
+// standing in a bay stands its time anew there
+void set_bus_stop(record &Entry, road_busstop::service_memory const &Memory);
+// returns: empty for a phase or a time refused (one no stop has), or without them
+std::optional<road_busstop::service_memory> read_bus_stop(record const &Entry);
+// a level crossing of a road (roadpoint_node, world/RoadPoint.h), as it was left by its last look at the rails: the entry "levelcrossing"
+// has "closed", "hold", the time left for it to stay closed after the last train was seen [s], "look", the time left to the next look
+// [s], and "seen <count>" with "seen<n>" for each rail vehicle near and "seen<n>at" for how far it was [m]. one getting closer closes
+// the crossing, and it takes two looks to tell. the snapshots taken before have no such entry: their crossings start open
+struct level_crossing {
+	bool closed{false};
+	double hold{0.0};
+	double look{0.0};
+	std::vector<std::pair<std::string, double>> seen; // the references of the vehicles (vehicle_reference())
+
+	bool operator==(level_crossing const &) const = default;
+};
+void set_level_crossing(record &Entry, level_crossing const &Crossing);
+// the crossing the entry gives. returns: empty without "closed", or for a time refused (one no crossing has). a vehicle with a
+// distance which can't be one is left out
+std::optional<level_crossing> read_level_crossing(record const &Entry);
+// whether the state of the entry of a vehicle is of another type than the vehicle of its name is now (Type), so it means nothing to it.
+// Left: the vehicle takes no state of the entry, whatever its type, as a car of the road traffic waiting at its spawn point. an entry
+// without a type, of a snapshot taken before they were kept or of a vehicle gone from the simulation, has none to compare
+bool of_another_type(record const &Entry, std::string_view Type, bool Left);
+// whether the entry is of a car of the road traffic, one a spawn point puts on the road and takes back to its set: it has "traffic 1".
+// a snapshot taken before that was kept has only the name the point gave the car, "<name of the point>:<number>"; Isspawn tells
+// whether the scenery has a spawn point of the name given
+bool of_road_traffic(record const &Entry, function_ref<bool(std::string const &)> Isspawn);
 // the file to write in place of File, which is taken already: "<stem>_2<extension>", "<stem>_3<extension>"... the first
 // one which isn't. returns: File itself if it isn't taken
 std::string free_file(std::string const &File);

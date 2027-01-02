@@ -129,7 +129,7 @@ static void
 refresh_crossings( TTraction const &Span ) {
     auto const candidates { catenary_crossing_hook() };
     if( candidates == nullptr ) { return; }
-    for( auto *other : candidates( Span ) ) {
+    for( auto const *other : candidates( Span ) ) {
         if( other != nullptr && other != &Span ) { catenary_span_refresh( *other ); }
     }
 }
@@ -191,7 +191,7 @@ catenary_span_create( std::string_view const Name, double const RangeMax, double
 // false: it can't be done so (another section, another name, another common running or power supply, a span drawn in the old way) - the span is
 // then loaded and registered with the new content, but it has to be removed and made anew (catenary_span_delete / _create)
 bool
-catenary_span_reload( TTraction *Span, std::string const &Name, std::string const &Body ) {
+catenary_span_reload( TTraction *Span, std::string_view const Name, std::string const &Body ) {
 
     if( Span == nullptr || Span->m_geometry == null_handle || Span->name() != Name ) { return false; }
     auto const &location { Span->location() };

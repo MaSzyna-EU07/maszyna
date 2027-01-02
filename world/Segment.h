@@ -183,6 +183,9 @@ public:
     // finds point on segment closest to specified point in 3d space. returns: point on segment as value in range 0-1
     double
         find_nearest_point( glm::dvec3 const &Point ) const;
+    // distance [m] to that point along the segment: from its start with a positive Direction, from its end otherwise
+    double
+        DistanceToNearestPoint( glm::dvec3 const &Point, double const Direction ) const;
     inline 
     glm::dvec3
         GetDirection1() const {

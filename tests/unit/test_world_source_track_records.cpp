@@ -174,6 +174,30 @@ TEST_CASE("a value the track reads whole with ';' in it is a word of its record,
 	CHECK(ended == spaced);
 }
 
+TEST_CASE("how deep a track has sunk is a part of its look, in the second layout of the record alone") {
+	std::string const start{"node -1 0 t track normal 100 1.435 0.25 20 25 0 flat vis rail 4 ballast 0.2 0.5 1.1 " + path};
+	auto const layout{[](world_source_record::Record const &record) {
+		world_source_binary::FieldWriter fields;
+		world_source_record::Write(fields, record);
+		auto const bytes{fields.Bytes()};
+		world_source_binary::FieldReader reader{bytes};
+		static_cast<void>(reader.U32());
+		return reader.U32();
+	}};
+	// without it the record is as it was, for the builds before
+	CHECK(layout(made(TrackType(), start + " velocity 40 endtrack")) == 1);
+	auto const one{made(TrackType(), start + " velocity 40 sunken 0.25 endtrack")};
+	CHECK(layout(one) == 2);
+	CHECK(world_source_record::Statement(one).ends_with(" velocity 40 sunken 0.25 endtrack"));
+	auto const four{made(TrackType(), start + " sunken 0.8;1.2;0.4;0.5 endtrack")};
+	CHECK(world_source_record::Statement(four).ends_with(R"( sunken "0.8;1.2;0.4;0.5" endtrack)"));
+	// kept as text where the record couldn't give the statement back
+	CHECK_FALSE(refused(TrackType(), start + " sunken 0.25 velocity 40 endtrack").empty());
+	CHECK_FALSE(refused(TrackType(), start + " sunken 0.25;0.5 endtrack").empty());
+	CHECK_FALSE(refused(TrackType(), start + " sunken deep endtrack").empty());
+	CHECK_FALSE(refused(TrackType(), "node -1 0 t track normal 100 1.435 0.25 20 25 0 flat unvis " + path + " sunken 0.25 endtrack").empty());
+}
+
 TEST_CASE("a span of the catenary becomes a record, its entries in their order") {
 	std::string const head{"node -1 0 Span_1 traction Zasilacz_1 3000 1000 0.01 cu 1.5 0 0 5.6 0 0 5.6 50 0 7 0 0 7 50 1.4 5 2 0 vis"};
 	static_cast<void>(made(TractionType(), head + " endtraction"));
@@ -492,7 +516,7 @@ TEST_CASE("a sweep is read by the loader's own reading, which its check shares")
 
 TEST_CASE("a point of the train protection becomes a record with every property in its order") {
 	using world_source_tracks::TrackPointType;
-	std::vector<std::string> const statements{
+	std::vector const statements{
 	    "node -1 0 etcs_40 trackpoint -74361.2 0.38 -1799.15 track tor_kz229 facing against system etcs kind signal signal kz_r data release 20 data overlap 100 " +
 	        point_model + " endtrackpoint",
 	    "node -1 0 etcs_44 trackpoint -75968.93801652893 0.38 -1604.293223140496 track 2tor_kz053 facing along system etcs kind signal signal 2807 data condition "
@@ -646,7 +670,7 @@ TEST_CASE("a road becomes a record with its axis and its properties in their ord
 	static_cast<void>(made(RoadType(), "node 600 0 Droga_1 road 0 0 0 0 0 0 0 0 0 0 100 0 0 0 0 lanes 2 1 lanesto 1 1 width 3.25 velocity 50 taper 1 0.8 lane f1 velocity 40 "
 	                                   "change f1 b1 none surface Asfalt/Dark surfacetype paved texlength 5 texangle 15 side both sidewalk 2 chodnik kerb 0.12 slope 1 0.4 "
 	                                   "markings white friction 0.8 environment flat weight 50 median island 1 1.5 wysepka medianround 2 2 kerbs left 0.15 kraweznik "
-	                                   "bank right 1 0.5 1 0.5 bankmaterial trawa roundabout rough 0.02 6 barrier L:steel:0.5:0:100:end:2:end:2:metal endroad"));
+	                                   "bank right 1 0.5 1 0.5 bankmaterial trawa roundabout crossing rough 0.02 6 barrier L:steel:0.5:0:100:end:2:end:2:metal endroad"));
 	static_cast<void>(made(RoadType(), "node -1 0 r2 road 0 0 0 0 0 0 0 0 0 0 10 0 0 0 0 endroad"));
 	// a word the game passes over with an error in the log is left out
 	auto const record{made(RoadType(), "node -1 0 r road 0 0 0 0 0 0 0 0 0 0 10 0 0 0 0 strange lanes 1 1 endroad")};

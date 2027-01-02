@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "application/editormodeterraintools.h"
 #include "application/editormodeshared.h"
+#include "application/uistyle.h"
 #include "editor/editorFormat.hpp"
 #include "editor/editorParcel.hpp"
 #include "environment/georeference.h"
@@ -253,7 +254,7 @@ heightmap::grass_def crop_kind(crop_preset const &Preset)
 	kind.head = Preset.head;
 	kind.head_length = Preset.head_length;
 	kind.head_width = Preset.head_width;
-	kind.head_droop = Preset.head_droop;
+	kind.head_droop = Preset.archetype == heightmap::grass_archetype::blade ? -1.f : Preset.head_droop;
 	kind.awns = Preset.awns;
 	kind.translucency = Preset.translucency;
 	kind.sheen = Preset.sheen;
@@ -1613,7 +1614,7 @@ void TerrainTool::renderCropOptions()
 		return;
 	auto const &preset{presets[cropChosen - 1]};
 	if (GfxRenderer->Fetch_Material(preset.material) != null_handle)
-		ImGui::TextColored(ImVec4(0.96f, 0.79f, 0.24f, 1.0f), STR_C("Texture: %s"), preset.material);
+		ImGui::TextColored(ui_style::Ink(ImVec4(0.96f, 0.79f, 0.24f, 1.0f)), STR_C("Texture: %s"), preset.material);
 	else
 		ImGui::TextDisabled(STR_C("Texture %s not in the game: the material of the palette"), preset.material);
 	if (preset.sown > 0.f)

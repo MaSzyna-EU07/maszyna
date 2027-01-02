@@ -11,6 +11,8 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorAlignmentStore.hpp"
 #include "editor/editorFormat.hpp"
 #include "editor/editorGeometry.hpp"
+#include "editor/editorRecords.hpp"
+#include "editor/editorRecordBook.hpp"
 
 #include "world/Track.h"
 #include "simulation/simulation.h"
@@ -20,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <format>
 #include <cmath>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <set>
@@ -38,47 +41,13 @@ using geometry::plan_of;
 std::string const kMark{"//$h"};
 double const kStep{1.0};
 
-std::vector<record> g_records;
-std::vector<record> g_base; // as they were before the changes not yet in the undo history
-bool g_changed{false};
-bool g_loaded{false};
-
-// format of the lines, coordinates in the space of the file:
-//   alignment <start x y z> <end x y z>
-//   source <designed> origin <chainage of the start> shape <parabola|clothoid> speed <km/h> [fit <m>]
-//   ends <start direction x z> <end direction x z> <start grade> <end grade> <start R> <end R>
-//   norms <gauge> <unbalanced> <cant max> <cant rate> <ramp factor> <jerk> <straight between curves, s> <arc min> <arc min factor>
-//   pieces <pieces of a transition> <angle of an arc piece>
-//   vertex <x> <z> <offset> <R> <L in> <L out> <cant> <reverse 0/1> <compound 0/1> <share> <arcs> [<R> <L> <share>]... [spirals 1]
-//     spirals: two transition curves with no arc between them, their lengths following from R
-//     [cants <first> <arc>...]: the cants of the radii of a compound curve set one by one, below 0 the cant in proportion to the curvature
-//     [ramps <in offset> <in length> <out offset> <out length>]: the cant ramps of the curve where they don't go along its transitions,
-//       their outer ends from the start and from the end of the curve, into it above 0; a length below 0 keeps the ramp along the transition
-//   click <x y z>: a point clicked when the line was laid, its curves fitted to them
-//   kept <from> <to>: the stretch of the line the design is kept for, chainages from its start, where tracks along it were deleted
-//   element <straight|transition|arc> <vertex> <chainage> <length> <R at the start> <R at the end> <cant> <start x> <start z> <direction x> <direction z>
-//     radii signed with the turn, 0 for no curvature
-//   end
-char const *shape_name(alignment::transition_shape const Shape)
+editor_record_book<record> &book()
 {
-	return Shape == alignment::transition_shape::clothoid ? "clothoid" : "parabola";
+	static editor_record_book<record> instance;
+	return instance;
 }
 
-glm::dvec2 local_direction(scene::layer_context const &Context, glm::dvec3 const &Point, glm::dvec2 const &Direction)
-{
-	auto const from{Context.to_local(Point)};
-	auto const to{Context.to_local(Point + glm::dvec3{Direction.x, 0.0, Direction.y})};
-	auto const direction{plan_of(to - from)};
-	return glm::length(direction) > 1e-12 ? glm::normalize(direction) : Direction;
-}
-
-glm::dvec2 world_direction(scene::layer_context const &Context, glm::dvec3 const &Local, glm::dvec2 const &Direction)
-{
-	auto const from{Context.to_world(Local)};
-	auto const to{Context.to_world(Local + glm::dvec3{Direction.x, 0.0, Direction.y})};
-	auto const direction{plan_of(to - from)};
-	return glm::length(direction) > 1e-12 ? glm::normalize(direction) : Direction;
-}
+// the lines and their format: editor_records::read_alignments() and alignment_lines()
 
 // the points of the line every kStep from the start of the stretch it's kept for
 void sample(record &Record)
@@ -116,89 +85,13 @@ bool agrees(std::vector<stored_element> const &Stored, std::vector<alignment::el
 	return true;
 }
 
-std::string localText(scene::layer_context const &Context, glm::dvec3 const &Point)
-{
-	auto const point{Context.to_local(Point)};
-	return format("%.4f %.4f %.4f", point.x, point.y, point.z);
-}
-
-std::string endsLine(alignment::design const &Design, scene::layer_context const &Context)
-{
-	auto const startdirection{local_direction(Context, Design.start, Design.start_direction)};
-	auto const enddirection{local_direction(Context, Design.end, Design.end_direction)};
-	auto ends{format("ends %.9f %.9f %.9f %.9f %.6f %.6f %.3f %.3f", startdirection.x, startdirection.y, enddirection.x, enddirection.y, Design.start_grade, Design.end_grade, Design.start_radius, Design.end_radius)};
-	// the sides the adjoining tracks turn to, and the curves going on from them with their cants, written since there are such
-	if (Design.start_turn != 0 || Design.end_turn != 0)
-		ends += format(" turns %d %d", Design.start_turn, Design.end_turn);
-	if (Design.start_curved || Design.end_curved)
-		ends += format(" curved %d %d %.1f %.1f", Design.start_curved ? 1 : 0, Design.end_curved ? 1 : 0, Design.start_cant, Design.end_cant);
-	return ends;
-}
-
-std::string vertexLine(alignment::vertex const &Vertex, scene::layer_context const &Context)
-{
-	auto const position{Context.to_local({Vertex.position.x, 0.0, Vertex.position.y})};
-	auto text{format("vertex %.4f %.4f %.4f %.3f %.3f %.3f %.1f %d %d %.9f %zu", position.x, position.z, Vertex.offset, Vertex.radius, Vertex.transition_in, Vertex.transition_out, Vertex.cant, Vertex.reverse_turn ? 1 : 0, Vertex.compound ? 1 : 0,
-	                  Vertex.share, Vertex.arcs.size())};
-	for (auto const &arc : Vertex.arcs)
-		text += format(" %.3f %.3f %.9f", arc.radius, arc.transition, arc.share);
-	if (Vertex.spirals)
-		text += " spirals 1";
-	if (Vertex.first_cant >= 0.0 || std::ranges::any_of(Vertex.arcs, [](alignment::compound_arc const &Arc) { return Arc.cant >= 0.0; }))
-	{
-		text += format(" cants %.1f", Vertex.first_cant);
-		for (auto const &arc : Vertex.arcs)
-			text += format(" %.1f", arc.cant);
-	}
-	if (Vertex.own_ramps())
-		text += format(" ramps %.3f %.3f %.3f %.3f", Vertex.ramp_in_offset, Vertex.ramp_in_length, Vertex.ramp_out_offset, Vertex.ramp_out_length);
-	return text;
-}
-
-std::string elementLine(record const &Entry, alignment::element const &Element, scene::layer_context const &Context)
-{
-	auto const station{alignment::evaluate(Entry.result, Element.chainage)};
-	auto const start{Context.to_local(station.position)};
-	auto const direction{local_direction(Context, station.position, glm::normalize(plan_of(station.direction)))};
-	auto const element{describe(Element)};
-	return format("element %s %d %.4f %.4f %.3f %.3f %.1f %.4f %.4f %.9f %.9f", element.kind.c_str(), element.vertex, element.chainage, element.length, element.radius_start, element.radius_end, element.cant, start.x, start.z, direction.x, direction.y);
-}
-
-void writeRecord(std::vector<std::string> &Lines, record const &Entry, scene::layer_context const &Context)
-{
-	auto const &design{Entry.design};
-	Lines.push_back("alignment " + localText(Context, design.start) + ' ' + localText(Context, design.end));
-	Lines.push_back(format("source %s origin %.4f shape %s speed %.1f", Entry.source.c_str(), Entry.origin, shape_name(design.shape), design.speed) + (Entry.fit > 0.0 ? format(" fit %.3f", Entry.fit) : std::string{}));
-	Lines.push_back(endsLine(design, Context));
-	auto const &norms{design.norms};
-	Lines.push_back(format("norms %.1f %.3f %.1f %.1f %.2f %.3f %.2f %.2f %.3f", norms.gauge, norms.unbalanced, norms.cant_max, norms.cant_rate, norms.ramp_factor, norms.jerk, norms.tangent_min_time, norms.arc_min, norms.arc_min_factor));
-	Lines.push_back(format("pieces %d %.3f", design.transition_pieces, design.arc_piece_angle));
-	if (false == Entry.whole())
-		Lines.push_back(format("kept %.4f %.4f", Entry.from, Entry.kept_to()));
-	for (auto const &vertex : design.vertices)
-		Lines.push_back(vertexLine(vertex, Context));
-	for (auto const &click : Entry.clicks)
-		Lines.push_back("click " + localText(Context, click));
-	for (auto const &e : Entry.result.elements)
-		Lines.push_back(elementLine(Entry, e, Context));
-	Lines.emplace_back("end");
-}
-
 void mark(scene::layer_handle const Layer)
 {
 	if (false == scene::Layers.valid(Layer))
 		return;
-	auto const &context{scene::Layers.layer(Layer).context_insert()};
-	std::vector<std::string> lines;
-	for (auto const &entry : g_records)
-	{
-		if (entry.layer != Layer)
-			continue;
-		if (lines.empty())
-			lines.emplace_back("# horizontal alignments designed in the track editor, the simulation skips these lines");
-		writeRecord(lines, entry, context);
-	}
-	scene::Layers.mark(Layer, kMark, std::move(lines));
+	std::vector<record> records;
+	std::ranges::copy_if(book().records, std::back_inserter(records), [Layer](record const &Entry) { return Entry.layer == Layer; });
+	scene::Layers.mark(Layer, kMark, editor_records::alignment_lines(records, scene::Layers.layer(Layer).context_insert()));
 }
 
 // the vertex as seen from the other end of the line
@@ -303,202 +196,31 @@ int merge(record const &Entry)
 	auto const &vertices{Entry.result.vertices};
 	if (vertices.empty())
 		return -1;
-	for (std::size_t r = 0; r < g_records.size(); ++r)
+	for (std::size_t r = 0; r < book().records.size(); ++r)
 	{
-		auto const &others{g_records[r].result.vertices};
-		if (others.size() < vertices.size() || false == g_records[r].whole())
+		auto const &others{book().records[r].result.vertices};
+		if (others.size() < vertices.size() || false == book().records[r].whole())
 			continue;
 		if (auto const run{runAmong(vertices, others)}; run.has_value())
-			return takeCurves(g_records[r], Entry, *run) ? static_cast<int>(r) : -1;
+			return takeCurves(book().records[r], Entry, *run) ? static_cast<int>(r) : -1;
 	}
 	return -1;
 }
 
 } // namespace
 
-stored_element describe(alignment::element const &Element)
-{
-	stored_element result;
-	result.vertex = Element.vertex;
-	result.chainage = Element.chainage;
-	result.length = Element.length;
-	result.cant = Element.cant;
-	auto const sign{Element.turn < 0 ? -1.0 : 1.0};
-	auto const radius = [&](double const Curvature) { return Curvature > 1e-12 ? sign / Curvature : 0.0; };
-	switch (Element.kind)
-	{
-	case alignment::element_kind::transition_in:
-		result.radius_end = sign * Element.radius;
-		break;
-	case alignment::element_kind::arc:
-		result.radius_end = sign * Element.radius;
-		result.radius_start = result.radius_end;
-		break;
-	case alignment::element_kind::transition_out:
-		result.radius_start = sign * Element.radius;
-		break;
-	case alignment::element_kind::spiral:
-		result.radius_start = radius(Element.curvature_start);
-		result.radius_end = radius(Element.curvature_end);
-		break;
-	default:
-		result.cant = 0.0;
-		break;
-	}
-	if (result.radius_start == 0.0 && result.radius_end == 0.0)
-		result.kind = "straight";
-	else if (std::abs(result.radius_start - result.radius_end) < 1e-6)
-		result.kind = "arc";
-	else
-		result.kind = "transition";
-	return result;
-}
+// describe(): with the lines, editor/editorRecords.cpp
 
 void reset()
 {
-	g_records.clear();
-	g_base.clear();
-	g_changed = false;
-	g_loaded = false;
+	book().records.clear();
+	book().base.clear();
+	book().changed = false;
+	book().loaded = false;
 }
 
 namespace
 {
-
-std::optional<record> read_start(std::istringstream &Line, scene::layer_context const &Context, scene::layer_handle const Layer)
-{
-	record entry;
-	entry.layer = Layer;
-	glm::dvec3 start;
-	glm::dvec3 end;
-	Line >> start.x >> start.y >> start.z >> end.x >> end.y >> end.z;
-	if (Line.fail())
-		return std::nullopt;
-	entry.design.start = Context.to_world(start);
-	entry.design.end = Context.to_world(end);
-	return entry;
-}
-
-std::optional<alignment::vertex> read_vertex(std::istringstream &Line, scene::layer_context const &Context)
-{
-	alignment::vertex vertex;
-	glm::dvec3 position{0.0};
-	int reverse{0};
-	int compound{0};
-	std::size_t arcs{0};
-	Line >> position.x >> position.z >> vertex.offset >> vertex.radius >> vertex.transition_in >> vertex.transition_out >> vertex.cant >> reverse >> compound >> vertex.share >> arcs;
-	for (std::size_t i = 0; i < arcs && false == Line.fail(); ++i)
-	{
-		alignment::compound_arc arc;
-		Line >> arc.radius >> arc.transition >> arc.share;
-		vertex.arcs.push_back(arc);
-	}
-	if (Line.fail())
-		return std::nullopt;
-	// written since the bends of the straights are eased with two transition curves, the lines of before end with the arcs
-	for (std::string word; Line >> word;)
-	{
-		if (int value{0}; word == "spirals" && Line >> value)
-			vertex.spirals = (value != 0);
-		// the cants of the arcs of a compound curve, set one by one: of the first arc and of the ones after it, below 0 in proportion
-		if (word == "cants")
-		{
-			Line >> vertex.first_cant;
-			for (auto &arc : vertex.arcs)
-				Line >> arc.cant;
-		}
-		if (word == "ramps")
-			Line >> vertex.ramp_in_offset >> vertex.ramp_in_length >> vertex.ramp_out_offset >> vertex.ramp_out_length;
-	}
-	position = Context.to_world(position);
-	vertex.position = {position.x, position.z};
-	vertex.reverse_turn = (reverse != 0);
-	vertex.compound = (compound != 0);
-	return vertex;
-}
-
-void read_source(record &Entry, std::istringstream &Line)
-{
-	auto &design{Entry.design};
-	std::string word;
-	std::string shape;
-	Line >> Entry.source >> word >> Entry.origin >> word >> shape >> word >> design.speed;
-	design.shape = shape == "clothoid" ? alignment::transition_shape::clothoid : alignment::transition_shape::cubic_parabola;
-	if (Line >> word && word == "fit")
-		Line >> Entry.fit;
-}
-
-void read_ends(alignment::design &Design, std::istringstream &Line, scene::layer_context const &Context)
-{
-	glm::dvec2 startdirection;
-	glm::dvec2 enddirection;
-	Line >> startdirection.x >> startdirection.y >> enddirection.x >> enddirection.y >> Design.start_grade >> Design.end_grade >> Design.start_radius >> Design.end_radius;
-	Design.start_direction = world_direction(Context, Context.to_local(Design.start), startdirection);
-	Design.end_direction = world_direction(Context, Context.to_local(Design.end), enddirection);
-	for (std::string key; Line >> key;)
-	{
-		if (key == "turns")
-			Line >> Design.start_turn >> Design.end_turn;
-		if (int start{0}, end{0}; key == "curved" && Line >> start >> end >> Design.start_cant >> Design.end_cant)
-		{
-			Design.start_curved = (start != 0);
-			Design.end_curved = (end != 0);
-		}
-	}
-}
-
-void read_element(record &Entry, std::istringstream &Line)
-{
-	stored_element e;
-	Line >> e.kind >> e.vertex >> e.chainage >> e.length >> e.radius_start >> e.radius_end >> e.cant;
-	if (false == Line.fail())
-		Entry.elements.push_back(e);
-}
-
-void read_click(record &Entry, std::istringstream &Line, scene::layer_context const &Context)
-{
-	glm::dvec3 point;
-	if (Line >> point.x >> point.y >> point.z)
-		Entry.clicks.push_back(Context.to_world(point));
-}
-
-void read_kept(record &Entry, std::istringstream &Line)
-{
-	double from;
-	double to;
-	if (Line >> from >> to && to > from)
-	{
-		Entry.from = std::max(0.0, from);
-		Entry.to = to;
-	}
-}
-
-void read_part(record &Entry, std::string_view const Keyword, std::istringstream &Line, scene::layer_context const &Context)
-{
-	auto &design{Entry.design};
-	if (Keyword == "source")
-		read_source(Entry, Line);
-	else if (Keyword == "ends")
-		read_ends(design, Line, Context);
-	else if (Keyword == "norms")
-	{
-		auto &norms{design.norms};
-		Line >> norms.gauge >> norms.unbalanced >> norms.cant_max >> norms.cant_rate >> norms.ramp_factor >> norms.jerk >> norms.tangent_min_time >> norms.arc_min >> norms.arc_min_factor;
-	}
-	else if (Keyword == "pieces")
-		Line >> design.transition_pieces >> design.arc_piece_angle;
-	else if (Keyword == "vertex")
-	{
-		if (auto const vertex{read_vertex(Line, Context)})
-			design.vertices.push_back(*vertex);
-	}
-	else if (Keyword == "element")
-		read_element(Entry, Line);
-	else if (Keyword == "click")
-		read_click(Entry, Line, Context);
-	else if (Keyword == "kept")
-		read_kept(Entry, Line);
-}
 
 void close_record(record &Entry, std::string const &Layer)
 {
@@ -511,52 +233,35 @@ void close_record(record &Entry, std::string const &Layer)
 	Entry.consistent = agrees(Entry.elements, Entry.result.elements);
 	if (false == Entry.consistent)
 		WriteLog("Editor: the elements of a horizontal alignment in " + Layer + " differ from the ones its design makes now", logtype::generic);
-	g_records.push_back(std::move(Entry));
+	book().records.push_back(std::move(Entry));
 }
 
 void load_layer(scene::layer_handle const Layer)
 {
-	auto const &context{scene::Layers.layer(Layer).context_insert()};
-	std::optional<record> current;
-	for (auto const &text : scene::Layers.marked(Layer, kMark))
-	{
-		std::istringstream line{text};
-		std::string keyword;
-		line >> keyword;
-		if (keyword == "alignment")
-			current = read_start(line, context, Layer);
-		else if (false == current.has_value())
-			continue;
-		else if (keyword == "end")
-		{
-			close_record(*current, scene::Layers.layer(Layer).name);
-			current.reset();
-		}
-		else
-			read_part(*current, keyword, line, context);
-	}
+	for (auto &entry : editor_records::read_alignments(scene::Layers.marked(Layer, kMark), scene::Layers.layer(Layer).context_insert(), Layer))
+		close_record(entry, scene::Layers.layer(Layer).name);
 }
 
 } // namespace
 
 void load()
 {
-	if (g_loaded || scene::Layers.empty())
+	if (book().loaded || scene::Layers.empty())
 		return;
-	g_loaded = true;
-	g_records.clear();
+	book().loaded = true;
+	book().records.clear();
 	for (auto const layer : scene::Layers.marked_layers(kMark))
 		load_layer(layer);
-	g_base = g_records;
-	g_changed = false;
-	if (false == g_records.empty())
-		WriteLog(std::format("Editor: {} horizontal alignment(s) read from the scenery", g_records.size()), logtype::generic);
+	book().base = book().records;
+	book().changed = false;
+	if (false == book().records.empty())
+		WriteLog(std::format("Editor: {} horizontal alignment(s) read from the scenery", book().records.size()), logtype::generic);
 }
 
 std::vector<record> const &records()
 {
 	load();
-	return g_records;
+	return book().records;
 }
 
 namespace
@@ -628,7 +333,7 @@ std::optional<hit> project(record const &Entry, std::size_t const Index, glm::dv
 
 std::optional<hit> project(std::size_t const Index, glm::dvec2 const &Point, double const Reach)
 {
-	return project(g_records[Index], Index, Point, Reach);
+	return project(book().records[Index], Index, Point, Reach);
 }
 
 bool lies_along(record const &Entry, segment_data const &Path)
@@ -646,7 +351,7 @@ bool lies_along(record const &Entry, TTrack const &Track)
 
 std::vector<std::pair<double, double>> bare(std::size_t const Index)
 {
-	auto const &entry{g_records[Index]};
+	auto const &entry{book().records[Index]};
 	auto const margin{tolerance + kStep};
 	auto const inside = [&](glm::dvec2 const &Point) { return Point.x >= entry.low.x - margin && Point.y >= entry.low.y - margin && Point.x <= entry.high.x + margin && Point.y <= entry.high.y + margin; };
 	std::vector<std::pair<double, double>> covered;
@@ -715,7 +420,7 @@ std::optional<int> curveUnder(std::size_t const Index, std::vector<std::pair<TTr
 		if (false == stretch.has_value())
 			return std::nullopt;
 		auto const [from, to] {*stretch};
-		for (auto const &e : g_records[Index].result.elements)
+		for (auto const &e : book().records[Index].result.elements)
 			if (e.kind != alignment::element_kind::straight && e.chainage < to && e.chainage + e.length > from && e.vertex >= 0)
 				vertices.insert(e.vertex);
 	}
@@ -738,7 +443,7 @@ std::optional<hit> at(glm::dvec3 const &Point, double const Reach)
 {
 	load();
 	std::optional<hit> best;
-	for (std::size_t r = 0; r < g_records.size(); ++r)
+	for (std::size_t r = 0; r < book().records.size(); ++r)
 	{
 		auto const found{project(r, plan_of(Point), Reach)};
 		if (found.has_value() && (false == best.has_value() || found->offset < best->offset))
@@ -755,7 +460,7 @@ std::optional<hit> on_track(TTrack const &Track, double const Reach)
 	geometry::bezier const curve{Track.m_paths.front()};
 	auto const reach{Reach + approximation(curve)};
 	std::optional<hit> best;
-	for (std::size_t r = 0; r < g_records.size(); ++r)
+	for (std::size_t r = 0; r < book().records.size(); ++r)
 	{
 		auto const middle{project(r, plan_of(curve.point(0.5)), Reach)};
 		if (false == middle.has_value() || (best.has_value() && middle->offset >= best->offset))
@@ -777,9 +482,9 @@ std::optional<designed_vertex> vertex_of(std::vector<std::pair<TTrack *, bool>> 
 		auto const &path{Member.first->m_paths.front()};
 		return plan_of(path.points[(Member.second == Atend) ? segment_data::point::end : segment_data::point::start]);
 	};
-	for (std::size_t r = 0; r < g_records.size(); ++r)
+	for (std::size_t r = 0; r < book().records.size(); ++r)
 	{
-		auto const &entry{g_records[r]};
+		auto const &entry{book().records[r]};
 		auto const vertex{curveUnder(r, Run)};
 		if (false == vertex.has_value() || *vertex >= static_cast<int>(entry.design.vertices.size()))
 			continue;
@@ -811,10 +516,10 @@ int find(glm::dvec3 const &Start, glm::dvec3 const &End, bool &Reversed)
 {
 	load();
 	Reversed = false;
-	for (std::size_t i = 0; i < g_records.size(); ++i)
+	for (std::size_t i = 0; i < book().records.size(); ++i)
 	{
-		auto const &design{g_records[i].design};
-		if (false == g_records[i].whole())
+		auto const &design{book().records[i].design};
+		if (false == book().records[i].whole())
 			continue;
 		if (geometry::plan_distance(design.start, Start) <= 0.1 && geometry::plan_distance(design.end, End) <= 0.1)
 			return static_cast<int>(i);
@@ -848,8 +553,8 @@ std::set<std::size_t> alongRecords(std::span<TTrack *const> const Tracks)
 	{
 		if (track == nullptr)
 			continue;
-		for (std::size_t r = 0; r < g_records.size(); ++r)
-			if (std::ranges::any_of(track->m_paths, [r](segment_data const &Path) { return lies_along(g_records[r], Path); }))
+		for (std::size_t r = 0; r < book().records.size(); ++r)
+			if (std::ranges::any_of(track->m_paths, [r](segment_data const &Path) { return lies_along(book().records[r], Path); }))
 				touched.insert(r);
 	}
 	return touched;
@@ -886,8 +591,8 @@ std::size_t trim(std::vector<TTrack *> const &Removed)
 		auto const gaps{bare(*r)};
 		if (gaps.empty())
 			continue;
-		auto const entry{g_records[*r]};
-		g_records.erase(g_records.begin() + static_cast<std::ptrdiff_t>(*r));
+		auto const entry{book().records[*r]};
+		book().records.erase(book().records.begin() + static_cast<std::ptrdiff_t>(*r));
 		layers.insert(entry.layer);
 		++cut;
 		// the stretches between the gaps, with the points clicked along them; none too short for a track
@@ -905,8 +610,8 @@ std::size_t trim(std::vector<TTrack *> const &Removed)
 	}
 	if (cut == 0)
 		return 0;
-	g_records.insert(g_records.end(), kept.begin(), kept.end());
-	g_changed = true;
+	book().records.insert(book().records.end(), kept.begin(), kept.end());
+	book().changed = true;
 	for (auto const layer : layers)
 		mark(layer);
 	return cut;
@@ -937,10 +642,10 @@ bool DepartureSearch::inGap(std::size_t const Index, double const Chainage)
 void DepartureSearch::check(glm::dvec2 const &Point)
 {
 	double constexpr reach{5.0};
-	for (std::size_t r = 0; r < g_records.size(); ++r)
+	for (std::size_t r = 0; r < book().records.size(); ++r)
 	{
 		auto const found{project(r, Point, reach)};
-		if (false == found.has_value() || found->offset <= tolerance + g_records[r].fit || found->offset <= departure)
+		if (false == found.has_value() || found->offset <= tolerance + book().records[r].fit || found->offset <= departure)
 			continue;
 		if (false == inGap(r, found->chainage))
 			continue;
@@ -1037,7 +742,7 @@ std::vector<glm::dvec3> clicks_along(alignment::result const &Result, double con
 	if (false == Result.valid || Result.elements.empty())
 		return along;
 	std::vector<glm::dvec3> all;
-	for (auto const &entry : g_records)
+	for (auto const &entry : book().records)
 		add_clicks(all, entry.clicks);
 	if (all.empty())
 		return along;
@@ -1075,10 +780,10 @@ int store(alignment::design const &Design, alignment::result const &Result, doub
 	auto index{find(Design.start, Design.end, reversed)};
 	if (index >= 0)
 	{
-		entry.layer = g_records[index].layer;
+		entry.layer = book().records[index].layer;
 		if (entry.clicks.empty())
-			entry.clicks = g_records[index].clicks;
-		g_records[index] = std::move(entry);
+			entry.clicks = book().records[index].clicks;
+		book().records[index] = std::move(entry);
 	}
 	else if ((index = merge(entry)) >= 0)
 	{
@@ -1087,29 +792,29 @@ int store(alignment::design const &Design, alignment::result const &Result, doub
 	else
 	{
 		entry.layer = Layer;
-		g_records.push_back(std::move(entry));
-		index = static_cast<int>(g_records.size()) - 1;
+		book().records.push_back(std::move(entry));
+		index = static_cast<int>(book().records.size()) - 1;
 	}
-	g_changed = true;
-	mark(g_records[index].layer);
+	book().changed = true;
+	mark(book().records[index].layer);
 	return index;
 }
 
 void forget(int const Index)
 {
 	load();
-	if (Index < 0 || Index >= static_cast<int>(g_records.size()))
+	if (Index < 0 || Index >= static_cast<int>(book().records.size()))
 		return;
-	auto const layer{g_records[Index].layer};
-	g_records.erase(g_records.begin() + Index);
-	g_changed = true;
+	auto const layer{book().records[Index].layer};
+	book().records.erase(book().records.begin() + Index);
+	book().changed = true;
 	mark(layer);
 }
 
 std::optional<hit> on_record(int const Index, glm::dvec3 const &Point, double const Reach)
 {
 	load();
-	if (Index < 0 || Index >= static_cast<int>(g_records.size()))
+	if (Index < 0 || Index >= static_cast<int>(book().records.size()))
 		return std::nullopt;
 	return project(static_cast<std::size_t>(Index), plan_of(Point), Reach);
 }
@@ -1117,17 +822,17 @@ std::optional<hit> on_record(int const Index, glm::dvec3 const &Point, double co
 double cant_at(int const Index, double const Chainage)
 {
 	load();
-	if (Index < 0 || Index >= static_cast<int>(g_records.size()))
+	if (Index < 0 || Index >= static_cast<int>(book().records.size()))
 		return 0.0;
-	return alignment::evaluate(g_records[Index].result, Chainage).cant;
+	return alignment::evaluate(book().records[Index].result, Chainage).cant;
 }
 
 void transform(int const Index, glm::dvec3 const &From, glm::dvec2 const &Fromdirection, glm::dvec3 const &To, glm::dvec2 const &Todirection)
 {
 	load();
-	if (Index < 0 || Index >= static_cast<int>(g_records.size()))
+	if (Index < 0 || Index >= static_cast<int>(book().records.size()))
 		return;
-	auto &entry{g_records[Index]};
+	auto &entry{book().records[Index]};
 	auto const angle{geometry::signed_angle(glm::normalize(Fromdirection), glm::normalize(Todirection))};
 	auto const lift{To.y - From.y};
 	auto const place = [&](glm::dvec3 const &Point) {
@@ -1147,7 +852,7 @@ void transform(int const Index, glm::dvec3 const &From, glm::dvec2 const &Fromdi
 	entry.elements.clear();
 	for (auto const &e : entry.result.elements)
 		entry.elements.push_back(describe(e));
-	g_changed = true;
+	book().changed = true;
 	mark(entry.layer);
 }
 
@@ -1156,33 +861,22 @@ std::optional<double> chainage_at(glm::dvec3 const &Point)
 	auto const found{at(Point)};
 	if (false == found.has_value())
 		return std::nullopt;
-	return g_records[found->record].origin + found->chainage;
+	return book().records[found->record].origin + found->chainage;
 }
 
 std::optional<std::vector<record>> take_changes()
 {
-	if (false == g_changed)
-		return std::nullopt;
-	auto before{std::move(g_base)};
-	g_base = g_records;
-	g_changed = false;
-	return before;
+	return book().take_changes();
 }
 
 void settle()
 {
-	g_base = g_records;
-	g_changed = false;
+	book().settle();
 }
 
 void restore(std::vector<record> Records)
 {
-	std::set<scene::layer_handle> layers;
-	for (auto const *list : {&g_records, &Records})
-		for (auto const &entry : *list)
-			layers.insert(entry.layer);
-	g_records = std::move(Records);
-	for (auto const layer : layers)
+	for (auto const layer : book().replace(std::move(Records)))
 		mark(layer);
 	settle();
 }

@@ -634,7 +634,7 @@ struct TTrackParam
 	int DamageFlag = 0;
 	/// <summary>Maximum allowed velocity on this segment (used by AI driver).</summary>
 	double Velmax; /*dla uzytku maszynisty w ai_driver*/
-	/// <summary>Snow lying on the track where the vehicle meets it [m over the ground] (TTrack::snow_at()), and its density [kg/m3].</summary>
+	/// <summary>Snow lying on the track which the axles of the vehicle run into [m over the ground] (TDynamicObject::meet_snow()), and its density [kg/m3].</summary>
 	double snow = 0.0;
 	double snow_density = 0.0;
 	/// <summary>Name of the track, for the log; nullptr where there is none.</summary>
@@ -823,7 +823,10 @@ struct neighbour_data
 {
 	TDynamicObject *vehicle{nullptr}; // detected obstacle
 	int vehicle_end{-1}; // facing end of the obstacle
-	float distance{10000.f}; // distance to the obstacle // NOTE: legacy value. TBD, GE#696: use standard -1 instead?
+	// the distance with no vehicle found: farther than any check of it looks, so that they needn't ask whether there is one. not a
+	// negative number, which tells how deep the ends are pressed into each other
+	static constexpr float noObstacle{10000.f};
+	float distance{noObstacle}; // distance to the obstacle [m]
 	// physics.derailment new, either vehicle off the track: the distance is between the ends where they are, and it
 	// changes with the moves of the vehicles (along their own axes, as V() and MoveLength() go) by these shares of them,
 	// rather than as along a track. see physics::Vehicle::coupler_gap_change()

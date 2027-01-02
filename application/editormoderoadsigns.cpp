@@ -62,25 +62,32 @@ std::string plain(std::filesystem::path const &Name)
 	return lower(std::string{name.begin(), name.end()});
 }
 
+// the code of the sign the file is the image of; empty when it's of none, or there is no model for it
+std::string sign_of(std::filesystem::path const &File)
+{
+	if (auto const extension{plain(File.extension())}; extension != ".dds" && extension != ".mat" && extension != ".png" && extension != ".tga")
+		return {};
+	auto const code{plain(File.stem())};
+	if (code.empty())
+		return {};
+	// the texture is asked for by the name in small letters, which matters where the names of files are told apart by case
+	if (std::error_code error; false == std::filesystem::exists(File.parent_path() / std::filesystem::path{code}.concat(File.extension().u8string()), error))
+		return {};
+	auto const model{road_sign::model_of(code)};
+	return model.empty() || TModelsManager::find_on_disk(model).empty() ? std::string{} : code;
+}
+
 // the signs there are both an image and a model for
 std::vector<std::string> signs_on_disk()
 {
 	std::vector<std::string> codes;
 	std::error_code error;
-	for (std::filesystem::directory_iterator it{"textures/znaki", error}; false == static_cast<bool>(error) && it != std::filesystem::directory_iterator{}; it.increment(error))
+	std::filesystem::directory_iterator entry{"textures/znaki", error};
+	while (false == static_cast<bool>(error) && entry != std::filesystem::directory_iterator{})
 	{
-		if (auto const extension{plain(it->path().extension())}; extension != ".dds" && extension != ".mat" && extension != ".png" && extension != ".tga")
-			continue;
-		auto const code{plain(it->path().stem())};
-		if (code.empty())
-			continue;
-		// the texture is asked for by the name in small letters, which matters where the names of files are told apart by case
-		if (false == std::filesystem::exists(it->path().parent_path() / std::filesystem::path{code}.concat(it->path().extension().u8string()), error))
-			continue;
-		if (auto const model{road_sign::model_of(code)}; model.empty() || TModelsManager::find_on_disk(model).empty())
-			continue;
-		if (std::ranges::find(codes, code) == codes.end())
+		if (auto const code{sign_of(entry->path())}; false == code.empty() && std::ranges::find(codes, code) == codes.end())
 			codes.emplace_back(code);
+		entry.increment(error);
 	}
 	std::ranges::sort(codes, road_sign::ahead);
 	return codes;

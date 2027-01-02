@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/driverplace.h"
 #include "vehicle/mainctrlact.h"
 #include "utilities/Globals.h"
+#include "utilities/lazyrandom.h"
 #include "simulation/simulation.h"
 #include "simulation/blackboxrecorder.h"
 #include "world/Event.h"
@@ -114,6 +115,19 @@ Item_ *findItem(std::array<LabelledItem<Item_>, Count_> const &items, std::strin
 	return lookup != items.end() ? lookup->item : nullptr;
 }
 
+// the sets of the cab ([ a b ] in its .mmd) are drawn apart from the run: a saved game loads the cab of the player after the
+// engine of the run is back, and what the cab drew would put everything drawn after it out of step with the run which was saved.
+// each time a cab loads they're drawn anew, and the same ones in every run of a seed
+own_run_draws cab_draws(TDynamicObject const &Vehicle)
+{
+	// how many times something of a cab was drawn so far
+	static std::uint64_t drawn{0};
+	++drawn;
+	// the other phases are taken: by the frames of the run, the vehicles of the regions as they load and the spawn points
+	constexpr std::uint32_t phase{7};
+	return own_run_draws{own_draw_seed(drawn, phase), own_draw_key(Vehicle.name())};
+}
+
 } // namespace
 
 // McZapkie-310302
@@ -122,6 +136,7 @@ bool TTrain::LoadMMediaFile(std::string const &asFileName)
 {
 	using enum sound_placement;
 	using enum sound_type;
+	auto const draws{cab_draws(*DynamicObject)};
 	// initialize sounds so potential entries from previous vehicle don't stick around
 	std::unordered_map<std::string, std::tuple<std::optional<sound_source> &, sound_placement, float, sound_type, int, double>, transparent_string_hash, std::equal_to<>> internalsounds = {
 	    {"ctrl:", {dsbNastawnikJazdy, internal, EU07_SOUND_CABCONTROLSCUTOFFRANGE, single, 0, 100.0}},
@@ -272,6 +287,7 @@ void TTrain::clearCab()
 bool TTrain::InitializeCab(int NewCabNo, std::string const &asFileName)
 {
 	is_cab_initialized = true; // the attempt may fail, but it's the attempt that counts
+	auto const draws{cab_draws(*DynamicObject)};
 
 	bool parse = false;
 	// ustalenie numeru kabiny do wczytania
@@ -948,6 +964,10 @@ cab_state TTrain::CabState() const
 	state.fm_volume = m_fmradiovolume;
 	if (m_fmradiotuned)
 		state.fm_dial = m_fmradiodial;
+	if (m_distancecounter >= 0.f)
+		state.measured_distance = m_distancecounter;
+	if (trainLengthMeasureTimer >= 0.f)
+		state.measurement_press = trainLengthMeasureTimer;
 	return state;
 }
 
@@ -969,6 +989,8 @@ void TTrain::CabState(cab_state const &State)
 		m_fmradiodial = *State.fm_dial;
 		m_fmradiotuned = true;
 	}
+	m_distancecounter = State.measured_distance.value_or(-1.f);
+	trainLengthMeasureTimer = State.measurement_press.value_or(-1.f);
 	// the switch of the lamp of the cab and the knobs of the receiver follow their states by themselves
 	ggCabLightDimButton.PutValue(Cabine[iCabn].bLightDim ? 1.f : 0.f);
 	ggInstrumentLightButton.PutValue(InstrumentLightActive ? 1.f : 0.f);
@@ -1122,8 +1144,7 @@ void TTrain::setDriveControls()
 	ggCompressorLocalButton.PutValue(onOffPosition(occupied->air.compressor.LocalSwitchOn()));
 	ggCompressorListButton.PutValue(static_cast<float>(occupied->air.compressor.ListPosition() - 1));
 	// motor overload relay threshold / shunt mode
-	auto const maxcurrentswitched{true == controlled->ShuntModeAllow ? controlled->ShuntMode : controlled->MotorOverloadRelayHighThreshold()};
-	ggMaxCurrentCtrl.PutValue(onOffPosition(maxcurrentswitched));
+	ggMaxCurrentCtrl.PutValue(onOffPosition(controlled->CurrentSwitchOn()));
 	ggEmergencyMotorsSwitch.PutValue(onOffPosition(controlled->EmergencyMotors()));
 	ggEmergencyExcitationSwitch.PutValue(onOffPosition(controlled->EmergencyExcitation()));
 	ggCoolingAutoSwitch.PutValue(onOffPosition(controlled->CoolingControl().automatic));

@@ -489,8 +489,9 @@ reflections above find it, the sky elsewhere, and the sun and the lamps as small
 water lets the bottom through, less the deeper it lies, tinting it with its colour, and gives back the light it scatters in
 the colour of the material; at the shore it fades out, without a hard edge where it meets the ground. How deep it is comes
 from the depth of the scene drawn before its colour, which the frame has with the contact shadows, the screen space
-reflections or the ambient occlusion in the light of the surfaces (with `gfx.ssr` on, as by default). Without it, and in the
-reflections, the water is as clear as the alpha of its colour says, as before.
+reflections or the ambient occlusion in the light of the surfaces (with `gfx.ssr` on, as by default). Without it, in the
+reflections, and where the water is drawn opaque (it's in that depth itself then), the water is as clear as the alpha of its
+colour says, as before.
 
 The entries of the existing materials keep their meaning: `param_color` rgb is the colour of the water and a how murky it is
 (0: one sees about 12 metres into it, 1: half a metre; 0.7 as shipped is about 4 metres), `param_wave_strength` how steep the

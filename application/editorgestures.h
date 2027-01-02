@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 
 #include "imgui/imgui.h"
+#include "application/uistyle.h"
 #include "utilities/translation.h"
 
 ImU32 const kGestureLit{IM_COL32(90, 175, 255, 255)};
@@ -125,18 +126,18 @@ inline bool gesture_is_key(std::string const &Word)
 }
 
 // the words joined by "+"
-inline std::vector<std::string> gesture_parts(std::string const &Word)
+inline std::vector<std::string> gesture_parts(std::string_view const Word)
 {
 	std::vector<std::string> parts;
 	std::size_t from{0};
 	auto plus{Word.find('+', from)};
-	while (plus != std::string::npos && plus > from)
+	while (plus != std::string_view::npos && plus > from)
 	{
-		parts.push_back(Word.substr(from, plus - from));
+		parts.emplace_back(Word.substr(from, plus - from));
 		from = plus + 1;
 		plus = Word.find('+', from);
 	}
-	parts.push_back(Word.substr(from));
+	parts.emplace_back(Word.substr(from));
 	return parts;
 }
 
@@ -277,7 +278,7 @@ inline void gesture_rows(std::vector<std::pair<char const *, char const *>> cons
 			auto const left{ImGui::GetCursorPosX()};
 			auto const *keys{STR_C(Rows[i].first)};
 			auto const room{ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(keys).x - ImGui::GetStyle().ItemSpacing.x};
-			ImGui::TextColored(ImVec4(1.0f, 0.83f, 0.3f, 1.0f), "%s", keys);
+			ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.83f, 0.3f, 1.0f)), "%s", keys);
 			if (room >= font * 9.0f)
 				ImGui::SameLine();
 			else

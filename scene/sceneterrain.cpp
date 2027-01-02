@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "scene/sceneterrain.h"
 
+#include "scene/diffusetexture.h"
 #include "scene/scene.h"
 #include "rendering/renderer.h"
 #include "rendering/nullrenderer.h"
@@ -352,11 +353,10 @@ terrain_source::material fetch_material(std::string const &Name)
 	terrain_source::material material;
 	material.handle = GfxRenderer->Fetch_Material(Name);
 	// the appearance is determined from the assigned diffuse texture, the same way it's done for the geometry loaded from text
-	auto const texturehandle = material.handle != null_handle ? GfxRenderer->Material(material.handle)->GetTexture(0) : null_handle;
-	auto const &texture = texturehandle ? GfxRenderer->Texture(texturehandle) : *ITexture::null_texture();
-	material.clamps = texturehandle ? contains(texture.get_traits(), 's') : false;
-	material.clampt = texturehandle ? contains(texture.get_traits(), 't') : false;
-	material.translucent = (texturehandle != null_handle) && contains(texture.get_name(), '@') && (true == texture.get_has_alpha());
+	auto const texture{DiffuseTextureOf(material.handle)};
+	material.clamps = texture.clampS;
+	material.clampt = texture.clampT;
+	material.translucent = texture.translucent;
 	if (Global.CreateSwitchTrackbeds)
 	{
 		// geometry with blacklisted texture, part of old switch trackbed
@@ -611,7 +611,7 @@ void put_section(std::string &Output, std::uint32_t const Sectionindex, basic_se
 }
 
 // gives up on the file being written. returns: false, for the caller to pass on
-bool discard(std::ofstream &Output, std::string const &Filename)
+bool discard(std::ofstream &Output, std::filesystem::path const &Filename)
 {
 	Output.close();
 	std::error_code error;
@@ -620,12 +620,12 @@ bool discard(std::ofstream &Output, std::string const &Filename)
 }
 
 // stores what was taken in from the text in specified file. returns: true on success, false otherwise
-bool write_content(conversion &Conversion, std::vector<std::string> const &Materials, std::string const &Filename, std::string &Message)
+bool write_content(conversion &Conversion, std::vector<std::string> const &Materials, std::filesystem::path const &Filename, std::string &Message)
 {
 	std::ofstream output{Filename, std::ios::binary | std::ios::trunc};
 	if (output.fail())
 	{
-		Message = "can't write to file \"" + Filename + "\"";
+		Message = "can't write to file \"" + Filename.string() + "\"";
 		return false;
 	}
 
@@ -689,7 +689,7 @@ bool write_content(conversion &Conversion, std::vector<std::string> const &Mater
 	output.flush();
 	if (output.fail())
 	{
-		Message = "can't write to file \"" + Filename + "\"";
+		Message = "can't write to file \"" + Filename.string() + "\"";
 		return discard(output, Filename);
 	}
 	return true;
@@ -708,7 +708,7 @@ bool terrain_file::write(std::string const &Text, std::string const &Binaryfile,
 		return false;
 	}
 
-	auto const temporaryfile{Binaryfile + ".tmp"};
+	std::filesystem::path const temporaryfile{Binaryfile + ".tmp"};
 	if (false == write_content(terrain, scope.materials(), temporaryfile, Message))
 	{
 		return false;

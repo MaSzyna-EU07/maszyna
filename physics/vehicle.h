@@ -31,6 +31,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/vehicletypes.h"
 #include "physics/components/dieselengine.h"
 #include "physics/components/inductionmotor.h"
+#include "physics/components/tractioncut.h"
 #include "physics/components/braking.h"
 #include "physics/components/airsupply.h"
 #include "physics/components/devices.h"
@@ -526,6 +527,7 @@ struct TCoupling
 	double adapter_length{0.0}; // meters, value added on the given end to standard vehicle (half)length
 	double adapter_height{0.0}; // meters, distance from rail level
 	TCouplerType adapter_type = TCouplerType::NoCoupler; // CouplerType override if other than NoCoupler
+	bool adapter_handled{false}; // an adapter was put on or taken off this end since the vehicle was made: a simulation snapshot keeps which
 
 	power_coupling power_high;
 	power_coupling power_110v;
@@ -946,6 +948,10 @@ class Vehicle
 	/*- dla lokomotyw z silnikami indukcyjnymi -*/
 	// the drive of induction motors (physics/components/inductionmotor.h)
 	InductionMotor inductionMotor;
+	// the speeds its traction is cut off over (physics/components/tractioncut.h)
+	physics::TractionCut tractionCut;
+	// the shunting mode of a drive with ShuntVmax, set by the switch of CurrentSwitch()
+	bool ShuntDriveOn() const { return tractionCut.HasShuntMode() && motorOverloadRelayHighThreshold; }
 
 	/*-dla wagonow*/
 	struct load_attributes
@@ -1056,6 +1062,7 @@ class Vehicle
 	bool const &SandDose() const { return sandDose; } /*! poslizg kol, sypanie piasku*/
 	bool SandDoseManual = false; /*piaskowanie reczne*/
 	bool SandDoseAuto = false; /*piaskowanie automatyczne*/
+	bool SandsBySlip() const { return sandsBySlip; } // slipping wheels get sand by themselves (AutoSand); otherwise only from the driver: by the button or from the AI
 	bool SandDoseAutoAllow = true; /*zezwolenie na automatyczne piaskowanie*/
 	double Sand = 0.0; /*ilosc piasku*/
 	/*! przyrosty cisnienia w kroku czasowym*/
@@ -1288,6 +1295,9 @@ class Vehicle
 	// suggested pantograph setup in shunting (AI: ShuntPantstate=, eu07/maszyna#461), the bits as in Pantstate: 1 front,
 	// 2 rear, 3 both; 0 (the default) shunts with the pantographs handled as in train mode
 	int const &AIHintShuntPantstate() const { return aiHintShuntPantstate; }
+	// the AI may change between the wire and the genset by itself, and counts the genset as power (AI: GensetTakeover=).
+	// without it the genset is nothing to the AI
+	bool AIHintGensetTakeover() const { return aiHintGensetTakeover && Genset.fitted(); }
 	bool AIHintPantUpIfIdle{true}; // whether raise both pantographs if idling for a while
 	double const &AIHintLocalBrakeAccFactor() const { return aiHintLocalBrakeAccFactor; } // suggested acceleration weight for local brake operation
 
@@ -1422,6 +1432,9 @@ class Vehicle
 	bool IncBrakeLevel(); // wersja na użytek AI
 	bool ChangeCab(int direction);
 	bool CurrentSwitch(bool const State);
+	// what the switch of CurrentSwitch() is set to: the shunt mode of the vehicles which have one, or the high threshold of the
+	// motor overload relay, which is the shunting mode of a drive with ShuntVmax
+	bool CurrentSwitchOn() const { return ShuntModeAllow && false == tractionCut.HasShuntMode() ? ShuntMode : motorOverloadRelayHighThreshold; }
 	// the switch of running on part of the motors, PoweredAxlesEmergency: only with the master controller at 0
 	bool EmergencyMotorsSwitch(bool State);
 	// running on part of the motors
@@ -1901,6 +1914,7 @@ class Vehicle
 	double GensetTractionPowerLimit() const; // [kW] at the wheels, the largest double unless running on the genset
 	double WorkingTractionPower() const; // [kW] at the wheels, of the inverters of the vehicle which work
 	double TrainTractionPowerLimit() const; // [kW] at the wheels, the vehicle's part of TrainPmax, the largest double without it
+	double GensetAuxiliaryPower() const; // [kW] taken of the genset beside the traction of the vehicle, 0 unless running on it
 	double CatenaryCurrent() const; // [A] what the vehicle draws through its pantographs, if they touch the wire
 	// whether the main circuit feeds what runs on it (the converter, a compressor, the heating, the motor and resistor
 	// blowers, the traction motors): the line breaker closed, and where it closes ahead of the pantographs and holds
@@ -2220,6 +2234,7 @@ class Vehicle
 	double totalMass = 0.0;
 	double ft = 0.0;
 	int scndCtrlPosNo = 0;
+	bool sandsBySlip{true}; // AutoSand
 	bool slippingWheels = false;
 	int nAxles = 0;
 	bool speedCtrl = false;
@@ -2305,6 +2320,7 @@ class Vehicle
 	UniversalEmergency uniCtrlEmergency{UniversalEmergency::none};
 	double eAngleValue = std::numbers::pi * 0.5;
 	int aiHintShuntPantstate{0};
+	bool aiHintGensetTakeover{false};
 	double aiHintLocalBrakeAccFactor{1.05};
 	int derailSide{0};
 	horn_supply hornSupply{horn_supply::air};
@@ -2422,6 +2438,7 @@ class Vehicle
 	void LoadFIZ_EngineDiesel(std::string const &Input);
 	void LoadFIZ_EngineDieselElectric(std::string const &Input);
 	void LoadFIZ_EngineInductionMotor(std::string const &Input);
+	void LoadFIZ_EngineInductionBraking(std::string const &Input);
 	void LoadFIZ_EngineDieselShared(std::string const &Input);
 	void LoadFIZ_Switches(std::string const &Input);
 	void LoadFIZ_MotorParamTable(std::string const &Input);
@@ -2454,6 +2471,8 @@ class Vehicle
 	bool readV2NMAXList(std::string const &line);
 	bool readHTCList(std::string const &line);
 	bool readPmaxList(std::string const &line);
+	bool openDriveCurve(std::string const &line);
+	bool readDriveCurveRow(std::string const &line);
 	bool readFFList(std::string const &line);
 	bool readFFEDList(std::string const &line);
 	bool readWWList(std::string const &line);

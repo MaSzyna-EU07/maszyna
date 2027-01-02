@@ -40,6 +40,7 @@ struct catenary_span_extras {
     bool const *rope2set { nullptr };
     double const *spread { nullptr };
     double const *pull { nullptr };
+    bool const *anchored { nullptr };
 };
 
 // gives a span the type of the catenary of the word "type" and chooses the spacing of the droppers; called after the points of the span are loaded.
@@ -52,12 +53,20 @@ void catenary_span_assign( TTraction &Traction, std::string const &Symbol, doubl
     catenary_span_extras const &Extra = {} );
 // Extra.pull (the words "pull <from> <whole>"): the span is a part of a distance between suspensions which is divided by pull-offs - it begins
 // <from> m from the first suspension of a distance of the length <whole>. The droppers of the table for the whole distance, no Y rope at the pull-off
+// Extra.anchored (the word "anchored start|end"): which end of the span is at an anchoring - a long one has a few droppers by the other end
 // section insulator in a span (the words "gap contact <from> <to>" / "gap messenger <from> <to>"): the sections of the contact wires and of the messenger wire
 // in whose place the insulator stands - not drawn, nor the droppers in them. Distances in the plan from the first end of the span (pPoint1),
 // along the direction of the span; Contact / Messenger nullptr = without a gap
 void catenary_span_gaps( TTraction const &Traction, double const *Contact, double const *Messenger );
 // masts without Y at the start and the end of the span (the words "noy start|end")
 void catenary_span_no_y( TTraction const &Traction, bool Start, bool End );
+// droppers of the span not drawn, the messenger wire hanging as with them (section break: they hold the wires of the other chain)
+void catenary_span_undropped( TTraction &Traction );
+// contact wires held by the droppers of another chain (section break): without their own sag, bent smoothly at the ends of the span by the
+// changes of their slope there (At start, at end; 0 - none) shared with the next span
+void catenary_span_bends( TTraction &Traction, double Atstart, double Atend );
+// the droppers from From to To (in the plan from pPoint1) go to the nearer end of it, off the insulators of another chain there
+void catenary_span_keep_clear( TTraction &Traction, double From, double To );
 // gap in the contact wires (section insulator), in the plan from pPoint1; false - without a gap
 bool catenary_span_contact_gap( TTraction const &Traction, double &From, double &To );
 // point of the messenger wire (Messenger) or of the axis of the contact wires at the distance Along in the plan from the first end of the span, of a span
@@ -106,15 +115,15 @@ struct catenary_solid {
 // a span whose turn hasn't come yet keeps what it has – the solids of the distance before, or none (its lines are drawn then)
 catenary_solid catenary_span_solid( TTraction &Traction, glm::dvec3 const &Camera, bool Spread = false );
 // span after a change of its neighbours (e.g. in the editor): the lines computed anew, the solids will be made anew
-void catenary_span_refresh( TTraction &Traction );
+void catenary_span_refresh( TTraction const &Traction );
 // releases the lines and the solids of a span before it is removed
-void catenary_span_release( TTraction &Traction );
+void catenary_span_release( TTraction const &Traction );
 // attaches to the solids of a span a solid from outside of it (rope of the anchoring at its end; triangles in the axes of the scenery), drawn
 // along with it from near, of steel. An empty list detaches it. false when the span isn't drawn by the type of the catenary
 // Copper - solids in the colour of the wires (cords 9811). Without a default argument: an empty vector of an incomplete type as a default argument
 // is checked by MSVC already at the declaration and doesn't compile (C2036) in files without world/catenary_network.h
 // Lines - cords as sections (pairs of points), drawn from afar in the lines of the span
-bool catenary_span_attach( TTraction &Traction, std::array<std::vector<catenary::solid_vertex>, kRopeLooks> const &Triangles, std::vector<catenary::solid_vertex> const &Copper,
+bool catenary_span_attach( TTraction const &Traction, std::array<std::vector<catenary::solid_vertex>, kRopeLooks> const &Triangles, std::vector<catenary::solid_vertex> const &Copper,
     std::array<std::vector<catenary::solid_vertex>, kAluStates> const &Alu, std::vector<catenary::vec3> const &Lines,
     std::array<std::vector<catenary::solid_vertex>, kPaintLooks> const &Paint );
 

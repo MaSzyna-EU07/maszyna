@@ -13,6 +13,8 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include <array>
+#include <limits>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -42,7 +44,7 @@ void catenary_scene_entry( std::vector<std::string> const &Tokens, std::string c
 // "skin <tekstura>" w pliku scenerii: domyślna tekstura podwieszeń tego pliku (jak w osobnym pliku sieci)
 void catenary_scene_skin( cParser &Input, std::string const &File );
 // the skin read (the case kept), from the text or from its record alike
-void catenary_scene_skin( std::string const &Skin, std::string const &File );
+void catenary_scene_skin( std::string_view Skin, std::string const &File );
 // po wczytaniu wpisów scenerii, przed InitTraction: dodaje zebrane wpisy sieci z plików scenerii
 void catenary_scene_loaded();
 // po wczytaniu scenerii: wiąże podwieszenia z konstrukcjami wsporczymi i przęsłami po nazwach, zgłasza braki
@@ -168,6 +170,10 @@ std::vector<std::size_t> catenary_chain_members( std::size_t Index );
 bool catenary_chain_messenger_early( std::size_t Index, bool Start );
 // przęsło łańcucha między jego podwieszeniami Member i Member+1 (numeracja catenary_chain_members, bez kotwień); nullptr - nie ma
 TTraction const *catenary_chain_member_span( std::size_t Index, std::size_t Member );
+// Member przęsła od kotwienia początkowego do pierwszego podwieszenia; przęsło do końcowego ma numer ostatniego podwieszenia
+inline constexpr std::size_t catenary_start_anchor_span { std::numeric_limits<std::size_t>::max() };
+// końce przewodu przęsła do kotwienia początkowego (Start) albo końcowego, w kolejności łańcucha; nic - nie ma go albo się nie złożyło
+std::optional<std::pair<glm::dvec3, glm::dvec3>> catenary_chain_anchor_span( std::size_t Index, bool Start );
 // dodaje łańcuch (podwieszenia muszą mieć nazwy i być w tym samym pliku) i od razu robi jego przęsła. zwraca numer
 // łańcuch od nowa (wysięgniki, kotwienia, przęsła); cała sieć od nowa - długo przy dużej scenerii
 void catenary_chain_refresh( std::size_t Index );
@@ -356,6 +362,26 @@ std::string catenary_scene_new_anchor_name( std::string_view File );
 void catenary_scene_temperature();
 // zmiana temperatury w grze i w edytorze (Jan 2026-12-05: wszystko naraz zamrażało grę): tylko zaznacza, przelicza catenary_scene_frame
 void catenary_scene_temperature_later();
+// elements of the catenary raised (lowered below 0) together, as the rails under them went: each with all its points
+struct catenary_raise {
+    enum class element { suspension, gantry, anchor };
+    element kind { element::suspension };
+    std::size_t index { 0 };
+    double by { 0.0 };  // m
+};
+// Their data changes at once. What stands follows in catenary_scene_frame, a piece at a time: each of them and each span at them once,
+// however many there are
+void catenary_scene_raise( std::vector<catenary_raise> const &Raises );
+// whether some of it is still to be put up again
+bool catenary_scene_raising();
+// what stands as one and can only go up or down as a whole: a pole with all its cantilevers and anchorings, a gantry of any number of spans
+// with what hangs on it, pull-offs over many tracks with the pole their rope comes from
+struct catenary_structure {
+    std::vector<std::size_t> suspensions;
+    std::vector<std::size_t> gantries;
+    std::vector<std::size_t> anchors;
+};
+std::vector<catenary_structure> catenary_scene_structures_standing();
 // co klatkę: łańcuchy i kotwienia czekające na nową temperaturę, najbliższe kamery najpierw, ok. 2 ms na klatkę; dalej niż 2 km od kamery
 // czekają, aż podjedzie. Zwraca, ile przeliczono
 std::size_t catenary_scene_frame( glm::dvec3 const &Camera );

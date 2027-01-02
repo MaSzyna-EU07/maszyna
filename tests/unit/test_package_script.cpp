@@ -398,6 +398,7 @@ TEST_CASE("a stored file edited as a script keeps records, and no new text goes 
 }
 
 TEST_CASE("a map is shown with its long lists folded and its tracks point by point, and given back as it was") {
+	world_source_checks::Register();
 	std::string const triangle{"node -1 0 none triangles grass 0 0 0 0 1 0 0 0 end 1 0 0 0 1 0 1 0 end 1 0 1 0 1 0 1 1 endtri\n"};
 	std::string const track{"node -1 0 t1 track normal 100 1.435 0.15 25 20 0 flat vis rail 4 bed 0.2 2.75 2.5 1 0 2 0 0 0 0 0 0 0 3 0 4 0 0 event2 e endtrack\n"};
 	std::string const span{"node -1 0 none traction sec 3500 4500 0.01 Cu 3 1 1 5 2 3 5 4 1 7 2 3 7 4 -0.4 4 3 0.04 vis endtraction\n"};
@@ -723,8 +724,11 @@ TEST_CASE("the script is typed in, copied, undone, put right by its proposals an
 	script.FixAlike(0);
 	typed.Frames();
 	auto right{faulty};
-	for (auto place{right.find("multipel")}; place != std::string::npos; place = right.find("multipel"))
+	auto place{right.find("multipel")};
+	while (place != std::string::npos) {
 		right.replace(place, 8, "multiple");
+		place = right.find("multipel");
+	}
 	CHECK(script.Written() == right);
 	typed.Key(ImGuiKey_Z, {ImGuiMod_Ctrl});
 	CHECK(script.Written() == faulty);
@@ -1315,15 +1319,15 @@ TEST_CASE("a folded list right ahead of another one is taken away whole") {
 	auto const event{text.find("event a")};
 	REQUIRE(event != std::string::npos);
 	auto const fold{text.rfind("/*\x01", event)};
-	auto const next{text.find("/*\x01", event)};
+	auto const following{text.find("/*\x01", event)};
 	REQUIRE(fold != std::string::npos);
-	REQUIRE(next != std::string::npos);
+	REQUIRE(following != std::string::npos);
 	// the event first, so that the two lists stand one after another; then the first of them
-	script.GoTo(event, next);
+	script.GoTo(event, following);
 	typed.Frames();
 	typed.Key(ImGuiKey_Delete);
 	auto const two{std::string{script.Current().Text()}};
-	REQUIRE(two.size() == text.size() - (next - event));
+	REQUIRE(two.size() == text.size() - (following - event));
 	script.GoTo(fold, event);
 	typed.Frames();
 	typed.Key(ImGuiKey_Delete);

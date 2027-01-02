@@ -61,7 +61,11 @@ void editor_mode::draw_catenary_overlay() const
 	if (m_catenary_editor)
 		m_catenary_editor->draw_catenary_overlay();
 }
-void editor_mode::render_catenary_ui() { catenary_tool().render_catenary_ui(); }
+void editor_mode::render_catenary_ui()
+{
+	render_catenary_follow();
+	catenary_tool().render_catenary_ui();
+}
 void editor_mode::catenary_saved()
 {
 	if (m_catenary_editor)
@@ -204,6 +208,8 @@ void editor_mode::push_road_snapshot(editor_road::record Record)
 	snap.roads = std::move(Record);
 	m_history.push_back(std::move(snap));
 	g_redo.clear();
+	// the roads changed are brought to the rails they cross, once the change is done
+	crossings_changed(m_history.back().roads);
 }
 
 void editor_mode::restore_road_snapshot(EditorSnapshot const &Snapshot, std::vector<EditorSnapshot> &Opposite, bool const Undo)

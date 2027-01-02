@@ -27,6 +27,7 @@
 #pragma once
 #include <array>
 #include <map>
+#include <optional>
 #include <set>
 #include <string_view>
 #include <string>
@@ -105,6 +106,9 @@ struct cantilever_scheme {
                                     // the cantilever is put together without warnings (or with the fewest of them), trying from the one nearest
     double tube_prefer { 0.0 };     // to the preferred lift (e.g. the position of the assemblies)
     std::map<std::string, std::string, std::less<>> roles; // role -> part
+    // the attachment of the strut follows the messenger wire when that hangs at another height than in the scheme: the cards with three
+    // attachments and the horizontal tube which holds the messenger wire alone (100x, 101x)
+    bool strut_follows() const;
 };
 
 // assembly settings common to all the schemes
@@ -156,6 +160,9 @@ struct cantilever_pole {
     // the mast carries the arms of the reinforcing feeder (49xx, the old standard ESN-2141/2510/2635A; the word "feeder"); the mounting chosen as
     // for 6130 - by the depth of the mast (lengths of the screws) or by the channel section (width) for the arms of the old standard
     bool feeder { false };
+    // how the supports of a disconnector (entries "disconnector_mounting", cards 23-0541/0542) hold on the mast: "hooks" - hook bolts and
+    // clamps on the flanges of the channels, "rods" - a clamp round the whole mast; empty - none fit, the disconnector stands without them
+    std::string disconnector;
     // mast of a portal with a cantilever (made of the entry "mast" with mountings): the portal puts the model, not the cantilever; mount_max under
     // the beam of the portal is computed by the scenery by its level (mast_low/mast_high minus below_beam), here - under the lower mounting
     bool   gantry { false };
@@ -174,6 +181,10 @@ struct cantilever_pole {
 
 // copy of the mast lifted by Lift (negative - lowered) relative to the rail head: the top, the highest and the lowest mounting go with it
 cantilever_pole lifted_pole( cantilever_pole const &Pole, double Lift );
+
+// the set a texture belongs to: its name without the folder, the wear (new, used, old, extreme) and what follows it, or without its
+// number ("siec_trakcyjna/siec_slupy_used_ral7001" - "siec_slupy", "stz_zk_1" - "stz_zk"). A model takes only the textures of one set
+std::string_view skin_set( std::string_view Skin );
 
 // mounting on a mast: the front with the point of the attachment, optionally the back on the other side of the mast, a hinge or a rod with an eye.
 // axes as of the other parts: zero on the plane which touches the mast, halfway between the screws, the mast in +Y
@@ -209,7 +220,7 @@ struct earthing_arm {
     double turn { 0.0 };                // rotation of the model about the vertical, degrees (arrester: when the model lies in another way than the mountings); the points are turned with it
     double back_turn { 0.0 };           // rotation of the back alone about the vertical, degrees (7310-00 on 1701: 180, user 2026-11-21)
     // arrester: the direction in which the cord leaves the terminal (the point "wire_end" of the model, e.g. wire_2_end) - the cord goes straight to it first
-    double wire_end[ 3 ] { 0.0, 0.0, 0.0 };
+    std::array<double, 3> wire_end { 0.0, 0.0, 0.0 };
     bool has_wire_end { false };
     // arrester: the terminal of the earthing (wire_1) and the direction in which its cord leaves (wire_1_end)
     std::array<double, 3> earth { 0.0, 0.0, 0.0 };
@@ -356,6 +367,35 @@ struct disconnector_unit {
     std::array<double, 3> wire_ground { 0.0, 0.0, 0.0 };
 };
 
+// support of a disconnector on a mast (entry "disconnector_mounting", cards 23-0541/0542): "bracket" 4750 under the disconnector, "guide" 4770
+// of its rod, "hand" 4790 and "motor" 4780 under the box of the drive, "screws" - what holds them all on the mast. Axes of the models: X away
+// from the mast with zero on its face, Y along the face, Z up
+struct disconnector_mounting {
+    std::string name;
+    std::string front;                  // the support itself
+    std::string back;                   // its angle on the other side of the mast (only with rods)
+    std::string skin;                   // texture without the word of the wear (_new, _used, ...); empty - that of the fittings
+    std::vector<double> rows;           // heights of the axes of the screws
+    std::array<double, 2> seat { 0.0, 0.0 };    // X, Z of what stands on it (the middle of the base of the disconnector, the back of the box)
+    double shift { 0.0 };               // along the face, so that its feet meet the box
+    std::vector<std::pair<double, std::string>> hooks;  // pair of hook bolts for the height of the channel section [m]
+    std::vector<std::pair<double, std::string>> rods;   // rod by its length behind the face [m], rising
+    std::string clamp;                  // clamp on a flange, on the side of a mast of two channels
+    std::string nut;                    // nut on the end of a rod
+};
+// box of the drive of a disconnector (entry "disconnector_drive", 7460 / 7470): zero on its back, at the bottom
+struct disconnector_drive {
+    std::string name;
+    std::string body;
+    std::string lever;                  // zero in its axis, along +X; empty - a drive without a lever
+    std::string skin;
+    std::array<double, 3> pivot { 0.0, 0.0, 0.0 };
+    std::array<double, 2> angles { 0.0, 0.0 };  // of the lever with the disconnector closed and at its full turn [degrees up]
+    std::array<double, 3> rod { 0.0, 0.0, 0.0 };        // where the rod goes in
+    std::vector<double> feet;           // heights of the supports over the bottom of the box
+    bool motor { false };
+};
+
 // a single block of the way of assembly: the keyword and its arguments, as in the data file
 struct cantilever_step {
     std::string op;
@@ -407,7 +447,36 @@ struct gantry_mast {
     int    sides { 1 };
     double turn { 0.0 };
     std::string drop;
+    // "socket 2": ending of the names of the parts of a girder made for this mast, put in place of their "*"
+    std::string socket;
+    // "skins <path with *> <words after commas>": the textures of the gantry on this mast, the first one the default; without it any texture
+    std::vector<std::string> skins;
+    std::string const &skin_for( std::string const &Wanted ) const;
 };
+// beam put together from parts (user 2026-12-31: the old portals), an entry of its own which makes a beam for each number of bays.
+// The zero of the parts is on the axis of the mast (start, finish, pin) or in the node nearer to the start (bay, middle, brace), X along
+// the beam; the parts of the other half are turned by 180 degrees
+struct gantry_girder {
+    std::string start;                  // ends of the beam with the sockets for the masts
+    std::string finish;
+    std::string bay;
+    std::string middle;                 // the bay where both halves meet
+    std::string brace;                  // cross in the plane of a node; empty = none
+    std::string pin;                    // part of its own at both masts; empty = none
+    double cell { 0.0 };                // length of a bay
+    double head { 0.0 };                // from the axis of the mast to the first node, at the start and at the finish
+    double tail { 0.0 };
+    int    step { 4 };                  // the braces go every so many nodes
+    int    bays { 0 };
+};
+// a part of a girder: the distance of its zero from the axis of the first mast
+struct gantry_piece {
+    std::string model;
+    double position { 0.0 };
+    bool reversed { false };
+};
+// parts of the girder between masts with the sockets First and Second
+std::vector<gantry_piece> gantry_pieces( gantry_girder const &Girder, std::string_view First, std::string_view Second );
 // beam of a portal: the model with its zero on the axis of the first mast at the bottom of the beam, X of the model along the beam
 struct gantry_beam {
     std::string name;
@@ -419,11 +488,24 @@ struct gantry_beam {
     bool semi { false };                // beam of a half-portal: a part of the model of the mast (without a model of its own)
     // rotation of the model about the vertical through its zero, degrees (Jan, 2026-12-01: the beams ESN-542 go along -X in the model, "turn 180")
     double turn { 0.0 };
+    // "named": the beam fits only the masts which name it in "beams"
+    bool named { false };
+    // "gap": distance of the zero of the model from the wall of the mast (single element past the end of another beam)
+    double gap { 0.0 };
+    std::optional<gantry_girder> girder;    // put together from parts: no model of its own, the span is the distance between the axes of the masts
 };
 
-// distance between the axes of the masts of a portal: between the walls of the masts it is 0.20 m less than the number of the beam (E101: 9.9 m), the offsets of the masts are added to get to the axes
+// whether the beam goes on the mast
+bool gantry_takes( gantry_mast const &Mast, gantry_beam const &Beam );
+
+// what the distance between the axes of the masts with the offsets First and Second has over the span of the beam: between the walls of the masts it is 0.20 m less than the number of the beam (E101: 9.9 m), the offsets of the masts are added to get to the axes
+inline double gantry_excess( gantry_beam const &Beam, double const First, double const Second ) {
+    return Beam.girder.has_value() ? 0.0 : First + Second - 0.20;
+}
+
+// distance between the axes of the masts of a portal
 inline double gantry_spacing( gantry_beam const &Beam, gantry_mast const &First, gantry_mast const &Second ) {
-    return Beam.span - 0.20 + First.offset + Second.offset;
+    return Beam.span + gantry_excess( Beam, First.offset, Second.offset );
 }
 
 class cantilever_catalog {
@@ -453,6 +535,9 @@ public:
     catenary::lpn_mount const *lpn_gantry_mount() const;
     // disconnector made of models for the blade Name (e.g. "7430"); nullptr - a placeholder
     catenary::disconnector_unit const *disconnector_unit( std::string_view Name ) const;
+    // support of a disconnector ("bracket", "guide", "hand", "motor", "screws"); nullptr - none
+    catenary::disconnector_mounting const *disconnector_mounting( std::string_view Name ) const;
+    std::vector<catenary::disconnector_drive> const &disconnector_drives() const { return m_disconnector_drives; }
     cantilever_assembly const *assembly( std::string const &Name ) const;
     // card of the same ten as Card whose range A covers the given distance; nullptr if there is none
     cantilever_scheme const *scheme_for_reach( int Card, int Execution, double Reach ) const;
@@ -473,9 +558,11 @@ public:
     std::map<std::pair<int, int>, cantilever_scheme> const &schemes() const { return m_schemes; }
     std::map<std::string, cantilever_part, std::less<>> const &parts() const { return m_parts; }
     std::map<std::string, cantilever_pole, std::less<>> const &poles() const { return m_poles; }
-    cantilever_rules rules;
+    // the numbers of the entry "rules"
+    cantilever_rules const &rules() const { return m_rules; }
 
 private:
+    cantilever_rules m_rules;
     std::string m_models { "siec_trakcyjna/components/" };
     std::map<std::string, cantilever_part, std::less<>> m_parts;
     std::map<std::string, cantilever_registration, std::less<>> m_registrations;
@@ -488,6 +575,8 @@ private:
     std::map<std::string, catenary::lpn_model, std::less<>> m_lpn_models;
     std::vector<catenary::lpn_mount> m_lpn_mounts;
     std::vector<catenary::disconnector_unit> m_disconnector_units;
+    std::vector<catenary::disconnector_mounting> m_disconnector_mountings;
+    std::vector<catenary::disconnector_drive> m_disconnector_drives;
     std::map<std::string, cantilever_assembly, std::less<>> m_assemblies;
     std::map<std::string, gantry_mast, std::less<>> m_masts;
     std::map<std::string, gantry_beam, std::less<>> m_beams;
@@ -537,14 +626,6 @@ struct cantilever_result {
 // the reason goes to Result.warnings then
 bool solve_cantilever( cantilever_catalog const &Catalog, cantilever_scheme const &Scheme, cantilever_input const &Input, cantilever_result &Result );
 
-// cantilever on a mast. Axes as in solve_cantilever (zero on the axis of the contact wires, Y horizontal towards the mast, Z up);
-// the axis of the mast lies at Y = Distance, the rail head at Z = RailHead (usually negative), the messenger wire at Messenger.
-// The attachments of the insulators come from the mountings of the mast: the heights from the scheme (the attachment of the stay follows the messenger wire when it hangs
-// higher than in the scheme), the distance from the axis from the depth of the mast at the height of the mounting and from the mounting points. The axis of the screws
-// of the mounting of the stay doesn't go over mount_max of the mast. The mast, mountings, backs, the hinge and the rod go to Result.parts too.
-bool solve_cantilever_on_pole( cantilever_catalog const &Catalog, cantilever_scheme const &Scheme, cantilever_pole const &Pole,
-    double Distance, double RailHead, cantilever_point const &Messenger, std::map<std::string, std::string, std::less<>> const &Overrides, cantilever_result &Result );
-
 // umbrella: the second cantilever on the same mast, on its opposite side. The heights of the mountings (stay, strut, steady) counted from the
 // rail head; a mounting of the list Shared goes to the given height as a half of a two-sided mounting (without a back; the roles of Nuts get
 // the half with nuts, i.e. "twin" of the mounting). The heights computed by the solver go to Result.values as "mount.<role>".
@@ -563,9 +644,24 @@ struct cantilever_umbrella {
     // lean of the mast with its mountings towards the track [degrees], a rotation about the axis along the track through the base of the mast (rail head)
     double lean { 0.0 };
 };
-bool solve_cantilever_on_pole( cantilever_catalog const &Catalog, cantilever_scheme const &Scheme, cantilever_pole const &Pole,
-    double Distance, double RailHead, cantilever_point const &Messenger, std::map<std::string, std::string, std::less<>> const &Overrides,
-    cantilever_umbrella const &Umbrella, cantilever_result &Result );
+
+// a cantilever to be put on a mast, kept by the caller for the time of the call
+struct pole_task {
+    cantilever_catalog const &catalog;
+    cantilever_scheme const &scheme;
+    cantilever_pole const &pole;
+    double distance;                    // of the axis of the mast from the axis of the contact wires
+    double railhead;
+    cantilever_umbrella const &umbrella;
+};
+
+// cantilever on a mast. Axes as in solve_cantilever (zero on the axis of the contact wires, Y horizontal towards the mast, Z up);
+// the axis of the mast lies at Y = distance, the rail head at Z = railhead (usually negative), the messenger wire at Messenger.
+// The attachments of the insulators come from the mountings of the mast: the heights from the scheme (the attachment of the stay follows the messenger wire when it hangs
+// higher than in the scheme), the distance from the axis from the depth of the mast at the height of the mounting and from the mounting points. The axis of the screws
+// of the mounting of the stay doesn't go over mount_max of the mast. The mast, mountings, backs, the hinge and the rod go to Result.parts too.
+bool solve_cantilever_on_pole( pole_task const &Task, cantilever_point const &Messenger, std::map<std::string, std::string, std::less<>> const &Overrides,
+    cantilever_result &Result );
 // common mountings of an umbrella from the heights computed separately for both sides (the values "mount.<role>" of the results): the pairs of mountings
 // with a half with nuts whose heights differ at most by rules.umbrella_spread go to the mean height. The same role
 // on both sides (4640/4650/4660): the nuts on the side Second. The strut of one side with the stay of the other one (4670, Jan,

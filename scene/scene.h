@@ -405,9 +405,6 @@ public:
     // whether the geometry of the Path is made, the cell made whole or in part (MakeGeometry())
     bool
         PathMade( TTrack const &Path ) const;
-	// the planes of the clumps of grass moved out of the shapes, to be drawn as the blades of the grass near (scene/grassclumps.h)
-	void
-	    TakeGrassClumps();
 	void
 	    create_map_geometry(std::vector<gfx::basic_vertex> &Bank, const gfx::geometrybank_handle Extra) const;
 	void
@@ -513,7 +510,7 @@ public:
     using memorycell_sequence = std::vector<TMemCell *>;
 // methods
     void
-	    launch_event(TEventLauncher *Launcher, bool local_only) const;
+	    launch_event(TEventLauncher const *Launcher, bool local_only) const;
     void
         enclose_area( scene::basic_node *Node );
 // members

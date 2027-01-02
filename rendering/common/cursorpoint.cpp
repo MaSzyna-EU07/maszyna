@@ -37,15 +37,16 @@ std::optional<glm::dvec3> gfx::CursorBlock::Point(CursorDepths const &Depths) co
 {
 	auto const centre{position - corner};
 	auto depth{Depths.at(centre)};
-	if (biased && (depth > 0.f))
+	if (depth > 0.f)
 	{
-		// the depth pass of the scene draws everything a little farther than it lies (an offset of -1, a slope of -1), so the colour
-		// pass passes on the same surface. the slope of the depth grows towards the horizon, and the ground seen at a grazing angle
-		// came out a pixel's worth of ground farther than it lies, metres off some way from the camera. the slope is taken back: the
-		// pixels next to it on the same triangle are moved by the same bias, so their difference is the slope; of the two sides the
-		// smaller, which is less likely to lie on another surface, and the larger of the two axes, the one implementations use for m.
-		// then the unit, r
-		depth += std::max(Depths.slope(centre, depth, {1, 0}), Depths.slope(centre, depth, {0, 1})) + std::ldexp(1.f, std::ilogb(depth) - 23);
+		// the depth pass of the scene draws everything a little farther than it lies, each renderer with a bias of its own, so the
+		// colour pass passes on the same surface. the slope of the depth grows towards the horizon, and the ground seen at a grazing
+		// angle came out up to a pixel's worth of ground farther than it lies, metres off some way from the camera. the bias is taken
+		// back: the pixels next to it on the same triangle are moved by the same one, so their difference is the slope; of the two
+		// sides the smaller, which is less likely to lie on another surface, and the larger of the two axes, the one implementations
+		// use for m. then the units, r
+		auto const slope{std::max(Depths.slope(centre, depth, {1, 0}), Depths.slope(centre, depth, {0, 1}))};
+		depth -= bias.slope * slope + bias.constant * std::ldexp(1.f, std::ilogb(depth) - 23);
 	}
 	if (false == (depth > 0.0f))
 	{

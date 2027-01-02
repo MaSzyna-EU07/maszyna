@@ -1,9 +1,11 @@
 #include "stdafx.h"
 #include "doctest.h"
+#include "logcapture.h"
 #include "vehicle.h"
 
 #include <algorithm>
 #include <array>
+#include <string>
 #include <vector>
 
 using test::definition;
@@ -588,4 +590,62 @@ TEST_CASE("wipers: a wiper the model doesn't have stands parked") {
 	CHECK_FALSE(wipers.IsReturning(7));
 	wipers.Fit(2); // never fewer
 	CHECK(wipers.Count() == 4);
+}
+
+TEST_CASE("wipers: Control=Groups and Groups of WiperList give the wipers a switch for each group") {
+	vehicle cab{wiper_list(nlohmann::ordered_json::array({{"0", "1.0", "0.0", "0.5"}, {"15", "1.0", "0.0", "0.5"}}))
+	                .set("WiperList", "Drive", "Pneumatic")
+	                .set("WiperList", "Control", "Groups")
+	                .set("WiperList", "Groups", "1,1,2,2")};
+	auto const &wipers{cab->wipers};
+	CHECK(wipers.config.control == physics::WiperControl::groups);
+	CHECK(wipers.SwitchOf(0) == 0);
+	CHECK(wipers.SwitchOf(1) == 0);
+	CHECK(wipers.SwitchOf(2) == 1);
+	CHECK(wipers.SwitchOf(3) == 1);
+	CHECK(wipers.SwitchOf(4) == -1); // not listed: the common switch
+	CHECK(wipers.ReducerOf(3) == 1);
+	CHECK(wipers.HasOwnSwitch(1));
+
+	// a group out of the switches, or not a number, leaves its wiper on the common switch, and the log says so
+	test::log_capture const log;
+	vehicle odd{wiper_list(nlohmann::ordered_json::array({{"0", "1.0", "0.0", "0.5"}}))
+	                .set("WiperList", "Control", "Groups")
+	                .set("WiperList", "Groups", "2,5,x,1")};
+	CHECK(odd->wipers.SwitchOf(0) == 1);
+	CHECK(odd->wipers.SwitchOf(1) == -1);
+	CHECK(odd->wipers.SwitchOf(2) == -1);
+	CHECK(odd->wipers.SwitchOf(3) == 0);
+	auto const logged{log.lines()};
+	CHECK(std::ranges::count_if(logged, [](std::string const &line) { return line.find("WiperList Groups entry") != std::string::npos; }) == 2);
+}
+
+TEST_CASE("wipers: the wipers of a group work by its switch and on its reducer, from either cab or none") {
+	auto wipers{wipersOf(physics::WiperDrive::pneumatic, physics::WiperControl::groups)};
+	wipers.config.groups = {0, 0, 1, 1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
+	wipers.config.minPressure = 1.5;
+	wipers.config.reducerMaxPressure = 5.0;
+	// the switch of the first desk: its two wipers, not the other two
+	wipers.StepSelector(0, 3);
+	CHECK(wipers.SelectorPosition(1) == 0);
+	run(wipers, {0, false, 6.0}, 0.8); // 0.5 s a stroke after 0.5 s parked
+	CHECK(wipers.Position(0) > 0.0);
+	CHECK(wipers.Position(1) > 0.0);
+	CHECK(wipers.Position(2) == 0.0);
+	CHECK(wipers.Position(3) == 0.0);
+	// the knob of the second desk sets the air of both its wipers
+	wipers.SetReducer(1, 0.0);
+	CHECK(wipers.DrivePressure(2, 8.0) == 0.0);
+	CHECK(wipers.DrivePressure(3, 8.0) == 0.0);
+	CHECK(wipers.DrivePressure(0, 8.0) == 5.0);
+	wipers.SetReducer(1, 1.0);
+	wipers.StepSelector(1, 3);
+	run(wipers, {0, false, 6.0}, 0.8);
+	CHECK(wipers.Position(2) > 0.0);
+	CHECK(wipers.Position(3) > 0.0);
+	// the common switch moves none of them
+	wipers.StepSelector(0, -3);
+	wipers.StepSelector(1, -3);
+	wipers.StepSelector(3);
+	CHECK(wipers.SelectorPosition(0) == 0);
 }

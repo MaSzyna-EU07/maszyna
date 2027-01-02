@@ -1,0 +1,37 @@
+# A closed line of four straights and four quarter curves, each curve laid again so that it takes over parts of the straights beside it.
+# The straights lie in both orders of their ends, so past the end of one beside a curve the way leads the long way round the loop
+#> append node -1 0 ua track normal 100 1.435 0.15 25.0 20 0 flat vis rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1 2000 0 2600 0 0 0 0 0 0 0 2000 0 2200 0 0 endtrack
+#> append node -1 0 ub track normal 100 1.435 0.15 25.0 20 0 flat vis rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1 2200 0 2800 0 0 0 0 0 0 0 2600 0 2800 0 0 endtrack
+#> append node -1 0 uc track normal 100 1.435 0.15 25.0 20 0 flat vis rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1 2800 0 2200 0 0 0 0 0 0 0 2800 0 2600 0 0 endtrack
+#> append node -1 0 ud track normal 100 1.435 0.15 25.0 20 0 flat vis rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1 2600 0 2000 0 0 0 0 0 0 0 2200 0 2000 0 0 endtrack
+wait 5
+join 2000 2600 2200 2800
+wait 1
+join 2600 2800 2800 2600
+wait 1
+join 2800 2200 2600 2000
+wait 1
+join 2200 2000 2000 2200
+wait 2
+expect steps 4
+route 2058 2742 1
+routevertex 0 230 40 40 0
+routeapply
+wait 2
+expect steps 5
+route 2742 2742 1
+routevertex 0 230 40 40 0
+routeapply
+wait 2
+expect steps 6
+route 2742 2058 1
+routevertex 0 230 40 40 0
+routeapply
+wait 2
+expect steps 7
+route 2058 2058 1
+routevertex 0 230 40 40 0
+routeapply
+wait 2
+expect steps 8
+quit

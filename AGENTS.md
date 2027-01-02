@@ -55,7 +55,8 @@ rather than after the mistake.
 ## The code builds and works with GCC, not only MSVC
 
 The "Linux x64 / GCC" job of `.github/workflows/build_bin.yml` builds with GCC 13 on ubuntu-24.04, and it has to pass. A change
-that compiles with MSVC only fails there, as a failed "Build binaries" check. So every change has to compile with GCC, and behave the
+that compiles with MSVC only fails there, as a failed "Build binaries" check (a push without code builds nothing and takes the
+result of the build before it). So every change has to compile with GCC, and behave the
 same with it, as well as with MSVC.
 
 Where no GCC is at hand, read the new code for what MSVC lets through and GCC doesn't:
@@ -283,7 +284,8 @@ picker (`launcher_mode`), not StarterNG.
 - A new feature that changes what the simulator does or shows with existing sceneries and vehicles can be turned off in
   `eu07.ini`, and turned off, the simulator behaves as it did before the feature. Editor tools and new optional entries of a
   format are covered by the points above. The settings come in layers (`utilities/globalsession.h` says how): a new one goes to the
-  highest layer it can, and a file includes the lowest one which has what it reads. The key is parsed in `utilities/Globals.cpp` (`global_settings::ConfigParse*`) and
+  highest layer it can, and a file includes the lowest one which has what it reads. The key is parsed in `utilities/Globals.cpp` (`global_settings::ConfigParse*`;
+  a key of one value is a row of a table there: `graphicsSettings`, `gfxSettings`, `limitedNumbers`...) and
   written by `global_settings::export_as_text`, which puts the settings in the log at start. `eu07.ini` is read from the user's
   profile (`user_config_path`), and from the game folder only when the profile has none; test the switch in the file that is
   actually read.

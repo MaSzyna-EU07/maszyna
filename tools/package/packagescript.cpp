@@ -129,7 +129,7 @@ bool looksLike(std::string_view const word, std::string_view const endWord) {
 bool listed(std::string_view list, std::string_view const word) {
 	while (false == list.empty()) {
 		auto const end{std::min(list.find(' '), list.size())};
-		if (list.substr(0, end) == word)
+		if (end == word.size() && list.starts_with(word))
 			return true;
 		list.remove_prefix(std::min(end + 1, list.size()));
 	}
@@ -352,18 +352,19 @@ public:
 			return std::move(m_problems);
 		auto const last{m_part.words.size() - 1};
 		using enum ScriptShape;
+		using enum Severity;
 		switch (m_part.shape) {
 		case whole:
 			checkWhole();
 			break;
 		case noEnd:
-			add(Severity::error, last, std::format(R"(the end word "{}" is missing: the game reads on, so what follows doesn't work)", m_part.endWord), after(last, " " + m_part.endWord));
+			add(error, last, std::format(R"(the end word "{}" is missing: the game reads on, so what follows doesn't work)", m_part.endWord), after(last, " " + m_part.endWord));
 			break;
 		case misspeltEnd:
-			add(Severity::error, last, std::format(R"("{}" should be "{}": the game doesn't know it and reads on, so what follows doesn't work)", word(last), m_part.endWord), inPlace(last, m_part.endWord));
+			add(error, last, std::format(R"("{}" should be "{}": the game doesn't know it and reads on, so what follows doesn't work)", word(last), m_part.endWord), inPlace(last, m_part.endWord));
 			break;
 		case otherEnd:
-			add(Severity::error, last, std::format(R"(this entry ends with "{}", not with "{}": the game reads on, so what follows doesn't work)", m_part.endWord, word(last)), inPlace(last, m_part.endWord));
+			add(error, last, std::format(R"(this entry ends with "{}", not with "{}": the game reads on, so what follows doesn't work)", m_part.endWord, word(last)), inPlace(last, m_part.endWord));
 			break;
 		case loose:
 			checkLoose();
@@ -372,11 +373,11 @@ public:
 			std::string numbers;
 			for (auto number{m_part.words.size()}; number < 4; ++number)
 				numbers += lower(0) == "scale" ? " 1" : " 0";
-			add(Severity::error, 0, std::format("three numbers belong after \"{}\": the game takes the next words for them", word(0)), after(last, numbers));
+			add(error, 0, std::format("three numbers belong after \"{}\": the game takes the next words for them", word(0)), after(last, numbers));
 			break;
 		}
 		case noHead:
-			add(Severity::error, last, "this object is cut short: after node come two distances, a name and a kind", std::nullopt);
+			add(error, last, "this object is cut short: after node come two distances, a name and a kind", std::nullopt);
 			break;
 		case unknownNode:
 			checkUnknownNode();
@@ -458,10 +459,12 @@ private:
 	// "name (read as 0)" as "name, the game reads 0"
 	static std::string asRead(std::string_view const words) {
 		std::string text{words};
-		for (auto place{text.find(" (read as ")}; place != std::string::npos; place = text.find(" (read as ")) {
+		auto place{text.find(" (read as ")};
+		while (place != std::string::npos) {
 			if (auto const close{text.find(')', place)}; close != std::string::npos)
 				text.erase(close, 1);
 			text.replace(place, 10, " = ");
+			place = text.find(" (read as ");
 		}
 		return text;
 	}
@@ -508,30 +511,43 @@ private:
 	}
 
 	void checkUnknownNode() {
+		using enum Severity;
 		static constexpr std::array<std::string_view, 10> known{"model", "track", "memcell", "traction", "sound", "eventlauncher", "triangles", "dynamic", "lines", "tractionpowersource"};
 		// what it is by its end word, where the word of its kind was left out
 		static constexpr std::array<std::pair<std::string_view, std::string_view>, 6> kinds{
 		    {{"endmodel", "model"}, {"endmemcell", "memcell"}, {"endtrack", "track"}, {"endtraction", "traction"}, {"endsound", "sound"}, {"endtri", "triangles"}}};
 		auto const kind{std::ranges::find(kinds, lower(m_part.words.size() - 1), &std::pair<std::string_view, std::string_view>::first)};
 		if (auto const closest{nearest(lower(4), known)}; false == closest.empty())
-			add(Severity::error, 4, std::format(R"(the game doesn't know the kind of object "{}"; maybe "{}"?)", word(4), closest), inPlace(4, closest));
+			add(error, 4, std::format(R"(the game doesn't know the kind of object "{}"; maybe "{}"?)", word(4), closest), inPlace(4, closest));
 		else if (kind != kinds.end())
-			add(Severity::error, 4, std::format(R"(the kind of the object belongs here, probably "{}"; the game doesn't know "{}")", kind->second, word(4)), ahead(4, std::string{kind->second} + " "));
+			add(error, 4, std::format(R"(the kind of the object belongs here, probably "{}"; the game doesn't know "{}")", kind->second, word(4)), ahead(4, std::string{kind->second} + " "));
 		else
-			add(Severity::error, 4, std::format("the game doesn't know the kind of object \"{}\"", word(4)), std::nullopt);
+			add(error, 4, std::format("the game doesn't know the kind of object \"{}\"", word(4)), std::nullopt);
+	}
+
+	// the number of the parameter (pN) at the place of the text, and the place past it; none for one no template has
+	static std::optional<std::pair<std::uint32_t, std::size_t>> parameterAt(std::string_view const text, std::size_t const place) {
+		auto const close{text.find(')', place)};
+		if (close == std::string_view::npos)
+			return std::nullopt;
+		std::uint32_t number{0};
+		if (std::from_chars(text.data() + place + 2, text.data() + close, number).ptr != text.data() + close || number == 0 || number > 99999)
+			return std::nullopt;
+		return std::pair{number, close + 1};
 	}
 
 	// the statement as the game reads it, a parameter of a template as a number no template has
 	std::string statement(std::size_t const first, std::size_t const last, bool &parameters) const {
 		std::string text{m_text.substr(m_part.words[first].begin, m_part.words[last].end - m_part.words[first].begin)};
 		parameters = false;
-		for (auto place{text.find("(p")}; place != std::string::npos; place = text.find("(p", place + 1)) {
-			auto const close{text.find(')', place)};
-			std::uint32_t number{0};
-			if (close == std::string::npos || std::from_chars(text.data() + place + 2, text.data() + close, number).ptr != text.data() + close || number == 0 || number > 99999)
-				continue;
-			text.replace(place, close + 1 - place, world_source_record::SentinelWord(number));
-			parameters = true;
+		auto place{text.find("(p")};
+		while (place != std::string::npos) {
+			if (auto const parameter{parameterAt(text, place)}; parameter.has_value()) {
+				auto const &[number, end]{*parameter};
+				text.replace(place, end - place, world_source_record::SentinelWord(number));
+				parameters = true;
+			}
+			place = text.find("(p", place + 1);
 		}
 		return text;
 	}
@@ -675,10 +691,8 @@ private:
 	}
 	static bool hasParameter(std::string_view const word) { return word.find("(p") != std::string_view::npos; }
 
-	// the words the game passes over, and those it reads as others, at their places
-	void addPassed(Record const &record, std::vector<std::pair<std::string, std::string>> const &others) {
-		if (m_part.type->Read == nullptr || m_part.type->Words == nullptr)
-			return;
+	// the words of the statement, without the quotes around them
+	std::vector<std::string> wordsUnquoted() const {
 		std::vector<std::string> written;
 		for (std::size_t index = 0; index < m_part.words.size(); ++index) {
 			auto text{word(index)};
@@ -686,6 +700,14 @@ private:
 				text = text.substr(1, text.size() - 2);
 			written.emplace_back(text);
 		}
+		return written;
+	}
+
+	// the words the game passes over, and those it reads as others, at their places
+	void addPassed(Record const &record, std::vector<std::pair<std::string, std::string>> const &others) {
+		if (m_part.type->Read == nullptr || m_part.type->Words == nullptr)
+			return;
+		auto const written{wordsUnquoted()};
 		Record read;
 		std::vector<std::size_t> passed;
 		if (false == m_part.type->Read(written, read, passed).empty())
@@ -698,7 +720,9 @@ private:
 		auto const made{m_part.type->Words(record)};
 		std::size_t at{0};
 		// the word in the place of the end word is told already
-		for (std::size_t index = 0; index + 1 < written.size() && at < made.size(); ++index) {
+		for (std::size_t index = 0; index + 1 < written.size(); ++index) {
+			if (at >= made.size())
+				break;
 			if (std::ranges::binary_search(passed, index))
 				continue;
 			auto const &as{made[at++]};
@@ -721,11 +745,11 @@ bool isHour(std::string_view const word) {
 
 // a word the loader takes for an option or a choice of the statement of a node, rather than for a name
 bool isAttribute(std::string_view const word) {
-	static constexpr std::array<std::string_view, 52> words{
+	static constexpr std::array<std::string_view, 53> words{
 	    "normal",     "switch",      "table",     "turn",       "road",         "river",        "cross",      "tributary", "flat",      "mountains",  "canyon",    "tunnel",      "bridge",
 	    "bank",       "vis",         "unvis",     "event0",     "event1",       "event2",       "eventall0",  "eventall1", "eventall2", "velocity",   "isolated",  "overhead",    "trackbed",
 	    "angle1",     "angle2",      "fouling1",  "fouling2",   "railprofile",  "sleepermodel", "friction",   "lights",    "lightcolors", "angles",   "scale",     "notransition", "material",
-	    "ambient",    "diffuse",     "specular",  "endmaterial", "condition",   "else",         "randomdelay", "memcompare", "propability", "trackoccupied", "trackfree", "parallel", "headdriver"};
+	    "ambient",    "diffuse",     "specular",  "endmaterial", "condition",   "else",         "randomdelay", "memcompare", "propability", "trackoccupied", "trackfree", "parallel", "headdriver", "sunken"};
 	return std::ranges::find(words, Lowered(word)) != words.end();
 }
 
@@ -790,10 +814,11 @@ bool endedAt(std::vector<ScriptPart> const &parts, std::size_t const place, std:
 WordClasses::WordClasses(Script const &script, ScriptPart const &part) : m_script{script}, m_part{part}, m_nests{part.words.size() > 1 && Lowered(script.Word(part, 0)) == "trainset"} {}
 
 WordClass WordClasses::Of(std::size_t const index) {
+	using enum WordClass;
 	if (m_part.shape == ScriptShape::loose)
-		return WordClass::other;
+		return other;
 	if (index + 1 == m_part.words.size() && m_part.shape == ScriptShape::whole && false == m_part.endWord.empty())
-		return WordClass::keyword;
+		return keyword;
 	if (false == m_nests)
 		return classIn(m_script, m_part, 0, index);
 	for (; m_seen <= index; ++m_seen) {
@@ -804,7 +829,7 @@ WordClass WordClasses::Of(std::size_t const index) {
 			m_first = m_seen;
 		m_closed = m_first > 0 && word == "enddynamic";
 	}
-	return m_closed ? WordClass::keyword : classIn(m_script, m_part, m_first, index);
+	return m_closed ? keyword : classIn(m_script, m_part, m_first, index);
 }
 
 std::string KindOf(ScriptProblem const &problem) {

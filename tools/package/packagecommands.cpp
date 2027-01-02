@@ -27,6 +27,7 @@ http://mozilla.org/MPL/2.0/.
 #include "tools/package/packagedocument.h"
 #include "tools/package/packagescript.h"
 #include "utilities/parser.h"
+#include "world/scenarioindex.h"
 #include "world/worldcache.h"
 #include "world/worldsource.h"
 #include "world/worldsourcebinary.h"
@@ -44,6 +45,8 @@ namespace fs = std::filesystem;
 // what makes the text form of a package unable to hold its runs: a line of a run starting with the mark of the runs, or a run which
 // doesn't end with a line end ahead of another run of its region file, which would then start inside its last line
 std::string textFormRefusal(world_source::package const &package) {
+	if (false == package.model.empty())
+		return "it holds the model of its tracks, which the text form can't";
 	for (std::size_t index = 0; index < package.runs.size(); ++index) {
 		auto const &part{package.runs[index]};
 		if (world_source::HoldsRunMark(part.text))
@@ -217,6 +220,14 @@ char const *severityText(Severity const severity) {
 	return severity == warning ? "warning" : "note";
 }
 
+// the count of the problems of the severity
+std::size_t &countOf(ScriptReport &report, Severity const severity) {
+	using enum Severity;
+	if (severity == error)
+		return report.errors;
+	return severity == warning ? report.warnings : report.notes;
+}
+
 // what is wrong in the text, which the file of the name stands for, into the report
 void checkText(std::string const &name, std::string text, ScriptReport &report) {
 	Script script;
@@ -224,8 +235,7 @@ void checkText(std::string const &name, std::string text, ScriptReport &report) 
 	script.CheckAll();
 	for (auto const &problem : script.Problems()) {
 		auto const line{script.LineOf(problem.begin)};
-		auto &count{problem.severity == Severity::error ? report.errors : problem.severity == Severity::warning ? report.warnings : report.notes};
-		++count;
+		++countOf(report, problem.severity);
 		report.text += std::format("{}:{}:{}: {}: {}\n", name, line + 1, problem.begin - script.LineStart(line) + 1, severityText(problem.severity), problem.message);
 	}
 }
@@ -485,9 +495,10 @@ ScriptReport CheckScripts(fs::path const &path) {
 		return report;
 	}
 	fs::recursive_directory_iterator entry{path, fs::directory_options::skip_permission_denied, error};
-	for (; false == static_cast<bool>(error) && entry != fs::recursive_directory_iterator{}; entry.increment(error)) {
+	while (false == static_cast<bool>(error) && entry != fs::recursive_directory_iterator{}) {
 		if (entry->is_regular_file(error) && isChecked(entry->path()))
 			checkFile(entry->path(), report);
+		entry.increment(error);
 	}
 	if (error) {
 		++report.unreadable;
@@ -535,14 +546,38 @@ BinaryText FindStatementText(fs::path const &folder) {
 	BinaryText scan;
 	std::error_code error;
 	fs::recursive_directory_iterator entry{folder, fs::directory_options::skip_permission_denied, error};
-	for (; false == static_cast<bool>(error) && entry != fs::recursive_directory_iterator{}; entry.increment(error)) {
+	while (false == static_cast<bool>(error) && entry != fs::recursive_directory_iterator{}) {
 		if (entry->is_regular_file(error) && entry->path().extension() == ".eu07")
 			scanFile(entry->path(), scan);
+		entry.increment(error);
 	}
 	std::ranges::sort(scan.found, {}, &StatementText::file);
 	std::ranges::sort(scan.includes, {}, &StatementText::file);
 	return scan;
 }
+
+namespace {
+
+// eu07-package store: the scenario file into the binary format, beside it
+int storeCommand(std::vector<std::string> const &arguments, std::ostream &out, std::ostream &errors) {
+	if (arguments.size() != 2)
+		return usage(errors);
+	fs::path const file{arguments[1]};
+	std::string text;
+	if (false == world_source::ReadBytes(file.string(), text))
+		return fail(errors, std::format("\"{}\" can't be read", PathText(file)));
+	auto folder{file.has_parent_path() ? file.parent_path().generic_string() : std::string{"."}};
+	folder += '/';
+	auto const name{file.filename().generic_string()};
+	if (std::error_code error; fs::exists(world_source::StoredFileName(folder, folder + name), error))
+		return fail(errors, std::format("\"{}\" is in the binary format already", PathText(file)));
+	if (auto const failure{scenario_index::StoreNew(folder, name, text, {})}; false == failure.empty())
+		return fail(errors, failure);
+	out << std::format("\"{}\" stored; it is read from there once the text file is gone\n", PathText(file));
+	return 0;
+}
+
+} // namespace
 
 std::string BinaryTextReport(BinaryText const &scan) {
 	std::string text;
@@ -583,6 +618,8 @@ std::string HelpText() {
 	       "  eu07-package scan <folder>         the files of the binary form (.eu07) of the folder and its folders whose fields hold the text\n"
 	       "                                     of a statement (an end word of one outside the comments), and the files by kind and version;\n"
 	       "                                     the exit code 0 where none does: the check of a folder of a scenery before it goes to the SVN\n"
+	       "  eu07-package store <scenario.scn>  a scenario file with no packages into the binary format, beside it (source/files/); the text\n"
+	       "                                     file stays, and wins as long as it is there\n"
 	       "  eu07-package --register            opens the files .eu07 with this program, for this user (HKCU\\Software\\Classes, Windows)\n"
 	       "  eu07-package --unregister          takes that back\n"
 	       "  eu07-package --help                this text\n"
@@ -614,6 +651,8 @@ std::optional<int> RunCommand(std::vector<std::string> const &arguments, fs::pat
 		return checkCommand(arguments, out, errors);
 	if (command == "census")
 		return censusCommand(arguments, out, errors);
+	if (command == "store")
+		return storeCommand(arguments, out, errors);
 	if (command == "scan")
 		return scanCommand(arguments, out, errors);
 	if (command == "--register" || command == "--unregister") {

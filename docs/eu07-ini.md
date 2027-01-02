@@ -284,7 +284,7 @@ empty value. A **level** is `no`, `low`, `medium` or `high`, or a number 0 to 3;
 | `world.prefab.records` | yes/no | yes | – | Templates of a package are made of ready records |
 | `world.load.records` | yes/no | yes | – | A scenario of version 8 is loaded straight from its records; `no`: each is made into text and read as such |
 | `world.load.tiles` | yes/no | yes | – | With `world.load.records`: the tiles of the surroundings of such a scenario are loaded around the camera as it goes; `no`: all at the start |
-| `world.regions` | yes/no | no | – | The logic loads by its regions as the vehicles come near |
+| `world.regions` | yes/no | no | – | The logic loads by its regions as the vehicles or the camera come near |
 | `world.regions.release` | yes/no | yes | – | With it, unused regions are let go of |
 | `world.chunks` | yes/no | no | – | Nameless models are made only near the camera |
 | `world.planet` | yes/no | no | – | The scenery is put onto the curved planet |
@@ -346,6 +346,7 @@ empty value. A **level** is `no`, `low`, `medium` or `high`, or a number 0 to 3;
 | `treegenx.season` | word | `auto` | – | `auto` (by the date), `spring`, `summer`, `autumn`, `winter` |
 | `treegenx.wind` | yes/no | yes | yes | They sway in the wind |
 | `treegenx.translucency` | yes/no | no | yes | The sun shines through their leaves |
+| `treegenx.leaflight` | yes/no | no | – | The leaves let the light from behind them through on every side, so the shaded side of a crown isn't black; needs `treegenx.translucency` |
 | `treegenx.classic` | yes/no | no | yes | The trees of `tree.inc` and the like are drawn as TreeGenX ones |
 | `treegenx.classicmodels` | yes/no | no | – | So are the trees placed as models |
 | `treegenx.shadowlod` | yes/no | no | yes | Shadows of near trees are made of a simpler model |
@@ -592,6 +593,7 @@ empty value. A **level** is `no`, `low`, `medium` or `high`, or a number 0 to 3;
 | `gfx.snow` | word | no | – | `no`, `false` or `0`: none; `surfaces` or `1`: white surfaces; anything else: drifts too |
 | `gfx.snow.wake` | word | medium | – | Snow thrown up by the trains: `no`, `max`; anything else: `medium`. Needs `gfx.snow` and `physics.snow` |
 | `gfx.wetsurfaces` | yes/no | no | – | Wet and iced surfaces |
+| `gfx.puddles` | yes/no | yes | – | Puddles on the bare fields in a downpour |
 | `gfx.wind.gusts` | yes/no | no | yes | Trees and grass sway in the same gusts |
 | `gfx.precipitation.gpu` | yes/no | yes | – | Rain and snow as particles |
 | `gfx.precipitation.particles` | 0–1048576 | 65536 | yes | How many at most |
@@ -611,11 +613,12 @@ empty value. A **level** is `no`, `low`, `medium` or `high`, or a number 0 to 3;
 | `gfx.grass.fadedistance` | 5–600 m | 70 | yes | None from here on |
 | `gfx.grass.density` | 0–4 | 1 | yes | How dense |
 | `gfx.grass.crops` | 0–4 | 1 | – | Multiplier of the range of the crops; 0: none |
-| `gfx.grass.classic` | yes/no | no | yes | Clumps of the older sceneries drawn as blades |
-| `gfx.grass.ground` | yes/no | no | yes | Blades on the ground of the older sceneries |
+| `gfx.ballast.scatter` | yes/no | no | – | The stones of the trackbeds thin out over the ground at their foot, rather than ending in a line; read as the tracks are made |
 | `gfx.grass.far` | yes/no | no | yes | The ground beyond has the colour of the grass |
 | `gfx.grass.light` | yes/no | no | yes | Blades are lit as blades |
 | `gfx.grass.shade` | yes/no | yes | – | Blades are darker lower down |
+| `gfx.grass.winter` | yes/no | yes | – | Brown and muddy green in winter, a fifth of the blades lush |
+| `gfx.grass.natural` | yes/no | no | – | Grass as a sward: thin blades in tufts, flowering stems, dead blades; brings `gfx.grass.light` and `gfx.grass.far` with it. Its cost goes with the number of blades, so mostly with `gfx.grass.density` and `gfx.grass.distance`; in a low view over an open meadow it took about a fifth longer than the grass without it, in most other views less |
 
 ### Screens of the vehicles
 

@@ -11,7 +11,7 @@ i mgła pogody.
 | Zjawisko | Gdzie | Co robi |
 |---|---|---|
 | Stan główki szyny | `environment/railsurface.{h,cpp}`, `world_weather::rails()` | woda (deszcz, mokry śnieg, rosa nocą), brud suchych dni (zmywany ulewą, mżawka robi z niego maź), lód (marznący deszcz, zamarzająca woda, szadź), liście jesienią. Na starcie scenerii stan „dochodzi” do pogody startu |
-| Przyczepność | `weather_physics::adhesion_factor()`, `TDynamicObject::rails_on_track()` | tarcie toru × udział suchej szyny; oś prowadząca (gorsza z dwóch) decyduje; tunel ma szyny suche; śnieg na główce z `TTrack::snow_at()` |
+| Przyczepność | `weather_physics::adhesion_factor()`, `TDynamicObject::rails_on_track()` | tarcie toru × udział suchej szyny; oś prowadząca (gorsza z dwóch) decyduje; tunel ma szyny suche; śnieg na główce taki, jaki oś ma 1,5 m przed sobą (`TDynamicObject::meet_snow()`, `vehicle/snowahead.h`, z `TTrack::snow_at()`) |
 | Czyszczenie przez koła | `TTrack::wheels_passed()`, `TTrack::since_wheels()` | koła zdejmują część liści, lodu i brudu: pierwszy pociąg ma najgorzej, wagony za lokomotywą jadą po oczyszczonej szynie |
 | Piasek | `TMoverParameters::Adhesive()`, `weather_physics::sanded()` | na suchej szynie jak dotąd (×1.25), na śliskiej przywraca co najmniej `physics.weather.sand` suchej |
 | AI i drogi | `Global.FrictionWeatherFactor` | liczone z tego samego stanu szyny (bez czyszczenia kołami), 0.5..1 |

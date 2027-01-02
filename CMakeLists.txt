@@ -181,11 +181,13 @@ set(SOURCES
 "utilities/memorystats.cpp"
 "world/Track.cpp"
 "world/TrackSleepers.cpp"
+"world/SunkenTrackRoads.cpp"
 "world/TrackBlend.cpp"
 "world/SleeperPaths.cpp"
 "world/SleeperFeatures.cpp"
 "world/SleeperLines.cpp"
 "world/SleeperFastenings.cpp"
+"world/SleeperClips.cpp"
 "world/SleeperLayout.cpp"
 "world/SleeperModels.cpp"
 "world/SleeperWorker.cpp"
@@ -200,6 +202,8 @@ set(SOURCES
 "world/TrackBuckle.cpp"
 "world/TrackJoints.cpp"
 "world/Road.cpp"
+"world/RoadCrossing.cpp"
+"world/CrossingPanels.cpp"
 "world/RoadBarrier.cpp"
 "world/RoadBusBay.cpp"
 "world/RoadBusService.cpp"
@@ -224,9 +228,11 @@ set(SOURCES
 "world/catenary_span.cpp"
 "world/catenary_tensioner.cpp"
 "world/catenary_scene.cpp"
+"world/catenary_follow.cpp"
 "world/catenary_arcing.cpp"
 "world/catenary_dust.cpp"
 "world/catenary_cantilever.cpp"
+"world/catenary_disconnector_set.cpp"
 "world/catenary_layout.cpp"
 "world/catenary_numbers.cpp"
 "world/catenary_overlap.cpp"
@@ -278,6 +284,7 @@ set(SOURCES
 "vehicle/ai/driver.cpp"
 "vehicle/ai/engine.cpp"
 "vehicle/ai/force.cpp"
+"vehicle/ai/genset.cpp"
 "vehicle/ai/obstacles.cpp"
 "vehicle/ai/orders.cpp"
 "vehicle/ai/physicslog.cpp"
@@ -307,6 +314,7 @@ set(SOURCES
 "vehicle/dynamic/offtrack.cpp"
 "vehicle/dynamic/sounds.cpp"
 "vehicle/dynamic/update.cpp"
+"vehicle/dynamic/vehiclecontacts.cpp"
 "vehicle/dynamic/vehicletable.cpp"
 "vehicle/dynamic/visual.cpp"
 "vehicle/continuousload.cpp"
@@ -349,6 +357,8 @@ set(SOURCES
 "environment/weather.cpp"
 "environment/snowcover.cpp"
 "environment/railsurface.cpp"
+"environment/fieldpuddles.cpp"
+"world/drawnsnow.cpp"
 "environment/waterice.cpp"
 "environment/waterfog.cpp"
 "environment/watermap.cpp"
@@ -444,6 +454,19 @@ set(SOURCES
 "editor/editorRoadGrade.cpp"
 "editor/editorRoadLayout.cpp"
 "editor/editorAlignment.cpp"
+"editor/editorWideTurn.cpp"
+"editor/editorTrace.cpp"
+"editor/editorTraceStation.cpp"
+"editor/editorPhotoSnap.cpp"
+"editor/editorPhotoFollow.cpp"
+"editor/editorPhotoAuto.cpp"
+"editor/editorPhotoPlan.cpp"
+"editor/editorPhotoLine.cpp"
+"editor/editorPhotoLay.cpp"
+"editor/editorPhotoSearch.cpp"
+"editor/editorPhotoSewing.cpp"
+"editor/editorClickHeights.cpp"
+"editor/editorLevelCrossing.cpp"
 "editor/editorCrossing.cpp"
 "editor/editorStructure.cpp"
 "editor/editorRoadSign.cpp"
@@ -467,14 +490,44 @@ set(SOURCES
 "editor/editorSwitchCurve.cpp"
 "editor/editorArcReading.cpp"
 "editor/editorKilometrage.cpp"
+"editor/editorRecords.cpp"
 "editor/editorStation.cpp"
 "editor/editorSwitchDesign.cpp"
 "editor/editorConnections.cpp"
+"editor/editorSwitchPlace.cpp"
 "application/editormodeconnection.cpp"
 "application/editormoderails.cpp"
 "application/editormodeconnectioncurve.cpp"
 "application/editormodedigitize.cpp"
 "editor/editorSpeed.cpp"
+"editor/norms/normsEngine.cpp"
+"editor/norms/normsLimits.cpp"
+"editor/norms/normsLine.cpp"
+"editor/norms/normsTables.cpp"
+"editor/layout/layoutAnchors.cpp"
+"editor/layout/layoutCommands.cpp"
+"editor/layout/layoutConnection.cpp"
+"editor/layout/layoutElements.cpp"
+"editor/layout/layoutGenerator.cpp"
+"editor/layout/layoutLegacy.cpp"
+"editor/layout/layoutLine.cpp"
+"editor/layout/layoutNetwork.cpp"
+"editor/layout/layoutHeights.cpp"
+"editor/layout/layoutParallel.cpp"
+"editor/layout/layoutRecognition.cpp"
+"editor/layout/layoutTurnout.cpp"
+"editor/project/legacyScenery.cpp"
+"editor/project/projectFile.cpp"
+"editor/project/projectGenerated.cpp"
+"editor/project/projectMigration.cpp"
+"editor/project/projectPackages.cpp"
+"editor/project/projectSession.cpp"
+"editor/project/scenarioIndex.cpp"
+"editor/project/scenarioIndexCache.cpp"
+"editor/project/sceneryText.cpp"
+"editor/editorNormsReport.cpp"
+"editor/editorProjectSetup.cpp"
+"editor/editorPhotoRules.cpp"
 "editor/editorProfile.cpp"
 "editor/editorGauge.cpp"
 "editor/editorInfra.cpp"
@@ -488,6 +541,7 @@ set(SOURCES
 "editor/editorOrthophoto.cpp"
 "editor/editorHttp.cpp"
 "editor/editorNmt.cpp"
+"editor/editorSheets.cpp"
 "editor/editorGeoMap.cpp"
 "editor/editorForeign.cpp"
 "editor/editorMinimap.cpp"
@@ -505,16 +559,24 @@ set(SOURCES
 "application/editormoderoute.cpp"
 "application/editormodestraights.cpp"
 "application/editormodelay.cpp"
+"application/editormodephototracks.cpp"
+"application/editormodetracestation.cpp"
+"application/editorsetupui.cpp"
+"application/editormodesetup.cpp"
 "application/editormodeswitchplace.cpp"
+"application/editormodeswitchspot.cpp"
 "application/editormodetrackgizmo.cpp"
 "application/editormoderecords.cpp"
 "application/editormodeopenscenery.cpp"
+"application/editormodemerge.cpp"
 "application/editormodeswitchdrive.cpp"
 "application/editormodeswitchtool.cpp"
 "application/editormodeswitchtemplate.cpp"
 "application/editormodenmt.cpp"
+"application/editormodeterrainyears.cpp"
 "application/editormodetrackfit.cpp"
 "application/editormodedownloadarea.cpp"
+"application/editormodeexternaldata.cpp"
 "application/editormodegradeline.cpp"
 "application/editormodeswitchslide.cpp"
 "application/editormodeswitchdesign.cpp"
@@ -544,6 +606,10 @@ set(SOURCES
 "application/editormodeminimap.cpp"
 "application/editormodeinfra.cpp"
 "application/editormodespeed.cpp"
+"application/editormodenorms.cpp"
+"application/editormodemodel.cpp"
+"application/editormodemodelturnout.cpp"
+"application/editormodemodeledit.cpp"
 "application/editormodesrk.cpp"
 "application/editormodekm.cpp"
 "application/editormodeatp.cpp"
@@ -567,22 +633,26 @@ set(SOURCES
 "application/editormodesignal.cpp"
 "application/editormodecatenary.cpp"
 "application/editormodecatenaryconversion.cpp"
+"application/editormodecatenaryfollow.cpp"
 "application/editormodepower.cpp"
 "application/editormodehooks.cpp"
 "application/editorpowerwizard.cpp"
 "application/editormodesweep.cpp"
 "application/editormodeturntable.cpp"
+"application/editormodecrossing.cpp"
 "application/editormodeselftest.cpp"
 "application/editormodeselftestscene.cpp"
 "application/editormodeselftestsleepers.cpp"
 "application/editormodeselftestsweep.cpp"
 "application/editormodeselftesttrack.cpp"
+"application/editormodeselftestmeasure.cpp"
 "application/editormodeselftestswitch.cpp"
 "application/editormodeselftestjoin.cpp"
 "application/editormodeselftestsignal.cpp"
 "application/editormodeselftestterrain.cpp"
 "application/editormodeselftestrails.cpp"
 "application/editormodeselftestmonkey.cpp"
+"application/editormodeselftestexpect.cpp"
 "application/scriptedinput.cpp"
 "application/diagnosticchannel.cpp"
 "application/diagnosticserver.cpp"
@@ -608,6 +678,7 @@ set(SOURCES
 "application/loadingthread.cpp"
 "scene/scenenodegroups.cpp"
 "scene/scenelayers.cpp"
+"scene/scenelayercontext.cpp"
 "scene/scenelayerssave.cpp"
 "scene/sceneterrain.cpp"
 "scene/scenemodelentries.cpp"
@@ -666,6 +737,8 @@ set(SOURCES
 "rendering/common/localshadows.cpp"
 "rendering/common/cabprobe.cpp"
 "rendering/common/skyocclusion.cpp"
+"rendering/common/skyocclusiongatherer.cpp"
+"rendering/common/skyocclusionworker.cpp"
 "rendering/common/skincache.cpp"
 "rendering/common/snowwakefield.cpp"
 "rendering/common/snowdrifts.cpp"
@@ -684,7 +757,6 @@ set(SOURCES
 "rendering/common/vrview.cpp"
 "rendering/common/vehiclemini.cpp"
 "rendering/common/fieldinsects.cpp"
-"scene/grassgroundscene.cpp"
 "rendering/common/skylight.cpp"
 "rendering/common/weatherstate.cpp"
 "rendering/common/exposure.cpp"
@@ -1107,6 +1179,13 @@ file(READ "${EDITOR_ICONS}" EDITOR_ICONS_HEX HEX)
 string(REGEX REPLACE "(................................)" "\\1\n" EDITOR_ICONS_HEX "${EDITOR_ICONS_HEX}")
 string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," EDITOR_ICONS_HEX "${EDITOR_ICONS_HEX}")
 file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/geninc/editor_icons_png.inc" CONTENT "${EDITOR_ICONS_HEX}\n")
+# and so is the catalogue of the turnouts, a text file read when it's first needed, see editor/editorSwitchDesign.cpp
+set(EDITOR_TURNOUTS "${CMAKE_SOURCE_DIR}/editor/data/turnouts.txt")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${EDITOR_TURNOUTS}")
+file(READ "${EDITOR_TURNOUTS}" EDITOR_TURNOUTS_HEX HEX)
+string(REGEX REPLACE "(................................)" "\\1\n" EDITOR_TURNOUTS_HEX "${EDITOR_TURNOUTS_HEX}")
+string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," EDITOR_TURNOUTS_HEX "${EDITOR_TURNOUTS_HEX}")
+file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/geninc/editor_turnouts_txt.inc" CONTENT "${EDITOR_TURNOUTS_HEX}\n")
 
 # the texts of eu07-package are built into it (tools/package/packagetexts.cpp), as it runs without a game folder beside it too: the part
 # of the translation of the editor between the two lines naming the tool, as the bytes of an array
@@ -1204,6 +1283,7 @@ set(CORE_SOURCES
 "utilities/inifile.cpp"
 "world/TrackBlendWeigh.cpp"
 "world/TrackBedJoint.cpp"
+"world/SunkenTrackBed.cpp"
 "world/RailJoints.cpp"
 "audio/startsample.cpp"
 "audio/railsingingmodel.cpp"
@@ -1275,6 +1355,9 @@ set(CORE_SOURCES
 # the lines logged by every thread, queued for the log service
 "utilities/logqueue.cpp"
 "utilities/parser.cpp"
+# the words of a text the parser reads
+"utilities/wordreader.cpp"
+"utilities/includelimits.cpp"
 # the tape a scenery parser records and replays, for the cache of the world format
 "utilities/parsertape.cpp"
 # a file mapped into memory, for a tape too large to be held whole while it is split
@@ -1320,6 +1403,8 @@ set(CORE_SOURCES
 "simulation/simulationsnapshotweather.cpp"
 "simulation/simulationsnapshotwriter.cpp"
 "vehicle/aipower.cpp"
+"vehicle/gensettakeover.cpp"
+"vehicle/multipletraction.cpp"
 "vehicle/carfollowing.cpp"
 "vehicle/crossingyield.cpp"
 "vehicle/aiwire.cpp"
@@ -1379,12 +1464,11 @@ set(CORE_SOURCES
 "vehicle/etcsroute.cpp"
 # the geometry of the new world format: positions in micrometres, the bodies, the tiles of the cube grid and their frames
 "world/worldgeometry.cpp"
-"scene/grassclumps.cpp"
-"scene/grassground.cpp"
 "world/worldtiles.cpp"
 # and the import of a flat scenery onto a curved body
 "world/worldimport.cpp"
 "simulation/scenariovalues.cpp"
+"simulation/sceneryexport.cpp"
 # and its cache files: the header, the name table, the directory of tiles and the tile blocks
 "world/worldcache.cpp"
 # and the cache of the logic of a scenery: the tape of its parser, replayed while it is current
@@ -1439,6 +1523,10 @@ set(CORE_SOURCES
 "world/worldsourcepatch.cpp"
 # and the editor on the packages of a migrated scenery: its maps read and saved through them, and exported as text
 "world/worldsourceeditor.cpp"
+# and two sceneries of the binary format joined into a new one, for the editor
+"world/scenerymergescene.cpp"
+"world/scenerymergeground.cpp"
+"world/scenerymerge.cpp"
 # and the index of a scenario for the starters, written beside the packages of its maps
 "world/scenarioindex.cpp"
 # and the reach of the cells of its catenary, written beside the index, for a load which streams the surroundings
@@ -2205,10 +2293,14 @@ endif()
 if(WITH_TESTS AND EU07_TESTS_IN_BUILD)
 	# the unit tests run at the end of building the game, once it's linked: a failing one fails the build
 	# (and removes the game binary, so the next build links it again and reruns them)
-	add_dependencies(${PROJECT_NAME} eu07_unit_tests eu07_world_tests)
+	add_dependencies(${PROJECT_NAME} eu07_unit_tests eu07_track_tests eu07_world_tests)
 	add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
 		COMMAND ${CMAKE_COMMAND}
 			-DTESTS=$<TARGET_FILE:eu07_unit_tests>
+			-DGAME=$<TARGET_FILE:${PROJECT_NAME}>
+			-P "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/run_tests.cmake"
+		COMMAND ${CMAKE_COMMAND}
+			-DTESTS=$<TARGET_FILE:eu07_track_tests>
 			-DGAME=$<TARGET_FILE:${PROJECT_NAME}>
 			-P "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/run_tests.cmake"
 		COMMAND ${CMAKE_COMMAND}
@@ -2220,7 +2312,7 @@ if(WITH_TESTS AND EU07_TESTS_IN_BUILD)
 	# a change of the tests alone links the game again, so they run (Ninja and Makefile generators;
 	# Visual Studio builds rerun them with the next change of the game)
 	set_property(TARGET ${PROJECT_NAME} APPEND PROPERTY LINK_DEPENDS
-		$<TARGET_FILE:eu07_unit_tests> ${UNIT_TEST_DATA} $<TARGET_FILE:eu07_world_tests> ${WORLD_TEST_DATA} "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/run_tests.cmake")
+		$<TARGET_FILE:eu07_unit_tests> $<TARGET_FILE:eu07_track_tests> ${UNIT_TEST_DATA} $<TARGET_FILE:eu07_world_tests> ${WORLD_TEST_DATA} "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/run_tests.cmake")
 
 	# the engine tests run at the end of building the game too
 	add_dependencies(${PROJECT_NAME} eu07_engine_tests)
@@ -2235,10 +2327,14 @@ if(WITH_TESTS AND EU07_TESTS_IN_BUILD)
 elseif(WITH_TESTS)
 	# the tests are built and run only when asked for, by this target. it takes the folder of the game rather than the game:
 	# naming its file would make the game a dependency, and a failing test leaves it where it is
-	set_target_properties(eu07_unit_tests eu07_world_tests eu07_engine_tests PROPERTIES EXCLUDE_FROM_ALL ON)
+	set_target_properties(eu07_unit_tests eu07_track_tests eu07_world_tests eu07_engine_tests PROPERTIES EXCLUDE_FROM_ALL ON)
 	add_custom_target(eu07_check
 		COMMAND ${CMAKE_COMMAND}
 			-DTESTS=$<TARGET_FILE:eu07_unit_tests>
+			-DGAME_FOLDER=$<TARGET_FILE_DIR:${PROJECT_NAME}>
+			-P "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/run_tests.cmake"
+		COMMAND ${CMAKE_COMMAND}
+			-DTESTS=$<TARGET_FILE:eu07_track_tests>
 			-DGAME_FOLDER=$<TARGET_FILE_DIR:${PROJECT_NAME}>
 			-P "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/run_tests.cmake"
 		COMMAND ${CMAKE_COMMAND}
@@ -2251,6 +2347,6 @@ elseif(WITH_TESTS)
 			-P "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/run_tests.cmake"
 		COMMENT "Running the tests"
 		VERBATIM)
-	add_dependencies(eu07_check eu07_unit_tests eu07_world_tests eu07_engine_tests)
+	add_dependencies(eu07_check eu07_unit_tests eu07_track_tests eu07_world_tests eu07_engine_tests)
 	set_target_properties(eu07_check PROPERTIES FOLDER "tests")
 endif()

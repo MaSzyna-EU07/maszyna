@@ -645,7 +645,7 @@ bool crossing_memcell_layout(roadpoint_node::state &State, roadpoint_node const 
 		auto *cell{Point->memcell()};
 		if (cell == nullptr)
 		{
-			ImGui::TextColored(kFaultColor, "%s", STR_C("The crossing has no name, so there's no memory cell to tell it by"));
+			ImGui::TextColored(ui_style::Ink(kFaultColor), "%s", STR_C("The crossing has no name, so there's no memory cell to tell it by"));
 		}
 		else
 		{
@@ -664,7 +664,7 @@ bool crossing_layout(roadpoint_node::state &State, roadpoint_node const *Point, 
 	{
 		ImGui::Text(STR_C("Lanes stopping here: %d, tracks watched for trains: %d"), static_cast<int>(Point->stops().size()), static_cast<int>(Point->rails()));
 		if (Point->rails() == 0)
-			ImGui::TextColored(kFaultColor, "%s", STR_C("No rails pass through it, so it never closes"));
+			ImGui::TextColored(ui_style::Ink(kFaultColor), "%s", STR_C("No rails pass through it, so it never closes"));
 		// the crossing is tied to what's there when it's made or changed, and when the roads change
 		if (ImGui::Button(STR_C("Look for the rails again")))
 			changed = true;
@@ -700,7 +700,7 @@ bool spawn_layout(roadpoint_node::state &State, roadpoint_node const *Point, ImG
 	if (Point != nullptr)
 	{
 		if (Point->lanes().empty())
-			ImGui::TextColored(kFaultColor, "%s", STR_C("It isn't on a lane, so nothing appears here"));
+			ImGui::TextColored(ui_style::Ink(kFaultColor), "%s", STR_C("It isn't on a lane, so nothing appears here"));
 		else if (Point->vehicles() == 0)
 			ImGui::TextDisabled("%s", STR_C("The vehicles are made when the simulation runs"));
 		else
@@ -756,7 +756,7 @@ bool RoadTool::renderSpawnSet(roadpoint_node::state &State)
 		changed = true;
 	}
 	if (State.vehicles.empty())
-		ImGui::TextColored(kFaultColor, "%s", STR_C("No vehicles, so nothing appears here"));
+		ImGui::TextColored(ui_style::Ink(kFaultColor), "%s", STR_C("No vehicles, so nothing appears here"));
 	ImGui::InputTextMultiline("##vehicles", tool.vehicles.data(), tool.vehicles.size(), ImVec2(-1.0f, ImGui::GetTextLineHeight() * 5.0f));
 	item_tooltip("node -1 0 none dynamic <folder> <skin> <type> <path>\n"
 	             "  <offset> <driver> <velocity> <load> enddynamic\n"
@@ -940,8 +940,7 @@ bool trafficControlChoice(junction_node::traffic_control &Control)
 bool junctionControlLayout(junction_node::state &State)
 {
 	bool changed{false};
-	auto control{State.control};
-	if (trafficControlChoice(control))
+	if (auto control{State.control}; trafficControlChoice(control))
 	{
 		editor_road::regulate(State, control);
 		changed = true;
@@ -2867,7 +2866,7 @@ bool RoadTool::renderMaterial(char const *Label, std::string &Value)
 std::vector<TextureUse> RoadTool::texturesUsed() const
 {
 	std::map<std::string, int, std::less<>> counted;
-	auto const count = [&](std::set<std::string> const &Names) {
+	auto const count = [&counted](std::set<std::string, std::less<>> const &Names) {
 		for (auto const &name : Names)
 			if (false == name.empty() && name != "none")
 				++counted[name];
@@ -2877,7 +2876,7 @@ std::vector<TextureUse> RoadTool::texturesUsed() const
 		{
 			auto const &state{road->definition()};
 			count({state.surface, state.sides[0].material, state.sides[1].material, state.kerbmaterial, state.bankmaterial, state.median.material});
-			std::set<std::string> bridges;
+			std::set<std::string, std::less<>> bridges;
 			for (auto const &bridge : state.bridges)
 				bridges.emplace(bridge.material);
 			count(bridges);
@@ -2997,7 +2996,7 @@ bool road_lane_layout(road_node::state &State, std::size_t const Lane)
 	ImGui::PushID(static_cast<int>(Lane));
 	auto &data{State.lanes[Lane]};
 	auto const id{State.lane_id(Lane)};
-	ImGui::TextColored(Lane >= static_cast<std::size_t>(State.backward) ? ImVec4(0.3f, 0.9f, 0.45f, 1.0f) : ImVec4(1.0f, 0.67f, 0.2f, 1.0f), "%-3s", id.c_str());
+	ImGui::TextColored(ui_style::Ink(Lane >= static_cast<std::size_t>(State.backward) ? ImVec4(0.3f, 0.9f, 0.45f, 1.0f) : ImVec4(1.0f, 0.67f, 0.2f, 1.0f)), "%-3s", id.c_str());
 	ImGui::SameLine();
 	if (number_field("m##width", data.width, 0.25f, "%.2f"))
 	{
@@ -3097,7 +3096,7 @@ bool RoadTool::renderLaneCounts(road_node::state &State)
 		relaned = true;
 	// the traffic going along the axis gets on the piece at its start, the one going against it at its end
 	if (State.lanes_at(1, true) - State.lanes_at(0, true) > 2 || State.lanes_at(0, false) - State.lanes_at(1, false) > 2)
-		ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), "%s", STR_C("A lane forks into three at most: lanes past the second one gained can't be got on"));
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.5f, 0.3f, 1.0f)), "%s", STR_C("A lane forks into three at most: lanes past the second one gained can't be got on"));
 	if (relaned)
 	{
 		if (false == selecting || false == tool.varied)
@@ -3433,7 +3432,7 @@ void RoadTool::RenderContext()
 		report();
 		return;
 	}
-	auto *road{tool.selected};
+	auto const *road{tool.selected};
 	if (road == nullptr || false == tool.window)
 	{
 		ImGui::CloseCurrentPopup();
@@ -3610,7 +3609,7 @@ void RoadTool::render_options()
 {
 	auto &tool{toolState};
 	if (std::string reason; false == editor_road::available(&reason))
-		ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "%s", STR(reason).c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.4f, 0.4f, 1.0f)), "%s", STR(reason).c_str());
 
 	// the tools and what the place tool puts are chosen in the toolbar
 

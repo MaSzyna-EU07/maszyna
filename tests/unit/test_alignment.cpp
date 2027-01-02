@@ -1319,3 +1319,263 @@ TEST_CASE("alignment: a track laid on to a point thousands of kilometres away is
 	REQUIRE(closer.has_value());
 	CHECK(closer->pieces.size() >= 29);
 }
+
+TEST_CASE("alignment: the cant ramp the norms ask for, which a track laid on from a canted joint takes its cant off along") {
+	alignment::limits const norms;
+	// no change, no ramp
+	CHECK(alignment::cant_ramp_length(100.0, 0.0, norms) == doctest::Approx(0.0));
+	// 120 mm at 100 km/h: along the track 0.12 * 10 * 100 = 120 m, longer than in time (100 * 120 / (3.6 * 35) = 95.2 m). The lay tool
+	// used to take any cant off at a fixed 1.5 mm a metre, over 80 m here, whatever the speed and the norms
+	CHECK(alignment::cant_ramp_length(100.0, 120.0, norms) == doctest::Approx(120.0));
+	// the cant taken off or put on alike
+	CHECK(alignment::cant_ramp_length(100.0, -120.0, norms) == doctest::Approx(120.0));
+	// slower, shorter: 0.12 * 10 * 40 = 48 m, to whole 5 m
+	CHECK(alignment::cant_ramp_length(40.0, 120.0, norms) == doctest::Approx(50.0));
+	// the norms of the route tool count: a gentler factor leaves the time the longer, 95.2 m to 100 m
+	auto gentle{norms};
+	gentle.ramp_factor = 5.0;
+	CHECK(alignment::cant_ramp_length(100.0, 120.0, gentle) == doctest::Approx(100.0));
+	// the ramp is never shorter at a higher speed
+	double previous{0.0};
+	for (int step{0}; step <= 18; ++step) {
+		auto const speed{20.0 + 10.0 * step};
+		auto const length{alignment::cant_ramp_length(speed, 80.0, norms)};
+		CHECK(length >= previous);
+		previous = length;
+	}
+}
+
+TEST_CASE("alignment: a curve laid slower than the design is checked at its own speed, its cant and transitions asked at it") {
+	// R 300 m on a line of 120 km/h: the norms ask for more than it has; at 70 km/h, as it's laid, they're met
+	auto design{straights({600.0, 600.0}, {50.0 * pi / 180.0}, 120.0)};
+	auto &vertex{design.vertices.front()};
+	vertex.radius = 300.0;
+	auto const slower{alignment::recommend(70.0, 300.0, design.norms)};
+	vertex.cant = slower.cant;
+	vertex.transition_in = slower.transition;
+	vertex.transition_out = slower.transition;
+	auto const fast{alignment::compute(design)};
+	REQUIRE(fast.valid);
+	REQUIRE(fast.curves.size() == 1);
+	CHECK_FALSE(alignment::meets_norms(fast.curves.front(), design));
+	CHECK_FALSE(fast.warnings.empty());
+	vertex.speed = 70.0;
+	CHECK(alignment::curve_speed(design, vertex) == 70.0);
+	auto const slow{alignment::compute(design)};
+	REQUIRE(slow.valid);
+	CHECK(slow.curves.front().speed == 70.0);
+	CHECK(alignment::meets_norms(slow.curves.front(), design));
+	CHECK(slow.warnings.empty());
+	// the geometry is the same, only the speed it's checked at differs
+	CHECK(slow.length == doctest::Approx(fast.length));
+	// a speed above the design's is the design's
+	vertex.speed = 160.0;
+	CHECK(alignment::curve_speed(design, vertex) == 120.0);
+}
+
+namespace {
+
+// a line from one free end to another one, the ways it leaves the one and comes into the other by, degrees
+alignment::design between(glm::dvec2 const &From, double const Leaving, glm::dvec2 const &To, double const Arriving, double const Speed) {
+	alignment::design design;
+	design.speed = Speed;
+	design.start = {From.x, 0.0, From.y};
+	design.start_direction = heading(Leaving * pi / 180.0);
+	design.end = {To.x, 0.0, To.y};
+	design.end_direction = heading(Arriving * pi / 180.0);
+	return design;
+}
+
+// the sharpest radius of the line and the most its heading changes by from one metre to the next: a line without kinks
+void check_smooth(alignment::result const &Line, double const Least) {
+	for (int at = 1; at < Line.length - 1.0; ++at)
+		CHECK(std::abs(curvature_of(Line, at)) < 1.0 / Least + 1e-6);
+}
+
+// whether the cant keeps over the line between the chainages, of its one curve
+double least_cant(alignment::result const &Line, double const From, double const To) {
+	auto least{1e9};
+	for (int i = 0; From + i <= To; ++i)
+		least = std::min(least, std::abs(alignment::evaluate(Line, From + i).cant));
+	return least;
+}
+
+} // namespace
+
+TEST_CASE("alignment: two parallel tracks are joined with one half circle") {
+	auto design{between({0.0, 0.0}, 0.0, {0.0, 400.0}, 180.0, 60.0)};
+	CHECK_FALSE(alignment::compute([&design] { auto one{design}; one.vertices.emplace_back(); return one; }()).valid);
+	SUBCASE("with no transitions") {
+		REQUIRE(alignment::split_turn(design, false));
+		// the vertex gives it transitions of none
+		auto const line{alignment::compute(design)};
+		REQUIRE(line.valid);
+		CHECK(design.vertices.size() == 2);
+		CHECK(design.vertices.front().radius == doctest::Approx(200.0));
+		CHECK(line.length == doctest::Approx(200.0 * pi));
+		check_smooth(line, 199.9);
+	}
+	SUBCASE("with those of the norms, its cant kept through the middle") {
+		REQUIRE(alignment::split_turn(design, true));
+		auto const line{alignment::compute(design)};
+		REQUIRE(line.valid);
+		CHECK(line.radius_warnings.empty());
+		CHECK(design.vertices.front().transition_in > 10.0);
+		CHECK(design.vertices.front().cant > 10.0);
+		CHECK(design.vertices.front().radius > 190.0);
+		check_smooth(line, 190.0);
+		auto const entry{design.vertices.front().transition_in};
+		CHECK(least_cant(line, line.length * 0.5 - 100.0, line.length * 0.5 + 100.0) == doctest::Approx(design.vertices.front().cant).epsilon(1e-6));
+		CHECK(entry < line.length * 0.5 - 100.0);
+		for (auto const &curve : line.curves)
+			CHECK(alignment::meets_norms(curve, [&design] { auto slow{design}; slow.speed = 40.0; return slow; }()) == alignment::meets_norms(line.curves.front(), [&design] { auto slow{design}; slow.speed = 40.0; return slow; }()));
+	}
+	SUBCASE("farther out, where it was clicked") {
+		REQUIRE(alignment::split_turn(design, false, 500.0));
+		CHECK(design.vertices.front().offset == doctest::Approx(500.0));
+		auto const line{alignment::compute(design)};
+		REQUIRE(line.valid);
+		CHECK(line.length == doctest::Approx(200.0 * pi + 600.0));
+	}
+	SUBCASE("a smaller radius leaves a straight between two curves") {
+		alignment::vertex asked;
+		asked.radius = 120.0;
+		design.vertices = {asked};
+		REQUIRE(alignment::split_turn(design, false));
+		auto const line{alignment::compute(design)};
+		REQUIRE(line.valid);
+		CHECK(line.radius_warnings.empty());
+		CHECK(design.vertices.front().radius == doctest::Approx(120.0));
+		check_smooth(line, 119.9);
+	}
+}
+
+TEST_CASE("alignment: ends set apart or turned any way are joined with no vertex given") {
+	int laid{0};
+	for (int i = 0; i < 36; ++i)
+		for (int j = 0; j < 36; ++j) {
+			auto const place{heading(i * 10.0 * pi / 180.0) * 500.0};
+			auto design{between({0.0, 0.0}, 0.0, place, j * 10.0, 60.0)};
+			design.vertices.emplace_back();
+			design.vertices.front().radius = 1e6;
+			CAPTURE(i);
+			CAPTURE(j);
+			if (false == alignment::straights_miss(design))
+				continue;
+			if (false == alignment::split_turn(design, true)) {
+				// only to an end behind the start, a loop, or back along nearly the same line, where a turn has no room to the side
+				CHECK((place.x < 1.0 || (std::abs(place.y) < 100.0 && std::abs(j - 18) < 5)));
+				continue;
+			}
+			auto const line{alignment::compute(design)};
+			for (auto const &error : line.errors)
+				MESSAGE(error);
+			CHECK(line.valid);
+			CHECK(line.radius_warnings.empty());
+			CHECK(line.length < 5000.0);
+			++laid;
+		}
+	CHECK(laid > 850);
+}
+
+TEST_CASE("alignment: a curve of a half circle read from its track is halved as it lies") {
+	for (auto const turn : {160.0, 180.0, -180.0, 200.0, 230.0})
+		for (auto const lead : {0.0, 80.0}) {
+			auto const side{turn > 0.0 ? 1.0 : -1.0};
+			std::vector<std::array<double, 3>> const segments{{0.0, 0.0, lead + 0.001}, {0.0, side / 300.0, 60.0}, {side / 300.0, side / 300.0, 300.0 * std::abs(turn) * pi / 180.0 - 60.0}, {side / 300.0, 0.0, 60.0}, {0.0, 0.0, lead + 0.001}};
+			auto const end{walked(segments)};
+			auto design{between({0.0, 0.0}, 0.0, end.position, end.heading * 180.0 / pi, 60.0)};
+			design.shape = alignment::transition_shape::clothoid;
+			design.vertices.emplace_back();
+			design.vertices.front().radius = 300.0;
+			design.vertices.front().transition_in = 60.0;
+			design.vertices.front().transition_out = 60.0;
+			design.vertices.front().cant = 40.0;
+			CAPTURE(turn);
+			CAPTURE(lead);
+			auto length{0.0};
+			for (auto const &segment : segments)
+				length += segment[2];
+			REQUIRE(alignment::split_curve(design, turn * pi / 180.0, length));
+			CHECK(alignment::halves_of_turn(design));
+			auto const line{alignment::compute(design)};
+			REQUIRE(line.valid);
+			CHECK(line.length == doctest::Approx(length).epsilon(1e-3));
+			auto const half{walked({segments[0], segments[1], {side / 300.0, side / 300.0, 150.0 * std::abs(turn) * pi / 180.0 - 30.0}})};
+			auto const middle{alignment::evaluate(line, line.length * 0.5).position};
+			CHECK(std::hypot(middle.x - half.position.x, middle.z - half.position.y) < 0.3);
+		}
+}
+
+TEST_CASE("alignment: points clicked along a curve of a half circle and more are followed") {
+	// the points at even steps along a circle of 300 m, with a straight before it or without
+	for (auto const lead : {0.0, 200.0})
+		for (auto const degrees : {170.0, 180.0, 200.0, 270.0, 310.0}) {
+			CAPTURE(lead);
+			CAPTURE(degrees);
+			alignment::design base;
+			base.speed = 60.0;
+			base.start = {0.0, 0.0, 0.0};
+			base.start_direction = {0.0, 1.0};
+			base.start_reserve = lead > 0.0 ? 0.0 : 100.0;
+			std::vector<glm::dvec2> points;
+			if (lead > 0.0)
+				points.emplace_back(0.0, lead);
+			auto const steps{static_cast<int>(degrees / 22.0)};
+			for (int i = 1; i <= steps; ++i) {
+				auto const angle{glm::radians(degrees) * i / steps};
+				points.emplace_back(300.0 - 300.0 * std::cos(angle), lead + 300.0 * std::sin(angle));
+			}
+			auto const turned{glm::radians(degrees)};
+			base.end = {points.back().x, 0.0, points.back().y};
+			base.end_direction = {std::sin(turned), std::cos(turned)};
+			REQUIRE(alignment::turns_wide(base, points));
+			auto const fit{alignment::fit_going_on(base, points)};
+			REQUIRE(fit.valid);
+			CHECK(fit.vertices.size() == 2);
+			CHECK(fit.worst < 1.5);
+			CHECK(glm::distance(fit.ending, points.back()) < 15.0);
+			CHECK(fit.vertices.front().radius == doctest::Approx(300.0).epsilon(0.03));
+		}
+}
+
+TEST_CASE("alignment: a track laid on to a point beside its end or behind it goes round") {
+	alignment::lay_request request;
+	request.kind = alignment::lay_kind::arc;
+	request.start.position = {0.0, 0.0, 0.0};
+	request.start.direction = {0.0, 1.0};
+	request.speed = 40.0;
+	request.piece_length = 100.0;
+	// abreast of the end, a half circle; behind it, more of one
+	for (glm::dvec2 const target : {glm::dvec2{600.0, 0.0}, glm::dvec2{-600.0, 0.0}, glm::dvec2{500.0, -300.0}}) {
+		CAPTURE(target.x);
+		CAPTURE(target.y);
+		request.target = {target.x, 0.0, target.y};
+		auto const laid{alignment::lay_on(request)};
+		REQUIRE(laid.has_value());
+		REQUIRE_FALSE(laid->pieces.empty());
+		auto const &last{laid->pieces.back().points[segment_data::point::end]};
+		CHECK(glm::distance(glm::dvec2{last.x, last.z}, target) < 0.05);
+	}
+	// straight back there's nothing to lay
+	request.target = {-3.0, 0.0, -50.0};
+	CHECK_FALSE(alignment::lay_on(request).has_value());
+}
+
+TEST_CASE("alignment: free ends side by side are joined with one half circle") {
+	alignment::join_request request;
+	request.start.position = {0.0, 0.0, 0.0};
+	request.start.direction = {0.0, 1.0};
+	request.end.direction = {0.0, -1.0};
+	request.speed = 60.0;
+	for (auto const along : {0.0, 120.0, -120.0}) {
+		CAPTURE(along);
+		request.end.position = {400.0, 0.0, along};
+		auto const joined{alignment::join(request)};
+		CHECK(joined.kind != alignment::join_kind::none);
+		CHECK(joined.kind != alignment::join_kind::bezier);
+		CHECK(joined.radius > 150.0);
+		REQUIRE_FALSE(joined.pieces.empty());
+		CHECK(glm::distance(joined.pieces.back().points[segment_data::point::end], request.end.position) < 0.05);
+	}
+}

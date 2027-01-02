@@ -42,4 +42,23 @@ void set_model_state(record &Entry, model_state const &State);
 // the state the entry gives. a part without a name, or whose motion isn't one, is refused (refuse()) and left out
 model_state read_model_state(record const &Entry);
 
+// a turntable or a traverser: the entry "turntable" of its track, which goes by a model
+struct turntable_state {
+	bool locked{true}; // joined to the tracks it stands at; let go of to turn otherwise
+	double velocity{-1.0}; // the speed limit on it, which the game sets as it's let go of and locked
+	// where its track lies: turned by degrees and shifted by metres. it follows the model, but in a part of the scenery not drawn yet only as
+	// it's locked
+	float angle{0.f};
+	glm::dvec3 shift{0.0};
+	std::vector<model_part> parts; // of its model, as in model_state
+
+	bool operator==(turntable_state const &) const = default;
+};
+
+// the entry has "state" (0 locked, 1 let go of, as the events set them), "velocity", "lies" (the angle and the shift, four numbers) and the
+// parts as above
+void set_turntable_state(record &Entry, turntable_state const &State);
+// returns: empty for an entry without one of them, or with one no turntable has, which is refused (refuse())
+std::optional<turntable_state> read_turntable_state(record const &Entry);
+
 } // namespace simulation::snapshot

@@ -118,14 +118,33 @@ bool stop::holds(TDynamicObject const &Vehicle) const
 	// NOTE: the way back is followed anew each time, as the roads before this one can be changed without it
 	auto reach{0.0};
 	auto const *lane{m_paths.beside};
-	for (int guard = 0; guard < most_parts && lane != nullptr && reach < queue_reach; ++guard)
+	for (int guard = 0; guard < most_parts; ++guard)
 	{
+		if (lane == nullptr || reach >= queue_reach)
+			break;
 		if (lane == track)
 			return true;
 		reach += lane->Length();
 		lane = lane->trPrev;
 	}
 	return false;
+}
+
+stop::memory stop::remembered() const
+{
+	return {.bus = m_service.bus(), .service = m_service.remembered(), .opened = m_doors ? m_served : nullptr};
+}
+
+void stop::restore(memory const &Memory)
+{
+	m_service.restore(Memory.bus, Memory.service);
+	m_served = Memory.opened;
+	m_doors = (Memory.opened != nullptr);
+}
+
+glm::dvec3 const &stop::stopping_place() const
+{
+	return m_busorder->m_location;
 }
 
 // looks whether the traffic of the lane leaves a gap for the bus, or would stop short of it
@@ -142,8 +161,10 @@ void stop::look_at_lane(sight &Sight, double const Buslength) const
 	};
 	auto reach{0.0};
 	TTrack const *track{m_paths.beside};
-	for (int guard = 0; guard < most_parts && track != nullptr && reach < lane_reach; ++guard)
+	for (int guard = 0; guard < most_parts; ++guard)
 	{
+		if (track == nullptr || reach >= lane_reach)
+			break;
 		for (auto const *vehicle : track->Dynamics)
 		{
 			if (vehicle != nullptr && false == heads_for_bay(*vehicle, track))
@@ -216,8 +237,10 @@ TDynamicObject const *stop::next_bus(double &Left) const
 {
 	auto reach{0.0};
 	TTrack const *track{m_paths.before};
-	for (int guard = 0; guard < most_parts && track != nullptr && reach < lane_reach; ++guard)
+	for (int guard = 0; guard < most_parts; ++guard)
 	{
+		if (track == nullptr || reach >= lane_reach)
+			break;
 		TDynamicObject const *next{nullptr};
 		for (auto const *vehicle : track->Dynamics)
 		{
