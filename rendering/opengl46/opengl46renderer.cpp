@@ -481,6 +481,7 @@ void opengl46_renderer::Update(double const Deltatime)
 	{
 		Update_Texture_Prefetch();
 	}
+	m_textures.take_dds_files();
 
 	m_updateaccumulator += Deltatime;
 
@@ -504,16 +505,11 @@ void opengl46_renderer::Update(double const Deltatime)
         updateEnvironment();
     }
 
-	if ((true == Global.ResourceSweep) && (true == simulation::is_ready))
+	if (true == simulation::is_ready)
 	{
 		// garbage collection
 		m_geometry.update();
 		m_textures.update();
-	}
-
-	if ((Global.gfx_texture_releasedistance > 0.f) && (true == simulation::is_ready))
-	{
-		Update_Texture_Release();
 	}
 
 	if ((true == Global.ControlPicking) && (false == FreeFlyModeFlag))

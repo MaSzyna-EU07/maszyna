@@ -64,6 +64,22 @@ void compact_layout_failed(std::string_view Program, std::string_view Reason);
 // false once compact_layout_failed() was called
 bool compact_layout_usable();
 
+// the user data of the vertices of the banks without any (nearly all of them): the value opengl gives a vertex whose attribute isn't
+// there, in one buffer as long as the largest of those banks, which they all draw with in place of one each
+class default_userdata
+{
+  public:
+	// the buffer, with at least Count vertices in it; null: no memory for it. any thread making the buffers of a bank
+	std::shared_ptr<buffer> get(resources const &Resources, std::size_t Count);
+	// before the allocator goes
+	void reset();
+
+  private:
+	std::mutex m_mutex;
+	std::shared_ptr<buffer> m_buffer;
+	std::size_t m_count{0};
+};
+
 class vulkan14_geometrybank : public gfx::geometry_bank
 {
   public:
@@ -113,19 +129,21 @@ class vulkan14_geometrybank : public gfx::geometry_bank
 	// the chunks changed in place copied to the buffers
 	void update();
 	// the vertices of a chunk as they go to the gpu
+	// (Userdata is left alone when the bank has none, m_ownuserdata)
 	void gpu_vertices(geometry_chunk const &Chunk, std::vector<gfx::basic_vertex> &Vertices, std::vector<gfx::vertex_userdata> &Userdata) const;
 	// the same for a chunk of the compact layout
-	static void gpu_compact(geometry_chunk const &Chunk, gfx::position_array &Positions, gfx::compact_array &Attributes, std::vector<gfx::vertex_userdata> &Userdata);
-	// the user data of a chunk as it goes to the gpu, for its first Count vertices
-	static void gpu_userdata(geometry_chunk const &Chunk, std::size_t Count, std::vector<gfx::vertex_userdata> &Userdata);
-	// the vertex streams of the gpu made of the chunks, in place of the buffers made before
+	void gpu_compact(geometry_chunk const &Chunk, gfx::position_array &Positions, gfx::compact_array &Attributes, std::vector<gfx::vertex_userdata> &Userdata) const;
+	// the user data of a chunk as it goes to the gpu, for its first Count vertices. Closed: and for the first one again
+	static void gpu_userdata(geometry_chunk const &Chunk, std::size_t Count, bool Closed, std::vector<gfx::vertex_userdata> &Userdata);
+	// the vertex streams of the gpu made of the chunks, in place of the buffers made before. Userdata empty: the bank has none
 	bool make_buffers(void const *Vertices, VkDeviceSize VertexBytes, std::vector<gfx::vertex_userdata> const &Userdata, gfx::compact_array const *Attributes, std::vector<gfx::basic_index> const &Indices);
 
 	resources const &m_resources;
 	bool m_skinned{false}; // the bank of the skinned geometry (gfx::skin_cache): its plain vertex buffer is a storage buffer too
 	// basic_vertex, or the positions of the compact layout
 	std::shared_ptr<buffer> m_vertices;
-	std::shared_ptr<buffer> m_userdata;
+	std::shared_ptr<buffer> m_userdata; // of the bank, or default_userdata
+	bool m_ownuserdata{false}; // a chunk of the bank has user data
 	// the compact layout (every chunk of the bank made with create_compact()): the tangent quaternions and the texture coordinates
 	std::shared_ptr<buffer> m_attributes;
 	bool m_compact{false};

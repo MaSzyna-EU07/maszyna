@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include "rendering/common/terrainmaterials.h"
+#include "rendering/vulkan14/vulkan14compute.h"
 #include "rendering/vulkan14/vulkan14texture.h"
 
 #include <cstddef>
@@ -38,6 +39,9 @@ class terrain_materials : public gfx::terrain_materials
 
 	// called once, before anything is made
 	void init(resources const &Resources, copy_draw Draw);
+	// the shader which makes the maps of the layers but the normal ones into bc7 blocks (bc7_encode.comp), after init(). without it they
+	// stay rgba8, four times as large. Passlayout: of the pass set of the scene
+	void InitEncoder(pipeline_library &Pipelines, shader_library &Shaders, VkDescriptorSetLayout Passlayout);
 	// the views go (the device is idle)
 	void destroy();
 	// the commands of the frame and the value of the timeline the gpu reaches when it's done with it: the arrays made since the last
@@ -68,7 +72,16 @@ class terrain_materials : public gfx::terrain_materials
 		std::shared_ptr<image> map;
 		std::vector<VkImageView> layers; // the first level of each layer, drawn to
 		bool clear{false}; // made since the last frame, its content not defined yet
+		std::shared_ptr<image> previous; // the map it takes the place of, whose layers the next frame copies over
 		bool drawn{false}; // a layer was drawn in the copies being made
+	};
+	// where a layer of an array of bc7 blocks is made: drawn to a map of its own with the mipmaps, whose texels go to a buffer and
+	// come out of the shader as blocks in the other
+	struct workshop
+	{
+		array_images drawn;
+		std::shared_ptr<buffer> texels;
+		std::shared_ptr<buffer> blocks;
 	};
 
 	vulkan14_texture &texture(texture_handle const Handle);
@@ -78,12 +91,23 @@ class terrain_materials : public gfx::terrain_materials
 	void upload(texture_handle const Texture, VkFormat const Format, std::uint32_t const Width, std::uint32_t const Height, std::span<std::byte const> Data, bool const Mips, VkSampler const Sampler);
 	void let_go(array_images &Images) const;
 	void make_mipmaps(image &Map);
+	// the image of Desc with a view of the first level of each of its layers, to draw to; false: no memory for it
+	bool makeDrawn(array_images &Images, image_desc const &Desc, std::string const &Name) const;
+	// Source, or Default without one, into the first level of a layer of the map
+	void drawLayer(array_images const &Images, std::size_t Layer, texture_source const *Source, std::array<float, 4> const &Default) const;
+	bool prepareWorkshop(workshop &Workshop, texture_array const &Array) const;
+	// the map drawn in the workshop into a layer of the array, as blocks
+	void encodeLayer(workshop const &Workshop, image &Map, std::uint32_t Layer);
+	// the layers of a map of blocks from First on made black
+	void blankLayers(image const &Map, std::uint32_t First) const;
 
 	resources const *m_resources{nullptr};
 	copy_draw m_draw;
 	command_stream *m_commands{nullptr};
 	std::uint64_t m_value{0};
 	std::array<array_images, 3> m_images; // of the arrays: diffuse, normal maps, specular/gloss
+	std::array<workshop, 3> workshops; // there while layers are copied
+	compute_kernel encoder;
 };
 
 } // namespace vk14

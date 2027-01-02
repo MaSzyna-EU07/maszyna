@@ -518,6 +518,7 @@ bool uploader::upload_buffer(std::shared_ptr<buffer> const &Target, void const *
 	std::memcpy(upload.staging->mapped(), Data, static_cast<std::size_t>(Size));
 	upload.staging->flush(0, Size);
 	m_uploaded += Size;
+	Target->CountUpload(Size);
 	std::scoped_lock lock(m_mutex);
 	if (m_commands != nullptr)
 	{
@@ -564,6 +565,10 @@ bool uploader::prepare(std::shared_ptr<image> const &Image, void const *Data, Vk
 	std::memcpy(Upload.staging->mapped(), Data, static_cast<std::size_t>(Size));
 	Upload.staging->flush(0, Size);
 	m_uploaded += Size;
+	if (Image != nullptr)
+	{
+		Image->CountUpload(Size);
+	}
 	return true;
 }
 
@@ -908,10 +913,6 @@ void RelieveMemory(texture_bank &Textures, resources const &Resources)
 {
 	auto &pending{*Resources.pending};
 	auto const missing{pending.missingBytes.exchange(0)};
-	if (false == Global.gfx_vulkan_releasetextures)
-	{
-		return;
-	}
 	// something isn't there for want of memory: what was drawn a few seconds ago goes too
 	std::chrono::seconds const idle{missing > 0 ? 3 : 10};
 	auto const now{std::chrono::steady_clock::now()};
@@ -1137,8 +1138,18 @@ void vulkan14_texture::publish(bool const Force)
 		{
 			m_resources.uploads->submit(std::move(m_madeupload));
 		}
-		m_image = std::move(m_madeimage);
-		m_id = m_resources.images->add(m_image, m_madesampler);
+		if (m_replacing)
+		{
+			// under the same id: what is to be drawn holds it
+			m_resources.deletions->push(m_resources.uploads->current_value(), [old = m_image]() { /* the captures are held until the gpu is done with the frames which used them */ });
+			m_resources.images->replace(m_id, m_madeimage, m_madesampler);
+			m_image = std::move(m_madeimage);
+		}
+		else
+		{
+			m_image = std::move(m_madeimage);
+			m_id = m_resources.images->add(m_image, m_madesampler);
+		}
 		m_made = true;
 		if (type == "make:")
 		{
@@ -1158,6 +1169,7 @@ void vulkan14_texture::publish(bool const Force)
 	m_madestaged = false;
 	m_madefailed = false;
 	m_madeempty = false;
+	m_replacing = false;
 	setJob(job_none);
 }
 
@@ -1173,7 +1185,7 @@ vulkan14_texture::make_result vulkan14_texture::make(bool const Background)
 	{
 		complete_data(Background);
 	}
-	if (m_made)
+	if (m_made && (false == m_replacing))
 	{
 		// made before, or failed while the data was read (on_failed() of a texture without an id leaves the table alone)
 		return make_result::done;
@@ -1286,9 +1298,9 @@ vulkan14_texture::make_result vulkan14_texture::make_image(texture_format const 
 		m_made = true;
 	}
 
-	if ((true == Global.ResourceMove) || (false == Global.ResourceSweep) || (true == streamed()))
+	if (true == streamed())
 	{
-		// if garbage collection is disabled we don't expect having to upload the texture more than once
+		// read from the file again when it's needed after a release
 		data = std::vector<unsigned char>();
 		data_state = resource_state::none;
 	}
@@ -1341,6 +1353,36 @@ bool vulkan14_texture::CompressesTga() const
 	return Global.compress_tex;
 }
 
+bool vulkan14_texture::TakeDds()
+{
+	if ((false == m_made) || (type == ".dds"))
+	{
+		return true;
+	}
+	if ((m_resources.background == nullptr) || (false == m_resources.background->running()) || (m_resources.pending == nullptr))
+	{
+		// made by the next draw, which waits for it
+		release();
+		if (false == m_made)
+		{
+			describe_dds();
+		}
+		return true;
+	}
+	if (int expected{job_none}; false == m_job.compare_exchange_strong(expected, job_running))
+	{
+		return false;
+	}
+	m_replacing = true;
+	describe_dds();
+	auto const ticket{std::make_shared<job_ticket>(m_job, job_none)};
+	m_resources.background->add([this, ticket]() {
+		ticket->taken = true;
+		make_job();
+	});
+	return true;
+}
+
 void vulkan14_texture::release()
 {
 	if (false == m_made)
@@ -1367,7 +1409,7 @@ void vulkan14_texture::release()
 		}
 		else if (type != "internalsrc:")
 		{
-			// the data went after the upload (gfx.resource.move): read from the file again, instead of from the gpu
+			// the data went after the upload: read from the file again
 			reload_on_use = true;
 		}
 	}
@@ -1409,6 +1451,11 @@ void vulkan14_texture::destroy()
 
 void vulkan14_texture::on_failed()
 {
+	if (m_replacing)
+	{
+		// the image it has stays
+		return;
+	}
 	// the texture counts as made, without an image (the id 0), as with the opengl renderer
 	if (m_id != 0)
 	{

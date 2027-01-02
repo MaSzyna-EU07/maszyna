@@ -8,6 +8,7 @@ http://mozilla.org/MPL/2.0/.
 */
 
 #include "application/scenarioloaderuilayer.h"
+#include "application/jumploading.h"
 
 #include "utilities/globalsession.h"
 #include "rendering/renderer.h"
@@ -20,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
 #include <sstream>
+#include <utility>
 
 using json = nlohmann::json;
 
@@ -327,6 +329,45 @@ void scenarioloader_ui::fade_out()
 		// the renderer has its window back, and shows the same picture first
 		m_thread.reset();
 	}
+	draw_over(m_fade);
+	m_fade -= std::min(ImGui::GetIO().DeltaTime, 0.05f) / fadeTime;
+	if (m_fade <= 0.f)
+		Global.iPause &= ~loadingPause;
+}
+
+void scenarioloader_ui::cover_jump()
+{
+	auto const &loading{jump_loading::instance()};
+	if (loading.Active())
+	{
+		m_jumpfade = 1.f;
+		m_simulationframes = 0;
+		m_quickframes = 0;
+		m_status.progress = loading.Progress();
+		m_status.text = STR("Loading the surroundings");
+		m_status.notice.clear();
+	}
+	// the thread of the loading screen still has the window
+	if (m_jumpfade <= 0.f || m_thread != nullptr)
+		return;
+	draw_over(m_jumpfade);
+	if (loading.Active())
+		return;
+	// the first frames of the place are slow and miss some of its textures, and are drawn under the screen still whole
+	if (m_jumpfade >= 1.f)
+	{
+		++m_simulationframes;
+		auto const late{std::exchange(m_latetextures, GfxRenderer->Textures_Drawn_Late())};
+		auto const complete{late == m_latetextures && ImGui::GetIO().DeltaTime < quickFrame};
+		m_quickframes = complete ? m_quickframes + 1 : 0;
+		if (m_quickframes < quickFramesBeforeFade && m_simulationframes < slowFramesBeforeFade)
+			return;
+	}
+	m_jumpfade -= std::min(ImGui::GetIO().DeltaTime, 0.05f) / fadeTime;
+}
+
+void scenarioloader_ui::draw_over(float const Opacity) const
+{
 	auto *const list{ImGui::GetForegroundDrawList(ImGui::GetMainViewport())};
 	auto const first{list->VtxBuffer.Size};
 	draw_background(*list);
@@ -334,10 +375,7 @@ void scenarioloader_ui::fade_out()
 	for (int vertex{first}; vertex < list->VtxBuffer.Size; ++vertex)
 	{
 		auto &colour{list->VtxBuffer[vertex].col};
-		auto const alpha{static_cast<float>(colour >> IM_COL32_A_SHIFT) * m_fade};
+		auto const alpha{static_cast<float>(colour >> IM_COL32_A_SHIFT) * Opacity};
 		colour = (colour & ~IM_COL32_A_MASK) | (static_cast<ImU32>(alpha) << IM_COL32_A_SHIFT);
 	}
-	m_fade -= std::min(ImGui::GetIO().DeltaTime, 0.05f) / fadeTime;
-	if (m_fade <= 0.f)
-		Global.iPause &= ~loadingPause;
 }

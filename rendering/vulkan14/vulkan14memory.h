@@ -41,6 +41,7 @@ struct MemoryTally
 	std::string const group;
 	std::atomic<VkDeviceSize> bytes{0};
 	std::atomic<std::uint32_t> count{0};
+	std::atomic<VkDeviceSize> uploaded{0}; // copied to them by the uploader since the start
 };
 
 // what a buffer or an image counted to the tally of its use, given back when it goes
@@ -49,6 +50,7 @@ struct MemoryCount
 	MemoryTally *tally{nullptr}; // null where the memory isn't device local
 	VkDeviceSize bytes{0};
 	void Release() noexcept;
+	void CountUpload(VkDeviceSize Bytes) const noexcept;
 };
 
 // a use of the device local memory as allocator::Uses() gives it
@@ -57,6 +59,7 @@ struct MemoryUse
 	std::string group;
 	VkDeviceSize bytes{0};
 	std::uint32_t count{0};
+	VkDeviceSize uploaded{0};
 };
 
 // the heaps which are local to the device, summed up, bytes
@@ -108,9 +111,17 @@ class allocator
 	void share_between(std::uint32_t First, std::uint32_t Second);
 	// the sharing of a buffer or an image made shared: the mode, and the families of the concurrent one (two of them)
 	VkSharingMode sharing(bool Shared, std::uint32_t &Count, std::uint32_t const *&Families) const;
+	// the blocks of memory_kind::brief, for the ray tracing structures; VK_NULL_HANDLE: none of their own
+	VmaPool BriefPool() const
+	{
+		return briefPool;
+	}
 
   private:
+	void makeBriefPool();
+
 	VmaAllocator m_allocator{VK_NULL_HANDLE};
+	VmaPool briefPool{VK_NULL_HANDLE};
 	VkDevice m_device{VK_NULL_HANDLE};
 	std::array<std::uint32_t, 2> m_shared{VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED};
 	std::uint32_t m_heapcount{0};
@@ -141,6 +152,7 @@ std::string describe(VkDeviceAddress Lower, VkDeviceAddress Upper);
 enum class memory_kind
 {
 	device, // device local, filled by copies
+	brief, // the same, for what goes again within a few frames: in blocks of its own, which empty and go back to the card
 	upload, // seen by the cpu, written in order (staging, streamed data); device local where the device has such memory
 	readback // seen by the cpu, cached, for the data read back from the gpu
 };
@@ -181,6 +193,11 @@ class buffer
 	VkDeviceAddress address() const
 	{
 		return m_address;
+	}
+	// Bytes were copied to it, for the statistics of the uploads
+	void CountUpload(VkDeviceSize const Bytes) const noexcept
+	{
+		counted.CountUpload(Bytes);
 	}
 	// makes the writes of the cpu seen by the gpu where the memory isn't coherent
 	void flush(VkDeviceSize Offset, VkDeviceSize Size) const;
@@ -263,6 +280,11 @@ class image
 	VkDeviceSize bytes() const
 	{
 		return m_bytes;
+	}
+	// Bytes were copied to it, for the statistics of the uploads
+	void CountUpload(VkDeviceSize const Bytes) const noexcept
+	{
+		counted.CountUpload(Bytes);
 	}
 	// the state the next barrier starts from (the pass list and the uploads keep it)
 	image_state state{};

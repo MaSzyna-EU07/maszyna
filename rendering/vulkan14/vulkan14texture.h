@@ -194,6 +194,8 @@ struct pending_textures
 	std::uint64_t relievedCount{0};
 };
 
+class default_userdata;
+
 // what the images of the renderer need from it
 struct resources
 {
@@ -206,6 +208,7 @@ struct resources
 	// the thread of the renderer: the content given by other threads waits for it (update_from_memory())
 	std::thread::id thread;
 	pending_textures *pending{nullptr};
+	default_userdata *defaultuserdata{nullptr}; // of the geometry banks (vulkan14geometry.h)
 	// the threads making the textures the draws need first (gfx.vulkan.asyncresources), null: made by the draw
 	background_tasks *background{nullptr};
 	// the ray tracing is on (gfx.raytracing): the geometry is built into acceleration structures and read by its device address
@@ -213,7 +216,7 @@ struct resources
 };
 
 // lets go of the textures unused the longest when the device memory comes near its budget, or when something couldn't be allocated; they
-// are made again when they're drawn (gfx.vulkan.releasetextures). called about once a second by the thread of the renderer, between the
+// are made again when they're drawn. called about once a second by the thread of the renderer, between the
 // frames
 void RelieveMemory(texture_bank &Textures, resources const &Resources);
 
@@ -271,6 +274,11 @@ struct vulkan14_texture : public texture_source
 		return m_job != job_none;
 	}
 	bool CompressesTga() const override;
+	bool WritesDds() const override
+	{
+		return true;
+	}
+	bool TakeDds() override;
 	void destroy() override;
 	// made from the data of a file of which every texel passes the alpha test of the shadow maps (gfx::texels_pass_alpha_test()):
 	// its shadows need no test. read after resident()
@@ -353,6 +361,8 @@ struct vulkan14_texture : public texture_source
 	bool m_madestaged{false};
 	bool m_madefailed{false};
 	bool m_madeempty{false};
+	// the image made is to come in the place of the one the texture has (TakeDds()), which is drawn until then
+	bool m_replacing{false};
 	// content from another thread, waiting for the thread of the renderer
 	std::mutex m_pendingmutex;
 	std::vector<std::uint8_t> m_pending;

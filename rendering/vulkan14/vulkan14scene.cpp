@@ -1135,6 +1135,7 @@ bool vulkan14_renderer::init_scene(std::string &Reason)
 	scene.terrain->init(ctx.resources, [this](vk14::command_stream *const Commands, VkImageView const Target, VkFormat const Format, VkExtent2D const Extent, VkImageView const Source, VkSampler const Sampler) {
 		scene_callbacks::copyTerrainLayer(*this, Commands, Target, Format, Extent, Source, Sampler);
 	});
+	scene.terrain->InitEncoder(ctx.pipelines, ctx.shaders, scene.pass_layout);
 
 	m_draw = std::make_unique<draw_state>();
 	m_draw->textures.fill(null_handle);
@@ -1311,7 +1312,7 @@ void vulkan14_renderer::update_pass_sets()
 			headlightssampler = entry->sampler;
 		}
 	}
-	if (headlights != scene.headlights_view)
+	if ((headlights != scene.headlights_view) || (scene.water.storage() != scene.waterStorage))
 	{
 		scene.pass_sets_stale = true;
 	}
@@ -1328,6 +1329,7 @@ void vulkan14_renderer::update_pass_sets()
 	std::scoped_lock lock(ctx.passsets_mutex);
 	scene.pass_sets_stale = false;
 	scene.headlights_view = headlights;
+	scene.waterStorage = scene.water.storage();
 	scene.pass_images = pass_images;
 	if (scene.pass_pool != VK_NULL_HANDLE)
 	{

@@ -59,6 +59,7 @@ struct writer
 };
 constexpr std::array known_writers{
     writer{"model/Model3d.cpp", "with convertmodels the .e3d copy of a .t3d, beside it: written()"},
+    writer{"model/Texture.cpp", "the .dds made of a .tga, beside it: a load in play that looks for it again goes on with the .tga"},
     writer{"model/TreeGenXModels.cpp", "the models of the trees, models/treegenx/: written_folders"},
     writer{"model/eu07m/eu07m_convert.cpp", "the .ng3d converted from a model by eu07 -eu07m and the editor, beside it: written_kinds"},
     writer{"model/eu07m/eu07m_pack.cpp", "the store of a folder of models, .ng3p, by eu07 -eu07m: written_kinds"},

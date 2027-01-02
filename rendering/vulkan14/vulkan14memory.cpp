@@ -385,6 +385,14 @@ void MemoryCount::Release() noexcept
 	bytes = 0;
 }
 
+void MemoryCount::CountUpload(VkDeviceSize const Bytes) const noexcept
+{
+	if (tally != nullptr)
+	{
+		tally->uploaded += Bytes;
+	}
+}
+
 // allocator
 
 allocator::~allocator()
@@ -411,6 +419,9 @@ bool allocator::create(instance const &Instance, device const &Device, std::stri
 	}
 	// the addresses of the buffers and the images for the report of a lost device, where the driver tells where the gpu went wrong
 	address_registry::enable(Device.fault_enabled() && Device.raytracing_enabled());
+	// blocks of 16 MiB, not the 256 of the allocator: a block stays as long as anything is in it, and the free space of the large ones
+	// came to a seventh of the memory of the game. what is larger than half a block gets memory of its own
+	info.preferredLargeHeapBlockSize = VkDeviceSize{16} << 20;
 	// the functions as volk loaded them
 	VmaVulkanFunctions functions{};
 	if (!VK14_VERIFY(vmaImportVulkanFunctionsFromVolk(&info, &functions)))
@@ -426,6 +437,10 @@ bool allocator::create(instance const &Instance, device const &Device, std::stri
 		return false;
 	}
 	m_device = Device.handle();
+	if (Device.raytracing_enabled())
+	{
+		makeBriefPool();
+	}
 
 	VkPhysicalDeviceMemoryProperties memory{};
 	vkGetPhysicalDeviceMemoryProperties(Device.physical(), &memory);
@@ -454,10 +469,30 @@ void allocator::destroy()
 {
 	if (m_allocator != VK_NULL_HANDLE)
 	{
+		vmaDestroyPool(m_allocator, briefPool);
+		briefPool = VK_NULL_HANDLE;
 		vmaDestroyAllocator(m_allocator);
 		m_allocator = VK_NULL_HANDLE;
 	}
 	m_device = VK_NULL_HANDLE;
+}
+
+void allocator::makeBriefPool()
+{
+	VkBufferCreateInfo sample{};
+	sample.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+	sample.size = 65536;
+	// the usage of the buffers of the structures: the types of memory a buffer may be in are the same for the same usage only, and
+	// the allocator doesn't compare them with the type of the pool
+	sample.usage = VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
+	VmaAllocationCreateInfo allocation{};
+	allocation.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
+	VmaPoolCreateInfo pool{};
+	pool.blockSize = VkDeviceSize{8} << 20;
+	if ((vmaFindMemoryTypeIndexForBufferInfo(m_allocator, &sample, &allocation, &pool.memoryTypeIndex) != VK_SUCCESS) || (vmaCreatePool(m_allocator, &pool, &briefPool) != VK_SUCCESS))
+	{
+		briefPool = VK_NULL_HANDLE;
+	}
 }
 
 void allocator::share_between(std::uint32_t const First, std::uint32_t const Second)
@@ -534,7 +569,7 @@ std::vector<MemoryUse> allocator::Uses() const
 		{
 			if (auto const count{tally.count.load()}; count > 0)
 			{
-				result.emplace_back(tally.group, tally.bytes.load(), count);
+				result.emplace_back(tally.group, tally.bytes.load(), count, tally.uploaded.load());
 			}
 		}
 	}
@@ -605,6 +640,9 @@ bool buffer::create(allocator const &Allocator, VkDeviceSize Size, VkBufferUsage
 	using enum memory_kind;
 	switch (Kind)
 	{
+	case brief:
+		allocation.pool = Allocator.BriefPool();
+		[[fallthrough]];
 	case device:
 		allocation.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
 		break;
@@ -634,6 +672,12 @@ bool buffer::create(allocator const &Allocator, VkDeviceSize Size, VkBufferUsage
 		info.usage |= VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
 	}
 	result = vmaCreateBuffer(Allocator.handle(), &info, &allocation, &m_buffer, &m_allocation, &allocated);
+	if ((result != VK_SUCCESS) && (allocation.pool != VK_NULL_HANDLE))
+	{
+		// larger than the blocks of the pool
+		allocation.pool = VK_NULL_HANDLE;
+		result = vmaCreateBuffer(Allocator.handle(), &info, &allocation, &m_buffer, &m_allocation, &allocated);
+	}
 	if (false == verify_result(result, "vmaCreateBuffer"))
 	{
 		m_buffer = VK_NULL_HANDLE;
@@ -726,6 +770,13 @@ VkImageAspectFlags image::aspect() const
 	return VK_IMAGE_ASPECT_COLOR_BIT;
 }
 
+namespace
+{
+// a texture of so many texels gets memory of its own: once it is released the card has it back at once, where in a block shared with
+// others it stays taken as long as one of them lives. a few hundred of them at most, of the 4096 allocations any device allows
+constexpr std::uint64_t ownMemoryTexels{2048 * 2048};
+} // namespace
+
 bool image::create(allocator const &Allocator, image_desc const &Desc, std::string const &Name, std::string_view const Group)
 {
 	destroy();
@@ -756,6 +807,10 @@ bool image::create(allocator const &Allocator, image_desc const &Desc, std::stri
 
 	VmaAllocationCreateInfo allocation{};
 	allocation.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
+	if ((Group == "textures") && (static_cast<std::uint64_t>(Desc.extent.width) * Desc.extent.height >= ownMemoryTexels))
+	{
+		allocation.flags |= VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT;
+	}
 	VmaAllocationInfo allocated{};
 	result = vmaCreateImage(Allocator.handle(), &info, &allocation, &m_image, &m_allocation, &allocated);
 	if (false == verify_result(result, "vmaCreateImage"))

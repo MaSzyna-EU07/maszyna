@@ -353,6 +353,8 @@ class headlight_shadows : public virtual shadow_maps
 
   private:
 	void allocate_headlights(int const Count, int const Size);
+	// makes the maps anew for another count or size, or lets them go. Needed: there are headlights to cast shadows
+	void fitHeadlightMaps(int const Count, int const Size, bool const Needed);
 	void release_headlights();
 
 	struct headlight_maps

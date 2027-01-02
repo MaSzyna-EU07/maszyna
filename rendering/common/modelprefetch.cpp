@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "model/AnimModel.h"
 #include "model/Model3d.h"
+#include "rendering/common/modeltextures.h"
 #include "world/Track.h"
 #include "rendering/renderer.h"
 #include "scene/scene.h"
@@ -33,7 +34,7 @@ constexpr std::size_t cells_per_frame { 32 };
 constexpr std::size_t cells_per_section { ( scene::EU07_SECTIONSIZE / scene::EU07_CELLSIZE ) * ( scene::EU07_SECTIONSIZE / scene::EU07_CELLSIZE ) };
 
 // what the instance will need when it's drawn from within the margin: the geometry of a streamed model, asked for by its distance, and
-// with Textures the data of its textures, read once until the instance is out of reach again
+// with Textures its textures, asked for every while so that they stay (texture_bank::mark_as_needed())
 bool prefetch_instance( TAnimModel &Instance, glm::dvec3 const &Camera, double const Drawrange, bool const Textures ) {
 
     auto *model { Instance.Model() };
@@ -41,23 +42,16 @@ bool prefetch_instance( TAnimModel &Instance, glm::dvec3 const &Camera, double c
     // as far as the walk of the scene draws it (scene_walk::Render( TAnimModel * )), and the margin
     auto const reach { std::min( std::sqrt( Instance.m_rangesquaredmax * Global.fDistanceFactor ), Drawrange ) + prefetch_margin };
     auto const distance { glm::length( Instance.location() - Camera ) };
-    if( distance > reach ) {
-        // out of reach the data may be let go of: read again the next time
-        if( Textures && ( distance > reach + prefetch_margin ) ) {
-            Instance.textures_prefetched( false );
-        }
-        return false;
-    }
+    if( distance > reach ) { return false; }
     if( model->streamed() ) {
         GfxRenderer->Touch_Bank( model->m_geometrybank, static_cast<float>( distance ) );
     }
-    if( ( false == Textures ) || Instance.textures_prefetched() ) { return false; }
-    Instance.textures_prefetched( true );
+    if( ( false == Textures ) || ( false == textures_due( Instance ) ) ) { return false; }
     GfxRenderer->Prefetch_Textures( model, Instance.Material(), Camera );
     return true;
 }
 
-// the textures of the shapes and the tracks of the cell read ahead (gfx.textures.streaming), as the opengl renderer has them read
+// the textures of the shapes and the tracks of the cell read ahead, as the opengl renderer has them read
 // (Update_Texture_Prefetch()); asked for each time the cell is gone through, which costs nothing for the data read already
 void prefetch_scenery( scene::basic_cell const &Cell, glm::dvec3 const &Camera ) {
 

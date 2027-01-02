@@ -10,14 +10,16 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "rendering/common/modeltextures.h"
 
+#include "model/AnimModel.h"
 #include "model/material.h"
 #include "model/Model3d.h"
 #include "model/Texture.h"
 #include "simulation/simulation.h"
-#include "utilities/Globals.h"
 #include "vehicle/DynObj.h"
 
 #include <algorithm>
+#include <chrono>
+#include <cstdint>
 #include <iterator>
 
 namespace
@@ -30,22 +32,33 @@ void addTextures(opengl_material::texture_set const &Set, std::vector<texture_ha
 }
 
 // a replaceable skin of a vehicle, with its variants
-void markSkin(texture_bank &Textures, opengl_material const &Skin, bool const Needed)
+void keepSkin(texture_bank &Textures, opengl_material const &Skin, glm::dvec3 const &Camera)
 {
 	for (auto const texture : Skin.textures)
 	{
-		Textures.mark_as_needed(texture, Needed);
+		Textures.mark_as_needed(texture, Camera);
 	}
 	for (auto const &variant : Skin.texture_variants)
 	{
 		for (auto const texture : variant)
 		{
-			Textures.mark_as_needed(texture, Needed);
+			Textures.mark_as_needed(texture, Camera);
 		}
 	}
 }
 
 } // namespace
+
+bool gfx::textures_due(TAnimModel &Instance)
+{
+	auto const now{static_cast<std::uint32_t>(std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now().time_since_epoch()).count())};
+	if (auto const last{Instance.textures_prefetched()}; (last != 0) && (now - last < static_cast<std::uint32_t>(texture_bank::needed_interval.count())))
+	{
+		return false;
+	}
+	Instance.textures_prefetched(now);
+	return true;
+}
 
 std::vector<texture_handle> const &gfx::ModelTextures::Of(TModel3d *Model, material_manager const &Materials)
 {
@@ -88,7 +101,7 @@ std::vector<texture_handle> const &gfx::ModelTextures::Of(TModel3d *Model, mater
 	return textures;
 }
 
-void gfx::ModelTextures::markModel(texture_bank &Textures, TModel3d *Model, material_manager const &Materials, bool const Needed)
+void gfx::ModelTextures::keepModel(texture_bank &Textures, TModel3d *Model, material_manager const &Materials, glm::dvec3 const &Camera)
 {
 	if (Model == nullptr)
 	{
@@ -96,35 +109,37 @@ void gfx::ModelTextures::markModel(texture_bank &Textures, TModel3d *Model, mate
 	}
 	for (auto const texture : Of(Model, Materials))
 	{
-		Textures.mark_as_needed(texture, Needed);
+		Textures.mark_as_needed(texture, Camera);
 	}
 }
 
-void gfx::ModelTextures::ReleaseFar(texture_bank &Textures, material_manager const &Materials, glm::dvec3 const &Camera, float const Range)
+void gfx::ModelTextures::KeepVehicles(texture_bank &Textures, material_manager const &Materials, glm::dvec3 const &Camera, double const Range)
 {
-	auto const releaserange{static_cast<double>(Global.gfx_texture_releasedistance) * Range};
-	Textures.begin_release_scan();
 	for (auto *vehicle : simulation::Vehicles.sequence())
 	{
 		if (vehicle == nullptr)
 		{
 			continue;
 		}
-		bool const isnear{glm::length(vehicle->vPosition - Camera) - vehicle->radius() <= releaserange};
-		markModel(Textures, vehicle->mdModel, Materials, isnear);
-		markModel(Textures, vehicle->mdLowPolyInt, Materials, isnear);
-		markModel(Textures, vehicle->mdLoad, Materials, isnear);
+		// the cab the player comes back to from the view outside, however far that went
+		keepModel(Textures, vehicle->mdKabina, Materials, Camera);
+		if ((vehicle->mdKabina == nullptr) && (glm::length(vehicle->vPosition - Camera) - vehicle->radius() > Range))
+		{
+			continue;
+		}
+		keepModel(Textures, vehicle->mdModel, Materials, Camera);
+		keepModel(Textures, vehicle->mdLowPolyInt, Materials, Camera);
+		keepModel(Textures, vehicle->mdLoad, Materials, Camera);
 		for (auto *attachment : vehicle->mdAttachments)
 		{
-			markModel(Textures, attachment, Materials, isnear);
+			keepModel(Textures, attachment, Materials, Camera);
 		}
 		for (auto const skin : vehicle->Material()->replacable_skins)
 		{
 			if (skin > 0)
 			{
-				markSkin(Textures, Materials.material(skin), isnear);
+				keepSkin(Textures, Materials.material(skin), Camera);
 			}
 		}
 	}
-	Textures.release_unneeded();
 }

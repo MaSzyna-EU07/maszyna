@@ -64,6 +64,8 @@ enum class call_type : std::uint32_t
 	call_begin_label,
 	call_end_label,
 	call_build_acceleration_structures,
+	call_write_compacted_sizes,
+	call_copy_compacted,
 	call_set_checkpoint,
 	call_external
 };
@@ -198,6 +200,17 @@ struct build_call
 	std::size_t infos;
 	std::size_t geometries;
 	std::size_t ranges;
+};
+struct compacted_sizes_call
+{
+	VkQueryPool pool;
+	std::uint32_t count;
+	std::size_t structures;
+};
+struct copy_compacted_call
+{
+	VkAccelerationStructureKHR from;
+	VkAccelerationStructureKHR to;
 };
 struct checkpoint_call
 {
@@ -1034,6 +1047,21 @@ void command_stream::build_acceleration_structures(std::uint32_t const Count, Vk
 	work();
 }
 
+void command_stream::WriteCompactedSizes(std::span<VkAccelerationStructureKHR const> const Structures, VkQueryPool const Pool)
+{
+	auto const call{add(call_write_compacted_sizes, sizeof(compacted_sizes_call))};
+	auto const structures{append(Structures.data(), Structures.size_bytes())};
+	payload<compacted_sizes_call>(call) = compacted_sizes_call{Pool, static_cast<std::uint32_t>(Structures.size()), structures};
+	close(call);
+}
+
+void command_stream::CopyCompacted(VkAccelerationStructureKHR const From, VkAccelerationStructureKHR const To)
+{
+	auto const call{add(call_copy_compacted, sizeof(copy_compacted_call))};
+	payload<copy_compacted_call>(call) = copy_compacted_call{From, To};
+	work();
+}
+
 void command_stream::external(external_function const Function, void *const Data)
 {
 	assert(m_rendering == no_call);
@@ -1341,6 +1369,23 @@ void command_stream::execute(std::size_t const Call, VkCommandBuffer const Buffe
 	case call_build_acceleration_structures:
 		executeBuild(Call, Buffer);
 		break;
+	case call_write_compacted_sizes:
+	{
+		auto const &data{payload<compacted_sizes_call>(Call)};
+		vkCmdWriteAccelerationStructuresPropertiesKHR(Buffer, data.count, at<VkAccelerationStructureKHR>(data.structures), VK_QUERY_TYPE_ACCELERATION_STRUCTURE_COMPACTED_SIZE_KHR, data.pool, 0);
+		break;
+	}
+	case call_copy_compacted:
+	{
+		auto const &data{payload<copy_compacted_call>(Call)};
+		VkCopyAccelerationStructureInfoKHR info{};
+		info.sType = VK_STRUCTURE_TYPE_COPY_ACCELERATION_STRUCTURE_INFO_KHR;
+		info.src = data.from;
+		info.dst = data.to;
+		info.mode = VK_COPY_ACCELERATION_STRUCTURE_MODE_COMPACT_KHR;
+		vkCmdCopyAccelerationStructureKHR(Buffer, &info);
+		break;
+	}
 	case call_set_checkpoint:
 		if (vkCmdSetCheckpointNV != nullptr)
 		{

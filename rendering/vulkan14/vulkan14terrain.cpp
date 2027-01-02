@@ -15,8 +15,13 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <array>
+#include <iterator>
+#include <memory>
 #include <span>
+#include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace vk14
 {
@@ -67,6 +72,107 @@ void transition_levels(command_stream *Commands, image const &Map, std::uint32_t
 	Commands->pipeline_barrier2(&dependency);
 }
 
+// where a level of an image is in a buffer, which has the levels one after another
+struct LevelPlace
+{
+	std::uint32_t width; // in texels
+	std::uint32_t height;
+	VkDeviceSize offset; // in cells
+};
+
+// Cell: the side of a cell of the buffer, a texel (1) or a block (4). Cells: how many of them the levels take
+std::vector<LevelPlace> placeLevels(image_desc const &Desc, std::uint32_t const Cell, VkDeviceSize &Cells)
+{
+	std::vector<LevelPlace> levels;
+	Cells = 0;
+	for (std::uint32_t level = 0; level < Desc.mips; ++level)
+	{
+		auto const width{std::max(Desc.extent.width >> level, 1u)};
+		auto const height{std::max(Desc.extent.height >> level, 1u)};
+		levels.emplace_back(width, height, Cells);
+		Cells += static_cast<VkDeviceSize>((width + Cell - 1) / Cell) * ((height + Cell - 1) / Cell);
+	}
+	return levels;
+}
+
+// the array left as it is: in blocks the noise of the normal maps of grass and gravel is some 5 of 255 off
+constexpr std::size_t normalMaps{1};
+
+constexpr std::uint32_t blockSide{4};
+constexpr VkDeviceSize blockBytes{16};
+constexpr VkDeviceSize texelBytes{4};
+constexpr std::uint32_t encoderGroup{8}; // local_size_x and y of bc7_encode.comp
+
+// the levels of a layer of an image in a buffer, for the copies between the two
+std::vector<VkBufferImageCopy2> levelCopies(std::vector<LevelPlace> const &Levels, VkDeviceSize const CellBytes, std::uint32_t const Layer)
+{
+	std::vector<VkBufferImageCopy2> regions;
+	for (std::uint32_t level = 0; level < Levels.size(); ++level)
+	{
+		VkBufferImageCopy2 region{};
+		region.sType = VK_STRUCTURE_TYPE_BUFFER_IMAGE_COPY_2;
+		region.bufferOffset = Levels[level].offset * CellBytes;
+		region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, level, Layer, 1};
+		region.imageExtent = {Levels[level].width, Levels[level].height, 1};
+		regions.push_back(region);
+	}
+	return regions;
+}
+
+// the blocks of Source into Target (in TRANSFER_DST_OPTIMAL)
+void copyBlocks(command_stream &Commands, buffer const &Source, image const &Target, std::vector<VkBufferImageCopy2> const &Regions)
+{
+	VkCopyBufferToImageInfo2 info{};
+	info.sType = VK_STRUCTURE_TYPE_COPY_BUFFER_TO_IMAGE_INFO_2;
+	info.srcBuffer = Source.handle();
+	info.dstImage = Target.handle();
+	info.dstImageLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+	info.regionCount = static_cast<std::uint32_t>(Regions.size());
+	info.pRegions = Regions.data();
+	Commands.copy_buffer_to_image2(&info);
+}
+
+// a map of a layer Side texels wide and high, drawn to
+image_desc drawnDescription(int const Side, bool const Srgb)
+{
+	image_desc desc;
+	desc.format = (Srgb ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM);
+	desc.extent = {static_cast<std::uint32_t>(Side), static_cast<std::uint32_t>(Side), 1};
+	desc.mips = mip_count(static_cast<std::uint32_t>(Side));
+	desc.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+	return desc;
+}
+
+bool isBlocks(VkFormat const Format)
+{
+	return (Format == VK_FORMAT_BC7_SRGB_BLOCK) || (Format == VK_FORMAT_BC7_UNORM_BLOCK);
+}
+
+// the layers of From into the first ones of To (in TRANSFER_DST_OPTIMAL), of the same size and format, with their mipmaps
+void copy_layers(command_stream &Commands, image &From, image const &To)
+{
+	transition(&Commands, From, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+	std::vector<VkImageCopy2> regions;
+	for (std::uint32_t level = 0; level < From.desc().mips; ++level)
+	{
+		VkImageCopy2 region{};
+		region.sType = VK_STRUCTURE_TYPE_IMAGE_COPY_2;
+		region.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, level, 0, From.desc().layers};
+		region.dstSubresource = region.srcSubresource;
+		region.extent = {std::max(From.desc().extent.width >> level, 1u), std::max(From.desc().extent.height >> level, 1u), 1};
+		regions.push_back(region);
+	}
+	VkCopyImageInfo2 info{};
+	info.sType = VK_STRUCTURE_TYPE_COPY_IMAGE_INFO_2;
+	info.srcImage = From.handle();
+	info.srcImageLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+	info.dstImage = To.handle();
+	info.dstImageLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+	info.regionCount = static_cast<std::uint32_t>(regions.size());
+	info.pRegions = regions.data();
+	Commands.copy_image2(&info);
+}
+
 } // namespace
 
 terrain_materials::~terrain_materials()
@@ -78,6 +184,21 @@ void terrain_materials::init(resources const &Resources, copy_draw Draw)
 {
 	m_resources = &Resources;
 	m_draw = std::move(Draw);
+}
+
+void terrain_materials::InitEncoder(pipeline_library &Pipelines, shader_library &Shaders, VkDescriptorSetLayout const Passlayout)
+{
+	try
+	{
+		if (false == encoder.create(m_resources->gpu->handle(), Pipelines, Shaders.get("bc7_encode.comp"), Passlayout, {}, "terrain layers"))
+		{
+			ErrorLog("vulkan: no compute pipeline for the maps of the terrain, they aren't compressed");
+		}
+	}
+	catch (gfx::shader_exception const &e)
+	{
+		ErrorLog(std::string("vulkan: invalid shader for the maps of the terrain, they aren't compressed: ") + e.what());
+	}
 }
 
 void terrain_materials::destroy()
@@ -95,6 +216,7 @@ void terrain_materials::destroy()
 		}
 		images = array_images{};
 	}
+	encoder.destroy(device);
 	m_resources = nullptr;
 }
 
@@ -159,48 +281,142 @@ void terrain_materials::gpu_storage(texture_array const &Array, int const Layers
 {
 	auto const index{static_cast<std::size_t>(&Array - arrays().data())};
 	auto &images{m_images[index]};
+	// one made since the last frame has nothing of its own yet, only what it was to take over
+	auto const previous{images.clear ? images.previous : images.map};
 	let_go(images);
-	image_desc desc;
-	desc.format = (Array.srgb ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM);
-	desc.extent = {static_cast<std::uint32_t>(Array.size), static_cast<std::uint32_t>(Array.size), 1};
-	desc.mips = mip_count(static_cast<std::uint32_t>(Array.size));
+	auto desc{drawnDescription(Array.size, Array.srgb)};
 	desc.layers = static_cast<std::uint32_t>(Layers);
 	desc.view_type = VK_IMAGE_VIEW_TYPE_2D_ARRAY;
-	desc.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
 	auto &target{texture(Array.handle)};
-	auto map{std::make_shared<image>()};
-	if (false == map->create(*m_resources->memory, desc, target.name, terrainMemoryUse))
+	if (encoder && (index != normalMaps))
 	{
-		ErrorLog("heightmap terrain: no gpu image for the layers of \"" + target.name + "\"");
+		// the layers are drawn apart and copied here as blocks
+		desc.format = (Array.srgb ? VK_FORMAT_BC7_SRGB_BLOCK : VK_FORMAT_BC7_UNORM_BLOCK);
+		desc.usage &= ~VkImageUsageFlags{VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT};
+	}
+	if (false == makeDrawn(images, desc, target.name))
+	{
 		return;
 	}
+	// filled by the next frame, before anything reads it
+	images.clear = true;
+	images.previous = previous;
+	target.adopt(images.map, m_resources->sampling->repeat_aniso);
+}
+
+bool terrain_materials::makeDrawn(array_images &Images, image_desc const &Desc, std::string const &Name) const
+{
+	auto map{std::make_shared<image>()};
+	if (false == map->create(*m_resources->memory, Desc, Name, terrainMemoryUse))
+	{
+		ErrorLog("heightmap terrain: no gpu image for the layers of \"" + Name + "\"");
+		return false;
+	}
+	Images.map = map;
 	auto const device{m_resources->gpu->handle()};
-	for (int layer = 0; layer < Layers; ++layer)
+	auto const views{(Desc.usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) != 0 ? Desc.layers : 0u};
+	for (std::uint32_t layer = 0; layer < views; ++layer)
 	{
 		VkImageViewCreateInfo info{};
 		info.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
 		info.image = map->handle();
 		info.viewType = VK_IMAGE_VIEW_TYPE_2D;
-		info.format = desc.format;
-		info.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, static_cast<std::uint32_t>(layer), 1};
+		info.format = Desc.format;
+		info.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, layer, 1};
 		VkImageView view{VK_NULL_HANDLE};
 		if (vkCreateImageView(device, &info, nullptr, &view) != VK_SUCCESS)
 		{
-			ErrorLog("heightmap terrain: no view of a layer of \"" + target.name + "\"");
+			ErrorLog("heightmap terrain: no view of a layer of \"" + Name + "\"");
 			// the views made of the layers before it go with it
-			for (auto const made : images.layers)
+			for (auto const made : Images.layers)
 			{
 				vkDestroyImageView(device, made, nullptr);
 			}
-			images.layers.clear();
+			Images.layers.clear();
 			break;
 		}
-		images.layers.push_back(view);
+		Images.layers.push_back(view);
 	}
-	images.map = map;
-	// cleared by the next frame, before anything reads it
-	images.clear = true;
-	target.adopt(map, m_resources->sampling->repeat_aniso);
+	return true;
+}
+
+bool terrain_materials::prepareWorkshop(workshop &Workshop, texture_array const &Array) const
+{
+	if (Workshop.drawn.map != nullptr)
+	{
+		return true;
+	}
+	auto const desc{drawnDescription(Array.size, Array.srgb)};
+	VkDeviceSize texels{0};
+	placeLevels(desc, 1, texels);
+	VkDeviceSize blocks{0};
+	placeLevels(desc, blockSide, blocks);
+	Workshop.texels = std::make_shared<buffer>();
+	Workshop.blocks = std::make_shared<buffer>();
+	if (Workshop.texels->create(*m_resources->memory, texels * texelBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, memory_kind::device, "terrain layer texels") &&
+	    Workshop.blocks->create(*m_resources->memory, blocks * blockBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, memory_kind::device, "terrain layer blocks") &&
+	    makeDrawn(Workshop.drawn, desc, "terrain layer"))
+	{
+		return true;
+	}
+	Workshop = workshop{};
+	return false;
+}
+
+void terrain_materials::encodeLayer(workshop const &Workshop, image &Map, std::uint32_t const Layer)
+{
+	auto &drawn{*Workshop.drawn.map};
+	make_mipmaps(drawn);
+	VkDeviceSize cells{0};
+	auto const texels{placeLevels(drawn.desc(), 1, cells)};
+	auto const blocks{placeLevels(drawn.desc(), blockSide, cells)};
+	// the layer before this one may still be read from the buffers
+	memory_barrier(m_commands, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_COPY_BIT,
+	               VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT);
+	transition(m_commands, drawn, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+	auto const regions{levelCopies(texels, texelBytes, 0)};
+	VkCopyImageToBufferInfo2 info{};
+	info.sType = VK_STRUCTURE_TYPE_COPY_IMAGE_TO_BUFFER_INFO_2;
+	info.srcImage = drawn.handle();
+	info.srcImageLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+	info.dstBuffer = Workshop.texels->handle();
+	info.regionCount = static_cast<std::uint32_t>(regions.size());
+	info.pRegions = regions.data();
+	m_commands->copy_image_to_buffer2(&info);
+	memory_barrier(m_commands, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
+	for (std::size_t level = 0; level < texels.size(); ++level)
+	{
+		auto const &[width, height, offset]{texels[level]};
+		auto const groups = [](std::uint32_t const Size) {
+			return (Size + blockSide * encoderGroup - 1) / (blockSide * encoderGroup);
+		};
+		glm::uvec4 const constants{width, height, static_cast<std::uint32_t>(offset), static_cast<std::uint32_t>(blocks[level].offset)};
+		encoder.dispatch(m_commands, {buffer_descriptor(Workshop.texels->handle(), 0, VK_WHOLE_SIZE), buffer_descriptor(Workshop.blocks->handle(), 0, VK_WHOLE_SIZE)}, constants, groups(width), groups(height));
+	}
+	memory_barrier(m_commands, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+	transition(m_commands, Map, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+	copyBlocks(*m_commands, *Workshop.blocks, Map, levelCopies(blocks, blockBytes, Layer));
+}
+
+void terrain_materials::blankLayers(image const &Map, std::uint32_t const First) const
+{
+	VkDeviceSize cells{0};
+	auto const levels{placeLevels(Map.desc(), blockSide, cells)};
+	auto zeros{std::make_shared<buffer>()};
+	if (false == zeros->create(*m_resources->memory, cells * blockBytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, memory_kind::device, "terrain layer blocks"))
+	{
+		return;
+	}
+	// a block of zeros reads as black, and no such image can be cleared
+	m_commands->fill_buffer(zeros->handle(), 0, VK_WHOLE_SIZE, 0);
+	memory_barrier(m_commands, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+	std::vector<VkBufferImageCopy2> regions;
+	for (auto layer = First; layer < Map.desc().layers; ++layer)
+	{
+		std::ranges::copy(levelCopies(levels, blockBytes, layer), std::back_inserter(regions));
+	}
+	copyBlocks(*m_commands, *zeros, Map, regions);
+	m_resources->deletions->push(m_value, [zeros]() { /* the capture is held until the gpu is done with the copy */ });
 }
 
 void terrain_materials::let_go(array_images &Images) const
@@ -263,11 +479,26 @@ void terrain_materials::begin_frame(command_stream *const Commands, std::uint64_
 			continue;
 		}
 		images.clear = false;
+		transition(Commands, *images.map, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_CLEAR_BIT | VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+		// the arrays only grow
+		auto const kept{images.previous ? images.previous->desc().layers : 0u};
+		if (images.previous)
+		{
+			copy_layers(*Commands, *images.previous, *images.map);
+			m_resources->deletions->push(Value, [previous = std::move(images.previous)]() { /* the capture is held until the gpu is done with the copy */ });
+			images.previous.reset();
+		}
 		// the layers not copied yet read black, as the storage of opengl starts out on most drivers
-		transition(Commands, *images.map, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
-		VkClearColorValue const zero{};
-		VkImageSubresourceRange const range{VK_IMAGE_ASPECT_COLOR_BIT, 0, VK_REMAINING_MIP_LEVELS, 0, VK_REMAINING_ARRAY_LAYERS};
-		Commands->clear_color_image(images.map->handle(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &zero, 1, &range);
+		if (isBlocks(images.map->desc().format))
+		{
+			blankLayers(*images.map, kept);
+		}
+		else
+		{
+			VkClearColorValue const zero{};
+			VkImageSubresourceRange const range{VK_IMAGE_ASPECT_COLOR_BIT, 0, VK_REMAINING_MIP_LEVELS, kept, VK_REMAINING_ARRAY_LAYERS};
+			Commands->clear_color_image(images.map->handle(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &zero, 1, &range);
+		}
 		transition(Commands, *images.map, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
 	}
 }
@@ -284,7 +515,22 @@ void terrain_materials::gpu_copy(texture_array const &Array, int const Layer, te
 {
 	auto const index{static_cast<std::size_t>(&Array - arrays().data())};
 	auto &images{m_images[index]};
-	if ((m_commands == nullptr) || (images.map == nullptr) || (static_cast<std::size_t>(Layer) >= images.layers.size()))
+	if ((m_commands == nullptr) || (images.map == nullptr) || (static_cast<std::uint32_t>(Layer) >= images.map->desc().layers))
+	{
+		return;
+	}
+	if (isBlocks(images.map->desc().format))
+	{
+		if (auto &workshop{workshops[index]}; prepareWorkshop(workshop, Array) && (false == workshop.drawn.layers.empty()))
+		{
+			images.drawn = true;
+			transition(m_commands, *workshop.drawn.map, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+			drawLayer(workshop.drawn, 0, Source, Default);
+			encodeLayer(workshop, *images.map, static_cast<std::uint32_t>(Layer));
+		}
+		return;
+	}
+	if (static_cast<std::size_t>(Layer) >= images.layers.size())
 	{
 		return;
 	}
@@ -293,12 +539,17 @@ void terrain_materials::gpu_copy(texture_array const &Array, int const Layer, te
 		images.drawn = true;
 		transition(m_commands, *images.map, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
 	}
-	auto const view{images.layers[Layer]};
-	auto const format{images.map->desc().format};
-	VkExtent2D const extent{images.map->desc().extent.width, images.map->desc().extent.height};
+	drawLayer(images, static_cast<std::size_t>(Layer), Source, Default);
+}
+
+void terrain_materials::drawLayer(array_images const &Images, std::size_t const Layer, texture_source const *Source, std::array<float, 4> const &Default) const
+{
+	auto const view{Images.layers[Layer]};
+	auto const format{Images.map->desc().format};
+	VkExtent2D const extent{Images.map->desc().extent.width, Images.map->desc().extent.height};
 	if (Source != nullptr)
 	{
-		auto const *entry{m_resources->images->find(static_cast<vulkan14_texture &>(*Source).get_id())};
+		auto const *entry{m_resources->images->find(static_cast<vulkan14_texture const &>(*Source).get_id())};
 		if (entry != nullptr)
 		{
 			m_draw(m_commands, view, format, extent, entry->target->view(), entry->sampler);
@@ -339,7 +590,8 @@ void terrain_materials::gpu_end_copies(bool const Copied)
 			continue;
 		}
 		images.drawn = false;
-		if (Copied && (images.map->desc().mips > 1) && m_resources->uploads->can_blit(images.map->desc().format))
+		// one of blocks got the mipmaps of its layers with them
+		if (Copied && (false == isBlocks(images.map->desc().format)) && (images.map->desc().mips > 1) && m_resources->uploads->can_blit(images.map->desc().format))
 		{
 			make_mipmaps(*images.map);
 		}
@@ -347,6 +599,20 @@ void terrain_materials::gpu_end_copies(bool const Copied)
 		{
 			transition(m_commands, *images.map, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
 		}
+	}
+	// several MiB, needed again only with new layers
+	for (auto &workshop : workshops)
+	{
+		if (workshop.drawn.map == nullptr)
+		{
+			continue;
+		}
+		m_resources->deletions->push(m_value, [device = m_resources->gpu->handle(), old = std::exchange(workshop, {})]() {
+			for (auto *view : old.drawn.layers)
+			{
+				vkDestroyImageView(device, view, nullptr);
+			}
+		});
 	}
 }
 

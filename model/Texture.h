@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/winheaders.h"
 #include "utilities/memorystats.h"
 #include <string>
+#include <string_view>
 #include <functional>
 #include "model/ResourceManager.h"
 #include "model/resourceindex.h"
@@ -43,10 +44,10 @@ http://mozilla.org/MPL/2.0/.
 #define GL_COMPRESSED_RGB_BPTC_UNSIGNED_FLOAT 0x8E8F
 #endif
 
-struct texture_request; // texture data read by a worker thread, with gfx.textures.streaming
+struct texture_request; // texture data read by a worker thread
 
 // a texture as its file gives it, whichever api draws it: read and decoded (dds, ktx2, tga, png, bmp, jpg, tex), with the
-// mipmaps the file has, kept within maxtexturesize; with gfx.textures.streaming the data of a dds or ktx2 file is read (and the
+// mipmaps the file has, kept within maxtexturesize; the data of a dds or ktx2 file is read (and the
 // levels of a ktx2 file packed with zstd unpacked) by worker threads. the
 // data is laid out as opengl takes it (the bottom row first) and its formats are the values of opengl (GL_RGBA,
 // GL_COMPRESSED_RGBA_S3TC_DXT1_EXT ...), which the renderers take as they are. a renderer makes its own object of the texture
@@ -142,6 +143,18 @@ struct texture_source : public ITexture {
         CompressesTga() const {
             return false; }
 
+    // a tga file without a dds one beside it gets one, made in the background and used as soon as it's there (compresstex)
+    virtual bool
+        WritesDds() const {
+            return false; }
+    // the texture takes the dds file made of its tga one, the object it has drawn until the one of the dds file is there. called
+    // again until it's true: nothing more to do
+    virtual bool
+        TakeDds() {
+            return true; }
+    // TakeDds() of a texture with no object of its own yet, or the description of the one which comes in its place
+    void describe_dds();
+
 // members
     bool has_alpha{ false }; // indicates the texture has alpha channel
     bool is_ready{ false }; // indicates the texture was processed and is ready for use
@@ -172,10 +185,14 @@ struct texture_source : public ITexture {
     // takes over the data read by a worker thread, waiting for it if needed. Compress: a tga file may be compressed (CompressesTga())
     // when no worker read it yet, which takes longer than reading it: not for the thread of the renderer
     void complete_data( bool const Compress = false );
-    // has a worker thread read the data of the texture, if it's waiting for that (gfx.textures.streaming). Origin: the camera,
+    // asks for the dds file of a tga one just read (WritesDds())
+    void convert_to_dds( texture_request const &Read ) const;
+    // has a worker thread read the data of the texture, if it's waiting for that. Origin: the camera,
     // for data read ahead of it
     void prefetch( glm::dvec3 const *Origin = nullptr );
-    // the data is read from the file when it's needed and not kept after the upload (gfx.textures.streaming)
+    // a worker thread hasn't read the data asked for yet
+    bool being_read() const;
+    // the data is read from the file when it's needed and not kept after the upload
     bool streamed() const;
 
 // members
@@ -251,6 +268,11 @@ struct opengl_texture : public texture_source {
         unbind( size_t unit );
     bool
         create( bool const Static = false ) override;
+    bool
+        WritesDds() const override {
+            return true; }
+    bool
+        TakeDds() override;
     // releases resources allocated on the opengl end, storing local copy if requested
     void
         release() override;
@@ -265,9 +287,6 @@ struct opengl_texture : public texture_source {
     // clears the unit cache if a thread marked it as not to be trusted since. called before the cache is read
     static void
         sync_unit_cache();
-    // with gfx.resource.move, copies the gl texture back into the data before it's released. requires the texture bound
-    bool read_back_compressed();
-    void read_back_uncompressed();
     size_t
         get_id() const override {
             return id; }
@@ -300,6 +319,15 @@ struct opengl_texture : public texture_source {
     bool m_idfromthread { false }; // the id was made by upload_from_thread(). used by the drawing thread only
 
 // methods
+    // sends a part of the data of the dds file to the texture which takes the place of the one shown
+    void send_dds();
+    // ends TakeDds(), whether it's done or not
+    void drop_dds();
+    bool m_takingdds{ false };
+    GLuint m_ddsid{ 0 }; // the texture being filled
+    int m_ddslevel{ 0 }; // and where: the level, the row of its blocks and the place in the data
+    int m_ddsrow{ 0 };
+    std::size_t m_ddsoffset{ 0 };
     // deletes the textures of upload_from_thread() which aren't shown
     void delete_thread_textures();
     void set_filtering() const;
@@ -326,7 +354,7 @@ protected:
 };
 
 // the textures of a renderer: made from their files the first time they are asked for, given back by their handles, released
-// when nothing used them for a while (gfx.resource.sweep) or when only vehicles far away use them (gfx.textures.releasedistance).
+// when nothing used them for a while, and sooner when what they're for is out of reach of the camera (update()).
 // the objects of the textures come from the renderer (the function given to the constructor)
 class texture_bank {
 
@@ -347,19 +375,18 @@ public:
     // provides direct access to specified texture object
     texture_source &
         texture( texture_handle const Texture ) const { return *m_textures[Texture].first; }
-    // performs a resource sweep
+    // performs a resource sweep: lets go of the textures of the scenery and the vehicles neither within reach of the camera
+    // (mark_as_needed()) nor drawn for a minute, and of the others not drawn for ten. to be called about once a second
     void
         update();
-    // release of gl textures used only far away (gfx.textures.releasedistance). a scan is made of
-    // begin_release_scan(), mark_as_needed() for textures of each vehicle and release_unneeded()
+    // has the textures take the dds files made of their tga ones since, one after another. to be called once a frame
     void
-        begin_release_scan();
-    // marks texture of a vehicle as needed if the vehicle is near, otherwise only as one used by vehicles
+        take_dds_files();
+    // the texture is of something within reach of the camera, whether the camera looks at it or not: it stays, and if it was let go
+    // of its data is read again before it's drawn. to be repeated every needed_interval at least
     void
-        mark_as_needed( texture_handle const Texture, bool const Near );
-    // releases gl textures of vehicles not needed nor drawn for a while
-    void
-        release_unneeded();
+        mark_as_needed( texture_handle const Texture, glm::dvec3 const &Origin );
+    static constexpr std::chrono::seconds needed_interval { 10 };
     // releases the textures unused the longest, of Bytes together, those used within the last Idle left alone. to be called about once
     // a second whether there's something to release (0: nothing) or not: the times of the uses are told apart by these calls.
     // returns: the count and the bytes of what went
@@ -375,7 +402,7 @@ public:
         info() const;
     // what the textures keep in memory, for the debug panel: copies of the data kept in the process (count, bytes), and the
     // textures made on the gpu with the size of their data (count, bytes)
-    // with gfx.textures.streaming also the data read for textures not made yet (count, bytes), the textures which wait for a
+    // and the data read for textures not made yet (count, bytes), the textures which wait for a
     // worker to read it, and the ones which wait to be asked for it
     struct memory_data {
         memory_count cpu;
@@ -386,7 +413,7 @@ public:
     };
     memory_data
         memory() const;
-    // has the data of a texture read, if it's waiting for that (gfx.textures.streaming)
+    // has the data of a texture within reach of the camera read, if it's waiting for that, and marks it as needed
     void
         prefetch( texture_handle const Texture, glm::dvec3 const &Origin );
     // gives back the data read for textures which nothing drew within the specified time since it was asked for, or read ahead of
@@ -408,6 +435,11 @@ private:
     using texturetimepointpair_sequence = std::vector< texturetimepoint_pair >;
 
 // methods:
+    // has the textures of a name take the dds file made of their tga one (texture_source::TakeDds()); false when one of them has to
+    // be asked again
+    bool
+        take_dds_file( std::string_view Name ) const;
+    std::vector<std::string> m_ddsmade; // the names of the textures to take their dds files
     // checks whether specified texture is in the texture bank, made with these traits. returns texture id, or npos.
     texture_handle
         find_in_databank( std::string const &Texturename, std::string_view const Traits ) const;
@@ -426,8 +458,7 @@ private:
     texture_handle const npos { 0 }; // should be -1, but the rest of the code uses -1 for something else
     texturetimepointpair_sequence m_textures;
     resource_index m_texturemappings;
-    std::vector<resource_timestamp> m_neededtimes; // last time a vehicle near enough needed the texture, blank for textures not used by vehicles
-    resource_timestamp m_releasescantime; // time of the current release scan
+    std::vector<resource_timestamp> m_neededtimes; // last time the texture was within reach (mark_as_needed()), blank for one which never was
     resource_timestamp m_usetime; // of the last call of release_longest_unused(), not later than the times given to the textures used since
     garbage_collector<texturetimepointpair_sequence> m_garbagecollector { m_textures, 600, 60, "texture" };
 };
