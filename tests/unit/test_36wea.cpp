@@ -209,6 +209,46 @@ TEST_CASE("36WEa: the service braking even down to the stop as the ED brake is h
 	}
 }
 
+TEST_CASE("36WEa: the EP brake comes in first and lets go as the ED brake takes over") {
+	unit_36wea unit{false};
+	REQUIRE(unit.ready);
+	unit.set_speed(80.0);
+	unit.step(3.0); // the holding brake is off
+	REQUIRE(unit.cab().brakes.cylinderPressure < 0.15);
+	auto most{0.0};
+	for (auto count{0}; count < 50; ++count) {
+		unit.cab().brakes.SetIndependentPosition(std::min(0.5, 0.1 * (1 + count / 2)));
+		unit.step(0.1);
+		most = std::max(most, unit.cab().brakes.cylinderPressure);
+	}
+	CHECK(most > 0.4); // 0.56; 0.23 without the delays of the ED brake
+	CHECK(unit.cab().brakes.cylinderPressure < 0.15);
+	CHECK(unit.cab().Ft() < -25000.0);
+}
+
+TEST_CASE("36WEa: the holding brake keeps 2 bar in the cylinders") {
+	for (auto const &[people, pressure] : {std::pair{false, 2.03}, std::pair{true, 2.47}}) {
+		CAPTURE(people);
+		unit_36wea unit{people};
+		REQUIRE(unit.ready);
+		unit.brake();
+		unit.step(5.0);
+		unit.cab().brakes.SetIndependentPosition(0.0);
+		unit.step(20.0);
+		for (auto const *car : unit.cars) {
+			CHECK(car->brakes.cylinderPressure == doctest::Approx(pressure).epsilon(0.02));
+		}
+	}
+}
+
+TEST_CASE("36WEa: a compressor in each of the driving cars, which the screen of the cab counts on") {
+	unit_36wea const unit{false};
+	constexpr auto counted{0.00001}; // the least the cab takes for a compressor (readPantographsAndCompressors())
+	CHECK(unit.cars[0]->air.compressor.config.speed > counted);
+	CHECK(unit.cars[1]->air.compressor.config.speed < counted);
+	CHECK(unit.cars[2]->air.compressor.config.speed > counted);
+}
+
 TEST_CASE("36WEa: the emergency braking from 160 km/h") {
 	for (auto const people : {false, true}) {
 		CAPTURE(people);

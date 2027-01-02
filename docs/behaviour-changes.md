@@ -1560,7 +1560,9 @@ existing data.
 - **Files for the Newag Impuls 36WEa by its documentation** (#1480). `docs/36wea/` has the physics of its
   three cars, with the figures of its technical and operating documentation and the assumed ones marked, see
   `docs/36wea-physics.md`. Notices: nobody until the files of the variants in `dynamic/` take them. Needs: a merge of
-  each with the lights, the sounds and the AI of its variant.
+  each with the lights, the sounds and the AI of its variant. Since then the holding brake keeps 2.0 bar in the cylinders of
+  the empty unit instead of 1.3, the EP brake comes in before the ED one, which is 0.5 s late, and there is a compressor in
+  car c as well, half of the one in car a each: the screen of the cab failed with one.
 
 ## Sound
 
