@@ -201,10 +201,8 @@ void TController::end_banking() {
 
     ZeroSpeed( true );
     auto *leader{ bank_leader() };
-    if( leader != nullptr ) {
-        // two drivers can't lead: one still coupled stays with the power off
-        if( false == uncouple_engine( *pVehicle ) ) { return; } // tried again at the next look
-    }
+    // two drivers can't lead: one still coupled stays with the power off
+    if( leader != nullptr && false == uncouple_engine( *pVehicle ) ) { return; } // tried again at the next look
     banks = false;
     primary( true );
     WriteLog( "Bank engine [" + occupied->Name + "]: off the train" );
