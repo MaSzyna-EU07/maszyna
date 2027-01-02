@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <cstdint>
 #include <map>
 #include <memory>
 #include <span>
@@ -22,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "utilities/Classes.h"
 #include "utilities/Names.h"
+#include "utilities/utilities.h"
 #include "scene/scenenode.h"
 #include "world/Road.h"
 #include "world/RoadPointReading.h"
@@ -47,6 +49,36 @@ class FaultReport
   private:
 	bool told{false};
 };
+
+// the numbers a spawn point draws: which of its cars is of which type, which goes next and when. each is made of the seed of the game,
+// the name of the point and how many were drawn before, so a saved game goes on with the ones which were to come, and the point
+// makes the same cars as its scenery loads again
+class SpawnDraws
+{
+  public:
+	// the next number, from 0 up to the Span, which itself isn't drawn
+	double Next(std::string_view const Name, double const Span)
+	{
+		constexpr double range{4294967296.0};
+		return Span * own_draw_seed((std::uint64_t{own_draw_key(Name)} << 32) | taken++, phase) / range;
+	}
+	std::uint32_t Taken() const
+	{
+		return taken;
+	}
+	void Resume(std::uint32_t const Taken)
+	{
+		taken = Taken;
+	}
+
+  private:
+	static constexpr std::uint32_t phase{5}; // the vehicles and the events draw in the lower ones (own_draw_seed())
+	std::uint32_t taken{0};
+};
+
+// takes the vehicle off the road, to wait at its spawn point: it's on no lane, the isolated section of the lane it was on doesn't count
+// it, and it takes no part in the simulation until it's put on the road
+void TakeOffTheRoad(TDynamicObject &Vehicle);
 
 // a place on a road where something happens to the traffic, or is painted for it:
 // - a level crossing: vehicles are stopped ahead of the rails for as long as a train is near, or the scenery says so,
@@ -103,6 +135,13 @@ class roadpoint_node : public scene::basic_node
 		double look{0.0}; // [s] left to the next look at the rails
 		std::map<TDynamicObject const *, double> seen; // rail vehicles near, with how far [m] each was the last time
 	};
+	// what a spawn point goes by from one vehicle to the next, for a saved game
+	struct spawn_memory
+	{
+		double timer{0.0}; // [s] left to the next vehicle
+		std::uint32_t draws{0}; // how many numbers it drew
+		std::map<TDynamicObject const *, double> standing; // its vehicles on the road, with how long [s] each has been standing still
+	};
 	// constructors
 	explicit roadpoint_node(scene::node_data const &Nodedata);
 	// methods
@@ -145,6 +184,14 @@ class roadpoint_node : public scene::basic_node
 	crossing_memory remembered() const;
 	// puts it back, with the orders the drivers have at the stops
 	void restore(crossing_memory const &Memory);
+	// the same of a spawn point
+	spawn_memory remembered_traffic() const;
+	void restore(spawn_memory const &Memory);
+	// true if the vehicles of the spawn point are made
+	bool prepared() const
+	{
+		return m_prepared;
+	}
 	std::vector<stop_data> const &stops() const
 	{
 		return m_stops;
@@ -211,7 +258,7 @@ class roadpoint_node : public scene::basic_node
 	void update_spawn(double const Deltatime);
 	void take_stuck(double const Deltatime);
 	bool obstructed() const;
-	pooled_vehicle const *draw_waiting() const;
+	pooled_vehicle const *draw_waiting();
 	void update_despawn() const;
 	void close(bool const Closed);
 	// members
@@ -234,6 +281,8 @@ class roadpoint_node : public scene::basic_node
 	std::vector<pooled_vehicle> m_pool;
 	bool m_prepared{false};
 	FaultReport noLane; // spawn: none of the lanes is under it
+	std::string m_basename; // what its vehicles are named after: its name, or one made up for a point without one
+	SpawnDraws m_draws;
 	int m_made{0}; // number of vehicles made so far, for their names
 	double m_timer{0.0}; // time left to the next vehicle
 	// pedestrian crossing: the road at the point

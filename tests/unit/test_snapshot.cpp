@@ -375,6 +375,39 @@ TEST_CASE("snapshot: a level crossing of a road comes back as its last look at t
 	}
 }
 
+TEST_CASE("snapshot: a point the cars of the roads appear at comes back with its cars and the time to the next one")
+{
+	snapshot::road_spawn const spawn{.timer = 12.300000000000001, .draws = 4000000000u, .cars = {{"spawn_5:8", 0.0}, {"spawn_5:3", 14.98}}};
+	SUBCASE("through the text of the file")
+	{
+		snapshot::document document;
+		document.add("snapshot", "1").set("scenery", "td.scn");
+		snapshot::set_road_spawn(document.add("spawn", "spawn_5"), spawn);
+		snapshot::set_road_spawn(document.add("spawn", "empty"), {});
+		auto const read{snapshot::parse(snapshot::to_text(document))};
+		CHECK(read.problems.empty());
+		REQUIRE(read.records.size() == 3);
+		CHECK(snapshot::read_road_spawn(read.records[1]) == spawn);
+		CHECK(snapshot::read_road_spawn(read.records[2]) == snapshot::road_spawn{});
+		CHECK(snapshot::take_refusals().empty());
+	}
+	SUBCASE("an entry with a number no point has isn't taken: the point starts anew")
+	{
+		for (auto const &[key, value] : {std::pair{"timer", "-1"}, std::pair{"timer", "nan"}, std::pair{"timer", "1e6"}, std::pair{"draws", "-3"}, std::pair{"cars", "1000000"},
+		                                 std::pair{"car2standing", "600"}, std::pair{"car1standing", "soon"}})
+		{
+			CAPTURE(key);
+			CAPTURE(value);
+			snapshot::record entry{"spawn", "spawn_5"};
+			snapshot::set_road_spawn(entry, spawn);
+			entry.set(key, std::string{value});
+			CHECK_FALSE(snapshot::read_road_spawn(entry).has_value());
+			CHECK_FALSE(snapshot::take_refusals().empty());
+		}
+		CHECK_FALSE(snapshot::read_road_spawn(snapshot::record{"spawn", "spawn_5"}).has_value());
+	}
+}
+
 TEST_CASE("snapshot: a state of another type of vehicle is told, but for one which isn't put back")
 {
 	snapshot::record entry{"vehicle", "autotest_cars:1"};

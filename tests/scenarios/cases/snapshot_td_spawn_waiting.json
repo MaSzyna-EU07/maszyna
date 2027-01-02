@@ -1,0 +1,36 @@
+{
+  "description": "A game saved before the first car of the spawn points leaves: the points have to send their cars when they would have, and the same ones.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_spawn_traffic.scn",
+  "vars": {
+    "interval": "20",
+    "count": "3",
+    "trainsets": [
+      "trainset none autotest_road_a:f1 60 40",
+      "node -1 0 {{vehicle}} dynamic road\\golf none golf 0 headdriver 0 0 enddynamic",
+      "endtrainset"
+    ]
+  },
+  "test_config": [
+    "test.standstill 0"
+  ],
+  "ini": [
+    "test.roadtraffic yes"
+  ],
+  "snapshot": {
+    "at": 5,
+    "until": 40
+  },
+  "checks": [
+    {
+      "type": "log_lacks",
+      "pattern": "aren't put back"
+    },
+    {
+      "type": "log_lacks",
+      "pattern": "isn't in the scenery"
+    }
+  ],
+  "timeout": 600
+}

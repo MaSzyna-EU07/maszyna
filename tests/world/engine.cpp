@@ -56,6 +56,7 @@ void test::reset_engine()
 	simulation_time() = 0.0;
 	Global.random_engine.seed(1);
 	Global.local_random_engine.seed(1);
+	Global.random_seed = 1;
 }
 
 // the timer ----------------------------------------------------------------------------------------------------------------

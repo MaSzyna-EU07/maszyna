@@ -113,6 +113,7 @@ std::string_view heading(std::string_view const Type)
 	    entry{"crossinglook", "level crossings the drivers of the cars looked at in the last second: where, when, closed by a train or not"},
 	    entry{"levelcrossing", "level crossings of the roads: closed or not, the seconds left to stay so and to the next look at the rails, the trains near"},
 	    entry{"busstop", "bays for the buses: the bus the stop deals with, what it's at, how long it stood, waited for a gap and was let out"},
+	    entry{"spawn", "points the cars of the roads appear at: the seconds left to the next car, the numbers drawn, the cars on the road and how long each stands"},
 	    entry{"madetrack", "tracks made on the run where a track of the scenery ends: turning loops, derailing tracks"},
 	    entry{"powersource", "traction power sources: voltage, current, admittance now and before, output, fuses, their timer and count"},
 	    entry{"disconnector", "disconnectors of the catenary: 0 closed, 1 open, 2 earthed"},
@@ -1431,6 +1432,36 @@ std::optional<level_crossing> read_level_crossing(record const &Entry)
 		crossing.seen.emplace_back(Entry.text(key), distance);
 	}
 	return crossing;
+}
+
+void set_road_spawn(record &Entry, road_spawn const &Spawn)
+{
+	Entry.set("timer", Spawn.timer).set("draws", Spawn.draws).set("cars", Spawn.cars.size());
+	auto index{0};
+	for (auto const &[vehicle, standing] : Spawn.cars)
+	{
+		auto const key{std::format("car{}", ++index)};
+		Entry.set(key, vehicle).set(key + "standing", standing);
+	}
+}
+
+std::optional<road_spawn> read_road_spawn(record const &Entry)
+{
+	constexpr double longest_wait{7200.0}; // s, twice the longest interval of a point, for its variation
+	constexpr double longest_stand{60.0}; // s, far past the time a car is taken off the road after
+	road_spawn spawn;
+	auto const count{read_count(Entry, "cars")};
+	if (false == count.has_value() || false == Entry.get("timer", spawn.timer, 0.0, longest_wait) || false == Entry.get("draws", spawn.draws))
+		return std::nullopt;
+	for (std::size_t index{1}; index <= *count; ++index)
+	{
+		auto const key{std::format("car{}", index)};
+		auto standing{0.0};
+		if (false == Entry.get(key + "standing", standing, 0.0, longest_stand))
+			return std::nullopt;
+		spawn.cars.emplace_back(Entry.text(key), standing);
+	}
+	return spawn;
 }
 
 bool of_another_type(record const &Entry, std::string_view const Type, bool const Left)

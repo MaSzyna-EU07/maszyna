@@ -1016,7 +1016,30 @@ void capture_level_crossings(document &Document)
 	}
 }
 
-roadpoint_node *find_level_crossing(record const &Entry)
+// the points the cars of the road traffic appear at: how long to the next one, and which cars are out on the road
+void capture_spawns(document &Document)
+{
+	for (auto const *point : Roadpoints.sequence())
+	{
+		if (point == nullptr || point->m_editorremoved || point->definition().kind != roadpoint_node::kind_type::spawn || false == point->prepared())
+			continue;
+		auto const now{point->remembered_traffic()};
+		road_spawn spawn{.timer = now.timer, .draws = now.draws, .cars = {}};
+		// in the order of the table, as the trains of a level crossing
+		for (auto const *vehicle : Vehicles.sequence())
+		{
+			if (auto const out{now.standing.find(vehicle)}; out != now.standing.end())
+				spawn.cars.emplace_back(vehicle_reference(vehicle), out->second);
+		}
+		auto const &place{point->definition().position};
+		auto &entry{Document.add("spawn", point->name())};
+		entry.set_numbers("place", std::array{place.x, place.y, place.z});
+		set_road_spawn(entry, spawn);
+	}
+}
+
+// the point of the roads of the Kind given which stands where the entry has it
+roadpoint_node *find_road_point(record const &Entry, roadpoint_node::kind_type const Kind)
 {
 	constexpr double reach{0.1}; // m
 	auto const place{Entry.numbers("place")};
@@ -1024,8 +1047,8 @@ roadpoint_node *find_level_crossing(record const &Entry)
 		return nullptr;
 	glm::dvec3 const position{place[0], place[1], place[2]};
 	auto const &points{Roadpoints.sequence()};
-	auto const found{std::ranges::find_if(points, [&Entry, &position](roadpoint_node const *Point) {
-		return Point != nullptr && false == Point->m_editorremoved && Point->definition().kind == roadpoint_node::kind_type::crossing && Point->name() == Entry.name &&
+	auto const found{std::ranges::find_if(points, [&Entry, &position, Kind](roadpoint_node const *Point) {
+		return Point != nullptr && false == Point->m_editorremoved && Point->definition().kind == Kind && Point->name() == Entry.name &&
 		       glm::distance(Point->definition().position, position) < reach;
 	})};
 	return found != points.end() ? *found : nullptr;
@@ -1035,7 +1058,7 @@ roadpoint_node *find_level_crossing(record const &Entry)
 // crossings share, or one an event of the scenery wrote to since
 bool apply_level_crossing(record const &Entry)
 {
-	auto *point{find_level_crossing(Entry)};
+	auto *point{find_road_point(Entry, roadpoint_node::kind_type::crossing)};
 	auto const crossing{read_level_crossing(Entry)};
 	if (point == nullptr || false == crossing.has_value())
 		return false;
@@ -1780,9 +1803,7 @@ void apply_couplings(std::vector<record const *> const &Entries, vehicle_set con
 }
 
 // a vehicle the scenery keeps out of the simulation until its time comes: a car a road spawn point (roadpoint_node) made
-// as the scenery loaded, which waits off the road to be put on it. the snapshot doesn't bring one which was on the
-// road back: the spawn point puts its cars on the road and takes them back to its set, and a car put there by the
-// snapshot would be one the point doesn't know is out
+// as the scenery loaded, which waits off the road to be put on it
 bool waits_off_the_road(TDynamicObject const &Vehicle)
 {
 	return false == Vehicle.bEnabled && Vehicle.MyTrack == nullptr;
@@ -1800,6 +1821,66 @@ bool stays_off_the_road(record const &Entry, TDynamicObject const *Vehicle)
 	});
 }
 
+// the spawn points of the road traffic which go on as the snapshot has them, with their cars which were on the road
+struct returning_traffic {
+	std::vector<std::pair<roadpoint_node *, roadpoint_node::spawn_memory>> points;
+	vehicle_set cars;
+};
+
+using entries_by_name = std::unordered_map<std::string_view, record const *>;
+
+// what the point goes on with, if every car it had on the road is one it has now, of the type it was
+std::optional<roadpoint_node::spawn_memory> returning_spawn(roadpoint_node const &Point, road_spawn const &Spawn, entries_by_name const &Entries)
+{
+	roadpoint_node::spawn_memory memory{.timer = Spawn.timer, .draws = Spawn.draws, .standing = {}};
+	for (auto const &[name, standing] : Spawn.cars)
+	{
+		auto const *vehicle{find_vehicle(name)};
+		// a car which was on the road has a type in its entry
+		if (auto const entry{Entries.find(name)}; vehicle == nullptr || entry == Entries.end() || false == entry->second->has("type") || false == Point.pools(*vehicle) || of_another_type(*entry->second, vehicle->snapshot_type(), false))
+			return std::nullopt;
+		memory.standing.try_emplace(vehicle, standing);
+	}
+	return memory;
+}
+
+// the points whose cars are put back. a point with a car which can't be starts anew, as they all do in a scenery which isn't what it
+// was: the roads may lead elsewhere now, and a car isn't worth a saved game which is refused over it
+returning_traffic find_returning_traffic(document const &Document)
+{
+	returning_traffic result;
+	auto const spawns{Document.of("spawn")};
+	if (spawns.empty() || changed().has_value())
+		return result;
+	entries_by_name entries;
+	for (auto const *entry : Document.of("vehicle"))
+		entries.try_emplace(entry->name, entry);
+	for (auto const *entry : spawns)
+	{
+		auto *point{find_road_point(*entry, roadpoint_node::kind_type::spawn)};
+		auto const spawn{read_road_spawn(*entry)};
+		if (point == nullptr || false == point->prepared() || false == spawn.has_value())
+			continue;
+		auto memory{returning_spawn(*point, *spawn, entries)};
+		if (false == memory.has_value())
+			continue;
+		for (auto const &[vehicle, standing] : memory->standing)
+			result.cars.emplace(vehicle);
+		result.points.emplace_back(point, std::move(*memory));
+	}
+	return result;
+}
+
+// after the vehicles are put back and before the simulation goes on
+void apply_spawns(document const &Document, returning_traffic const &Traffic, apply_summary &Summary)
+{
+	for (auto const &[point, memory] : Traffic.points)
+		point->restore(memory);
+	auto const taken{static_cast<int>(Traffic.points.size())};
+	Summary.entries += taken;
+	Summary.skipped += static_cast<int>(Document.of("spawn").size()) - taken;
+}
+
 // the vehicles of the snapshot's entries
 struct vehicle_entries {
 	std::vector<std::pair<TDynamicObject *, record const *>> known; // to put where the snapshot has them
@@ -1807,7 +1888,7 @@ struct vehicle_entries {
 	vehicle_set left; // the ones of them left as the scenery made them
 };
 
-vehicle_entries read_vehicles(std::vector<record const *> const &Entries, apply_summary &Summary)
+vehicle_entries read_vehicles(std::vector<record const *> const &Entries, vehicle_set const &Returning, apply_summary &Summary)
 {
 	vehicle_entries result;
 	auto traffic{0};
@@ -1832,6 +1913,9 @@ vehicle_entries read_vehicles(std::vector<record const *> const &Entries, apply_
 			Summary.notes.emplace_back(std::format("vehicle {} has more than one entry in the snapshot, the first one is taken", entry->name));
 			continue;
 		}
+		// a car of the road traffic which was on the road takes part in the simulation from now on, and goes back there with the others
+		if (Returning.contains(vehicle))
+			vehicle->bEnabled = true;
 		if (false == waits_off_the_road(*vehicle))
 		{
 			result.known.emplace_back(vehicle, entry);
@@ -1852,11 +1936,12 @@ vehicle_entries read_vehicles(std::vector<record const *> const &Entries, apply_
 	return result;
 }
 
-// puts the vehicles of the snapshot in place. returns: the vehicles of the snapshot left as the scenery made them
-vehicle_set apply_vehicles(document const &Document, apply_summary &Summary)
+// puts the vehicles of the snapshot in place, the cars Returning to the road among them. returns: the vehicles of the snapshot left as
+// the scenery made them
+vehicle_set apply_vehicles(document const &Document, vehicle_set const &Returning, apply_summary &Summary)
 {
 	auto const entries{Document.of("vehicle")};
-	auto vehicles{read_vehicles(entries, Summary)};
+	auto vehicles{read_vehicles(entries, Returning, Summary)};
 	auto const &known{vehicles.known};
 	auto const &listed{vehicles.listed};
 	auto &left{vehicles.left};
@@ -1869,6 +1954,9 @@ vehicle_set apply_vehicles(document const &Document, apply_summary &Summary)
 		{
 			++misplaced;
 			left.emplace(vehicle);
+			// its spawn point sends it again
+			if (Returning.contains(vehicle))
+				TakeOffTheRoad(*vehicle);
 		}
 	}
 	if (misplaced != 0)
@@ -2561,7 +2649,7 @@ bool match_scenery(document const &Document, bool const Same, apply_summary &Sum
 
 // whether each vehicle of the snapshot is of the type it was, the reasons in the summary: the state of one type means nothing to
 // another, and an included file of the scenery may have put another vehicle under the same name. a spawn point of the road traffic
-// draws anew as the scenery loads which of its cars is of which type; they aren't put back, so their types don't matter
+// draws which of its cars is of which type, by another seed another way; a car of another type isn't put back, so its type doesn't matter
 bool same_vehicle_types(document const &Document, apply_summary &Summary)
 {
 	record now;
@@ -2875,6 +2963,7 @@ document capture()
 	gather("level crossings", result, capture_crossing_looks);
 	gather("level crossings of roads", result, capture_level_crossings);
 	gather("bus stops", result, capture_bus_stops);
+	gather("spawn points of roads", result, capture_spawns);
 	gather("made tracks", result, capture_made_tracks);
 	gather("power", result, capture_power);
 	gather("disconnectors", result, capture_disconnectors);
@@ -2950,12 +3039,14 @@ apply_summary apply(document const &Document, bool const Force)
 	apply_each(Document, "madetrack", summary, apply_made_track);
 	apply_each(Document, "powersource", summary, [&Document](record const &Entry) { return apply_power(Document, Entry); });
 	apply_each(Document, "disconnector", summary, apply_disconnector);
-	auto const left{apply_vehicles(Document, summary)};
+	auto const traffic{find_returning_traffic(Document)};
+	auto const left{apply_vehicles(Document, traffic.cars, summary)};
 	apply_flank_contacts(Document, left, summary);
 	// the sections the vehicles were counted in and out of as they were put on their tracks
 	auto const moved{apply_isolated(Document, left_axles(Document, left), summary)};
 	apply_drivers(Document, left, summary);
 	apply_owners(Document, left);
+	apply_spawns(Document, traffic, summary);
 	apply_each(Document, "junction", summary, apply_junction);
 	apply_each(Document, "busstop", summary, apply_bus_stop);
 	// the snow the vehicles threw up where they were before is gone, the sources of its particles go where they are now
