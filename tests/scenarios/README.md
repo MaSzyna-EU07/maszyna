@@ -168,6 +168,7 @@ endconfig
 | `test.no_movement_before_pass` | yes | a pass waits until the tested trains stand still; with `no` it ends the test at once |
 | `test.fail_on_derailment` | no | a derailment of a vehicle of the tested trains ends the test with `derailment` (15). With `no` it's only logged (`test: ... derailed ..., allowed by test.fail_on_derailment`), and the verdict of the run, whatever it is, ends with ` [derailed: <the first one>]` (and how many more). Off by default: the cases that derail on purpose check what the derailed vehicles did afterwards |
 | `test.vehicle` | none | a vehicle of a train under test, by its name in the scenery (once for each train under test). The tested trains are the consists of these vehicles as they are at the moment (a train the tested one couples to joins it), and only they count for the pass and the standstill: other trains, AI traffic, may run on. A name the scenery doesn't have ends the test with `error`. Not given, every vehicle of the scenery counts. A signal passed at danger counts for every train either way |
+| `test.handover` | none | `<vehicle> <from> <to>`: between these two times [s] of the test a person has the controls of the driver of the vehicle, then the AI gets them back, as with the key for it. Nobody touches the controls meanwhile: they stay as the AI left them. Once for each time |
 
 `--test-timeout` and `--test-wall-timeout` on the command line win over `test.timeout` and
 `test.wall_timeout` of the scenery and the settings files.
@@ -598,6 +599,10 @@ starting at `vars.velocity` km/h; with `track_friction` 0.03 it locks the wheels
 and slides past the signal, so those cases set `test.fail_if_stop_overran no`.
 `td_red_signal_pass.scn` adds the `test_pass` event, which `test_mode_pass` puts as `event0`
 on `tor1k`, the track in front of the signal.
+`td_handover.scn` is a line of its own with a signal a person passes, the controls handed over by `test.handover`:
+`sm42_td_handover_signal_behind` (passed at proceed, at stop behind the head: the AI goes on, it stood for good before
+#1722) and `sm42_td_handover_signal_overrun` (passed at stop: the AI stops and stands). The person has them for 21 s
+only, as the vigilance device stops a train nobody attends to.
 `td_shunt_red_signal.scn` is the same with no timetable, so the AI shunts (Shunt) towards the signal at
 stop, starting `vars.offset` m into `tdo_n1734`: `eu07_td_shunt_red_signal` alone and
 `eu07_td_shunt_push_red_signal` pushing three coaches, both from 30 km/h, have to stop before the signal,

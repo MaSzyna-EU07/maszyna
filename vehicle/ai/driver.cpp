@@ -402,6 +402,37 @@ bool TController::drives_train() const {
 
 //-----------koniec skanowania semaforow
 
+namespace {
+
+// the point is a signal, a main or a shunting one, at stop
+bool is_signal_showing_stop( TSpeedPos const &Point ) {
+    using enum SpeedPointFlag;
+    return Point.flags.HasAll( event ) && Point.flags.HasAny( signal | shuntSignal )
+        && ( Point.fVelNext == 0.0 || Point.flags.HasAll( stopOnAutomaticBlock ) );
+}
+
+// the head went past a signal at stop. the table keeps such a one and goes on reading it, while one passed at proceed leaves the
+// table or keeps the speed it gave, whatever it shows later
+bool passed_signal_at_stop( std::vector<TSpeedPos> const &Table ) {
+    return std::ranges::any_of( Table, []( TSpeedPos const &Point ) {
+        return is_signal_showing_stop( Point ) && Point.flags.HasAll( SpeedPointFlag::elapsed );
+    } );
+}
+
+// the signals of the table which turned to stop behind the head (signal_passing::turned_to_stop_behind()). returns: true if there were any
+bool drop_signals_turned_behind( std::vector<TSpeedPos> &Table, bool const Heldbysignal ) {
+    auto dropped { false };
+    for( auto &point : Table ) {
+        if( signal_passing::turned_to_stop_behind( point.fDist, is_signal_showing_stop( point ), Heldbysignal ) ) {
+            point.Clear();
+            dropped = true;
+        }
+    }
+    return dropped;
+}
+
+} // namespace
+
 void TController::TakeControl( bool const Aidriver, bool const Forcevehiclecheck )
 { // przejęcie kontroli przez AI albo oddanie
     if (aiControlled == Aidriver && !Forcevehiclecheck)
@@ -425,6 +456,8 @@ void TController::TakeControl( bool const Aidriver, bool const Forcevehiclecheck
         occupied->SetEimicAnalog( 0.0 );
 		control_lights();   // reinicjalizacja swiatel
 		occupied->CabActivisation(true);
+        // whether the person went past a signal at stop, before the table is made anew
+        auto const heldbysignal { VelSignalLast == 0.0 || passed_signal_at_stop( sSpeedTable ) };
         iDirection = 0; // kierunek jazdy trzeba dopiero zgadnąć
         TableClear(); // ponowne utworzenie tabelki, bo człowiek mógł pojechać niezgodnie z sygnałami
         if( action() != TAction::actSleep ) {
@@ -450,6 +483,13 @@ void TController::TakeControl( bool const Aidriver, bool const Forcevehiclecheck
                 }
             }
             CheckVehicles(); // ustawienie świateł
+        }
+        // the scan starts at the rear of the train, so it finds the signals the head has passed too. one of them passed at proceed
+        // has turned to stop behind the head since: read anew it would hold the train for good. no direction, no scan
+        if( iDirection != 0 ) {
+            do {
+                TableCheck( 0.0 ); // up to the head. it ends at a signal at stop, so there may be another one farther on
+            } while( drop_signals_turned_behind( sSpeedTable, heldbysignal ) );
         }
     }
     else

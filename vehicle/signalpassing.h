@@ -35,4 +35,9 @@ bool seen_ahead_on_update( double Distance, bool Seenahead );
 // whether an update of a point reports it as passed: it became elapsed in this update, and the head had it ahead
 bool passed_now( bool Elapsedbefore, bool Elapsed, bool Seenahead );
 
+// whether a signal the scan finds Distance [m] ahead of the head (negative: behind it) as the AI takes the controls over from a
+// person turned to stop behind the head, and says nothing to this train: it shows stop (Atstop), while the signal the head passed
+// last didn't (Heldbysignal: it did, and holds the train). one within moving_tolerance may be just being passed and counts
+bool turned_to_stop_behind( double Distance, bool Atstop, bool Heldbysignal );
+
 } // namespace signal_passing

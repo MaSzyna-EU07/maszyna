@@ -663,6 +663,7 @@ empty value. A **level** is `no`, `low`, `medium` or `high`, or a number 0 to 3;
 | `test.wall_timeout` | seconds | `test.timeout` and the loading | – | And after this much real time; 0: no limit |
 | `test.step` | seconds | 0 | – | Time of a frame; 0: the usual |
 | `test.vehicle` | name | every one | – | A vehicle whose train is tested. Given again: one more |
+| `test.handover` | name, 2 × seconds | – | – | A driver whose controls a person has from the first time to the second. Given again: one more |
 | `test.standstill` | seconds | 300 | – | Trains standing this long end the test; 0: never |
 | `test.pass_on_standstill` | yes/no | no | – | And it passes |
 | `test.fail_if_stop_overran` | yes/no | yes | – | A signal at stop passed fails the test |

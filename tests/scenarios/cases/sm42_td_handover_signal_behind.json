@@ -1,0 +1,47 @@
+{
+  "description": "A person has the controls of an SM42 with 12 wagons while it passes a signal at proceed, which turns to stop behind its head, and gives them back to the AI with the train still over the signal. The AI has to go on: it read the signal anew, at stop, and stood for good.",
+  "base_scenery": "td.scn",
+  "time": "10:36",
+  "fragment": "td_handover.scn",
+  "timetable": "td_freight_downgrade.txt",
+  "vars": {
+    "velocity": "30",
+    "consist": [
+      "node -1 0 {{vehicle}} dynamic pkp\\sm42_v1 6DA-1096 6da -1 headdriver 3 0 enddynamic",
+      "node -1 0 {{vehicle}}_w1 dynamic pkp\\401z_v2 82515940087-8 401zp_2 0 nobody 3 0 enddynamic",
+      "node -1 0 {{vehicle}}_w2 dynamic pkp\\401z_v2 82515940087-8 401zp_2 0 nobody 3 0 enddynamic",
+      "node -1 0 {{vehicle}}_w3 dynamic pkp\\401z_v2 82515940087-8 401zp_2 0 nobody 3 0 enddynamic",
+      "node -1 0 {{vehicle}}_w4 dynamic pkp\\401z_v2 82515940087-8 401zp_2 0 nobody 3 0 enddynamic",
+      "node -1 0 {{vehicle}}_w5 dynamic pkp\\401z_v2 82515940087-8 401zp_2 0 nobody 3 0 enddynamic",
+      "node -1 0 {{vehicle}}_w6 dynamic pkp\\401z_v2 82515940087-8 401zp_2 0 nobody 3 0 enddynamic",
+      "node -1 0 {{vehicle}}_w7 dynamic pkp\\401z_v2 82515940087-8 401zp_2 0 nobody 3 0 enddynamic",
+      "node -1 0 {{vehicle}}_w8 dynamic pkp\\401z_v2 82515940087-8 401zp_2 0 nobody 3 0 enddynamic",
+      "node -1 0 {{vehicle}}_w9 dynamic pkp\\401z_v2 82515940087-8 401zp_2 0 nobody 3 0 enddynamic",
+      "node -1 0 {{vehicle}}_w10 dynamic pkp\\401z_v2 82515940087-8 401zp_2 0 nobody 3 0 enddynamic",
+      "node -1 0 {{vehicle}}_w11 dynamic pkp\\401z_v2 82515940087-8 401zp_2 0 nobody 3 0 enddynamic",
+      "node -1 0 {{vehicle}}_w12 dynamic pkp\\401z_v2 82515940087-8 401zp_2 0 nobody 0 0 enddynamic"
+    ],
+    "past_signal": "event2 ho_stop",
+    "before_signal": ""
+  },
+  "test_config": [
+    "test.handover autotest_sm42_td_handover_signal_behind 45 66"
+  ],
+  "duration": 240,
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "driver_changes",
+      "vehicle": "{{vehicle}}",
+      "to": "ai",
+      "after": 50
+    },
+    {
+      "type": "keeps_moving",
+      "moving_speed": 10,
+      "min_speed": 10,
+      "from_distance": 100,
+      "until_distance": 1300
+    }
+  ]
+}

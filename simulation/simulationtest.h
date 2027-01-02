@@ -69,6 +69,8 @@ private:
 	// where each train is at Time [s] of the test: the distance run, its station, its speed, to the log, for comparing the course of
 	// two runs (physics.lod on and off)
 	void logTrainSamples(double Time) const;
+	// hands the controls over to a person and back to the AI (test.handover), where its time came between Before and Time [s]
+	static void handOver(double Before, double Time);
 
 	// the watchdog may end the test from its own thread
 	mutable std::mutex m_lock;

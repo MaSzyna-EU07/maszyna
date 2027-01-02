@@ -1,0 +1,226 @@
+// added by tests/scenarios/run.py to td.scn, whose own trainsets were removed.
+// a line of its own, away from the tracks of td.scn: 2600 m level, no overhead wire. the train starts at {{velocity}} km/h, its
+// head at 0, and has the signal ho_sem ahead at 500 m, at proceed. the event ho_stop turns it to stop: the case hangs it on the
+// track past the signal, or on one before it. ho_next, at proceed 1100 m ahead, is for the driver to
+// have a signal ahead all along: without one, nor a switch, he forgets the signal passed
+node -1 0 ho_00 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 60.00 -600.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 60.00 -500.0 0.0
+0
+endtrack
+node -1 0 ho_01 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 60.00 -500.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 60.00 -400.0 0.0
+0
+endtrack
+node -1 0 ho_02 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 60.00 -400.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 60.00 -300.0 0.0
+0
+endtrack
+node -1 0 ho_03 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 60.00 -300.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 60.00 -200.0 0.0
+0
+endtrack
+node -1 0 ho_04 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 60.00 -200.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 60.00 -100.0 0.0
+0
+endtrack
+node -1 0 ho_05 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 60.00 -100.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 60.00 0.0 0.0
+0
+endtrack
+node -1 0 ho_06 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 60.00 0.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 60.00 100.0 0.0
+0
+endtrack
+node -1 0 ho_07 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 60.00 100.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 60.00 200.0 0.0
+0
+endtrack
+node -1 0 ho_08 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 60.00 200.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 60.00 300.0 0.0
+0
+endtrack
+node -1 0 ho_09 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 60.00 300.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 60.00 400.0 0.0
+0
+{{before_signal}}
+endtrack
+node -1 0 ho_10 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 60.00 400.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 60.00 500.0 0.0
+0
+event2 ho_sem_info
+endtrack
+node -1 0 ho_11 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 60.00 500.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 60.00 600.0 0.0
+0
+{{past_signal}}
+endtrack
+node -1 0 ho_12 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 60.00 600.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 60.00 700.0 0.0
+0
+endtrack
+node -1 0 ho_13 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 60.00 700.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 60.00 800.0 0.0
+0
+endtrack
+node -1 0 ho_14 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 60.00 800.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 60.00 900.0 0.0
+0
+endtrack
+node -1 0 ho_15 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 60.00 900.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 60.00 1000.0 0.0
+0
+endtrack
+node -1 0 ho_16 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 60.00 1000.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 60.00 1100.0 0.0
+0
+event2 ho_next_info
+endtrack
+node -1 0 ho_17 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 60.00 1100.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 60.00 1200.0 0.0
+0
+endtrack
+node -1 0 ho_18 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 60.00 1200.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 60.00 1300.0 0.0
+0
+endtrack
+node -1 0 ho_19 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 60.00 1300.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 60.00 1400.0 0.0
+0
+endtrack
+node -1 0 ho_20 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 60.00 1400.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 60.00 1500.0 0.0
+0
+endtrack
+node -1 0 ho_21 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 60.00 1500.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 60.00 1600.0 0.0
+0
+endtrack
+node -1 0 ho_22 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 60.00 1600.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 60.00 1700.0 0.0
+0
+endtrack
+node -1 0 ho_23 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 60.00 1700.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 60.00 1800.0 0.0
+0
+endtrack
+node -1 0 ho_24 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 60.00 1800.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 60.00 1900.0 0.0
+0
+endtrack
+node -1 0 ho_25 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 60.00 1900.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 60.00 2000.0 0.0
+0
+endtrack
+node -1 0 ho_sem_mem memcell -2997.3 68.00 500.0 SetVelocity -1 -1 none endmemcell
+event ho_sem_info getvalues 5.0 ho_sem_mem endevent
+node -1 0 ho_next_mem memcell -2997.3 68.00 1100.0 SetVelocity -1 -1 none endmemcell
+event ho_next_info getvalues 5.0 ho_next_mem endevent
+event ho_stop updatevalues 0 ho_sem_mem SetVelocity 0 0 endevent
+
+trainset {{timetable}} ho_05 0.0 {{velocity}}
+{{consist}}
+endtrainset

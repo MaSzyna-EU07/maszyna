@@ -1,0 +1,52 @@
+{
+  "description": "The counterpart of sm42_td_handover_signal_behind: the signal turns to stop in front of the train, and the person runs past it. The AI given the controls stops the train and stands.",
+  "base_scenery": "td.scn",
+  "time": "10:36",
+  "fragment": "td_handover.scn",
+  "timetable": "td_freight_downgrade.txt",
+  "vars": {
+    "velocity": "30",
+    "consist": [
+      "node -1 0 {{vehicle}} dynamic pkp\\sm42_v1 6DA-1096 6da -1 headdriver 3 0 enddynamic",
+      "node -1 0 {{vehicle}}_w1 dynamic pkp\\401z_v2 82515940087-8 401zp_2 0 nobody 3 0 enddynamic",
+      "node -1 0 {{vehicle}}_w2 dynamic pkp\\401z_v2 82515940087-8 401zp_2 0 nobody 3 0 enddynamic",
+      "node -1 0 {{vehicle}}_w3 dynamic pkp\\401z_v2 82515940087-8 401zp_2 0 nobody 3 0 enddynamic",
+      "node -1 0 {{vehicle}}_w4 dynamic pkp\\401z_v2 82515940087-8 401zp_2 0 nobody 3 0 enddynamic",
+      "node -1 0 {{vehicle}}_w5 dynamic pkp\\401z_v2 82515940087-8 401zp_2 0 nobody 3 0 enddynamic",
+      "node -1 0 {{vehicle}}_w6 dynamic pkp\\401z_v2 82515940087-8 401zp_2 0 nobody 3 0 enddynamic",
+      "node -1 0 {{vehicle}}_w7 dynamic pkp\\401z_v2 82515940087-8 401zp_2 0 nobody 3 0 enddynamic",
+      "node -1 0 {{vehicle}}_w8 dynamic pkp\\401z_v2 82515940087-8 401zp_2 0 nobody 3 0 enddynamic",
+      "node -1 0 {{vehicle}}_w9 dynamic pkp\\401z_v2 82515940087-8 401zp_2 0 nobody 3 0 enddynamic",
+      "node -1 0 {{vehicle}}_w10 dynamic pkp\\401z_v2 82515940087-8 401zp_2 0 nobody 3 0 enddynamic",
+      "node -1 0 {{vehicle}}_w11 dynamic pkp\\401z_v2 82515940087-8 401zp_2 0 nobody 3 0 enddynamic",
+      "node -1 0 {{vehicle}}_w12 dynamic pkp\\401z_v2 82515940087-8 401zp_2 0 nobody 0 0 enddynamic"
+    ],
+    "past_signal": "",
+    "before_signal": "event2 ho_stop"
+  },
+  "test_config": [
+    "test.handover autotest_sm42_td_handover_signal_overrun 45 66",
+    "test.fail_if_stop_overran no"
+  ],
+  "duration": 240,
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "driver_changes",
+      "vehicle": "{{vehicle}}",
+      "to": "ai",
+      "after": 50
+    },
+    {
+      "type": "stops",
+      "moving_speed": 10,
+      "stop_speed": 0.5,
+      "hold": 60
+    },
+    {
+      "type": "stays_stopped",
+      "moving_speed": 10,
+      "stop_speed": 0.5
+    }
+  ]
+}

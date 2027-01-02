@@ -212,6 +212,10 @@ existing data.
   speed. After the current relay of `ShuntCurrentBlock` has taken back the field it shunted, it begins again only from
   1.1 of that speed, until a press holds or the line contactors open. Only vehicles with the new keys; none in the
   present data.
+- **The AI given the controls back goes on past a signal behind its head** (#1722). Taking over from a player, it read the
+  signals under the train anew: one passed at proceed, at stop since the train ran past it, held it for good, with the head
+  some hundred metres past it. Now such a signal counts no more. One the player ran past at stop holds the train as before.
+  Notices: players who give the controls to the AI with the train still over a signal. Needs: nothing.
 - **AI on a diesel with a shunting gear drives in the shunting mode** (#275). For a `DieselEngine` with
   `ShuntModeAllow` (the SM03's 2Ls150 gear) the AI sets the shunting mode when its order is Shunt/Loose_shunt or the
   consist is over 224 t. Before, `CurrentSwitch()` took the call for the motor overload relay threshold and the mode
