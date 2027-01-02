@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <atomic>
 #include <format>
+#include <numeric>
 
 namespace vk14
 {
@@ -130,13 +131,13 @@ void vulkan14_geometrybank::replace_(gfx::geometry_handle const &Geometry)
 		return;
 	}
 	auto const &chunk{gfx::geometry_bank::chunk(Geometry)};
-	if ((false == m_ownuserdata) && (false == chunk.userdata.empty()))
+	auto &place{m_places[index]};
+	if ((false == place.ownuserdata) && (false == chunk.userdata.empty()))
 	{
-		// the first user data of the bank: it gets a buffer for it
+		// the first user data of the chunk: it gets a place among those which have it
 		m_layoutdirty = true;
 		return;
 	}
-	auto &place{m_places[index]};
 	auto const loop{chunk.type == GL_LINE_LOOP};
 	auto const vertexcount{static_cast<std::uint32_t>(chunk.vertices.size()) + ((loop && chunk.indices.empty() && (false == chunk.vertices.empty())) ? 1u : 0u)};
 	if (auto const indexcount{static_cast<std::uint32_t>(chunk.indices.size()) + ((loop && (false == chunk.indices.empty())) ? 1u : 0u)}; (vertexcount != place.vertexcount) || (indexcount != place.indexcount))
@@ -154,10 +155,11 @@ void vulkan14_geometrybank::release_()
 	if (auto *deletions{m_resources.deletions}; (deletions != nullptr) && (m_resources.uploads != nullptr) && (m_vertices || m_userdata || m_attributes || m_indices))
 	{
 		deletions->push(m_resources.uploads->current_value(),
-		                [vertices = std::move(m_vertices), userdata = std::move(m_userdata), attributes = std::move(m_attributes), indices = std::move(m_indices)]() { /* the captured objects are released here */ });
+		                [vertices = std::move(m_vertices), userdata = std::move(m_userdata), defaultuserdata = std::move(m_defaultuserdata), attributes = std::move(m_attributes), indices = std::move(m_indices)]() { /* the captured objects are released here */ });
 	}
 	m_vertices.reset();
 	m_userdata.reset();
+	m_defaultuserdata.reset();
 	m_attributes.reset();
 	m_indices.reset();
 	m_places.clear();
@@ -177,7 +179,7 @@ void vulkan14_geometrybank::gpu_userdata(geometry_chunk const &Chunk, std::size_
 	}
 }
 
-void vulkan14_geometrybank::gpu_vertices(geometry_chunk const &Chunk, std::vector<gfx::basic_vertex> &Vertices, std::vector<gfx::vertex_userdata> &Userdata) const
+void vulkan14_geometrybank::gpu_vertices(geometry_chunk const &Chunk, bool const Ownuserdata, std::vector<gfx::basic_vertex> &Vertices, std::vector<gfx::vertex_userdata> &Userdata)
 {
 	Vertices.insert(Vertices.end(), Chunk.vertices.begin(), Chunk.vertices.end());
 	// back to the first vertex
@@ -186,13 +188,13 @@ void vulkan14_geometrybank::gpu_vertices(geometry_chunk const &Chunk, std::vecto
 	{
 		Vertices.push_back(Chunk.vertices.front());
 	}
-	if (m_ownuserdata)
+	if (Ownuserdata)
 	{
 		gpu_userdata(Chunk, Chunk.vertices.size(), closed, Userdata);
 	}
 }
 
-void vulkan14_geometrybank::gpu_compact(geometry_chunk const &Chunk, gfx::position_array &Positions, gfx::compact_array &Attributes, std::vector<gfx::vertex_userdata> &Userdata) const
+void vulkan14_geometrybank::gpu_compact(geometry_chunk const &Chunk, bool const Ownuserdata, gfx::position_array &Positions, gfx::compact_array &Attributes, std::vector<gfx::vertex_userdata> &Userdata)
 {
 	Positions.insert(Positions.end(), Chunk.positions.begin(), Chunk.positions.end());
 	Attributes.insert(Attributes.end(), Chunk.attributes.begin(), Chunk.attributes.end());
@@ -203,7 +205,7 @@ void vulkan14_geometrybank::gpu_compact(geometry_chunk const &Chunk, gfx::positi
 		Positions.push_back(Chunk.positions.front());
 		Attributes.push_back(Chunk.attributes.front());
 	}
-	if (m_ownuserdata)
+	if (Ownuserdata)
 	{
 		gpu_userdata(Chunk, Chunk.positions.size(), closed, Userdata);
 	}
@@ -215,15 +217,15 @@ void vulkan14_geometrybank::reserve_build(std::vector<gfx::basic_vertex> &Vertic
 	// one more of each for a line loop closed (gpu_vertices())
 	auto vertices{chunks().size()};
 	auto indices{chunks().size()};
+	std::size_t userdata{0};
 	for (auto const &chunk : chunks())
 	{
-		vertices += (m_compact ? chunk.positions.size() : chunk.vertices.size());
+		auto const count{m_compact ? chunk.positions.size() : chunk.vertices.size()};
+		vertices += count;
 		indices += chunk.indices.size();
+		userdata += (chunk.userdata.empty() ? 0 : count + 1);
 	}
-	if (m_ownuserdata)
-	{
-		Userdata.reserve(vertices);
-	}
+	Userdata.reserve(userdata);
 	if (indices > chunks().size())
 	{
 		Indices.reserve(indices);
@@ -258,7 +260,10 @@ bool vulkan14_geometrybank::build()
 			make_plain(chunk);
 		}
 	}
-	m_ownuserdata = std::ranges::any_of(chunks(), [](geometry_chunk const &Chunk) { return false == Chunk.userdata.empty(); });
+	// the chunks with user data go first, so that its buffer ends with the last of them: most of the vertices have none
+	std::vector<std::size_t> order(chunks().size());
+	std::iota(order.begin(), order.end(), std::size_t{0});
+	std::ranges::stable_partition(order, [this](std::size_t const Index) { return false == chunks()[Index].userdata.empty(); });
 	std::vector<gfx::basic_vertex> vertices;
 	gfx::position_array positions;
 	gfx::compact_array attributes;
@@ -267,19 +272,20 @@ bool vulkan14_geometrybank::build()
 	reserve_build(vertices, positions, attributes, userdata, indices);
 	m_places.resize(chunks().size());
 	auto const vertexcount = [this, &vertices, &positions]() { return static_cast<std::uint32_t>(m_compact ? positions.size() : vertices.size()); };
-	for (std::size_t i = 0; i < chunks().size(); ++i)
+	for (auto const i : order)
 	{
 		auto const &chunk{chunks()[i]};
 		auto &place{m_places[i]};
+		place.ownuserdata = (false == chunk.userdata.empty());
 		place.vertexfirst = vertexcount();
 		place.indexfirst = static_cast<std::uint32_t>(indices.size());
 		if (m_compact)
 		{
-			gpu_compact(chunk, positions, attributes, userdata);
+			gpu_compact(chunk, place.ownuserdata, positions, attributes, userdata);
 		}
 		else
 		{
-			gpu_vertices(chunk, vertices, userdata);
+			gpu_vertices(chunk, place.ownuserdata, vertices, userdata);
 		}
 		place.vertexcount = vertexcount() - place.vertexfirst;
 		indices.insert(indices.end(), chunk.indices.begin(), chunk.indices.end());
@@ -343,12 +349,12 @@ bool vulkan14_geometrybank::make_buffers(void const *Vertices, VkDeviceSize cons
 		vertexusage |= VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
 	}
 	auto ok{make(m_vertices, Vertices, VertexBytes, vertexusage, Attributes != nullptr ? "geometry positions" : "geometry vertices")};
-	if (ok && Userdata.empty())
+	if (auto const count{VertexBytes / (Attributes != nullptr ? sizeof(glm::vec3) : sizeof(gfx::basic_vertex))}; ok && (Userdata.size() < count))
 	{
-		m_userdata = m_resources.defaultuserdata->get(m_resources, VertexBytes / (Attributes != nullptr ? sizeof(glm::vec3) : sizeof(gfx::basic_vertex)));
-		ok = (m_userdata != nullptr);
+		m_defaultuserdata = m_resources.defaultuserdata->get(m_resources, count);
+		ok = (m_defaultuserdata != nullptr);
 	}
-	else if (ok)
+	if (ok && (false == Userdata.empty()))
 	{
 		ok = make(m_userdata, Userdata.data(), Userdata.size() * sizeof(gfx::vertex_userdata), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, "geometry user data");
 	}
@@ -367,7 +373,7 @@ void vulkan14_geometrybank::update()
 {
 	m_chunksdirty = false;
 	// a bank of the compact layout is made anew when a chunk changes (replace_())
-	if ((false == bool(m_vertices)) || (false == bool(m_userdata)) || m_compact)
+	if ((false == bool(m_vertices)) || m_compact)
 	{
 		return;
 	}
@@ -387,9 +393,12 @@ void vulkan14_geometrybank::update()
 		place.dirty = false;
 		place.generation = next_generation();
 		auto const &chunk{chunks()[i]};
-		gpu_vertices(chunk, vertices, userdata);
+		gpu_vertices(chunk, place.ownuserdata, vertices, userdata);
 		vertexparts.emplace_back(place.vertexfirst * sizeof(gfx::basic_vertex), place.vertexcount * sizeof(gfx::basic_vertex));
-		userdataparts.emplace_back(place.vertexfirst * sizeof(gfx::vertex_userdata), place.vertexcount * sizeof(gfx::vertex_userdata));
+		if (place.ownuserdata)
+		{
+			userdataparts.emplace_back(place.vertexfirst * sizeof(gfx::vertex_userdata), place.vertexcount * sizeof(gfx::vertex_userdata));
+		}
 		if ((place.indexcount > 0) && m_indices)
 		{
 			indices.insert(indices.end(), chunk.indices.begin(), chunk.indices.end());
@@ -443,7 +452,8 @@ bool vulkan14_geometrybank::source(gfx::geometry_handle const &Geometry, chunk_s
 	}
 	auto const &place{m_places[index]};
 	Source.vertices = m_vertices->handle();
-	Source.userdata = m_userdata->handle();
+	auto const &userdata{place.ownuserdata ? m_userdata : m_defaultuserdata};
+	Source.userdata = (userdata ? userdata->handle() : VK_NULL_HANDLE); // none for an empty chunk
 	Source.compact = m_compact && m_attributes;
 	Source.attributes = Source.compact ? m_attributes->handle() : VK_NULL_HANDLE;
 	Source.topology = topology_of(chunks()[index].type);
