@@ -6,8 +6,8 @@ layout(set = PASS_SET, binding = SHADOW_TEX) uniform sampler2DArrayShadow shadow
 layout(set = PASS_SET, binding = HEADLIGHT_TEX) uniform sampler2D headlightmap;
 // cube shadow maps of the lamps, see opengl46_local_shadows
 layout(set = PASS_SET, binding = LOCAL_SHADOW_TEX) uniform samplerCubeArrayShadow local_shadowmap;
-// the same for the lamps of scenery models, the lights with linear 1
-layout(set = PASS_SET, binding = LOCAL_SHADOW_LAMPS_TEX) uniform samplerCubeArrayShadow local_shadowmap_lamps;
+// the same for the lamps of scenery models, the lights with linear 1: an image for each cube, or one with all of them
+layout(set = PASS_SET, binding = LOCAL_SHADOW_LAMPS_TEX) uniform samplerCubeArrayShadow local_shadowmap_lamps[LAMP_MAP_IMAGES];
 // shadow maps of the headlights of vehicles, see gl::scene_ubs::headlight_shadow
 layout(set = PASS_SET, binding = HEADLIGHT_SHADOW_TEX) uniform sampler2DArrayShadow headlight_shadowmap;
 // depth of the opaque scene drawn before the colour, for the contact shadows (gl::scene_ubs::contact_shadow_params)
@@ -573,7 +573,13 @@ float local_light_shadow_tap(vec3 position, float layer, float near, float bias,
 	vec3 axes = abs(position);
 	float major = max(axes.x, max(axes.y, axes.z));
 	float reference = near / max(major - bias, near);
-	return lamps ? texture(local_shadowmap_lamps, vec4(position, layer), reference) : texture(local_shadowmap, vec4(position, layer), reference);
+	if (!lamps)
+		return texture(local_shadowmap, vec4(position, layer), reference);
+#if LAMP_MAP_IMAGES > 1
+	return texture(local_shadowmap_lamps[nonuniformEXT(int(layer + 0.5))], vec4(position, 0.0), reference);
+#else
+	return texture(local_shadowmap_lamps[0], vec4(position, layer), reference);
+#endif
 }
 
 // share of the light of a lamp with a cube shadow map (headlight_weights.x is its layer) which reaches the fragment, 0..1.

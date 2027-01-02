@@ -57,6 +57,7 @@
 #define CLOUD_COVERAGE_TEX 20
 #define LOCAL_SHADOW_TEX 21
 #define LOCAL_SHADOW_LAMPS_TEX 22
+#define LAMP_MAP_IMAGES 66
 #define HEADLIGHT_SHADOW_TEX 23
 #define SCENE_DEPTH_TEX 24
 #define SSR_HISTORY_TEX 25
@@ -161,6 +162,11 @@
 #define WATER_LAYER_WORD 15269952U
 #define CAB_PROBE_SH_SIZE 16
 #define CAB_PROBE_SH_GROUP_SIZE 64
+#endif
+
+#if LAMP_MAP_IMAGES > 1
+// the maps of the lamps are picked by the lamp (light_common.glsl)
+#extension GL_EXT_nonuniform_qualifier : require
 #endif
 
 // the places along the sweep of a blade whose rain is kept (gl::WIPER_PASS_BUCKETS): the renderer defines it, an older one doesn't

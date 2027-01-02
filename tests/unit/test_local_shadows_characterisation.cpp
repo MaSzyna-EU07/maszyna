@@ -17,6 +17,7 @@
 #include <format>
 #include <initializer_list>
 #include <memory>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -46,6 +47,7 @@ class noted_maps final : public local_shadows {
   public:
 	std::string calls;
 	bool memory{true}; // there's room for the maps
+	std::set<int> freed; // the cubes of the lamps let go of
 
 	// the counts told in the debug panel, without the time it took
 	std::string told() const {
@@ -64,6 +66,7 @@ class noted_maps final : public local_shadows {
 	void gpu_release() override { calls += "  cab maps let go\n"; }
 	bool gpu_allocate_lamps(int const Count, int const Size) override { return made("lamp", Count, Size); }
 	void gpu_release_lamps() override { calls += "  lamp maps let go\n"; }
+	void gpu_free_lamp(int const Cube) override { freed.insert(Cube); }
 	bool gpu_allocate_headlights(int const Count, int const Size) override { return made("headlight", Count, Size); }
 	void gpu_release_headlights() override { calls += "  headlight maps let go\n"; }
 	void gpu_begin_cab(std::size_t const Slot) override { calls += std::format("  cab map {} begun, drawing {}\n", Slot, cab_drawing()); }
@@ -386,6 +389,48 @@ TEST_CASE("local shadows: the lamps of the scenery keep their maps, the vehicles
 	run("no shadows", lights, 1, 3);
 	simulation::Vehicles.sequence().clear();
 	test::check_golden_text("localshadows/lamps", text);
+}
+
+TEST_CASE("local shadows: the maps of the lamps nobody needs for a while are let go of, and drawn again when they're needed") {
+	settings const defaults;
+	stand_in close{{10.0, 0.0, 5.0}};
+	simulation::Vehicles.sequence() = {&close.object()};
+	noted_maps maps;
+	// the setting is two lamps: the cubes 0 and 1 hold the scenery, 2 and 3 the copies with the vehicles
+	std::vector const lights{lamp(1, {8.0, 5.0, 0.0}), lamp(2, {-60.0, 5.0, 0.0})};
+	auto const frame = [&](std::vector<local_lights::light> const &Lights, unsigned int const Frame) {
+		maps.freed.clear();
+		lamp_frame(maps, {}, Lights, Frame);
+	};
+	frame(lights, 1000);
+	frame(lights, 1001);
+	REQUIRE(maps.slot(0).scenery);
+	REQUIRE(maps.slot(1).scenery);
+	REQUIRE(maps.slot(0).vehicles);
+	// the copy of the lamp without vehicles isn't needed, those in use stay
+	CHECK(maps.freed == std::set{3});
+
+	// the vehicle gone, its copy stays a while
+	simulation::Vehicles.sequence().clear();
+	auto const drawn{maps.slot(0).vehiclesframe};
+	frame(lights, 1002);
+	frame(lights, drawn + 300);
+	CHECK_FALSE(maps.freed.contains(2));
+	frame(lights, drawn + 301);
+	CHECK(maps.freed == std::set{2, 3});
+	CHECK(maps.slot(0).scenery);
+
+	// the lamps out of reach too, and they start anew once they're back
+	auto const seen{maps.slot(0).wantedframe};
+	frame({}, seen + 300);
+	CHECK_FALSE(maps.freed.contains(0));
+	CHECK(maps.slot(0).scenery);
+	frame({}, seen + 301);
+	CHECK(maps.freed == std::set{0, 1, 2, 3});
+	CHECK_FALSE(maps.slot(0).scenery);
+	maps.calls.clear();
+	maps.update_lamps(lights, {0.0, 2.0, 0.0}, 1, seen + 302);
+	CHECK(maps.scenery_wanted(0));
 }
 
 TEST_CASE("local shadows: a vehicle taken off the road casts no shadow in the light of the lamps") {

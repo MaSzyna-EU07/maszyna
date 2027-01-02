@@ -505,6 +505,10 @@ bool device::create(instance const &Instance, std::string &Reason, std::vector<s
 	acceleration.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR;
 	VkPhysicalDeviceRayQueryFeaturesKHR rayquery{};
 	rayquery.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR;
+	if (m_capabilities.indexed_images)
+	{
+		enabled.v12.shaderSampledImageArrayNonUniformIndexing = VK_TRUE;
+	}
 	m_raytracing = Global.gfx_raytracing && m_capabilities.rays.query;
 	if (m_raytracing)
 	{

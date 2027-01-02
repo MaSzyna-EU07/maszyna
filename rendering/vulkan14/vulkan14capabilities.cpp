@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "rendering/vulkan14/vulkan14capabilities.h"
+#include "rendering/vulkan14/vulkan14bindings.h"
 
 #include <algorithm>
 #include <cstring>
@@ -281,6 +282,11 @@ void query_capabilities(VkPhysicalDevice Physical, feature_chain &Queried, capab
 		                 (Queried.v12.runtimeDescriptorArray == VK_TRUE) && (Queried.v12.descriptorBindingPartiallyBound == VK_TRUE) && (Queried.v12.descriptorBindingVariableDescriptorCount == VK_TRUE) &&
 		                 (Queried.v12.shaderSampledImageArrayNonUniformIndexing == VK_TRUE) && (Caps.rays.max_indexed_textures >= 256);
 	}
+
+	// 128 are left for the other images of the pass set and of the material set
+	Caps.indexed_images = (Queried.v12.shaderSampledImageArrayNonUniformIndexing == VK_TRUE) &&
+	                      (std::min({Caps.limits.maxPerStageDescriptorSampledImages, Caps.limits.maxPerStageDescriptorSamplers, Caps.limits.maxDescriptorSetSampledImages, Caps.limits.maxDescriptorSetSamplers,
+	                                 Caps.limits.maxPerStageResources}) >= bindings::LAMP_MAP_IMAGES + 128);
 
 	// can the renderer run on it
 	if (!Caps.extensions.swapchain)

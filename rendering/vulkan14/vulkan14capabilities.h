@@ -113,6 +113,9 @@ struct capabilities
 		std::uint32_t max_indexed_textures{0};
 	};
 	ray_tracing rays;
+	// the shaders index arrays of images by values which differ between the fragments, and take the cube maps of the lamps beside
+	// the other images (bindings::LAMP_MAP_IMAGES)
+	bool indexed_images{false};
 
 	// empty when the renderer can run on the device, otherwise one line per missing thing
 	std::vector<std::string> missing;

@@ -496,6 +496,9 @@ struct scene_state
 	VkSampler headlights_sampler{VK_NULL_HANDLE};
 	// the views of the images of the bindings of each pass set it was made with (vulkan14scene.cpp, pass_set_images())
 	std::array<std::array<VkImageView, bindings::PASS_BINDING_COUNT>, 3> pass_images{};
+	// and those of the maps of the lamps, one for each of the images of bindings::LOCAL_SHADOW_LAMPS_TEX in the set of the colour passes
+	std::vector<VkImageView> lamp_views;
+	std::uint32_t lamp_images{1};
 	cluster_state clusters;
 	// the ambient occlusion: the noise of the older ssao, the kernels of the ground truth one, the program applying it
 	std::shared_ptr<image> ssao_noise;

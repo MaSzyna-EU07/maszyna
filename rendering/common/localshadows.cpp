@@ -530,6 +530,28 @@ void lamp_shadows::update_lamps(std::vector<gfx::local_lights::light> const &Lig
 		place_flashlight(*flashlight, Framestamp);
 	}
 	expireScenery(m_lamps.slots, Version);
+	freeUnusedLamps(Framestamp);
+}
+
+void lamp_shadows::freeUnusedLamps(unsigned int const Framestamp)
+{
+	// a lamp picked again within this many frames finds its map as it was
+	auto constexpr keptframes{300u};
+	for (std::size_t idx = 0; idx < m_lamps.slots.size(); ++idx)
+	{
+		auto &slot{m_lamps.slots[idx]};
+		auto const unused{Framestamp - slot.wantedframe > keptframes};
+		if (unused)
+		{
+			slot.scenery = false;
+			slot.vehicles = false;
+			gpu_free_lamp(static_cast<int>(idx));
+		}
+		if (unused || ((false == slot.vehicles) && (Framestamp - slot.vehiclesframe > keptframes)))
+		{
+			gpu_free_lamp(static_cast<int>(m_lamps.slots.size() + idx));
+		}
+	}
 }
 
 void lamp_shadows::place_flashlight(gfx::local_lights::light const &Light, unsigned int const Framestamp)
