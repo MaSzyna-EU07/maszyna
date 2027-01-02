@@ -27,6 +27,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/sn_utils.h"
 #include "model/ktx2.h"
 #include "model/tga.h"
+#include "model/ddsfile.h"
 #include "rendering/flip-s3tc.h"
 #include "rendering/common/texturealpha.h"
 #include "rendering/common/blockcompression.h"
@@ -35,11 +36,15 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/winheaders.h"
 
 #include <array>
+#include <atomic>
 #include <bit>
 #include <cstddef>
+#include <filesystem>
 #include <format>
+#include <limits>
 #include <span>
 #include <string_view>
+#include <unordered_set>
 #include <utility>
 
 #define EU07_DEFERRED_TEXTURE_UPLOAD
@@ -193,6 +198,51 @@ void compressTga( texture_request &Request, unsigned int const Width, unsigned i
     Request.mapcount = static_cast<int>( compressed.levels );
 }
 
+// a tga file to make a dds one of, and how
+struct dds_conversion {
+    std::string name; // of the texture
+    std::string tga;
+    std::string dds;
+    std::string traits;
+    bool colour { true }; // or values: normals, specular and the like
+};
+
+// makes the dds file of a tga one, of its full size whatever maxtexturesize is, unless there is one already: as if it was put there
+// by hand. nothing is made where it can't be written. returns: whether it was made
+bool convertToDds( dds_conversion const &Conversion, std::atomic<bool> const &Cancelled ) {
+    std::error_code error;
+    if( std::filesystem::exists( Conversion.dds, error ) || error ) {
+        return false;
+    }
+    decoded_texture texture;
+    texture.traits = Conversion.traits;
+    texture.maxsize = std::numeric_limits<int>::max();
+    texture.load_TGA( Conversion.tga );
+    if( texture.data_state != resource_state::good ) {
+        return false;
+    }
+    auto const opaque { gfx::TexelsOpaque( texture.data ) };
+    gfx::CompressionSource source;
+    source.texels = texture.data;
+    source.width = texture.data_width;
+    source.height = texture.data_height;
+    source.order = gfx::TexelOrder::bgra;
+    // the colours too: bc1 shows as stains on dark, even paint
+    source.format = gfx::BlockFormat::bc7;
+    source.srgb = Conversion.colour;
+    source.cancelled = &Cancelled;
+    auto const compressed { gfx::CompressWithMipmaps( source ) };
+    if( compressed.levels == 0 ) {
+        return false;
+    }
+    auto content { dds::Header( source.width, source.height, compressed.levels, opaque ) };
+    content.append( reinterpret_cast<char const *>( compressed.data.data() ), compressed.data.size() );
+    if( false == WriteFileWhole( Conversion.dds, content, std::ios::binary ) ) {
+        return false;
+    }
+    WriteLog( std::format( "Textures: \"{}\" made of the tga file", Conversion.dds ), logtype::texture );
+    return true; }
+
 // decodes the tga file a request asks for
 void read_tga( texture_request &Request ) {
     decoded_texture texture;
@@ -266,6 +316,28 @@ public:
         }
         m_read.wait( lock, [ &Request ]() { return Request->done; } ); }
 
+    // has the dds file of a tga one made once nothing is to be read, a few at a time
+    void convert( dds_conversion Conversion ) {
+        {
+            std::scoped_lock lock( m_mutex );
+            if( false == m_converted.insert( Conversion.dds ).second ) {
+                // asked for before: two materials may use the file, and a texture let go of is read again
+                return;
+            }
+            m_conversions.emplace_back( std::move( Conversion ) );
+        }
+        m_queued.notify_one(); }
+
+    // the names of the textures whose dds files were made since the last call
+    std::vector<std::string> converted() {
+        std::scoped_lock lock( m_mutex );
+        return std::exchange( m_ddsmade, {} ); }
+
+    // whether the data of a request is there, or couldn't be read
+    bool is_read( texture_request const &Request ) {
+        std::scoped_lock lock( m_mutex );
+        return Request.done; }
+
     // bytes of the data read for a request, 0 while it isn't there yet
     std::size_t read_size( texture_request const &Request ) {
         std::scoped_lock lock( m_mutex );
@@ -290,6 +362,7 @@ public:
             std::scoped_lock lock( m_mutex );
             m_stop = true;
         }
+        m_cancelled = true;
         m_queued.notify_all();
         for( auto &worker : m_workers ) {
             worker.join();
@@ -299,9 +372,13 @@ private:
     void work() {
         std::unique_lock lock( m_mutex );
         while( true ) {
-            m_queued.wait( lock, [ this ]() { return m_stop || ( false == m_queue.empty() ); } );
+            m_queued.wait( lock, [ this ]() { return m_stop || ( false == m_queue.empty() ) || canConvert(); } );
             if( m_stop ) {
                 return;
+            }
+            if( m_queue.empty() ) {
+                convertNext( lock );
+                continue;
             }
             auto request { m_queue.front() };
             m_queue.pop_front();
@@ -321,6 +398,29 @@ private:
                 lock.lock();
             }
         } }
+
+    // the making of the dds files leaves most of the processors to the game
+    bool canConvert() const {
+        return ( false == m_conversions.empty() ) && ( m_converting < std::max<std::size_t>( m_workers.size() / 4, 1 ) ); }
+
+    void convertNext( std::unique_lock<std::mutex> &Lock ) {
+        auto const conversion { std::move( m_conversions.front() ) };
+        m_conversions.pop_front();
+        ++m_converting;
+        Lock.unlock();
+        auto made { false };
+        try {
+            made = convertToDds( conversion, m_cancelled );
+        }
+        catch( std::exception const & ) { // NOSONAR: without the memory or the disk for it the texture stays a tga one
+        }
+        Lock.lock();
+        --m_converting;
+        if( made ) {
+            m_ddsmade.emplace_back( conversion.name );
+        }
+        // another may begin now
+        m_queued.notify_one(); }
 
     // what the workers read since they had nothing to do, logged when it was the textures of a scenery rather than a few of them:
     // the time tells what the compression of the tga files costs (compresstex)
@@ -407,6 +507,11 @@ private:
     std::deque<std::shared_ptr<texture_request>> m_queue;
     std::vector<std::jthread> m_workers;
     std::size_t m_busy { 0 }; // the workers reading
+    std::deque<dds_conversion> m_conversions;
+    std::unordered_set<std::string> m_converted; // the dds files asked for
+    std::vector<std::string> m_ddsmade; // the names of the textures, for converted()
+    std::size_t m_converting { 0 }; // the workers making dds files
+    std::atomic<bool> m_cancelled { false }; // the making of them, with the game closing
     batch m_batch;
     bool m_stop { false };
 };
@@ -1757,6 +1862,9 @@ texture_source::complete_data( bool const Compress ) {
         on_failed();
         return;
     }
+    if( completed->tga.decoded ) {
+        convert_to_dds( *completed );
+    }
     data.swap( completed->data );
     data_alphakept = completed->alphakept;
     if( completed->format != 0 ) {
@@ -1766,6 +1874,41 @@ texture_source::complete_data( bool const Compress ) {
     }
     data_state = resource_state::good;
     size = data.size() / 1024;
+}
+
+void
+texture_source::convert_to_dds( texture_request const &Read ) const {
+
+    // the rows of a dds file are read upside down with ddsupperorigin, which bc7 can't be
+    if( ( false == WritesDds() ) || ( false == Global.compress_tex ) || Global.dds_upper_origin || contains( traits, 'r' ) ) { return; }
+
+    auto const hint { ( components_hint != 0 ? components_hint : GL_SRGB_ALPHA ) };
+    dds_conversion conversion;
+    conversion.name = name;
+    conversion.tga = Read.file;
+    conversion.dds = Read.file.substr( 0, Read.file.size() - type.size() ) + ".dds";
+    conversion.traits = traits;
+    conversion.colour = ( hint == GL_SRGB_ALPHA ) || ( hint == GL_SRGB );
+    if( false == FileExists( conversion.dds ) ) {
+        texture_loader::instance().convert( std::move( conversion ) );
+    }
+}
+
+void
+texture_source::describe_dds() {
+
+    type = ".dds";
+    request.reset();
+    data = std::vector<unsigned char>();
+    data_state = resource_state::none;
+    if( resident() ) {
+        load();
+        prefetch();
+    }
+    else {
+        // read when it's needed
+        reload_on_use = true;
+    }
 }
 
 // has a worker thread read the data of the texture, if it's waiting for that. Origin: the camera, for data read ahead of it
@@ -1817,6 +1960,95 @@ texture_source::read_again() {
     return ( std::exchange( drawninto, false ) || streamed() );
 }
 
+bool
+opengl_texture::TakeDds() {
+
+    if( false == resident() ) {
+        // let go of since: read from the dds file when it's needed
+        drop_dds();
+        return true;
+    }
+    if( false == m_takingdds ) {
+        if( type == ".dds" ) { return true; }
+        m_takingdds = true;
+        describe_dds();
+    }
+    if( data_state == resource_state::loading ) {
+        // asks again if the data was given back meanwhile
+        prefetch();
+        if( ( request != nullptr ) && ( false == texture_loader::instance().is_read( *request ) ) ) { return false; }
+        complete_data();
+    }
+    if( data_state != resource_state::good ) {
+        // the file can't be used after all
+        drop_dds();
+        return true;
+    }
+    send_dds();
+    if( m_ddslevel < static_cast<int>( data_mapcount ) ) { return false; }
+
+    ::glDeleteTextures( 1, &id );
+    id = std::exchange( m_ddsid, 0 );
+    drop_dds();
+    if( true == streamed() ) {
+        // read from the file again when it's needed after a release
+        data = std::vector<unsigned char>();
+        data_state = resource_state::none;
+    }
+    return true;
+}
+
+void
+opengl_texture::send_dds() {
+
+    auto const format { upload_format() };
+    if( m_ddsid == 0 ) {
+        ::glGenTextures( 1, &m_ddsid );
+        ::glBindTexture( target, m_ddsid );
+        set_wrapping();
+        set_filtering();
+        ::glTexStorage2D( target, static_cast<GLsizei>( data_mapcount ), format, static_cast<GLsizei>( data_width ), static_cast<GLsizei>( data_height ) );
+    }
+    else {
+        ::glBindTexture( target, m_ddsid );
+    }
+    // what a frame sends of it: a large texture sent at once would hold the frame back
+    int left { 1024 * 1024 };
+    auto const blocksize { precompressed_formats[ format ] };
+    while( ( left > 0 ) && ( m_ddslevel < static_cast<int>( data_mapcount ) ) ) {
+        auto const width { std::max( static_cast<int>( data_width ) >> m_ddslevel, 1 ) };
+        auto const height { std::max( static_cast<int>( data_height ) >> m_ddslevel, 1 ) };
+        auto const rowsize { ( width + 3 ) / 4 * blocksize };
+        auto const rows { ( height + 3 ) / 4 };
+        auto const count { std::clamp( left / rowsize, 1, rows - m_ddsrow ) };
+        auto const top { m_ddsrow * 4 };
+        ::glCompressedTexSubImage2D(
+            target, m_ddslevel,
+            0, top, width, std::min( count * 4, height - top ),
+            format, count * rowsize, &data[ m_ddsoffset ] );
+        left -= count * rowsize;
+        m_ddsoffset += static_cast<std::size_t>( count ) * rowsize;
+        m_ddsrow += count;
+        if( m_ddsrow == rows ) {
+            m_ddsrow = 0;
+            ++m_ddslevel;
+        }
+    }
+}
+
+void
+opengl_texture::drop_dds() {
+
+    if( m_ddsid != 0 ) {
+        ::glDeleteTextures( 1, &m_ddsid );
+    }
+    m_ddsid = 0;
+    m_ddslevel = 0;
+    m_ddsrow = 0;
+    m_ddsoffset = 0;
+    m_takingdds = false;
+}
+
 // releases resources allocated on the opengl end, storing local copy if requested
 void
 opengl_texture::release() {
@@ -1851,6 +2083,7 @@ opengl_texture::release() {
         }
     }
     // release opengl resources
+    drop_dds();
     ::glDeleteTextures( 1, &id );
     id = -1;
     is_ready = false;
@@ -2171,6 +2404,7 @@ texture_bank::delete_textures() {
 void
 opengl_texture::destroy() {
 
+    drop_dds();
     delete_thread_textures();
     if( id > 0
      && id != -1 ) {
@@ -2181,6 +2415,7 @@ opengl_texture::destroy() {
 void
 opengl_texture::unload_object() {
 
+    drop_dds();
     delete_thread_textures();
     // deleted outright: release() would read the texture back from the card with gfx.resource.move, only for it to be dropped
     if( ( id != invalid_id ) && ( id != 0 ) ) {
@@ -2193,6 +2428,8 @@ opengl_texture::unload_object() {
 void
 opengl_texture::on_failed() {
 
+    // the texture shown stays when it's only the dds file to take its place which can't be read
+    if( m_takingdds ) { return; }
     // NOTE: temporary workaround for texture assignment errors: the texture counts as made, with no gl texture
     id = 0;
 }
@@ -2359,6 +2596,42 @@ texture_bank::update() {
 }
 
 void
+texture_bank::take_dds_files() {
+
+    std::ranges::move( texture_loader::instance().converted(), std::back_inserter( m_ddsmade ) );
+    if( m_ddsmade.empty() ) { return; }
+    if( take_dds_file( m_ddsmade.front() ) ) {
+        m_ddsmade.erase( m_ddsmade.begin() );
+    }
+    released();
+}
+
+bool
+texture_bank::take_dds_file( std::string const &Name ) {
+
+    auto taken { true };
+    for( auto const &[ source, timestamp ] : m_textures ) {
+        if( ( source == nullptr ) || ( source->name != Name ) ) { continue; }
+        if( source->busy() ) {
+            taken = false;
+            continue;
+        }
+        auto const tga { source->type == ".tga" };
+        if( ( false == tga ) && ( source->type != ".dds" ) ) { continue; }
+        if( source->resident() ) {
+            // one drawn into, or kept for that, holds more than its file does; one which failed has nothing to replace
+            if( ( source->get_id() != 0 ) && ( false == source->drawninto ) && source->keeper.expired() ) {
+                taken = source->TakeDds() && taken;
+            }
+        }
+        else if( tga && ( source->data_state != resource_state::failed ) ) {
+            source->describe_dds();
+        }
+    }
+    return taken;
+}
+
+void
 texture_manager::released() {
 
     for( auto &unit : opengl_texture::units ) {
@@ -2516,6 +2789,11 @@ texture_bank::find_on_disk( std::string const &Texturename ) {
 
     // the name comes from the data: a path leading out of the folder of the simulator isn't looked for
     if( auto lookup { DataFileExists( filenames, { Global.szDefaultExt } ) }; false == lookup.first.empty() ) {
+        if( ( lookup.second == ".tga" ) && Global.compress_tex && ( false == Global.dds_upper_origin )
+         && dds::NewerThan( FileOnDiskQuiet( lookup.first + ".dds" ), FileOnDiskQuiet( lookup.first + ".tga" ) ) ) {
+            // the one made of it (texture_source::convert_to_dds()). an older one isn't taken: the tga files were asked for first
+            lookup.second = ".dds";
+        }
         return lookup;
     }
 

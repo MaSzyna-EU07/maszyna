@@ -1573,6 +1573,11 @@ void vulkan14_renderer::Update(double const Deltatime)
 	Update_Pick_Control();
 	Update_Pick_Node();
 
+	if (m_context && m_context->textures && (true == simulation::is_ready))
+	{
+		m_context->textures->take_dds_files();
+	}
+
 	m_updateaccumulator += Deltatime;
 	if (m_updateaccumulator < 1.0)
 	{

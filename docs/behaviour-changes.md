@@ -1605,6 +1605,13 @@ existing data.
 
 ## Rendering
 
+- **The game makes a DDS file beside a TGA texture which has none** (#NNN), and uses it from then on, already in the same
+  session. All are in BC7, colours, normal maps and the other maps of values, and look as the TGA ones. The maps take a
+  quarter of the memory of the card they took; opaque colours with Vulkan, which were in BC1, take twice theirs. The files are made in the background, once; where the folder can't be written to, nothing
+  changes. With `defaultext tga` the newer of the two files is taken, so the textures which had both before look as they did.
+  None are made for the textures with the trait `r`, nor with `ddsupperorigin yes`. Notices: players, by new files in
+  the folders of the textures and by the memory; authors of textures: after a change of a TGA file delete its DDS one.
+  Needs: nothing; `compresstex no` turns it off.
 - **The outlines of the clouds no longer jump, and some clouds change their shape faster** (#1353). The edges of all
   clouds of a layer changed at once every few kilometres they moved over the camera: 1.8 to 5.6 km for altocumulus,
   stratocumulus and cumulus, 10 km and more for the other thick clouds. For that the slow change of the shapes goes about 6 times faster for cumulonimbus, 5 for altostratus, 4 for nimbostratus, 3 for stratus and 2.4 for towering

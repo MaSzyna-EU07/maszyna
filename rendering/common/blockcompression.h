@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <span>
 #include <vector>
@@ -18,11 +19,13 @@ namespace gfx
 {
 
 // the compressed formats an uncompressed image can be made into: bc1 (dxt1, 8 bytes a block of 4x4 texels, the colour only) and bc3
-// (dxt5, 16 bytes a block, the colour of bc1 and the alpha of its own)
+// (dxt5, 16 bytes a block, the colour of bc1 and the alpha of its own), and for the maps of values bc7 (16 bytes a block, all the
+// channels together)
 enum class BlockFormat
 {
 	bc1,
-	bc3
+	bc3,
+	bc7
 };
 
 // how the texels given to the compression are laid out, 4 bytes each
@@ -60,6 +63,8 @@ struct CompressionSource
 	BlockFormat format{BlockFormat::bc1};
 	// the colour is srgb: the mipmaps average it in linear light, as the gpu does for an srgb image. the alpha is averaged as it is
 	bool srgb{true};
+	// once it's true the compression ends, with nothing made: a large image takes seconds
+	std::atomic<bool> const *cancelled{nullptr};
 };
 
 // compresses an image and the whole chain of its mipmaps (down to 1x1, each half the size of the one before, rounded down), as the

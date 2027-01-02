@@ -142,6 +142,18 @@ struct texture_source : public ITexture {
         CompressesTga() const {
             return false; }
 
+    // a tga file without a dds one beside it gets one, made in the background and used as soon as it's there (compresstex)
+    virtual bool
+        WritesDds() const {
+            return false; }
+    // the texture takes the dds file made of its tga one, the object it has drawn until the one of the dds file is there. called
+    // again until it's true: nothing more to do
+    virtual bool
+        TakeDds() {
+            return true; }
+    // TakeDds() of a texture with no object of its own yet, or the description of the one which comes in its place
+    void describe_dds();
+
 // members
     bool has_alpha{ false }; // indicates the texture has alpha channel
     bool is_ready{ false }; // indicates the texture was processed and is ready for use
@@ -172,6 +184,8 @@ struct texture_source : public ITexture {
     // takes over the data read by a worker thread, waiting for it if needed. Compress: a tga file may be compressed (CompressesTga())
     // when no worker read it yet, which takes longer than reading it: not for the thread of the renderer
     void complete_data( bool const Compress = false );
+    // asks for the dds file of a tga one just read (WritesDds())
+    void convert_to_dds( texture_request const &Read ) const;
     // has a worker thread read the data of the texture, if it's waiting for that (gfx.textures.streaming). Origin: the camera,
     // for data read ahead of it
     void prefetch( glm::dvec3 const *Origin = nullptr );
@@ -251,6 +265,11 @@ struct opengl_texture : public texture_source {
         unbind( size_t unit );
     bool
         create( bool const Static = false ) override;
+    bool
+        WritesDds() const override {
+            return true; }
+    bool
+        TakeDds() override;
     // releases resources allocated on the opengl end, storing local copy if requested
     void
         release() override;
@@ -300,6 +319,15 @@ struct opengl_texture : public texture_source {
     bool m_idfromthread { false }; // the id was made by upload_from_thread(). used by the drawing thread only
 
 // methods
+    // sends a part of the data of the dds file to the texture which takes the place of the one shown
+    void send_dds();
+    // ends TakeDds(), whether it's done or not
+    void drop_dds();
+    bool m_takingdds{ false };
+    GLuint m_ddsid{ 0 }; // the texture being filled
+    int m_ddslevel{ 0 }; // and where: the level, the row of its blocks and the place in the data
+    int m_ddsrow{ 0 };
+    std::size_t m_ddsoffset{ 0 };
     // deletes the textures of upload_from_thread() which aren't shown
     void delete_thread_textures();
     void set_filtering() const;
@@ -350,6 +378,9 @@ public:
     // performs a resource sweep
     void
         update();
+    // has the textures take the dds files made of their tga ones since, one after another. to be called once a frame
+    void
+        take_dds_files();
     // release of gl textures used only far away (gfx.textures.releasedistance). a scan is made of
     // begin_release_scan(), mark_as_needed() for textures of each vehicle and release_unneeded()
     void
@@ -408,6 +439,11 @@ private:
     using texturetimepointpair_sequence = std::vector< texturetimepoint_pair >;
 
 // methods:
+    // has the textures of a name take the dds file made of their tga one (texture_source::TakeDds()); false when one of them has to
+    // be asked again
+    bool
+        take_dds_file( std::string const &Name );
+    std::vector<std::string> m_ddsmade; // the names of the textures to take their dds files
     // checks whether specified texture is in the texture bank, made with these traits. returns texture id, or npos.
     texture_handle
         find_in_databank( std::string const &Texturename, std::string_view const Traits ) const;

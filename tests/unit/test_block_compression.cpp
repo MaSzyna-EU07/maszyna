@@ -1,11 +1,19 @@
 #include "stdafx.h"
 #include "doctest.h"
 #include "rendering/common/blockcompression.h"
+#include "rendering/common/bc7encoder.h"
+#include "model/ddsfile.h"
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <utility>
 #include <vector>
 
 // the tga textures made into bc1 and bc3 for the vulkan renderer: what the gpu decodes of the blocks has to stay close to the
@@ -239,4 +247,226 @@ TEST_CASE("the mipmaps of srgb colours are averaged in linear light, those of va
 	// half of the light is 188 in srgb, half of the value 128; the endpoints keep 6 bits of green
 	CHECK(std::abs(grey(true) - 188) <= 3);
 	CHECK(std::abs(grey(false) - 128) <= 3);
+}
+
+// the values of a bc7 block of the two modes the encoder uses, 5 and 6, as the format says they are decoded
+namespace
+{
+class BitReader
+{
+  public:
+	explicit BitReader(std::array<std::uint8_t, 16> const &Block) : block{Block} {}
+	int Take(int const Bits)
+	{
+		int value{0};
+		for (int bit = 0; bit < Bits; ++bit)
+		{
+			value |= ((block[static_cast<std::size_t>(position / 8)] >> (position % 8)) & 1) << bit;
+			++position;
+		}
+		return value;
+	}
+
+  private:
+	std::array<std::uint8_t, 16> block;
+	int position{0};
+};
+
+int between(int const First, int const Second, int const Weight)
+{
+	return ((64 - Weight) * First + Weight * Second + 32) >> 6;
+}
+
+using Decoded = std::array<std::array<int, 4>, 16>;
+
+Decoded decodeMode6(BitReader Reader)
+{
+	constexpr std::array<int, 16> weights{0, 4, 9, 13, 17, 21, 26, 30, 34, 38, 43, 47, 51, 55, 60, 64};
+	std::array<std::array<int, 4>, 2> ends{};
+	for (std::size_t channel = 0; channel < 4; ++channel)
+	{
+		ends[0][channel] = Reader.Take(7) * 2;
+		ends[1][channel] = Reader.Take(7) * 2;
+	}
+	for (auto &end : ends)
+	{
+		auto const shared{Reader.Take(1)};
+		for (auto &value : end)
+		{
+			value += shared;
+		}
+	}
+	Decoded result{};
+	for (std::size_t texel = 0; texel < 16; ++texel)
+	{
+		auto const weight{weights[static_cast<std::size_t>(Reader.Take(texel == 0 ? 3 : 4))]};
+		for (std::size_t channel = 0; channel < 4; ++channel)
+		{
+			result[texel][channel] = between(ends[0][channel], ends[1][channel], weight);
+		}
+	}
+	return result;
+}
+
+Decoded decodeMode5(BitReader Reader)
+{
+	constexpr std::array<int, 4> weights{0, 21, 43, 64};
+	auto const rotation{Reader.Take(2)};
+	std::array<std::array<int, 4>, 2> ends{};
+	for (std::size_t channel = 0; channel < 3; ++channel)
+	{
+		for (auto &end : ends)
+		{
+			auto const value{Reader.Take(7)};
+			end[channel] = (value << 1) | (value >> 6);
+		}
+	}
+	ends[0][3] = Reader.Take(8);
+	ends[1][3] = Reader.Take(8);
+	Decoded result{};
+	for (std::size_t texel = 0; texel < 16; ++texel)
+	{
+		auto const weight{weights[static_cast<std::size_t>(Reader.Take(texel == 0 ? 1 : 2))]};
+		for (std::size_t channel = 0; channel < 3; ++channel)
+		{
+			result[texel][channel] = between(ends[0][channel], ends[1][channel], weight);
+		}
+	}
+	for (std::size_t texel = 0; texel < 16; ++texel)
+	{
+		result[texel][3] = between(ends[0][3], ends[1][3], weights[static_cast<std::size_t>(Reader.Take(texel == 0 ? 1 : 2))]);
+		if (rotation != 0)
+		{
+			std::swap(result[texel][3], result[texel][static_cast<std::size_t>(rotation - 1)]);
+		}
+	}
+	return result;
+}
+
+// the largest error of a value of the block encoded and decoded again
+int largestBc7Error(TexelBlock const &Texels)
+{
+	auto const block{gfx::EncodeBc7Block(Texels)};
+	BitReader reader{block};
+	int mode{0};
+	while ((mode < 8) && (reader.Take(1) == 0))
+	{
+		++mode;
+	}
+	REQUIRE(((mode == 5) || (mode == 6)));
+	auto const decoded{mode == 6 ? decodeMode6(reader) : decodeMode5(reader)};
+	int largest{0};
+	for (std::size_t texel = 0; texel < 16; ++texel)
+	{
+		for (std::size_t channel = 0; channel < 4; ++channel)
+		{
+			largest = std::max(largest, std::abs(decoded[texel][channel] - Texels[texel][channel]));
+		}
+	}
+	return largest;
+}
+
+std::uint32_t valueAt(std::string const &Header, std::size_t const Offset)
+{
+	std::uint32_t value{0};
+	for (std::size_t byte = 0; byte < 4; ++byte)
+	{
+		value |= static_cast<std::uint32_t>(static_cast<std::uint8_t>(Header[Offset + byte])) << (8 * byte);
+	}
+	return value;
+}
+} // namespace
+
+TEST_CASE("bc7: a block of one value of each channel decodes to it")
+{
+	for (int value = 0; value < 256; value += 5)
+	{
+		TexelBlock block{};
+		block.fill({static_cast<std::uint8_t>(value), static_cast<std::uint8_t>(255 - value), 128, 255});
+		CHECK(largestBc7Error(block) <= 1);
+	}
+}
+
+TEST_CASE("bc7: a gradient stays close to the values, whichever end comes first")
+{
+	for (bool const falling : {false, true})
+	{
+		TexelBlock block{};
+		for (std::size_t texel = 0; texel < 16; ++texel)
+		{
+			auto const step{static_cast<int>(falling ? 15 - texel : texel)};
+			block[texel] = {static_cast<std::uint8_t>(40 + 8 * step), static_cast<std::uint8_t>(200 - 6 * step), static_cast<std::uint8_t>(90 + 3 * step), 255};
+		}
+		CHECK(largestBc7Error(block) <= 3);
+	}
+}
+
+TEST_CASE("bc7: a channel which changes on its own keeps its values, whichever it is")
+{
+	// as in the maps of occlusion, roughness and metalness
+	for (std::size_t apart = 0; apart < 4; ++apart)
+	{
+		TexelBlock block{};
+		for (std::size_t texel = 0; texel < 16; ++texel)
+		{
+			auto const common{static_cast<std::uint8_t>(texel % 4 < 2 ? 60 : 180)};
+			block[texel] = {common, common, common, common};
+			block[texel][apart] = (texel / 4 < 2 ? 20 : 240);
+		}
+		CHECK(largestBc7Error(block) <= 1);
+	}
+}
+
+TEST_CASE("bc7: the chain of mipmaps has 16 bytes for each block, and nothing is made when it's cancelled")
+{
+	std::vector<std::uint8_t> const texels(8 * 8 * 4, 77);
+	gfx::CompressionSource source;
+	source.texels = texels;
+	source.width = 8;
+	source.height = 8;
+	source.format = BlockFormat::bc7;
+	source.srgb = false;
+	auto const image{gfx::CompressWithMipmaps(source)};
+	CHECK(image.levels == 4);
+	CHECK(image.data.size() == (4 + 1 + 1 + 1) * 16);
+
+	std::atomic<bool> const cancelled{true};
+	source.cancelled = &cancelled;
+	auto const none{gfx::CompressWithMipmaps(source)};
+	CHECK(none.levels == 0);
+	CHECK(none.data.empty());
+}
+
+TEST_CASE("a dds file is taken for the one made of a tga file only when it was written after it")
+{
+	auto const folder{std::filesystem::temp_directory_path() / "eu07_test_dds_newer"};
+	std::filesystem::remove_all(folder);
+	std::filesystem::create_directories(folder);
+	auto const tga{folder / "texture.tga"};
+	auto const made{folder / "texture.dds"};
+	std::ofstream{tga} << "tga";
+	CHECK_FALSE(dds::NewerThan(made, tga));
+	std::ofstream{made} << "dds";
+	auto const time{std::filesystem::last_write_time(tga)};
+	std::filesystem::last_write_time(made, time + std::chrono::seconds{5});
+	CHECK(dds::NewerThan(made, tga));
+	std::filesystem::last_write_time(made, time - std::chrono::seconds{5});
+	CHECK_FALSE(dds::NewerThan(made, tga));
+	std::filesystem::remove_all(folder);
+}
+
+TEST_CASE("the header of a dds file tells the size, the mipmaps and the format of its blocks")
+{
+	auto const header{dds::Header(1024, 512, 11, true)};
+	CHECK(header.size() == 148);
+	CHECK(header.starts_with("DDS "));
+	CHECK(valueAt(header, 4) == 124);
+	CHECK(valueAt(header, 12) == 512);
+	CHECK(valueAt(header, 16) == 1024);
+	CHECK(valueAt(header, 20) == 1024 * 512);
+	CHECK(valueAt(header, 28) == 11);
+	CHECK(header.substr(84, 4) == "DX10");
+	CHECK(valueAt(header, 128) == 98); // bc7
+	CHECK(valueAt(header, 144) == 3); // opaque
+	CHECK(valueAt(dds::Header(4, 4, 3, false), 144) == 0);
 }
