@@ -2,13 +2,23 @@
 
 `docs/36wea/36wea-a.fiz`, `-b`, `-c` are the physics proposed for the three cars of the unit: a motor car at each end and
 a trailer between them on two shared bogies (Bo'2'2'Bo'), 4 x 400 kW, 3 kV, 160 km/h. The source is its technical and
-operating documentation, DTR NS/36WEa/2509/14 (02.2014), given by the page. The place and
-the output of the compressors and the delays of the ED brake (Z-16, Z-32) are those of the files of the game; no other
-figure comes from them.
-The lights, the sounds, the doors, the speed control and the AI of each variant stay in its own file, and so do the lock of
-the brake pipe, the positions of the brake valve, the relays and the delays of the switches. Three figures of the variants
-stay as they are and differ from these: the couplers between the cars (`AllowedFlag=-255`, here -1343 with the 24 V and the
-3x400 V) and the pantograph (`MinH=0.38` and `CSW=1.4`, here 0.4 and 1.45).
+operating documentation, DTR NS/36WEa/2509/14 (02.2014), given by the page. The place and the output of the compressors and
+the delays of the ED brake (Z-16, Z-32) are those of the files of the game; no other figure comes from them.
+
+What these files don't have stays in the file of each variant, as it is in the game:
+
+- the lights, the sounds, the doors, the mirrors, the speed control, the AI, the magnet of the vigilance device and how long
+  its button may be held, the work of the motor blowers (`MotorBlowersSpeed` and the like), the largest currents (`ImaxHi`,
+  `LMaxCurrent`);
+- in cars a and c the lock of the brake pipe, the positions of the brake valve, the overcharge (`HAO`, `OMP`), what brakes in an
+  emergency and without an active cab (`EIMCtrlEmergency`, `EmergencyCutsOffHandle`, `InactivaCabEmergencyBrake`,
+  `InactiveCabFlag`), what the spring brake does to the drive (`SpringBrakeCutsOffDrive`, `SpringBrakeDriveEmergencyVel`), and
+  how the relays, the converter and the pantographs switch.
+
+Car b has no cab and no pantograph: it takes its brake valve from these files, and the overcharge and the `Power:` section of
+the files of the game are left out of it. Three figures of the variants stay though these files have others: the couplers
+between the cars (`AllowedFlag=-255`, here -1343 with the 24 V and the 3x400 V) and the pantograph (`MinH=0.38` and `CSW=1.4`,
+here 0.4 and 1.45).
 
 The comments of the files mark each figure: A the text of the DTR, W worked out of it, L the internet (the card of the
 motor by TSA), Z assumed. The assumed ones, by their numbers there:
@@ -71,8 +81,9 @@ deceleration kept; and with 345 people a stop and a start on 40 per mille, witho
 Hauling another unit dead, with the mechanical coupler and the brake pipe: it stops and starts again on 20 per mille without
 rolling back, on 40 per mille too: 10 km/h after 30 s. With `SBD=0.42` it rolled back 0.57 m there, as `SBD` is for the unit's
 own weight and the holding brake didn't hold two of them once the AI let the train brake off. With the doors of the variants
-(`DoorMaxShiftL`, `DoorMaxShiftR`) in the files of the dead unit the AI doesn't set off at all, with the files of the game as well. Coupled with the control wires too, the AI doesn't set off: it
-waits for the line breakers of the dead unit, with the files of the game as well.
+(`DoorMaxShiftL`, `DoorMaxShiftR`) in the files of the dead unit the AI doesn't set off at all, with the files of the game
+as well. Coupled with the control wires too, the AI doesn't set off: it waits for the line breakers of the dead unit, with the
+files of the game as well.
 
 ## Not there
 

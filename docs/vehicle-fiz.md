@@ -212,7 +212,7 @@ Read only with `MaxBP` and `BCN` over 0.
 | `EVArea` | 0 | Its area |
 | `LPOn`, `LPOff` | -1 | Pressures of the lock of the brake pipe [bar] |
 | `HandlePipeUnlockPos` | -3 | Position of the driver's valve which unlocks the pipe |
-| `FirstPipeFillByButton` | no | The first filling of the pipe since the 24 V came on takes the button (`UBB` with 2) held until `LPOff`, `HandlePipeUnlockPos` alone doesn't unlock it |
+| `FirstPipeFillByButton` | no | The first filling of the pipe since the 24 V came on takes the button (`UBB` with 2) held until `LPOff`, `HandlePipeUnlockPos` alone doesn't unlock it. Ignored, with a line in the log, without `LPOff` over 0 or that button |
 | `EmergencyCutsOffHandle` | no | An emergency application cuts the driver's valve off |
 | `ReleaserPowerPosLock` | `yes` for diesels, else `no` | The releaser works only with the controller at a position without power |
 | `UBB1`, `UBB2`, `UBB3` | 0 | What the universal brake buttons do, a sum: 1 releaser, 2 unlocks the pipe, 4 high pressure stroke, 8 controlled overcharge, 16 anti-slip braking (`physics/brakes.h`) |
