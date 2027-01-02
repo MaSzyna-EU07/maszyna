@@ -281,6 +281,11 @@ bool shader_library::init(std::string const &Preamble, std::string &Reason)
 		log_info("shaders: the ray traced reflections are on (gfx.raytracing), the SPIR-V binaries aren't used");
 		m_binaries = false;
 	}
+	if (m_binaries && (Preamble.find("#define LAMP_MAP_IMAGES 1\n") != std::string::npos))
+	{
+		log_info("shaders: the device doesn't index arrays of images, the SPIR-V binaries aren't used");
+		m_binaries = false;
+	}
 	if (m_binaries)
 	{
 		using enum gfx::shader_api;
@@ -952,7 +957,7 @@ void set_draw_state(command_stream *Commands, VkExtent2D Extent)
 namespace vk14
 {
 
-std::string binding_preamble(bool const Raytracing)
+std::string binding_preamble(bool const Raytracing, bool const Lampimages)
 {
 	std::string preamble{"#define MASZYNA_CONSTANTS 1\n"};
 	if (Raytracing)
@@ -993,6 +998,7 @@ std::string binding_preamble(bool const Raytracing)
 	define("CLOUD_COVERAGE_TEX", CLOUD_COVERAGE_TEX);
 	define("LOCAL_SHADOW_TEX", LOCAL_SHADOW_TEX);
 	define("LOCAL_SHADOW_LAMPS_TEX", LOCAL_SHADOW_LAMPS_TEX);
+	define("LAMP_MAP_IMAGES", Lampimages ? LAMP_MAP_IMAGES : 1u);
 	define("HEADLIGHT_SHADOW_TEX", HEADLIGHT_SHADOW_TEX);
 	define("SCENE_DEPTH_TEX", SCENE_DEPTH_TEX);
 	define("SSR_HISTORY_TEX", SSR_HISTORY_TEX);

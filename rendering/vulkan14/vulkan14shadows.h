@@ -41,7 +41,8 @@ class local_shadow_maps : public gfx::local_shadows
 	~local_shadow_maps() override;
 
 	// Device, Memory, Deletions: what the maps are made and let go with; called once
-	void init(VkDevice Device, allocator &Memory, deletion_queue &Deletions);
+	// Lampimages: each cube of the scenery lamps is an image of its own, there while a lamp needs it (bindings::LAMP_MAP_IMAGES)
+	void init(VkDevice Device, allocator &Memory, deletion_queue &Deletions, bool Lampimages);
 	// the maps go (the device is about to)
 	void destroy();
 	// the commands of the frame being recorded and the value of the timeline the gpu reaches when it's done with it, before the drawing
@@ -68,6 +69,11 @@ class local_shadow_maps : public gfx::local_shadows
 	{
 		return m_lamps.get();
 	}
+	// the cubes which are images of their own, null where there's none
+	std::vector<std::shared_ptr<image>> const &lamp_images() const
+	{
+		return m_lampimages;
+	}
 	image *headlight_maps() const
 	{
 		return m_headlights.get();
@@ -78,6 +84,7 @@ class local_shadow_maps : public gfx::local_shadows
 	void gpu_release() override;
 	bool gpu_allocate_lamps(int const Count, int const Size) override;
 	void gpu_release_lamps() override;
+	bool gpu_free_lamp(int const Cube) override;
 	bool gpu_allocate_headlights(int const Count, int const Size) override;
 	void gpu_release_headlights() override;
 	void gpu_begin_cab(std::size_t const Slot) override;
@@ -95,6 +102,10 @@ class local_shadow_maps : public gfx::local_shadows
 	// cube (6 layers) or of each layer
 	bool make(std::shared_ptr<image> &Map, std::vector<VkImageView> &Views, int const Size, int const Layers, bool const Cube, char const *Name);
 	void let_go(std::shared_ptr<image> &Map, std::vector<VkImageView> &Views);
+	// the image of a cube of the lamps, made when there's none; null where it can't be
+	image *lampImage(int Cube);
+	// copies a cube of Source over one of Target
+	void copyCube(image &Source, int Sourcecube, image &Target, int Targetcube);
 
 	VkDevice m_device{VK_NULL_HANDLE};
 	allocator *m_memory{nullptr};
@@ -105,6 +116,9 @@ class local_shadow_maps : public gfx::local_shadows
 	std::vector<VkImageView> m_cabviews;
 	std::shared_ptr<image> m_lamps;
 	std::vector<VkImageView> m_lampviews;
+	bool m_separatelamps{false}; // the lamps have these rather than the one above
+	std::vector<std::shared_ptr<image>> m_lampimages;
+	std::vector<std::vector<VkImageView>> m_lampimageviews;
 	std::shared_ptr<image> m_headlights;
 	std::vector<VkImageView> m_headlightviews;
 	draw_target m_target;

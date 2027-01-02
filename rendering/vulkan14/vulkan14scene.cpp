@@ -246,10 +246,8 @@ void fill_light_views(vk14::scene_state const &scene, PassViews &views, bool con
 {
 	using namespace vk14::bindings;
 	auto const *cab{scene.lamps.cab_map()};
-	auto const *lamps{scene.lamps.lamp_maps()};
 	auto const *headlights{scene.lamps.headlight_maps()};
 	views[LOCAL_SHADOW_TEX] = (cab != nullptr ? cab->view() : scene.cube_shadow_empty->view());
-	views[LOCAL_SHADOW_LAMPS_TEX] = (lamps != nullptr ? lamps->view() : scene.cube_shadow_empty->view());
 	views[HEADLIGHT_SHADOW_TEX] = (headlights != nullptr ? headlights->view() : scene.headlight_shadow_empty->view());
 	// the depth of the scene of the main view drawn before its colour, which the contact shadows read
 	views[SCENE_DEPTH_TEX] = (colour && (false == scene.targets.empty()) && scene.targets.front().scene_depth ? scene.targets.front().scene_depth->view() : scene.depth_empty->view());
@@ -304,8 +302,25 @@ std::array<PassViews, 3> pass_set_images(vk14::scene_state const &scene)
 	return result;
 }
 
-// a pool for Count pass sets, and the sets
-VkDescriptorPool make_pass_pool(VkDevice const Device, VkDescriptorSetLayout const Layout, std::uint32_t const Count, VkDescriptorSet *Sets)
+// the views of the maps of the lamps in the set of the colour passes: of the one image, or of each cube with the stand-in for those
+// which aren't there
+std::vector<VkImageView> lampMapViews(vk14::scene_state const &scene)
+{
+	auto const *single{scene.lamps.lamp_maps()};
+	std::vector views(scene.lamp_images, single != nullptr ? single->view() : scene.cube_shadow_empty->view());
+	auto const &maps{scene.lamps.lamp_images()};
+	for (std::size_t idx = 0; idx < std::min(maps.size(), views.size()); ++idx)
+	{
+		if (maps[idx])
+		{
+			views[idx] = maps[idx]->view();
+		}
+	}
+	return views;
+}
+
+// a pool for Count pass sets, and the sets. Lampimages: of the binding of the maps of the lamps
+VkDescriptorPool make_pass_pool(VkDevice const Device, VkDescriptorSetLayout const Layout, std::uint32_t const Count, std::uint32_t const Lampimages, VkDescriptorSet *Sets)
 {
 	using namespace vk14::bindings;
 	std::array<std::uint32_t, 4> perset{};
@@ -324,7 +339,7 @@ VkDescriptorPool make_pass_pool(VkDevice const Device, VkDescriptorSetLayout con
 	                                           {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC, perset[1] * Count},
 	                                           {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, perset[2] * Count},
 	                                           {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, perset[3] * Count},
-	                                           {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, (PASS_BINDING_COUNT - perset[0] - perset[1] - perset[2] - perset[3]) * Count}}};
+	                                           {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, (PASS_BINDING_COUNT - 1 + Lampimages - perset[0] - perset[1] - perset[2] - perset[3]) * Count}}};
 	VkDescriptorPoolCreateInfo poolinfo{};
 	poolinfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
 	poolinfo.maxSets = Count;
@@ -383,10 +398,11 @@ bool vulkan14_renderer::makePassLayout(context &ctx, std::string &Reason)
 	auto const device{ctx.device.handle()};
 	using namespace vk14::bindings;
 	auto const stages{VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT};
+	scene.lamp_images = (ctx.device.caps().indexed_images ? LAMP_MAP_IMAGES : 1);
 	std::vector<VkDescriptorSetLayoutBinding> bindings;
 	for (std::uint32_t binding = 0; binding < PASS_BINDING_COUNT; ++binding)
 	{
-		bindings.emplace_back(binding, pass_binding_type(binding), 1, stages, nullptr);
+		bindings.emplace_back(binding, pass_binding_type(binding), binding == LOCAL_SHADOW_LAMPS_TEX ? scene.lamp_images : 1, stages, nullptr);
 	}
 	VkDescriptorSetLayoutCreateInfo info{};
 	info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
@@ -1123,7 +1139,7 @@ bool vulkan14_renderer::init_scene(std::string &Reason)
 		return false;
 	}
 
-	scene.lamps.init(device, ctx.memory, ctx.deletions);
+	scene.lamps.init(device, ctx.memory, ctx.deletions, ctx.device.caps().indexed_images);
 	// the layer maps of the heightmap terrain drawn into the layers of its arrays by the copy shader
 	scene.terrain = std::make_unique<vk14::terrain_materials>(m_materials, *ctx.textures);
 	scene.grass.init(ctx.resources);
@@ -1317,7 +1333,8 @@ void vulkan14_renderer::update_pass_sets()
 		scene.pass_sets_stale = true;
 	}
 	auto const pass_images{pass_set_images(scene)};
-	if (pass_images != scene.pass_images)
+	auto const lampviews{lampMapViews(scene)};
+	if ((pass_images != scene.pass_images) || (lampviews != scene.lamp_views))
 	{
 		scene.pass_sets_stale = true;
 	}
@@ -1331,13 +1348,14 @@ void vulkan14_renderer::update_pass_sets()
 	scene.headlights_view = headlights;
 	scene.waterStorage = scene.water.storage();
 	scene.pass_images = pass_images;
+	scene.lamp_views = lampviews;
 	if (scene.pass_pool != VK_NULL_HANDLE)
 	{
 		ctx.deletions.push(ctx.uploads.current_value(), [device, pool = scene.pass_pool]() { vkDestroyDescriptorPool(device, pool, nullptr); });
 		scene.pass_pool = VK_NULL_HANDLE;
 	}
 	scene.headlights_sampler = headlightssampler;
-	scene.pass_pool = make_pass_pool(device, scene.pass_layout, static_cast<std::uint32_t>(vk14::pass_set_count), scene.pass_sets.data());
+	scene.pass_pool = make_pass_pool(device, scene.pass_layout, static_cast<std::uint32_t>(vk14::pass_set_count), scene.lamp_images, scene.pass_sets.data());
 	if (scene.pass_pool == VK_NULL_HANDLE)
 	{
 		return;
@@ -1389,6 +1407,11 @@ void vulkan14_renderer::write_pass_sets(vk14::instance_cull const *Cull)
 		images.push_back(std::make_unique<VkDescriptorImageInfo>(Sampler, View, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL));
 		return images.back().get();
 	};
+	std::vector<VkDescriptorImageInfo> lampmaps;
+	for (auto *view : scene.lamp_views)
+	{
+		lampmaps.emplace_back(ctx.sampling.shadow, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+	}
 	for (std::uint32_t set = 0; set < count; ++set)
 	{
 		auto const handle{sets[set]};
@@ -1417,7 +1440,8 @@ void vulkan14_renderer::write_pass_sets(vk14::instance_cull const *Cull)
 		write(handle, CLOUD_DETAIL_TEX, nullptr, image(ctx.sampling.repeat_linear, views[CLOUD_DETAIL_TEX]));
 		write(handle, CLOUD_COVERAGE_TEX, nullptr, image(ctx.sampling.repeat_linear, views[CLOUD_COVERAGE_TEX]));
 		write(handle, LOCAL_SHADOW_TEX, nullptr, image(ctx.sampling.shadow, views[LOCAL_SHADOW_TEX]));
-		write(handle, LOCAL_SHADOW_LAMPS_TEX, nullptr, image(ctx.sampling.shadow, views[LOCAL_SHADOW_LAMPS_TEX]));
+		write(handle, LOCAL_SHADOW_LAMPS_TEX, nullptr, lampmaps.data());
+		writes.back().descriptorCount = static_cast<std::uint32_t>(lampmaps.size());
 		write(handle, HEADLIGHT_SHADOW_TEX, nullptr, image(ctx.sampling.shadow, views[HEADLIGHT_SHADOW_TEX]));
 		write(handle, SCENE_DEPTH_TEX, nullptr, image(ctx.sampling.clamp_nearest, views[SCENE_DEPTH_TEX]));
 		write(handle, SSR_HISTORY_TEX, nullptr, image(ctx.sampling.clamp_linear, views[SSR_HISTORY_TEX]));
@@ -1465,7 +1489,7 @@ void vulkan14_renderer::use_cull_pass_sets(vk14::instance_cull *Cull)
 			ctx.deletions.push(ctx.uploads.current_value(), [device, pool = Cull->pass_pool()]() { vkDestroyDescriptorPool(device, pool, nullptr); });
 		}
 		auto sets{Cull->pass_sets()};
-		auto const setpool{make_pass_pool(device, scene.pass_layout, static_cast<std::uint32_t>(vk14::pass_set_count), sets.data())};
+		auto const setpool{make_pass_pool(device, scene.pass_layout, static_cast<std::uint32_t>(vk14::pass_set_count), scene.lamp_images, sets.data())};
 		Cull->take_pass_sets(setpool, sets);
 		if (setpool == VK_NULL_HANDLE)
 		{

@@ -836,7 +836,7 @@ bool vulkan14_renderer::context::create_core(std::uint32_t const Frames, std::st
 		Reason = "no ring for the data of the frames";
 		return false;
 	}
-	if ((false == shaders.init(vk14::binding_preamble(device.raytracing_enabled()), Reason)) || (false == pipelines.init(device, Reason)) || (false == passes.create(device, Frames, Reason)))
+	if ((false == shaders.init(vk14::binding_preamble(device.raytracing_enabled(), device.caps().indexed_images), Reason)) || (false == pipelines.init(device, Reason)) || (false == passes.create(device, Frames, Reason)))
 	{
 		return false;
 	}

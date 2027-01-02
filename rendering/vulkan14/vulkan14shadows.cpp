@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "rendering/vulkan14/vulkan14shadows.h"
+#include "rendering/vulkan14/vulkan14bindings.h"
 #include "rendering/vulkan14/vulkan14commands.h"
 
 namespace vk14
@@ -19,8 +20,9 @@ local_shadow_maps::~local_shadow_maps()
 	destroy();
 }
 
-void local_shadow_maps::init(VkDevice const Device, allocator &Memory, deletion_queue &Deletions)
+void local_shadow_maps::init(VkDevice const Device, allocator &Memory, deletion_queue &Deletions, bool const Lampimages)
 {
+	m_separatelamps = Lampimages;
 	m_device = Device;
 	m_memory = &Memory;
 	m_deletions = &Deletions;
@@ -31,7 +33,7 @@ void local_shadow_maps::destroy()
 	// the device is idle: the maps go at once
 	m_deletions = nullptr;
 	let_go(m_cab, m_cabviews);
-	let_go(m_lamps, m_lampviews);
+	local_shadow_maps::gpu_release_lamps();
 	let_go(m_headlights, m_headlightviews);
 }
 
@@ -111,11 +113,25 @@ void local_shadow_maps::gpu_release()
 bool local_shadow_maps::gpu_allocate_lamps(int const Count, int const Size)
 {
 	// the scenery parts and the working copies
+	if (m_separatelamps)
+	{
+		// each is made when it's drawn first
+		auto const cubes{std::min<std::size_t>(2 * static_cast<std::size_t>(Count), bindings::LAMP_MAP_IMAGES)};
+		m_lampimages.resize(cubes);
+		m_lampimageviews.resize(cubes);
+		return true;
+	}
 	return make(m_lamps, m_lampviews, Size, 6 * 2 * Count, true, "scenery lamp shadow maps");
 }
 
 void local_shadow_maps::gpu_release_lamps()
 {
+	for (std::size_t idx = 0; idx < m_lampimages.size(); ++idx)
+	{
+		local_shadow_maps::gpu_free_lamp(static_cast<int>(idx));
+	}
+	m_lampimages.clear();
+	m_lampimageviews.clear();
 	let_go(m_lamps, m_lampviews);
 }
 
@@ -134,28 +150,81 @@ void local_shadow_maps::gpu_begin_cab(std::size_t const Slot)
 	m_target = draw_target{m_cab.get(), (Slot < m_cabviews.size()) ? m_cabviews[Slot] : VK_NULL_HANDLE, static_cast<std::uint32_t>(cab_size()), 0x3f, true, true};
 }
 
+image *local_shadow_maps::lampImage(int const Cube)
+{
+	auto const index{static_cast<std::size_t>(Cube)};
+	if (index >= m_lampimages.size())
+	{
+		return nullptr;
+	}
+	auto &map{m_lampimages[index]};
+	if ((map == nullptr) && (false == make(map, m_lampimageviews[index], lamps_size(), 6, true, "scenery lamp shadow map")))
+	{
+		return nullptr;
+	}
+	return map.get();
+}
+
+bool local_shadow_maps::gpu_free_lamp(int const Cube)
+{
+	auto const index{static_cast<std::size_t>(Cube)};
+	if (index >= m_lampimages.size())
+	{
+		return false;
+	}
+	if (m_lampimages[index])
+	{
+		let_go(m_lampimages[index], m_lampimageviews[index]);
+	}
+	return true;
+}
+
+void local_shadow_maps::copyCube(image &Source, int const Sourcecube, image &Target, int const Targetcube)
+{
+	if (m_commands == nullptr)
+	{
+		return;
+	}
+	// one layout for both, as they may be parts of one image
+	transition(m_commands, Source, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT);
+	if (&Source != &Target)
+	{
+		transition(m_commands, Target, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT);
+	}
+	VkImageCopy2 region{};
+	region.sType = VK_STRUCTURE_TYPE_IMAGE_COPY_2;
+	region.srcSubresource = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, static_cast<std::uint32_t>(Sourcecube * 6), 6};
+	region.dstSubresource = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, static_cast<std::uint32_t>(Targetcube * 6), 6};
+	region.extent = {static_cast<std::uint32_t>(lamps_size()), static_cast<std::uint32_t>(lamps_size()), 1};
+	VkCopyImageInfo2 copy{};
+	copy.sType = VK_STRUCTURE_TYPE_COPY_IMAGE_INFO_2;
+	copy.srcImage = Source.handle();
+	copy.srcImageLayout = VK_IMAGE_LAYOUT_GENERAL;
+	copy.dstImage = Target.handle();
+	copy.dstImageLayout = VK_IMAGE_LAYOUT_GENERAL;
+	copy.regionCount = 1;
+	copy.pRegions = &region;
+	m_commands->copy_image2(&copy);
+}
+
 void local_shadow_maps::gpu_begin_lamp(int const Scenerycube, int const Workingcube, bool const Vehicles)
 {
 	auto const cube{Vehicles ? Workingcube : Scenerycube};
-	m_target = draw_target{m_lamps.get(), (static_cast<std::size_t>(cube) < m_lampviews.size()) ? m_lampviews[cube] : VK_NULL_HANDLE, static_cast<std::uint32_t>(lamps_size()), 0x3f, (false == Vehicles), true};
-	if (Vehicles && m_lamps && (m_commands != nullptr))
+	if (m_separatelamps)
 	{
+		auto *map{lampImage(cube)};
+		m_target = draw_target{map, map != nullptr ? m_lampimageviews[static_cast<std::size_t>(cube)].front() : VK_NULL_HANDLE, static_cast<std::uint32_t>(lamps_size()), 0x3f, (false == Vehicles), true};
 		// the vehicles go over the scenery: the copy of the scenery part
-		transition(m_commands, *m_lamps, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT);
-		VkImageCopy2 region{};
-		region.sType = VK_STRUCTURE_TYPE_IMAGE_COPY_2;
-		region.srcSubresource = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, static_cast<std::uint32_t>(Scenerycube * 6), 6};
-		region.dstSubresource = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, static_cast<std::uint32_t>(Workingcube * 6), 6};
-		region.extent = {static_cast<std::uint32_t>(lamps_size()), static_cast<std::uint32_t>(lamps_size()), 1};
-		VkCopyImageInfo2 copy{};
-		copy.sType = VK_STRUCTURE_TYPE_COPY_IMAGE_INFO_2;
-		copy.srcImage = m_lamps->handle();
-		copy.srcImageLayout = VK_IMAGE_LAYOUT_GENERAL;
-		copy.dstImage = m_lamps->handle();
-		copy.dstImageLayout = VK_IMAGE_LAYOUT_GENERAL;
-		copy.regionCount = 1;
-		copy.pRegions = &region;
-		m_commands->copy_image2(&copy);
+		if (auto *scenery{Vehicles ? lampImage(Scenerycube) : nullptr}; (map != nullptr) && (scenery != nullptr))
+		{
+			copyCube(*scenery, 0, *map, 0);
+		}
+		return;
+	}
+	m_target = draw_target{m_lamps.get(), (static_cast<std::size_t>(cube) < m_lampviews.size()) ? m_lampviews[cube] : VK_NULL_HANDLE, static_cast<std::uint32_t>(lamps_size()), 0x3f, (false == Vehicles), true};
+	if (Vehicles && m_lamps)
+	{
+		copyCube(*m_lamps, Scenerycube, *m_lamps, Workingcube);
 	}
 }
 

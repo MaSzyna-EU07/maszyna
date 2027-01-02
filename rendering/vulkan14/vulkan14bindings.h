@@ -66,6 +66,9 @@ constexpr std::uint32_t CLOUD_COVERAGE_TEX = 20;
 // the shadows of the lamps (the stage P4): the cube maps of the cab lamp and of the scenery lamps, the maps of the headlights
 constexpr std::uint32_t LOCAL_SHADOW_TEX = 21;
 constexpr std::uint32_t LOCAL_SHADOW_LAMPS_TEX = 22;
+// the images of LOCAL_SHADOW_LAMPS_TEX, one for each cube: the scenery parts and the working copies of the most lamps
+// gfx.lights.shadows.lamps takes and of the flashlight. one image with all the cubes where the device doesn't index arrays of them
+constexpr std::uint32_t LAMP_MAP_IMAGES = 66;
 constexpr std::uint32_t HEADLIGHT_SHADOW_TEX = 23;
 // the depth of the opaque scene drawn before its colour (the stage P3: the contact shadows; the soft particles of P6)
 constexpr std::uint32_t SCENE_DEPTH_TEX = 24;
@@ -155,7 +158,8 @@ namespace vk14
 
 // the bindings above as #define lines, with the constants of the game the shaders share with the opengl renderer (the sizes of
 // the blocks, the cluster grid), and MASZYNA_CONSTANTS, which tells shaders/vk14/common.glsl not to write its own. Raytracing:
-// the shaders of the scene trace the reflections the screen doesn't hold (REFLECTION_RAYS, with the extensions it needs)
-std::string binding_preamble(bool const Raytracing = false);
+// the shaders of the scene trace the reflections the screen doesn't hold (REFLECTION_RAYS, with the extensions it needs).
+// Lampimages: each cube map of the scenery lamps is an image of its own (LAMP_MAP_IMAGES, 1 otherwise)
+std::string binding_preamble(bool const Raytracing, bool const Lampimages);
 
 } // namespace vk14

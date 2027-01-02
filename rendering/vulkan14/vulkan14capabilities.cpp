@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "rendering/vulkan14/vulkan14capabilities.h"
+#include "rendering/vulkan14/vulkan14bindings.h"
 
 #include <algorithm>
 #include <cstring>
@@ -156,6 +157,18 @@ std::vector<feature_entry> const &feature_table()
 	return g_feature_table;
 }
 
+namespace
+{
+
+// the shaders can choose the map of a lamp from an array of images. 128 are left for the other images of the pass set and of the material set
+bool indexesImages(feature_chain const &Queried, VkPhysicalDeviceLimits const &Limits)
+{
+	auto const images{std::min({Limits.maxPerStageDescriptorSampledImages, Limits.maxPerStageDescriptorSamplers, Limits.maxDescriptorSetSampledImages, Limits.maxDescriptorSetSamplers, Limits.maxPerStageResources})};
+	return (Queried.v12.shaderSampledImageArrayNonUniformIndexing == VK_TRUE) && (images >= bindings::LAMP_MAP_IMAGES + 128);
+}
+
+} // namespace
+
 void query_capabilities(VkPhysicalDevice Physical, feature_chain &Queried, capabilities &Caps)
 {
 	Caps = capabilities();
@@ -250,6 +263,8 @@ void query_capabilities(VkPhysicalDevice Physical, feature_chain &Queried, capab
 	Caps.optional.sampler_filter_minmax = (Queried.v12.samplerFilterMinmax == VK_TRUE);
 	Caps.optional.shader_output_layer = (Queried.v12.shaderOutputLayer == VK_TRUE);
 
+	Caps.indexed_images = indexesImages(Queried, Caps.limits);
+
 	// the ray queries: the structures of the extensions are asked about only where the device has the extensions
 	if (hasextension(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME) && hasextension(VK_KHR_RAY_QUERY_EXTENSION_NAME) && hasextension(VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME))
 	{
@@ -272,11 +287,12 @@ void query_capabilities(VkPhysicalDevice Physical, feature_chain &Queried, capab
 		properties2.pNext = &indexing;
 		vkGetPhysicalDeviceProperties2(Physical, &properties2);
 		Caps.rays.scratch_alignment = std::max<std::uint32_t>(accelerationproperties.minAccelerationStructureScratchOffsetAlignment, 1);
-		// the textures of the scenery the reflections are traced through, beside the other bindings of the stage
+		// the textures of the scenery the reflections are traced through, beside the other bindings of the stage and the maps of the lamps
 		// (combined image samplers: they count as samplers too)
 		auto const textures{std::min({Caps.limits.maxPerStageDescriptorSampledImages, Caps.limits.maxDescriptorSetSampledImages, Caps.limits.maxPerStageDescriptorSamplers,
 		                              Caps.limits.maxDescriptorSetSamplers, Caps.limits.maxPerStageResources})};
-		Caps.rays.max_indexed_textures = std::min<std::uint32_t>(textures > 64 ? textures - 64 : 0, 65536);
+		auto const others{64 + (Caps.indexed_images ? bindings::LAMP_MAP_IMAGES : 1)};
+		Caps.rays.max_indexed_textures = std::min<std::uint32_t>(textures > others ? textures - others : 0, 65536);
 		Caps.rays.query = (acceleration.accelerationStructure == VK_TRUE) && (rayquery.rayQuery == VK_TRUE) && (Queried.v12.bufferDeviceAddress == VK_TRUE) &&
 		                 (Queried.v12.runtimeDescriptorArray == VK_TRUE) && (Queried.v12.descriptorBindingPartiallyBound == VK_TRUE) && (Queried.v12.descriptorBindingVariableDescriptorCount == VK_TRUE) &&
 		                 (Queried.v12.shaderSampledImageArrayNonUniformIndexing == VK_TRUE) && (Caps.rays.max_indexed_textures >= 256);

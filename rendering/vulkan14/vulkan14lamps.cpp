@@ -99,6 +99,13 @@ void vulkan14_renderer::ready_lamp_maps()
 			uses.push_back(vk14::use_of(*map, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT));
 		}
 	}
+	for (auto const &map : lamps.lamp_images())
+	{
+		if (map)
+		{
+			uses.push_back(vk14::use_of(*map, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT));
+		}
+	}
 	if (false == uses.empty())
 	{
 		vk14::barriers(m_commands, uses);
