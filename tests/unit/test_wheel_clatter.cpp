@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "doctest.h"
 #include "world/RailClatter.h"
+#include "world/SwitchJoint.h"
 
 #include <algorithm>
 #include <array>
@@ -473,4 +474,69 @@ TEST_CASE("wheel clatter: a double slip has no joint where the short track leadi
 	CHECK_FALSE( rail_clatter::SlipGoesOn( layout, Slip::partBehindLead, 0 ) );
 	layout.without = Slip::lead;
 	CHECK_FALSE( rail_clatter::SlipGoesOn( layout, Slip::partBehindLead, 0 ) );
+}
+
+namespace {
+
+// the straight route through a double slip 1:9: a short track, a part, a plain track, a part laid the other way round and a short track again.
+// The blades of the parts end 7.4 m from their starts, 1.4 m from the plain track between them
+struct SlipRoute {
+	static constexpr std::array lengths { 0.0, 6.1, 8.8, 3.4, 8.8, 6.1 };
+	static constexpr int partBefore { 2 };
+	static constexpr int partPast { 4 };
+	static constexpr double heel { 7.4 };
+	std::array<char, 6> tracks {}; // only told apart, never looked into
+
+	static int paths( int ) { return 1; }
+	static int setPath( int ) { return 0; }
+	static double length( int const track, int ) { return lengths[ static_cast<std::size_t>( track ) ]; }
+	// the part past the middle runs the other way: its end is joined to the plain track
+	static int neighbour( int const track, int, int const end )
+	{
+		auto const forward { ( end == 1 ) != ( track == partPast ) };
+		auto const other { forward ? track + 1 : track - 1 };
+		return other == 6 ? 0 : other;
+	}
+	// as TTrack::joint_of_switch(): on a part the nearest of its joints, on a plain track those at the ends of the parts joined to it
+	SwitchJoint joint( rail_clatter::Place<int> const &place ) const
+	{
+		auto const *part { static_cast<TTrack const *>( static_cast<void const *>( &tracks[ static_cast<std::size_t>( place.track ) ] ) ) };
+		if (place.track != partBefore && place.track != partPast) {
+			return {};
+		}
+		if (auto const past { lengths[ partBefore ] - place.along }; past < std::abs( place.along - heel )) {
+			return { part, 1, past, true };
+		}
+		return place.along < 0.5 * heel ? SwitchJoint { part, 0, place.along } : SwitchJoint { part, 4, place.along - heel };
+	}
+};
+
+// how many ends of the blades an axle passes, ahead of the middle of its bogie, which runs from the first short track to the last one or back
+int bladeEndsPassed( SlipRoute const &route, bool const back, double const ahead )
+{
+	SwitchJoint last;
+	auto passed { 0 };
+	// 5 cm on each step
+	for (int step = 0; step <= 520; ++step) {
+		auto const run { back ? 29.0 - 0.05 * step : 3.0 + 0.05 * step };
+		auto const bogie { rail_clatter::PlaceAt( route, 1, 0, run, rail_clatter::Place<int> {} ) };
+		auto const forward { bogie.track == SlipRoute::partPast ? -1.0 : 1.0 };
+		auto const joint { rail_clatter::JointUnder( route, bogie.track, bogie.path, bogie.along + forward * ahead, rail_clatter::Place<int> {} ) };
+		if (joint.end == 4 && joint.PassedSince( last )) {
+			++passed;
+		}
+		last = joint;
+	}
+	return passed;
+}
+
+} // namespace
+
+TEST_CASE("wheel clatter: each axle of a bogie passes the ends of the blades on both sides of the middle of a double slip")
+{
+	SlipRoute const route;
+	for (auto const back : { false, true }) {
+		CHECK( bladeEndsPassed( route, back, 1.525 ) == 2 );
+		CHECK( bladeEndsPassed( route, back, -1.525 ) == 2 );
+	}
 }
