@@ -437,6 +437,10 @@ bool allocator::create(instance const &Instance, device const &Device, std::stri
 		return false;
 	}
 	m_device = Device.handle();
+	if (Device.raytracing_enabled())
+	{
+		makeBriefPool();
+	}
 
 	VkPhysicalDeviceMemoryProperties memory{};
 	vkGetPhysicalDeviceMemoryProperties(Device.physical(), &memory);
@@ -465,10 +469,30 @@ void allocator::destroy()
 {
 	if (m_allocator != VK_NULL_HANDLE)
 	{
+		vmaDestroyPool(m_allocator, briefPool);
+		briefPool = VK_NULL_HANDLE;
 		vmaDestroyAllocator(m_allocator);
 		m_allocator = VK_NULL_HANDLE;
 	}
 	m_device = VK_NULL_HANDLE;
+}
+
+void allocator::makeBriefPool()
+{
+	VkBufferCreateInfo sample{};
+	sample.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+	sample.size = 65536;
+	// the usage of the buffers of the structures: the types of memory a buffer may be in are the same for the same usage only, and
+	// the allocator doesn't compare them with the type of the pool
+	sample.usage = VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
+	VmaAllocationCreateInfo allocation{};
+	allocation.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
+	VmaPoolCreateInfo pool{};
+	pool.blockSize = VkDeviceSize{8} << 20;
+	if ((vmaFindMemoryTypeIndexForBufferInfo(m_allocator, &sample, &allocation, &pool.memoryTypeIndex) != VK_SUCCESS) || (vmaCreatePool(m_allocator, &pool, &briefPool) != VK_SUCCESS))
+	{
+		briefPool = VK_NULL_HANDLE;
+	}
 }
 
 void allocator::share_between(std::uint32_t const First, std::uint32_t const Second)
@@ -616,6 +640,9 @@ bool buffer::create(allocator const &Allocator, VkDeviceSize Size, VkBufferUsage
 	using enum memory_kind;
 	switch (Kind)
 	{
+	case brief:
+		allocation.pool = Allocator.BriefPool();
+		[[fallthrough]];
 	case device:
 		allocation.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
 		break;
@@ -645,6 +672,12 @@ bool buffer::create(allocator const &Allocator, VkDeviceSize Size, VkBufferUsage
 		info.usage |= VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
 	}
 	result = vmaCreateBuffer(Allocator.handle(), &info, &allocation, &m_buffer, &m_allocation, &allocated);
+	if ((result != VK_SUCCESS) && (allocation.pool != VK_NULL_HANDLE))
+	{
+		// larger than the blocks of the pool
+		allocation.pool = VK_NULL_HANDLE;
+		result = vmaCreateBuffer(Allocator.handle(), &info, &allocation, &m_buffer, &m_allocation, &allocated);
+	}
 	if (false == verify_result(result, "vmaCreateBuffer"))
 	{
 		m_buffer = VK_NULL_HANDLE;
