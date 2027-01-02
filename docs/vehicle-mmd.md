@@ -711,7 +711,10 @@ After the mode, each of them optional, at most once, in any order:
   them the log says `Bad model: blind "…" of the cab of "…" can't be taken with the mouse once rolled up…`.
 - Each vehicle keeps the positions of its blinds while the player is in another cab or vehicle.
 - The submodels are looked for only in the model of the cab. The blind is one mesh with one material.
-- A wrong entry is left out and reported as `Bad model: wrong blind: of the cab of "…"…`.
+- The cab needs a model of its own. With `cab1model: none`, which takes the cab from the main model of the vehicle, the entry is left
+  out and the log says `Bad model: blind "…" of the cab of "…" left out…`: the vehicles of the type share that model.
+- A wrong entry is left out and reported as `Bad model: wrong blind: of the cab of "…"…`. So is one whose submodel or cord isn't in
+  the model, as `Bad model: failed to locate sub-model "…" of a blind…`; without its grip the blind works all the same.
 - There are no keys for the blinds, and the hands of VR don't take them. A snapshot of the simulation keeps the positions of
   the vehicle the player is in, in the order of the entries.
 

@@ -5,7 +5,9 @@
 #include "vehicle/cabblind.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstddef>
 #include <initializer_list>
 #include <numbers>
 #include <optional>
@@ -92,6 +94,28 @@ TEST_CASE("cab blind: wrong keys after the mode make the definition wrong")
 	CHECK_FALSE(parse({"roleta", "-z", "0.7", "manual", "handle", "kaseta"}).has_value());
 	CHECK_FALSE(parse({"roleta", "-z", "0.7", "manual", "grip", "a", "grip", "b"}).has_value());
 	CHECK_FALSE(parse({"roleta", "-z", "0.7", "manual", "state", "0", "state", "1"}).has_value());
+}
+
+TEST_CASE("cab blind: one whose submodel or cord isn't in the model is left out, one without its grip isn't")
+{
+	// only whether they are there counts: nothing is read from them
+	std::array<std::byte, 3> places{};
+	auto *submodel{reinterpret_cast<TSubModel *>(&places[0])};
+	auto *cord{reinterpret_cast<TSubModel *>(&places[1])};
+	auto *grip{reinterpret_cast<TSubModel *>(&places[2])};
+	auto const manual{parse({"roleta", "-z", "0.7", "manual", "grip", "kaseta"})};
+	auto const withcord{parse({"roleta", "-z", "0.7", "cord", "sznurek", "grip", "kaseta"})};
+	REQUIRE(manual.has_value());
+	REQUIRE(withcord.has_value());
+
+	CHECK(cab_blinds::Complete(*manual, {.submodel = submodel, .grip = grip}));
+	CHECK(cab_blinds::Complete(*manual, {.submodel = submodel}));
+	CHECK_FALSE(cab_blinds::Complete(*manual, {.grip = grip}));
+
+	CHECK(cab_blinds::Complete(*withcord, {.submodel = submodel, .cord = cord}));
+	// it would be pulled up by hand
+	CHECK_FALSE(cab_blinds::Complete(*withcord, {.submodel = submodel, .grip = grip}));
+	CHECK_FALSE(cab_blinds::Complete(*withcord, {.cord = cord}));
 }
 
 TEST_CASE("cab blind: the state of the definition is only for a blind without a position")

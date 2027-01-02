@@ -62,6 +62,13 @@ void TTrain::loadBlind(cParser &Parser)
 		         logtype::model);
 		return;
 	}
+	if (DynamicObject->mdKabina != nullptr && DynamicObject->mdKabina == DynamicObject->mdModel)
+	{
+		// the vehicles of the type share it, and the cut would be seen on all of them
+		ErrorLog("Bad model: blind \"" + definition->submodel + "\" of the cab of \"" + DynamicObject->name() + "\" left out, the cab needs a model of its own and this one is in the main model of the vehicle",
+		         logtype::model);
+		return;
+	}
 	auto const find = [this](std::string const &Name) {
 		auto *submodel{DynamicObject->mdKabina != nullptr ? DynamicObject->mdKabina->GetFromName(Name) : nullptr};
 		if (submodel == nullptr)
@@ -77,7 +84,7 @@ void TTrain::loadBlind(cParser &Parser)
 	                        .axis = definition->axis,
 	                        .length = definition->length,
 	                        .state = definition->state};
-	if (blind.submodel == nullptr)
+	if (false == cab_blinds::Complete(*definition, blind))
 	{
 		return;
 	}

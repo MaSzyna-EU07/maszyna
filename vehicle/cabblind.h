@@ -141,6 +141,13 @@ struct Blind
 	float shown{-1.f}; // the position it was last moved and cut at; negative before the first time
 };
 
+// whether the model has what the definition needs: the submodel, and the one of the cord if it names one, as without it the blind would
+// be pulled up by hand. a grip which isn't there only leaves the blind without it
+inline bool Complete(Definition const &Wanted, Blind const &Found)
+{
+	return Found.submodel != nullptr && (Wanted.cord.empty() || Found.cord != nullptr);
+}
+
 // gives the blinds which have no position yet the one they start at; the ones which have it, from the time the player was in the cab
 // before or from a snapshot, keep it
 inline void Start(std::vector<float> &Positions, std::span<Blind const> const Blinds)
