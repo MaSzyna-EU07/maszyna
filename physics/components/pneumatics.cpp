@@ -479,7 +479,7 @@ bool physics::Vehicle::UniversalBrakeButton(int button, int state)
 	brakes.distributor->SetUniversalFlag(flag);
 	brakes.driverValve->SetUniversalFlag(flag);
 	brakes.independentValve->SetUniversalFlag(flag);
-	brakes.pipeLock.unlockPressed = (flag & TUniversalBrake::ub_UnlockPipe) > 0;
+	UpdatePipeUnlocking();
 	// each press switches the limit over, holding the button doesn't
 	if (pressedNow && (flag & brakes.config.universalButtonActions[button] & TUniversalBrake::ub_EDLimit) > 0)
 	{
@@ -833,9 +833,16 @@ void physics::Vehicle::UpdateMainValve(double dt)
 	}
 }
 
+// the button unlocking the brake pipe works as long as it's pressed and there is the low voltage
+void physics::Vehicle::UpdatePipeUnlocking()
+{
+	brakes.pipeLock.unlockPressed = lowVoltage.IsAvailable() && brakes.IsUniversalButtonPressed(TUniversalBrake::ub_UnlockPipe);
+}
+
 // the pressure the driver's handle is fed from: the main pipe's, or the brake pipe's own with the pipe locked
 double physics::Vehicle::MainValveSupply()
 {
+	UpdatePipeUnlocking();
 	brakes.pipeLock.Update(brakePipe.Pressure(), lowVoltage.IsAvailable());
 	bool lock_new = brakes.pipeLock.Holds(brakes.HandlePositionReal()) || (brakes.config.emergencyCutsOffDriverValve && brakes.emergencyValve.flow > 0); // new simple codition based on .fiz
 	if (bool const lock_old = brakes.config.driverValveType == TBrakeHandle::FV4a // old complex condition based on assumptions

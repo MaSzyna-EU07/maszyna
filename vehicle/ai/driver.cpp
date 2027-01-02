@@ -460,7 +460,6 @@ void TController::TakeControl( bool const Aidriver, bool const Forcevehiclecheck
         if( aiwasdriving ) {
             // the horn, sandbox, departure signal, brake releaser and brake buttons the AI may have latched are momentary for the human driver
             handover::release_ai_controls( *occupied, *mvControlling );
-            UniversalBrakeButtons = 0; // nor does the AI press them again on its own when it takes the vehicle back
             fWarningDuration = 0.0;
             remove_hint( driver_hint::hornon );
             // the AI sets the lights directly, leave the selector in matching position so it doesn't revert them later

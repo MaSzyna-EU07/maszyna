@@ -1657,6 +1657,7 @@ class Vehicle
 	// the parts of UpdatePipePressure()
 	void UpdateLocalBrakeValve(double dt);
 	void UpdateMainValve(double dt);
+	void UpdatePipeUnlocking();
 	double MainValveSupply();
 	double MainValveHandlePosition() const;
 	void UpdateEmergencyValve(double dt);

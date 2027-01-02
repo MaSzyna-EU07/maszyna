@@ -249,7 +249,7 @@ TEST_CASE("36WEa: the holding brake keeps 2 bar in the cylinders") {
 	}
 }
 
-TEST_CASE("36WEa: both compressors work up to 8 bar, then the one opposite to the active cab, and the screen counts on both") {
+TEST_CASE("36WEa: both compressors work up to 9 bar, then the one opposite to the active cab, and the screen counts on both") {
 	constexpr auto counted{0.00001}; // the least the cab takes for a compressor (readPantographsAndCompressors())
 	for (auto const from : {driven_from::front, driven_from::rear}) {
 		CAPTURE(static_cast<int>(from));
@@ -267,7 +267,7 @@ TEST_CASE("36WEa: both compressors work up to 8 bar, then the one opposite to th
 		};
 		// one after another: filled from empty, then the air used
 		for (auto const &[pressure, occupiedWorks, oppositeWorks] :
-		     {state{7.0, true, true}, state{7.9, true, true}, state{8.1, false, true}, state{9.9, false, true}, state{10.1, false, false}, state{8.6, false, false},
+		     {state{7.0, true, true}, state{8.9, true, true}, state{9.1, false, true}, state{9.9, false, true}, state{10.1, false, false}, state{8.6, false, false},
 		      state{8.4, false, true}, state{7.8, false, true}, state{7.6, true, true}}) {
 			CAPTURE(pressure);
 			for (std::size_t index = 0; index < unit.unit.size(); ++index) {

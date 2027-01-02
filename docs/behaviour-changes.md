@@ -475,8 +475,10 @@ existing data.
 - **The brake buttons the AI holds are let go as a person takes over.** The universal buttons of the brake
   (`UBB1`..`UBB3`: the unlocking of the brake pipe, the high pressure, the overcharge) stayed pressed from the
   moment the player took the vehicle from the AI, or the driver was taken off it, until the player pressed and let
-  go the same one. Notices: players taking over while the AI charges the brake pipe of a vehicle with such buttons.
-  Needs: nothing.
+  go the same one. The one which unlocks the brake pipe also works only while there is the low voltage, 24 V or 110
+  V, which was looked at only as it was pressed or let go, and a snapshot saved with it held doesn't leave the pipe
+  unlocked. Notices: players taking over while the AI charges the brake pipe of a vehicle with such buttons. Needs:
+  nothing.
 - **A train taken over by walking to the cab of its AI driver keeps its timetable and orders** (#1405). The driver of
   the player, who has none, took the place of the AI one, so the AI given the controls back drove on without a
   timetable. The driver of the train stays now, as after taking the controls with the key in its cab. A player already
@@ -1577,8 +1579,8 @@ existing data.
 - **The files of the 36WEa corrected after its users tried them.** In `docs/36wea/` the holding brake keeps 2.0 bar
   in the cylinders of the empty unit instead of 1.3 (`SBD` 0.72), the EP brake comes in for a moment before the ED
   one takes over (`MED_ScndDelayED`), and there is a compressor in car c as well: the screen of the cab failed with
-  one. The one of the car driven from works from 7.7 to 8 bar, the other from 8.5 to 10, so both fill an empty main
-  reservoir up to 8 bar. Notices: nobody until the files of the variants in `dynamic/` take them. Needs: the same
+  one. The one of the car driven from works from 7.7 to 9 bar, the other from 8.5 to 10, so both fill an empty main
+  reservoir up to 9 bar. Notices: nobody until the files of the variants in `dynamic/` take them. Needs: the same
   merge.
 
 ## Sound
