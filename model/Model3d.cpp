@@ -15,6 +15,7 @@ Copyright (C) 2001-2004  Marcin Wozniak, Maciej Czapkiewicz and others
 #include "stdafx.h"
 #include "model/Model3d.h"
 #include "model/modelbox.h"
+#include "model/meshclip.h"
 #include "model/TreeGenXModels.h"
 #include "model/TextModelsAhead.h"
 #include "model/smokesource.h"
@@ -1502,6 +1503,39 @@ void TSubModel::create_geometry(std::size_t &Indexoffset, std::size_t &Vertexoff
 	}
 }
 
+bool TSubModel::ClipAlong(glm::vec3 const &Axis, float const Distance)
+{
+	if (eType != GL_TRIANGLES || m_geometry.handle == null_handle)
+		return false;
+	if (m_clipped == nullptr)
+	{
+		m_clipped = std::make_shared<clipped_mesh>();
+		m_clipped->whole = m_geometry.handle;
+	}
+	auto &[whole, part, levels]{*m_clipped};
+	auto mesh{gfx::ClipTriangles(GfxRenderer->Indices(whole), GfxRenderer->Vertices(whole), GfxRenderer->UserData(whole), Axis, Distance)};
+	if (part == null_handle)
+		// in a bank of its own, so that a cut doesn't send the whole model to the gpu again
+		part = GfxRenderer->Insert(mesh.indices, mesh.vertices, mesh.userdata, GfxRenderer->Create_Bank(), GL_TRIANGLES);
+	else
+		GfxRenderer->Replace_Indexed(mesh.indices, mesh.vertices, mesh.userdata, part);
+	if (m_geometry.handle == whole)
+	{
+		m_geometry.handle = part;
+		// the simplified levels are of the whole mesh
+		levels.swap(m_levels);
+	}
+	return true;
+}
+
+void TSubModel::Unclip()
+{
+	if (m_clipped == nullptr || m_geometry.handle == m_clipped->whole)
+		return;
+	m_geometry.handle = m_clipped->whole;
+	m_clipped->levels.swap(m_levels);
+}
+
 void TSubModel::ColorsSet(glm::vec3 const &Ambient, glm::vec3 const &Diffuse, glm::vec3 const &Specular)
 { // ustawienie kolorów dla modelu terenu
 	f4Ambient = glm::vec4(Ambient, 1.0f);
@@ -1616,6 +1650,19 @@ TSubModel *TModel3d::AddToNamed(const char *Name, TSubModel *SubModel)
 	AddTo(sm, SubModel); // szukanie nadrzędnego
 	return sm; // zwracamy wskaźnik do nadrzędnego submodelu
 };
+
+void TModel3d::Unclip()
+{
+	auto const unclip = [](auto const &Self, TSubModel *Submodel) -> void {
+		for (; Submodel != nullptr; Submodel = Submodel->NextGet())
+		{
+			Submodel->Unclip();
+			Self(Self, Submodel->ChildGet());
+		}
+	};
+	unclip(unclip, Root);
+	state_changed();
+}
 
 // jedyny poprawny sposób dodawania submodeli, inaczej mogą zginąć przy zapisie E3D
 void TModel3d::AddTo(TSubModel *tmp, TSubModel *SubModel)

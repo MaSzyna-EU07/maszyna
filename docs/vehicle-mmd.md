@@ -461,6 +461,7 @@ A word in place of the first number of the box is reported and taken as 0. The r
 | --- | --- | --- |
 | `cab<N>model:` | model or `none` | The model of the cab. Has to come before the controls, as it clears them. With `none` in cab 1 the controls are looked for in the main model |
 | controls, gauges, lamps | | See the tables below |
+| `blind:` | `{ submodel axis length mode … }` | A roller blind, see "Blinds" |
 | `pyscreen:` | `{ script target: … }` | A screen drawn by a Python script, see "Screens" |
 | `luascreen:`, `wasmscreen:` | `{ script target: … }` | The same with a Lua or a WebAssembly script, see `docs/script_screens_doc.md` |
 | `pyscreenupdatetime:` | ms | How often the Python screens without an `updatetime:` are refreshed |
@@ -671,6 +672,51 @@ A control that the cab doesn't define can still be worked with the keyboard, unl
 | `wiper1drive:` … `wiper4drive:` | The handle on the drive, turning with the wiper |
 | `wiper1reducer:` … `wiper4reducer:` | The reducing valve of a pneumatic wiper |
 | `universal0:` … `universal29:` | Switches without a function. The first ten light `i-universal0:` … `i-universal9:` |
+
+### Blinds
+
+`vehicle/cab/blinds.cpp`: `loadBlind()`, `updateBlinds()`; `vehicle/cabblind.h`
+
+```
+blind: { roleta_lewa -z 0.85 manual state 1.0 }
+blind: { roleta_prawa -z 0.85 cord sznurek_prawy grip kaseta_prawa }
+```
+
+A blind which the mouse pulls down to any position. Each entry is one more blind of the cab, in any number. Commas between the values
+may be used as well.
+
+| Place | Values | Meaning |
+| --- | --- | --- |
+| 1 | submodel | The blind all the way down, with its origin at the roller |
+| 2 | `x`, `-x`, `y`, `-y`, `z`, `-z` | The way it is pulled down, along an axis of the submodel |
+| 3 | length | How far it goes between rolled up and all the way down, in the units of the submodel: metres, unless the submodel is scaled |
+| 4 | `manual` | Pulled down and up by hand |
+| 4 | `cord` and a submodel | Pulled down by hand. It rolls up at 0.3 m/s as long as the submodel given is held with the mouse |
+
+After the mode, each of them optional, at most once, in any order:
+
+| Key | Value | Meaning |
+| --- | --- | --- |
+| `grip` | submodel | One which doesn't move, such as the case of the blind with its guides, by which the blind is taken with the mouse as well |
+| `state` | 0–1, default 0 | The position in a cab the player comes to for the first time: 0 rolled up, 1 all the way down |
+
+- The submodel is moved back along the axis by what is rolled up, the length × (1 − the position), and what went behind its origin
+  isn't drawn, in the shadows as well. It is never scaled. So the sheet has to be flat and as wide all along the axis, or its edge
+  doesn't stay at the roller; what is behind the origin all the way down is never seen.
+- A sheet longer than the length leaves its end out when rolled up.
+- The submodels hung on the blind, such as the bar at its lower edge, move with it and aren't cut. The roller is a submodel of its
+  own, which the entry doesn't name. A blind hung on another submodel, such as a door, moves with it.
+- The blind is taken with the mouse by any part of it seen, by what is hung on it and by the grip, and held till the button is let go,
+  wherever the cursor goes. **Rolled up it needs something to be taken by**: a grip, a bar or a sheet longer than the length. Without
+  them the log says `Bad model: blind "…" of the cab of "…" can't be taken with the mouse once rolled up…`.
+- Each vehicle keeps the positions of its blinds while the player is in another cab or vehicle.
+- The submodels are looked for only in the model of the cab. The blind is one mesh with one material.
+- The cab needs a model of its own. With `cab1model: none`, which takes the cab from the main model of the vehicle, the entry is left
+  out and the log says `Bad model: blind "…" of the cab of "…" left out…`: the vehicles of the type share that model.
+- A wrong entry is left out and reported as `Bad model: wrong blind: of the cab of "…"…`. So is one whose submodel or cord isn't in
+  the model, as `Bad model: failed to locate sub-model "…" of a blind…`; without its grip the blind works all the same.
+- There are no keys for the blinds, and the hands of VR don't take them. A snapshot of the simulation keeps the positions of
+  the vehicle the player is in, in the order of the entries.
 
 ## Gauges
 

@@ -579,5 +579,7 @@ its type or the meaning of its values, raises `interface/version` (`hardware/mqt
 | `command.eventkey7` | float |  |  | to | button | no |
 | `command.eventkey8` | float |  |  | to | button | no |
 | `command.eventkey9` | float |  |  | to | button | no |
+| `command.blindset` | float |  |  | to | button | no |
+| `command.blindroll` | float |  |  | to | button | no |
 | `command.controllerpoweroff` | float |  |  | to | button | no |
 | `command.mastercontrollersetpercent` | float |  | 0 to 1 | to | value | no |

@@ -114,6 +114,9 @@ universal_drag::direction TTrain::WiperHandleDragDirection(int const) const { re
 float TTrain::WiperHandlePosition(int const) const { return 0.f; }
 universal_drag::direction TTrain::WiperReducerDragDirection(int const) const { return universal_drag::direction::none; }
 float TTrain::WiperReducerSetting(int const) const { return 0.f; }
+// the blind under the cursor, half way down, or its cord: taken down by moving the mouse 200 pixels down
+std::optional<TTrain::BlindGrip> TTrain::BlindAt(TSubModel const *) const { return BlindGrip{2, test::controlUnderCursor() == "blindcord:"}; }
+cab_blinds::Drag TTrain::DragBlind(int const) const { return {glm::dvec2{0.0, 200.0}, 0.5f, false}; }
 // of all the cab does in a frame only its sounds are left, or the one command it's given
 bool TTrain::Update(double const Deltatime)
 {

@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <tuple>
+#include <utility>
 
 // the numbers of the driving aid panel's throttle and brakes lines: the ED braking shows (eu07/maszyna#558) and
 // the local brake is left out where the cab has no control of it (eu07/maszyna#555)
@@ -116,11 +117,37 @@ TEST_CASE("driving aid: the Elf leaves out the local brake it has no control of,
 	CHECK(braking.throttle_second == 0);
 	CHECK_FALSE(braking.show_local_brake);
 
-	// applied after all (the AI, or the keys), it shows
-	elf->brakes.SetIndependentPosition(0.3);
-	auto const applied{read(elf, elf_cab)};
+	// applied after all (placed standing with a driver, by the AI, or by the keys), it does nothing and stays out
+	REQUIRE_FALSE(elf->IndependentBrakeActs());
+	elf->brakes.SetIndependentPosition(1.0);
+	CHECK_FALSE(read(elf, elf_cab).show_local_brake);
+}
+
+TEST_CASE("driving aid: an applied local brake which brakes shows without a control of it in the cab") {
+	vehicle sm42{definition::fiz("sm42_v1/6d1"), 0.0, "sm42", 1};
+	REQUIRE(sm42->IndependentBrakeActs());
+	sm42->brakes.SetIndependentPosition(0.3);
+	auto const applied{read(sm42, elf_cab)};
 	CHECK(applied.show_local_brake);
 	CHECK(applied.local_brake == doctest::Approx(3.0));
+}
+
+TEST_CASE("driving aid: the independent brake does nothing on the Elf alone, whose cylinders stay empty with it applied") {
+	for (auto const &[path, acts] : {std::pair{"elf_v1/21we-a", false}, std::pair{"elf_v1/22wec-a", false}, std::pair{"e186_v2/eu47", true},
+	                                 std::pair{"vectron_v1/wariant_7w", true}, std::pair{"4e_v1/4e", true}}) {
+		CAPTURE(path);
+		vehicle checked{definition::fiz(path), 0.0, "checked", 1};
+		CHECK(checked.physics().IndependentBrakeActs() == acts);
+	}
+	// the same run with the brake applied and without it: the pressure of its valve and the demand don't differ
+	auto const outcome{[](double const position) {
+		test::reseed_random();
+		vehicle elf{definition::fiz("elf_v1/21we-a"), 60.0 /* km/h */, "elf", 1};
+		elf->brakes.SetIndependentPosition(position);
+		elf.run(5.0, line);
+		return std::tuple{elf->brakes.independentValve->GetCP(), elf->brakes.cylinderPressure, elf->EimicReal(), elf->Vel};
+	}};
+	CHECK(outcome(1.0) == outcome(0.0));
 }
 
 TEST_CASE("driving aid: a vehicle without an EIM controller shows what it did") {

@@ -1109,6 +1109,25 @@ TEST_CASE("driver hints: the independent brake is waited for with an emergency p
 	CHECK(panel.waiting() == 0);
 }
 
+TEST_CASE("driver hints: a driver isn't told to use the independent brake of an Elf, which does nothing") {
+	using enum driver_hint;
+	settingsKept const settings;
+	bench panel{{"elf", {definition::fiz("elf_v1/21we-a"), definition::fiz("elf_v1/21we-b"), definition::fiz("elf_v1/21we-c")}, 0, 0}};
+	auto &cab{*panel.object(0)->physics};
+	panel.base(false);
+	cab.EIMCtrlType = 2; // which base() takes away
+	REQUIRE_FALSE(cab.IndependentBrakeActs());
+	cab.brakes.SetIndependentPosition(0.0);
+	panel.cue(independentbrakeapply, 0.f);
+	CHECK(panel.waiting() == 0);
+	cab.brakes.SetIndependentPosition(1.0);
+	panel.cue(independentbrakerelease, 0.f);
+	CHECK(panel.waiting() == 0);
+	// the train brake's hints stay
+	panel.cue(trainbrakeapply, 0.f);
+	CHECK(panel.waiting() == 1);
+}
+
 TEST_CASE("driver hints: a coupling adapter is waited for at the end it was asked for") {
 	using enum driver_hint;
 	using enum TCouplerType;

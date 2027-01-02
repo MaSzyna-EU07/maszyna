@@ -486,4 +486,5 @@ eventkey6
 eventkey7
 eventkey8
 eventkey9
-controllerpoweroff
+blindset
+blindroll

@@ -527,7 +527,7 @@ TEST_CASE("mqtt: a client gets the commands which drive the vehicle, and no othe
 	// a new command isn't offered by itself: it comes up here, to be put on this list or among those of the interface
 	CHECK(notOffered == "aidriverenable aidriverdisable nearestcarcouplingincrease nearestcarcouplingdisconnect nearestcarcoupleradapterattach "
 	                    "nearestcarcoupleradapterremove occupiedcarcouplingdisconnect occupiedcarcouplingdisconnectback vehiclemoveforwards vehiclemovebackwards "
-	                    "vehicleboost lightsset etcsdmi controllerpoweroff ");
+	                    "vehicleboost lightsset etcsdmi blindset blindroll controllerpoweroff ");
 	CHECK(withValue == "jointcontrollerset mastercontrollerset dynamicbrakecontrollerset secondcontrollerset independentbrakeset trainbrakeset "
 	                   "radiovolumeset wiper1handleset wiper2handleset wiper3handleset wiper4handleset wiper1reducerset wiper2reducerset wiper3reducerset "
 	                   "wiper4reducerset fmradiovolumeset fmradiotuneset ");

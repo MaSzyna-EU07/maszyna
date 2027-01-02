@@ -286,6 +286,10 @@ void physics::ConsistBrakeBlending::ComputeElectrodynamicDemand(Step &state, Veh
     }
     state.handingOver.wantedED = state.edDemand;
     // delay of the ED brake
+    auto const everyBraking { Lead.brakes.blending.edDelayEachBraking };
+    if( everyBraking && state.edDemand <= 0.0 ) {
+        Lead.brakes.blending.edDelayTimer = 1.0; // over, so that the next braking starts it anew
+    }
     if (state.edDemand > lastEdDemand)
     {
         if (Lead.brakes.blending.edDelayTimer <= 0) {
@@ -297,7 +301,8 @@ void physics::ConsistBrakeBlending::ComputeElectrodynamicDemand(Step &state, Veh
         else
         {
             state.edDemand = std::min(state.edDemand, lastEdDemand);
-            Lead.brakes.blending.edDelayTimer = state.FrED > 0 ? -Lead.brakes.blending.edNextDelay : -Lead.brakes.blending.edFirstDelay;
+            auto const brakingForce { everyBraking ? lastEdDemand : state.FrED };
+            Lead.brakes.blending.edDelayTimer = brakingForce > 0 ? -Lead.brakes.blending.edNextDelay : -Lead.brakes.blending.edFirstDelay;
         }
     }
     if ((Lead.brakes.HandlePosition() == Lead.brakes.driverValve->GetPos(bh_EB) || Lead.IsMainCtrlEmergencyLoop())
@@ -449,7 +454,7 @@ void physics::ConsistBrakeBlending::SetIndependentPosition(Vehicle &Unit, Step c
         vehicle->brakes.blending.epCorrectionTimer = 0;
     else
         vehicle->brakes.blending.epCorrectionTimer += dt1;
-    bool EPVC = vehicle->brakes.blending.epCorrection && (vehicle->brakes.blending.epCorrectionTime < 0 || vehicle->brakes.blending.epCorrectionTimer < vehicle->brakes.blending.epCorrectionTime);
+    bool EPVC = vehicle->brakes.blending.epCorrection && (vehicle->brakes.blending.epCorrectionTime < 0 || vehicle->brakes.blending.epCorrectionTimer <= vehicle->brakes.blending.epCorrectionTime);
     auto VelC = static_cast<float>(EPVC ? safe_clamp(vehicle->Vel, vehicle->brakes.blending.minSpeed, vehicle->brakes.blending.maxSpeed) : vehicle->brakes.blending.referenceSpeed);// correction of EP by the speed
     auto FmaxVehicle = static_cast<float>(Nmax *
         vehicle->brakes.distributor->GetFC(

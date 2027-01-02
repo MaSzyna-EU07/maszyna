@@ -508,6 +508,8 @@ commanddescription_sequence const Commands_descriptions = {
     {"eventkey7", command_target::entity, command_mode::oneoff},
     {"eventkey8", command_target::entity, command_mode::oneoff},
     {"eventkey9", command_target::entity, command_mode::oneoff},
+    {"blindset", command_target::vehicle, command_mode::oneoff},
+    {"blindroll", command_target::vehicle, command_mode::oneoff},
     {"controllerpoweroff", command_target::vehicle, command_mode::oneoff},
 };
 
