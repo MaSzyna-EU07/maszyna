@@ -5,11 +5,12 @@ a trailer between them on two shared bogies (Bo'2'2'Bo'), 4 x 400 kW, 3 kV, 160 
 operating documentation, DTR NS/36WEa/2509/14 (02.2014), given by the page. The place and the output of the compressors and
 the delays of the ED brake (Z-16, Z-32) are those of the files of the game; no other figure comes from them.
 
-The files of the variants for the game take every figure of these files but three: the couplers between the cars stay as they
-were (`AllowedFlag=-255`, here -1343 with the 24 V and the 3x400 V), and so does the pantograph (`MinH=0.38` and `CSW=1.4`,
-here 0.4 and 1.45). A key these files don't have stays in the file of the variant with the value it has in the game: the
-lights, the sounds, the doors, the speed control, the AI, the lock of the brake pipe, the positions of the brake valve in cars
-a and c, the relays, what brakes in an emergency, and the rest of them. Only these are left out:
+The files of the variants for the game take every figure of these files but those which stay as they are in the game: of
+the couplers between the cars (`AllowedFlag=-255`, here -1343 with the 24 V and the 3x400 V), of the pantograph
+(`MinH=0.38` and `CSW=1.4`, here 0.4 and 1.45), and the table of the positions of the brake valve in cars a and c (eight
+of them, here five). A key these files don't have stays in the file of the variant with the value it has in the game: the
+lights, the sounds, the doors, the speed control, the AI, the lock of the brake pipe, the relays, what brakes in an
+emergency, and the rest of them. Only these are left out:
 
 - in cars a and c `eimclf=Yes`: with it half of the setting gives 68% of the force, without it 50%. The DTR doesn't tell of
   such a curve. And `fcfuH`, which is `fcfu` without it;
@@ -35,7 +36,7 @@ motor by TSA), Z assumed. The assumed ones, by their numbers there:
 | Z-29 | The holding brake lets go at 1.1 times the pull of the grade | The DTR has it wait for a torque enough not to roll back (p. 39) |
 | Z-30 | The ED brake gives nothing under 2 km/h (`Vh0`) | The DTR has the 5 to 8 km/h the handing over starts at (p. 39), not where the ED brake ends; it's handed over by then |
 | Z-31 | The opening of the valve of the air springs, 0.1 (`SuspArea`) | The DTR has the pressure it opens over (p. 45), not its size |
-| Z-32 | The delays of the ED brake, `MED_FirstDelayED=0.5` and `MED_ScndDelayED=0.25` | Those of the other units of the family in the game, asked for by a user of the unit. The DTR has the ED brake as the main one of the service braking and the friction one only where it isn't enough (p. 38), so the EP brake coming in for a moment is not from it. Measured braking by half from 80 km/h, the EP brake gets to 0.55 bar before the ED one takes over if the lever is moved there over 0.8 s (0.24 without the delays), and to 1.03 if it's asked for at once (0.66), but for the first braking since the start, which isn't delayed (0.65). Only `MED_ScndDelayED` does it: with the other key at 0 the figures are the same |
+| Z-32 | The delays of the ED brake, `MED_FirstDelayED=0.5` and `MED_ScndDelayED=0.25` | Those of the other units of the family in the game, asked for by a user of the unit. The DTR has the ED brake as the main one of the service braking and the friction one only where it isn't enough (p. 38), so the EP brake coming in for a moment is not from it. Measured braking by half from 80 km/h, the EP brake gets to 0.55 bar before the ED one takes over if the lever is moved there over 0.8 s (0.24 without the delays; 0.60 with the files of the variants, whose `EIMCtrlEmergency` makes half of the way of the lever a greater demand), and to 1.03 if it's asked for at once (0.66), but for the first braking since the start, which isn't delayed (0.65). Only `MED_ScndDelayED` does it: with the other key at 0 the figures are the same |
 
 ## The keys which came with these files
 

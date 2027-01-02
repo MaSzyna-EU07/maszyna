@@ -229,9 +229,9 @@ TEST_CASE("36WEa: the EP brake comes in first and lets go as the ED brake takes 
 		return most;
 	};
 	// without the delays of the ED brake 0.24 for the lever moved in steps
-	CHECK(peak(1) == doctest::Approx(0.65).epsilon(0.05)); // asked for at once, the first braking isn't delayed
-	CHECK(peak(1) == doctest::Approx(1.03).epsilon(0.05));
-	CHECK(peak(5) == doctest::Approx(0.55).epsilon(0.05));
+	CHECK(std::abs(peak(1) - 0.65) < 0.03); // [bar], asked for at once, the first braking isn't delayed
+	CHECK(std::abs(peak(1) - 1.03) < 0.03);
+	CHECK(std::abs(peak(5) - 0.55) < 0.03);
 }
 
 TEST_CASE("36WEa: the holding brake keeps 2 bar in the cylinders") {
@@ -244,7 +244,7 @@ TEST_CASE("36WEa: the holding brake keeps 2 bar in the cylinders") {
 		unit.cab().brakes.SetIndependentPosition(0.0);
 		unit.step(20.0);
 		for (auto const *car : unit.cars) {
-			CHECK(car->brakes.cylinderPressure == doctest::Approx(pressure).epsilon(0.02));
+			CHECK(std::abs(car->brakes.cylinderPressure - pressure) < 0.03); // [bar]
 		}
 	}
 }
