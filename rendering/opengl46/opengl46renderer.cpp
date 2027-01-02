@@ -481,6 +481,7 @@ void opengl46_renderer::Update(double const Deltatime)
 	{
 		Update_Texture_Prefetch();
 	}
+	m_textures.take_dds_files();
 
 	m_updateaccumulator += Deltatime;
 

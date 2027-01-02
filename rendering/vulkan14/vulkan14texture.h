@@ -274,6 +274,11 @@ struct vulkan14_texture : public texture_source
 		return m_job != job_none;
 	}
 	bool CompressesTga() const override;
+	bool WritesDds() const override
+	{
+		return true;
+	}
+	bool TakeDds() override;
 	void destroy() override;
 	// made from the data of a file of which every texel passes the alpha test of the shadow maps (gfx::texels_pass_alpha_test()):
 	// its shadows need no test. read after resident()
@@ -356,6 +361,8 @@ struct vulkan14_texture : public texture_source
 	bool m_madestaged{false};
 	bool m_madefailed{false};
 	bool m_madeempty{false};
+	// the image made is to come in the place of the one the texture has (TakeDds()), which is drawn until then
+	bool m_replacing{false};
 	// content from another thread, waiting for the thread of the renderer
 	std::mutex m_pendingmutex;
 	std::vector<std::uint8_t> m_pending;
