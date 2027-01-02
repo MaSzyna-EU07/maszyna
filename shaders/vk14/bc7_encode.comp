@@ -1,0 +1,295 @@
+#version 460 core
+#define STAGE_COMPUTE 1
+#define LAYOUT_COMPUTE 1
+#include "common.glsl"
+// the maps of the layers of the heightmap terrain made into bc7 blocks (vulkan14terrain.cpp), a block for each invocation. two of the
+// modes of the format are used: 6, a line of 16 steps through the values of all the channels, and where it isn't close enough 5, with
+// a line for three of the channels and one of its own for the fourth, which may be any of them
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(std430, set = COMPUTE_SET, binding = 0) readonly buffer bc7_texels_ssbo
+{
+	uint bc7_texels[]; // rgba8, the values as they're kept (srgb stays srgb)
+};
+
+layout(std430, set = COMPUTE_SET, binding = 1) writeonly buffer bc7_blocks_ssbo
+{
+	uvec4 bc7_blocks[];
+};
+
+// xy the size of the image, z its first texel in the one buffer, w its first block in the other
+layout(push_constant) uniform kernel_constants
+{
+	uvec4 bc7_image;
+};
+
+// how far along the line from one end to the other each index is, of 64
+const int WEIGHTS2[4] = int[4](0, 21, 43, 64);
+const int WEIGHTS4[16] = int[16](0, 4, 9, 13, 17, 21, 26, 30, 34, 38, 43, 47, 51, 55, 60, 64);
+// under it, the squares of the errors of all the values of a block together, mode 5 isn't tried
+const int CLOSE_ENOUGH = 32;
+const int NO_FIT = 0x7fffffff;
+
+ivec4 texels[16]; // of the block, with the channels changed about for mode 5
+
+// a line through the texels: its ends as the block keeps them (shared: the lowest bits of mode 6) and the step of each texel
+struct line_fit
+{
+	ivec4 first;
+	ivec4 second;
+	ivec2 shared_bits;
+	int steps[16];
+	int error;
+};
+
+uvec4 block;
+int position;
+
+void put(uint value, int bits)
+{
+	int word = position >> 5;
+	int shift = position & 31;
+	block[word] |= value << shift;
+	if (shift + bits > 32)
+		block[word + 1] |= value >> (32 - shift);
+	position += bits;
+}
+
+int weight_of(int index, bool fine)
+{
+	return fine ? WEIGHTS4[index] : WEIGHTS2[index];
+}
+
+// the ends of the line the channels of the mask lie closest to, where the farthest of the texels fall on it
+void line_ends(vec4 mask, out vec4 first, out vec4 second)
+{
+	vec4 mean = vec4(0.0);
+	for (int i = 0; i < 16; ++i)
+		mean += vec4(texels[i]) * mask / 16.0;
+	mat4 covariance = mat4(0.0);
+	for (int i = 0; i < 16; ++i)
+	{
+		vec4 offset = vec4(texels[i]) * mask - mean;
+		covariance += outerProduct(offset, offset);
+	}
+	// the longest row is never at a right angle to the axis, as the grey one may be
+	vec4 axis = covariance[0];
+	for (int row = 1; row < 4; ++row)
+		if (dot(covariance[row], covariance[row]) > dot(axis, axis))
+			axis = covariance[row];
+	for (int pass = 0; pass < 6; ++pass)
+	{
+		float size = length(axis);
+		if (size < 1e-6)
+			break;
+		axis = covariance * (axis / size);
+	}
+	float size = length(axis);
+	axis = size > 1e-6 ? axis / size : vec4(0.0);
+	float lowest = 1e9;
+	float highest = -1e9;
+	for (int i = 0; i < 16; ++i)
+	{
+		float along = dot(vec4(texels[i]) * mask - mean, axis);
+		lowest = min(lowest, along);
+		highest = max(highest, along);
+	}
+	first = clamp(mean + lowest * axis, 0.0, 255.0);
+	second = clamp(mean + highest * axis, 0.0, 255.0);
+}
+
+// the ends which with the steps given come closest to the texels (least squares). false when the steps are all the same
+bool refined_ends(line_fit fit, bool fine, vec4 mask, out vec4 first, out vec4 second)
+{
+	float aa = 0.0;
+	float ab = 0.0;
+	float bb = 0.0;
+	vec4 a = vec4(0.0);
+	vec4 b = vec4(0.0);
+	for (int i = 0; i < 16; ++i)
+	{
+		float to_second = float(weight_of(fit.steps[i], fine)) / 64.0;
+		float to_first = 1.0 - to_second;
+		aa += to_first * to_first;
+		ab += to_first * to_second;
+		bb += to_second * to_second;
+		a += to_first * vec4(texels[i]) * mask;
+		b += to_second * vec4(texels[i]) * mask;
+	}
+	float determinant = aa * bb - ab * ab;
+	first = vec4(0.0);
+	second = vec4(0.0);
+	if (abs(determinant) < 1e-4)
+		return false;
+	first = clamp((a * bb - b * ab) / determinant, 0.0, 255.0);
+	second = clamp((b * aa - a * ab) / determinant, 0.0, 255.0);
+	return true;
+}
+
+// the step of each texel between two ends given at full precision, and the error of them all
+void choose_steps(ivec4 first, ivec4 second, bool fine, ivec4 mask, inout line_fit fit)
+{
+	ivec4 direction = (second - first) * mask;
+	int len = direction.x * direction.x + direction.y * direction.y + direction.z * direction.z + direction.w * direction.w;
+	int last = fine ? 15 : 3;
+	float scale = len > 0 ? float(last) / float(len) : 0.0;
+	fit.error = 0;
+	for (int i = 0; i < 16; ++i)
+	{
+		ivec4 offset = (texels[i] - first) * direction;
+		int step_index = clamp(int(floor(float(offset.x + offset.y + offset.z + offset.w) * scale + 0.5)), 0, last);
+		fit.steps[i] = step_index;
+		int weight = weight_of(step_index, fine);
+		ivec4 difference = (((64 - weight) * first + weight * second + 32) >> 6) - texels[i];
+		difference *= difference * mask;
+		fit.error += difference.x + difference.y + difference.z + difference.w;
+	}
+}
+
+// mode 6: ends of 7 bits a channel and one bit more shared by the channels of each
+line_fit fit_whole(vec4 first, vec4 second)
+{
+	line_fit best;
+	best.error = NO_FIT;
+	for (int bits = 0; bits < 4; ++bits)
+	{
+		line_fit fit;
+		fit.shared_bits = ivec2(bits & 1, bits >> 1);
+		fit.first = clamp(ivec4(floor((first - float(fit.shared_bits.x)) * 0.5 + 0.5)), 0, 127);
+		fit.second = clamp(ivec4(floor((second - float(fit.shared_bits.y)) * 0.5 + 0.5)), 0, 127);
+		choose_steps(fit.first * 2 + fit.shared_bits.x, fit.second * 2 + fit.shared_bits.y, true, ivec4(1), fit);
+		if (fit.error < best.error)
+			best = fit;
+	}
+	return best;
+}
+
+// a part of mode 5: the three channels with ends of 7 bits (the lowest bit repeats the highest one), or the fourth with 8
+line_fit fit_part(vec4 first, vec4 second, bool colour)
+{
+	line_fit fit;
+	fit.shared_bits = ivec2(0);
+	float scale = colour ? 127.0 / 255.0 : 1.0;
+	fit.first = ivec4(floor(first * scale + 0.5));
+	fit.second = ivec4(floor(second * scale + 0.5));
+	ivec4 full_first = colour ? (fit.first << 1) | (fit.first >> 6) : fit.first;
+	ivec4 full_second = colour ? (fit.second << 1) | (fit.second >> 6) : fit.second;
+	choose_steps(full_first, full_second, false, colour ? ivec4(1, 1, 1, 0) : ivec4(0, 0, 0, 1), fit);
+	return fit;
+}
+
+line_fit best_fit(bool whole, bool colour)
+{
+	vec4 mask = whole ? vec4(1.0) : (colour ? vec4(1.0, 1.0, 1.0, 0.0) : vec4(0.0, 0.0, 0.0, 1.0));
+	vec4 first;
+	vec4 second;
+	line_ends(mask, first, second);
+	line_fit best = whole ? fit_whole(first, second) : fit_part(first, second, colour);
+	for (int pass = 0; pass < 2 && best.error > 0; ++pass)
+	{
+		if (!refined_ends(best, whole, mask, first, second))
+			break;
+		line_fit fit = whole ? fit_whole(first, second) : fit_part(first, second, colour);
+		if (fit.error >= best.error)
+			break;
+		best = fit;
+	}
+	return best;
+}
+
+// the highest bit of the first step isn't kept, it's 0
+void order_ends(inout line_fit fit, int last)
+{
+	if (fit.steps[0] <= last / 2)
+		return;
+	ivec4 first = fit.first;
+	fit.first = fit.second;
+	fit.second = first;
+	fit.shared_bits = fit.shared_bits.yx;
+	for (int i = 0; i < 16; ++i)
+		fit.steps[i] = last - fit.steps[i];
+}
+
+void write_whole(line_fit fit)
+{
+	order_ends(fit, 15);
+	block = uvec4(0u);
+	position = 0;
+	put(1u << 6, 7);
+	for (int channel = 0; channel < 4; ++channel)
+	{
+		put(uint(fit.first[channel]), 7);
+		put(uint(fit.second[channel]), 7);
+	}
+	put(uint(fit.shared_bits.x), 1);
+	put(uint(fit.shared_bits.y), 1);
+	for (int i = 0; i < 16; ++i)
+		put(uint(fit.steps[i]), i == 0 ? 3 : 4);
+}
+
+// apart: the channel with a line of its own, written in the place of the alpha; 3: none changes places
+void write_parts(line_fit colour, line_fit alone, int apart)
+{
+	order_ends(colour, 3);
+	order_ends(alone, 3);
+	block = uvec4(0u);
+	position = 0;
+	put(1u << 5, 6);
+	put(apart == 3 ? 0u : uint(apart) + 1u, 2);
+	for (int channel = 0; channel < 3; ++channel)
+	{
+		put(uint(colour.first[channel]), 7);
+		put(uint(colour.second[channel]), 7);
+	}
+	put(uint(alone.first.w), 8);
+	put(uint(alone.second.w), 8);
+	for (int i = 0; i < 16; ++i)
+		put(uint(colour.steps[i]), i == 0 ? 1 : 2);
+	for (int i = 0; i < 16; ++i)
+		put(uint(alone.steps[i]), i == 0 ? 1 : 2);
+}
+
+void swap_channels(int apart)
+{
+	for (int i = 0; i < 16; ++i)
+	{
+		int value = texels[i][apart];
+		texels[i][apart] = texels[i].w;
+		texels[i].w = value;
+	}
+}
+
+void main()
+{
+	uvec2 blocks = (bc7_image.xy + 3u) / 4u;
+	uvec2 place = gl_GlobalInvocationID.xy;
+	if (any(greaterThanEqual(place, blocks)))
+		return;
+	for (uint i = 0u; i < 16u; ++i)
+	{
+		// the last texels repeat where the image is smaller than the block
+		uvec2 at = min(place * 4u + uvec2(i & 3u, i >> 2), bc7_image.xy - 1u);
+		uint texel = bc7_texels[bc7_image.z + at.y * bc7_image.x + at.x];
+		texels[i] = ivec4(uvec4(texel, texel >> 8, texel >> 16, texel >> 24) & 255u);
+	}
+	line_fit whole = best_fit(true, false);
+	write_whole(whole);
+	int best = whole.error;
+	for (int apart = 0; apart < 4 && best > CLOSE_ENOUGH; ++apart)
+	{
+		swap_channels(apart);
+		line_fit colour = best_fit(false, true);
+		if (colour.error < best)
+		{
+			line_fit alone = best_fit(false, false);
+			if (colour.error + alone.error < best)
+			{
+				best = colour.error + alone.error;
+				write_parts(colour, alone, apart);
+			}
+		}
+		swap_channels(apart);
+	}
+	bc7_blocks[bc7_image.w + place.y * blocks.x + place.x] = block;
+}

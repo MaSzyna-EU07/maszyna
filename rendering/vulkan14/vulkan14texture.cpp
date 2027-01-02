@@ -1138,8 +1138,18 @@ void vulkan14_texture::publish(bool const Force)
 		{
 			m_resources.uploads->submit(std::move(m_madeupload));
 		}
-		m_image = std::move(m_madeimage);
-		m_id = m_resources.images->add(m_image, m_madesampler);
+		if (m_replacing)
+		{
+			// under the same id: what is to be drawn holds it
+			m_resources.deletions->push(m_resources.uploads->current_value(), [old = m_image]() { /* the captures are held until the gpu is done with the frames which used them */ });
+			m_resources.images->replace(m_id, m_madeimage, m_madesampler);
+			m_image = std::move(m_madeimage);
+		}
+		else
+		{
+			m_image = std::move(m_madeimage);
+			m_id = m_resources.images->add(m_image, m_madesampler);
+		}
 		m_made = true;
 		if (type == "make:")
 		{
@@ -1159,6 +1169,7 @@ void vulkan14_texture::publish(bool const Force)
 	m_madestaged = false;
 	m_madefailed = false;
 	m_madeempty = false;
+	m_replacing = false;
 	setJob(job_none);
 }
 
@@ -1174,7 +1185,7 @@ vulkan14_texture::make_result vulkan14_texture::make(bool const Background)
 	{
 		complete_data(Background);
 	}
-	if (m_made)
+	if (m_made && (false == m_replacing))
 	{
 		// made before, or failed while the data was read (on_failed() of a texture without an id leaves the table alone)
 		return make_result::done;
@@ -1342,6 +1353,36 @@ bool vulkan14_texture::CompressesTga() const
 	return Global.compress_tex;
 }
 
+bool vulkan14_texture::TakeDds()
+{
+	if ((false == m_made) || (type == ".dds"))
+	{
+		return true;
+	}
+	if ((m_resources.background == nullptr) || (false == m_resources.background->running()) || (m_resources.pending == nullptr))
+	{
+		// made by the next draw, which waits for it
+		release();
+		if (false == m_made)
+		{
+			describe_dds();
+		}
+		return true;
+	}
+	if (int expected{job_none}; false == m_job.compare_exchange_strong(expected, job_running))
+	{
+		return false;
+	}
+	m_replacing = true;
+	describe_dds();
+	auto const ticket{std::make_shared<job_ticket>(m_job, job_none)};
+	m_resources.background->add([this, ticket]() {
+		ticket->taken = true;
+		make_job();
+	});
+	return true;
+}
+
 void vulkan14_texture::release()
 {
 	if (false == m_made)
@@ -1410,6 +1451,11 @@ void vulkan14_texture::destroy()
 
 void vulkan14_texture::on_failed()
 {
+	if (m_replacing)
+	{
+		// the image it has stays
+		return;
+	}
 	// the texture counts as made, without an image (the id 0), as with the opengl renderer
 	if (m_id != 0)
 	{

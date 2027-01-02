@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "rendering/common/blockcompression.h"
+#include "rendering/common/bc7encoder.h"
 
 #include <algorithm>
 #include <cmath>
@@ -321,19 +322,29 @@ std::vector<std::uint8_t> nextMipmap(std::span<std::uint8_t const> const Level, 
 	return result;
 }
 
+bool isCancelled(CompressionSource const &Source)
+{
+	return (Source.cancelled != nullptr) && Source.cancelled->load();
+}
+
 // compresses one level into the blocks of the format, appended to Output
 void compressLevel(CompressionSource const &Source, std::span<std::uint8_t const> const Level, std::uint32_t const Width, std::uint32_t const Height, std::vector<std::uint8_t> &Output)
 {
 	auto const blocksWide{(Width + 3) / 4};
 	auto const blocksHigh{(Height + 3) / 4};
 	TexelBlock block{};
-	for (std::uint32_t row = 0; row < blocksHigh; ++row)
+	for (std::uint32_t row = 0; (row < blocksHigh) && (false == isCancelled(Source)); ++row)
 	{
 		for (std::uint32_t column = 0; column < blocksWide; ++column)
 		{
 			for (std::uint32_t texel = 0; texel < 16; ++texel)
 			{
 				block[texel] = texelAt(Source, Level, Width, Height, column * 4 + texel % 4, row * 4 + texel / 4);
+			}
+			if (Source.format == BlockFormat::bc7)
+			{
+				std::ranges::copy(EncodeBc7Block(block), std::back_inserter(Output));
+				continue;
 			}
 			if (Source.format == BlockFormat::bc3)
 			{
@@ -347,7 +358,7 @@ void compressLevel(CompressionSource const &Source, std::span<std::uint8_t const
 // the bytes of the blocks of an image of the size in the format
 std::size_t compressedSize(std::uint32_t const Width, std::uint32_t const Height, BlockFormat const Format)
 {
-	return static_cast<std::size_t>((Width + 3) / 4) * ((Height + 3) / 4) * (Format == BlockFormat::bc3 ? 16 : 8);
+	return static_cast<std::size_t>((Width + 3) / 4) * ((Height + 3) / 4) * (Format == BlockFormat::bc1 ? 8 : 16);
 }
 
 // the bytes of the blocks of an image and all of its mipmaps
@@ -481,6 +492,10 @@ CompressedImage CompressWithMipmaps(CompressionSource const &Source)
 	while (true)
 	{
 		compressLevel(Source, level, width, height, result.data);
+		if (isCancelled(Source))
+		{
+			return {};
+		}
 		++result.levels;
 		if ((width == 1) && (height == 1))
 		{

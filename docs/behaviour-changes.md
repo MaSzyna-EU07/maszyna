@@ -1618,6 +1618,14 @@ existing data.
 
 ## Rendering
 
+- **The game makes a DDS file beside a TGA texture which has none** (#1715), and uses it from then on, already in the same
+  session. All are in BC7, colours, normal maps and the other maps of values, and look as the TGA ones. The maps take a
+  quarter of the memory of the card they took; opaque colours with Vulkan, which were in BC1, take twice theirs. The files are made in the background; where the folder can't be written to, nothing
+  changes. They hold a mark of the game with the size and the date of the TGA file, and are made anew once it changes. A DDS
+  file without the mark is used as before and never written over, so the textures which had both files look as they did.
+  None are made for the textures with the trait `r`, nor with `ddsupperorigin yes`. Notices: players, by new files in
+  the folders of the textures and by the memory; authors of textures: a DDS file made by hand has to be put over the game's.
+  Needs: nothing; `compresstex no` turns it off.
 - **The textures left behind are let go of after a minute, not ten, and the textures are always streamed** (#1713). What stands or
   runs farther than the draw range and 500 m from the camera gives its textures back a minute after it was last within
   reach or drawn, those which were loaded at the start and never drawn too (these stayed for the whole session before). What

@@ -77,6 +77,14 @@ void destroy_structure(VkDevice const Device, VkAccelerationStructureKHR const S
 	}
 }
 
+VkDeviceAddress addressOf(VkDevice const Device, VkAccelerationStructureKHR const Structure)
+{
+	VkAccelerationStructureDeviceAddressInfoKHR info{};
+	info.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR;
+	info.accelerationStructure = Structure;
+	return vkGetAccelerationStructureDeviceAddressKHR(Device, &info);
+}
+
 // waits for the writes of the builds before the structures are read: by the builds which follow and by the shaders
 void build_barrier(command_stream *Commands, VkPipelineStageFlags2 const Source, VkAccessFlags2 const SourceAccess, VkPipelineStageFlags2 const Destination, VkAccessFlags2 const DestinationAccess)
 {
@@ -219,6 +227,15 @@ bool ray_tracing::init(device const &Device, allocator &Memory, deletion_queue &
 	{
 		m_frames[frame].set = sets[frame];
 		m_frames[frame].written_textures.assign(m_texturecount, {});
+		VkQueryPoolCreateInfo queries{};
+		queries.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
+		queries.queryType = VK_QUERY_TYPE_ACCELERATION_STRUCTURE_COMPACTED_SIZE_KHR;
+		queries.queryCount = builds_per_frame;
+		if (!VK14_VERIFY(vkCreateQueryPool(handle, &queries, nullptr, &m_frames[frame].compactedSizes)))
+		{
+			// the structures stay of the size they were built with
+			m_frames[frame].compactedSizes = VK_NULL_HANDLE;
+		}
 	}
 	// the index 0 is the white texture of the records without one
 	m_textureowners.assign(m_texturecount, 0);
@@ -248,6 +265,7 @@ void ray_tracing::destroy()
 	for (auto &frame : m_frames)
 	{
 		destroy_structure(handle, frame.top);
+		vkDestroyQueryPool(handle, frame.compactedSizes, nullptr);
 	}
 	m_frames.clear();
 	if (m_pool != VK_NULL_HANDLE)
@@ -486,6 +504,7 @@ struct ray_tracing::pending_build
 	VkAccelerationStructureBuildRangeInfoKHR range;
 	VkAccelerationStructureBuildGeometryInfoKHR info;
 	VkDeviceSize scratch;
+	std::uint64_t key; // the chunk
 };
 
 // the structures of the draws of a frame, and the builds of those not there yet
@@ -665,6 +684,26 @@ std::shared_ptr<buffer> ray_tracing::make_indices(std::uint32_t const Primitives
 	return generated;
 }
 
+std::pair<std::shared_ptr<buffer>, VkAccelerationStructureKHR> ray_tracing::makeBottom(VkDeviceSize const Size, memory_kind const Kind) const
+{
+	auto storage{std::make_shared<buffer>()};
+	if (false == storage->create(*m_memory, Size, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, Kind, "ray tracing bottom level"))
+	{
+		return {nullptr, VK_NULL_HANDLE};
+	}
+	VkAccelerationStructureCreateInfoKHR create{};
+	create.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR;
+	create.buffer = storage->handle();
+	create.size = Size;
+	create.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
+	VkAccelerationStructureKHR structure{VK_NULL_HANDLE};
+	if (!VK14_VERIFY(vkCreateAccelerationStructureKHR(m_device->handle(), &create, nullptr, &structure)))
+	{
+		return {nullptr, VK_NULL_HANDLE};
+	}
+	return {std::move(storage), structure};
+}
+
 // the structure of the draw made anew and its build added to the pass; none: it can't have one, or there is no memory for it
 ray_tracing::bottom const *ray_tracing::make_structure(ray_draw const &Draw, build_pass &Pass)
 {
@@ -699,24 +738,17 @@ ray_tracing::bottom const *ray_tracing::make_structure(ray_draw const &Draw, bui
 	{
 		build.info.flags |= VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT_KHR;
 	}
+	else
+	{
+		build.info.flags |= VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_COMPACTION_BIT_KHR;
+	}
 	VkAccelerationStructureBuildSizesInfoKHR sizes{};
 	sizes.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR;
 	build.info.pGeometries = &build.geometry;
 	vkGetAccelerationStructureBuildSizesKHR(handle, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &build.info, &primitives, &sizes);
 	build.info.pGeometries = nullptr;
-	auto storage{std::make_shared<buffer>()};
-	if (false == storage->create(*m_memory, sizes.accelerationStructureSize, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, memory_kind::device, "ray tracing bottom level"))
-	{
-		++Pass.failed;
-		return nullptr;
-	}
-	VkAccelerationStructureCreateInfoKHR create{};
-	create.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR;
-	create.buffer = storage->handle();
-	create.size = sizes.accelerationStructureSize;
-	create.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
-	VkAccelerationStructureKHR structure{VK_NULL_HANDLE};
-	if (!VK14_VERIFY(vkCreateAccelerationStructureKHR(handle, &create, nullptr, &structure)))
+	auto [storage, structure]{makeBottom(sizes.accelerationStructureSize, updatable ? memory_kind::device : memory_kind::brief)};
+	if (structure == VK_NULL_HANDLE)
 	{
 		++Pass.failed;
 		return nullptr;
@@ -726,13 +758,10 @@ ray_tracing::bottom const *ray_tracing::make_structure(ray_draw const &Draw, bui
 		// the data of the chunk changed
 		retire(outdated->second, Pass.value);
 	}
-	VkAccelerationStructureDeviceAddressInfoKHR addressinfo{};
-	addressinfo.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR;
-	addressinfo.accelerationStructure = structure;
 	auto &entry{m_bottoms[Draw.key]};
 	entry.storage = std::move(storage);
 	entry.handle = structure;
-	entry.address = vkGetAccelerationStructureDeviceAddressKHR(handle, &addressinfo);
+	entry.address = addressOf(handle, structure);
 	entry.generation = source.generation;
 	entry.used = Pass.frame;
 	entry.bytes = sizes.accelerationStructureSize + (generated ? generated->size() : 0);
@@ -744,6 +773,7 @@ ray_tracing::bottom const *ray_tracing::make_structure(ray_draw const &Draw, bui
 	entry.updateScratch = sizes.updateScratchSize;
 	m_bottombytes += entry.bytes;
 	build.info.dstAccelerationStructure = structure;
+	build.key = Draw.key;
 	build.scratch = Pass.scratchsize;
 	Pass.scratchsize += alignedTo(sizes.buildScratchSize, m_scratchalignment);
 	Pass.builds.push_back(build);
@@ -893,6 +923,70 @@ void ray_tracing::record_builds(command_stream *Commands, frame_data &Frame, bui
 	// the top level structure reads them, and its build uses the scratch memory again
 	build_barrier(Commands, VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR, VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
 	              VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR | VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR);
+	measure(Commands, Frame, Pass);
+}
+
+void ray_tracing::measure(command_stream *Commands, frame_data &Frame, build_pass const &Pass) const
+{
+	if (Frame.compactedSizes == VK_NULL_HANDLE)
+	{
+		return;
+	}
+	std::vector<VkAccelerationStructureKHR> structures;
+	for (auto const &build : Pass.builds)
+	{
+		if ((build.info.flags & VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_COMPACTION_BIT_KHR) != 0)
+		{
+			structures.push_back(build.info.dstAccelerationStructure);
+			Frame.measured.emplace_back(build.key, build.info.dstAccelerationStructure);
+		}
+	}
+	if (structures.empty())
+	{
+		return;
+	}
+	Commands->reset_query_pool(Frame.compactedSizes, 0, static_cast<std::uint32_t>(structures.size()));
+	Commands->WriteCompactedSizes(structures, Frame.compactedSizes);
+}
+
+void ray_tracing::compact(command_stream *Commands, frame_data &Frame, std::uint64_t const Value)
+{
+	auto const measured{std::exchange(Frame.measured, {})};
+	std::vector<VkDeviceSize> sizes(measured.size());
+	if (measured.empty() || (vkGetQueryPoolResults(m_device->handle(), Frame.compactedSizes, 0, static_cast<std::uint32_t>(sizes.size()), sizes.size() * sizeof(VkDeviceSize), sizes.data(), sizeof(VkDeviceSize), VK_QUERY_RESULT_64_BIT) != VK_SUCCESS))
+	{
+		return;
+	}
+	auto copied{false};
+	for (std::size_t index = 0; index < measured.size(); ++index)
+	{
+		auto const &[key, handle]{measured[index]};
+		auto const lookup{m_bottoms.find(key)};
+		// one made anew since is measured by itself
+		if ((lookup == m_bottoms.end()) || (lookup->second.handle != handle) || (sizes[index] == 0))
+		{
+			continue;
+		}
+		auto [storage, structure]{makeBottom(sizes[index], memory_kind::device)};
+		if (structure == VK_NULL_HANDLE)
+		{
+			break;
+		}
+		Commands->CopyCompacted(handle, structure);
+		copied = true;
+		auto &entry{lookup->second};
+		retire(entry, Value);
+		entry.bytes = entry.bytes - entry.storage->size() + storage->size();
+		m_bottombytes += entry.bytes;
+		entry.storage = std::move(storage);
+		entry.handle = structure;
+		entry.address = addressOf(m_device->handle(), structure);
+	}
+	if (copied)
+	{
+		build_barrier(Commands, VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR, VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
+		              VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR | VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR);
+	}
 }
 
 // the buffers of the records and the instances of the frame, for Count of them; returns for how many there is memory
@@ -1009,6 +1103,7 @@ void ray_tracing::build(command_stream *Commands, std::uint32_t const Slot, std:
 	}
 	auto &frame{m_frames[Slot]};
 
+	compact(Commands, frame, Value);
 	build_pass pass{.value = Value, .frame = Frame};
 	find_structures(Draws, pass);
 	updateMoved(pass);
