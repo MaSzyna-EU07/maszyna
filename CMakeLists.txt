@@ -1334,6 +1334,8 @@ set(CORE_SOURCES
 "physics/components/traction.cpp"
 "physics/components/trainpower.cpp"
 "physics/components/wheelsetadhesion.cpp"
+"physics/components/independentwatch.cpp"
+"physics/components/springreturn.cpp"
 "physics/components/wipers.cpp"
 "physics/couplerphysics.cpp"
 "physics/consistbraking.cpp"

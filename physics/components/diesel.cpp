@@ -65,7 +65,7 @@ void physics::Vehicle::WaterHeaterCheck(double const /*Timestep*/)
 	WaterHeater.is_active = false == WaterHeater.is_damaged && true == (lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable()) && true == WaterHeater.is_enabled && true == WaterHeater.breaker &&
 	                        (WaterHeater.is_active || WaterHeater.config.temp_min < 0 || diesel.heat.temperatura1 < WaterHeater.config.temp_min);
 
-	WaterHeater.is_damaged = true == WaterHeater.is_damaged || (true == WaterHeater.is_active && false == WaterPump.is_active);
+	WaterHeater.is_damaged = true == WaterHeater.is_damaged || (true == WaterHeater.is_active && false == WaterPump.is_active && false == heaterOwnPump());
 
 	if (WaterHeater.config.temp_max > 0 && diesel.heat.temperatura1 > WaterHeater.config.temp_max)
 	{
@@ -353,7 +353,13 @@ double physics::Vehicle::DieselElectricTargetRevolutions()
 {
 	double tmp;
 
-	if (EIMCtrlType > 0) // sterowanie cyfrowe
+	auto const byCircuit{dieselCircuitTakesEffort()};
+	if (byCircuit)
+	{
+		// the main circuit sets the revolutions itself, by the power it is asked for
+		tmp = dieselMainCircuit->TargetRevolutions() / 60.0;
+	}
+	else if (EIMCtrlType > 0) // sterowanie cyfrowe
 		tmp = (DElist[0].RPM + (DElist[MainCtrlPosNo].RPM - DElist[0].RPM) * std::max(0.0, eimicReal)) / 60.0;
 	else
 		tmp = DElist[dieselEngineHeldIdle() ? MainCtrlNoPowerPos() : mainCtrlPos].RPM / 60.0;
@@ -369,6 +375,12 @@ double physics::Vehicle::DieselElectricTargetRevolutions()
 		tmp = std::max(tmp, std::min(EngineMaxRPM(), trainHeating.config.engineRpm) / 60.0);
 	}
 	// NOTE: fake diesel.fill calculation for the sake of smoke emitter which uses this parameter to determine smoke opacity
+	if (byCircuit)
+	{
+		// no table of the positions to take the greatest current from
+		diesel.fill = std::clamp(0.2 + 0.35 * (tmp - enrot), 0.05, 1.0);
+		return tmp;
+	}
 	diesel.fill = std::clamp(0.2 + 0.35 * (tmp - enrot) + 0.5 * (std::abs(Im) / DElist[MainCtrlPosNo].Imax), 0.05, 1.0);
 	return tmp;
 }
@@ -397,7 +409,13 @@ void physics::Vehicle::DieselElectricGovernedRevolutions(double const Target, do
 	// the revolutions set ramp from where they were: with a starter from 0 as it begins to turn the engine, else from the
 	// engine's own
 	auto const rampFrom{dieselGovernor.IsEngaged() || cranking ? dieselGovernor.SetRevolutions() : enrot};
-	auto const setRevolutions{RampEngineRevolutions(rampFrom, Target, dt)};
+	auto setRevolutions{RampEngineRevolutions(rampFrom, Target, dt)};
+	if (dieselCircuitTakesEffort() && rampFrom > Target && Target > 0.0)
+	{
+		// a circuit which takes the effort moves its target a little with each step: coming down, the ramp stops at it as
+		// it does going up, rather than a whole step of it under, which the next step would take back
+		setRevolutions = std::max(setRevolutions, Target);
+	}
 	if (Target <= 0.0)
 	{
 		crankingTime = 0.0;
@@ -436,6 +454,12 @@ void physics::Vehicle::DieselElectricGovernedRevolutions(double const Target, do
 // the rating of the governor by WWList, whatever the positions take now, set once
 void physics::Vehicle::dieselEnsureGovernorRating()
 {
+	if (false == dieselGovernor.HasRating() && dieselCircuitTakesEffort())
+	{
+		// no WWList: the rated revolutions of the engine by the main circuit, the moments by DieselFullLoad
+		dieselGovernor.SetRating(dieselMainCircuit->RatedRevolutions(), 0.0);
+		return;
+	}
 	if (false == dieselGovernor.HasRating())
 	{
 		// by WWList, whatever the positions take now
@@ -459,7 +483,8 @@ void physics::Vehicle::dieselTurnStarter(double const setRevolutions, double con
 		}
 		// the generator turns the engine as a series motor on the battery against the compression and the friction of
 		// the engine, the more of it the colder the oil
-		auto const oil{dieselCooling.config.enabled ? dieselCooling.Oil() : diesel.heat.To};
+		auto const *cooling{CoolingInUse()};
+		auto const oil{cooling != nullptr ? cooling->Oil() : diesel.heat.To};
 		auto const resisting{engineGuard.crankingMoment * (1.0 + engineGuard.crankingOilFactor * std::max(0.0, 75.0 - oil))};
 		auto const driving{selectiveStarterMoment(enrot)};
 		auto const balance{enrot > 0.0 || driving > resisting ? driving - resisting : 0.0};
@@ -564,6 +589,13 @@ void physics::Vehicle::DieselElectricTractionForce(double tmp, double const dt)
 		lineContactors.Open();
 	// the current, the voltage and the force by the main circuit of the vehicle's own parts, MainGenerator: and the rest
 	auto const circuit{DieselCircuitInCharge()};
+	if (false == circuit && dieselCircuitTakesEffort())
+	{
+		// a circuit which takes the effort set, left undefined or shunting: there is no table of the positions to drive
+		// by in its place
+		dieselCircuitWithoutDrive();
+		return;
+	}
 	if (circuit && false == dieselMainCircuit->InVehicleDrive())
 	{
 		DieselElectricCircuitStep(dt);
@@ -787,6 +819,14 @@ void physics::Vehicle::completeDieselCircuitDefinition()
 		    .positions = MainCtrlPosNo,
 		    .fillSteps = dieselGovernor.HasFillSteps() ? dieselGovernor.config.fillSteps.size() : 0,
 		    .wheelsets = nAxles,
+		    .wheelDiameter = wheelDiameter,
+		    .transmissionRatio = Transmision.Ratio,
+		    .transmissionEfficiency = Transmision.Efficiency,
+		    .brakePipeHigh = brakes.config.pipeHighPressure,
+		    .brakePipeLow = brakes.config.pipeLowPressure,
+		    .engineWater = diesel.heat.Twy,
+		    .oil = diesel.heat.To,
+		    .oilWater = diesel.heat.Twy2,
 		});
 		if (dieselMainCircuit->HasOwnDynamicBrake() && DEDynamicBrake.source == diesel_electric_dynamic_brake::control::none)
 		{
@@ -803,7 +843,41 @@ bool physics::Vehicle::DieselCircuitBrakes() const
 
 bool physics::Vehicle::DieselCircuitInCharge() const
 {
-	return EIMCtrlType == 0 && false == ShuntMode && dieselMainCircuit && dieselMainCircuit->IsDefined();
+	return (EIMCtrlType == 0 || dieselCircuitTakesEffort()) && false == ShuntMode && dieselMainCircuit && dieselMainCircuit->IsDefined();
+}
+
+std::vector<physics::DieselElectricMainCircuit::Indication> physics::Vehicle::DieselCircuitIndications() const
+{
+	if (false == DieselCircuitInCharge())
+	{
+		return {};
+	}
+	auto indications{dieselMainCircuit->Indications()};
+	if (indications.empty())
+	{
+		return indications;
+	}
+	if (auto const *cooling{CoolingInUse()})
+	{
+		indications.emplace_back("t_nt", cooling->OilWater());
+		indications.emplace_back("t_charge_air", cooling->ChargeAir());
+	}
+	indications.emplace_back("fuel_rate_lh", diesel.fuelConsumptionActual);
+	return indications;
+}
+
+std::optional<physics::DieselElectricMainCircuit::DriveIndication> physics::Vehicle::DieselCircuitDrive() const
+{
+	if (false == DieselCircuitInCharge())
+	{
+		return std::nullopt;
+	}
+	return dieselMainCircuit->DriveIndications(travelSpeed * (DirAbsolute != 0 ? static_cast<double>(DirAbsolute) : 1.0));
+}
+
+bool physics::Vehicle::dieselCircuitTakesEffort() const
+{
+	return dieselMainCircuit && dieselMainCircuit->TakesEffort();
 }
 
 std::span<double const> physics::Vehicle::circuitForceShares() const
@@ -856,6 +930,7 @@ void physics::Vehicle::DieselElectricCircuitStep(double const dt)
 	    .partMotors = motorDisconnector.IsOn(),
 	    .stage = scndCtrlPos,
 	};
+	dieselCircuitEffortInputs(inputs);
 	dieselCircuitMotorSpeeds(inputs.motorOmega);
 	auto const wasTripped{circuit.IsOvercurrentTripped()};
 	circuit.Update(inputs);
@@ -863,6 +938,10 @@ void physics::Vehicle::DieselElectricCircuitStep(double const dt)
 	// the current of a traction motor: that of the one which carries the most, or what the circuit gives the vehicle for it
 	Im = circuit.VehicleCurrent();
 	EngineVoltage = circuit.Voltage();
+	if (circuit.TakesEffort())
+	{
+		dieselCircuitBrakeAndSand(circuit);
+	}
 	// as the ST44's drive took it, by the current it gives the vehicle
 	EnginePower = circuit.InVehicleDrive() ? EngineVoltage * Im / 1000.0 : 0.001 * circuit.Voltage() * circuit.Current();
 	// the second controller shows the stage the relays set, as with AutoRelay=Yes, whatever it was set to
@@ -922,6 +1001,100 @@ void physics::Vehicle::dieselCircuitOwnDynamicBrake(DieselElectricMainCircuit co
 	if (DEDynamicBrake.blending)
 	{
 		brakes.distributor->SetED(DEDynamicBrake.max_force > 0.0 ? DEDynamicBrake.force / DEDynamicBrake.max_force : 0.0);
+	}
+}
+
+// the vehicle whose desk the locomotives coupled for control are driven from
+physics::Vehicle const &physics::Vehicle::vehicleOfControlDesk() const
+{
+	if (CabMaster())
+	{
+		return *this;
+	}
+	for (auto const end : VehicleEnds)
+	{
+		auto const *vehicle{this};
+		auto const *coupler{&Couplers[end]};
+		while (coupler->Connected != nullptr && coupler->Connected != this && coupler->CouplingFlag.HasAny(Coupling::control))
+		{
+			vehicle = coupler->Connected;
+			if (vehicle->CabMaster())
+			{
+				return *vehicle;
+			}
+			// on through the other end of the one reached
+			coupler = &vehicle->Couplers[Opposite(coupler->ConnectedEnd())];
+		}
+	}
+	return *this;
+}
+
+// what a main circuit which takes the effort set is given besides: the effort and the speed along the reverser, the
+// cooling, the air, the brake handle and the button of the priority of the dynamic brake
+void physics::Vehicle::dieselCircuitEffortInputs(DieselElectricMainCircuit::Inputs &inputs) const
+{
+	auto const driveReady{lineBreaker.IsClosed() && DirAbsolute != 0};
+	auto const *const cooling{CoolingInUse()};
+	inputs.effort = driveReady ? eimicReal : 0.0;
+	inputs.speed = travelSpeed * (DirAbsolute != 0 ? static_cast<double>(DirAbsolute) : 1.0);
+	inputs.driveReady = driveReady;
+	inputs.rapidBrakeSetting = brakes.delaySetting == bdelay_R;
+	inputs.compressorShaftPower = 1000.0 * dieselCompressorLoad();
+	inputs.mainAirPressure = air.MainReservoirPressure();
+	// the handle of the train brake the driver has a hand on: a unit driven from another one, its own handle left where it
+	// was (at the lap with no driver), goes by that of the unit with the master desk
+	auto const &desk{vehicleOfControlDesk()};
+	inputs.brakeHandleRunning = desk.brakes.HandlePosition() < desk.brakes.driverValve->GetPos(bh_RP) + 0.5;
+	// no height in the sceneries yet: the gfx.atmosphere.altitude of eu07.ini is for the sky and would derate every
+	// engine of a scenery which sets it
+	inputs.heightAboveSea = 0.0;
+	inputs.compressorWorking = air.compressor.IsRunning();
+	inputs.engineLoadOff = loadShed;
+	inputs.edPriorityButton = std::ranges::any_of(std::array<int, 3>{0, 1, 2}, [this](int const button) {
+		return brakes.universalButtonPressed[button] && (brakes.config.universalButtonActions[button] & TUniversalBrake::ub_EDPriority) != 0 && (lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable());
+	});
+	// the button is on the head of that handle: a unit driven from another one takes what it has set there
+	if (auto const *const deskCircuit{desk.DieselCircuit()}; &desk != this && deskCircuit != nullptr && deskCircuit->TakesEffort())
+	{
+		inputs.deskPrecedenceOff = deskCircuit->IsDynamicBrakePrecedenceOff();
+	}
+	inputs.engineWaterTemperature = diesel.heat.Twy;
+	if (cooling != nullptr)
+	{
+		inputs.radiatorFanPower = cooling->FanPower();
+		inputs.engineWaterTemperature = cooling->EngineWater();
+		inputs.chargeAirTemperature = cooling->ChargeAir();
+	}
+}
+
+// a main circuit which takes the effort set brakes with its motors itself, by the train brake too: the distributor
+// valve then gives the cylinders no more than the pressure of the force left to the friction brake; and its control of
+// the slip sands as the automatic sanding of the vehicle, where that is allowed
+void physics::Vehicle::dieselCircuitBrakeAndSand(DieselElectricMainCircuit const &circuit)
+{
+	brakes.electrodynamic.on = circuit.IsDynamicBraking();
+	auto const left{circuit.BlendedBrakeForce()};
+	brakes.distributor->SetOwnPressureLimit(left < 0.0 ? -1.0 : brakePressureForForce(left));
+	if (auto const sand{circuit.SandRequested() && SandDoseAutoAllow && Sand > 0}; sand != SandDoseAuto)
+	{
+		SandboxAuto(sand, range_t::unit);
+	}
+}
+
+// a main circuit which takes the effort set gives none: no current, no voltage, no force
+void physics::Vehicle::dieselCircuitWithoutDrive()
+{
+	Im = 0.0;
+	EngineVoltage = 0.0;
+	ft = 0.0;
+	Fw = 0.0;
+	Mw = 0.0;
+	motorMoment = 0.0;
+	brakes.electrodynamic.on = false;
+	brakes.distributor->SetOwnPressureLimit(-1.0);
+	if (SandDoseAuto)
+	{
+		SandboxAuto(false, range_t::unit);
 	}
 }
 
@@ -1352,8 +1525,12 @@ bool physics::Vehicle::dizel_StartupCheck()
 		engineisready = false;
 		diesel.startupRequested = false;
 	}
-	// test the water circuits and water temperature
-	if (true == diesel.heat.PA)
+	// test the water circuits and water temperature: with its water only too cold the main circuit may start it all the
+	// same (DieselElectricMainCircuit::StartsCold())
+	auto const &heat{diesel.heat};
+	auto const onlyWaterCold{heat.water.is_cold && false == (heat.water.is_hot || heat.water_aux.is_cold || heat.water_aux.is_hot || heat.oil.is_cold || heat.oil.is_hot || heat.engine_is_hot)};
+	auto const coldStart{onlyWaterCold && dieselMainCircuit && dieselMainCircuit->StartsCold(heat.temperatura1)};
+	if (true == diesel.heat.PA && false == coldStart)
 	{
 		engineisready = false;
 		// TBD, TODO: reset startup procedure depending on pump and heater control mode
@@ -1374,6 +1551,10 @@ bool physics::Vehicle::dizel_Update(double dt)
 	WaterHeaterCheck(dt);
 	OilPumpCheck(dt);
 	FuelPumpCheck(dt);
+	if (dieselMainCircuit)
+	{
+		dieselMainCircuit->UpdateStart(diesel.startupRequested, dt);
+	}
 	// the engine being started fires once the starter has turned it a while; one stopped meanwhile starts over
 	diesel.firingCountdown = (lineBreaker.IsClosed() ? std::max(0.0, diesel.firingCountdown - dt) : 0.0);
 
@@ -1395,14 +1576,17 @@ bool physics::Vehicle::dizel_Update(double dt)
 		diesel.firingCountdown = diesel.smokeDelay;
 		if (false == (dieselGovernor.config.enabled && dieselGovernor.config.crankingRpm > 0.0))
 		{
-			// without a starter of its own the engine starts at a third of its idling revolutions
+			// without a starter of its own the engine starts at a third of its idling revolutions (those of the first
+			// row of DElist; the BR 285, whose circuit sets the revolutions itself, has a starter: CrankingRpm)
 			enrot = std::max(enrot,
 			                 0.35 * ( // TODO: dac zaleznie od temperatury i baterii
 			                            EngineType == TEngineType::DieselEngine ? diesel.minRevolutions : DElist[0].RPM / 60.0));
 		}
 	}
 
-	diesel.spinningUp = diesel.spinningUp && lineBreaker.IsClosed() && enrot < 0.95 * (EngineType == TEngineType::DieselEngine ? diesel.minRevolutions : DElist[0].RPM / 60.0);
+	// up to the idling revolutions of the drive: those of the main circuit where it sets them, the first row of DElist being
+	// empty then
+	diesel.spinningUp = diesel.spinningUp && lineBreaker.IsClosed() && enrot < 0.95 * Drive().AiIdleRevolutions(*this);
 
 	if (true == lineBreaker.IsClosed() && false == FuelPump.is_active)
 	{
@@ -1423,8 +1607,8 @@ bool physics::Vehicle::dizel_Update(double dt)
 	}
 
 	dizel_Heat(dt);
-	// the protections of the engine of the ST44, with its circuit
-	if (HasEmergencyExcitation())
+	// the protections of the engine of the ST44, with its circuit, and of a circuit which asks for them
+	if (HasEngineGuard())
 	{
 		selectiveEngineGuard();
 	}
@@ -1961,6 +2145,10 @@ void physics::Vehicle::dizel_HeatSet(float const Value)
 	diesel.heat.temperatura1 = Value;
 	diesel.heat.temperatura2 = Value;
 	dieselCooling.Set(Value);
+	if (auto *const own{dieselMainCircuit ? dieselMainCircuit->OwnCooling() : nullptr})
+	{
+		own->Set(Value);
+	}
 }
 
 // calculates diesel engine temperature and heat transfers
@@ -1994,10 +2182,11 @@ void physics::Vehicle::DieselElectricFuel(double const dt)
 
 void physics::Vehicle::dizel_Heat(double const dt)
 {
-	if (dieselCooling.config.enabled)
+	if (auto *const cooling{coolingInUse()}; cooling != nullptr)
 	{
-		// CoolingModel=HeatBalance: the temperatures by the heat balance of the engine and its two circuits
-		heatBalanceCooling(dt);
+		// CoolingModel=HeatBalance, or the cooling of the circuit's own type: the temperatures by the heat balance of the
+		// engine and its two circuits
+		heatBalanceCooling(*cooling, dt);
 		updateTemperatureFlags(diesel.heat, lineBreaker.IsClosed());
 		return;
 	}

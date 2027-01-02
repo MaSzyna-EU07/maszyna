@@ -21,10 +21,12 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include "physics/components/enginecooling.h"
+
 namespace physics
 {
 
-class DieselCooling
+class DieselCooling final : public EngineCooling
 {
   public:
 	struct Config
@@ -68,34 +70,18 @@ class DieselCooling
 	};
 	Config config;
 
-	struct Inputs
-	{
-		double fuel{0.0}; // the fuel the engine burns [kg/s]
-		double shaftPower{0.0}; // the power the engine gives its shaft [W]
-		double engineRpm{0.0};
-		double ambient{20.0}; // [degrees C]
-		double speed{0.0}; // of the vehicle [m/s]
-		// the control from the desk (ch. 7.9.3): automatic, the thermostats work the shutters and the fan; by hand, the
-		// switches of the water and oil shutters and of the fan open them and fill its coupling. the cylinders need air
-		bool automatic{true};
-		bool waterShutters{false};
-		bool oilShutters{false};
-		bool fan{false};
-		bool air{true};
-		bool heater{false}; // the water heater working, the water pump with it
-		double dt{0.0};
-	};
-	void Update(Inputs const &In);
+	using Inputs = EngineCooling::Inputs;
+	void Update(Inputs const &In) override;
 	// all at the temperature
-	void Set(double Temperature);
+	void Set(double Temperature) override;
 
-	double EngineWater() const { return engineWater; }
-	double Oil() const { return oil; }
-	double OilWater() const { return oilWater; }
-	double FanRpm() const { return fanRpm; }
-	double FanPower() const { return fanPower; } // [W], what the coupling takes from the shaft
-	bool EngineShutters() const { return engineShutters; }
-	bool OilShutters() const { return oilShutters; }
+	double EngineWater() const override { return engineWater; }
+	double Oil() const override { return oil; }
+	double OilWater() const override { return oilWater; }
+	double FanRpm() const override { return fanRpm; }
+	double FanPower() const override { return fanPower; } // [W], what the coupling takes from the shaft
+	bool EngineShutters() const override { return engineShutters; }
+	bool OilShutters() const override { return oilShutters; }
 
 	struct State
 	{

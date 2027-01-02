@@ -222,6 +222,8 @@ enum TUniversalBrake // możliwe działania uniwersalnego przycisku hamulca
 	ub_AntiSlipBrake = 0x10, // przycisk przyhamowania przeciwposlizgowego - ZR
 	                         /// <summary>Button switching the driver's limit of the electrodynamic brake over (EDLimitPN; the vehicle).</summary>
 	ub_EDLimit = 0x40, // przycisk ograniczenia hamulca ED - POJAZD
+	                         /// <summary>The button on the head of the TRAXX's brake handle: each press turns the precedence of the dynamic brake over the train brake off or on again (a circuit which takes it, the BR 285's).</summary>
+	ub_EDPriority = 0x20, // przycisk w główce dźwigni hamulca TRAXX: wyłączenie/włączenie pierwszeństwa hamulca ED
 	                         /// <summary>Reserved sentinel — last bit flag (highest bit).</summary>
 	ub_Ostatni = 0x80000000 // ostatnia flaga bitowa
 };
@@ -371,6 +373,10 @@ class TBrake
 	weather_physics::brake_material Material{weather_physics::brake_material::cast_iron};
 	/// <summary>The share of the friction the water and the ice on the brakes leave, set by the vehicle every step.</summary>
 	double WeatherFactor{1.0};
+	/// <summary>The share of its friction at rest the friction pair loses with each km/h (Brake: DiskMuV); 0, the friction is the material's alone.</summary>
+	double FrictionSpeedFade{0.0};
+	/// <summary>The share of the friction the heat of the discs leaves, set by the vehicle every step; 1, the heat takes none.</summary>
+	double HeatFactor{1.0};
 	/// <summary>Maximum brake cylinder pressure [bar] in service braking.</summary>
 	double MaxBP = 0.0; // najwyzsze cisnienie
 	/// <summary>Number of braked axles on the vehicle.</summary>
@@ -440,6 +446,16 @@ class TBrake
 	void weather_factor(double const Factor)
 	{
 		WeatherFactor = Factor;
+	}
+	/// <summary>Sets the share of its friction at rest the friction pair loses with each km/h (Brake: DiskMuV); 0, none.</summary>
+	void SetFrictionSpeedFade(double const Fade)
+	{
+		FrictionSpeedFade = Fade;
+	}
+	/// <summary>Sets the share of the friction the heat of the discs leaves; 1, none taken.</summary>
+	void SetHeatFactor(double const Factor)
+	{
+		HeatFactor = Factor;
 	}
 	/// <summary>
 	/// Advances the brake distributor for one simulation step and returns the net
@@ -579,6 +595,15 @@ class TBrake
 	/// </summary>
 	/// <param name="EDstate">ED brake intensity (0..1).</param>
 	virtual void SetED(double const EDstate) { /* no effect for this device type */ } // stan hamulca ED do luzowania
+	/// <summary>
+	/// Holds the cylinder pressure the distributor gives by the brake pipe to at most the given one, for a dynamic brake
+	/// which gives the rest of the braking force; the local brake and the anti-slip brake aren't held. Default no-op;
+	/// overridden where supported.
+	/// </summary>
+	/// <param name="Limit">The most pressure [bar]; under 0, not held.</param>
+	virtual void SetOwnPressureLimit(double const /*Limit*/) { /* no effect for this device type */ }
+	/// <summary>The most pressure the distributor gives the cylinders by the brake pipe (SetOwnPressureLimit()) [bar]; under 0, not held.</summary>
+	virtual double OwnPressureLimit() const { return -1.0; }
 	/// <summary>Sets the universal-button flags (see TUniversalBrake).</summary>
 	/// <param name="flag">Combined ub_* flags.</param>
 	virtual void SetUniversalFlag(int flag)
@@ -1102,12 +1127,39 @@ class TKE : public TBrake
 	double LBP = 0.0; // cisnienie hamulca pomocniczego
 	/// <summary>Disc brakes rather than cast iron blocks, which keeps the rapid step on; set in Init from the friction material.</summary>
 	bool DiscFriction = false; // tarczowki, nie zeliwo
+	/// <summary>The most pressure the distributor gives the cylinders by the brake pipe (SetOwnPressureLimit()); under 0, not held.</summary>
+	double OwnLimit{-1.0};
 
 	// the parts of GetPF() and CheckState()
 	double CylinderFlowKE(double IMP, double BCP, double BVP, double Vel, double dt);
 	void CheckStateHeld(double BCP, double VVP, double CVP);
 
   public:
+	/// <summary>
+	/// The nozzles the impulse chamber fills and empties through, which set the times of the cylinders, in the unit the
+	/// flows of the valve are counted in: the one of G, and the one which opens beside it in P and R.
+	/// </summary>
+	struct ChamberNozzles
+	{
+		double fillG{0.113}; // Brake: KEFillG
+		double fillPR{0.636}; // Brake: KEFillPR
+		double releaseG{0.139}; // Brake: KEReleaseG
+		double releasePR{0.283}; // Brake: KEReleasePR
+	};
+	/// <summary>Sets the nozzles of the impulse chamber.</summary>
+	void SetChamberNozzles(ChamberNozzles const &Set)
+	{
+		ImpulseNozzles = Set;
+	}
+	/// <summary>Holds the pressure the distributor gives the cylinders by the brake pipe to at most the given one [bar]; under 0, not held.</summary>
+	void SetOwnPressureLimit(double const Limit) override
+	{
+		OwnLimit = Limit;
+	}
+	double OwnPressureLimit() const override
+	{
+		return OwnLimit;
+	}
 	/// <summary>What the valve keeps from one step to the next beside the air in its reservoirs (see TBrake::latches()).</summary>
 	std::vector<double> latches() const override;
 	void latches(std::vector<double> const &State) override;
@@ -1147,6 +1199,9 @@ class TKE : public TBrake
 		CntrlRes = std::make_shared<TReservoir>();
 		Brak2Res = std::make_shared<TReservoir>();
 	}
+
+  private:
+	ChamberNozzles ImpulseNozzles;
 };
 
 /// <summary>
@@ -1236,6 +1291,9 @@ class TDriverHandle
 	/// <param name="Overcharge">The overcharge let in by itself after a braking [bar], 0 for none.</param>
 	/// <param name="FillRate">How fast the pressure set rises [bar/s], 0 for by the difference of the pressures.</param>
 	virtual bool SetRelease(double Overcharge, double FillRate) { return false; }
+	/// <summary>Sets the drop of the first stage of the service brake: set to braking from release the valve takes the
+	/// control pressure at once this much under the working pressure (BrakeHandleFirstStage of Cntrl.) [bar]; 0, none.</summary>
+	virtual void SetFirstStage(double Drop) { /* no effect for this device type */ }
 	/// <summary>Sets the manual overcharge button state.</summary>
 	/// <param name="Active">True while the button is pressed.</param>
 	virtual void OvrldButton(bool Active); // przycisk recznego przeladowania/asymilacji
@@ -1482,6 +1540,8 @@ class TMHZ_6P : public TDriverHandle
 	double OverloadPressureDecrease = 0.002; // predkosc spadku cisnienia przy asymilacji
 	/// <summary>Filling-stroke valve opening multiplier when no wave is active.</summary>
 	double FillingStrokeFactor = 1.0; // mnożnik otwarcia zaworu przy uderzeniowym (bez fali)
+	/// <summary>The drop of the first stage of the service brake under the working pressure [bar]; 0, none.</summary>
+	double FirstStage = 0.0;
 	/// <summary>Lookup of bh_* function codes to handle position values.</summary>
 	static std::array<double, 11> const pos_table; //= { -2, 10, -1, 0, 0, 2, 9, 10, 0, 0, 0 };
 
@@ -1491,6 +1551,7 @@ class TMHZ_6P : public TDriverHandle
   public:
 	/// <summary>Computes brake pipe flow for the 6P handle.</summary>
 	double GetPF(double i_bcp, double PP, double HP, double dt, double ep) override;
+	void SetFirstStage(double Drop) override { FirstStage = std::max(0.0, Drop); }
 	/// <summary>Initialises CP and enables the time chambers.</summary>
 	void Init(double Press) override;
 	std::vector<double *> pressures() override;

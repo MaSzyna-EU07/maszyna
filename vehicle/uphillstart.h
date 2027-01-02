@@ -40,14 +40,18 @@ struct situation {
 	bool consist_released{false}; // the brakes of the train are off, the hold of the start not counted
 	// the brakes of the train charged to what the pipe has: else the brake that holds the train has no air
 	bool consist_charged{true};
+	// the locomotive holds its tractive force off while the handle of the train brake is off running: the power
+	// can't come before the release
+	bool traction_held{false};
 };
 
 // a start begins: the whole train at a stand on the train brake, charged, and asked to go
 bool begins(situation const &Now);
 // the train rolls back all the same: the rules for a train slipping back take over
 bool rolls_back(situation const &Now);
-// the power holds the train, so the train brake can be released. Holdtime: since the start began, or since the last
-// step of the top-up [s]
+// the power holds the train, so the train brake can be released; or the power can't come with the brake applied
+// (situation::traction_held), and follows against the brake as it releases. Holdtime: since the start began, or since
+// the last step of the top-up [s]
 bool power_holds(situation const &Now, double Holdtime);
 // the release phase is over: the brakes are off, or they don't come off. Releasetime: since it began [s]
 bool released(situation const &Now, double Releasetime);

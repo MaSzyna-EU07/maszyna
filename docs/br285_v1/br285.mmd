@@ -1,0 +1,319 @@
+// BR 285 (Bombardier TRAXX F140 DE): the multimedia file of dynamic/pkp/br285_v1, to go with docs/br285_v1/br285.fiz.
+// it is the SVN's br285.mmd as it is (the models, the cabs, the animations and the sounds are the SVN's), with what the
+// physics of the new .fiz drives added or changed, each place marked "BR 285 physics:". the physics is described in
+// docs/br285-physics.md. what is new against the SVN's file:
+//   sounds: the engine's pumps (oilpump:, fuelpump:, waterpump:), the Webasto (waterheater:), the hydrostatic fan of
+//     the cooling (radiatorfan1:), the turbocharger (turbo:), the fan of the braking resistor
+//     (brakingresistorventilator:); the engine: entry covers 600 to 1800 rpm continuously (no positions any more)
+//   mainctrl: the eight positions of MCPN=7: EB+, EBconst, EB-, 0, T-, Tconst, T+, Tmax
+//   the cab: the switches of the pumps, of the Webasto and of the cooling, which the cab models of the SVN have no
+//     submodels for yet, are written out commented (//); the keyboard commands work without them
+//   the lamps i-dynamicbrake:, i-braking:, i-engine_overheat:, i-water_overheat:, i-oil_overheat:, i-loadoff:, which the
+//     physics lights, likewise commented where the cab has no lamp for them
+// sounds which no vehicle of the SVN has a recording for are given silence1.wav and say so: they play nothing until a
+// recording is made, and the physics drives them already
+models: br285.t3d
+animations: 8 0 0 4 2 0 0 0 0 4 -1
+lowpolyinterior: int.t3d
+animwheelprefix: wheel0
+animwiperprefix: wiper_
+endmodels
+
+locations:
+bogies: 5.033 -5.032 end
+tractionmotors: -5.17 5.15 end
+endlocations
+
+sounds:
+wheel_clatter: 70 -5.8 [9629]traxx-stukot2.wav -2.75 [9629]traxx-stukot1.wav 2.75 [9629]traxx-stukot2.wav 5.8  [9629]traxx-stukot1.wav end
+engine: {
+ amplitudefactor: 1.0
+ amplitudeoffset: 1.0
+ range: 150
+ crossfade: 150
+ placement: engine
+ soundproofing: [ 0.3 1 0.3 1 1 1 ]
+ soundend: 697_mtu_16v_stop.wav
+ sound500: silence1.wav pitch500: 600
+ sound600: 26284_mtu_16v_600.wav pitch600: 600
+ sound850: 697_mtu_16v_850.wav pitch850: 850
+ sound1600: 697_mtu_16v_1600.wav pitch1600: 1600
+ sound1900: 697_mtu_16v_1900.wav pitch1900: 1900 }
+// BR 285 physics: the revolutions of the MTU 16V 4000 R43L are set by the main circuit along its load line
+// (TraxxLoadLine:), 600 rpm idling to 1800 rpm at full power, 800 rpm at the most while the engine is cold; there are
+// no positions, the pitches above cover the whole range
+// BR 285 physics: the pumps of the engine, which the game runs for every diesel: the oil pump before and during the
+// start, the fuel pump, the water pump
+oilpump: { soundmain: 697_su45-oilpump_v2.wav range: 150 placement: engine }
+fuelpump: { soundmain: 697_su45-fuelpomp.wav range: 50 placement: engine }
+// no recording in the SVN: silence until there is one
+waterpump: { soundmain: silence1.wav range: 50 placement: engine }
+// BR 285 physics: the Webasto Thermo 300/350 (TraxxCooling: HeaterPower=35, its own pump; on between 40 and 45 deg C of
+// the water, HeaterMinTemperature, HeaterMaxTemperature); no recording in the SVN: silence until there is one
+waterheater: { soundmain: silence1.wav range: 50 placement: engine }
+// BR 285 physics: the one hydrostatic fan of the cooling (TraxxCooling: HydrostaticFan=Yes), its speed by the
+// thermostats of the HT water (88 to 95 deg C) and of the NT water (48 to 53 deg C), whatever the revolutions of the
+// engine; the hydrostatic fan of the 218 MD
+radiatorfan1: { soundmain: 218md_hydrostatyka.wav range: 25 placement: engine }
+// BR 285 physics: the turbocharger by the boost of the governor (TurboTime, BoostRatio); the 6H1800's recordings,
+// until the MTU 4000 has its own
+turbo: { amplitudefactor: 1.00 amplitudeoffset: -0.5 frequencyfactor: 1.2 frequencyoffset: 0.0 range: 100 placement: engine
+ crossfade: 85
+ soundproofing: [ 0.1 0.3 0.1 1 1 1 ]
+ sound40: silence1.wav pitch40: 40
+ sound73: 6h1800__turbo__8100.wav pitch73: 81
+ sound85: 6h1800__turbo__9900.wav pitch85: 99
+ sound170: silence1.wav pitch170: 168 }
+// BR 285 physics: the fan of the braking resistor (TraxxBrakeResistor:), slow over 20 kW a branch or 80 deg C, fast
+// over 400 kW or 200 deg C, standing under 60 deg C and whenever the DC link has no voltage; no recording in the SVN:
+// silence until there is one
+brakingresistorventilator: { soundmain: silence1.wav range: 50 placement: external }
+tractionmotor: {
+ amplitudefactor: 1.0
+ amplitudeoffset: 0.5
+ frequencyfactor: 0.378
+ frequencyoffset: 0.0
+ range: 100
+ crossfade: 75
+ sound1: silence1.wav pitch1: 1
+ sound75: e186_p75.wav pitch75: 75
+ sound210: e186_p210.wav pitch210: 210
+ sound365: e186_p365.wav pitch365: 365
+ sound525: e186_p525.wav pitch525: 525
+ sound660: e186_p660.wav pitch660: 660
+ sound1320: e186_p1320_z_660.wav pitch1320: 1320
+ sound13200: silence1.wav pitch13200: 13200 
+}
+curve: {
+ amplitudefactor: 1.35
+ amplitudeoffset: 1.35
+ range: 100
+ crossfade: 75
+ sound1: 697_104e_curve_1.wav
+ sound20: 697_104e_curve_2.wav
+ sound25: 20786_104e_curve_3.wav
+ sound30: 20786_104e_curve_2.wav
+ sound35: 20786_104e_curve_1.wav
+ sound50: 104e_3]curve.wav
+ sound80: silence1.wav }
+brake: {
+ amplitudefactor: 1.3
+ amplitudeoffset: 0.85 
+ range: 130
+ crossfade: 85
+ sound0: silence1.wav
+ sound1: disc_brake_1.wav
+ sound5: disc_brake_1.wav
+ sound7: silence1.wav
+ sound12: silence1.wav }
+derail: derail.wav 200
+include [ horn_set1.inc horn_set2.inc ] end 
+compressor: { soundbegin: e186_sprezarka_start.wav soundmain: e186_sprezarka_trwa.wav soundend: e186_sprezarka_koniec.wav placement: engine range: 30 }
+small-compressor: s-compressor-start.wav,s-compressor.wav,s-compressor-stop.wav 100
+converter: { soundbegin: e186_went_start.wav soundmain: e186_went_trwa.wav soundend: e186_went_koniec.wav placement: engine range: 30 }
+battery: { soundbegin: 24150_e483_start.wav soundmain: 24150_e483_bateria_trwa.wav soundend: e186_battery_stop.wav placement: engine }
+pantographup: { soundmain: 24150_traxx_pantograf_gora.wav placement: external }
+pantographdown: { soundmain: 24150_traxx_pantograf_dol.wav placement: external }
+sand: 20786_es64x4_sand_1.wav 20786_es64x4_sand_2.wav 20786_es64x4_sand_3.wav 25
+releaser: traxxodluzniacz1.wav traxxodluzniacz2.wav traxxodluzniacz3.wav 25
+outernoise: { range: 150 soundmain: runningnoise.wav }
+   unbrake: { soundmain: [1007]estluz.wav soundproofing: [ 0.0001 0.01 0.0001 1 1 1 ] }
+emergencybrake: { soundbegin: 24150_br185_nagle.wav soundmain: silence1.wav soundend: silence1.wav placement: internal }
+endsounds 
+
+internaldata:
+rainsound: { sound0: rainsound_default.wav sound30: rain_normal.wav sound70: rain_heavy.wav amplitudefactor: 0.5 }
+ buzzer: 24150_traxx_czuwak.flac
+ buzzershp: 24150_traxx_shp.flac
+ tachoclock: silence1.wav
+//switch: E186_hebel.wav
+ relay: silence1.wav
+ pneumaticrelay: c_sand.wav 
+ distancecounter: 26284_beep_traxx.wav
+  couplerattach: [ couplerattach_v2.wav couplerattach_default.wav couplerattach.wav ]
+  couplerdetach: [ couplerdetach_v2.wav couplerdetach_default.wav couplerdetach.wav ]
+  brakehoseattach: brakehoseattach.wav  // przewod glowny hamulca zapiecie
+  brakehosedetach: mainhosedetach.wav  // przewod glowny hamulca rozpiecie
+  mainhoseattach: mainhoseattach.wav  // przewod zasilajacy zapiecie
+  mainhosedetach: mainhosedetach.wav  // przewod zasilajacy rozpiecie
+  controlattach: controlattach.wav // ukrotnienie zapiecie
+  controldetach: controldetach.wav // ukrotnienie rozpiecie
+  gangwayattach: gangwaydetach.wav // mostek zapiecie
+  gengwaydetach: gengwaydetach.wav // mostek rozpiecie
+  heatingattach: heatingattach.wav // ogrzewanie zapiecie
+  heatingdetach: heatingdetach.wav // ogrzewanie rozpiecie
+ radiostop: 26284_koliber_rs_sygnal.wav
+brakesound: silence1.wav 1.0 0.0 0.2 0.9
+slipperysound: brake-slipp.wav 2.0 0.2  
+airsound3: [9629]traxx-hamulec-bezpieczenstwa.wav 0.25 -0.01
+airsound2: { soundmain: [1007]epc_release_pn_slow.wav amplitudefactor: 1000.0 amplitudeoffset: -0.15 offset: [-0.79, 1.9, 1.5] range: 10 }
+wiperfrompark: vectron_wiper_from_park.wav
+wipertopark: vectron_wiper_to_park.wav
+localbrakesound: { soundmain: [1007]epc_release_pn_slow.wav amplitudefactor: 0.5 amplitudeoffset: -0.01 offset: [-0.79, 1.9, 1.5] range: 20 }
+localbrakesound2: silence1.wav 0.1 -0.1
+runningnoise: {
+sound0: silence1.wav pitch0: 0.5
+sound10: 24150_e186_runningnoise_20.flac pitch10: 0.8
+sound20: 24150_e186_runningnoise_20.flac pitch20: 1
+sound40: 24150_e186_runningnoise_40_v2.flac pitch40: 1
+sound60: 24150_e186_runningnoise_60_v2.flac pitch60: 1
+sound80: 24150_e186_runningnoise_80_v2.flac pitch80: 1
+sound100: 24150_e186_runningnoise_100.flac pitch100: 1
+sound140: 24150_e186_runningnoise_140.flac pitch140: 1
+sound190: 24150_e186_runningnoise_140.flac pitch190: 1.35
+crossfade: 80 placement: internal amplitudefactor: 0.5 range: -1 }
+ ignition: { soundmain: 26284_traxx_ignition.wav range: 150 soundproofing: [ 0.3 1 0.3 1 1 1 ] }
+
+mechspring: 100      0.02 0.2 0.2 0.03 0.15  0.02   0.01
+enginespring: 1.5 100 0.3 450 0.15
+
+cab1definition:
+-1.65 1.5 6.57 1.65 1.5 8.05 
+driver1pos:
+0.926 3.276 6.724
+driver1sitpos:   
+-0.571 3.0 7.24
+cab1model: kabina_1_br285.t3d
+
+cab2definition:
+-1.65 1.5 -8.05 1.65 1.5 -6.57
+driver2pos:
+-0.15 3.276 -6.724
+driver2sitpos:
+0.571 3.0 -7.24
+cab2model: kabina_2_br285.t3d
+
+mainctrl: { nastawnik_mocy rot 0.0263 -0.0788 0.125
+sound0: 26284_traxx_nastawnik_eb+.wav
+sound1: 26284_traxx_nastawnik_eb_const.wav
+sound2: 26284_traxx_nastawnik_eb+.wav
+sound3: 26284_traxx_nastawnik_0.wav
+sound4: 26284_traxx_nastawnik_t-.wav
+sound5: 26284_traxx_nastawnik_t_const.wav
+sound6: 26284_traxx_nastawnik_t+.wav
+sound7: 26284_traxx_nastawnik_t+.wav
+ }
+// BR 285 physics: the master controller has the eight positions of MCPN=7, EB+, EBconst, EB-, 0, T-, Tconst, T+ and
+// Tmax (sound0 to sound7); EB+, EB-, T- and T+ spring back to their const (UCList: ReturnPositions=Yes). the lever of
+// the cab model has the marks of seven positions: the eighth needs a mark in kabina_1_br285 and kabina_2_br285
+scndctrl: { nastawnik_predkosci rot 0.04272 0.0 0.125
+sound0: 26284_traxx_nastawnik_0.wav
+sound1: 26284_traxx_nastawnik_t-.wav
+sound2: 26284_traxx_nastawnik_t_const.wav
+sound3: 26284_traxx_nastawnik_t-.wav
+sound4: 26284_traxx_nastawnik_t+.wav
+}
+brakectrl: { zasadniczy rot -0.03 0.0 0.125
+ sound-1: 26284_traxx_hamulec_const_v2.wav
+ sound0: 26284_traxx_hamulec_5bar.wav
+ sound1: 26284_traxx_hamulec_b-.wav
+ sound2: [ 26284_traxx_hamulec_const.wav 26284_traxx_hamulec_const_v2.wav ]
+ sound3:  26284_traxx_hamulec_b+ 
+ sound4: 26284_traxx_hamulec_5bar.wav }
+// BR 285 physics: the independent brake of the Traxx kind has five positions, released, less, const, more and applied
+// (LocBrakeHandleSprings=Yes); less and more spring back to const
+localbrake: { pomocniczy rot -0.02 0.1 0.125
+ sound0: 26284_traxx_nastawnik_t-.wav
+ sound5: 26284_traxx_hamulec_b-.wav
+ sound10: 26284_traxx_nastawnik_t+.wav } 
+ 
+main_sw: { pantografy rot 0.16 0.0 0.1 type: push soundinc: 24150_br285_hebel_silnik_on.wav sounddec: 24150_br285_hebel_silnik_off.wav }
+converter_sw: { wylacznik_glowny rot 0.1 0 0.1 type: push soundinc: 24150_br185_hebelws_on.wav sounddec: 24150_br185_hebelws_off.wav }
+security_reset_bt: { pedal_sifa rot 0.008 -0.008 0.15 soundinc: 20786_189_sifa_pedal_v2_on.wav sounddec: 20786_189_sifa_pedal_v2_of.wav }
+shp_reset_bt: { shp rot -0.08 0 0.1 soundinc: 24150_traxx_hebelon.wav sounddec: 24150_traxx_hebeloff.wav  amplitudefactor: 0.6 }
+sand_bt: { piasecznica rot 0.08 0 0.1 soundinc: 24150_br185_hebelws_on.wav sounddec: 24150_br185_hebelws_off.wav }
+universal3: { opcja_kanalu rot 0.505 0 0.0 soundinc: 24150_eads_gsmr_pik.wav sounddec: 24150_eads_gsmr_pik.wav  }
+dimheadlights_sw: { reflektory rot -0.16 0.08 0.15 soundinc: 24150_br185_hebelws_on.wav sounddec: 24150_br185_hebelws_off.wav }
+lights_sw: { sw_uklad_swiatel rot -0.08333 0 0.1 sound0: 26284_eu45_pokretlo_refl-1.wav sound1: 26284_eu45_pokretlo_refl-2.wav sound2: 26284_eu45_pokretlo_refl-3.wav sound3: 26284_eu45_pokretlo_refl-4.wav sound4: 26284_eu45_pokretlo_refl-2.wav sound5: 26284_eu45_pokretlo_refl-3.wav sound6: 26284_eu45_pokretlo_refl-4.wav sound7: 26284_eu45_pokretlo_refl-2.wav sound8: 26284_eu45_pokretlo_refl-3.wav sound9: 26284_eu45_pokretlo_refl-4.wav sound10: 26284_eu45_pokretlo_refl-2.wav sound11: 26284_eu45_pokretlo_refl-3.wav sound12: 26284_eu45_pokretlo_refl-4.wav }
+wipers_sw: { sw_wycieraczki rot -0.13 0 0.05 soundinc: vectron_przelacznik_klik.wav sounddec: vectron_przelacznik_odklik.wav } 
+cablight_sw: { oswietlenie_kabiny rot -0.08 0 0.1 soundinc: 24150_br185_hebelws_on.wav sounddec: 24150_br185_hebelws_off.wav }
+dirbackward_bt: { kierunek_tyl mov -0.001 0 0.1 soundinc: 26284_en57al_przycisk_drzwi_3_on.wav sounddec: 26284_en57al_przycisk_drzwi_3_off.wav }
+dirneutral_bt: { kierunek_n mov -0.001 0 0.1 soundinc: 26284_en57al_przycisk_drzwi_2_on.wav sounddec: 26284_en57al_przycisk_drzwi_2_off.wav }
+dirforward_bt: { kierunek_przod mov -0.001 0 0.1 soundinc: 26284_en57al_przycisk_drzwi_3_on.wav sounddec: 26284_en57al_przycisk_drzwi_3_off.wav }
+releaser_bt: { postojowy rot 0.08 0 0.1 soundinc: 24150_br185_hebelws_on.wav sounddec: 24150_br185_hebelws_off.wav }
+
+whistle_bt: { pedal_syren rot -0.008 0 0.15 soundinc: 20786_189_sifa_pedal_v2_on.wav sounddec: 20786_189_sifa_pedal_v2_of.wav }
+horn_bt: { syrena rot 0.1 0.0 0.1 soundinc: 24150_br185_hebelws_on.wav sounddec: 24150_br185_hebelws_off.wav }
+instrumentlight_sw: { oswietlenie_przyrzadow rot 0.08 0 0.1 soundinc: 24150_br185_hebelws_on.wav sounddec: 24150_br185_hebelws_off.wav }
+radiochannelnext_sw: {  kanal_gora rot 0 0 0 soundinc: 24150_eads_gsmr_pik.wav }
+radiochannelprev_sw: {  kanal_dol rot 0 0 0 soundinc: 24150_eads_gsmr_pik.wav }
+radiovolumenext_sw: {  radio_strzalkagora rot 0 0 0 soundinc: 24150_eads_gsmr_pik.wav }
+radiovolumeprev_sw: {  radio_strzalkadol rot 0 0 0 soundinc: 24150_eads_gsmr_pik.wav }
+radiocall3_sw { radio_3 rot 0 0 0 soundinc: 24150_eads_gsmr_pik.wav }
+//radiotest_sw: { radio_4 rot 0 0 0 soundinc: 24150_eads_gsmr_pik.wav }
+radiostop_sw: { radio_rs rot 0 0 0 soundinc: 24150_eads_gsmr_pik.wav }
+radio_sw: { radio_e rot 0 0 0 soundinc: 24150_eads_gsmr_pik.wav sounddec: 24150_eads_gsmr_pik.wav }
+alarmchain: { ham_awar mov -0.015 0 0.1 soundinc: 26284_36wea_grzybek_on.wav sounddec: 26284_36wea_grzybek_off.wav }
+
+universal8: { roleta_mechanik mov 0.18 0.0 0.28 soundinc: [1007]roleta_dol2.wav sounddec: [1007]roleta_gora2.wav }
+universal7: { roleta_pomocnik mov 0.2 0.0 0.3 soundinc: [1007]roleta_dol2.wav sounddec: [1007]roleta_gora2.wav }
+distancecounter_sw: { odmierzarka mov -0.005 0 0.15 soundinc: 24150_traxx_nastawnikon.wav sounddec: 24150_traxx_nastawnikoff.wav }
+springbrakeon_bt: { sw_ham_post_wl mov -0.003 0 0.1 soundinc: 26284_en57al_przycisk_drzwi_3_on.wav sounddec: 26284_en57al_przycisk_drzwi_3_off.wav }
+springbrakeoff_bt: { sw_ham_post_wyl mov -0.003 0 0.1 soundinc: 26284_en57al_przycisk_drzwi_2_on.wav sounddec: 26284_en57al_przycisk_drzwi_2_off.wav }
+door_right_sw: { drzwi_p rot 0.2 0 0.1 soundinc: 20786_203e_hebelek_2_on.wav sounddec: 20786_203e_hebelek_2_of.wav }
+door_left_sw: { drzwi_l rot 0.2 0 0.1 soundinc: 20786_203e_hebelek_2_on.wav sounddec: 20786_203e_hebelek_2_of.wav }
+// BR 285 physics: the button on the head of the brake handle turns the precedence of the dynamic brake over the
+// train brake off or on (UBB1=32)
+universalbrake1_bt: { bt_asymilacja mov -0.003 0 0.1 soundinc: 26284_en57al_przycisk_drzwi_3_on.wav sounddec: 26284_en57al_przycisk_drzwi_3_off.wav }
+battery_sw: { sw_rozrzad rot -0.2 0.2 0.15 soundinc: 24150_traxx_bateriaoff.flac sounddec: 24150_traxx_bateriaon.flac }
+pantalloff_sw: { guzik_energetyki mov -0.008 0 0.1 soundinc: 26284_36wea_pantall_on.wav sounddec: 26284_36wea_pantall_off.wav }
+universal0: { okladka rot -0.5 0 0.1 soundinc: [ ksiazka_otw1.wav ksiazka_otw2.wav ksiazka_otw3.wav ] sounddec: [ ksiazka_zamk1.wav ksiazka_zamk2.wav ksiazka_zamk3.wav ] } 
+
+
+pipepress: ws-pg rot -0.719571 0.3556 0.1
+brakepress: ws-cyl_ham rot -1.1533333 0.3556 0.1
+brakepressB: ws-cyl_ham2 rot -1.1533333 0.3556 0.1
+limpipepress: ws-pzas rot -0.719571 0.3556 0.1
+
+pipepress: ws-pglit rot -0.719571 0.3556 0.1
+brakepress: ws-cyl_hamlit rot -1.1533333 0.3556 0.1
+brakepressB: ws-cyl_ham2lit rot -1.1533333 0.3556 0.1
+limpipepress: ws-pzaslit rot -0.719571 0.3556 0.1
+
+
+clock: analog 
+i-instrumentlight: pods_man
+i-cablight: lampa
+i-radio: { radio soundinc: 24150_eads_start.wav sounddec: silence1.wav }
+
+i-mainpipelock: { zasilanie_ham soundinc: silence1.wav sounddec: 24150_traxx_zaklocenie.wav }
+i-tempomat: { patolampka_tempomat soundinc: 24150_traxx_afb.wav sounddec: silence1.wav }
+i-malfunction: { patolampka_awaria1 soundinc: 24150_traxx_zaklocenie.wav sounddec: silence1.wav }
+i-diff_relay: { patolampka_awaria2 soundinc: 24150_traxx_zaklocenie.wav sounddec: silence1.wav }
+i-battery: { patolampka_bateria soundinc: 24150_traxx_uruchamianie_alarmy.wav sounddec: silence1.wav }
+i-springbrakeactive: sprezynowy
+// BR 285 physics: the switches and lamps the physics works, for which the cab models of the SVN have no submodels
+// yet. each is written as it would be, the submodel's name to be put in; the keyboard commands work without them
+//fuelpump_sw: { <submodel> rot 0.1 0 0.1 soundinc: 24150_br185_hebelws_on.wav sounddec: 24150_br185_hebelws_off.wav }
+//oilpump_sw: { <submodel> rot 0.1 0 0.1 soundinc: 24150_br185_hebelws_on.wav sounddec: 24150_br185_hebelws_off.wav }
+//waterpump_sw: { <submodel> rot 0.1 0 0.1 soundinc: 24150_br185_hebelws_on.wav sounddec: 24150_br185_hebelws_off.wav }
+//waterpumpbreaker_sw: { <submodel> rot 0.1 0 0.1 soundinc: 24150_br185_hebelws_on.wav sounddec: 24150_br185_hebelws_off.wav }
+//waterheater_sw: { <submodel> rot 0.1 0 0.1 soundinc: 24150_br185_hebelws_on.wav sounddec: 24150_br185_hebelws_off.wav }
+//waterheaterbreaker_sw: { <submodel> rot 0.1 0 0.1 soundinc: 24150_br185_hebelws_on.wav sounddec: 24150_br185_hebelws_off.wav }
+//i-dynamicbrake: <submodel>
+//i-braking: <submodel>
+//i-engine_overheat: <submodel>
+//i-water_overheat: <submodel>
+//i-oil_overheat: <submodel>
+//i-loadoff: <submodel>
+//i-oilpump: <submodel>
+//i-fuelpumpoff: <submodel>
+// the gauges of the engine: the HT water, the NT water, the oil (its pressure and temperature)
+//water1temp: <submodel> rot 0.0 0.0 0.1
+//water2temp: <submodel> rot 0.0 0.0 0.1
+//oiltemp: <submodel> rot 0.0 0.0 0.1
+//oilpress: <submodel> rot 0.0 0.0 0.1
+
+// BR 285 physics: the screen may read the new keys of the Python dictionary: engine_power_limit, t_motor, t_inverter1,
+// t_inverter2, t_brake_resistor, brake_resistor_fan, slip_bogie1, slip_bogie2, t_nt, t_charge_air, fuel_rate_lh
+pyscreen: { traxx_renderer target: wyswietlacz }
+pyscreen: { scripts/radiotelefon_gsmr target: radiotelefon parameters: 2011plus=1 }
+pyscreen: { scripts/ksiazka_wozu target: okladka parameters: pk_days=0&pk_dist=15000 }
+pyscreen: timetable scripts/timetable
+
+
+cab0definition:
+-0.938 1.4 2 -0.938 1.4 1.3
+driver0pos:
+-0.938 3 2
+cab0model: maszynownia.t3d

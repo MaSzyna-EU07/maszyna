@@ -43,9 +43,11 @@ struct WheelsetStep
 	double slip{0.0}; // the slip velocity before the step [m/s]
 	double brakeSign{1.0}; // the way the brake acts against
 
+	physics::polach::Parameters const *rail{&in.rail}; // of the wheelset
+
 	double force(double const Slip) const
 	{
-		return physics::polach::Coefficient(in.rail, creep_of(Slip, in.speed), Slip, referenceCreep) * load;
+		return physics::polach::Coefficient(*rail, creep_of(Slip, in.speed), Slip, referenceCreep) * load;
 	}
 	// the residual of the implicit Euler step of the slip velocity: J/r (w - wk)/dt - M + r T(w) + Mb
 	double residual(double const Slip) const
@@ -91,7 +93,18 @@ double nearest_root(WheelsetStep const &Step)
 
 } // namespace
 
-physics::polach::Parameters physics::WheelsetAdhesion::Rail(double const Friction, bool const Sand) const
+physics::polach::Parameters const &physics::WheelsetAdhesion::railOf(Inputs const &In, std::size_t const Wheelset)
+{
+	return Wheelset < 32 && (In.leading & (1u << Wheelset)) != 0 ? In.leadingRail : In.rail;
+}
+
+unsigned physics::WheelsetAdhesion::LeadingWheelset(int const Wheelsets, bool const Forward)
+{
+	auto const k{Forward ? 0 : Wheelsets - 1};
+	return k >= 0 && k < 32 ? 1u << k : 0u;
+}
+
+physics::polach::Parameters physics::WheelsetAdhesion::Rail(double const Friction, bool const Sand, double const Gain) const
 {
 	auto const condition{std::max(Friction, 0.0) / dryFriction};
 	auto const wetCondition{config.dry.mu0 > 0.0 ? config.wet.mu0 / config.dry.mu0 : 0.0};
@@ -105,8 +118,14 @@ physics::polach::Parameters physics::WheelsetAdhesion::Rail(double const Frictio
 	};
 	if (Sand)
 	{
+		auto const without{rail.mu0};
 		// the sand helps a slippery rail up to a dry one, not a dry one further
 		rail.mu0 = std::max(rail.mu0, std::min(rail.mu0 + config.sandMu0Add, config.dry.mu0));
+		if (Gain > 1.0)
+		{
+			// unless the gain says by how much it helps any rail
+			rail.mu0 = std::max(rail.mu0, without * Gain);
+		}
 	}
 	return rail;
 }
@@ -175,7 +194,7 @@ void physics::WheelsetAdhesion::updateLoads(Inputs const &In)
 double physics::WheelsetAdhesion::solveWheelset(Inputs const &In, std::size_t const Wheelset, double const Moment, double const BrakeMoment) const
 {
 	auto const before{slip[Wheelset]};
-	WheelsetStep step{.in = In, .load = loads[Wheelset], .moment = Moment, .brakeMoment = BrakeMoment, .slip = before, .referenceCreep = config.referenceCreep};
+	WheelsetStep step{.in = In, .load = loads[Wheelset], .moment = Moment, .brakeMoment = BrakeMoment, .slip = before, .rail = &railOf(In, Wheelset), .referenceCreep = config.referenceCreep};
 	auto const rim{In.speed + before};
 	auto const driving{Moment - In.radius * step.force(before)};
 	if (BrakeMoment > 0.0 && std::abs(rim) < lockSpeed && std::abs(driving) <= BrakeMoment)
@@ -223,7 +242,7 @@ double physics::WheelsetAdhesion::Update(Inputs const &In)
 			moment = In.tractiveForce * In.forceShares[k] / In.forceDivisor * In.radius;
 		}
 		slip[k] = solveWheelset(In, k, moment, brakeMoment);
-		forces[k] = polach::Coefficient(In.rail, creep_of(slip[k], In.speed), slip[k], config.referenceCreep) * loads[k];
+		forces[k] = polach::Coefficient(railOf(In, k), creep_of(slip[k], In.speed), slip[k], config.referenceCreep) * loads[k];
 		total += forces[k];
 	}
 	return total;

@@ -17,6 +17,8 @@ http://mozilla.org/MPL/2.0/.
 #include <memory>
 #include <string>
 
+#include "physics/brakes.h"
+#include "physics/components/independentwatch.h"
 #include "physics/vehicletypes.h"
 
 class TReservoir;
@@ -226,6 +228,16 @@ struct Braking
 		double independentFillSpeed = 0.0; // LocBrakeFillSpeed: how fast an FD1 fills the cylinders; 0: 3.5 for an EMU, 1 for the others
 		double independentReleaseSpeed = 0.0; // LocBrakeReleaseSpeed: how fast an FD1 releases them; 0: as it fills
 		bool independentTraxx = false; // the independent brake of the Traxx kind
+		double independentTraxxRate{0.17}; // LocalBrakeTraxxRate: the share of its whole it goes up or down by in a second
+		// the handles which spring back when let go (physics/components/springreturn.h): BrakeHandleSprings of the
+		// driver's brake valve, LocBrakeHandleSprings of the independent brake of the Traxx kind
+		bool driverValveSprings{false};
+		bool independentSprings{false};
+		// LocalBrakeTraxxAck: the independent brake of the Traxx kind applied holds the traction; the controller moved from 0
+		// into traction lets it have it for so long [s]; 0, never
+		double independentTraxxAck{0.0};
+		// BrakeHandleFirstStage: the drop of the first stage of the service brake of the driver's valve [bar] (MHZ_6P); 0, none
+		double driverValveFirstStage{0.0};
 		DriverValveSettings driverValveSettings;
 		TLocalBrake localKind = TLocalBrake::NoBrake; // the kind of the individual brake
 		TBrakePressureTable pressureTable; // the pressures in the pipe of the positions of the driver's valve
@@ -248,6 +260,10 @@ struct Braking
 		double rapidSpeed = 55.0; // the speed the rapid brake switches at
 		double rapidOnSpeed = 0.0; // RapidOnSpeed: the speed the rapid step of an LSt comes in over [km/h]; 0, at 55 km/h
 		double rapidOffSpeed = 0.0; // RapidOffSpeed: the speed it goes out under [km/h]; 0, at RapidOnSpeed
+		// DiskMuV: the share of its friction at rest the friction pair loses with each km/h; 0, the friction is the material's alone
+		double frictionSpeedFade{0.0};
+		// KEFillG, KEFillPR, KEReleaseG, KEReleasePR: the nozzles of the impulse chamber of a KE valve
+		TKE::ChamberNozzles chamberNozzles;
 		double pipeSection = 0.0; // Spg: the cross-section of the brake pipe
 		double haulSupplyArea = 0.0; // HaulSupply: the opening the brake pipe feeds the main pipe through while hauled dead; 0: it doesn't
 		bool emergencyCutsOffDriverValve = false; // EmergencyCutsOffHandle
@@ -269,6 +285,7 @@ struct Braking
 	double cylinderPressure = 0.0; // the pressure in the brake cylinders
 	double cylinderPressureRate = 0.0; // how fast it changes, averaged over about a second [bar/s], see accelerating()
 	double independentCylinderPressure = 0.0; // the pressure in the cylinders from the independent brake
+	IndependentBrakeWatch independentWatch; // of the independent brake of the Traxx kind applied while running
 	double pipeCylinderPressure = 0.0; // the pressure in the cylinders from the brake pipe
 	double equivalentPipePressure = 0.0; // the pressure of the brake pipe of the consist
 	double pipeLimiterPressure = 0.0; // the pressure the stabiliser holds

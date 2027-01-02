@@ -50,6 +50,10 @@ public:
 	// the revolutions of the engine idling and at most [rpm]; the largest double with no engine of revolutions
 	virtual double EngineIdleRpm(physics::Vehicle const &vehicle) const;
 	virtual double EngineMaxRpm(physics::Vehicle const &vehicle) const;
+	// the revolutions [rpm] the smoke of the engine rates its rise against: those of the last controller position
+	virtual double SmokeRatedRpm(physics::Vehicle const &vehicle) const;
+	// the idling revolutions [1/s] by which the AI judges the engine started: those of the first row of DElist
+	virtual double AiIdleRevolutions(physics::Vehicle const &vehicle) const;
 	// the revolutions of the engine in the step (enrot); returns the revolutions a diesel-electric engine aims for, 0 for
 	// the others. a diesel engine with a mechanical transmission gives its ratio and its moment through the references
 	virtual double UpdateEngineRevolutions(physics::Vehicle &vehicle, double dt, double &transmission, double &moment) const;
