@@ -364,8 +364,8 @@ empty value. A **level** is `no`, `low`, `medium` or `high`, or a number 0 to 3;
 | `anisotropicfiltering` | 1 and up | 8 | yes | Filtering of the textures; cards take up to 16 |
 | `maxtexturesize` | 64–8192 | 4096 | yes | Larger textures are scaled down. Rounded to a power of two |
 | `maxcabtexturesize` | 512–8192 | 4096 | yes | The same for the cab |
-| `compresstex` | yes/no | yes | yes | TGA textures are compressed as they are loaded. One without a DDS file beside it gets one, made in the background in BC7, and the game uses it from then on as if it was put there by hand. After a TGA file is changed, delete its DDS one, so that it's made anew |
-| `defaultext` | extension | `.dds` | – | Looked for first when a texture is given with none. With `tga` and `compresstex yes` a DDS file newer than the TGA one beside it is taken instead |
+| `compresstex` | yes/no | yes | yes | TGA textures are compressed as they are loaded. One without a DDS file beside it gets one, made in the background in BC7, and the game uses it from then on. It's made anew after the TGA file changes. A DDS file put there by hand is never touched |
+| `defaultext` | extension | `.dds` | – | Looked for first when a texture is given with none. With `tga` and `compresstex yes` the DDS file the game made of the TGA one is taken instead |
 | `ddsupperorigin` | yes/no | no | – | DDS files have their first row at the top |
 | `basedrawrange` | metres | 2500 | yes | How far the scenery is drawn |
 | `heightbase` | number | 1 | yes | Multiplier of all the ranges at the start |

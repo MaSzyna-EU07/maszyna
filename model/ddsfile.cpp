@@ -11,6 +11,9 @@ http://mozilla.org/MPL/2.0/.
 #include "model/ddsfile.h"
 
 #include <array>
+#include <cstddef>
+#include <fstream>
+#include <string_view>
 #include <system_error>
 
 namespace dds
@@ -27,9 +30,45 @@ void put(std::string &Output, std::uint32_t const Value)
 	}
 }
 
+void putLong(std::string &Output, std::uint64_t const Value)
+{
+	put(Output, static_cast<std::uint32_t>(Value));
+	put(Output, static_cast<std::uint32_t>(Value >> 32));
+}
+
+// the 11 words of the header left for the programs: the mark, the size of the tga file and its time
+constexpr std::size_t reservedOffset{32};
+constexpr std::size_t reservedSize{11 * 4};
+constexpr std::string_view mark{"EU07TGA1"};
+constexpr std::size_t describedSize{mark.size() + 2 * 8};
+
+std::string described(TgaFile const &Tga)
+{
+	std::string words{mark};
+	putLong(words, Tga.bytes);
+	putLong(words, static_cast<std::uint64_t>(Tga.time));
+	return words;
+}
+
 } // namespace
 
-std::string Header(std::uint32_t const Width, std::uint32_t const Height, std::uint32_t const Levels, bool const Opaque)
+std::optional<TgaFile> Describe(std::filesystem::path const &Tga)
+{
+	std::error_code error;
+	auto const bytes{std::filesystem::file_size(Tga, error)};
+	if (error)
+	{
+		return std::nullopt;
+	}
+	auto const time{std::filesystem::last_write_time(Tga, error)};
+	if (error)
+	{
+		return std::nullopt;
+	}
+	return TgaFile{bytes, static_cast<std::int64_t>(time.time_since_epoch().count())};
+}
+
+std::string Header(std::uint32_t const Width, std::uint32_t const Height, std::uint32_t const Levels, bool const Opaque, TgaFile const &Tga)
 {
 	constexpr std::uint32_t fields{0x1 | 0x2 | 0x4 | 0x1000 | 0x20000 | 0x80000}; // caps, height, width, pixel format, mipmaps, size
 	constexpr std::uint32_t caps{0x8 | 0x1000 | 0x400000}; // complex, texture, mipmaps
@@ -38,7 +77,8 @@ std::string Header(std::uint32_t const Width, std::uint32_t const Height, std::u
 	{
 		put(header, value);
 	}
-	header.append(11 * 4, '\0');
+	header += described(Tga);
+	header.append(reservedSize - describedSize, '\0');
 	// the pixel format
 	put(header, 32);
 	put(header, 0x4); // it has a code
@@ -55,16 +95,25 @@ std::string Header(std::uint32_t const Width, std::uint32_t const Height, std::u
 	return header;
 }
 
-bool NewerThan(std::filesystem::path const &Dds, std::filesystem::path const &Tga)
+Origin OriginOf(std::filesystem::path const &Dds, std::filesystem::path const &Tga)
 {
-	std::error_code error;
-	auto const made{std::filesystem::last_write_time(Dds, error)};
-	if (error)
+	using enum Origin;
+	auto const source{Describe(Tga)};
+	if (false == source.has_value())
 	{
-		return false;
+		return current;
 	}
-	auto const source{std::filesystem::last_write_time(Tga, error)};
-	return (false == static_cast<bool>(error)) && (made > source);
+	std::string header(reservedOffset + describedSize, '\0');
+	if (std::ifstream file{Dds, std::ios::binary}; false == static_cast<bool>(file.read(header.data(), static_cast<std::streamsize>(header.size()))))
+	{
+		return foreign;
+	}
+	auto const words{std::string_view{header}.substr(reservedOffset)};
+	if (false == header.starts_with("DDS ") || false == words.starts_with(mark))
+	{
+		return foreign;
+	}
+	return words == described(*source) ? current : outdated;
 }
 
 } // namespace dds

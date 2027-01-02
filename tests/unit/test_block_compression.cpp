@@ -444,26 +444,58 @@ TEST_CASE("bc7: the chain of mipmaps has 16 bytes for each block, and nothing is
 	CHECK(none.data.empty());
 }
 
-TEST_CASE("a dds file is taken for the one made of a tga file only when it was written after it")
+TEST_CASE("a dds file is known for the one made of a tga file as long as that one hasn't changed")
 {
+	using enum dds::Origin;
 	auto const folder{std::filesystem::temp_directory_path() / ("eu07_test_dds_" + std::to_string(std::random_device{}()))}; // NOSONAR: a folder of a random name, removed after the test
 	std::filesystem::create_directories(folder);
 	auto const tga{folder / "texture.tga"};
 	auto const made{folder / "texture.dds"};
-	std::ofstream{tga} << "tga";
-	CHECK_FALSE(dds::NewerThan(made, tga));
-	std::ofstream{made} << "dds";
+	CHECK_FALSE(dds::Describe(tga).has_value());
+	std::ofstream{tga, std::ios::binary} << "tga";
+	CHECK(dds::OriginOf(made, tga) == foreign); // none
+	auto const source{dds::Describe(tga)};
+	REQUIRE(source.has_value());
+	CHECK(source->bytes == 3);
+	std::ofstream{made, std::ios::binary} << dds::Header(4, 4, 3, true, *source);
+	CHECK(dds::OriginOf(made, tga) == current);
+
 	auto const time{std::filesystem::last_write_time(tga)};
-	std::filesystem::last_write_time(made, time + std::chrono::seconds{5});
-	CHECK(dds::NewerThan(made, tga));
-	std::filesystem::last_write_time(made, time - std::chrono::seconds{5});
-	CHECK_FALSE(dds::NewerThan(made, tga));
+	SUBCASE("another date, an earlier one too")
+	{
+		std::filesystem::last_write_time(tga, time - std::chrono::hours{24});
+		CHECK(dds::OriginOf(made, tga) == outdated);
+	}
+	SUBCASE("another size under the same date")
+	{
+		std::ofstream{tga, std::ios::binary} << "other";
+		std::filesystem::last_write_time(tga, time);
+		CHECK(dds::OriginOf(made, tga) == outdated);
+	}
+	SUBCASE("the tga file is gone")
+	{
+		std::filesystem::remove(tga);
+		CHECK(dds::OriginOf(made, tga) == current);
+	}
+	SUBCASE("a file of another program, however new it is")
+	{
+		auto header{dds::Header(4, 4, 3, true, *source)};
+		header.replace(32, 11 * 4, 11 * 4, '\0');
+		std::ofstream{made, std::ios::binary} << header;
+		std::filesystem::last_write_time(made, time + std::chrono::hours{24});
+		CHECK(dds::OriginOf(made, tga) == foreign);
+	}
+	SUBCASE("a file cut short")
+	{
+		std::ofstream{made, std::ios::binary} << "DDS ";
+		CHECK(dds::OriginOf(made, tga) == foreign);
+	}
 	std::filesystem::remove_all(folder);
 }
 
 TEST_CASE("the header of a dds file tells the size, the mipmaps and the format of its blocks")
 {
-	auto const header{dds::Header(1024, 512, 11, true)};
+	auto const header{dds::Header(1024, 512, 11, true, {})};
 	CHECK(header.size() == 148);
 	CHECK(header.starts_with("DDS "));
 	CHECK(valueAt(header, 4) == 124);
@@ -474,5 +506,5 @@ TEST_CASE("the header of a dds file tells the size, the mipmaps and the format o
 	CHECK(header.substr(84, 4) == "DX10");
 	CHECK(valueAt(header, 128) == 98); // bc7
 	CHECK(valueAt(header, 144) == 3); // opaque
-	CHECK(valueAt(dds::Header(4, 4, 3, false), 144) == 0);
+	CHECK(valueAt(dds::Header(4, 4, 3, false, {}), 144) == 0);
 }

@@ -208,10 +208,17 @@ struct dds_conversion {
     bool colour { true }; // or values: normals, specular and the like
 };
 
-// makes the dds file of a tga one, of its full size whatever maxtexturesize is, unless there is one already: as if it was put there
-// by hand. nothing is made where it can't be written. returns: whether it was made
+// makes the dds file of a tga one, of its full size whatever maxtexturesize is, unless there is one already. one the game made of the
+// tga file before it changed is made anew, one put there by hand never is. nothing is made where it can't be written. returns:
+// whether it was made
 bool convertToDds( dds_conversion const &Conversion, std::atomic<bool> const &Cancelled ) {
-    if( std::error_code error; std::filesystem::exists( Conversion.dds, error ) || error ) {
+    if( std::error_code error; ( std::filesystem::exists( Conversion.dds, error ) || error )
+     && ( dds::OriginOf( Conversion.dds, Conversion.tga ) != dds::Origin::outdated ) ) {
+        return false;
+    }
+    // before the file is read: should it change meanwhile, the dds one is outdated
+    auto const tga { dds::Describe( Conversion.tga ) };
+    if( false == tga.has_value() ) {
         return false;
     }
     decoded_texture texture;
@@ -235,7 +242,7 @@ bool convertToDds( dds_conversion const &Conversion, std::atomic<bool> const &Ca
     if( compressed.levels == 0 ) {
         return false;
     }
-    auto content { dds::Header( source.width, source.height, compressed.levels, opaque ) };
+    auto content { dds::Header( source.width, source.height, compressed.levels, opaque, *tga ) };
     content.append( reinterpret_cast<char const *>( compressed.data.data() ), compressed.data.size() );
     if( false == WriteFileWhole( Conversion.dds, content, std::ios::binary ) ) {
         return false;
@@ -1889,9 +1896,7 @@ texture_source::convert_to_dds( texture_request const &Read ) const {
     conversion.dds = Read.file.substr( 0, Read.file.size() - type.size() ) + ".dds";
     conversion.traits = traits;
     conversion.colour = ( hint == GL_SRGB_ALPHA ) || ( hint == GL_SRGB );
-    if( false == FileExists( conversion.dds ) ) {
-        texture_loader::instance().convert( std::move( conversion ) );
-    }
+    texture_loader::instance().convert( std::move( conversion ) );
 }
 
 void
@@ -2773,13 +2778,35 @@ texture_bank::find_in_databank( std::string const &Texturename, std::string_view
     return npos;
 }
 
+namespace {
+
+// of a dds and a tga file of the same texture, the one to read. Found: the file by the order of the extensions. a dds file the game made
+// of the tga one (texture_source::convert_to_dds()) is taken for it as long as the tga one hasn't changed, and no longer
+std::pair<std::string, std::string> dds_or_tga( std::pair<std::string, std::string> Found ) {
+
+    using enum dds::Origin;
+    auto const beside { [ &Found ]() {
+        return dds::OriginOf( FileOnDiskQuiet( Found.first + ".dds" ), FileOnDiskQuiet( Found.first + ".tga" ) ); } };
+    if( Found.second == ".tga" ) {
+        if( Global.compress_tex && ( false == Global.dds_upper_origin ) && ( beside() == current ) ) {
+            Found.second = ".dds";
+        }
+    }
+    else if( ( Found.second == ".dds" ) && ( beside() == outdated ) ) {
+        Found.second = ".tga";
+    }
+    return Found;
+}
+
+} // namespace
+
 // checks whether specified file exists.
 std::pair<std::string, std::string>
 texture_bank::find_on_disk( std::string const &Texturename ) {
 
     // of a model opened by itself (eu07 -model), the folders of the user first
     if( auto own { model_view::OwnFile( Texturename, { Global.szDefaultExt, ".dds", ".ktx2", ".tga", ".png", ".bmp", ".jpg", ".tex" } ) }; false == own.first.empty() ) {
-        return own;
+        return dds_or_tga( std::move( own ) );
     }
 
     std::vector<std::string> const filenames {
@@ -2789,17 +2816,12 @@ texture_bank::find_on_disk( std::string const &Texturename ) {
 
     // the name comes from the data: a path leading out of the folder of the simulator isn't looked for
     if( auto lookup { DataFileExists( filenames, { Global.szDefaultExt } ) }; false == lookup.first.empty() ) {
-        if( ( lookup.second == ".tga" ) && Global.compress_tex && ( false == Global.dds_upper_origin )
-         && dds::NewerThan( FileOnDiskQuiet( lookup.first + ".dds" ), FileOnDiskQuiet( lookup.first + ".tga" ) ) ) {
-            // the one made of it (texture_source::convert_to_dds()). an older one isn't taken: the tga files were asked for first
-            lookup.second = ".dds";
-        }
-        return lookup;
+        return dds_or_tga( std::move( lookup ) );
     }
 
     // if the first attempt fails, try entire extension list
     // NOTE: slightly wasteful as it means preferred extension is tested twice, but, eh
-    return DataFileExists(filenames, {".dds", ".ktx2", ".tga", ".png", ".bmp", ".jpg", ".tex"});
+    return dds_or_tga( DataFileExists(filenames, {".dds", ".ktx2", ".tga", ".png", ".bmp", ".jpg", ".tex"}) );
 }
 
 //---------------------------------------------------------------------------

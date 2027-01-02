@@ -1607,10 +1607,11 @@ existing data.
 
 - **The game makes a DDS file beside a TGA texture which has none** (#1715), and uses it from then on, already in the same
   session. All are in BC7, colours, normal maps and the other maps of values, and look as the TGA ones. The maps take a
-  quarter of the memory of the card they took; opaque colours with Vulkan, which were in BC1, take twice theirs. The files are made in the background, once; where the folder can't be written to, nothing
-  changes. With `defaultext tga` the newer of the two files is taken, so the textures which had both before look as they did.
+  quarter of the memory of the card they took; opaque colours with Vulkan, which were in BC1, take twice theirs. The files are made in the background; where the folder can't be written to, nothing
+  changes. They hold a mark of the game with the size and the date of the TGA file, and are made anew once it changes. A DDS
+  file without the mark is used as before and never written over, so the textures which had both files look as they did.
   None are made for the textures with the trait `r`, nor with `ddsupperorigin yes`. Notices: players, by new files in
-  the folders of the textures and by the memory; authors of textures: after a change of a TGA file delete its DDS one.
+  the folders of the textures and by the memory; authors of textures: a DDS file made by hand has to be put over the game's.
   Needs: nothing; `compresstex no` turns it off.
 - **The outlines of the clouds no longer jump, and some clouds change their shape faster** (#1353). The edges of all
   clouds of a layer changed at once every few kilometres they moved over the camera: 1.8 to 5.6 km for altocumulus,
