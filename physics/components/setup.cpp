@@ -473,10 +473,18 @@ void physics::Vehicle::CreateBrakeHandles()
 	{
 		brakes.independentValve = std::make_shared<TFD1>();
 		brakes.independentValve->Init(brakes.config.maxCylinderPressure[0]);
-		if (trainType == train_type::emu)
+		auto *valve{dynamic_cast<TFD1 *>(brakes.independentValve.get())};
+		if (brakes.config.independentFillSpeed > 0.0)
 		{
-
-			dynamic_cast<TFD1 *>(brakes.independentValve.get())->SetSpeed(3.5);
+			valve->SetSpeed(brakes.config.independentFillSpeed);
+		}
+		else if (trainType == train_type::emu)
+		{
+			valve->SetSpeed(3.5);
+		}
+		if (brakes.config.independentReleaseSpeed > 0.0)
+		{
+			valve->SetReleaseSpeed(brakes.config.independentReleaseSpeed);
 		}
 		break;
 	}

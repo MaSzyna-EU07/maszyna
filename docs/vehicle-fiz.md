@@ -246,10 +246,12 @@ the brake.
 | `MED_Vmin` | 0 | Lowest speed [km/h] |
 | `MED_amax` | 9.81 | Greatest deceleration of service braking [m/s²] |
 | `MED_EPVC` | no | Corrects the EP brake while the ED one is unavailable |
+| `MED_EPVC_Time` | 7 | How long that correction lasts once the ED brake is gone [s]. 0: only while the ED brake works, negative: without an end |
 | `MED_Ncor` | no | Read, without an effect |
 | `MED_MinBrakeReqED` | 0 | Under this demand only the EP brake works |
 | `MED_FrEDFactor` | 1 | Factor of the force of the ED brake |
 | `MED_FirstDelayED`, `MED_ScndDelayED` | 0 | Delay of the ED brake: coming in, and growing afterwards [s] |
+| `MED_DelayEachBraking` | No | `MED_FirstDelayED` before every braking. Without it the first braking after loading has no delay, nor has one the unit has only coasted before |
 
 ## DCEMUED:
 
@@ -366,6 +368,8 @@ up to an empty line or another section, are the table of the brake pressures.
 | `BrakeOpModes` | none | `PN`, `PNEP`, `PNEPMED` |
 | `BrakeHandle` | none | `FV4a`, `test`, `D2`, `MHZ_EN57`, `MHZ_K5P`, `MHZ_K8P`, `MHZ_6P`, `M394`, `Knorr`, `Westinghouse`, `FVel6`, `FVE408`, `St113` |
 | `LocBrakeHandle` | none | `FD1`, `Knorr`, `Westinghouse` |
+| `LocBrakeFillSpeed` | 3.5 with `Type=ezt`, else 1 | Only with `LocBrakeHandle=FD1`, which the EP brake of a unit with induction motors goes through: how fast it fills the cylinders, a multiplier |
+| `LocBrakeReleaseSpeed` | as the filling | How fast it releases them, a multiplier |
 | `HAO`, `HMO` | no | The overcharge comes in by itself; by a button |
 | `HGDP1`, `HGDP2` | 0 | Two numbers whose meaning depends on the driver's valve |
 | `OMP`, `OPD` | 1, 0.002 | Greatest rise of the pressure by the overcharge [bar], how fast it goes |
@@ -617,6 +621,7 @@ The rest is in `Circuit:`, `RList:` and `MotorParamTable:`.
 | `DU`, `I0` | Voltage lost in the inverter [V], current without a load [A] |
 | `fcfu`, `fcfuH` | Voltage for a hertz of the inverter, driving and braking. `fcfuH` is `fcfu` by default |
 | `F0`, `a1` | Starting force [kN], how much each km/h takes from it |
+| `ForceRiseTime`, `ForceFallTime` | How long the demand of the traction takes from none to all of it, and back [s]. 0: about a second. With `eimclf=Yes` the force itself goes up faster at first. The ED brake keeps its own rate |
 | `Pmax`, `Imax` | Greatest power [kW] and current [A] |
 | `Fh`, `Ph` | Greatest force [kN] and power [kW] of braking |
 | `Vh0`, `Vh1` | No electric braking under, the full one over [km/h] |

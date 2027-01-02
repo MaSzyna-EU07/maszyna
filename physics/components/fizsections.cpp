@@ -848,6 +848,8 @@ void physics::Vehicle::LoadFIZ_CntrlTrainBrake(std::string const &line)
 		auto lookup = locbrakehandles.find(extract_value("LocBrakeHandle", line));
 		brakes.config.independentValveType = lookup != locbrakehandles.end() ? lookup->second : NoHandle;
 	}
+	physics::fiz::ReadNotNegative(brakes.config.independentFillSpeed, "LocBrakeFillSpeed", line);
+	physics::fiz::ReadNotNegative(brakes.config.independentReleaseSpeed, "LocBrakeReleaseSpeed", line);
 
 	// mbpm
 	if (true == extract_value(brakes.config.maxPressureMass, "MaxBPMass", line, ""))
@@ -1129,11 +1131,13 @@ void physics::Vehicle::LoadFIZ_Blending(std::string const &line)
 	extract_value(brakes.blending.referenceSpeed, "MED_Vref", line, std::to_string(vmax));
 	extract_value(brakes.blending.maxDeceleration, "MED_amax", line, "9.81");
 	extract_value(brakes.blending.epCorrection, "MED_EPVC", line, "");
+	extract_value(brakes.blending.epCorrectionTime, "MED_EPVC_Time", line, "");
 	extract_value(brakes.blending.loadCorrection, "MED_Ncor", line, "");
 	extract_value(brakes.blending.minEdDemand, "MED_MinBrakeReqED", line, "");
 	extract_value(brakes.blending.edForceFactor, "MED_FrEDFactor", line, "");
 	extract_value(brakes.blending.edFirstDelay, "MED_FirstDelayED", line, "");
 	extract_value(brakes.blending.edNextDelay, "MED_ScndDelayED", line, "");
+	extract_value(brakes.blending.edDelayEachBraking, "MED_DelayEachBraking", line, "");
 	physics::fiz::ReadNotNegative(brakes.blending.edFadeRate, "EdFadeRate", line);
 	physics::fiz::ReadNotNegative(brakes.blending.edFadeDelay, "EdFadeDelay", line);
 }
@@ -1716,6 +1720,8 @@ void physics::Vehicle::LoadFIZ_EngineInductionMotor(std::string const &Input)
 	extract_value(brakes.electrodynamic.resistorFansSustain, "BRVto", Input, "");
 	extract_value(brakes.electrodynamic.resistorFansByCurrent, "ResistorFansByCurrent", Input, "");
 	extract_value(Flat, "Flat", Input, "");
+	ReadNotNegative(inductionMotor.traction.riseTime, "ForceRiseTime", Input);
+	ReadNotNegative(inductionMotor.traction.fallTime, "ForceFallTime", Input);
 	// the speeds the traction is cut off over
 	extract_value(tractionCut.config.speed, "TractionCutSpeed", Input, "");
 	extract_value(tractionCut.config.resetSpeed, "TractionCutReset", Input, "");

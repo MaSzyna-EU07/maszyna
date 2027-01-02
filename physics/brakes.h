@@ -1705,6 +1705,8 @@ class TFD1 : public TDriverHandle
   public:
 	/// <summary>Action speed multiplier — scales the response time.</summary>
 	double Speed = 0.0; // szybkosc dzialania
+	/// <summary>Action speed multiplier of the release; negative: the same as Speed.</summary>
+	double ReleaseSpeed = -1.0;
 
 	/// <summary>Computes the auxiliary brake outflow for this step.</summary>
 	double GetPF(double i_bcp, double PP, double HP, double dt, double ep) override;
@@ -1715,6 +1717,8 @@ class TFD1 : public TDriverHandle
 	double GetCP() override;
 	/// <summary>Sets the action speed multiplier.</summary>
 	void SetSpeed(double nSpeed);
+	/// <summary>Sets the action speed multiplier of the release alone.</summary>
+	void SetReleaseSpeed(double nSpeed);
 	/// <summary>Default constructor.</summary>
 	using TDriverHandle::TDriverHandle;};
 
