@@ -41,6 +41,7 @@ struct input
 	bool sets{false}; // the model sets share the tray with it
 	bool tool_shown{true}; // the tool window of the column; closed, the selection takes its room
 	bool inspector_shown{true}; // the selection window of the column; closed, the tool window keeps to its content
+	float inspector_content{0.0f}; // the height of its content; 0: it takes the rest of the column
 };
 
 struct layout

@@ -1,0 +1,10 @@
+# A tool opened for a track it has nothing to do with refuses nothing: the station tools only tell it in their panel
+#> append node -1 0 lonely track normal 100 1.435 0.15 25.0 20 0 flat vis rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1 3000.0000 0.0000 0.0000 0 0.0000 0.0000 0.0000 0.0000 0.0000 0.0000 3000.0000 0.0000 100.0000 0 0 endtrack
+wait 5
+tap f3
+wait 2
+srkopen track=lonely
+wait 5
+expect refusal lacks station
+expect statusline lacks station
+quit

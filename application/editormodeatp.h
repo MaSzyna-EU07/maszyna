@@ -218,6 +218,7 @@ class AtpTool final : public editor_tool
 	AtpUnbound nearestSignal(TrackPoint &Point) const;
 	void renderNew();
 	void renderSignals();
+	void renderPlaceAtSignals();
 	void renderSelected();
 	// the parts of the selected point panel. returns: true once the draft changed
 	bool renderOffset(TTrack const &Track);

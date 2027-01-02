@@ -33,6 +33,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <format>
 #include <functional>
+#include <iterator>
 #include <string_view>
 #include <vector>
 
@@ -48,6 +49,7 @@ struct editor_tool_button
 	bool enabled{true};
 	ImU32 accent{0}; // the colour of the family of the tool, 0 if it has none
 	char const *description{nullptr}; // how the tool works, shown once the cursor has rested on it; nullptr: the tooltip is shown then
+	bool listed{false}; // in the list under More with its name, in the row only while in use
 };
 
 namespace
@@ -343,33 +345,28 @@ void editor_mode::trackTools(std::vector<tool_button> &Buttons)
 		                   }, Group);
 		Buttons.back().accent = family_colour(found->family);
 	};
-	// the tools of laying track first, then the signals, the km and the posts a plain line needs; the others behind More, shown while one of them is in use
+	// the tools of laying track first and the signals; the others behind More, shown while one of them is in use
 	add(track_tab::path, false);
 	add(track_tab::lay, false);
 	add(track_tab::trace, false);
 	add(track_tab::straights, false);
+	add(track_tab::profile, false);
 	add(track_tab::turnout, false);
 	add(track_tab::parallel, false);
 	add(track_tab::signals, true);
-	add(track_tab::kilometrage, false);
-	add(track_tab::lineside, false);
-	// From data: the lines of a railway map designed by the norms and laid as tracks
-	Buttons.emplace_back(icon::profile, STR_C("Railway map"), nullptr,
-	                   STR_C("The lines of a railway map within the chunks round the camera designed by the norms and laid as tracks on the ground"), m_railmap->IsOpen(),
-	                   [this]() { m_railmap->Toggle(); }, true);
 	// the photo the tracks are laid over, shown or hidden for the scenery, at hand
 	auto const photo{m_orthophoto.enabled()};
 	Buttons.emplace_back(icon::orthophoto, STR_C("Photo"), editor_commands::key_text(editor_commands::command::orthophoto), STR_C("The aerial photo of geoportal.gov.pl under the scenery, shown or hidden in this scenery"), photo,
 	                   [this, photo]() { choose_orthophoto(false == photo); });
-	auto const advanced{m_track_tab == track_tab::turntable || srk_tab() || m_track_tab == track_tab::atp || vehicle || m_track_tab == track_tab::profile || m_track_tab == track_tab::speed || m_track_tab == track_tab::joints || m_track_tab == track_tab::norms || m_gauge.is_open()};
-	auto const more{EditorSettings.track_tools_more()};
-	Buttons.emplace_back(icon::more, more ? STR_C("Less") : STR_C("More"), nullptr, STR_C("Turntable, stations and their signals, line block, trainset, profile, speed, joints, norms, gauge"), more, [more]() {
-		                   EditorSettings.track_tools_more(false == more);
-		                   EditorSettings.save();
-	                   }, true);
-	if (false == more && false == advanced)
-		return;
-	add(track_tab::turntable, true);
+	Buttons.emplace_back(icon::more, STR_C("More"), nullptr, STR_C("The tools used now and then: stations, the km and the posts, the trainset, the profile, the checks"), false, nullptr, true);
+	auto const first{Buttons.size()};
+	// From data: the lines of a railway map designed by the norms and laid as tracks
+	Buttons.emplace_back(icon::profile, STR_C("Railway map"), nullptr,
+	                   STR_C("The lines of a railway map within the chunks round the camera designed by the norms and laid as tracks on the ground"), m_railmap->IsOpen(),
+	                   [this]() { m_railmap->Toggle(); }, true);
+	add(track_tab::kilometrage, false);
+	add(track_tab::lineside, false);
+	add(track_tab::turntable, false);
 	add(track_tab::station, false);
 	add(track_tab::station_signals, false);
 	add(track_tab::line_block, false);
@@ -379,13 +376,14 @@ void editor_mode::trackTools(std::vector<tool_button> &Buttons)
 		                   m_vehicle.tab().expand = false == vehicle;
 	                   });
 	Buttons.back().accent = family_colour(1);
-	add(track_tab::profile, true);
-	add(track_tab::speed, false);
+	add(track_tab::speed, true);
 	add(track_tab::joints, false);
 	add(track_tab::norms, false);
 	Buttons.emplace_back(icon::gauge, STR_C("Structure gauge"), nullptr, STR_C("Checks which models enter the structure gauge of the tracks and the clearance over the roads (skrajnia budowli)"), m_gauge.is_open(),
 	                   [this]() { m_gauge.toggle(); });
 	Buttons.back().accent = family_colour(2);
+	for (auto index{first}; index < Buttons.size(); ++index)
+		Buttons[index].listed = true;
 }
 
 void editor_mode::catenaryTools(std::vector<tool_button> &Buttons)
@@ -676,6 +674,51 @@ void renderToolButton(ToolRow const &Row, tool_button const &Button, int const I
 		Button.action();
 }
 
+// whether the button opens the list of the tools used now and then
+bool opensList(tool_button const &Button)
+{
+	return Button.picture == icon::more && false == static_cast<bool>(Button.action);
+}
+
+// the list under More: the tools with their icons and names
+void renderToolList(std::vector<tool_button> const &Listed)
+{
+	// under the bar, not over the button which opened it
+	ImGui::SetNextWindowPos(ImVec2(ImGui::GetMousePos().x, ImGui::GetWindowPos().y + ImGui::GetWindowHeight()), ImGuiCond_Appearing);
+	if (false == ImGui::BeginPopup("##moretools"))
+		return;
+	auto const side{editor_icons::size()};
+	auto const pad{std::round(ImGui::GetFontSize() * 0.5f)};
+	for (auto const &button : Listed)
+	{
+		if (button.group && &button != &Listed.front())
+			ImGui::Separator();
+		auto const at{ImGui::GetCursorScreenPos()};
+		auto const height{std::round(ImGui::GetFontSize() * 1.9f)};
+		ImGui::PushID(button.label);
+		auto const clicked{ImGui::Selectable("##tool", button.chosen, 0, ImVec2(side + ImGui::CalcTextSize(button.label).x + 3.0f * pad, height))};
+		ImGui::PopID();
+		if (ImGui::IsItemHovered())
+			button_tooltip(button);
+		auto *list{ImGui::GetWindowDrawList()};
+		auto const middle{at.y + height * 0.5f};
+		icon_or_letters(list, button, ImVec2(at.x + pad + side * 0.5f, middle), button.accent != 0 ? button.accent : ImGui::GetColorU32(ImGuiCol_Text));
+		list->AddText(ImVec2(at.x + 2.0f * pad + side, std::round(middle - ImGui::GetFontSize() * 0.5f)), ImGui::GetColorU32(ImGuiCol_Text), button.label);
+		if (clicked && button.action)
+			button.action();
+	}
+	ImGui::EndPopup();
+}
+
+// the tools which are only in the list taken out of the row: what's left is the row
+std::vector<tool_button> takeListed(std::vector<tool_button> &Buttons)
+{
+	std::vector<tool_button> listed;
+	std::ranges::copy_if(Buttons, std::back_inserter(listed), &tool_button::listed);
+	std::erase_if(Buttons, [](tool_button const &Button) { return Button.listed && false == Button.chosen; });
+	return listed;
+}
+
 } // namespace
 
 void editor_mode::render_toolbar_tools()
@@ -686,6 +729,7 @@ void editor_mode::render_toolbar_tools()
 	work_area_tools(buttons);
 	if (buttons.empty())
 		return;
+	auto const listed{takeListed(buttons)};
 
 	auto const s{scale()};
 	auto const margin{3.0f * s}; // over and under the buttons
@@ -716,6 +760,8 @@ void editor_mode::render_toolbar_tools()
 		// measured first: what the click does may change the button
 		auto const width{row.width(button, shown)};
 		renderToolButton(row, button, static_cast<int>(index), ImVec2(x, top), shown);
+		if (opensList(button) && ImGui::IsItemClicked())
+			ImGui::OpenPopup("##moretools");
 		x += width;
 	}
 	if (norms_width > 0.0f)
@@ -724,6 +770,10 @@ void editor_mode::render_toolbar_tools()
 		render_setup_button(row.buttonheight);
 	}
 	renderToolbarHistory(ImVec2(history_left, top), row.buttonheight, row.gap, row.rounding);
+	// the row is drawn with no spacing of items, the list has the usual one
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(6.0f * s, 6.0f * s));
+	renderToolList(listed);
+	ImGui::PopStyleVar();
 }
 
 bool editor_mode::historyFree() const
@@ -883,6 +933,7 @@ void editor_mode::render_capsule_tools()
 	std::vector<tool_button> buttons;
 	buttons.reserve(24);
 	work_area_tools(buttons);
+	auto const listed{takeListed(buttons)};
 	auto const s{scale()};
 	auto const accent{colour_of(work_area_colour(current_work_area(), EditorSettings.palette() == 3))};
 	// in a window too narrow for all the tools in a row (the tracks with More at 1366 px) they go on in the next row, under the
@@ -896,9 +947,15 @@ void editor_mode::render_capsule_tools()
 		if (auto const gap{button.group ? 12.0f * s : 2.0f * s}; index > 0 && ImGui::GetItemRectMax().x + gap + capsule_button_width(button, height) <= rowend)
 			ImGui::SameLine(0.0f, gap);
 		// a tool of a family of its own (the kinds of track, the roads) keeps the colour it has in the flat toolbar
-		if (capsule_button(button, static_cast<int>(index), button.accent != 0 ? button.accent : accent) && button.enabled && button.action)
-			button.action();
+		if (capsule_button(button, static_cast<int>(index), button.accent != 0 ? button.accent : accent) && button.enabled)
+		{
+			if (button.action)
+				button.action();
+			else if (opensList(button))
+				ImGui::OpenPopup("##moretools");
+		}
 	}
+	renderToolList(listed);
 }
 
 void editor_mode::render_history_button(bool const Redo, float const Side)

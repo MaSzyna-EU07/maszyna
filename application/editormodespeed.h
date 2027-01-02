@@ -23,8 +23,11 @@ class speed_tool final : public editor_tool
 	void update() override;
 	void draw_overlay() const override;
 	void render_options() override;
+	// the panel of the tool: what is checked, the button which starts it, its progress, what it came to
+	void render_check();
 	editor_selftest_result selftest(std::string const &Command, std::istringstream &Words) override;
 	void set_open(bool const Open) { m_speed.open = Open; }
+	bool HasResults() const { return false == m_speed.results.empty(); }
 	void check_line();
 
   private:
@@ -59,7 +62,6 @@ class speed_tool final : public editor_tool
 	// with Branches the limits of the switch branches count too, otherwise they're only warnings
 	void speed_apply(std::vector<int> const &Indices, bool const Branches);
 	std::vector<int> speed_listed() const;
-	void render_check();
 	void render_threshold_fields();
 	void render_thresholds();
 	// the paths listed, by the filter shown over them

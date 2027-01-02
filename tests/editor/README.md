@@ -77,6 +77,8 @@ The expectations (`expect <what> ...`), each logged as `SELFTEST PASS <what>` or
 | `expect gauge <track> <m> [tolerance]` | the gauge of the track |
 | `expect track <name> <present\|removed>` | a track of the name is in the scenery, or isn't |
 | `expect route <track> <in\|out>` | the track is a part of the line open in the route tool, or isn't |
+| `expect plan <m>` | the line drawn by the route tool lies along the tracks it's opened from, at most as far from them; `expect plan none`: the tracks are bent freely and the tool shows no curve for them |
+| `expect topview <0\|1>` | the view is the one from above, or the one of the camera |
 | `expect norms gauge <mm> [tolerance]` | the rail axes distance of the norms the tracks are laid to |
 | `expect height <track> <start\|end> <m> <tolerance>` | the height of the end of the first path |
 | `expect lift <track> <start\|end> <label> <m> <tolerance>` | how far the end is above the height `mark <label> <track> <start\|end>` kept |

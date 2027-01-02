@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "application/editormodekm.h"
 #include "application/editorgestures.h"
+#include "application/editorflow.h"
 #include "application/editormodeshared.h"
 #include "application/editorprojection.h"
 #include "editor/editorFormat.hpp"
@@ -838,10 +839,6 @@ void km_tool::render_point_fields()
 		};
 		km_field("Km", "##kmkm", m_km);
 		item_tooltip("The km of the point, as PKP PLK write it: 100,234 is km 100 and 234 m. At a jump: the km the point is reached at, coming along the rising km");
-		field_row("Jump");
-		ImGui::Checkbox("##kmjump", &m_jump);
-		item_tooltip("The km jumps at the point: a line built anew, shortened or lengthened keeps the km of the rest. The irregular hectometre is "
-		             "marked by a black stripe under the digit of the post (Id-1 § 19)");
 		if (m_jump)
 		{
 			km_field("Km on", "##kmbeyond", m_beyond);
@@ -873,43 +870,43 @@ void km_tool::render_point_fields()
 
 void km_tool::render_options()
 {
-	ImGui::TextWrapped("%s", STR_C("One point of a known km is enough: the hectometre posts, the stations and the block signals of the line count from it"));
-	item_tooltip("The km of a railway line: the points where the km is known, from a post or a document, and where it jumps. The km of the rest go from them along the axis of the line: between the tracks of a double-track one, along the longer track where the tracks run on formations of their own, the shorter one getting an irregular hectometre");
-	ImGui::Spacing();
-	auto const &marks{kilometrage::marks()};
-	auto const lines{kilometrage::lines()};
-	std::size_t jumps{0};
-	for (auto const &mark : marks)
-		if (mark.beyond.has_value())
-			++jumps;
-	metric_tiles({{format("%zu", lines.size()), STR_C("lines"), kAxis}, {format("%zu", marks.size()), STR_C("points"), kMark}, {format("%zu", jumps), STR_C("jumps"), kJump}});
-
-	step_heading(1, STR_C("A point of the km"));
-	if (false == m_pick.has_value())
-		ImGui::TextDisabled("%s", STR_C("Click a track where the km is known: by a post, a station or a bridge"));
-	else
+	// with nothing known yet there's one thing to do
+	if (false == m_pick.has_value() && kilometrage::marks().empty())
 	{
-		render_point_fields();
-	}
-
-	step_heading(2, STR_C("The way through a station"));
-	render_route_step();
-
-	step_heading(3, STR_C("From the posts"));
-	if (ImGui::Button(STR_C("Read the km from the posts"), ImVec2(-1.0f, 0.0f)))
-		read_posts();
-	item_tooltip("Reads the hectometre posts standing along the line through the track clicked: a point of the km at the first and the last "
-	             "post of each run numbered by 100 m, a jump where two runs meet. The points of the line along it before give way. One step of undo");
-	if (false == m_status.empty())
-		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.75f, 0.3f, 1.0f)), "%s", m_status.c_str());
-
-	step_heading(4, STR_C("The points of the lines"));
-	if (lines.empty())
-	{
-		ImGui::TextDisabled("%s", STR_C("None yet"));
+		editor_flow::step_line(STR_C("Click a track where the km is known: by a post, a station or a bridge"));
+		if (false == m_status.empty())
+			ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.75f, 0.3f, 1.0f)), "%s", m_status.c_str());
 		return;
 	}
-	for (auto const &line : lines)
+	auto const picked{m_pick.has_value()};
+	if (picked)
+		render_point_fields();
+	else
+		editor_flow::step_line(STR_C("Click a track where the km is known: by a post, a station or a bridge"));
+	if (false == m_status.empty())
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.75f, 0.3f, 1.0f)), "%s", m_status.c_str());
+	if (false == ImGui::CollapsingHeader(format("%s###kmmore", STR_C("More")).c_str()))
+		return;
+	if (picked)
+	{
+		ImGui::Checkbox(STR_C("Jump"), &m_jump);
+		item_tooltip("The km jumps at the point: a line built anew, shortened or lengthened keeps the km of the rest. The irregular hectometre is "
+		             "marked by a black stripe under the digit of the post (Id-1 § 19)");
+		if (ImGui::Button(STR_C("Read the km from the posts"), ImVec2(-1.0f, 0.0f)))
+			read_posts();
+		item_tooltip("Reads the hectometre posts standing along the line through the track clicked: a point of the km at the first and the last "
+		             "post of each run numbered by 100 m, a jump where two runs meet. The points of the line along it before give way. One step of undo");
+	}
+	auto const &marks{kilometrage::marks()};
+	if (marks.empty())
+		return;
+	if (picked)
+	{
+		ImGui::SeparatorText(STR_C("The way through a station"));
+		render_route_step();
+	}
+	ImGui::SeparatorText(STR_C("The points of the lines"));
+	for (auto const &line : kilometrage::lines())
 	{
 		render_line_points(line, marks);
 	}

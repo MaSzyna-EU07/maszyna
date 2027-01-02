@@ -294,6 +294,7 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //   expect speed <track> <km/h> [tolerance], expect gauge <track> <m> [tolerance]   as editor_track::velocity gives it / the gauge
 //   expect track <name> <present|removed>
 //   expect route <track> <in|out>        the track is a part of the line open in the route tool, or not
+//   expect plan <m>, expect plan none    the line of the route tool is at most as far from its tracks, or it shows none for tracks bent freely
 //   expect norms gauge <mm> [tolerance]  the rail axes distance of the norms the tracks are laid to
 //   expect findings <note|warning|block|any> <least> <most>   how many of the tier the last check of the norms found (normsreport)
 //   expect height <track> <start|end> <m> <tolerance>   the height of the end of the first path

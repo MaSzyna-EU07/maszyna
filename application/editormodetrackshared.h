@@ -236,6 +236,8 @@ double const kSkewReach{30.0}; // m; Alt while laying turns the straight to a st
 std::array const kSkewRatios{4.8, 6.6, 7.5, 9.0, 12.0, 14.0, 18.5, 26.5};
 double const kLineReach{2000.0}; // how far each way the Curve tab follows the line
 double const kDigitizeFit{0.5};
+// how far the curves of the plan may lie from the tracks they are shown for, m: farther they are another line to the eye
+double const kPlanFit{0.1};
 double const kDrawnReach{100000.0};
 double const kJointRange{400.0}; // the ends of the paths are drawn for the tracks this close to the camera
 double const kDotsRange{500.0}; // m, the dots of the ends of the tracks are drawn this close to the camera in the 3D view

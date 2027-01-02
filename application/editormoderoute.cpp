@@ -41,6 +41,8 @@ http:
 #include <cstring>
 #include <functional>
 #include <iterator>
+#include <limits>
+#include <utility>
 #include <set>
 #include <array>
 #include "application/editormodetrackshared.h"
@@ -212,6 +214,8 @@ void editor_mode::route_reset()
 	route.old_line.clear();
 	route.click_states.clear();
 	route.measured = -1;
+	route.apart = 0.0;
+	route.unlike = false;
 	route.turn.reset();
 	route.laid.reset();
 	auto const *through{std::exchange(route.through, nullptr)};
@@ -392,6 +396,50 @@ alignment::vertex editor_mode::route_vertex_of(editor_track::curve const &Curve)
 }
 
 
+// how far the design drawn departs from the paths it's read from: the farthest of the points along them from it. A design of another
+// length than they have goes round somewhere they don't, which the points alone can't tell
+double editor_mode::route_departure() const
+{
+	auto const &route{m_route};
+	if (false == route.result.valid || route.result.elements.empty() || route.chain.tracks.empty())
+		return std::numeric_limits<double>::max();
+	std::vector<glm::dvec2> points;
+	for (auto const &point : linePoints(route.chain, 2.0))
+		points.push_back(plan_of(point));
+	auto farthest{0.0};
+	for (auto const &found : alignment::project(route.result, points))
+		farthest = std::max(farthest, std::abs(found.offset));
+	auto const longer{std::abs(route.result.length - route.chain.length)};
+	return longer > std::max(0.5, 0.01 * route.chain.length) ? std::max(farthest, 0.5 * longer) : farthest;
+}
+
+// the plan tells the line as it lies: where the design read departs from the tracks its curves are fitted to them, and where none
+// follows them the line has no curves to show
+void editor_mode::route_match_tracks()
+{
+	auto &route{m_route};
+	route.apart = route_departure();
+	if (route.apart > kPlanFit && route.result.valid && false == route.turn.joined(route.design))
+	{
+		auto const read{route.design};
+		auto const clicks{std::exchange(route.clicks, {})};
+		route.old_line = linePoints(route.chain, 5.0);
+		route.measured = -1;
+		for (int curve = 0; curve < static_cast<int>(route.design.vertices.size()); ++curve)
+			route_hold_clicks(curve);
+		route_update();
+		route.clicks = clicks;
+		if (auto const apart{route_departure()}; apart < route.apart)
+			route.apart = apart;
+		else
+		{
+			route.design = read;
+			route_update();
+		}
+	}
+	route.unlike = route.apart > kPlanFit;
+}
+
 bool editor_mode::route_load(TTrack &Track)
 {
 	m_route.designed = 0;
@@ -402,6 +450,7 @@ bool editor_mode::route_load(TTrack &Track)
 	if (false == (m_route.single ? route_from_curve(Track) : route_from_line(Track)))
 		return false;
 	route_read_stored(Track);
+	route_match_tracks();
 	// the points clicked along the line when it was laid, wherever they're kept
 	m_route.clicks = alignment_store::clicks_along(m_route.result, 3.0);
 	// the paths as they are now, for the curves to keep to when nothing clicked is kept
@@ -1541,7 +1590,7 @@ glm::dvec3 editor_mode::route_vertex_position(int const Vertex) const
 
 bool editor_mode::route_hit(int &Vertex, int &Grip) const
 {
-	if (false == route_active())
+	if (false == route_active() || m_route.unlike)
 		return false;
 	screen_projection const projection;
 	float best = kHandleRadius * kHandleRadius;
@@ -1719,6 +1768,7 @@ struct editor_mode::route_pen
 	void draw_grip(int const i, ImVec2 const &screen) const;
 	void draw_vertices() const;
 	void draw_kept_points() const;
+	void draw_tracks() const;
 	void draw_trace() const;
 
 	editor_mode const &mode;
@@ -1951,6 +2001,14 @@ void editor_mode::route_pen::draw_kept_points() const
 	}
 }
 
+// the line as its tracks lie, where the design departs from it
+void editor_mode::route_pen::draw_tracks() const
+{
+	auto const points{linePoints(route.chain, 5.0)};
+	for (std::size_t i = 1; i < points.size(); ++i)
+		projection.line(drawlist, points[i - 1], points[i], IM_COL32(90, 210, 255, 230), 2.0f);
+}
+
 void editor_mode::route_pen::draw_trace() const
 {
 	if (route.trace.points.empty())
@@ -1985,6 +2043,13 @@ void editor_mode::draw_route_overlay() const
 	auto const &start{result.valid ? result.start : design.start};
 	auto const &end{result.valid ? result.end : design.end};
 
+	if (route.apart > kPlanFit)
+		pen.draw_tracks();
+	if (route.unlike)
+	{
+		pen.draw_ends(route.chain.start, route.chain.end);
+		return;
+	}
 	pen.draw_polygon(start, end);
 
 	if (result.length > 0.0 && result.profile.size() >= 2)
@@ -2210,6 +2275,30 @@ void editor_mode::render_route_gizmo()
 	model_plan_preview();
 }
 
+// a line no curve follows: bent by hand, say. What can be done with it is at hand
+void editor_mode::render_route_unlike()
+{
+	auto &route{m_route};
+	ImGui::PushTextWrapPos(0.0f);
+	ImGui::TextUnformatted(STR_C("This track is bent freely, not in an arc: the plan has no curve of it to show"));
+	ImGui::PopTextWrapPos();
+	if (route.result.valid)
+	{
+		if (main_button(STR_C("Show the nearest arc"), ImVec2(-1.0f, 0.0f)))
+		{
+			route.unlike = false;
+			route.status = format(STR_C("The arc lies up to %.2f m from the track, drawn in blue: applied, it moves the track there"), route.apart);
+		}
+		item_tooltip("The track stays as it is until the arc is applied");
+	}
+	if (ImGui::Button(STR_C("Bend it by its control vectors"), ImVec2(-1.0f, 0.0f)))
+	{
+		show_track_tab(track_tab::path);
+		m_track_gizmo_on = true;
+	}
+	item_tooltip("The select tool with the gizmo: the ends of the track and the vectors it's bent by");
+}
+
 void editor_mode::render_route_ui()
 {
 	auto &route{m_route};
@@ -2219,7 +2308,7 @@ void editor_mode::render_route_ui()
 		return;
 
 	ImGui::AlignTextToFramePadding();
-	ImGui::TextDisabled(STR_P("%zu path, %.2f m", "%zu paths, %.2f m", route.chain.tracks.size()), route.chain.tracks.size(), route.chain.length);
+	ImGui::TextDisabled("%.2f m", route.chain.length);
 	auto const reset{STR_C("Reset design")};
 	auto const reset_width{ImGui::CalcTextSize(reset).x + ImGui::GetStyle().FramePadding.x * 2.0f};
 	ImGui::SameLine(std::max(ImGui::GetCursorPosX(), ImGui::GetWindowContentRegionMax().x - reset_width));
@@ -2230,12 +2319,18 @@ void editor_mode::render_route_ui()
 		return;
 	}
 	item_tooltip("Reads the curves of the line from the scenery again, dropping the changes not applied");
-	// a line of the model: what its last command came to, its split, join and delete
+	// a line of the model: what its last command came to, its split and join
 	if (model_plan_line() != layout::line_id::none)
 	{
 		render_model_plan();
 		if (route.chain.tracks.empty())
 			return;
+	}
+	if (route.unlike)
+	{
+		render_route_unlike();
+		render_route_stored();
+		return;
 	}
 	auto changed{render_route_band()};
 	render_route_trace();

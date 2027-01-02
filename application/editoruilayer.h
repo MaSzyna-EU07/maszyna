@@ -79,6 +79,8 @@ class editor_ui : public ui_layer
 	// the title of the tool options of the tracks; empty: "Tracks"
 	// whether the tool in use has anything for the gizmo to move
 	void set_gizmo_offered(bool const Offered) { m_gizmooffered = Offered; }
+	// whether the tool of the tracks has anything to show of the selection: with nothing the island of the inspector isn't there
+	void set_inspector_offered(bool const Offered) { m_inspectoroffered = Offered; }
 	// the name over the selection where it isn't the one node picked; empty: the name of that node
 	void set_selection_title(std::string Title) { m_selectiontitle = std::move(Title); }
 	void set_track_title(std::string Title) { m_tracktitle = std::move(Title); }
@@ -348,6 +350,8 @@ class editor_ui : public ui_layer
 	void drop_refusal() { m_refusal.clear(); }
 	// a refusal told by the cursor only, the tool that refused telling it in its own panel: not in the status line as well
 	void set_refusal(std::string_view const Refusal);
+	// an error told goes with the tool it was about, from the status line too
+	void drop_error();
 	// what the cursor tells while it's shown, and the status line; for the expectations of the self-test
 	std::string refusal_shown() const;
 	std::string const &status_line() const { return m_layerspanel.status; }
@@ -457,6 +461,7 @@ class editor_ui : public ui_layer
 	std::string m_tracktitle;
 	std::string m_selectiontitle;
 	bool m_gizmooffered{true};
+	bool m_inspectoroffered{true};
 	std::function<void()> m_trackselection;
 	int m_toolmode{-1}; // edit mode or field of work the tool options were drawn for the last time
 	workspace m_workspace{workspace::none};
@@ -497,6 +502,7 @@ class editor_ui : public ui_layer
 	static inline bool m_trayforced{false}; // brought to the tray from the rail
 	static inline bool m_trayshown{false};
 	static inline bool m_setsshown{false};
+	static inline float m_inspectorheight{0.0f}; // of the content of the inspector of the tracks in the frame before
 	static inline float m_toolheight{0.0f}; // of the content of the tool window in the frame before
 	static inline float m_capsulewidth{0.0f}; // of the capsule in the frame before
 	static inline float m_capsuleheight{0.0f};

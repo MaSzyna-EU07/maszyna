@@ -165,7 +165,6 @@ download_photos 0
 download_terrain 0
 terrain_offer 0
 terrain_buried_ask 0
-track_tools_all 1
 turn_step 7.5
 terrain_while_laying 0
 catenary_follow 0
@@ -268,7 +267,6 @@ download_photos 0
 download_terrain 0
 terrain_offer 0
 terrain_buried_ask 0
-track_tools_all 1
 turn_step 7.5
 catenary_view all
 nmt_shallower 0.3

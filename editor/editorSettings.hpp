@@ -176,8 +176,6 @@ public:
 	// the year of the terrain model chosen for the scenery (editor_sheets::survey::name); empty: the model of the service
 	std::string terrain_survey(std::string const &Scenery) const;
 	void terrain_survey(std::string const &Scenery, std::string_view Name);
-	bool track_tools_more() const { return m_track_tools_more; }
-	void track_tools_more(bool Show) { m_track_tools_more = Show; }
 	// the step the gizmo turns by while Ctrl is held, in degrees; 0 turns it freely
 	float turn_step() const { return m_turn_step; }
 	void turn_step(float Degrees);
@@ -245,7 +243,6 @@ private:
 	bool m_model_editing{false};
 	bool m_terrain_offer{true};
 	bool m_terrain_buried_ask{true};
-	bool m_track_tools_more{false};
 	float m_turn_step{5.0f};
 	bool m_terrain_while_laying{true};
 	bool m_catenary_follows_tracks{true};

@@ -1,0 +1,37 @@
+# The horizontal profile is the shape of the line alone: its tool turns the view from above on and off, ends with that view, and no
+# track is deleted or split in it
+wait 5
+tap f3
+wait 2
+laymode straights
+layp 5000 0 5000 300
+layenter
+wait 3
+tracktab Select
+wait 1
+expect topview 0
+tracktab Horizontal_profile
+wait 2
+expect topview 1
+expect statusline lacks Esc
+delete
+wait 1
+expect statusline holds Esc
+expect steps 1
+tracktab Select
+wait 2
+expect topview 0
+tracktab Horizontal_profile
+wait 2
+tap o
+wait 2
+expect topview 0
+tap o
+wait 2
+expect topview 1
+tracktab Horizontal_profile
+wait 2
+tracktab Select
+wait 2
+expect topview 1
+quit

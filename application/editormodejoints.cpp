@@ -651,41 +651,6 @@ void joints_tool::joints_fix(std::vector<int> const &Indices)
 	WriteLog("Editor: joints check - " + state.status, logtype::generic);
 }
 
-void joints_tool::render_check()
-{
-	auto &state{m_joints};
-	bool const running{state.next < state.queue.size() || state.model_waiting};
-	if (running)
-	{
-		if (state.next < state.queue.size())
-		{
-			auto const progress{static_cast<float>(state.next) / static_cast<float>(state.queue.size())};
-			ImGui::ProgressBar(progress, ImVec2(-70.0f, 0.0f), format(STR_C("Checking %zu / %zu"), state.next, state.queue.size()).c_str());
-		}
-		else
-		{
-			auto const progress{static_cast<float>(state.run_next) / static_cast<float>(std::max<std::size_t>(1, state.runs.size()))};
-			ImGui::ProgressBar(progress, ImVec2(-70.0f, 0.0f), format(STR_C("Terrain model %zu / %zu"), state.run_next, state.runs.size()).c_str());
-		}
-		ImGui::SameLine();
-		if (ImGui::SmallButton(STR_C("Cancel")))
-		{
-			state.queue.resize(state.next);
-			state.model_waiting = false;
-		}
-		item_tooltip("Stops the check; the faults found so far stay listed");
-	}
-	else
-	{
-		ImGui::PushStyleColor(ImGuiCol_Button, ImGui::ColorConvertU32ToFloat4(family_colour(2, 0.55f)));
-		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImGui::ColorConvertU32ToFloat4(family_colour(2, 0.75f)));
-		if (ImGui::Button(STR_C("Check"), ImVec2(-1.0f, tall_button_height())))
-			joints_start();
-		ImGui::PopStyleColor(2);
-		item_tooltip("Finds the gaps between the ends of the tracks, the steps, the kinks and the jumps of the cant and of the grade");
-	}
-}
-
 void joints_tool::render_thresholds()
 {
 	auto &state{m_joints};
@@ -816,19 +781,50 @@ void joints_tool::render_chosen()
 	}
 }
 
-void joints_tool::render_options()
+void joints_tool::render_check()
 {
 	auto &state{m_joints};
-	ImGui::PushTextWrapPos(0.0f);
-	ImGui::TextDisabled("%s", STR_C("Looks for faults at the joints of the tracks"));
-	ImGui::PopTextWrapPos();
 	segmented("jointscope", state.scope,
 	          {{0, STR_C("Around the camera"), "Checks the tracks within the distance set in the thresholds from the camera"},
 	           {1, STR_C("Whole scenery"), "Checks every track of the scenery"}});
-	render_check();
+	bool const running{state.next < state.queue.size() || state.model_waiting};
+	if (running)
+	{
+		if (state.next < state.queue.size())
+		{
+			auto const progress{static_cast<float>(state.next) / static_cast<float>(state.queue.size())};
+			ImGui::ProgressBar(progress, ImVec2(-70.0f, 0.0f), format(STR_C("Checking %zu / %zu"), state.next, state.queue.size()).c_str());
+		}
+		else
+		{
+			auto const progress{static_cast<float>(state.run_next) / static_cast<float>(std::max<std::size_t>(1, state.runs.size()))};
+			ImGui::ProgressBar(progress, ImVec2(-70.0f, 0.0f), format(STR_C("Terrain model %zu / %zu"), state.run_next, state.runs.size()).c_str());
+		}
+		ImGui::SameLine();
+		if (ImGui::SmallButton(STR_C("Cancel")))
+		{
+			state.queue.resize(state.next);
+			state.model_waiting = false;
+		}
+		item_tooltip("Stops the check; the faults found so far stay listed");
+	}
+	else
+	{
+		ImGui::PushStyleColor(ImGuiCol_Button, ImGui::ColorConvertU32ToFloat4(family_colour(2, 0.55f)));
+		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImGui::ColorConvertU32ToFloat4(family_colour(2, 0.75f)));
+		if (ImGui::Button(STR_C("Check"), ImVec2(-1.0f, tall_button_height())))
+			joints_start();
+		ImGui::PopStyleColor(2);
+		item_tooltip("Finds the gaps between the ends of the tracks, the steps, the kinks and the jumps of the cant and of the grade");
+	}
 	render_thresholds();
 	if (false == state.status.empty())
 		ImGui::TextWrapped("%s", state.status.c_str());
+}
+
+void joints_tool::render_options()
+{
+	auto &state{m_joints};
 	if (state.issues.empty())
 		return;
 	if (state.history != m_history.history_revision())

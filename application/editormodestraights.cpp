@@ -600,18 +600,13 @@ void editor_mode::render_straight_ui()
 		return;
 	}
 	metric_tiles({{format("%.2f m", line.length), STR_C("length"), ImGui::GetColorU32(ImGuiCol_Text)},
-	              {format("%.2f\xc2\xb0", line.azimuth), STR_C("azimuth"), ImGui::GetColorU32(ImGuiCol_Text)},
-	              {format("%+.2f \xe2\x80\xb0", line.grade * 1000.0), STR_C("grade"), ImGui::GetColorU32(ImGuiCol_Text)},
-	              {format("%zu", line.tracks.size()), STR_C("paths"), ImGui::GetColorU32(ImGuiCol_TextDisabled)}});
+	              {format("%.2f\xc2\xb0", line.azimuth), STR_C("azimuth"), ImGui::GetColorU32(ImGuiCol_Text)}});
 	// one thing at a time: the break or the S-curve on, the panel is only of it
 	if (state.tool != 0 || false == state.detour.empty())
 	{
 		render_straight_step();
 		return;
 	}
-	ImGui::Checkbox(STR_C("Keep parallel to the straight beside"), &state.snap_parallel);
-	item_tooltip("The straight dragged stops at the spacings of the tracks of a line, 3.50 to 6.00 m, and turns parallel to the one beside it");
-
 	render_straight_tools(line);
 	if (false == state.status.empty())
 		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.7f, 0.2f, 1.0f)), "%s", state.status.c_str());
@@ -631,10 +626,11 @@ void editor_mode::render_straight_ui()
 		state.edit_length = line.length;
 		state.edit_azimuth = line.azimuth;
 	}
-	auto const exact{ImGui::CollapsingHeader(STR_C("Exact values"))};
-	item_tooltip("The ends, the length and the azimuth of the straight typed as numbers");
-	if (exact)
-		render_straight_values(line);
+	if (false == ImGui::CollapsingHeader(format("%s###straightmore", STR_C("More")).c_str()))
+		return;
+	ImGui::Checkbox(STR_C("Keep parallel to the straight beside"), &state.snap_parallel);
+	item_tooltip("The straight dragged stops at the spacings of the tracks of a line, 3.50 to 6.00 m, and turns parallel to the one beside it");
+	render_straight_values(line);
 }
 
 bool editor_mode::straights_active()

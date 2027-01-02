@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editormode.h"
 #include "application/editoruilayer.h"
 #include "application/editorprojection.h"
+#include "application/editorflow.h"
 #include "application/editormodeshared.h"
 #include "editor/editorFormat.hpp"
 #include "editor/editorGeometry.hpp"
@@ -3486,9 +3487,6 @@ void editor_mode::render_signal_arms(signal_template const &Current, std::string
 void editor_mode::render_signal_palette()
 {
 	auto &tool{m_signal};
-	ImGui::SetNextItemWidth(-1.0f);
-	ImGui::InputTextWithHint("##signalfilter", STR_C("filter: name, w24, sbl..."), tool.filter.data(), tool.filter.size());
-	item_tooltip("Shows only the templates of the chosen kind whose name or description holds this text");
 	auto const filter{ToLower(tool.filter.data())};
 	auto const *current{signal_current()};
 	std::vector<std::vector<int>> groups;
@@ -3520,10 +3518,10 @@ void editor_mode::render_signal_palette()
 		return;
 	auto const key{group_of(current->mount, current->lamps, current->arms)};
 	render_signal_variants(*current, key);
+	if (false == current->description.empty() && ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", current->description.c_str());
 	if (current->arms > 0)
 		render_signal_arms(*current, key);
-	if (false == current->description.empty())
-		ImGui::TextWrapped("%s", current->description.c_str());
 	if (shaped_disc(current->kind, current->lamps, current->arms))
 	{
 		ImGui::PushTextWrapPos(0.0f);
@@ -3900,22 +3898,37 @@ void editor_mode::render_signal_ui()
 		tool.kind = kinds.front().value;
 	for (auto &option : kinds)
 		option.tooltip = kKindTooltips[option.value];
-	choice_chips("signalkinds", tool.kind, kinds);
+	// the kind as one line: the eight of them at once are too many to choose from
+	ImGui::SetNextItemWidth(-1.0f);
+	if (auto const chosen{std::ranges::find(kinds, tool.kind, &segment_option::value)}; ImGui::BeginCombo("##signalkind", chosen == kinds.end() ? "" : chosen->label))
+	{
+		for (auto const &option : kinds)
+		{
+			if (ImGui::Selectable(option.label, option.value == tool.kind))
+				tool.kind = option.value;
+			if (option.tooltip != nullptr)
+				item_tooltip(option.tooltip);
+		}
+		ImGui::EndCombo();
+	}
 	render_signal_palette();
 	auto const *armed{signal_current()};
-	if (begin_fields("##signalnames", 0.3f))
-	{
-		field_row("Name");
-		ImGui::InputText("##signalname", tool.name.data(), tool.name.size());
-		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("%s", STR_C("Name of the next signal; it counts up after each one placed. Its events and memory cell are named after it"));
-		ImGui::EndTable();
-	}
 	ImGui::PushID("signalmore");
 	auto const more{ImGui::TreeNode(STR_C("More settings"))};
 	item_tooltip("The plate and the linked signal of the signal placed next, and the settings every signal placed from now on takes");
 	if (more)
 	{
+		ImGui::SetNextItemWidth(-1.0f);
+		ImGui::InputTextWithHint("##signalfilter", STR_C("filter: name, w24, sbl..."), tool.filter.data(), tool.filter.size());
+		item_tooltip("Shows only the templates of the chosen kind whose name or description holds this text");
+		if (begin_fields("##signalnames", 0.3f))
+		{
+			field_row("Name");
+			ImGui::InputText("##signalname", tool.name.data(), tool.name.size());
+			if (ImGui::IsItemHovered())
+				ImGui::SetTooltip("%s", STR_C("Name of the next signal; it counts up after each one placed. Its events and memory cell are named after it"));
+			ImGui::EndTable();
+		}
 		render_signal_own_settings(armed);
 		render_signal_defaults(armed);
 		ImGui::TreePop();

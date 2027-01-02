@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <array>
 #include <cstddef>
+#include <functional>
 #include <optional>
 #include <string>
 #include <utility>
@@ -33,7 +34,8 @@ class TTrack;
 class RailMapTool final : public editor_tool
 {
   public:
-	RailMapTool(editor_view const &View, editor_history &History, editor_laying &Laying) : view{View}, history{History}, rules{Laying} {}
+	// PlaceScenery: opens where the scenery is placed on the map
+	RailMapTool(editor_view const &View, editor_history &History, editor_laying &Laying, std::function<void()> PlaceScenery) : view{View}, history{History}, rules{Laying}, placeScenery{std::move(PlaceScenery)} {}
 	// the area, the lines of the map and the tracks designed from them, while the window is open
 	void draw_overlay() const override;
 	void render_windows() override;
@@ -104,6 +106,7 @@ class RailMapTool final : public editor_tool
 	editor_view const &view;
 	editor_history &history;
 	editor_laying &rules;
+	std::function<void()> placeScenery;
 	bool shown{false}; // the window of the railway map, opened from the toolbar of the Tracks
 	std::array<int, 3> counted{0, 0, -1}; // the chunk of the camera and the radius the waiting pieces were counted for
 	Settings settings;

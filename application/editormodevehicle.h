@@ -28,11 +28,12 @@ struct skin_set;
 class vehicle_tool final : public editor_tool
 {
   public:
-	vehicle_tool(editor_selection &Selection, editor_guide &Guide) : m_selection{Selection}, m_guide{Guide} {}
+	vehicle_tool(editor_selection &Selection, editor_guide &Guide, editor_history &History) : m_selection{Selection}, m_guide{Guide}, m_history{History} {}
 	void draw_overlay() const override;
 	void render_options() override;
 	editor_selftest_result selftest(std::string const &Command, std::istringstream &Words) override;
 	tool_tab &tab() { return m_tab; }
+	tool_tab const &tab() const { return m_tab; }
 	void start(TTrack &Track, glm::dvec3 const &Point);
 	bool take_leave();
 	std::size_t trainset_lines(std::vector<std::string> &Lines);
@@ -41,6 +42,7 @@ class vehicle_tool final : public editor_tool
   private:
 	editor_selection &m_selection;
 	editor_guide &m_guide;
+	editor_history &m_history;
 	tool_tab m_tab;
 	struct vehicle_state
 	{

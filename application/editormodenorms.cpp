@@ -361,7 +361,7 @@ void norms_tool::render_results()
 	}
 }
 
-void norms_tool::render_options()
+void norms_tool::render_check()
 {
 	auto &state{m_state};
 	if (auto const *track{m_selection.selected_track()}; track != nullptr && rail(*track))
@@ -372,7 +372,6 @@ void norms_tool::render_options()
 		state.scope = 1;
 		ImGui::TextDisabled("%s", STR_C("The whole scenery; for its line alone, select a track"));
 	}
-	render_class();
 	if (false == state.queue.empty())
 	{
 		auto const progress{static_cast<float>(state.next) / static_cast<float>(state.queue.size())};
@@ -390,8 +389,14 @@ void norms_tool::render_options()
 		ImGui::PopStyleColor(2);
 		item_tooltip("The radius, the cant and its deficiency and excess, their changes along the ramps and the transitions and at the joints, the lengths of the straights, arcs and transitions, the vertical curves and the grades");
 	}
+	render_class();
 	if (false == state.status.empty())
 		ImGui::TextWrapped("%s", state.status.c_str());
+}
+
+void norms_tool::render_options()
+{
+	auto &state{m_state};
 	if (state.results.empty())
 		return;
 	if (state.history != m_history.history_revision())

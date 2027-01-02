@@ -326,7 +326,8 @@ bool editor_mode::place_switch_drive(TTrack const &Switch)
 		tool.status = refused(STR_C("The drive couldn't be placed: ") + error);
 		return false;
 	}
-	tool.status = format(STR_C("Switch %s with the drive %s: events %s+ and %s- switch it, also in the map"), Switch.name().c_str(), item.file.c_str(), Switch.name().c_str(), Switch.name().c_str());
+	WriteLog(format("Editor: switch %s with the drive %s, switched by the events %s+ and %s-", Switch.name().c_str(), item.file.c_str(), Switch.name().c_str(), Switch.name().c_str()), logtype::generic);
+	tool.status = format(STR_C("Switch %s has a drive, it can be switched in the map too"), Switch.name().c_str());
 	return true;
 }
 

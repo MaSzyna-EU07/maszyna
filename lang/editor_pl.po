@@ -30,17 +30,11 @@ msgstr "Powrót do prostej, nic się nie zmienia"
 msgid "Change the curve there"
 msgstr "Zmień łuk obok"
 
-msgid "Click points along the curve you want, a half circle or more too: the curve, compound or with a straight in it, is fitted to them and ends at the last one, heading as they do there. It comes from the straight before it, of the points clicked before or of the free end, and goes on with the curve of a free end, a switch too, where the points turn its way"
-msgstr "Klikaj punkty wzdłuż łuku, jaki ma być, także na pół okręgu i dalej: łuk, koszowy albo z prostą w środku, dopasuje się do nich i skończy w ostatnim, w kierunku, w którym tam biegną. Wychodzi z prostej przed nim, z klikniętych wcześniej punktów albo z wolnego końca, a łuk wolnego końca, także rozjazdu, ciągnie dalej, gdy punkty skręcają w tę samą stronę"
-
 msgid "Click points along the curve; it ends at the last one"
 msgstr "Klikaj punkty wzdłuż łuku; kończy się w ostatnim"
 
 msgid "Ctrl+wheel: radius, Tab while laying: an arc through the cursor"
 msgstr "Ctrl+kółko: promień, Tab w trakcie układania: łuk przez kursor"
-
-msgid "Digitize"
-msgstr "Digitalizacja"
 
 msgid "Drag the end of the straight to turn it, let go to lay it"
 msgstr "Ciągnij koniec prostej, żeby ją obrócić, puść, żeby ułożyć"
@@ -50,9 +44,6 @@ msgstr "Esc anuluje"
 
 msgid "Existing tracks taken over from the aerial photo: click along the middle of a track seen on it, or have all the tracks of the view found. For a track of your own use Lay track"
 msgstr "Istniejące tory przejmowane z ortofotomapy: klikaj wzdłuż osi toru, który na niej widać, albo każ znaleźć wszystkie tory z widoku. Własny tor kładź narzędziem układania"
-
-msgid "For a track of your own use Lay track"
-msgstr "Własny tor kładź narzędziem układania"
 
 msgid "It doesn't fit right there: laid %.0f m away"
 msgstr "W tym miejscu się nie mieści: ułożone %.0f m dalej"
@@ -117,8 +108,8 @@ msgstr "Tory, które już są w scenerii"
 msgid "The tracks are taken over from the aerial photo"
 msgstr "Tory przejmuje się z ortofotomapy"
 
-msgid "Turn Digitize on, on the toolbar, and click points along the middle of the track you see, on the straights every 100-300 m, on the curves closer. The first point turns the view from above on"
-msgstr "Włącz Digitalizację na pasku i klikaj punkty wzdłuż osi widocznego toru, na prostych co 100-300 m, na łukach gęściej. Pierwszy punkt włącza widok z góry"
+msgid "Turn Tracks from the photo on, on the toolbar, and click points along the middle of the track you see, on the straights every 100-300 m, on the curves closer. The first point turns the view from above on"
+msgstr "Włącz na pasku Tory ze zdjęcia i klikaj punkty wzdłuż osi widocznego toru, na prostych co 100-300 m, na łukach gęściej. Pierwszy punkt włącza widok z góry"
 
 msgid "\nThe curve is laid smaller: the straight beside it can't be shortened there"
 msgstr "\nŁuk jest ułożony mniejszy: prostej obok nie da się tam skrócić"
@@ -141,8 +132,8 @@ msgstr "Proste w scenerii"
 msgid "Build"
 msgstr "Budowa"
 
-msgid "The curve can't be read from this path, edit it as a single path"
-msgstr "Z tego toru nie da się odczytać łuku, edytuj go jako pojedynczy tor"
+msgid "The plan can't be read from this track: bend it in Select, by its control vectors"
+msgstr "Planu nie da się odczytać z tego toru: wygnij go w Zaznaczaniu, wektorami sterującymi"
 
 msgid "Track"
 msgstr "Tor"
@@ -163,7 +154,7 @@ msgid "Collect from the scenery"
 msgstr "Zbierz ze scenerii"
 
 msgid "Vertical profile"
-msgstr "Profil podłużny"
+msgstr "Profil pionowy"
 
 msgid "m each way"
 msgstr "m w każdą stronę"
@@ -363,8 +354,8 @@ msgstr "ponów"
 msgid "Path"
 msgstr "Tor"
 
-msgid "Vertical profile (grade line) along the line"
-msgstr "Profil podłużny (niweleta) wzdłuż linii"
+msgid "The grades and the vertical curves of a whole line"
+msgstr "Pochylenia i łuki pionowe całej linii"
 
 msgid "Speed limits of the paths against what their geometry allows"
 msgstr "Ograniczenia prędkości torów wobec tego, na co pozwala ich geometria"
@@ -382,7 +373,7 @@ msgid "Profile"
 msgstr "Profil"
 
 msgid "Vertical profile (grade line) along the line (P)"
-msgstr "Profil podłużny (niweleta) wzdłuż linii (P)"
+msgstr "Profil pionowy (niweleta) wzdłuż linii (P)"
 
 msgid "Speed"
 msgstr "Prędkość"
@@ -615,9 +606,6 @@ msgstr "Sprawdza, które modele wchodzą w skrajnię, czyli wolną przestrzeń w
 
 msgid "The geometry of this switch is degenerate, it can't be edited here"
 msgstr "Geometria tego rozjazdu jest błędna, nie da się jej tu edytować"
-
-msgid "Length %.3f m, diverging %s, end offset %.3f m"
-msgstr "Długość %.3f m, tor zwrotny %s, odsunięcie końca %.3f m"
 
 msgid "left"
 msgstr "w lewo"
@@ -953,7 +941,7 @@ msgid "path name"
 msgstr "nazwa toru"
 
 msgid "Break"
-msgstr "Załamanie"
+msgstr "Załam"
 
 msgid "Turns the rest of the straight from a point, a curve goes at the break (Ctrl+drag in the view does the same)"
 msgstr "Obraca resztę prostej od punktu, w załomie wstawia łuk (to samo robi Ctrl+przeciągnięcie w widoku)"
@@ -1388,7 +1376,7 @@ msgid "Set"
 msgstr "Ustaw"
 
 msgid "Open the vertical profile of a route first"
-msgstr "Najpierw otwórz profil podłużny trasy"
+msgstr "Najpierw otwórz profil pionowy trasy"
 
 msgid "The scenery has no paths the editor can handle"
 msgstr "Sceneria nie ma torów obsługiwanych przez edytor"
@@ -1782,9 +1770,6 @@ msgstr "Ustaw %s na %.2f m"
 msgid "%s set parallel to %s, %.2f m away; Ctrl+Z takes it back"
 msgstr "%s ustawiony równolegle do %s, rozstaw %.2f m; Ctrl+Z cofa"
 
-msgid "Two selected paths: set the scope to this path, so the other takes its shape at the spacing"
-msgstr "Dwa zaznaczone tory: ustaw zakres „Ten tor”, wtedy drugi przejmie kształt pierwszego w rozstawie"
-
 msgid "Parallel track of %zu paths, %.1f m, %.2f m away; Ctrl+Z takes it back"
 msgstr "Ułożony tor równoległy (torów: %zu, %.1f m) w rozstawie %.2f m; Ctrl+Z cofa"
 
@@ -1882,7 +1867,7 @@ msgid "Velocity"
 msgstr "Prędkość"
 
 msgid "Vertical profile of the line"
-msgstr "Pokaż profil podłużny linii"
+msgstr "Profil pionowy linii"
 
 msgid "W17 %.1f m off"
 msgstr "W17 o %.1f m za daleko"
@@ -2154,8 +2139,8 @@ msgstr "Parzyste hektometry po prawej, nieparzyste po lewej"
 msgid "Objects"
 msgstr "Obiekty"
 
-msgid "Along the track: the hectometre posts every 100 m, the W17 fouling point markers, trainsets"
-msgstr "Przy torze: słupki hektometrowe co 100 m, wskaźniki ukresu W17, składy"
+msgid "Along the track: the hectometre posts every 100 m, the W17 fouling point markers"
+msgstr "Przy torze: słupki hektometrowe co 100 m, wskaźniki ukresu W17"
 
 msgid "Posts along the track"
 msgstr "Słupki przy torze"
@@ -2375,8 +2360,8 @@ msgstr "z drugiej strony"
 msgid "The drive couldn't be placed: "
 msgstr "Nie udało się postawić napędu: "
 
-msgid "Switch %s with the drive %s: events %s+ and %s- switch it, also in the map"
-msgstr "Zwrotnica %s z napędem %s: eventy %s+ i %s- ją przestawiają, także na mapie"
+msgid "Switch %s has a drive, it can be switched in the map too"
+msgstr "Zwrotnica %s ma napęd, można ją przestawiać także na mapie"
 
 msgid "Drive: events %s+ and %s- switch it, also in the map"
 msgstr "Napęd: eventy %s+ i %s- przestawiają zwrotnicę, także z mapy"
@@ -2394,7 +2379,7 @@ msgid "Look along"
 msgstr "Szukaj wzdłuż"
 
 msgid "Route of the vertical profile"
-msgstr "Trasa profilu podłużnego"
+msgstr "Trasa profilu pionowego"
 
 msgid "The memory cell of the object is read by a getvalues event of a path, listed by the path, inside a multiple\nevent or written loose as <path>:event<n>. The object is bound to the thread of that path, not to the nearest one"
 msgstr "Komórkę pamięci obiektu odczytuje event getvalues toru: wpisany w torze, wewnątrz eventu multiple\nalbo dopisany luzem jako <tor>:event<n>. Obiekt zostaje przypisany do nitki tego toru, nie do najbliższej"
@@ -3659,9 +3644,6 @@ msgstr "Wygnij wzdłuż toru  (B)"
 msgid "Select a model by a track, or click a bent one"
 msgstr "Zaznacz model przy torze albo kliknij wygięty"
 
-msgid "LMB on a track: where the vehicle stands"
-msgstr "LPM na torze: tam stanie pojazd"
-
 msgid "Platform"
 msgstr "Peron"
 
@@ -4765,7 +4747,7 @@ msgid "Km of the start"
 msgstr "Kilometraż początku (km)"
 
 msgid "Chainage of the start of the fragment, kept with the design in the scenery; the vertical profile of these paths counts from it"
-msgstr "Kilometraż początku fragmentu, zapisywany z projektem w scenerii; profil podłużny tych torów liczy się od niego"
+msgstr "Kilometraż początku fragmentu, zapisywany z projektem w scenerii; profil pionowy tych torów liczy się od niego"
 
 msgid "The design kept in %s for this fragment departs from its paths by up to %.2f m"
 msgstr "Projekt zapisany w %s dla tego fragmentu odbiega od jego torów o maks. %.2f m"
@@ -5073,9 +5055,6 @@ msgstr "Nie trafi do scenerii; pojazdy zostają do ponownego wczytania scenerii"
 msgid "%d trainset(s) written to the scenery"
 msgstr "Składy zapisane w scenerii: %d"
 
-msgid "Plan"
-msgstr "Plan"
-
 msgid "The plan of the line laid: LMB on a straight drags its ends or the middle, on a curve its vertex and radius. C works too"
 msgstr "Plan ułożonej linii: LPM na prostej – ciągniesz jej końce lub środek, na łuku – wierzchołek i promień. Działa też C"
 
@@ -5088,8 +5067,8 @@ msgstr "jego wierzchołek i promień do ciągnięcia"
 msgid "G (C)"
 msgstr "G (C)"
 
-msgid "Plan: a straight, its ends and the middle; a curve, its vertex and radius"
-msgstr "Plan: prosta – jej końce i środek; łuk – wierzchołek i promień"
+msgid "Horizontal profile: a straight, its ends and the middle; a curve, its vertex and radius"
+msgstr "Profil poziomy: prosta – jej końce i środek; łuk – wierzchołek i promień"
 
 msgid "Realistic"
 msgstr "Realistyczna"
@@ -5103,17 +5082,14 @@ msgstr "Fikcyjna"
 msgid "No place on the map, no orthophoto: an empty plane seen from above"
 msgstr "Bez miejsca na mapie i bez ortofotomapy: pusta płaszczyzna w widoku z góry"
 
-msgid "Plan, straight: S-curve"
-msgstr "Plan, prosta: esownica"
+msgid "Horizontal profile: S-curve"
+msgstr "Profil poziomy: esownica"
 
-msgid "Plan, straight: break"
-msgstr "Plan, prosta: załamanie"
+msgid "Horizontal profile: break"
+msgstr "Profil poziomy: załamanie"
 
-msgid "Plan, straight"
-msgstr "Plan, prosta"
-
-msgid "Plan, curve"
-msgstr "Plan, łuk"
+msgid "Horizontal profile"
+msgstr "Profil poziomy"
 
 msgid "Signal"
 msgstr "Sygnalizator"
@@ -5915,14 +5891,14 @@ msgstr "Ograniczenie prędkości pociągów z opuszczonymi pantografami"
 msgid "Names of the track circuits (isolated) the track belongs to, separated by spaces.\nA name which doesn't exist yet makes a new circuit. Tracks with vehicles on them keep theirs"
 msgstr "Nazwy odcinków izolowanych, do których należy tor, rozdzielone spacjami.\nNazwa, której jeszcze nie ma, tworzy nowy odcinek izolowany. Tory z pojazdami zachowują swoje"
 
-msgid "Texture of the rails; of both paths of a switch, those of its path 2 can then be set apart.\nA material dragged from the texture browser can be dropped here"
-msgstr "Tekstura szyn; na rozjeździe obu jego torów, szyny toru 2 można potem ustawić osobno.\nMożna tu upuścić materiał przeciągnięty z przeglądarki tekstur"
+msgid "Texture of the rails; of both paths of a switch, those of its diverging track can then be set apart.\nA material dragged from the texture browser can be dropped here"
+msgstr "Tekstura szyn; na rozjeździe obu jego torów, szyny toru zwrotnego można potem ustawić osobno.\nMożna tu upuścić materiał przeciągnięty z przeglądarki tekstur"
 
-msgid "Rails of path 2"
-msgstr "Szyny toru 2"
+msgid "Rails of the diverging track"
+msgstr "Szyny toru zwrotnego"
 
-msgid "Texture of the rails of path 2 of the switch, from p3 to p4, usually the diverging track.\nPath 1, from p1 to p2, keeps the texture of the rails above.\nA material dragged from the texture browser can be dropped here"
-msgstr "Tekstura szyn toru 2 rozjazdu, od p3 do p4, zwykle toru zwrotnego.\nTor 1, od p1 do p2, zachowuje teksturę szyn podaną wyżej.\nMożna tu upuścić materiał przeciągnięty z przeglądarki tekstur"
+msgid "Texture of the rails of the diverging track of the switch.\nThe main track keeps the texture of the rails above.\nA material dragged from the texture browser can be dropped here"
+msgstr "Tekstura szyn toru zwrotnego rozjazdu.\nTor zasadniczy zachowuje teksturę szyn podaną wyżej.\nMożna tu upuścić materiał przeciągnięty z przeglądarki tekstur"
 
 msgid "Texture of the trackbed (ballast) under the rails.\nA material dragged from the texture browser can be dropped here"
 msgstr "Tekstura podsypki (tłucznia) pod szynami.\nMożna tu upuścić materiał przeciągnięty z przeglądarki tekstur"
@@ -6122,9 +6098,6 @@ msgstr "Shift+LPM: dodaj tor do zaznaczenia albo go odznacz\nCtrl+LPM: to samo\n
 msgid "Deletes the selected tracks (Del); Ctrl+Z brings them back"
 msgstr "Usuwa zaznaczone tory (Del); Ctrl+Z je przywraca"
 
-msgid "The textures, the speed and the other properties of the switch are in the inspector"
-msgstr "Tekstury, prędkość i inne właściwości rozjazdu są w Inspektorze"
-
 msgid "What the track sets off as the vehicles run on it"
 msgstr "Co tor wyzwala, gdy jadą po nim pojazdy"
 
@@ -6262,9 +6235,6 @@ msgstr "Pierwszy rozjazd"
 
 msgid "Template"
 msgstr "Szablon"
-
-msgid "Details##switchdetails"
-msgstr "Szczegóły##switchdetails"
 
 msgid "Press on a straight"
 msgstr "Wciśnij na prostej"
@@ -6882,7 +6852,7 @@ msgid "Modifiers"
 msgstr "Modyfikatory"
 
 msgid "None. The vertical profile of the tracks makes them: the terrain follows the formation and the slopes of the route."
-msgstr "Brak. Tworzy je profil podłużny torów: teren idzie za torowiskiem i skarpami trasy."
+msgstr "Brak. Tworzy je profil pionowy torów: teren idzie za torowiskiem i skarpami trasy."
 
 msgid "Bake"
 msgstr "Utrwal"
@@ -7451,9 +7421,6 @@ msgstr "promień o 5%"
 msgid "the length by 5 m"
 msgstr "długość o 5 m"
 
-msgid "Plan of a curve"
-msgstr "Plan łuku"
-
 msgid "G, LMB on a curve"
 msgstr "G, LPM na łuku"
 
@@ -7490,8 +7457,8 @@ msgstr "R w górę i w dół, przejściowe w bok"
 msgid "Correcting a curve"
 msgstr "Poprawianie łuku"
 
-msgid "Turns Plan on. Click a curve to see how it is built; its corner point and its size can be dragged in the view"
-msgstr "Włącza narzędzie Plan. Kliknij łuk, żeby zobaczyć, z czego się składa; jego wierzchołek i wielkość przeciągniesz w widoku"
+msgid "Turns Horizontal profile on. Click a curve to see how it is built; its corner point and its size can be dragged in the view"
+msgstr "Włącza narzędzie Profil poziomy. Kliknij łuk, żeby zobaczyć, z czego się składa; jego wierzchołek i wielkość przeciągniesz w widoku"
 
 msgid "The strip in the panel shows how much the track turns along the way. Drag a flat part of it up or down to change how sharp that curve is"
 msgstr "Pasek w panelu pokazuje, jak mocno tor skręca na całej długości. Przeciągnij jego płaski fragment w górę albo w dół, żeby zmienić, jak ciasny jest ten łuk"
@@ -7526,11 +7493,8 @@ msgstr "Tylko obok zaznaczonego toru"
 msgid "Beside the whole line of the selected path, up to the switches: its curves go along with R minus or plus the spacing"
 msgstr "Nowy tor idzie obok całej linii zaznaczonego toru, aż do rozjazdów; jego łuki mają R mniejszy albo większy o rozstaw"
 
-msgid "Spacing of the axes of the tracks; the usual ones beside it"
-msgstr "Rozstaw osi torów; obok najczęstsze"
-
-msgid "Click a track in the view: the new one goes beside it."
-msgstr "Kliknij tor w widoku: nowy pójdzie obok niego."
+msgid "Spacing of the axes of the tracks; the usual ones above"
+msgstr "Rozstaw osi torów; typowe są wyżej"
 
 msgid "A new track beside the one selected, as in the preview; the selected stays as it is. Ctrl+Z takes it back"
 msgstr "Nowy tor obok zaznaczonego, jak na podglądzie; zaznaczony zostaje, jaki był. Ctrl+Z cofa"
@@ -8990,9 +8954,6 @@ msgstr[0] "Ustaw bezpieczną prędkość na %zu torze"
 msgstr[1] "Ustaw bezpieczną prędkość na %zu torach"
 msgstr[2] "Ustaw bezpieczną prędkość na %zu torach"
 
-msgid "Looks for faults at the joints of the tracks"
-msgstr "Szuka błędów na stykach torów"
-
 msgid "Finds the gaps between the ends of the tracks, the steps, the kinks and the jumps of the cant and of the grade"
 msgstr "Znajduje szczeliny między końcami torów, uskoki, załamania oraz skoki przechyłki i pochylenia"
 
@@ -9695,8 +9656,8 @@ msgstr[0] "%d skład do zapisania w scenerii:"
 msgstr[1] "%d składy do zapisania w scenerii:"
 msgstr[2] "%d składów do zapisania w scenerii:"
 
-msgid "%d path left the design kept in %s, by up to %.2f m: Ctrl+Z takes it back, the Plan tool (G) lays it by the design again or forgets the design"
-msgid_plural "%d paths left the design kept in %s, by up to %.2f m: Ctrl+Z takes it back, the Plan tool (G) lays them by the design again or forgets it"
+msgid "%d path left the design kept in %s, by up to %.2f m: Ctrl+Z takes it back, the Horizontal profile tool (G) lays it by the design again or forgets the design"
+msgid_plural "%d paths left the design kept in %s, by up to %.2f m: Ctrl+Z takes it back, the Horizontal profile tool (G) lays them by the design again or forgets it"
 msgstr[0] "%d tor zszedł z projektu zapisanego w %s, maks. o %.2f m: Ctrl+Z cofa, a w narzędziu Plan (G) ułożysz go znów według projektu albo usuniesz projekt"
 msgstr[1] "%d tory zeszły z projektu zapisanego w %s, maks. o %.2f m: Ctrl+Z cofa, a w narzędziu Plan (G) ułożysz je znów według projektu albo go usuniesz"
 msgstr[2] "%d torów zeszło z projektu zapisanego w %s, maks. o %.2f m: Ctrl+Z cofa, a w narzędziu Plan (G) ułożysz je znów według projektu albo go usuniesz"
@@ -10557,9 +10518,6 @@ msgstr "Klik: stacja tego rozjazdu"
 msgid "Click: the station of the switch nearest along this track"
 msgstr "Klik: stacja najbliższego rozjazdu wzdłuż tego toru"
 
-msgid "No switch near this track: it isn't a part of a station"
-msgstr "Przy tym torze nie ma rozjazdu: nie należy do żadnej stacji"
-
 msgid "Station of %s"
 msgstr "Stacja rozjazdu %s"
 
@@ -10873,12 +10831,6 @@ msgstr "Kilometraż linii kolejowej: punkty, w których kilometr jest znany ze s
 msgid "a point of the km there, or the one standing by it"
 msgstr "punkt kilometra w tym miejscu albo ten, który już tam jest"
 
-msgid "jumps"
-msgstr "uskoki"
-
-msgid "A point of the km"
-msgstr "Punkt kilometra"
-
 msgid "Click a track where the km is known: by a post, a station or a bridge"
 msgstr "Kliknij tor tam, gdzie znasz kilometr: przy słupku, stacji albo moście"
 
@@ -10926,9 +10878,6 @@ msgstr "Usuń punkt"
 
 msgid "One step of undo"
 msgstr "Jeden krok cofania"
-
-msgid "From the posts"
-msgstr "Ze słupków"
 
 msgid "Read the km from the posts"
 msgstr "Odczytaj kilometraż ze słupków"
@@ -11873,35 +11822,35 @@ msgstr[2] "Stosuje zestaw na %d zaznaczonych torach"
 msgid "Texture blending"
 msgstr "Mieszanie tekstur"
 
-msgid "Ballast blending at p1 (m)"
-msgstr "Mieszanie podsypki przy p1 (m)"
+msgid "Ballast blending at the start (m)"
+msgstr "Mieszanie podsypki na początku (m)"
 
-msgid "Ballast blending at p2 (m)"
-msgstr "Mieszanie podsypki przy p2 (m)"
+msgid "Ballast blending at the end (m)"
+msgstr "Mieszanie podsypki na końcu (m)"
 
-msgid "Ballast blending at p4 (m)"
-msgstr "Mieszanie podsypki przy p4 (m)"
+msgid "Ballast blending at the diverging end (m)"
+msgstr "Mieszanie podsypki na końcu zwrotnym (m)"
 
-msgid "Rails blending at p1 (m)"
-msgstr "Mieszanie szyn przy p1 (m)"
+msgid "Rails blending at the start (m)"
+msgstr "Mieszanie szyn na początku (m)"
 
-msgid "Rails blending at p2 (m)"
-msgstr "Mieszanie szyn przy p2 (m)"
+msgid "Rails blending at the end (m)"
+msgstr "Mieszanie szyn na końcu (m)"
 
-msgid "How far from the end p1 the ballast fades into that of the track joined there, where their textures differ; 0: the joint stays sharp, whatever the track joined there has"
-msgstr "Na jakiej długości od końca p1 podsypka płynnie przechodzi w podsypkę toru tam dołączonego, gdy ich tekstury są różne; 0: ostra granica na styku, niezależnie od ustawienia toru tam dołączonego"
+msgid "How far from the start of the track the ballast fades into that of the track joined there, where their textures differ; 0: the joint stays sharp, whatever the track joined there has"
+msgstr "Na jakiej długości od początku toru podsypka płynnie przechodzi w podsypkę toru tam dołączonego, gdy ich tekstury są różne; 0: ostra granica na styku, niezależnie od ustawienia toru tam dołączonego"
 
-msgid "How far from the end p2 the ballast fades into that of the track joined there, where their textures differ; 0: the joint stays sharp, whatever the track joined there has"
-msgstr "Na jakiej długości od końca p2 podsypka płynnie przechodzi w podsypkę toru tam dołączonego, gdy ich tekstury są różne; 0: ostra granica na styku, niezależnie od ustawienia toru tam dołączonego"
+msgid "How far from the end of the track the ballast fades into that of the track joined there, where their textures differ; 0: the joint stays sharp, whatever the track joined there has"
+msgstr "Na jakiej długości od końca toru podsypka płynnie przechodzi w podsypkę toru tam dołączonego, gdy ich tekstury są różne; 0: ostra granica na styku, niezależnie od ustawienia toru tam dołączonego"
 
-msgid "How far from the end p4 of the switch its trackbed fades into the ballast of the track joined there, where their textures differ; 0: the joint stays sharp, whatever the track joined there has"
-msgstr "Na jakiej długości od końca p4 rozjazdu jego podsypka płynnie przechodzi w podsypkę toru tam dołączonego, gdy ich tekstury są różne; 0: ostra granica na styku, niezależnie od ustawienia toru tam dołączonego"
+msgid "How far from the end of the diverging track of the switch its trackbed fades into the ballast of the track joined there, where their textures differ; 0: the joint stays sharp, whatever the track joined there has"
+msgstr "Na jakiej długości od końca toru zwrotnego rozjazdu jego podsypka płynnie przechodzi w podsypkę toru tam dołączonego, gdy ich tekstury są różne; 0: ostra granica na styku, niezależnie od ustawienia toru tam dołączonego"
 
-msgid "How far from the end p1 the rails fade into those of the track joined there, where their textures differ; 0: the joint stays sharp, whatever the track joined there has"
-msgstr "Na jakiej długości od końca p1 szyny płynnie przechodzą w szyny toru tam dołączonego, gdy ich tekstury są różne; 0: ostra granica na styku, niezależnie od ustawienia toru tam dołączonego"
+msgid "How far from the start of the track the rails fade into those of the track joined there, where their textures differ; 0: the joint stays sharp, whatever the track joined there has"
+msgstr "Na jakiej długości od początku toru szyny płynnie przechodzą w szyny toru tam dołączonego, gdy ich tekstury są różne; 0: ostra granica na styku, niezależnie od ustawienia toru tam dołączonego"
 
-msgid "How far from the end p2 the rails fade into those of the track joined there, where their textures differ; 0: the joint stays sharp, whatever the track joined there has"
-msgstr "Na jakiej długości od końca p2 szyny płynnie przechodzą w szyny toru tam dołączonego, gdy ich tekstury są różne; 0: ostra granica na styku, niezależnie od ustawienia toru tam dołączonego"
+msgid "How far from the end of the track the rails fade into those of the track joined there, where their textures differ; 0: the joint stays sharp, whatever the track joined there has"
+msgstr "Na jakiej długości od końca toru szyny płynnie przechodzą w szyny toru tam dołączonego, gdy ich tekstury są różne; 0: ostra granica na styku, niezależnie od ustawienia toru tam dołączonego"
 
 # scenery editor: level crossings told by memory cells
 
@@ -12016,9 +11965,6 @@ msgstr "Proste: każdy kliknięty punkt to załamanie prostych, wyokrąglone du�
 
 msgid "Straights   Tab"
 msgstr "Proste   Tab"
-
-msgid "Each point clicked is a bend of the straights: the bend eased with two transition curves meeting, with no cant, of a large radius; where they don't fit, an arc with the transitions and the cant of the norms, as large as fits"
-msgstr "Każdy kliknięty punkt to załamanie prostych: wyokrąglone dwiema stycznymi krzywymi przejściowymi bez przechyłki, o dużym promieniu; gdzie się nie mieszczą, łukiem z krzywymi przejściowymi i przechyłką według norm, tak dużym, jak się mieści"
 
 msgid "Click points along the middle of a curve seen on the photo, the last two on the straight after it: the curve, compound or with a straight in it, is fitted to them. It comes from the straight before it, of the points clicked before or of the free end"
 msgstr "Klikaj punkty po środku łuku widocznego na zdjęciu, dwa ostatnie na prostej za nim: łuk, także koszowy albo z prostą w środku, zostanie do nich dopasowany. Wychodzi z prostej przed nim, wyznaczonej punktami klikniętymi wcześniej albo wolnym końcem"
@@ -12325,8 +12271,8 @@ msgstr "na terenie: pierwszy punkt, potem załamania linii; łuki na nich powsta
 msgid "lays the track clicked"
 msgstr "układa wyklikany tor"
 
-msgid "tools: lay, switch, plan, parallel, turntable, signals, kilometrage, posts, profile, speed, joints"
-msgstr "narzędzia: układanie, rozjazd, plan, równoległy, obrotnica, sygnalizatory, kilometraż, słupki, profil, prędkość, styki"
+msgid "tools: lay, switch, horizontal profile, parallel, turntable, signals, kilometrage, posts, vertical profile, speed, joints"
+msgstr "narzędzia: układanie, rozjazd, profil poziomy, równoległy, obrotnica, sygnalizatory, kilometraż, słupki, profil pionowy, prędkość, styki"
 
 msgid "Esc again drops the point not laid, Enter lays it"
 msgid_plural "Esc again drops the %zu points not laid, Enter lays them"
@@ -12889,9 +12835,6 @@ msgstr "od - do"
 
 msgid "R L h"
 msgstr "R L h"
-
-msgid "What it is: the lesson of the tutorial"
-msgstr "Co to jest: lekcja w samouczku"
 
 msgid "The larger the radius, the gentler the turn: the largest that fits between your points is taken"
 msgstr "Im większy promień, tym łagodniejszy zakręt; edytor bierze największy, który mieści się między Twoimi punktami"
@@ -13479,9 +13422,6 @@ msgstr "Promień, przy którym stykają się dwie krzywe przejściowe załamania
 
 msgid "transition L %.0f m"
 msgstr "przejściowa L %.0f m"
-
-msgid "The largest radius that fits between your points is taken: two transition curves meeting, with no cant, from 6000 m down to 2000 m, and below that an arc with the transitions and the cant of the norms"
-msgstr "Edytor bierze największy promień, który mieści się między Twoimi punktami: od 6000 m do 2000 m dwie stykające się krzywe przejściowe bez przechyłki, poniżej łuk z krzywymi przejściowymi i przechyłką według norm"
 
 msgid "The editor picks the biggest curve that fits between your points. A slight turn gets only a gentle easing in and out; a sharper one gets a real curve, eased in and out, with the outer rail raised, as the railway rules say"
 msgstr "Edytor wybiera największy łuk, jaki mieści się między twoimi punktami. Lekki skręt dostaje samo łagodne wejście i wyjście; mocniejszy prawdziwy łuk, z łagodnym wejściem i wyjściem i z podniesioną zewnętrzną szyną, tak jak każą przepisy kolejowe"
@@ -14307,14 +14247,8 @@ msgstr "Ustaw km linii (X)"
 msgid "The km typed above is this station's alone. Set with the Kilometrage tool, the km of the line serves this station, the next ones and the hectometre posts, typed once"
 msgstr "Km wpisany powyżej dotyczy tylko tej stacji. Ustawiony narzędziem Kilometraż km linii służy tej stacji, następnym i słupkom hektometrowym, wpisany raz"
 
-msgid "The line has no km set yet: the posts count from the km typed here"
-msgstr "Linia nie ma jeszcze ustawionego km: słupki liczą się od km wpisanego tutaj"
-
 msgid "Set with the Kilometrage tool, the km of the line serves the posts, the stations and the block signals, typed once"
 msgstr "Ustawiony narzędziem Kilometraż km linii służy słupkom, stacjom i semaforom blokady, wpisany raz"
-
-msgid "One point of a known km is enough: the hectometre posts, the stations and the block signals of the line count from it"
-msgstr "Wystarczy jeden punkt o znanym km: liczą się od niego słupki hektometrowe, stacje i semafory blokady linii"
 
 msgid "Rides the camera along the track under the mouse pointer, as from a train; Y again gets off. The tools keep working on the way"
 msgstr "Kamera jedzie po torze pod kursorem, jakby z okna pociągu; ponowne Y kończy jazdę. Narzędzia działają po drodze"
@@ -19173,9 +19107,6 @@ msgstr "Punkt dostaje model rezonatora SHP (pkp/rezonator.t3d), ustawiony tak ja
 msgid "Selected point"
 msgstr "Zaznaczony punkt"
 
-msgid "None: LMB on a point selects it"
-msgstr "Brak: LPM na punkcie go zaznacza"
-
 msgid "It lies on no track"
 msgstr "Nie leży na żadnym torze"
 
@@ -21731,10 +21662,10 @@ msgid "Slower: curves too sharp for the speed of the line, laid with the speed t
 msgstr "Wolniej: łuki za ciasne na prędkość linii, ułożone z prędkością, na jaką pozwalają. Od mapy: jak daleko zaprojektowana linia leży od punktów mapy, średnio i w najgorszym miejscu; na czerwono tam, gdzie daleko, do obejrzenia na ortofotomapie przed ułożeniem. Do ułożenia: kawałki w obszarze jeszcze nieułożone, ze wszystkich kawałków odcinka"
 
 msgid "Chunks round the one under the camera##rails"
-msgstr "Chunki wokół tego pod kamerą##rails"
+msgstr "Kafle terenu wokół kamery##rails"
 
 msgid "The area the tracks are laid in: the chunk of the terrain under the camera and as many chunks round it; drawn yellow on the ground"
-msgstr "Obszar, w którym układane są tory: chunk terenu pod kamerą i tyle chunków wokół niego; narysowany na żółto na ziemi"
+msgstr "Obszar, w którym układane są tory: kafel terenu pod kamerą i tyle kafli wokół niego; narysowany na żółto na ziemi"
 
 msgid "Between the tracks of a double line (m)##rails"
 msgstr "Odstęp torów linii dwutorowej (m)##rails"
@@ -21757,8 +21688,8 @@ msgstr "Jak daleko punkt mapy musi leżeć od prostej przez sąsiednie punkty, �
 msgid "The lines of a railway map laid as tracks: designed by the norms from the axes of the map, with the speeds, the cants and the transition curves, their heights a grade line fitted to the ground. The tracks of stations, the switches and the shaping of the terrain under the tracks aren't made here yet"
 msgstr "Linie z mapy kolejowej ułożone jako tory: zaprojektowane według norm z osi mapy, z prędkościami, przechyłkami i krzywymi przejściowymi, a ich wysokości to niweleta dopasowana do terenu. Torów stacyjnych, rozjazdów i kształtowania terenu pod torami jeszcze tu nie ma"
 
-msgid "The terrain doesn't know where it lies (PUWG 1992): set its origin first"
-msgstr "Teren nie wie, gdzie leży (PUWG 1992): najpierw ustaw jego początek"
+msgid "It isn't known yet where on the map the scenery lies"
+msgstr "Nie wiadomo jeszcze, gdzie na mapie leży sceneria"
 
 msgid "Read the map again##rails"
 msgstr "Wczytaj mapę ponownie##rails"
@@ -21779,7 +21710,7 @@ msgid "The pieces of the tracks designed which lie within the area are laid, the
 msgstr "Układane są kawałki zaprojektowanych torów leżące w obszarze, a ułożone wcześniej zostają bez zmian; nowe tory są kontynuacją torów ułożonych w sąsiednich obszarach. Ctrl+Z cofa wszystko"
 
 msgid "The lines of a railway map within the chunks round the camera designed by the norms and laid as tracks on the ground"
-msgstr "Linie z mapy kolejowej w chunkach wokół kamery, zaprojektowane według norm i ułożone jako tory na terenie"
+msgstr "Linie z mapy kolejowej na kaflach terenu wokół kamery, zaprojektowane według norm i ułożone jako tory na terenie"
 
 msgid "Tracks from a railway map###rails"
 msgstr "Tory z mapy kolejowej###rails"
@@ -23164,14 +23095,14 @@ msgstr "+ Poziom o niższym priorytecie"
 msgid "The order lists the levels in their priority (packet 41): a train takes the first one it is fitted for, as level 2, else level 1, else SHP. A train fitted for none of them leaves the order"
 msgstr "Rozkaz podaje poziomy w kolejności ich priorytetu (pakiet 41): pociąg przyjmuje pierwszy, na który jest wyposażony, np. poziom 2, inaczej poziom 1, inaczej SHP. Pociąg niewyposażony na żaden z nich pomija rozkaz"
 
-msgid "Speed to P2 (km/h)"
-msgstr "Prędkość do P2 (km/h)"
+msgid "Speed on the main track (km/h)"
+msgstr "Prędkość na torze zasadniczym (km/h)"
 
 msgid "Speed limit of the main path of the switch, from point 1 to point 2.\nEmpty: no limit of its own"
 msgstr "Ograniczenie prędkości na torze zasadniczym rozjazdu, od punktu 1 do punktu 2.\nPuste: bez własnego ograniczenia"
 
-msgid "Speed to P4 (km/h)"
-msgstr "Prędkość do P4 (km/h)"
+msgid "Speed on the diverging track (km/h)"
+msgstr "Prędkość na torze zwrotnym (km/h)"
 
 msgid "Speed limit of the diverging path of the switch, from point 3 to point 4.\nEmpty: no limit of its own"
 msgstr "Ograniczenie prędkości na torze zwrotnym rozjazdu, od punktu 3 do punktu 4.\nPuste: bez własnego ograniczenia"
@@ -23233,8 +23164,8 @@ msgstr "Rozjazd o nieodczytanym kształcie"
 msgid "The template the switch was laid by, or the one of the catalogue nearest to its shape: the radius and the angle of its diverging path"
 msgstr "Wzorzec, według którego rozjazd ułożono, albo wzorzec z katalogu najbliższy jego kształtowi: promień i skos toru zwrotnego"
 
-msgid "Speed to P4 from the radius"
-msgstr "Prędkość do P4 z promienia"
+msgid "Speed on the diverging track from its radius"
+msgstr "Prędkość na torze zwrotnym z promienia"
 
 msgid "Sets the speed of the diverging path of each selected switch as its radius allows it; the main path keeps its speed"
 msgstr "Ustawia prędkość toru zwrotnego każdego zaznaczonego rozjazdu na taką, na jaką pozwala jego promień; tor zasadniczy zachowuje swoją prędkość"
@@ -23639,7 +23570,7 @@ msgid "Along the track: the hectometre posts every 100 m, the W17 fouling point 
 msgstr "Wzdłuż toru: słupki hektometrowe co 100 m, wskaźniki ukresu W17, składy."
 
 msgid "The vertical profile of the line: its grades in per mille and the vertical curves, in a window under the view."
-msgstr "Profil podłużny linii: pochylenia w promilach i łuki pionowe, w oknie pod widokiem."
+msgstr "Profil pionowy linii: pochylenia w promilach i łuki pionowe, w oknie pod widokiem."
 
 msgid "The speed limits of the tracks in km/h against the speed their geometry allows."
 msgstr "Ograniczenia prędkości torów w km/h wobec prędkości, na jaką pozwala ich geometria."
@@ -23809,8 +23740,8 @@ msgstr "Przejedź się po torze klawiszem Ctrl+Shift+Y"
 msgid "Next span:"
 msgstr "Następne przęsło:"
 
-msgid "%d path left the design kept in %s, by up to %.2f m: Ctrl+Z takes it back, the Plan tool (Ctrl+Shift+G) lays it by the design again or forgets the design"
-msgid_plural "%d paths left the design kept in %s, by up to %.2f m: Ctrl+Z takes it back, the Plan tool (Ctrl+Shift+G) lays them by the design again or forgets it"
+msgid "%d path left the design kept in %s, by up to %.2f m: Ctrl+Z takes it back, the Horizontal profile tool (Ctrl+Shift+G) lays it by the design again or forgets the design"
+msgid_plural "%d paths left the design kept in %s, by up to %.2f m: Ctrl+Z takes it back, the Horizontal profile tool (Ctrl+Shift+G) lays them by the design again or forgets it"
 msgstr[0] "%d tor zszedł z projektu zapisanego w %s, maks. o %.2f m: Ctrl+Z cofa, a w narzędziu Plan (Ctrl+Shift+G) ułożysz go znów według projektu albo usuniesz projekt"
 msgstr[1] "%d tory zeszły z projektu zapisanego w %s, maks. o %.2f m: Ctrl+Z cofa, a w narzędziu Plan (Ctrl+Shift+G) ułożysz je znów według projektu albo go usuniesz"
 msgstr[2] "%d torów zeszło z projektu zapisanego w %s, maks. o %.2f m: Ctrl+Z cofa, a w narzędziu Plan (Ctrl+Shift+G) ułożysz je znów według projektu albo go usuniesz"
@@ -23997,9 +23928,6 @@ msgstr "Część sieci trakcyjnej: zmienia się ją narzędziem Sieć trakcyjna"
 
 msgid "all the shortcuts"
 msgstr "wszystkie skróty"
-
-msgid "Click: the window with all the keys and mouse actions of the editor"
-msgstr "Kliknij: okno ze wszystkimi klawiszami i działaniami myszy w edytorze"
 
 msgid "Takes back the last point of the outline. Backspace does the same"
 msgstr "Cofa ostatni punkt obrysu. To samo robi Backspace"
@@ -24325,9 +24253,6 @@ msgstr "Długość krzywych przejściowych na obu końcach każdego łuku, w m"
 msgid "Empties the group: each straight moves by itself again"
 msgstr "Opróżnia grupę: każda prosta znów rusza się osobno"
 
-msgid "The ends, the length and the azimuth of the straight typed as numbers"
-msgstr "Końce, długość i azymut prostej wpisywane liczbami"
-
 msgid "The start of the straight in the scenery, x, y (height) and z in m; Apply ends moves it there"
 msgstr "Początek prostej w scenerii, x, y (wysokość) i z w m; Zastosuj końce przenosi go tam"
 
@@ -24641,7 +24566,7 @@ msgid "Picks the point to change it and flies the camera to it"
 msgstr "Wybiera punkt do zmiany i przenosi do niego kamerę"
 
 msgid "The posts go along the line through the path selected now, not the one they were checked along"
-msgstr "Słupki idą wzdłuż linii przez ścieżkę zaznaczoną teraz, nie przez tę, wzdłuż której je sprawdzano"
+msgstr "Słupki idą wzdłuż linii przez tor zaznaczony teraz, nie przez ten, wzdłuż którego je sprawdzano"
 
 msgid "The posts go by the km of the line as the Kilometrage tool sets them, its jumps too, instead of the km typed here"
 msgstr "Słupki idą według kilometrażu linii ustawionego narzędziem Kilometraż, z jego skokami, zamiast kilometra wpisanego tutaj"
@@ -24809,7 +24734,7 @@ msgid "Draws in the view the objects bound and the ones found, each with a line 
 msgstr "Rysuje w widoku obiekty powiązane i znalezione, każdy z linią od jego ścieżki"
 
 msgid "The paths along which the objects are looked for: the selected one, the line through it, the route of the vertical profile open, or all of them"
-msgstr "Ścieżki, wzdłuż których szukane są obiekty: zaznaczona, linia przez nią, trasa otwartego profilu podłużnego albo wszystkie"
+msgstr "Ścieżki, wzdłuż których szukane są obiekty: zaznaczona, linia przez nią, trasa otwartego profilu pionowego albo wszystkie"
 
 msgid "How far along the line and how far from the axis the objects are looked for, and the rules sorting them into groups by their names"
 msgstr "Jak daleko wzdłuż linii i od osi szukane są obiekty oraz reguły dzielące je na grupy według nazw"
@@ -25379,7 +25304,7 @@ msgid "This signal"
 msgstr "Ten semafor"
 
 msgid "Of the signal placed next, the one named above. A signal already standing keeps its own, they are in its node properties"
-msgstr "Następnego stawianego semafora, nazwanego powyżej. Semafor już stojący zachowuje swoje, są we właściwościach jego węzła"
+msgstr "Następnego stawianego semafora, nazwanego powyżej. Semafor już stojący zachowuje swoje, są w jego właściwościach"
 
 msgid "Shunting \"m\""
 msgstr "Manewrowy \"m\""
@@ -25430,7 +25355,7 @@ msgid "The place of the end, x, y (height) and z in m: drag to move it, Ctrl+cli
 msgstr "Położenie końca, x, y (wysokość) i z w m: przeciągnij, aby go przesunąć, Ctrl+klik, aby wpisać wartość"
 
 msgid "Control vector, relative to its end, x, y and z in m; zero for a straight"
-msgstr "Wektor kontrolny względem jego końca, x, y i z w m; zero dla prostej"
+msgstr "Wektor sterujący względem jego końca, x, y i z w m; zero dla prostej"
 
 msgid "PKP PLK ST-T1-A6: beyond P0, the recommended value, a note, beyond P1 a warning, beyond P2 the hard limit"
 msgstr "PKP PLK ST-T1-A6: poza P0, wartością zalecaną, uwaga, poza P1 ostrzeżenie, poza P2 twardy limit"
@@ -26039,7 +25964,7 @@ msgid "Takes the chosen body of water out of the terrain"
 msgstr "Usuwa wybrany zbiornik wodny z terenu"
 
 msgid "The shapes the tracks give the terrain: their formation, embankments and cuttings, made by the vertical profile of the tracks"
-msgstr "Kształty, jakie tory nadają terenowi: torowisko, nasypy i przekopy, tworzone przez profil podłużny torów"
+msgstr "Kształty, jakie tory nadają terenowi: torowisko, nasypy i przekopy, tworzone przez profil pionowy torów"
 
 msgid "Takes the modifier away: the ground there goes back to its shape under it, without the formation and the slopes of the track"
 msgstr "Usuwa modyfikator: teren wraca tam do kształtu, jaki ma pod nim, bez torowiska i skarp toru"
@@ -31640,11 +31565,11 @@ msgstr "wektor 1 z"
 
 msgctxt "eu07-package"
 msgid "the control vector at the start, from the start; both vectors zero for a straight"
-msgstr "wektor kontrolny łuku, liczony od początku toru; dla prostej oba wektory są zerowe"
+msgstr "wektor sterujący łuku, liczony od początku toru; dla prostej oba wektory są zerowe"
 
 msgctxt "eu07-package"
 msgid "the control vector at the start"
-msgstr "wektor kontrolny przy początku toru"
+msgstr "wektor sterujący przy początku toru"
 
 msgctxt "eu07-package"
 msgid "control 2 x"
@@ -31660,11 +31585,11 @@ msgstr "wektor 2 z"
 
 msgctxt "eu07-package"
 msgid "the control vector at the end, from the end"
-msgstr "wektor kontrolny łuku, liczony od końca toru"
+msgstr "wektor sterujący łuku, liczony od końca toru"
 
 msgctxt "eu07-package"
 msgid "the control vector at the end"
-msgstr "wektor kontrolny przy końcu toru"
+msgstr "wektor sterujący przy końcu toru"
 
 msgctxt "eu07-package"
 msgid "end x"
@@ -37175,13 +37100,7 @@ msgid "Click on the ground or at a free end of a track"
 msgstr "Kliknij na terenie albo na wolnym końcu toru"
 
 msgid "Click the next bends"
-msgstr "Klikaj kolejne załamania"
-
-msgid "Enter lays · Backspace takes back a point · Esc drops"
-msgstr "Enter układa · Backspace cofa punkt · Esc porzuca"
-
-msgid "Backspace takes back the point · Esc drops"
-msgstr "Backspace cofa punkt · Esc porzuca"
+msgstr "Klikaj kolejne zakręty"
 
 msgid "Drag to lay from the end; let go to lay it"
 msgstr "Przeciągnij, aby ułożyć od końca; puść, aby położyć"
@@ -37296,12 +37215,6 @@ msgstr "Połącz %s z linią %s (%.0f m)"
 
 msgid "A new line laid between the free end and the free end of the other line, its curves as the norms prefer"
 msgstr "Nowa linia ułożona między wolnym końcem a wolnym końcem drugiej linii, z łukami takimi, jakie zalecają normy"
-
-msgid "Delete line %s"
-msgstr "Usuń linię %s"
-
-msgid "The line and its tracks taken away; the scenarios naming its tracks are looked through first. Ctrl+Z brings it back"
-msgstr "Linia i jej tory są usuwane; najpierw przeglądane są scenariusze, które odwołują się do jej torów. Ctrl+Z przywraca"
 
 msgid "A line of the model goes by Del on one of its tracks, not in a set"
 msgstr "Linię modelu usuwa się klawiszem Del na jednym z jej torów, nie w zestawie"
@@ -37757,9 +37670,6 @@ msgstr "Załamania"
 msgid "doesn't fit - Backspace takes it back"
 msgstr "nie pasuje — Backspace cofa"
 
-msgid "Click along the middle of the track on the photo: every 100-300 m on straights, closer on curves. Enter lays"
-msgstr "Klikaj po środku toru na zdjęciu — na prostych co 100–300 m, na łukach gęściej. Enter układa"
-
 msgid "Click on along the track to go on with it; Esc ends the line"
 msgstr "Klikaj dalej po torze, żeby go ciągnąć; Esc kończy linię"
 
@@ -38015,9 +37925,6 @@ msgstr "równoległy do %s · %.2f m"
 msgid "Turnout %s: %s"
 msgstr "Rozjazd %s: %s"
 
-msgid "A click on a track starts the line with a turnout into it, the last one on a track ends it with one"
-msgstr "Klik na torze zaczyna tor rozjazdem z niego, ostatni klik na torze kończy go rozjazdem"
-
 msgid "No line follows the points clicked to the free end: click nearer to it, or lay the line to the last point"
 msgstr "Żadna linia nie prowadzi przez kliknięte punkty do wolnego końca: kliknij bliżej niego albo połóż linię do ostatniego punktu"
 
@@ -38045,8 +37952,8 @@ msgstr "Geometria torów sprawdzona z normami linii: które proste, łuki, rampy
 msgid "The tracks lie on the flat plane at the height 0; the terrain can be loaded later in Terrain"
 msgstr "Tory leżą na płaskiej powierzchni na wysokości 0; teren można wczytać później w trybie Teren"
 
-msgid "Turntable, stations and their signals, line block, trainset, profile, speed, joints, norms, gauge"
-msgstr "Obrotnica, stacje i ich sygnalizatory, blokada liniowa, skład, profil, prędkość, styki, normy, skrajnia"
+msgid "The tools used now and then: stations, the km and the posts, the trainset, the profile, the checks"
+msgstr "Narzędzia używane rzadziej: stacje, kilometraż i słupki, skład, profil, kontrole"
 
 msgid "The norms, the speed of the line, the traffic, the kind of the track, the gauge and the rail the track tools go by. Kept with the scenery."
 msgstr "Normy, prędkość linii, ruch, rodzaj toru, rozstaw i szyna, według których działają narzędzia torowe. Zapisują się ze scenerią."
@@ -38180,8 +38087,8 @@ msgstr "jeden łuk przez punkty"
 msgid "a point along the middle of the track"
 msgstr "punkt na osi toru"
 
-msgid "The plan of the line laid: LMB on a straight drags its ends or the middle, on a curve its vertex and radius"
-msgstr "Plan ułożonej linii: LPM na prostej przeciąga jej końce albo środek, na łuku jego wierzchołek i promień"
+msgid "The straights, the arcs and the transition curves of a whole line: LMB on a straight drags its ends or the middle, on a curve its vertex and radius"
+msgstr "Proste, łuki i krzywe przejściowe całej linii: LPM na prostej przeciąga jej końce albo środek, na łuku jego wierzchołek i promień"
 
 msgid "the road can't be changed: "
 msgstr "nie da się zmienić drogi: "
@@ -38594,9 +38501,6 @@ msgstr " · odbojnice na %.0f m"
 
 msgid "from the photo %.0f m · back on the track it followed"
 msgstr "ze zdjęcia %.0f m · z powrotem na torze, którym szedł"
-
-msgid "Switch to the top view first: the tracks are looked for in the part of the map you see"
-msgstr "Najpierw przełącz na widok z góry: tory są szukane w widocznej części mapy"
 
 msgid "Turn the aerial photo on first"
 msgstr "Najpierw włącz zdjęcie lotnicze"
@@ -39364,3 +39268,108 @@ msgstr "Żaden dźwigar z katalogu nie pasuje do obu tych słupów"
 
 msgid "The box of the drive with its lever. The usual one is 7460 for the hand drive and 7470 for the motor drive"
 msgstr "Skrzynka napędu z wajchą. Zwykła to 7460 przy napędzie ręcznym i 7470 przy silnikowym"
+
+msgid "This track is bent freely, not in an arc: the plan has no curve of it to show"
+msgstr "Ten tor jest wygięty dowolnie, a nie po łuku, więc plan nie ma jego łuku do pokazania"
+
+msgid "Show the nearest arc"
+msgstr "Pokaż najbliższy łuk"
+
+msgid "The track stays as it is until the arc is applied"
+msgstr "Tor zostaje, jaki jest, dopóki nie zastosujesz łuku"
+
+msgid "The arc lies up to %.2f m from the track, drawn in blue: applied, it moves the track there"
+msgstr "Łuk leży najwyżej %.2f m od toru narysowanego na niebiesko; zastosowany przesunie tor do siebie"
+
+msgid "Bend it by its control vectors"
+msgstr "Wygnij wektorami sterującymi"
+
+msgid "The select tool with the gizmo: the ends of the track and the vectors it's bent by"
+msgstr "Zaznaczanie z gizmem: końce toru i wektory, którymi się go wygina"
+
+msgid "Points and control vectors"
+msgstr "Punkty i wektory sterujące"
+
+msgid "the trainset stands on it"
+msgstr "na nim stanie skład"
+
+msgid "Show the place on the map..."
+msgstr "Wskaż miejsce na mapie..."
+
+msgid "Look from above"
+msgstr "Patrz z góry"
+
+msgid "The tracks can be found on the photo by themselves, in the part of the map you see from above"
+msgstr "Edytor sam znajdzie tory na zdjęciu, w tej części mapy, którą widać z góry"
+
+msgid "Drag along a track where the turnout is to be"
+msgstr "Przeciągnij po torze tam, gdzie ma być rozjazd"
+
+msgid "Pick a signal and click by a track"
+msgstr "Wybierz sygnalizator i kliknij przy torze"
+
+msgid "Click a track where the device is to be"
+msgstr "Kliknij tor tam, gdzie ma być urządzenie"
+
+msgid "Press Check under the view"
+msgstr "Kliknij Sprawdź pod widokiem"
+
+msgid "Tracks from the photo"
+msgstr "Tory ze zdjęcia"
+
+msgid "Put a turnout in"
+msgstr "Wstaw rozjazd"
+
+msgid "A track beside"
+msgstr "Tor obok"
+
+msgid "Change the turnout"
+msgstr "Zmień rozjazd"
+
+msgid "Take the point back"
+msgstr "Cofnij punkt"
+
+msgid "Click along the middle of a track on the photo"
+msgstr "Klikaj po środku toru na zdjęciu"
+
+msgid "Straights and curves"
+msgstr "Proste i łuki"
+
+msgid "One curve"
+msgstr "Jeden łuk"
+
+msgid "Each click is a bend, rounded with a curve by itself"
+msgstr "Każde kliknięcie to zakręt, łuk robi się sam"
+
+msgid "Click points along the curve, a half circle or more too; it ends at the last one"
+msgstr "Klikaj punkty wzdłuż łuku, także na półkole i więcej; kończy się w ostatnim"
+
+msgid "Click the track the new one goes beside"
+msgstr "Kliknij tor, obok którego ma powstać nowy"
+
+msgid "Click the track the trainset stands on"
+msgstr "Kliknij tor, na którym ma stanąć skład"
+
+msgid "Click a turnout of the station"
+msgstr "Kliknij rozjazd stacji"
+
+msgid "Another type"
+msgstr "Inny typ"
+
+msgid "on the level"
+msgstr "poziomo"
+
+msgid "Only the shape of the line is edited here. To delete a track press Esc, then Del"
+msgstr "Tu zmieniasz tylko kształt linii. Żeby usunąć tor, naciśnij Esc, a potem Del"
+
+msgid "This track alone"
+msgstr "Tylko ten tor"
+
+msgid "Leaves the profile of the line for the one track clicked: its name, its speed, its rails, its deletion"
+msgstr "Wychodzi z profilu linii do jednego klikniętego toru: jego nazwy, prędkości, szyn i usuwania"
+
+msgid "Trainset, LMB on a track"
+msgstr "Skład, LPM na torze"
+
+msgid "Vertical profile, LMB on a track"
+msgstr "Profil pionowy, LPM na torze"
