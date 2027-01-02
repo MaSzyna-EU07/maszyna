@@ -146,6 +146,10 @@ class ray_tracing
 		};
 		std::vector<written_texture> written_textures;
 		written_texture written_terrain;
+		// the sizes the structures built in the frame can be compacted to, and those structures with their chunks: known once the gpu
+		// is done with the frame
+		VkQueryPool compactedSizes{VK_NULL_HANDLE};
+		std::vector<std::pair<std::uint64_t, VkAccelerationStructureKHR>> measured;
 	};
 
 	// a buffer of the frame at least Size bytes, grown when it isn't (the old one stays when the new one can't be made)
@@ -167,6 +171,12 @@ class ray_tracing
 	void retire(bottom const &Structure, std::uint64_t Value);
 	void record_builds(command_stream *Commands, frame_data &Frame, build_pass &Pass);
 	void give_up_builds(build_pass &Pass);
+	// asks for the sizes the structures just built can be compacted to
+	void measure(command_stream *Commands, frame_data &Frame, build_pass const &Pass) const;
+	// those measured in the last frame of the slot copied to memory of the size they need
+	void compact(command_stream *Commands, frame_data &Frame, std::uint64_t Value);
+	// room of Size bytes for a bottom level structure; a null handle: no memory for it
+	std::pair<std::shared_ptr<buffer>, VkAccelerationStructureKHR> makeBottom(VkDeviceSize Size, memory_kind Kind) const;
 	std::size_t make_room(frame_data &Frame, std::size_t Count, std::uint64_t Value);
 	std::uint32_t write_instances(frame_data &Frame, std::vector<ray_draw> const &Draws, build_pass const &Pass, shading_pass &Shading);
 	void write_set(frame_data &Frame, shading_pass &Shading);

@@ -91,6 +91,9 @@ class command_stream
 	void set_checkpoint(std::uint64_t Marker);
 	// the builds of acceleration structures (VK_KHR_acceleration_structure, gfx.raytracing), outside of a rendering
 	void build_acceleration_structures(std::uint32_t Count, VkAccelerationStructureBuildGeometryInfoKHR const *Infos, VkAccelerationStructureBuildRangeInfoKHR const *const *Ranges);
+	// the sizes the structures can be compacted to, one to each query of the pool from the first one on, and the compacting copy
+	void WriteCompactedSizes(std::span<VkAccelerationStructureKHR const> Structures, VkQueryPool Pool);
+	void CopyCompacted(VkAccelerationStructureKHR From, VkAccelerationStructureKHR To);
 	// a call of a library recording its own commands (the evaluation of dlss), outside of a rendering: Function gets the command
 	// buffer of the replay and Data, which has to live until the replay is done. what it binds is left as it leaves it, so the
 	// calls after it bind what they use again

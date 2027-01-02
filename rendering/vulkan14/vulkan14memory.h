@@ -111,9 +111,17 @@ class allocator
 	void share_between(std::uint32_t First, std::uint32_t Second);
 	// the sharing of a buffer or an image made shared: the mode, and the families of the concurrent one (two of them)
 	VkSharingMode sharing(bool Shared, std::uint32_t &Count, std::uint32_t const *&Families) const;
+	// the blocks of memory_kind::brief; VK_NULL_HANDLE: none of their own
+	VmaPool BriefPool() const
+	{
+		return briefPool;
+	}
 
   private:
+	void makeBriefPool();
+
 	VmaAllocator m_allocator{VK_NULL_HANDLE};
+	VmaPool briefPool{VK_NULL_HANDLE};
 	VkDevice m_device{VK_NULL_HANDLE};
 	std::array<std::uint32_t, 2> m_shared{VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED};
 	std::uint32_t m_heapcount{0};
@@ -144,6 +152,7 @@ std::string describe(VkDeviceAddress Lower, VkDeviceAddress Upper);
 enum class memory_kind
 {
 	device, // device local, filled by copies
+	brief, // the same, for what goes again within a few frames: in blocks of its own, which empty and go back to the card
 	upload, // seen by the cpu, written in order (staging, streamed data); device local where the device has such memory
 	readback // seen by the cpu, cached, for the data read back from the gpu
 };
