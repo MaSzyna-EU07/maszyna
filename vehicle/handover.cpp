@@ -27,6 +27,12 @@ void release_ai_controls(physics::Vehicle &Occupied, physics::Vehicle &Controlli
 	if (Occupied.brakes.distributor->Releaser()) {
 		Occupied.BrakeReleaser(0);
 	}
+	// the universal brake buttons: one left pressed would go on unlocking the brake pipe or charging it
+	for (std::size_t button = 0; button < Occupied.brakes.universalButtonPressed.size(); ++button) {
+		if (Occupied.brakes.universalButtonPressed[button]) {
+			Occupied.UniversalBrakeButton(static_cast<int>(button), 0);
+		}
+	}
 	// the AI holds a passive vigilance device pressed (AwareSystem=Passive): let go, the one who takes over holds it himself
 	if (Occupied.SecuritySystem.is_passive_device() && Occupied.SecuritySystem.is_pressed()) {
 		Occupied.SecuritySystem.acknowledge_release();

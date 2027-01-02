@@ -202,16 +202,16 @@ struct PipeLock
 	double unlockHandlePosition = -3.0; // HandlePipeUnlockPos: the position of the driver's valve that unlocks it
 	bool locked = false;
 	bool unlockPressed = false; // the button that unlocks it pressed
-	bool firstFillByButton = false; // FirstPipeFillByButton: the first filling since the 24 V came on takes the button, whatever the handle
-	bool filled = false; // the pipe has been at LPOff since the 24 V came on
+	bool firstFillByButton = false; // FirstPipeFillByButton: the first filling since the low voltage came on takes the button, whatever the handle
+	bool filled = false; // the pipe has been at LPOff since the low voltage came on
 
-	// notes the pressure of the pipe and the 24 V; to be called each step
+	// notes the pressure of the pipe and whether there is the low voltage the button works with; to be called each step
 	void Update(double const Pressure, bool const LowVoltage)
 	{
 		filled = LowVoltage && (filled || Pressure >= offPressure);
 		locked = Pressure < (locked || AwaitsFirstFill() ? offPressure : onPressure);
 	}
-	// whether the pipe takes the button to fill, not having been filled since the 24 V came on
+	// whether the pipe takes the button to fill, not having been filled since the low voltage came on
 	bool AwaitsFirstFill() const { return firstFillByButton && !filled; }
 	// whether the driver's valve is kept from filling the pipe with its handle at the given position
 	bool Holds(double const HandlePosition) const

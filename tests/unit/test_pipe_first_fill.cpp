@@ -7,6 +7,7 @@
 #include "physics/components/braking.h"
 #include "simulation/simulationsnapshot.h"
 #include "simulation/simulationsnapshotmover.h"
+#include "vehicle/handover.h"
 
 #include <string>
 
@@ -174,6 +175,31 @@ TEST_CASE("first fill of the brake pipe: a battery switched off changes nothing 
 	cold.unit.run(5.0);
 	REQUIRE(cold.cab().lowVoltage.Is24vAvailable());
 	CHECK(cold.release(60.0) > 4.8);
+}
+
+TEST_CASE("first fill of the brake pipe: it is remembered as long as there is either voltage the button works with") {
+	vehicle car{definition::fiz("impuls_v1/31we-a_pr").set("Brake", "FirstPipeFillByButton", "Yes")};
+	auto const &lock{car->brakes.pipeLock};
+	auto const after = [&](bool const Has24v, bool const Has110v, double const Pressure) {
+		car->lowVoltage.Set24vAvailableForTest(Has24v);
+		car->lowVoltage.Set110vAvailableForTest(Has110v);
+		car->brakePipe.reservoir->CreatePress(Pressure);
+		car->MainValveSupply();
+		return lock.filled;
+	};
+	CHECK(after(false, true, 5.0));
+	CHECK(after(false, true, 0.0)); // an emergency braking
+	CHECK(after(true, false, 0.0));
+	CHECK_FALSE(after(false, false, 0.0));
+	CHECK_FALSE(after(true, true, 0.0));
+	CHECK(lock.locked);
+}
+
+TEST_CASE("first fill of the brake pipe: the button held by the AI as a person takes over doesn't go on filling") {
+	cold_unit cold{true};
+	cold.cab().UniversalBrakeButton(0, 1);
+	handover::release_ai_controls(cold.cab(), cold.cab());
+	CHECK(cold.release(60.0) < 2.0);
 }
 
 TEST_CASE("first fill of the brake pipe: a snapshot of the simulation keeps it") {

@@ -637,12 +637,12 @@ struct physics::Vehicle::snapshot_members
 		if (bool shunting{false}; V.tractionCut.HasShuntMode() && Entry.get("shuntdrive", shunting))
 			V.motorOverloadRelayHighThreshold = shunting;
 	}
-	// an entry from before the first filling of the brake pipe was kept: a pipe not locked, with the 24 V on, counts as filled,
+	// an entry from before the first filling of the brake pipe was kept: a pipe not locked, with the low voltage on, counts as filled,
 	// or the vehicle given FirstPipeFillByButton since would lock it
 	static void apply_pipe_filled(Vehicle &V, snap::record const &Entry)
 	{
 		if (Entry.has("lockpipe") && false == Entry.has("pipefilled"))
-			V.brakes.pipeLock.filled = V.lowVoltage.Is24vAvailable() && false == V.brakes.pipeLock.locked;
+			V.brakes.pipeLock.filled = V.lowVoltage.IsAvailable() && false == V.brakes.pipeLock.locked;
 	}
 	static void apply_overload_relay(Vehicle &V, snap::record const &Entry)
 	{
