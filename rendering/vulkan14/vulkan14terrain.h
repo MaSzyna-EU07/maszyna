@@ -68,6 +68,7 @@ class terrain_materials : public gfx::terrain_materials
 		std::shared_ptr<image> map;
 		std::vector<VkImageView> layers; // the first level of each layer, drawn to
 		bool clear{false}; // made since the last frame, its content not defined yet
+		std::shared_ptr<image> previous; // the map it takes the place of, whose layers the next frame copies over
 		bool drawn{false}; // a layer was drawn in the copies being made
 	};
 

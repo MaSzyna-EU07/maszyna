@@ -194,6 +194,8 @@ struct pending_textures
 	std::uint64_t relievedCount{0};
 };
 
+class default_userdata;
+
 // what the images of the renderer need from it
 struct resources
 {
@@ -206,6 +208,7 @@ struct resources
 	// the thread of the renderer: the content given by other threads waits for it (update_from_memory())
 	std::thread::id thread;
 	pending_textures *pending{nullptr};
+	default_userdata *defaultuserdata{nullptr}; // of the geometry banks (vulkan14geometry.h)
 	// the threads making the textures the draws need first (gfx.vulkan.asyncresources), null: made by the draw
 	background_tasks *background{nullptr};
 	// the ray tracing is on (gfx.raytracing): the geometry is built into acceleration structures and read by its device address

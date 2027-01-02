@@ -211,16 +211,12 @@ int terrain_materials::layer_index(gfx::terrain_layer const &Layer)
 
 	if (static_cast<int>(m_layers.size()) > m_capacity)
 	{
-		// more room: the arrays are made anew, and every layer copied again
-		auto const capacity{m_capacity * 2};
+		// more room: the arrays are made anew, with the layers they had (a few more at a time: a layer takes some 7 MiB in the
+		// arrays, used or not)
+		auto const capacity{m_capacity + initial_capacity};
 		for (auto const &array : m_arrays)
 			gpu_storage(array, capacity, true);
 		m_capacity = capacity;
-		for (auto &existing : m_layers)
-		{
-			existing.copied = false;
-			existing.attempts = 0;
-		}
 		gpu_changed();
 	}
 	return entry.index;

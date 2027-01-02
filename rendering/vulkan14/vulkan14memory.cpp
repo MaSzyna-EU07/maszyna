@@ -385,6 +385,14 @@ void MemoryCount::Release() noexcept
 	bytes = 0;
 }
 
+void MemoryCount::CountUpload(VkDeviceSize const Bytes) const noexcept
+{
+	if (tally != nullptr)
+	{
+		tally->uploaded += Bytes;
+	}
+}
+
 // allocator
 
 allocator::~allocator()
@@ -411,6 +419,9 @@ bool allocator::create(instance const &Instance, device const &Device, std::stri
 	}
 	// the addresses of the buffers and the images for the report of a lost device, where the driver tells where the gpu went wrong
 	address_registry::enable(Device.fault_enabled() && Device.raytracing_enabled());
+	// blocks of 64 MiB, not the 256 of the allocator: a block stays as long as anything is in it, and the free space of the large ones
+	// came to a seventh of the memory of the game. what is larger than half a block gets memory of its own
+	info.preferredLargeHeapBlockSize = VkDeviceSize{64} << 20;
 	// the functions as volk loaded them
 	VmaVulkanFunctions functions{};
 	if (!VK14_VERIFY(vmaImportVulkanFunctionsFromVolk(&info, &functions)))
@@ -534,7 +545,7 @@ std::vector<MemoryUse> allocator::Uses() const
 		{
 			if (auto const count{tally.count.load()}; count > 0)
 			{
-				result.emplace_back(tally.group, tally.bytes.load(), count);
+				result.emplace_back(tally.group, tally.bytes.load(), count, tally.uploaded.load());
 			}
 		}
 	}

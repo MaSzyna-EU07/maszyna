@@ -518,6 +518,7 @@ bool uploader::upload_buffer(std::shared_ptr<buffer> const &Target, void const *
 	std::memcpy(upload.staging->mapped(), Data, static_cast<std::size_t>(Size));
 	upload.staging->flush(0, Size);
 	m_uploaded += Size;
+	Target->CountUpload(Size);
 	std::scoped_lock lock(m_mutex);
 	if (m_commands != nullptr)
 	{
@@ -564,6 +565,10 @@ bool uploader::prepare(std::shared_ptr<image> const &Image, void const *Data, Vk
 	std::memcpy(Upload.staging->mapped(), Data, static_cast<std::size_t>(Size));
 	Upload.staging->flush(0, Size);
 	m_uploaded += Size;
+	if (Image != nullptr)
+	{
+		Image->CountUpload(Size);
+	}
 	return true;
 }
 
