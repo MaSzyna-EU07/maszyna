@@ -28,7 +28,7 @@ namespace {
 // the banks of the renderers let go of what they made of a chunk or make it anew; this one writes down what it was told
 class NotingBank final : public gfx::geometry_bank {
   public:
-	explicit NotingBank(std::vector<std::string> &Notes, std::uint32_t const Group = 0) : m_notes{Notes}, m_group{Group} {}
+	explicit NotingBank(std::vector<std::string> &Notes, std::uint32_t const Group = 0, std::uint32_t const Apart = 0) : m_notes{Notes}, m_group{Group}, m_apart{Apart} {}
 
   private:
 	void create_(gfx::geometry_handle const &Geometry) override { m_notes.push_back(std::format("create {}", Geometry.chunk)); }
@@ -38,10 +38,12 @@ class NotingBank final : public gfx::geometry_bank {
 		return Geometry.chunk * 10;
 	}
 	auto draw_group_() const -> std::uint32_t override { return m_group; }
+	auto drawn_apart_(gfx::geometry_handle const &Geometry) const -> bool override { return Geometry.chunk == m_apart; }
 	void release_() override { m_notes.emplace_back("release"); }
 
 	std::vector<std::string> &m_notes;
 	std::uint32_t m_group;
+	std::uint32_t m_apart; // the chunk drawn from other buffers than the rest
 };
 
 using notes = std::vector<std::string>;
@@ -541,6 +543,7 @@ TEST_CASE("geometry bank: drawn chunk by chunk, unless the bank knows better") {
 	CHECK_FALSE(bank.indirect_source(chunks[0], source));
 	CHECK_FALSE(bank.draw_indirect_multi(chunks[0], 0, 1, 20));
 	CHECK(bank.draw_group() == 0);
+	CHECK_FALSE(bank.drawn_apart(chunks[0]));
 }
 
 TEST_CASE("geometry bank: a streamed bank is empty until it's given its data, once") {
@@ -617,7 +620,7 @@ TEST_CASE("geometry banks: chunks are named by their bank and number, and drawn 
 	notes first;
 	notes second;
 	gfx::geometrybank_manager banks;
-	auto const one{banks.register_bank(std::make_unique<NotingBank>(first))};
+	auto const one{banks.register_bank(std::make_unique<NotingBank>(first, 0u, 2u))};
 	auto const other{banks.register_bank(std::make_unique<NotingBank>(second, 7u))};
 	CHECK(is(one, 1, 0));
 	CHECK(is(other, 2, 0));
@@ -661,6 +664,7 @@ TEST_CASE("geometry banks: chunks are named by their bank and number, and drawn 
 	// chunks go into one multi draw when their banks share the buffers, those of a bank of its own only with each other
 	CHECK(banks.draw_group(none) == 0);
 	CHECK(banks.draw_group(a) == 1);
+	CHECK(banks.draw_group(b) == 0x40000001u); // drawn apart from the rest of its bank
 	CHECK(banks.draw_group(c) == 0x80000007u);
 
 	auto const memory{banks.memory()};

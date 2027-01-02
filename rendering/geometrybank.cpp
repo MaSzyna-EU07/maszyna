@@ -530,6 +530,13 @@ geometry_bank::draw_group() const {
     return draw_group_();
 }
 
+// whether the chunk is drawn from other buffers than the rest of the bank
+bool
+geometry_bank::drawn_apart( gfx::geometry_handle const &Geometry ) const {
+    // template method implementation
+    return drawn_apart_( Geometry );
+}
+
 // lets go of every chunk of the bank, for the bank to be filled anew
 void
 geometry_bank::clear() {
@@ -1092,14 +1099,15 @@ geometrybank_manager::draw_indirect_multi( gfx::geometry_handle const &Geometry,
 }
 
 // what the chunks of a multi draw have to share: the shared buffers of the bank of the chunk, or the bank itself. the groups of
-// shared buffers have the highest bit set, apart from the numbers of the banks
+// shared buffers have the highest bit set, apart from the numbers of the banks, and the chunks of a bank drawn apart the one below it
 std::uint32_t
 geometrybank_manager::draw_group( gfx::geometry_handle const &Geometry ) const {
 
     if( Geometry == null_handle ) { return 0; }
 
-    auto const group { bank( Geometry ).first->draw_group() };
-    return ( group != 0 ? ( group | 0x80000000u ) : Geometry.bank );
+    auto const &chunkbank { bank( Geometry ).first };
+    if( auto const group { chunkbank->draw_group() }; group != 0 ) { return group | 0x80000000u; }
+    return ( chunkbank->drawn_apart( Geometry ) ? ( Geometry.bank | 0x40000000u ) : Geometry.bank );
 }
 
 // provides direct access to index data of specfied chunk

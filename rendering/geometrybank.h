@@ -222,6 +222,8 @@ public:
     // in one multi draw (draw_indirect_multi()). 0 when the bank has buffers of its own. valid once the chunks were made ready
     // for drawing (indirect_source())
     auto draw_group() const -> std::uint32_t;
+    // whether the chunk is drawn from other buffers than the rest of the bank, and can't go in one multi draw with them. valid as draw_group()
+    auto drawn_apart( gfx::geometry_handle const &Geometry ) const -> bool;
     // draws geometry stored in supplied list of chunks
     template <std::input_iterator Iterator_>
     auto draw( Iterator_ First, Iterator_ Last, gfx::stream_units const &Units, unsigned int const Streams = basic_streams ) ->std::size_t {
@@ -408,6 +410,8 @@ private:
     virtual auto draw_indirect_multi_( gfx::geometry_handle const & /*Geometry*/, std::intptr_t const /*Offset*/, std::uint32_t const /*Count*/, std::uint32_t const /*Stride*/ ) -> bool { return false; }
     // draw_group() subclass details. by default the bank keeps its geometry to itself
     virtual auto draw_group_() const -> std::uint32_t { return 0; }
+    // drawn_apart() subclass details. by default all the chunks of a bank are drawn from the same buffers
+    virtual auto drawn_apart_( gfx::geometry_handle const & /*Geometry*/ ) const -> bool { return false; }
     // resource release subclass details
     virtual void release_() = 0;
 };
@@ -456,7 +460,8 @@ public:
     // draw indirect buffer, Stride bytes apart, in one call. returns: false if the bank can't, nothing is drawn then
     auto draw_indirect_multi( gfx::geometry_handle const &Geometry, std::intptr_t const Offset, std::uint32_t const Count, std::uint32_t const Stride ) -> bool;
     // what the chunks of a multi draw (draw_indirect_multi()) have to share, besides their type and whether they're indexed: the
-    // buffers of the bank of the specified chunk. the same for chunks of banks which share their buffers, the bank otherwise.
+    // buffers of the bank of the specified chunk. the same for chunks of banks which share their buffers, the bank otherwise, in two parts
+    // where some of its chunks are drawn apart (geometry_bank::drawn_apart()).
     // valid once the chunk was made ready for drawing (indirect_source())
     auto draw_group( gfx::geometry_handle const &Geometry ) const -> std::uint32_t;
     // marks the bank of the chunk as used, as the draws do (the vulkan renderer marks the banks its walkers drew from, M2)

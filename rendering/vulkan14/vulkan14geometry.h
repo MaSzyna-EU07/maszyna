@@ -105,6 +105,7 @@ class vulkan14_geometrybank : public gfx::geometry_bank
 		std::uint32_t indexfirst{0};
 		std::uint32_t indexcount{0};
 		bool dirty{true};
+		bool ownuserdata{false}; // the chunk has user data, at its vertices in the buffer of the bank
 		std::uint64_t generation{0}; // of its data on the gpu, for the ray tracing (chunk_source::generation)
 	};
 
@@ -116,6 +117,11 @@ class vulkan14_geometrybank : public gfx::geometry_bank
 	}
 	bool indirect_source_(gfx::geometry_handle const &Geometry, gfx::indirect_source &Source) override;
 	void release_() override;
+	// a chunk without user data, in a bank where others have it
+	bool drawn_apart_(gfx::geometry_handle const &Geometry) const override
+	{
+		return m_userdata && (Geometry.chunk > 0) && (Geometry.chunk <= m_places.size()) && (false == m_places[Geometry.chunk - 1].ownuserdata);
+	}
 	// a streamed bank keeps the compact layout of an EU07M model on the gpu as it is
 	bool compact_layout_() const override
 	{
@@ -128,22 +134,22 @@ class vulkan14_geometrybank : public gfx::geometry_bank
 	                   std::vector<gfx::basic_index> &Indices) const;
 	// the chunks changed in place copied to the buffers
 	void update();
-	// the vertices of a chunk as they go to the gpu
-	// (Userdata is left alone when the bank has none, m_ownuserdata)
-	void gpu_vertices(geometry_chunk const &Chunk, std::vector<gfx::basic_vertex> &Vertices, std::vector<gfx::vertex_userdata> &Userdata) const;
+	// the vertices of a chunk as they go to the gpu, its user data only when it's to have Ownuserdata
+	static void gpu_vertices(geometry_chunk const &Chunk, bool Ownuserdata, std::vector<gfx::basic_vertex> &Vertices, std::vector<gfx::vertex_userdata> &Userdata);
 	// the same for a chunk of the compact layout
-	void gpu_compact(geometry_chunk const &Chunk, gfx::position_array &Positions, gfx::compact_array &Attributes, std::vector<gfx::vertex_userdata> &Userdata) const;
+	static void gpu_compact(geometry_chunk const &Chunk, bool Ownuserdata, gfx::position_array &Positions, gfx::compact_array &Attributes, std::vector<gfx::vertex_userdata> &Userdata);
 	// the user data of a chunk as it goes to the gpu, for its first Count vertices. Closed: and for the first one again
 	static void gpu_userdata(geometry_chunk const &Chunk, std::size_t Count, bool Closed, std::vector<gfx::vertex_userdata> &Userdata);
-	// the vertex streams of the gpu made of the chunks, in place of the buffers made before. Userdata empty: the bank has none
+	// the vertex streams of the gpu made of the chunks, in place of the buffers made before. Userdata: of the chunks which have it, whose
+	// vertices are the first ones
 	bool make_buffers(void const *Vertices, VkDeviceSize VertexBytes, std::vector<gfx::vertex_userdata> const &Userdata, gfx::compact_array const *Attributes, std::vector<gfx::basic_index> const &Indices);
 
 	resources const &m_resources;
 	bool m_skinned{false}; // the bank of the skinned geometry (gfx::skin_cache): its plain vertex buffer is a storage buffer too
 	// basic_vertex, or the positions of the compact layout
 	std::shared_ptr<buffer> m_vertices;
-	std::shared_ptr<buffer> m_userdata; // of the bank, or default_userdata
-	bool m_ownuserdata{false}; // a chunk of the bank has user data
+	std::shared_ptr<buffer> m_userdata; // of the chunks which have it, null when none does
+	std::shared_ptr<buffer> m_defaultuserdata; // default_userdata for the others, null when there are none
 	// the compact layout (every chunk of the bank made with create_compact()): the tangent quaternions and the texture coordinates
 	std::shared_ptr<buffer> m_attributes;
 	bool m_compact{false};
